@@ -7,18 +7,18 @@ importance: 10
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/management_portal/web_instruction_server.py
-  - ${code_root}/management_portal/web_isa.py
-  - ${code_root}/management_portal/hatg/kernel.py
-  - ${code_root}/management_portal/hatg/routing.py
-  - ${code_root}/management_portal/hatg/socket_rpc.py
-  - ${code_root}/management_portal/resources/isa.py
-  - ${code_root}/management_portal/society_service/isa/__init__.py
-  - ${code_root}/management_portal/execution/isa.py
-  - ${code_root}/management_portal/execution/scheduler.py
-  - ${code_root}/management_portal/notifications/bus.py
-  - ${code_root}/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_instruction_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/kernel.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/routing.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/bus.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
   related:
   - decision_b820faf42218
   - decision_3fe3cca8fd95
@@ -58,15 +58,15 @@ links:
   - thinking_ca8f397a47de
   - thinking_ab37a18be710
 version:
-  number: 43
-  created_at: '2026-09-03'
+  number: 45
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-30T19:15:58Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-28T17:32:46Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_9edb49ed68fb"
 metaness: 3
 ---
 # Portal 系统架构
@@ -160,16 +160,15 @@ ResourceService  SocietyService       ExecutionService ──→ ExecutionWorker
 
 `tests/cases/test_core_layers.py` 守护这条规则：模块顶部和函数内的 import、`importlib.import_module`、代码解析的模块路径（Provider 适配器、Society RPC Operation 的实现、路由器的内核构造）都计入。仍然向上的导入逐条登记在它的 `ALLOWED` 中并写明原因，修掉后一起删除；除此之外，核心各层之间没有跨两个包的导入环。SocietyService 内部模块的先后由 `test_society_service_layers.py` 规定。
 
-## 持久协议版本与命名兼容
+## 协议没有版本，旧数据直接改写
 
-每个服务按当前契约创建和读取持久数据；产品更名的标签别名与数据结构版本分别处理：
+Portal 的协议只有当前这一版：规范写的就是最新、也是唯一的形式，不存在“不同版本”之间的兼容问题。
 
-- **运行时校验当前结构与版本。** 数据表结构和格式版本必须与当前契约一致；不一致时服务拒绝处理并报告需要迁移，不用字段默认值、旧字段推断或旧位置回退来兼容。
-- **公共格式按完整名称与版本精确匹配。** 当前公共格式写出 `tfi` 标签；共同读取谓词 `schema_matches` 只接受与当前规范期望值精确相同的完整格式名和版本。读取校验不转换内容、不放宽版本、不改写历史记录或摘要，也不授予调用权限。历史地图及已激活投影绑定仍按原始字节和哈希解释。
-- **迁移用独立脚本在维护时进行。** 数据格式改变时，先用 `scripts/` 下的一次性迁移脚本在受控维护中转换，并记录每一项结果。迁移完成、数据已是新格式后，脚本和只读取旧结构的兼容代码一起从仓库删除，迁移过程由 Git 历史保留；同一结构与版本的标签更名也须显式迁移，运行时不保留历史别名。业务服务的启动和请求路径不调用迁移代码。
-- **缺少可靠证据的历史记录保持原样。** 迁移脚本不猜测补全无法确定的字段。
-
-各领域的具体结构版本由其契约常量与领域 Design 维护：执行调度见 decision_7956d7cb4bde，执行输入控制见 decision_6ad0384e020d，对话通知见 decision_edc470e09f5a，Panel 状态见 decision_4bc03b20c30f。系统总览不复制这些易随领域演进变化的版本号。
+- **运行时不核对版本。** 代码不比较数据里的版本号或格式名，也不因它们不一致而拒绝服务；数据里的 `schema` 字符串等只是自述标签，不参与判定。
+- **实现落后于规范时不报错。** 规范先于实现时，实现补上即可，不让系统因此失败。
+- **旧数据改成现在的形式。** 数据不符合当前协议时，用 `scripts/` 下的一次性迁移脚本在维护时改写成当前形式，并记录每一项结果；不写读取旧形式的兼容分支，不用字段默认值、旧字段推断或旧位置回退。迁移完成后，脚本和只读取旧结构的代码从仓库删除，过程由 Git 历史保留；业务服务的启动和请求路径不调用迁移代码。
+- **缺少可靠证据的历史记录保持原样。** 迁移脚本不猜测补全无法确定的字段；历史地图及已激活投影绑定仍按原始字节和哈希解释。
+- **领域 Design 只描述当前结构。** 各领域的结构写在各自的 Design 中，不写“从哪个版本变来”，系统总览也不复制这类细节。
 
 ## 相邻 Design
 
