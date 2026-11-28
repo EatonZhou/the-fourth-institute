@@ -44734,5 +44734,49 @@
   "默认（Provider 未报告档位）": {
     "zh-CN": "默认（Provider 未报告档位）",
     "en": "Default (level not reported by provider)"
+  },
+  "搜索工具": {
+    "en": "Search tools",
+    "zh-CN": "搜索工具"
+  },
+  "正在加载工具设置…": {
+    "en": "Loading tool settings…",
+    "zh-CN": "正在加载工具设置…"
+  },
+  "始终提供": {
+    "en": "Always provided",
+    "zh-CN": "始终提供"
+  },
+  "可选工具": {
+    "en": "Available tools",
+    "zh-CN": "可选工具"
+  },
+  "工具已不存在": {
+    "en": "Tool no longer exists",
+    "zh-CN": "工具已不存在"
+  },
+  "没有匹配的工具。": {
+    "en": "No matching tools.",
+    "zh-CN": "没有匹配的工具。"
+  },
+  "暂时无法读取工具": {
+    "en": "The tool is temporarily unavailable",
+    "zh-CN": "暂时无法读取工具"
+  },
+  "标记为必需": {
+    "en": "Mark as required",
+    "zh-CN": "标记为必需"
+  },
+  "重试发现": {
+    "en": "Retry discovery",
+    "zh-CN": "重试发现"
+  },
+  "草稿尚未保存。点击保存工具设置后生效。": {
+    "en": "Unsaved changes. Save tool settings to apply them.",
+    "zh-CN": "草稿尚未保存。点击保存工具设置后生效。"
+  },
+  "正在加载工具目录…": {
+    "en": "Loading the tool catalog…",
+    "zh-CN": "正在加载工具目录…"
   }
 }

@@ -1,182 +1,102 @@
-'use strict';
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const root = path.resolve(__dirname, '../../..');
-const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, 'management_portal/test_framework/tau_runtime/node_modules/playwright'));
-const source = path.join(root, 'management_portal/static/portal_tool_settings.js');
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const root = path.resolve(__dirname, "../../..");
+const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "management_portal/test_framework/tau_runtime/node_modules/playwright"));
+
 (async () => {
-  const browser = await chromium.launch({headless: true});
+  const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({viewport: {width: 900, height: 800}});
-    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
     await page.setContent('<main id="host"></main>');
-    for (const name of ['portal_state', 'portal_text', 'portal_i18n']) await page.addScriptTag({path: path.join(root, `management_portal/static/${name}.js`)});
     await page.evaluate(() => {
-      window.calls = []; window.confirmResult = false; window.conflict = false; window.invalidations = [];
-      window.PortalUI = {confirm: async () => window.confirmResult};
-      window.PortalResidentProjection = {invalidate: id => invalidations.push(['projection', id])};
-      window.PortalResidentRuntimeController = {invalidate: id => invalidations.push(['runtime', id])};
-      window.config = {schema: 'tfi.resident-capabilities.v1', skills: [{ref: 'skill_hidden', enabled: true, required: false}], tools: [{ref: 'builtin:hidden', enabled: true, required: true}], mcp: [{ref: 'article_connection/file/mcp.json', enabled: false, required: false, tools: ['legacy']}]};
-      const response = id => ({schema: 'tfi.tool-settings.v1', applications: [{ref: 'application:paper2', name: 'Paper2', description: '<img src=x onerror=alert(1)>', input_schema: {type: 'object'}}], ...(id ? {resident: {resident_id: id, runtime_settings_resident_id: id === 'editable' ? 'router' : id, runtime_settings_access: 'available', title: id, can_edit: id !== 'readonly', settings_revision: 'rev1', capability_config: structuredClone(config)}} : {})});
+      window.PortalI18n = {t: String, text: (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ""), "")};
+      window.PortalUI = {confirm: async () => false};
+      window.calls = [];
+      window.readOnly = false;
+      window.conflict = true;
+      window.failDiscovery = true;
       window.PortalAPI = {
-        get: async (url, options) => {
-          calls.push(['get', url]); const id = url.includes('?') ? decodeURIComponent(url.split('=')[1]) : '';
-          if (id === 'slow') return new Promise(resolve => { window.resolveSlow = () => resolve(response(id)); });
-          return response(id);
-        },
+        get: async () => ({
+          resident: {
+            runtime_settings_access: "available", runtime_settings_resident_id: "resident_000000000002",
+            can_edit: !window.readOnly, settings_revision: "r1",
+            always_provided_tools: [{ref: "tool_000000000001", name: "hatg_instruction"}],
+            capability_config: {tools: [
+              {ref: "tool_000000000002", enabled: true, required: true, capabilities: ["old"]},
+              {ref: "tool_000000000005", enabled: true, required: false}
+            ], skills: [{ref: "skill_000000000001", enabled: true, required: false}]},
+          },
+          missing_tool_refs: ["tool_000000000005"],
+        }),
         post: async (url, body) => {
-          calls.push(['discover', body]);
-          return {ref: body.ref, title: 'My connection', tools: [{name: 'custom.read', description: 'Read custom data', inputSchema: {type: 'object'}}]};
+          window.calls.push({url, body});
+          if (window.failDiscovery) { window.failDiscovery = false; throw new Error("MCP unavailable"); }
+          return {ref: body.ref, title: "Example MCP", transport_type: "stdio", tools: [{name: "new"}]};
         },
-        request: async (url, options) => {
-          calls.push(['save', structuredClone(options.body)]);
-          if (conflict) throw Object.assign(new Error('conflict'), {status: 409});
-          if (window.deferSave) await new Promise(resolve => {window.resolveSave = resolve;});
-          return {settings: {capability_config: options.body.capability_config}, settings_revision: 'rev2', application: {items: []}};
+        request: async (url, {body}) => {
+          window.calls.push({url, body});
+          if (window.conflict) { window.conflict = false; throw Object.assign(new Error("Conflict"), {status: 409}); }
+          return {settings: {capability_config: body.capability_config}, settings_revision: "r2"};
         },
       };
-      window.PortalInstructionClient = {execute: async (name, args) => {calls.push(['search', args]); return {residents: [{resident_id: args.q, title: args.q}]};}};
+      window.PortalInstructionClient = {
+        execute: async (name, args) => {
+          window.calls.push({name, args});
+          const mcp = {resource_id: "tool_000000000002", title: "Example MCP", mount_type: "mcp"};
+          if (name === "ResolveResource") return {resource: mcp};
+          if (args.cursor) return {items: [{resource_id: "tool_000000000003", title: "More tools"}]};
+          return args.q ? {items: []} : {items: [mcp], next_cursor: "second"};
+        },
+      };
     });
-    await page.addScriptTag({path: source});
-    const mount = id => page.evaluate(id => {
-      window.panel?.destroy();
-      window.panel = PortalToolSettings.mount(document.querySelector('#host'), {residentId: id});
-    }, id);
-    const select = async id => {
-      await mount(id);
-      await page.waitForFunction(id => document.querySelector('#host strong')?.textContent.includes(id), id);
-    };
-    if (process.argv.includes('--corrections')) {
-      await page.evaluate(() => {
-        window.confirmations = [];
-        PortalUI.confirm = async options => { confirmations.push(options); return confirmResult; };
-        config.tools.push({ref: 'application:retired', enabled: true, required: true},
-          {ref: 'application:unavailable', enabled: false, required: false});
-        window.pendingDiscovery = [];
-        PortalAPI.post = (url, body, options) => new Promise((resolve, reject) => {
-          pendingDiscovery.push({ref: body.ref, signal: options.signal, resolve, reject});
-        });
-      });
-      await select('editable');
-      const retired = page.locator('.toolSettingsCard').filter({hasText: 'application:retired'});
-      const unavailable = page.locator('.toolSettingsCard').filter({hasText: 'application:unavailable'});
-      assert.match(await retired.textContent(), /当前目录未提供/);
-      assert.equal(await retired.locator('details').count(), 0);
-      assert.equal(await unavailable.getByLabel('启用', {exact: true}).isChecked(), false);
-      assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), false);
-      assert.equal(await page.evaluate(() => calls.filter(c => c[0] === 'save').length), 0);
-      await retired.getByLabel('启用', {exact: true}).uncheck();
-      assert.equal(await retired.getByLabel('必须可用').isChecked(), false);
-      await unavailable.getByRole('button', {name: '撤销注册'}).click();
-      await page.evaluate(() => {conflict = true;});
-      await page.getByRole('button', {name: '保存工具设置'}).click();
-      const status = page.locator('#host > [role="status"]');
-      await status.filter({hasText: '草稿已保留'}).waitFor();
-      assert.match(await status.textContent(), /重新加载最新设置后重新选择/);
-      assert.doesNotMatch(await status.textContent(), /重试保存/);
-      assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), true);
-      const submitted = await page.evaluate(() => calls.filter(c => c[0] === 'save').at(-1)[1]);
-      assert.deepEqual(submitted.capability_config.tools.find(row => row.ref === 'application:retired'),
-        {ref: 'application:retired', enabled: false, required: false});
-      assert.equal(submitted.capability_config.tools.some(row => row.ref === 'application:unavailable'), false);
-      const reads = await page.evaluate(() => calls.filter(c => c[0] === 'get').length);
-      await page.getByRole('button', {name: '重新加载'}).click();
-      assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), true);
-      assert.equal(await page.evaluate(() => calls.filter(c => c[0] === 'get').length), reads);
-      assert.equal(await page.evaluate(() => confirmations.length), 1);
-      await page.evaluate(() => {confirmResult = true; conflict = false;});
-      await page.getByRole('button', {name: '重新加载'}).click();
-      await retired.getByLabel('启用', {exact: true}).waitFor();
-      assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), false);
-      assert.equal(await retired.getByLabel('启用', {exact: true}).isChecked(), true);
-      assert.equal(await page.evaluate(() => confirmations.length), 2);
-      const custom = page.getByLabel('添加自定义 MCP 连接资源地址');
-      const discover = page.getByRole('button', {name: '发现工具', exact: true});
-      await custom.fill('connection-a'); await discover.click(); await discover.click();
-      await custom.fill('connection-b'); await discover.click();
-      assert.deepEqual(await page.evaluate(() => pendingDiscovery.map(row => row.signal.aborted)), [true, false, false]);
-      // Deliberately ignore abort in the mock: stale success/error must still be rejected by the owner.
-      await page.evaluate(() => {
-        pendingDiscovery[1].resolve({ref: 'connection-a', title: 'Latest A', tools: [{name: 'a.latest'}]});
-        pendingDiscovery[2].resolve({ref: 'connection-b', title: 'Independent B', tools: [{name: 'b.latest'}]});
-      });
-      await page.getByLabel('a.latest', {exact: true}).waitFor();
-      await page.getByLabel('b.latest', {exact: true}).waitFor();
-      await page.evaluate(async () => {
-        pendingDiscovery[0].resolve({ref: 'connection-a', title: 'Stale A', tools: [{name: 'a.stale'}]});
-        await new Promise(resolve => setTimeout(resolve, 0));
-      });
-      assert.equal(await page.getByText('Stale A', {exact: true}).count(), 0);
-      await page.getByLabel('a.latest', {exact: true}).waitFor();
-      await custom.fill('connection-a'); await discover.click(); await discover.click();
-      await page.evaluate(() => pendingDiscovery[4].resolve({ref: 'connection-a', title: 'Newest A', tools: [{name: 'a.newest'}]}));
-      await page.getByLabel('a.newest', {exact: true}).waitFor();
-      await page.evaluate(async () => {pendingDiscovery[3].reject(new Error('stale failure')); await new Promise(resolve => setTimeout(resolve, 0));});
-      assert.doesNotMatch(await status.textContent(), /stale failure/);
-      await page.getByLabel('b.latest', {exact: true}).waitFor();
-      assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), false);
-      assert.equal(await page.evaluate(() => calls.filter(c => c[0] === 'save').length), 1);
-      assert.deepEqual(errors, []);
-      console.log('PASS corrections: same-ref cancellation plus stale success/error guard; independent refs; 409 draft preserved and reload deny/confirm; missing catalog application visibility, no schema/autoactivation, disable/revoke in explicit CAS');
-      return;
-    }
-    await mount('readonly');
-    await page.getByText('Paper2', {exact: true}).waitFor();
-    assert.equal(await page.locator('img').count(), 0);
-    assert.equal(await page.getByRole('button', {name: '注册', exact: true}).isDisabled(), true);
-    assert.equal(await page.evaluate(() => calls.filter(c => c[0] === 'save' || c[0] === 'discover').length), 0);
-    await select('readonly');
-    assert.equal(await page.getByRole('button', {name: '注册', exact: true}).isDisabled(), true);
-    await select('editable');
-    await page.getByRole('button', {name: '注册', exact: true}).click();
-    const app = page.locator('.toolSettingsCard').filter({hasText: 'Paper2'});
-    await app.getByLabel('必须可用').check(); await app.getByLabel('启用', {exact: true}).uncheck();
-    assert.equal(await app.getByLabel('必须可用').isChecked(), false);
-    assert.equal(await app.getByLabel('必须可用').isDisabled(), true);
-    await page.getByRole('button', {name: '重新加载'}).click(); // confirmation denies
+    await page.addScriptTag({path: path.join(root, "management_portal/static/portal_tool_settings.js")});
+    await page.evaluate(() => { window.panel = PortalToolSettings.mount(document.querySelector("#host"), {residentId: "resident_000000000001"}); });
+    await page.getByText("hatg_instruction", {exact: true}).waitFor();
+    await page.getByText("工具已不存在", {exact: true}).waitFor();
+    await page.getByRole("button", {name: "加载更多"}).click();
+    await page.getByText("More tools", {exact: true}).waitFor();
+    const mcp = page.locator('[data-tool-ref="tool_000000000002"]');
+    const gone = page.locator('[data-tool-ref="tool_000000000005"]');
+    await mcp.getByRole("button", {name: "发现工具"}).click();
+    await mcp.getByText("MCP unavailable").waitFor();
+    await mcp.getByRole("button", {name: "重试发现"}).click();
+    await mcp.getByRole("checkbox", {name: "new"}).waitFor();
+    assert.equal(await mcp.getByRole("checkbox", {name: "new"}).isChecked(), false);
+    await mcp.getByRole("checkbox", {name: "old"}).click();
+    await gone.getByRole("button", {name: "移除"}).click();
+    await page.getByRole("button", {name: "保存工具设置"}).click();
+    await page.getByText(/草稿已保留/).waitFor();
+    await page.getByRole("button", {name: "重新加载"}).click();
     assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), true);
-    assert.match(await page.locator('#host > strong').textContent(), /editable/);
-    await page.getByRole('button', {name: '保存工具设置'}).click();
-    const first = await page.evaluate(() => calls.filter(c => c[0] === 'save').at(-1)[1]);
-    assert.equal(first.resident_id, 'router'); assert.equal(first.expected_revision, 'rev1');
-    assert.deepEqual(first.capability_config.skills, [{ref: 'skill_hidden', enabled: true, required: false}]);
-    assert.deepEqual(first.capability_config.tools[0], {ref: 'builtin:hidden', enabled: true, required: true});
-    assert.deepEqual(first.capability_config.mcp[0].tools, ['legacy']);
-    assert.deepEqual(first.capability_config.tools[1], {ref: 'application:paper2', enabled: false, required: false});
-    await page.getByLabel('添加自定义 MCP 连接资源地址').fill('article_custom/file/mcp.json');
-    await page.getByRole('button', {name: '发现工具', exact: true}).click();
-    assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), false);
-    await page.getByLabel('custom.read', {exact: true}).check();
-    assert.equal(await page.evaluate(() => calls.find(([kind]) => kind === 'discover')[1].resident_id), 'router');
-    await page.evaluate(() => {window.conflict = true;});
-    await page.getByRole('button', {name: '保存工具设置'}).click();
-    await page.getByRole('status').filter({hasText: '草稿已保留'}).waitFor();
-    assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), true);
-    await page.getByRole('button', {name: '重新加载'}).click();
-    assert.equal(await page.evaluate(() => panel.hasUnsavedChanges()), true);
-    await page.evaluate(() => {window.conflict = false;});
-    await page.getByRole('button', {name: '保存工具设置'}).click();
-    const customSaved = await page.evaluate(() => calls.filter(c => c[0] === 'save').at(-1)[1]);
-    assert.equal(customSaved.expected_revision, 'rev2');
-    assert.deepEqual(customSaved.capability_config.mcp[1].tools, ['custom.read']);
-    await app.getByRole('button', {name: '撤销注册'}).click();
-    await page.evaluate(() => {window.deferSave = true;});
-    await page.getByRole('button', {name: '保存工具设置'}).click();
-    await page.waitForFunction(() => !!window.resolveSave);
-    await page.evaluate(() => {panel.destroy(); resolveSave();});
-    await page.waitForFunction(() => invalidations.length === 9);
-    assert.equal(await page.locator('#host').textContent(), '');
-    await select('slow');
-    await select('fast');
-    await page.evaluate(() => resolveSlow());
-    assert.match(await page.locator('#host > strong').textContent(), /fast/);
-    await page.evaluate(() => panel.destroy());
-    await select('editable');
-    assert.equal(await page.getByPlaceholder('搜索 Resident 名称或 ID').count(), 0);
-    assert.equal(await page.evaluate(() => calls.filter(c => c[0] === 'search').length), 0);
-    assert.equal(await page.evaluate(() => calls.some(c => c[0] === 'get' && c[1] === '/api/tool-settings')), false);
+    await page.getByRole("button", {name: "保存工具设置"}).click();
+    await page.getByText(/配置已保存/).waitFor();
+    const calls = await page.evaluate(() => window.calls);
+    const writes = calls.filter(call => call.url === "/api/tool-settings");
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1].body, {
+      resident_id: "resident_000000000002", expected_revision: "r1",
+      capability_config: {
+        tools: [{ref: "tool_000000000002", enabled: true, required: true, capabilities: []}],
+        skills: [{ref: "skill_000000000001", enabled: true, required: false}],
+      },
+    });
+    assert.deepEqual(calls.find(call => call.url?.endsWith("/discover")).body, {
+      resident_id: "resident_000000000002", ref: "tool_000000000002",
+    });
+    await page.evaluate(() => {
+      panel.destroy();
+      window.readOnly = true;
+      window.panel = PortalToolSettings.mount(document.querySelector("#host"), {residentId: "resident_000000000001"});
+    });
+    await page.getByText("hatg_instruction", {exact: true}).waitFor();
+    assert.equal(await page.getByRole("button", {name: "保存工具设置"}).isDisabled(), true);
+    await mcp.getByRole("button", {name: "发现工具"}).waitFor();
+    assert.equal(await mcp.getByRole("button", {name: "发现工具"}).isDisabled(), true);
     assert.deepEqual(errors, []);
-    console.log('PASS: directory, XSS text, readonly, explicit registration/disable/revoke, required invariant, draft protection, complete config preservation, discover-only and exact selection, CAS409/retry, cache invalidation, destroyed write, stale read, fixed Resident with no target search');
-  } finally {await browser.close();}
-})().catch(error => {console.error(error); process.exitCode = 1;});
+    console.log("PASS: Tool Settings pagination, explicit discovery/retry, missing refs, CAS draft, router and read-only");
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

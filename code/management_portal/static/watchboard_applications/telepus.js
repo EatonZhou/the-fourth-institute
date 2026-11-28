@@ -139,7 +139,7 @@
                 <span class="watchboardNotificationSettings">
                   <label><input type="checkbox" data-weixin-notification="mention" data-weixin-user="${esc(userId)}" ${user.notifications?.mention ? "checked" : ""} ${user.can_manage && status === "active" ? "" : "disabled"}> 聊天室 @ 我</label>
                   <label>待我回答 <select data-weixin-notification="question" data-weixin-user="${esc(userId)}" ${user.can_manage && status === "active" ? "" : "disabled"}>
-                    ${[["each", "逐条提醒"], ["digest", "每 30 分钟摘要"], ["off", "关闭"]].map(([value, label]) => window.PortalI18n.html`<option value="${value}" ${(user.notifications?.question || "off") === value ? "selected" : ""}>${esc(window.PortalI18n.t(label))}</option>`)}
+                    ${[["each", "逐条提醒"], ["digest", "每 30 分钟摘要"], ["off", "关闭提醒"]].map(([value, label]) => window.PortalI18n.html`<option value="${value}" ${(user.notifications?.question || "off") === value ? "selected" : ""}>${esc(window.PortalI18n.t(label))}</option>`)}
                   </select></label>
                   <label><input type="checkbox" data-weixin-notification="lineage_failure" data-weixin-user="${esc(userId)}" ${user.notifications?.lineage_failure !== false ? "checked" : ""} ${user.can_manage && status === "active" ? "" : "disabled"}> Lineage 自动执行失败</label>
                 </span>

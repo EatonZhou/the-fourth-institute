@@ -186,6 +186,6 @@
   "请填写 Telegram id token。": {"en": "Enter the Telegram id token.", "zh-CN": "请填写 Telegram id token。"},
   "逐条提醒": {"en": "One by one", "zh-CN": "逐条提醒"},
   "每 30 分钟摘要": {"en": "Digest every 30 minutes", "zh-CN": "每 30 分钟摘要"},
-  "关闭": {"en": "Off", "zh-CN": "关闭"},
+  "关闭提醒": {"en": "Off", "zh-CN": "关闭提醒"},
   "Lineage 自动执行失败": {"en": "Lineage automatic failures", "zh-CN": "Lineage 自动执行失败"}
 }

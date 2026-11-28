@@ -10,6 +10,8 @@
     let destroyed = false, generation = 0;
     let data = null, draft = null, baseline = "", saving = false, loading = false, confirming = false;
     const reads = new Set(), discovered = new Map(), discoveries = new Map();
+    const selectedTools = new Map(), lookupFailures = new Map();
+    let candidates = new Map(), cursor = "", catalogRead, searching = false, searchTimer;
     const dirty = () => !!draft && JSON.stringify(draft) !== baseline;
     const current = epoch => !destroyed && epoch === generation;
     const runtimeTarget = () => data?.resident?.runtime_settings_access === "available"
@@ -26,7 +28,6 @@
       el.type = "button"; el.disabled = disabled; el.addEventListener("click", action); return el;
     }
     root.classList.add("toolSettings");
-    const intro = node("p", "为当前 Resident 注册、停用或撤销工具，修改后点击保存。注册不授予资源权限，实际执行仍按 Resident 权限。");
     const target = node("strong", selected);
     const status = node("p"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
     const content = node("div");
@@ -34,23 +35,44 @@
     const save = button("保存工具设置", saveDraft, true);
     const reload = button("重新加载", () => load());
     actions.append(save, reload);
-    const customLabel = node("label", "添加自定义 MCP 连接资源地址", "portalField");
-    const custom = node("input"); custom.type = "text"; custom.placeholder = t("资源 ID 或资源文件地址"); customLabel.append(custom);
-    const discoverButton = button("发现工具", () => discover(custom.value.trim()), true);
-    const customHelp = node("p", "连接资源由自定义服务提供者或资源区管理，格式为 tfi.mcp-connection.v1。发现仅列出工具，不调用工具，也不自动注册；勾选后保存。");
-    root.replaceChildren(intro, target, status, actions, content, customLabel, discoverButton, customHelp);
+    const filter = node("label", "搜索工具", "portalField");
+    const query = node("input"); query.type = "search"; filter.append(query);
+    const catalogStatus = node("p"); catalogStatus.setAttribute("role", "status");
+    const more = button("加载更多", () => search(cursor));
+    more.hidden = true;
+    root.replaceChildren(target, status, actions, filter, catalogStatus, content, more);
+    query.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      catalogRead?.abort();
+      catalogRead = null;
+      cursor = ""; candidates = new Map();
+      searching = true;
+      catalogStatus.textContent = "";
+      render();
+      searchTimer = setTimeout(() => void search(), 200);
+    });
     function notice(text) { if (!destroyed) status.textContent = t(text); }
     function update() {
       save.disabled = !editable() || !dirty();
       reload.disabled = saving || loading;
-      custom.disabled = !editable(); discoverButton.disabled = !editable();
+      query.disabled = loading;
+      more.hidden = !cursor;
+      more.disabled = searching;
       target.textContent = selected;
     }
     async function read(callback) {
       const controller = new AbortController(); reads.add(controller);
       try { return await callback(controller.signal); } finally { reads.delete(controller); }
     }
-    function cancelReads() { reads.forEach(controller => controller.abort()); reads.clear(); discoveries.clear(); }
+    function cancelReads() {
+      clearTimeout(searchTimer);
+      catalogRead?.abort();
+      catalogRead = null;
+      searching = false;
+      reads.forEach(controller => controller.abort());
+      reads.clear();
+      discoveries.clear();
+    }
     async function discard() {
       if (!dirty()) return true;
       if (confirming) return false;
@@ -62,27 +84,93 @@
       if (destroyed || saving || (!initial && !await discard()) || destroyed) return;
       cancelReads(); const epoch = ++generation;
       loading = true; data = null; draft = null; baseline = ""; discovered.clear();
-      content.replaceChildren(); notice("正在加载工具目录…"); update();
+      candidates = new Map(); selectedTools.clear(); lookupFailures.clear(); cursor = "";
+      catalogStatus.replaceChildren();
+      content.replaceChildren(); notice("正在加载工具设置…"); update();
       try {
         const result = await read(signal => window.PortalAPI.get(`/api/tool-settings?resident_id=${encodeURIComponent(selected)}`, {signal}));
         if (!current(epoch)) return;
         data = result;
         if (result.resident) {
-          draft = clone(result.resident.capability_config); baseline = JSON.stringify(draft);
+          const config = result.resident.capability_config;
+          if (config) {
+            draft = clone({tools: config.tools, skills: config.skills});
+            baseline = JSON.stringify(draft);
+          }
+          for (const ref of result.missing_tool_refs || []) lookupFailures.set(ref, "工具已不存在");
+          void search();
         }
         notice(result.resident ? (result.resident.can_edit ? "选择工具后请保存。配置保存不表示旧 Session 已装配。" : "此 Resident 的工具设置只读。") : "无法读取此 Resident 的工具设置。");
       } catch (error) { if (current(epoch)) notice(error.message); }
       finally { if (current(epoch)) { loading = false; render(); } }
     }
-    function entry(group, ref) { return draft?.[group]?.find(item => item.ref === ref); }
-    function change(group, ref, values) {
+    async function search(pageCursor = "") {
+      catalogRead?.abort();
+      const request = new AbortController();
+      catalogRead = request;
+      searching = true;
+      catalogStatus.textContent = t("正在加载工具目录…");
+      update();
+      try {
+        const q = query.value.trim();
+        const result = await window.PortalInstructionClient.execute("SearchResources", {
+          resource_type: "tool", q, limit: 50, ...(pageCursor ? {cursor: pageCursor} : {}),
+        }, {signal: request.signal});
+        if (catalogRead !== request || destroyed) return;
+        if (!pageCursor) candidates = new Map();
+        for (const tool of result.items || []) {
+          candidates.set(tool.resource_id, tool);
+          if (entry(tool.resource_id)) {
+            selectedTools.set(tool.resource_id, tool);
+            lookupFailures.delete(tool.resource_id);
+          }
+        }
+        cursor = result.next_cursor || "";
+        catalogStatus.textContent = candidates.size ? "" : t("没有匹配的工具。");
+      } catch (error) {
+        if (catalogRead !== request || destroyed) return;
+        catalogStatus.replaceChildren(node("span", error.message), button("重试", () => search(pageCursor)));
+      } finally {
+        if (catalogRead === request && !destroyed) {
+          catalogRead = null;
+          searching = false;
+          render();
+          void resolveSavedTools();
+        }
+      }
+    }
+    const entry = ref => draft?.tools.find(item => item.ref === ref);
+    async function resolveSavedTools() {
+      const epoch = generation;
+      const missing = (draft?.tools || []).filter(({ref}) => !selectedTools.has(ref) && !lookupFailures.has(ref));
+      // Only persisted selections absent from the current page need a metadata lookup.
+      for (const {ref} of missing) {
+        if (!current(epoch) || selectedTools.has(ref) || lookupFailures.has(ref) || !entry(ref)) continue;
+        lookupFailures.set(ref, "");
+        try {
+          const result = await read(signal => window.PortalInstructionClient.execute("ResolveResource", {address: ref}, {signal}));
+          if (!current(epoch) || !entry(ref) || selectedTools.has(ref)) continue;
+          const tool = result.resource;
+          if (tool) selectedTools.set(ref, {...tool, mount_type: tool.mount_type || tool.mount?.type});
+          else lookupFailures.set(ref, "暂时无法读取工具");
+        } catch (error) {
+          if (current(epoch) && entry(ref) && !selectedTools.has(ref)) {
+            lookupFailures.set(ref, error.code === "instruction.not_found" ? "工具已不存在" : "暂时无法读取工具");
+          }
+        }
+        if (current(epoch)) render();
+      }
+    }
+    function change(tool, values) {
       if (!editable()) return;
-      draft[group] ||= [];
-      let item = entry(group, ref);
-      if (!item) { item = {ref, enabled: true, required: false}; if (group === "mcp") item.tools = []; draft[group].push(item); }
+      let item = entry(tool.resource_id);
+      if (!item) {
+        item = {ref: tool.resource_id, enabled: true, required: false};
+        selectedTools.set(item.ref, tool);
+        draft.tools.push(item);
+      }
       Object.assign(item, values);
       if (!item.enabled) item.required = false;
-      if (item.required) item.enabled = true;
       notice("草稿尚未保存。点击保存工具设置后生效。");
       render();
     }
@@ -90,84 +178,92 @@
       const wrapper = node("label"); const input = node("input"); input.type = "checkbox"; input.checked = checked; input.disabled = disabled;
       input.addEventListener("change", () => action(input.checked)); wrapper.append(input, node("span", label)); return wrapper;
     }
-    function selectionControls(group, ref, container) {
-      const item = entry(group, ref), locked = !editable();
-      if (!item) { container.append(button("注册", () => change(group, ref, {}), locked)); return; }
-      container.append(checkbox("启用", item.enabled !== false, locked, value => change(group, ref, {enabled: value})),
-        checkbox("必须可用", !!item.required, locked || item.enabled === false, value => change(group, ref, {required: value})),
-        button("撤销注册", () => { if (!editable()) return; draft[group] = draft[group].filter(row => row.ref !== ref); render(); }, locked));
+    function applicationState(ref) {
+      const state = data?.resident?.application?.items?.find(item => item.path === "capability_config.tools" && item.ref === ref)?.status;
+      return {disabled: "已保存：停用", pending_session: "等待新 Session", next_turn: "下一轮应用",
+        unsupported: "当前 Backend 不支持", unknown: "实际装配待确认",
+        pending_compaction_or_session: "等待压缩或新 Session"}[state];
     }
-    function schemaDetails(schema) {
-      const details = node("details"); details.append(node("summary", "输入参数"), node("pre", JSON.stringify(schema || {}, null, 2))); return details;
-    }
-    function applicationState(group, ref) {
-      const state = data?.resident?.application?.items?.find(item => item.path === `capability_config.${group}` && item.ref === ref)?.status;
-      const labels = {disabled: "已保存：停用", pending_session: "等待新 Session", next_turn: "下一轮应用", unsupported: "当前 Backend 不支持", unknown: "实际装配待确认", pending_compaction_or_session: "等待压缩或新 Session"};
-      return node("small", labels[state] || "实际装配状态待确认");
+    function renderTool(tool) {
+      const ref = tool.resource_id, item = entry(ref), locked = !editable();
+      const row = node("section", undefined, "toolSettingsCard");
+      row.dataset.toolRef = ref;
+      row.append(node("strong", tool.title || ref), node("code", ref));
+      if (tool.summary) row.append(node("p", tool.summary));
+      const issue = lookupFailures.get(ref);
+      if (issue) row.append(node("p", issue));
+      const controls = node("div", undefined, "toolSettingsActions");
+      row.append(controls);
+      if (!item) {
+        controls.append(button("选择", () => change(tool, {}), locked));
+        return row;
+      }
+      controls.append(checkbox("启用", item.enabled !== false, locked || !!issue, value => change(tool, {enabled: value})),
+        checkbox("标记为必需", !!item.required, locked || !!issue || item.enabled === false, value => change(tool, {required: value})),
+        button("移除", () => {
+          if (!editable()) return;
+          draft.tools = draft.tools.filter(value => value.ref !== ref);
+          render();
+        }, locked));
+      const application = applicationState(ref);
+      if (application) row.append(node("small", application));
+      const lookup = discovered.get(ref);
+      if (tool.mount_type === "mcp") {
+        controls.append(button(lookup?.error ? "重试发现" : "发现工具", () => discover(ref),
+          locked || discoveries.has(ref)));
+      }
+      if (lookup?.error) row.append(node("p", lookup.error));
+      const capabilities = new Map((lookup?.tools || []).map(value => [value.name, value]));
+      for (const name of new Set([...(item.capabilities || []), ...capabilities.keys()])) {
+        const option = node("div", undefined, "toolSettingsTool");
+        option.append(checkbox(name, !!item.capabilities?.includes(name), locked, checked => {
+          const names = new Set(entry(ref)?.capabilities || []);
+          if (checked) names.add(name); else names.delete(name);
+          change(tool, {capabilities: [...names]});
+        }));
+        if (capabilities.get(name)?.description) option.append(node("p", capabilities.get(name).description));
+        row.append(option);
+      }
+      return row;
     }
     function render() {
       if (destroyed) return;
       content.replaceChildren();
-      content.append(node("h3", "应用工具"));
-      for (const app of data?.applications || []) {
-        const row = node("section", undefined, "toolSettingsCard");
-        row.append(node("strong", app.name || app.ref), node("code", app.ref), node("p", app.description || ""), node("small", app.mutates ? "会修改数据" : "读取工具"), schemaDetails(app.input_schema));
-        const controls = node("div", undefined, "toolSettingsActions"); selectionControls("tools", app.ref, controls); row.append(controls);
-        if (data?.resident) row.append(applicationState("tools", app.ref)); content.append(row);
-      }
-      const catalogRefs = new Set((data?.applications || []).map(app => app.ref));
-      for (const item of draft?.tools || []) {
-        if (!item.ref.startsWith("application:") || catalogRefs.has(item.ref)) continue;
-        const row = node("section", undefined, "toolSettingsCard");
-        row.append(node("strong", item.ref), node("p", "当前目录未提供此应用工具。已保存的选择保持原状，可停用或撤销注册。"));
-        const controls = node("div", undefined, "toolSettingsActions");
-        selectionControls("tools", item.ref, controls);
-        row.append(controls, applicationState("tools", item.ref)); content.append(row);
-      }
-      if (!data?.applications?.length) content.append(node("p", "当前没有可显示的应用工具。"));
       if (runtimeTarget() && runtimeTarget() !== selected) {
-        content.prepend(node("p", window.PortalI18n.text`工具设置属于 ${runtimeTarget()}`, "paneNote"));
+        content.append(node("p", window.PortalI18n.text`工具设置属于 ${runtimeTarget()}`, "paneNote"));
       }
-      content.append(node("h3", "自定义 MCP 工具"));
-      const refs = new Set([...(draft?.mcp || []).map(item => item.ref), ...discovered.keys()]);
-      for (const ref of refs) {
-        const item = entry("mcp", ref), listing = discovered.get(ref), connection = data?.connections?.find(row => row.ref === ref);
-        const row = node("section", undefined, "toolSettingsCard");
-        row.append(node("strong", listing?.title || connection?.title || ref), node("code", ref));
-        const controls = node("div", undefined, "toolSettingsActions"); selectionControls("mcp", ref, controls);
-        controls.append(button("刷新工具目录", () => discover(ref), !editable())); row.append(controls);
-        row.append(applicationState("mcp", ref));
-        if (item && !item.tools?.length) row.append(node("p", "尚未选择工具，此连接不会装配工具。请发现后勾选所需工具。"));
-        const names = new Set([...(item?.tools || []), ...(listing?.tools || []).map(tool => tool.name)]);
-        for (const name of names) {
-          const tool = listing?.tools?.find(tool => tool.name === name);
-          const toolRow = node("div", undefined, "toolSettingsTool");
-          toolRow.append(checkbox(name, !!item?.tools?.includes(name), !editable(), checked => {
-            const names = new Set(entry("mcp", ref)?.tools || []); if (checked) names.add(name); else names.delete(name);
-            change("mcp", ref, {tools: [...names]});
-          }));
-          if (tool) toolRow.append(node("p", tool.description || ""), schemaDetails(tool.inputSchema));
-          else toolRow.append(node("small", "已保存的选择；尚未发现或当前目录未返回此工具。"));
-          row.append(toolRow);
-        }
-        content.append(row);
+      const always = data?.resident?.always_provided_tools || [];
+      const fixed = new Set(always.map(tool => tool.ref));
+      content.append(node("h3", "始终提供"));
+      for (const {name, ref} of always) content.append(node("p", name || ref));
+      content.append(node("h3", "可选工具"));
+      for (const {ref} of draft?.tools || []) {
+        if (!fixed.has(ref)) content.append(renderTool(selectedTools.get(ref) || {resource_id: ref}));
+      }
+      for (const [ref, tool] of candidates) {
+        if (!entry(ref) && !fixed.has(ref)) content.append(renderTool(tool));
       }
       update();
     }
     async function discover(ref) {
-      if (!editable() || !ref) { if (!ref) notice("请输入 MCP 连接资源地址。"); return; }
+      if (!editable() || !entry(ref) || discoveries.has(ref)) return;
       const epoch = generation;
-      discoveries.get(ref)?.abort();
       const controller = new AbortController();
       discoveries.set(ref, controller); reads.add(controller);
+      render();
       const latest = () => current(epoch) && discoveries.get(ref) === controller;
-      notice("正在发现工具…");
       try {
         const result = await window.PortalAPI.post("/api/tool-settings/discover", {resident_id: runtimeTarget(), ref}, {signal: controller.signal});
-        if (!latest()) return;
-        discovered.set(result.ref, result); render(); notice("工具目录已加载。勾选工具后保存才会注册。");
-      } catch (error) { if (latest()) notice(error.message); }
-      finally { reads.delete(controller); if (discoveries.get(ref) === controller) discoveries.delete(ref); }
+        if (latest() && result.ref === ref) discovered.set(ref, result);
+      } catch (error) {
+        if (latest()) discovered.set(ref, {...discovered.get(ref), error: error.message});
+      } finally {
+        reads.delete(controller);
+        if (latest()) {
+          discoveries.delete(ref);
+          render();
+        }
+      }
     }
     async function saveDraft() {
       if (!editable() || !dirty()) return;
@@ -180,7 +276,8 @@
         window.PortalResidentRuntimeController?.invalidate?.(id);
         if (sourceId !== id) window.PortalResidentProjection?.invalidate?.(sourceId);
         if (!current(epoch)) return;
-        draft = clone(result.settings?.capability_config || snapshot); baseline = JSON.stringify(draft);
+        const config = result.settings?.capability_config || snapshot;
+        draft = clone({tools: config.tools, skills: config.skills}); baseline = JSON.stringify(draft);
         data.resident.settings_revision = result.settings_revision; data.resident.application = result.application;
         notice("配置已保存；旧 Session 的实际装配状态待确认。新设置按后端应用时机生效。");
       } catch (error) {
