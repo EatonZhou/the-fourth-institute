@@ -888,8 +888,6 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="Run TFI Portal SocietyService")
     root.add_argument("--check-isa-name-migration", action="store_true",
                       help="Report unsettled Effect work blocking the ISA name cutover, then exit")
-    root.add_argument("--check-tool-migration", action="store_true",
-                      help="Read-only check for old Tool choices in in-flight snapshots, then exit")
     root.add_argument("--socket", type=Path, default=society_service_socket())
     root.add_argument(
         "--housekeeping-seconds",
@@ -916,11 +914,6 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = parser().parse_args()
-    if args.check_tool_migration:
-        from .resident_tool_migration import check
-        report = check()
-        print(json.dumps(report, sort_keys=True))
-        return 2 if report['blocked_count'] else 0
     if args.check_isa_name_migration:
         from .instruction_name_migration import check
 

@@ -19,12 +19,6 @@ from management_common.code_environment import runtime_python
 
 SHARED = ("resource", "execution", "society", "worker")
 
-TOOL_CONTRACT_OWNERS = frozenset({
-    "management_portal/execution/resident_capability_settings.py",
-    "management_portal/execution/tool_migration_preflight.py",
-    "management_portal/society_service/resident_tool_migration.py",
-})
-
 # These owners change persisted permission identities or executable definitions.
 # Their implementation can change without changing the old-name mapping table.
 PERSISTENT_CONTRACT_OWNERS = frozenset({
@@ -36,7 +30,7 @@ PERSISTENT_CONTRACT_OWNERS = frozenset({
     "management_portal/society_service/isa_definition_normalization.py",
     "management_portal/society_service/isa_contract_migration.py",
     "management_portal/society_service/facade_members.py",
-}) | TOOL_CONTRACT_OWNERS
+})
 
 
 def configured_root():
@@ -296,44 +290,6 @@ def restart(root, deployment, components=None, *, force_worker_restart=True):
     return result
 
 
-def _tool_preflight(root):
-    from management_portal.service_runtime import clean_environment
-    os.environ["PORTAL_DATABASE_URL"] = clean_environment(load(root))["PORTAL_DATABASE_URL"]
-    from management_portal.society_service.resident_tool_migration import check
-    report = check()
-    if report["blocked_count"]:
-        raise RuntimeError("Tool cutover has pending legacy selections: " + json.dumps(report))
-
-
-def _migrate_tool_settings(root):
-    from management_portal.service_runtime import clean_environment
-    from scripts.migrate_resident_tools import run
-    os.environ["PORTAL_DATABASE_URL"] = clean_environment(load(root))["PORTAL_DATABASE_URL"]
-    return run(root / 'runtime' / ('tool-migration-' + uuid.uuid4().hex + '.json'))
-
-
-def _confirm_worker_stopped(unit):
-    # The installed Worker unit contains the manager and all its generations.
-    # systemctl stop is synchronous; check its result and the entire cgroup.
-    properties = ('LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'KillMode', 'ControlGroup')
-    status = dict(line.split('=', 1) for line in control(
-        'show', unit, '--all', '--property=' + ','.join(properties)).splitlines() if '=' in line)
-    expected = dict(LoadState='loaded', ActiveState='inactive', SubState='dead',
-                    Result='success', MainPID='0', KillMode='control-group')
-    if any(status.get(k) != v for k, v in expected.items()) or 'ControlGroup' not in status:
-        raise RuntimeError(f"Worker stop is unconfirmed: {status}")
-    if status['ControlGroup']:
-        events = Path('/sys/fs/cgroup') / status['ControlGroup'].lstrip('/') / 'cgroup.events'
-        try:
-            population = dict(line.split() for line in events.read_text().splitlines())
-        except FileNotFoundError:
-            if events.parent.exists() or not Path('/sys/fs/cgroup/cgroup.controllers').is_file():
-                raise
-        else:
-            if population.get('populated') != '0':
-                raise RuntimeError(f"Worker cgroup still populated: {unit}")
-
-
 def activate(root, paths, commit, *, initial=False):
     from management_common import loaded_modules
     from management_common.service_components import FUNCTIONAL_MODULES
@@ -341,9 +297,6 @@ def activate(root, paths, commit, *, initial=False):
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
     cutover = initial or any(str(path).removeprefix('code/') in PERSISTENT_CONTRACT_OWNERS
                              for path in paths)
-    tool_cutover = any(str(path).removeprefix('code/') in TOOL_CONTRACT_OWNERS for path in paths)
-    if tool_cutover:
-        _tool_preflight(root)
     components = (list((*managed, "web", "dev-web", "gateway")) if cutover
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
     # Code activation never stops PostgreSQL, NATS or provider account services.
@@ -366,27 +319,17 @@ def activate(root, paths, commit, *, initial=False):
         # readers/writers. Stop ingress first, then drain every selected owner
         # before the first new process can run its startup migration. systemctl
         # stop waits for shutdown; failure deliberately prevents all restarts.
-        # Tool migration also fences Worker writers. Other cutovers use handoff.
+        # Worker owns claimed provider processes, not permission rows: retain
+        # its usual generation handoff rather than interrupting executions.
         for component in reversed(selected):
-            if component == 'worker' and not tool_cutover:
+            if component == 'worker':
                 continue
             control('stop', prefix + '-' + component + '.service')
             quiesced.append(component)
-        if tool_cutover:
-            # Recheck once every old submission/settings writer has stopped.
-            _confirm_worker_stopped(prefix + '-worker.service')
-            _tool_preflight(root)
     completed = []
-    tool_migration = None
     for component in selected:
         unit = prefix + '-' + component + '.service'
-        if component == 'society' and tool_cutover:
-            # Resource and Execution are available, but all configuration and
-            # submission writers remain stopped until this rewrite commits.
-            tool_migration = _migrate_tool_settings(root)
-        if component == "worker" and tool_cutover:
-            control("start", unit)
-        elif component == "worker":
+        if component == "worker":
             # Preserve claimed executions through the manager's handoff protocol.
             control("kill", "--kill-whom=main", "--signal=HUP", unit)
         else:
@@ -397,8 +340,6 @@ def activate(root, paths, commit, *, initial=False):
     checks = {name: health(entry["web_port"], name) for name, entry in manifest.deployments.items()}
     checks["public"] = health(manifest.document["network"]["entry_port"])
     result = {"ok": True, "commit": commit, "components": completed, "quiesced": quiesced, "health": checks}
-    if tool_cutover:
-        result['tool_migration'] = tool_migration
     write(root / "runtime/development-activation.json", result)
     return result
 
