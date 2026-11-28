@@ -48,6 +48,37 @@ def list_tools():
     return list(get_registry_store().documents(COLLECTION).values())
 
 
+def ensure_builtin_tools(declarations):
+    """Reconcile code declarations under the shared collection lock.
+
+    Unchanged and retired declarations retain their IDs, revisions and audit.
+    The unique key index and database lock also cover separate startup processes.
+    This is an internal code-owner operation, not a public mutation field.
+    """
+    from .tool_contracts import normalize_fields
+    content = {key: normalize_fields(fields) for key, fields in declarations.items()}
+    if any(not key.startswith('portal:') or not key.removeprefix('portal:') for key in content):
+        raise ValueError('Builtin Tool requires a Portal key')
+    store = _registry()
+    with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
+        records = writer.documents(COLLECTION)
+        by_key = {record['tool_key']: record for record in records.values() if record.get('tool_key')}
+        for key, fields in content.items():
+            current = by_key.get(key)
+            if current is not None and all(current.get(name) == fields.get(name)
+                                           for name in ('title', 'description', 'usage', 'mount')):
+                continue
+            now = datetime.now(timezone.utc).isoformat()
+            identifier = current['resource_id'] if current else get_resource_type_registry().new_id('tool', records)
+            record = {'resource_id': identifier, 'resource_type': 'tool', 'tool_key': key, **fields,
+                      'version': current['version'] + 1 if current else 1,
+                      'created_at': current['created_at'] if current else now, 'updated_at': now}
+            writer.put(COLLECTION, identifier, record)
+            _audit(writer, record, actor='service:resource', operation='builtin_update' if current else 'builtin_register')
+            records[identifier] = by_key[key] = record
+    return by_key
+
+
 def _mutable(record):
     if record.get("tool_key"):
         raise ResourceOperationError("resource.tool_builtin_readonly", "Portal 内置工具由代码维护，不能修改或撤销", 403)

@@ -29,7 +29,11 @@ def initialize(engineering):
         with connection.transaction():
             result = apply_defaults(manifest, connection, instance, site_config_path=instance.root / 'site.json')
             result['directory_dependencies'] = initialize_directory_dependencies(connection)
-            return result
+    # After the installer transaction commits, reconcile code-owned identities
+    # even for an installation that deliberately leaves its services stopped.
+    from management_portal.resources.providers.tool import ensure_portal_tools
+    result['portal_tools'] = {key: record['resource_id'] for key, record in ensure_portal_tools().items()}
+    return result
 
 
 def initialize_directory_dependencies(connection):

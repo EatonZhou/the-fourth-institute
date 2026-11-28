@@ -523,6 +523,8 @@ def main() -> int:
     loaded_modules.track()
     gc.set_threshold(*COLLECTOR_THRESHOLDS)
     args = parser().parse_args()
+    from .providers.tool import ensure_portal_tools
+    ensure_portal_tools()
     server = ResourceServiceServer(args.socket)
     serve_until_stopped(server)
     return 0

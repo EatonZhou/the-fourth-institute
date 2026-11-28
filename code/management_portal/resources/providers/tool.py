@@ -8,6 +8,35 @@ from .. import tool_store
 from ..tool_contracts import REGISTER_CONTRACT, UPDATE_CONTRACT
 
 
+def ensure_portal_tools():
+    """Register installed code tools and return stable tool_key -> record.
+
+    Keys follow application refs; mount names follow the actual model functions.
+    Historical keys stay in the store and in this mapping after code removal.
+    """
+    from management_portal.application_tool_contracts import tool_declarations
+    from management_portal.execution.harness_isa_tool import ResidentIsaTool
+
+    def fields(name, description, schema, constraints=None):
+        usage = f'调用 {name}，参数遵循以下 JSON Schema：\n' + json.dumps(schema, ensure_ascii=False, separators=(',', ':'))
+        if constraints:
+            usage += '\n字段组合约束：' + json.dumps(constraints, ensure_ascii=False, separators=(',', ':'))
+        return {'title': name, 'description': description, 'usage': usage,
+                'mount': {'type': 'portal', 'name': name}}
+
+    # Construct only the declaration; no invocation, caller lookup or network IO.
+    isa = ResidentIsaTool().tool('')
+    declarations = {'portal:hatg_instruction': fields(isa.name, isa.description, isa.input_schema)}
+    for ref, declaration in tool_declarations().items():
+        key = 'portal:' + ref.removeprefix('application:')
+        if key in declarations:
+            raise ValueError(f'Duplicate builtin Tool key: {key}')
+        schema = declaration.schema()
+        constraints = {key: schema[key] for key in ('one_of', 'any_of') if schema[key]}
+        declarations[key] = fields(declaration.name, declaration.description, schema['input_schema'], constraints)
+    return tool_store.ensure_builtin_tools(declarations)
+
+
 def install_resolver(service):
     def resolve(address, **_context):
         if "/" in address:
