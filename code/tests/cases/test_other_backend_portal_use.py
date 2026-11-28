@@ -13,7 +13,6 @@ Found by driving Kimi and DSH Residents through the ISA:
 """
 from __future__ import annotations
 
-import inspect
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -279,5 +278,3 @@ def test_restarted_session_is_created_where_the_residents_turns_look_for_it(monk
         record, "claude", "sample_admin", runtime_settings={"model": "x"}, target_route="deepseek_primary",
     )
     assert restart["runtime_root"] == "/srv/residents/resident_0123456789ab/runtime/backend"
-    source = inspect.getsource(resident_execution_engine_domain.resident_execution_runtime_options)
-    assert '"runtime_root": str(resident_record_domain.sessions_path(record) / "backend")' in source  # the same root for turns

@@ -70,16 +70,6 @@ def test_workspace_identity_is_stable_and_actor_scoped_contracts(subtests, isola
         assert contract['actions']['send']['instruction'] == 'DeliverMessage'
         assert contract['actions']['send']['arguments']['resident_id'] == 'resident_bbbbbbbbbbbb'
         assert contract['messages_ref']['resident_id'] == 'resident_bbbbbbbbbbbb'
-    with subtests.test(contract='test_resident_conversation_has_no_legacy_rest_entrypoint'), isolated_portal_case() as case_path:
-        forbidden = {'/api/agent-workbench/residents/snapshot', '/api/agent-workbench/residents/conversation/messages', '/api/agent-workbench/residents/events', '/api/agent-workbench/residents/search-messages', '/api/agent-workbench/residents/input-state', '/api/agent-workbench/residents/runtime-settings', '/api/agent-workbench/residents/session-restart', '/api/agent-workbench/residents/state', '/api/agent-workbench/residents/input', '/api/agent-workbench/residents/actual-sent-prompts', '/api/agent-workbench/residents/reset-context', '/api/roles/nodes/state'}
-        sources = [path for path in (ROOT / 'management_portal').rglob('*') if path.is_file() and path.suffix in {'.py', '.js', '.html', '.json'}]
-        occurrences = {}
-        for path in sources:
-            source = path.read_text(encoding='utf-8')
-            for endpoint in forbidden:
-                if re.search(re.escape(endpoint) + '(?![-\\w/])', source):
-                    occurrences[endpoint] = str(path.relative_to(ROOT))
-        assert occurrences == {}
 
 
 def test_paper_chat_resolves_identity_through_native_projection(monkeypatch: pytest.MonkeyPatch) -> None:

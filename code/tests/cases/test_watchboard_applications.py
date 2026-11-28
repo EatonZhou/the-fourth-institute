@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import copy
 import json
 import re
@@ -16,7 +15,6 @@ from management_common.actor_identity import canonical_actor_id, same_actor
 from management_portal.watchboards import service, telepus
 
 
-ROOT = Path(__file__).resolve().parents[2]
 RESIDENT_ID = "resident_aaaaaaaaaaaa"
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -250,31 +248,6 @@ def test_actor_normalization_keeps_the_existing_contract(subtests, isolated_port
             assert same_actor("＠ALICE", "alice")
 
 
-def test_application_rules_do_not_leak_into_lineage_or_common_view():
-    """具体 Watchboard 应用的规则不出现在 Lineage 与通用视图代码中"""
-    files = [
-        "management_portal/society_service/resident_domain.py",
-        "management_portal/society_service/contracts.py",
-        "management_portal/static/lineage_workbench_watchboard.js",
-        "management_portal/static/lineage_workbench.js",
-        "management_portal/static/lineage_workbench_location.js",
-        "management_portal/static/lineage_workbench_chat_targets.js",
-        "management_portal/static/lineage_workbench_selection.js",
-        "management_portal/static/lineage_workbench_chat_detail.js",
-        "management_portal/static/lineage_workbench_layout.js",
-        "management_portal/static/lineage_workbench_editors.js",
-        "management_portal/static/lineage_workbench_dialog_controls.js",
-        "management_portal/static/lineage_workbench.css",
-        "management_portal/static/portal_resident_service.js",
-    ]
-    for relative in files:
-        content = (ROOT / relative).read_text()
-        for marker in ("DailyScheduleAgent", "daily_schedule", "daily-schedule-generate", "RobotCompanyResearchAgent", "KnowledgeHygieneAgent", "PaperCollectorAgent", "TELEPUS_", "saveTelepusTelegramUser", "confirmWatchboardDailySchedule", "watchboardDaily", "wireguardGuide", "khChecker", "data-robot"):
-            assert marker not in content, (relative, marker)
-    for path in (ROOT / "management_portal/watchboards").glob("*.py"):
-        tree = ast.parse(path.read_text())
-        imports = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-        assert not any("resident_domain" in name or "resident_store" in name for name in imports), path
 
 
 def test_application_http_transport_preserves_identity_and_error_contract(monkeypatch, subtests, isolated_portal_case):

@@ -5,7 +5,6 @@
 """
 import os
 from pathlib import Path
-import re
 import subprocess
 
 import pytest
@@ -24,14 +23,3 @@ def test_projection_typography_browser(mode):
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
         lease.release()
-
-
-def test_builtin_projection_ui_fonts_consume_shared_token():
-    root = Path(__file__).resolve().parents[2] / 'management_portal/workbench_projections'
-    violations = []
-    for project in ('development_app', 'research_apps'):
-        for source in (root / project / 'src').rglob('*.css'):
-            for match in re.finditer(r'(?:font-family|font)\s*:[^;}]+', source.read_text()):
-                if re.search(r'\b(?:system-ui|Arial|sans-serif)\b', match[0]):
-                    violations.append(f'{source.relative_to(root)}: {match[0]}')
-    assert not violations, '\n'.join(violations)

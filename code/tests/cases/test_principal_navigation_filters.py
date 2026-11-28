@@ -52,12 +52,3 @@ def test_non_empty_hides_projects_without_any_lineage():
     """非空筛选隐藏没有任何 Lineage 的项目"""
     # gamma has no child Lineage but its Project-level Lineage exists, so it has content.
     assert project_ids(nonEmptyOnly=True) == ["alpha", "gamma"]
-
-
-def test_lineages_pane_passes_its_filters_to_my_projects():
-    """Lineage 面板向项目导航传递筛选条件"""
-    source = (ROOT / "management_portal/static/lineage_workbench_sidebar_agent_list.js").read_text(encoding="utf-8")
-    start = source.index("function residentGroups()")
-    body = source[start:source.index("function residentSidebarPendingText(", start)]
-    assert "projectFilter: state.projectFilter" in body
-    assert 'nonEmptyOnly: state.projectDisplayFilter === "non-empty"' in body

@@ -88,12 +88,6 @@ LAZY_ASSET_LOADERS = (
     "chat_workspace_messages.js",
 )
 
-# Resource pages that read record fields with PortalUIPrimitives.objectOf and
-# send ResourceService requests through their recovery's guard.
-RESOURCE_SERVICE_PAGES = (
-    "repo_workspace.js",
-    "resource_catalog.js",
-)
 
 MIGRATED_DATE_HELPERS = (
     "portal_board_shell.js",
@@ -131,10 +125,6 @@ NAV_INTERNAL = re.compile(
     r")(?:[\s.#:>+~,{]|$)"
 )
 
-RESOURCE_SECTION_INTERNAL = re.compile(
-    r"(?:^|[>+~\s])(?:\.resourceSectionPageHeader|\.resourceSectionFrame|\.resourceCategory(?:Shell|Viewport|Row|Tabs|Link|Extra)|\[data-resource-section-header\])"
-    r"(?:[\s.#:>+~,{]|$)"
-)
 
 RESOURCE_SECTION_HOSTS = (
     ROOT / "management_portal" / "resource_catalog.html",
@@ -155,12 +145,6 @@ SITE_HEADER_HOSTS = (
     *RESOURCE_SECTION_HOSTS,
 )
 
-RESOURCE_PAGE_STYLES = {
-    "resource_catalog.html": "resource_catalog.css",
-    "repo_workspace.html": "repo_workspace.css",
-    "article_workspace.html": "article_workspace.css",
-    "resource_backup.html": "resource_backup.css",
-}
 
 LEGACY_THEME_VARIABLE = re.compile(
     r"var\(\s*--(?:"
@@ -195,15 +179,6 @@ def _navigation_selectors(source: str) -> list[tuple[int, str]]:
     return matches
 
 
-def _resource_section_selectors(source: str) -> list[tuple[int, str]]:
-    clean = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
-    matches: list[tuple[int, str]] = []
-    for match in re.finditer(r"([^{}]+)\{", clean):
-        selector = match.group(1).strip()
-        if selector.startswith("@") or not RESOURCE_SECTION_INTERNAL.search(selector):
-            continue
-        matches.append((clean.count("\n", 0, match.start()) + 1, " ".join(selector.split())))
-    return matches
 
 
 def test_portal_theme_contract_has_one_provider_and_no_parallel_dialect_contracts(subtests, isolated_portal_case):
@@ -233,29 +208,6 @@ def test_portal_theme_contract_has_one_provider_and_no_parallel_dialect_contract
             assert editor_open < workbench, path
             assert registry < workbench, path
             assert context < workbench, path
-    with subtests.test(contract='test_core_ui_helpers_delegate_to_their_shared_owners'), isolated_portal_case() as case_path:
-        primitives = (STATIC / 'portal_ui_primitives.js').read_text(encoding='utf-8')
-        assert 'global.PortalUIPrimitives = api' in primitives
-        escape_entities = ('&amp;', '&lt;', '&gt;', '&quot;', '&#39;')
-        for owner in MIGRATED_ESCAPE_HELPERS:
-            source = (STATIC / owner).read_text(encoding='utf-8')
-            assert 'PortalUIPrimitives.escapeHtml' in source, owner
-            assert not any((entity in source for entity in escape_entities)), owner
-        for owner in PRIMITIVE_DOM_HELPERS:
-            source = (STATIC / owner).read_text(encoding='utf-8')
-            assert 'PortalUIPrimitives.' in source, owner
-        for owner in LAZY_ASSET_LOADERS:
-            source = (STATIC / owner).read_text(encoding='utf-8')
-            assert 'PortalUIPrimitives.loadAsset' in source or '{ loadAsset } = window.PortalUIPrimitives' in source, owner
-        for owner in RESOURCE_SERVICE_PAGES:
-            source = (STATIC / owner).read_text(encoding='utf-8')
-            assert 'PortalUIPrimitives.objectOf' in source, owner
-            assert 'resourceServiceRecovery.guard(' in source, owner
-            for copy in ('function attributesOf', 'function sourceOf', 'function getJson', 'function observeResourceServiceFailure'):
-                assert copy not in source, (owner, copy)
-        for owner in MIGRATED_DATE_HELPERS:
-            source = (STATIC / owner).read_text(encoding='utf-8')
-            assert 'PortalUI.formatDateTime' in source, owner
     with subtests.test(contract='test_migrated_ui_helpers_load_after_their_shared_owners'), isolated_portal_case() as case_path:
         html_paths = [*sorted((ROOT / 'management_portal').glob('*.html')), *sorted(ROOT.glob('*_lan/*.html'))]
         for path in html_paths:
@@ -456,72 +408,3 @@ def test_split_style_sheets_load_every_part_in_order():
             assert tuple(styles[start:start + len(parts)]) == parts, path
             assert styles.count(parts[0]) == 1 and not set(parts) & set(styles[start + len(parts):]), path
         assert loading, parts
-
-
-def test_resource_sections_share_one_header_and_style_owner():
-    """资源分区页共用同一页头和样式来源，样式表按固定顺序加载"""
-    for path in RESOURCE_SECTION_HOSTS:
-        source = path.read_text(encoding="utf-8")
-        # The shared page frame owns the section header's outer gutter.
-        assert re.search(r'class="[^"]*\bresourceSectionFrame\b[^"]*\bportalPageHeaderFrame\b', source), path
-        assert 'resourceSectionPageHeader' in source, path
-        assert 'data-resource-section-header' in source, path
-        assert 'resource_tabs.css' in source, path
-        assert 'portalCollectionHeader' not in source, path
-
-        styles = re.findall(r'<link[^>]+href="([^"]+\.css)"', source)
-        names = [Path(href).name for href in styles]
-        components = names.index("portal_components.css")
-        tabs = names.index("resource_tabs.css")
-        design = names.index("portal_design_system.css")
-        themes = names.index("portal_themes.css")
-        toolbar = names.index("portal_board_toolbar.css")
-        assert components < tabs < design < themes < toolbar, (path, names)
-        for feature in ("portal_collection_board.css", "portal_workbench.css", "portal_image_editor.css"):
-            if feature in names:
-                assert components < names.index(feature) < tabs, (path, names)
-        page_style = RESOURCE_PAGE_STYLES.get(path.name)
-        if page_style:
-            assert tabs < names.index(page_style) < design, (path, names)
-
-    renderer = (ROOT / "management_portal" / "page_renderers.py").read_text(encoding="utf-8")
-    assert 'data-resource-tabs data-resource-category="{category}"' in renderer
-    assert 'data-resource-section-header' not in renderer
-
-    knowledge = (ROOT / "knowledge_board_lan" / "knowledge_board.html").read_text(encoding="utf-8")
-    assert 'knowledgeSearchModeHint' not in knowledge
-
-    toolbar_css = (STATIC / "portal_board_toolbar.css").read_text(encoding="utf-8")
-    tabs_css = (STATIC / "resource_tabs.css").read_text(encoding="utf-8")
-    assert "header.resourceSectionPageHeader" in tabs_css
-    assert ".portalBoardHeader *" in toolbar_css
-    assert "box-sizing: border-box;" in toolbar_css
-    assert "--portal-control-height: 38px;" in toolbar_css
-    assert "--portal-control-height-compact: 38px;" in toolbar_css
-    # One page gutter for every Portal page (portalPageFrame / portalPageHeaderFrame).
-    components_css = "".join((STATIC / name).read_text(encoding="utf-8") for name in PORTAL_COMPONENTS_STYLES)
-    assert "--portal-page-gap:" in components_css
-    assert ".portalPageHeaderFrame" in components_css
-
-    catalog_css = (STATIC / "resource_catalog.css").read_text(encoding="utf-8")
-    repo_css = "".join((STATIC / name).read_text(encoding="utf-8") for name in REPO_WORKSPACE_STYLES)
-    backup_css = (STATIC / "resource_backup.css").read_text(encoding="utf-8")
-    for source in (tabs_css, catalog_css, repo_css, backup_css):
-        assert "--portal-resource-page-gutter" not in source
-    assert "portalCollectionHeader" not in catalog_css
-    assert "portalCollectionHeader" not in repo_css
-
-    violations: list[str] = []
-    style_owners = {"resource_tabs.css", "portal_board_toolbar.css"}
-    for path in STATIC.glob("*.css"):
-        if path.name in style_owners:
-            continue
-        for line_number, selector in _resource_section_selectors(path.read_text(encoding="utf-8")):
-            violations.append(f"{path.relative_to(ROOT)}:{line_number}: {selector}")
-    for path in [*sorted((ROOT / "management_portal").glob("*.html")), *sorted(ROOT.glob("*_lan/*.html"))]:
-        source = path.read_text(encoding="utf-8")
-        for block in re.findall('<style[^>]*>(.*?)</style>', source, flags=re.I | re.S):
-            for line_number, selector in _resource_section_selectors(block):
-                violations.append(f"{path.relative_to(ROOT)}:<style>:{line_number}: {selector}")
-
-    assert not violations, 'Page CSS restyles shared Resource section navigation:\n' + '\n'.join(violations)

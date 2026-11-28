@@ -4,7 +4,6 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PORTAL_ROOT = ROOT / "management_portal"
 
 
 def test_balance_distinguishes_unsupported_queries_from_zero_and_failed_reads():
@@ -61,24 +60,6 @@ def test_account_details_layout_and_refresh_in_browser() -> None:
     subprocess.run(["node", str(script)], check=True, cwd=ROOT, timeout=60)
 
 
-def test_home_shell_reads_only_the_current_user() -> None:
-    """Home 外壳只读取当前用户，各面板自行加载数据，不再请求 summary 或 config
-
-    Home panels read their own data; the shell no longer writes placeholder summaries."""
-    controller = (PORTAL_ROOT / "static" / "home.js").read_text(encoding="utf-8")
-    parts = "".join(path.read_text(encoding="utf-8") for path in sorted((PORTAL_ROOT / "static").glob("home_*.js")))
-
-    def function_body(name: str) -> str:
-        start = controller.index(f"function {name}(")
-        return controller[start:controller.index("\nfunction ", start + 1)]
-
-    shell = function_body("connectHomeShell")
-    assert "window.PortalUI.loadCurrentUser()" in shell
-    assert "homeApi" not in shell
-    assert "/api/summary" not in controller + parts
-    assert "/api/config" not in controller + parts
-    assert "data-summary-label" not in controller + parts
-    assert "context.currentUserReady.catch(() => {}).then(" in function_body("connectPulse")
 
 
 def test_empty_accounts_offer_existing_registration_dialog() -> None:

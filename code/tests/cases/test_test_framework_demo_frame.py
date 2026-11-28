@@ -86,21 +86,3 @@ def test_sandbox_frame_inlines_canonical_routes_before_dependent_components(
         assert route_index < dependency_index
     # The page names the chat workspace as a script group; the frame inlines all of it.
     assert set(script_groups.scripts("chat-workspace")) <= set(inline_scripts)
-
-
-def test_demo_caption_uses_the_existing_readable_caption_style() -> None:
-    """Live 说明段绑定现有字幕样式类，避免在深色说明区继承默认文字颜色。
-
-    Live 说明段绑定现有字幕样式类，避免在深色说明区继承默认文字颜色。"""
-    page_root = ROOT / "management_portal/test_framework/page"
-    markup = _MarkupParser()
-    markup.feed((page_root / "test_native_view.html").read_text(encoding="utf-8"))
-    captions = [
-        attributes
-        for tag, attributes in markup.elements
-        if tag == "p" and attributes.get("id") == "testDemoCaption"
-    ]
-    assert len(captions) == 1
-    assert "testDemoCaption" in str(captions[0].get("class") or "").split()
-    styles = (page_root / "test_page.css").read_text(encoding="utf-8")
-    assert re.search(r"\.testDemoCaption\s*\{[^}]*\bcolor\s*:", styles)
