@@ -90,7 +90,7 @@ def test_home_drive_checks_resource_visibility_before_collection(monkeypatch):
     assert web_isa.get_device_status(request) == {"devices": []}
 
 
-def test_disk_triage_reports_cross_workspace_link_below_size_threshold(tmp_path, monkeypatch):
+def test_disk_triage_reports_registered_hdd_link_into_workspace_below_size_threshold(tmp_path, monkeypatch):
     from management_portal.resources import workspace_store
 
     area = tmp_path / 'projects'
@@ -98,10 +98,13 @@ def test_disk_triage_reports_cross_workspace_link_below_size_threshold(tmp_path,
     a.mkdir(parents=True)
     b.mkdir(parents=True)
     (b / 'data').write_text('data')
-    (a / 'cross-link').symlink_to(b / 'data')
+    hdd = a / 'HDD'
+    hdd.mkdir()
+    (hdd / 'cross-link').symlink_to(b / 'data')
+    (hdd / 'INDEX.md').write_text(f'| 入口 | 目标 |\n| --- | --- |\n| cross-link | {b / "data"} |\n')
     stores = {str(path): {'attributes': {'path': str(path)}, 'status': 'active'} for path in (a, b)}
     monkeypatch.setattr(workspace_store, 'get_workspace_store', lambda: SimpleNamespace(descriptors=lambda: stores))
     result, error = status._disk_triage_large_files({'kind': 'local'}, [str(area)])
     assert not error and result['severity'] == 'warning'
     assert result['items'] == [] and result['link_violation_count'] == 1
-    assert result['link_violations'][0]['reason'] == 'cross_workspace'
+    assert result['link_violations'][0]['reason'] == 'hdd_workspace_target'

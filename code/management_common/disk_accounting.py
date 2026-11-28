@@ -86,36 +86,41 @@ def _workspace_boundary(path, roots):
     return next((parent for parent in (path, *path.parents) if parent in roots), None)
 
 
-def _link_violation(path, workspace, roots, hdd_rows, errors):
+def _inspect_link(path, workspace, roots, hdd_rows, errors):
+    """Return a violation or the matching declaration for a valid HDD entry."""
     try:
         destination = Path(os.readlink(path))
         requested = path.parent / destination
         resolved = requested.resolve(strict=False)
     except (OSError, RuntimeError) as exc:
         _record_error(errors, path, exc)
-        return {'path': str(path), 'reason': 'unresolvable_link'}
+        return {'path': str(path), 'reason': 'unresolvable_link'}, None
     target_workspace = _workspace_boundary(resolved, roots)
-    if target_workspace == workspace and not destination.is_absolute():
-        return None
-    if path.parent == workspace / 'HDD' and target_workspace != workspace:
-        for name, address, _ in hdd_rows:
-            declared = Path(address)
-            if name == path.name and declared.is_absolute() and declared == resolved:
-                return None
-    if target_workspace is not None and target_workspace != workspace:
-        reason = 'cross_workspace'
-    elif target_workspace != workspace:
+    hdd = workspace / 'HDD'
+    if path.is_relative_to(hdd) and target_workspace is not None:
+        reason = 'hdd_workspace_target'
+    elif target_workspace == workspace and not destination.is_absolute():
+        return None, None
+    elif target_workspace is None:
+        if path.parent == hdd:
+            for name, address, row in hdd_rows:
+                declared = Path(address)
+                if name == path.name and declared.is_absolute() and declared == resolved:
+                    return None, row
         reason = 'outside_workspace'
+    elif target_workspace != workspace:
+        reason = 'cross_workspace'
     else:
         reason = 'absolute_workspace_link'
-    return {'path': str(path), 'target': str(resolved), 'reason': reason}
+    return {'path': str(path), 'target': str(resolved), 'reason': reason}, None
 
 
 def workspace_usage(root, *, workspace_roots=None):
-    """Count quota bytes and classify links against the registered Workspace boundaries."""
+    """Count quota bytes and inspect links using the complete registered Workspace list."""
     root = Path(root)
     roots = {root} if workspace_roots is None else {Path(path) for path in workspace_roots}
-    errors, violations, hdd = [], [], {}
+    errors, violations, dependencies = [], [], []
+    hdd = {}
     size = 0
     for _, path, info in _scan([root], errors, include_links=True):
         if stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 0x400:
@@ -125,16 +130,15 @@ def workspace_usage(root, *, workspace_roots=None):
             workspace = _workspace_boundary(path.parent, roots)
             if workspace is None:
                 continue
-            if workspace not in hdd:
+            if path.parent == workspace / 'HDD' and workspace not in hdd:
                 hdd[workspace] = _hdd_rows(workspace, errors)
-            issue = _link_violation(path, workspace, roots, hdd[workspace], errors)
+            issue, dependency = _inspect_link(path, workspace, roots, hdd.get(workspace, ()), errors)
             if issue:
                 violations.append(issue)
-    for workspace in roots:
-        if workspace.is_relative_to(root) and workspace not in hdd:
-            hdd[workspace] = _hdd_rows(workspace, errors)
+            if dependency:
+                dependencies.append(dependency)
     return {'bytes': size, 'errors': errors, 'link_violations': violations,
-            'hdd_dependencies': [row for workspace in sorted(hdd) for _, _, row in hdd[workspace]]}
+            'hdd_dependencies': sorted(dependencies)}
 
 
 def shared_usage(roots):
