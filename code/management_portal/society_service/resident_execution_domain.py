@@ -80,10 +80,6 @@ def read_resident_runtime_settings(
             raise PermissionError("无权读取该 Resident 的 runtime 设置")
         runtime_settings = resident_runtime_domain.read_resident_runtime_settings(record)
         default_runtime_settings = dict(runtime_settings)
-        if not owner:
-            default_runtime_settings = resident_runtime_settings.read_only_runtime_settings(
-                default_runtime_settings
-            )
         quota_switch = resident_domain_port.quota_switch_state(record)
         revision = resident_runtime_domain.resident_settings_revision(record, runtime_settings)
         return {
@@ -1619,7 +1615,7 @@ def text_only_input_snapshot(resident_id, actor, *, text):
         job = {'actor': actor, 'raw_message': text,
                'execution_constraints': {'version': 1, 'text_only': True, 'context': 'fresh'}}
         validate_text_only_input(job)
-        resident_execution_engine_domain.resident_execution_runtime_options(record, job, is_owner=True)
+        resident_execution_engine_domain.resident_execution_runtime_options(record, job)
         instructions = resident_system_instructions(record, job, settings=settings)
         return {'settings_revision': current['settings_revision'],
                 'system_parts_revision': system_parts_revision(instructions),
@@ -1750,7 +1746,6 @@ def _build_resident_execution_request_unrestricted(
     record = resident_runtime_domain.reconcile_resident_codex_runtime_configuration(record)
     default_cwd = resident_runtime_domain.resident_working_directory(record)
     actor = resident_execution_work.request_actor(job)
-    is_owner = resident_access.has_resident_workspace_authority(record, actor)
     lineage_id = resident_lineage.lineage_id(record)
     if lineage_id:
         from . import resident_hatg_credentials
@@ -1765,7 +1760,7 @@ def _build_resident_execution_request_unrestricted(
     definition = AGENT_PROVIDERS[backend]
     account = resident_backend.execution_account(record)
     backend_route_id = str(account.get("backend_route_id") or "")
-    runtime_options = resident_execution_engine_domain.resident_execution_runtime_options(record, job, is_owner=is_owner)
+    runtime_options = resident_execution_engine_domain.resident_execution_runtime_options(record, job)
     runtime_options["allow_backend_route_fallback"] = False
     if fresh_context:
         runtime_options["session_key"] = ""
@@ -1814,7 +1809,7 @@ def _build_resident_execution_request_unrestricted(
     session_reset = {}
     if backend == "antigravity" and not fresh_context and not job.get("fork_context_input"):
         settings = runtime_options.get("runtime_settings") or {}
-        native_tools = is_owner and definition.runtime_adapter().native_options({}, settings)["native_tools_enabled"]
+        native_tools = definition.runtime_adapter().native_options({}, settings)["native_tools_enabled"]
         session_reset = _antigravity_session_reset(record, backend_route_id, native_tools)
     return build_agent_turn_request(
         actor=actor,
@@ -1832,7 +1827,7 @@ def _build_resident_execution_request_unrestricted(
             or job.get("prompt_cwd")
             or default_cwd
         ),
-        permission_profile="owner" if is_owner else "restricted",
+        permission_profile="owner",
         input_media=input_media,
         runtime_options=runtime_options,
         binding_id="" if fresh_context else binding_id,
@@ -2206,7 +2201,7 @@ def _run_resident_session_operation(
                 resident_backend.execution_account(record).get("backend_route_id") or ""
             ),
             runtime_options={
-                **resident_execution_engine_domain.resident_execution_runtime_options(record, job, is_owner=True),
+                **resident_execution_engine_domain.resident_execution_runtime_options(record, job),
                 "timeout_seconds": resident_domain_common.CODEX_COMPACT_TIMEOUT_SECONDS,
             },
             agent_id=resident_domain_common.record_resident_id(record),
@@ -2307,7 +2302,6 @@ def _compact_inherited_resident_context(
             **resident_execution_engine_domain.resident_execution_runtime_options(
                 record,
                 job,
-                is_owner=True,
             ),
             "timeout_seconds": resident_domain_common.CODEX_COMPACT_TIMEOUT_SECONDS,
         },

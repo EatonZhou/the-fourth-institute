@@ -21,7 +21,6 @@ from . import (
 )
 from .domain_ports import execution_port
 from .resident_access import (
-    can_manage_resident as _can_manage_resident,
     ensure_resident_visible_to_actor,
     manage_refusal,
 )
@@ -307,7 +306,6 @@ def _create_resident_by_full_context_fork(
     ensure_resident_supports_forks(record)
     target_backend = _fork_target_backend(record, provider)
     actor_id = canonical_actor_id(actor)
-    owner = _can_manage_resident(record, actor_id)
     now = resident_domain_common.now_iso()
     # Freeze the effective model window before publishing the child. Chat and
     # the audit trace are copied independently and are not an input fallback.
@@ -343,7 +341,6 @@ def _create_resident_by_full_context_fork(
         None,
         actor_id,
         now,
-        target_workspace_authority=owner,
     )
     resident_runtime_domain.assign_derived_resident_account_route(
         record,
@@ -547,7 +544,6 @@ def create_resident_fork_from_message(
             ensure_resident_visible_to_actor(target_record, actor_id)
             if not resident_access.can_manage(target_record, actor_id):
                 raise manage_refusal(target_record)
-        target_owner = resident_access.can_manage(target_record, actor_id)
         now = resident_domain_common.now_iso()
         target_resident_id = _fork_resident_id()
 
@@ -586,7 +582,6 @@ def create_resident_fork_from_message(
             None,
             actor_id,
             now,
-            target_workspace_authority=target_owner,
         )
         resident_runtime_domain.assign_derived_resident_account_route(
             target_record,
@@ -636,7 +631,6 @@ def create_resident_context_fork(
         record = source.record
         ensure_resident_supports_forks(record)
         ensure_resident_visible_to_actor(record, actor_id)
-        owner = _can_manage_resident(record, actor_id)
         context_snapshot = _fork_provider_context_snapshot(record, recent_turns=turn_count, require_round_count=True)
         if not context_snapshot:
             raise ValueError("Fork 来源缺少有效模型上下文")
@@ -668,7 +662,6 @@ def create_resident_context_fork(
             None,
             actor_id,
             now,
-            target_workspace_authority=owner,
         )
         resident_runtime_domain.assign_derived_resident_account_route(
             record,
@@ -770,8 +763,6 @@ def inherit_derived_resident_runtime_from_source(
     source_resident: dict[str, Any] | None,
     actor: str,
     now: str,
-    *,
-    target_workspace_authority: bool,
 ) -> None:
     actor_id = canonical_actor_id(actor)
     source_settings = (
@@ -807,7 +798,6 @@ def inherit_derived_resident_runtime_from_source(
         target_record,
         resident,
         actor,
-        workspace_authority=target_workspace_authority,
         base_runtime_settings=resident_runtime_domain.resident_runtime_defaults(resident) if not same_provider else None,
     )
     # Every setting of the source session, not only the model: reasoning
@@ -815,7 +805,7 @@ def inherit_derived_resident_runtime_from_source(
     # features, initial instructions, subagents and collaboration mode.
     inherited = resident_runtime_domain.fork_runtime_settings(
         source_effective, target_settings,
-        actor=actor, updated_at=now, workspace_authority=target_workspace_authority,
+        actor=actor, updated_at=now,
     )
     stage_runtime_settings(resident, resident_runtime_settings.mark_portal_manual_authority(
         inherited,
@@ -835,7 +825,6 @@ def inherit_derived_resident_runtime_from_source(
         target_record,
         resident,
         actor=actor_id,
-        workspace_authority=target_workspace_authority,
     )
     target_resident_id = str(resident.get("resident_id") or "").strip()
     if not target_resident_id:

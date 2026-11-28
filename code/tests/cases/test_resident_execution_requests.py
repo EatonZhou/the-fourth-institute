@@ -131,8 +131,8 @@ def test_deliver_resident_input_requires_client_message_identity_contracts(subte
         job['finished_at'] = '2026-08-25T02:00:00Z'
         assert resident_execution_work.failed_message_id(job) != first
     with subtests.test(contract='test_kimi_resident_tools_exclude_unattended_user_questions'), isolated_portal_case() as case_path:
-        from management_portal.execution.native_options import KIMI_OWNER_TOOLS, KIMI_READER_TOOLS
-        assert 'AskUserQuestion' not in KIMI_OWNER_TOOLS + KIMI_READER_TOOLS
+        from management_portal.execution.native_options import KIMI_RESIDENT_TOOLS
+        assert 'AskUserQuestion' not in KIMI_RESIDENT_TOOLS
     with subtests.test(contract='test_resident_execution_projection_uses_compact_status'), isolated_portal_case() as case_path:
         service = mock.Mock()
         service.status.return_value = {'execution_id': 'execution_1234567890abcdef', 'status': 'running', 'events': [], 'result': {}}
@@ -1003,7 +1003,6 @@ def test_non_codex_resident_instructions_use_runtime_lifecycle(
     runtime_options = resident_execution_engine_domain.resident_execution_runtime_options(
         resident_record,
         {"actor": "CASE-A"},
-        is_owner=True,
     )
     system_instructions = resident_execution_domain.resident_system_instructions(
         resident_record,

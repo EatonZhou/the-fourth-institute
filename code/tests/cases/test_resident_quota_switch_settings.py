@@ -83,7 +83,7 @@ def test_quota_setting_merge_preserves_absence_and_false():
 def test_fork_resets_quota_policy_even_if_target_also_has_settings():
     settings = {"model": "original", "auto_switch_on_quota": True, "emergency_switch_on_quota": True,
                 "emergency_switch_order": ["codex:subscription_login"], "quota_switch_strategy": "legacy"}
-    child = resident_runtime_domain.fork_runtime_settings(settings, settings, actor="test", updated_at="", workspace_authority=True)
+    child = resident_runtime_domain.fork_runtime_settings(settings, settings, actor="test", updated_at="")
     assert child["model"] == settings["model"]
     assert child["auto_switch_on_quota"] is child["emergency_switch_on_quota"] is False
     assert child["emergency_switch_order"] == []

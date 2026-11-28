@@ -611,16 +611,8 @@ def derived_resident_runtime_defaults(
     actor: str = "",
     runtime_settings: dict[str, Any] | None = None,
     *,
-    workspace_authority: bool | None = None,
     base_runtime_settings: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
-    from . import resident_access
-    actor_id = canonical_actor_id(actor)
-    has_workspace_authority = (
-        bool(workspace_authority)
-        if workspace_authority is not None
-        else resident_access.has_resident_workspace_authority(record, actor_id, resident)
-    )
     if isinstance(resident.get("execution_settings"), Mapping) and isinstance(resident.get("harness_config"), Mapping):
         settings = runtime_settings_from_parts(resident["execution_settings"], resident["harness_config"])
     else:
@@ -629,10 +621,8 @@ def derived_resident_runtime_defaults(
             if base_runtime_settings is not None
             else _derived_resident_runtime_base_defaults(record, resident, runtime_settings)
         )
-    if has_workspace_authority and not str(settings.get("sandbox") or "").strip() and not str(settings.get("permissions") or "").strip():
+    if not str(settings.get("sandbox") or "").strip() and not str(settings.get("permissions") or "").strip():
         settings["sandbox"] = _default_resident_sandbox(True)
-    if not has_workspace_authority:
-        settings = resident_runtime_settings.read_only_runtime_settings(settings)
     return settings
 
 
@@ -652,12 +642,10 @@ def fork_runtime_settings(
     *,
     actor: str,
     updated_at: str,
-    workspace_authority: bool,
 ) -> dict[str, Any]:
     """Runtime settings of a Fork: every effective setting of the source.
 
-    Only record metadata stays the target's own.  An actor without workspace
-    authority over the new Resident gets read-only settings.
+    Only record metadata stays the target's own; permissions follow its preset.
     """
 
     inherited = resident_runtime_settings.merge_settings(
@@ -673,8 +661,6 @@ def fork_runtime_settings(
     from management_portal.execution.account_selection_contract import initial_quota_policy
     inherited.pop("quota_switch_strategy", None)
     inherited.update(initial_quota_policy())
-    if not workspace_authority:
-        inherited = resident_runtime_settings.read_only_runtime_settings(inherited)
     return inherited
 
 
@@ -683,13 +669,11 @@ def stamp_derived_resident_runtime_defaults(
     resident: dict[str, Any],
     *,
     actor: str = "",
-    workspace_authority: bool | None = None,
 ) -> None:
     defaults = derived_resident_runtime_defaults(
         record,
         resident,
         actor,
-        workspace_authority=workspace_authority,
     )
     stage_runtime_settings(resident, defaults)
 

@@ -275,14 +275,13 @@ def create_exact_resident_session(
     backend = resident_backend.execution_backend(record)
     target_binding_id = resident_backend.execution_binding_id(record)
     cwd = resident_runtime_domain.resident_working_directory(record)
-    is_owner = resident_access.has_resident_workspace_authority(record, actor)
 
     definition = AGENT_PROVIDERS[backend]
     if "create" not in definition.operations:
         raise ValueError(f"{definition.label} does not support session creation")
     account = resident_backend.execution_account(record)
     route = str(account.get("backend_route_id") or "")
-    options = resident_execution_engine_domain.resident_execution_runtime_options(record, job, is_owner=is_owner)
+    options = resident_execution_engine_domain.resident_execution_runtime_options(record, job)
     options.update(ephemeral=False, exclude_turns=True, thread_source="user")
     from .resident_initialization_credits import synchronize
     synchronize(resident_domain_common.record_resident_id(record), job['execution_id'])

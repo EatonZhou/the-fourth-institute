@@ -118,8 +118,6 @@ def turn_allows_subagents(record: Mapping[str, object], job: Mapping[str, object
 def resident_execution_runtime_options(
     record: dict[str, Any],
     job: dict[str, Any],
-    *,
-    is_owner: bool,
 ) -> dict[str, Any]:
     from . import resident_turn_scope
 
@@ -137,7 +135,8 @@ def resident_execution_runtime_options(
         "session_key": resident_backend.execution_binding_id(record),
         "runtime_root": str(resident_record_domain.sessions_path(record) / "backend"),
         "title": str(record.get("title") or "Portal Resident"),
-        "is_owner": bool(is_owner),
+        # Native transports execute as the Resident, never as the sender.
+        "is_owner": True,
         "add_dirs": resident_domain_common.dedupe_strings([str(resident_record_domain.resident_workspace_path(record)), *resident_record_domain.workspace_paths(record)]),
         "execution_id": str(job.get("execution_id") or ""),
         "resident_environment": resident_runtime_domain.resident_cli_environment(record),

@@ -220,7 +220,7 @@ def run(record: dict[str, Any], job: dict[str, Any], continuation_id: str) -> di
 
     execution_port.fork_agent_data(rid, attempt['candidate_agent_id'], actor=actor, segment_ids=attempt['segment_ids'])
     from . import resident_domain_common
-    options = {**resident_execution_engine_domain.resident_execution_runtime_options(record, job, is_owner=True), 'timeout_seconds': resident_domain_common.CODEX_COMPACT_TIMEOUT_SECONDS}
+    options = {**resident_execution_engine_domain.resident_execution_runtime_options(record, job), 'timeout_seconds': resident_domain_common.CODEX_COMPACT_TIMEOUT_SECONDS}
     common = dict(backend=backend, actor=actor, cwd=resident_runtime_domain.resident_working_directory(record),
                   binding_id=attempt['candidate_binding_id'], backend_route_id=route,
                   runtime_options=options, agent_id=attempt['candidate_agent_id'])

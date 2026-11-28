@@ -314,10 +314,9 @@ class CodexOptions(NativeOptions):
         return replace(invocation, request=replace(invocation.request, runtime_options=options))
 
 
-KIMI_OWNER_TOOLS = ["Read", "Write", "Edit", "Grep", "Glob", "Bash", "TaskList", "TaskOutput", "TaskStop",
+KIMI_RESIDENT_TOOLS = ["Read", "Write", "Edit", "Grep", "Glob", "Bash", "TaskList", "TaskOutput", "TaskStop",
     "CronCreate", "CronList", "CronDelete", "ReadMediaFile", "TodoList", "Skill", "WebSearch", "Agent",
     "AgentSwarm", "FetchURL", "EnterPlanMode", "ExitPlanMode", "CreateGoal", "GetGoal", "SetGoalBudget", "UpdateGoal", "mcp__*"]
-KIMI_READER_TOOLS = ["Read", "ReadMediaFile", "Glob", "Grep", "WebSearch", "FetchURL"]
 # The tools with which Kimi Code's model starts subagents.
 KIMI_SUBAGENT_TOOLS = frozenset({"Agent", "AgentSwarm"})
 
@@ -347,8 +346,7 @@ class KimiOptions(NativeOptions):
             return invocation
         settings = options.pop("runtime_settings")
         options.pop("authorization_scope", None)
-        owner = bool(options.get("is_owner"))
-        tools = KIMI_OWNER_TOOLS if owner else KIMI_READER_TOOLS
+        tools = KIMI_RESIDENT_TOOLS
         from .provider_catalog import AGENT_PROVIDERS
         if not AGENT_PROVIDERS["kimi"].allows_subagents(options):
             tools = [tool for tool in tools if tool not in KIMI_SUBAGENT_TOOLS]

@@ -77,7 +77,7 @@ def _full_access_settings() -> dict:
     )
 
 
-def _inherit(*, authority: bool) -> tuple[dict, dict]:
+def _inherit() -> tuple[dict, dict]:
     source_settings = _full_access_settings()
     # The target Lineage's own defaults differ from the source on purpose.
     target_defaults = resident_runtime_settings.merge_settings({}, {
@@ -86,7 +86,7 @@ def _inherit(*, authority: bool) -> tuple[dict, dict]:
     })
     inherited = resident_runtime_domain.fork_runtime_settings(
         source_settings, target_defaults,
-        actor="CASE-A", updated_at="2026-09-30T10:00:00Z", workspace_authority=authority,
+        actor="CASE-A", updated_at="2026-09-30T10:00:00Z",
     )
     return inherited, source_settings
 
@@ -100,26 +100,26 @@ def test_fork_into_another_lineage_inherits_source_settings_not_target_defaults(
     :importance: P1
     :design: decision_5bf5bfbd52cb, decision_b1ab45c4b3ec
     """
-    inherited, source_settings = _inherit(authority=True)
+    inherited, source_settings = _inherit()
 
     for key in INHERITED_KEYS:
         assert inherited.get(key) == source_settings.get(key), key
 
 
-def test_fork_without_workspace_authority_stays_read_only() -> None:
+def test_fork_caller_does_not_change_source_permissions() -> None:
     """Fork 继承来源会话的账号与运行设置
 
-    发起者对新 Resident 没有工作区权限时，权限类设置降为只读。
+    Fork 的权限设置来自 Resident 预设，不因发起者而改变。
 
     :module: resident.fork-handoff
     :importance: P1
     :design: decision_5bf5bfbd52cb, decision_b1ab45c4b3ec
     """
-    inherited, _source = _inherit(authority=False)
+    inherited, _source = _inherit()
 
     assert inherited["model"] == "claude-opus-5-5"
-    assert inherited["sandbox"] == "read-only"
-    assert inherited["permission_preset"] == ""
+    assert inherited["sandbox"] == _source["sandbox"]
+    assert inherited["permission_preset"] == "full-access"
 
 
 @pytest.mark.parametrize("provider", ["claude", "kimi", "dsh", "opencode", "provider_api"])

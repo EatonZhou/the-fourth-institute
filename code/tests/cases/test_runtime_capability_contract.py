@@ -168,9 +168,9 @@ def test_codex_workspace_tier_writes_every_writable_workspace_binding(preset):
     :module: execution.providers
     :design: decision_8b2fa224616b
     """
-    from management_portal.execution.resident_runtime_settings import normalize_settings, read_only_runtime_settings
+    from management_portal.execution.resident_runtime_settings import normalize_settings
 
-    settings = (read_only_runtime_settings({}) if preset == "read-only"
+    settings = (normalize_settings({"sandbox": "read-only", "permissions": ":read-only", "approval_policy": "on-request"}) if preset == "read-only"
                 else normalize_settings({"permission_preset": preset}))
     scope = {"cwd": "/w/own", "paths": [
         {"path": "/w/folder", "access": "write", "source": "resident_folder"},

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-28T18:43:02Z"
+  updated_at: "2026-11-28T20:09:09Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -124,7 +124,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
   沙箱范围按档位确定，Portal 不额外收窄 Full Access。受限档至少能写该轮 Binding 中 `access=write` 的全部 Workspace，只读绑定保持可读：
   - Codex 的 `ask` 与 `auto-review` 以 `workspaceWrite` 沙箱策略发送，`writableRoots` 为该轮 filesystem_scope 中可写的 Workspace 绑定，网络关闭。命名权限 profile `:workspace` 无法附加目录，所以改用这个等价策略。该策略可读全机；只读绑定不在 `writableRoots` 中，写入时报 Read-only file system。`full-access` 与只读会话按原样发送。
   - Antigravity 的 Full Access 把 ACP 根设为除 provider-state 外的全部实例区域，加上宿主用户 home，不限于绑定。ACP 根不限制工具实际能读写的位置：根外的读、写、编辑和 shell 命令都先发 `session/request_permission`，由 Portal 按本轮权限应答。受限档使用可写绑定作为根；ACP 中一个根与其子目录权限相同，所以可写根内嵌只读绑定时保留该可写根，只读子目录随之可写。`portal-tools-only` 关闭原生工具，不传根。
-  - 按发送者降级不变：非所有者的一轮为只读（Codex）或仅 Portal 工具（Antigravity）。
+  - Resident 的执行权限只由自身权限预设和显式设置决定；消息发送者、Fork 发起者和工作区管理身份不改变其运行权限。调用者对资源及设置的访问仍由权限系统独立检查。
 - **Mode（协作模式）**：Codex 的 `collaboration_mode`，取 `default` 或 `plan`。Default 使用 Provider 的普通执行流程，Plan 使用 Provider 内置的先规划后执行流程；未设置时为 Default。
 
 ## 设计点

@@ -246,21 +246,6 @@ def with_permission_preset(data: dict[str, Any]) -> dict[str, Any]:
     return _apply_permission_preset(data, preset_id) if preset_id else data
 
 
-def read_only_runtime_settings(settings: object = None) -> dict[str, Any]:
-    """The settings of a session that may only read: what an actor without workspace authority gets."""
-    data = normalize_settings(settings or {})
-    data.update({
-        "permissions": ":read-only",
-        "approvals_reviewer": "",
-        "approval_policy": "on-request",
-        "sandbox": "read-only",
-        "sandbox_explicit": True,
-        "profile": "",
-        "permission_preset": "",
-    })
-    return data
-
-
 def _clean_model(value: object) -> str:
     text = str(value or "").strip()
     if not text or len(text) > 120:
