@@ -22,7 +22,9 @@ def environment(workspace: Path, *, path: str | None = None) -> dict[str, str]:
     return {
         'UV_PYTHON_INSTALL_DIR': str(workspace / '.python'),
         'UV_PYTHON_BIN_DIR': str(bin_dir),
-        'UV_PYTHON_PREFERENCE': 'only-managed',
+        # Native uv commands may reuse an installed system interpreter when
+        # this Workspace has not prepared a managed Python yet.
+        'UV_PYTHON_PREFERENCE': 'managed',
         'UV_TOOL_DIR': str(local / 'uv-tools'),
         'UV_TOOL_BIN_DIR': str(bin_dir),
         'PYTHONUSERBASE': str(local),
@@ -183,7 +185,10 @@ def run_uv(arguments: list[str]) -> int:
     uv = shutil.which('uv.exe' if os.name == 'nt' else 'uv', path=native_path)
     if not uv:
         raise RuntimeError('Native uv is not installed')
-    env = {**os.environ, **environment(workspace, path=native_path)}
+    # The Portal installer owns immutable, Workspace-local toolchains. Keep
+    # its stricter selection policy local to this wrapper, not every shell.
+    env = {**os.environ, **environment(workspace, path=native_path),
+           'UV_PYTHON_PREFERENCE': 'only-managed'}
     env.pop('UV_MANAGED_PYTHON', None)
     env.pop('UV_NO_MANAGED_PYTHON', None)
     command = words[:1]

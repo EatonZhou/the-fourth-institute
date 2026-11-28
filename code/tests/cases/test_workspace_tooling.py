@@ -9,7 +9,7 @@ def test_installations_are_workspace_local_and_caches_untouched(tmp_path):
     for name in ('UV_PYTHON_INSTALL_DIR', 'UV_PYTHON_BIN_DIR', 'UV_TOOL_DIR', 'UV_TOOL_BIN_DIR',
                  'PYTHONUSERBASE', 'NPM_CONFIG_PREFIX', 'CARGO_INSTALL_ROOT', 'PIPX_HOME', 'PIPX_BIN_DIR'):
         assert Path(env[name]).is_relative_to(tmp_path)
-    assert env['UV_PYTHON_PREFERENCE'] == 'only-managed'
+    assert env['UV_PYTHON_PREFERENCE'] == 'managed'
     assert not any('CACHE' in key or key == 'HOME' for key in env)
 
 
@@ -63,6 +63,35 @@ def test_uv_help_uses_native_tool_without_creating_an_installation(tmp_path, mon
     assert calls == [['/test/uv', '--version']]
     assert not (tmp_path / '.python').exists()
     assert not (tmp_path / '.local').exists()
+
+
+def test_native_uv_can_use_system_python_in_empty_workspace(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+    uv = shutil.which('uv', path=os.pathsep.join(
+        part for part in os.get_exec_path() if Path(part).resolve() != tooling.ENTRIES))
+    if not uv:
+        pytest.skip('Native uv is not installed')
+    env = {**os.environ, **tooling.environment(tmp_path, path=str(Path(sys.executable).parent))}
+    for key in ('UV_PYTHON', 'UV_MANAGED_PYTHON', 'UV_NO_MANAGED_PYTHON', 'VIRTUAL_ENV'):
+        env.pop(key, None)
+    result = subprocess.run([uv, 'run', '--offline', '--no-project', '--no-config',
+                             '--no-python-downloads', 'python', '-c', 'print("available")'],
+                            cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == 'available'
+    assert not (tmp_path / '.python').exists()
+
+
+def test_portal_uv_wrapper_keeps_managed_installation_policy(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tooling.shutil, 'which', lambda *_args, **_kwargs: '/test/uv')
+    environments = []
+    monkeypatch.setattr(tooling.subprocess, 'call',
+                        lambda argv, **kwargs: environments.append(kwargs['env']) or 0)
+    assert tooling.run_uv(['--version']) == 0
+    assert environments[0]['UV_PYTHON_PREFERENCE'] == 'only-managed'
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX file mode fixture')
