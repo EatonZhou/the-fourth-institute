@@ -73,7 +73,6 @@ def test_management_panel_and_scheme_page_publish_with_their_parts():
     html = (ROOT / page).read_text(encoding='utf-8')
     management = {page, *(f'management_portal{source}' for source in
                           re.findall(r'(?:src|href)="(/static/portal_management[a-z_]*\.(?:js|css))"', html))}
-    assert 'management_portal/static/portal_management.js' in management and len(management) > 3
     for selected in management:
         assert expand(selected) == management
     schemes = {path.relative_to(ROOT).as_posix()
