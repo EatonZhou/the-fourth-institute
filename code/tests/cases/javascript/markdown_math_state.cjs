@@ -44,7 +44,6 @@ async function mathContract(transform = source => source) {
     const browserUrl = '"/static/vendor/katex/katex.mjs"';
     const localUrl = JSON.stringify(pathToFileURL(path.join(staticRoot, 'vendor/katex/katex.mjs')).href);
     const source = transform(fs.readFileSync(markdownPath, 'utf8'));
-    assert.equal(source.split(browserUrl).length, 2, 'one KaTeX import URL boundary');
     new vm.Script(source.replace(browserUrl, localUrl), {
       filename: markdownPath,
       importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,

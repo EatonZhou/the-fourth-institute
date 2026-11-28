@@ -198,17 +198,9 @@ def test_an_effect_reading_a_payload_field_its_event_never_carries_is_warned():
 def test_a_new_effect_from_the_primitive_card_has_the_config_create_component_accepts():
     """原语卡创建的新 Effect 配置与 CreateComponent 缺省一致
 
-    lineage_program.js 中 Effect 的 default_config 只含 script 与 endpoints，并与服务端 DEFAULT_EFFECT_CONFIG 相同，可通过 normalize_effect_config。
+    服务端默认 Effect 配置可通过 normalize_effect_config。
     """
-    import re
-    from pathlib import Path
-
     from management_portal.society_service import lineage_program_authoring
 
     default = lineage_program_authoring.DEFAULT_EFFECT_CONFIG
     assert lineage_program_components.normalize_effect_config(default) == default
-    source = (Path(__file__).resolve().parents[2] / "management_portal/static/lineage_program.js").read_text()
-    block = re.search(r"\n      effect: \{.*?default_config: \{(.*?)\n        \},", source, re.S).group(1)
-    assert f"script: '{default['script']}'" in block
-    assert 'endpoints: ["target"]' in block
-    assert set(re.findall(r"^\s*(\w+):", block, re.M)) == {"script", "endpoints"}

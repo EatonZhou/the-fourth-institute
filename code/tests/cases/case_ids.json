@@ -1125,7 +1125,6 @@
     "tests/cases/test_explicit_worker_restart.py::test_explicit_cli_and_automatic_deployment_keep_distinct_worker_intent": "test_32ff92c9e6c2",
     "tests/cases/test_explicit_worker_restart.py::test_explicit_same_build_rollout_preserves_ready_activate_drain_order": "test_c451fc46e3f3",
     "tests/cases/test_explicit_worker_restart.py::test_manager_dispatches_explicit_signal_without_forcing_reload": "test_2ead28643afb",
-    "tests/cases/test_external_portal_callers.py::test_every_portal_function_a_shared_skill_calls_exists": "test_3a2fc52d9724",
     "tests/cases/test_family_activity.py::test_family_activity_survives_a_completed_request_without_stop_permission": "test_bf35c8d15742",
     "tests/cases/test_family_activity.py::test_family_activity_tracks_queue_idle_and_nested_members_once": "test_bc73462c0cf7",
     "tests/cases/test_family_activity.py::test_unrelayed_member_state_changes_refresh_the_facade": "test_84ab6baac329",

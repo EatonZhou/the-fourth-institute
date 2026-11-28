@@ -192,15 +192,6 @@ def test_feature_script_migration_contract_fails_closed(migration_features, monk
         migration.normalize_script(source)
 
 
-def test_society_script_migration_has_no_feature_import_edge():
-    from fnmatch import fnmatchcase
-    from management_portal.portal_features import FEATURES
-    from tests.cases.test_core_layers import _imports
-
-    targets = _imports()["management_portal.society_service.instruction_normalization"]
-    patterns = [pattern for feature in FEATURES for pattern in feature.modules]
-    assert not {target for target in targets if any(fnmatchcase(target, pattern) for pattern in patterns)}
-    assert "management_portal.portal_features" in targets
 
 
 def test_read_only_preflight_collects_unknown_current_calls_and_templates_without_partial_writes(

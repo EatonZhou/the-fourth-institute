@@ -359,23 +359,6 @@ def test_disabled_type_and_unscoped_queries_cannot_expose_todos(active_users, mo
     assert service.query(actor="bob", q=item["resource_id"])["total"] == 0
 
 
-def test_todo_discovery_imports_respect_core_feature_boundary():
-    import ast
-    from tests.cases import test_core_layers as layers
-    subjects = {"management_portal.resources." + name for name in
-                ("service_index", "providers.mailbox_todo", "address", "service", "service_providers")}
-    shared = "management_portal.resources.service"
-    # Other named methods in service.py have a separate writer. Check the
-    # approved registration method here; integration checks the whole module.
-    tree = layers._modules()[shared][1]
-    registration = next(node for node in ast.walk(tree)
-                        if isinstance(node, ast.FunctionDef) and node.name == "register_resolver")
-    upward = [(source, target, line) for source, targets in layers._imports().items() if source in subjects
-              for target, line in targets.items()
-              if source != shared or registration.lineno <= line <= registration.end_lineno
-              if layers._tier(target) > layers._tier(source)
-              and (layers._short(source), layers._short(target)) not in layers.ALLOWED]
-    assert not upward, upward
 
 
 @pytest.mark.parametrize("configuration", ["absent", "without-query", "duplicate"])

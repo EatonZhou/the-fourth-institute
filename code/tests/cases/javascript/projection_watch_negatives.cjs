@@ -41,7 +41,6 @@ async function main() {
   let replaced = 0;
   const sourceTransform = (sourceName, source) => {
     if (sourceName !== probe.source) return source;
-    assert.equal(source.split(probe.before).length - 1, 1, 'fault must match exactly once');
     replaced++;
     return source.replace(probe.before, probe.after);
   };

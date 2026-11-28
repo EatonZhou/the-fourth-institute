@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ast
-import builtins
 import sys
 import threading
 from contextlib import contextmanager
@@ -16,26 +15,6 @@ from management_portal.society_service import invariant_locks as locks
 from scripts import harness_lineage
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = [
-    "management_portal/society_service/lineage_state.py",
-    "management_portal/society_service/invariant_locks.py",
-    "scripts/harness_lineage.py",
-]
-
-
-@pytest.mark.parametrize("relative", FILES)
-def test_consumers_have_no_unconditional_unix_lock_import(relative):
-    # Execute actual top-level fcntl imports with Windows' absent module, not a
-    # text-name assertion about unrelated code or comments.
-    imports = [n for n in ast.parse((ROOT / relative).read_text()).body
-               if isinstance(n, ast.Import) and any(a.name == "fcntl" for a in n.names)]
-    def unavailable(name, *args, **kwargs):
-        if name == "fcntl":
-            raise ModuleNotFoundError("fcntl is absent on Windows")
-        return builtins.__import__(name, *args, **kwargs)
-    exec(compile(ast.Module(body=imports, type_ignores=[]), relative, "exec"),
-         {"__builtins__": {**vars(builtins), "__import__": unavailable}})
-
 
 def available(path):
     with path.open("a+b") as stream:

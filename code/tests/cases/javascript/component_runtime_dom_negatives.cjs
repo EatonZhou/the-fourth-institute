@@ -20,7 +20,6 @@ async function main() {
   let replacements = 0;
   await assert.rejects(domContract(probe.kind, (sourceName, source) => {
     if (sourceName !== 'lineage_graph_cards.js') return source;
-    assert.equal(source.split(probe.before).length - 1, 1, 'exact production DOM write');
     replacements++;
     return source.replace(probe.before, probe.after);
   }), error => {

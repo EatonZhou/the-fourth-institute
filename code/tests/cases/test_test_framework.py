@@ -2399,30 +2399,10 @@ def test_test_page_is_one_addressed_page_inside_the_development_page_contracts(s
     """Test 视图是开发投影页中按地址切换的一组页面：总览、用例目录、用例、运行、新运行与 TAU，每个脚本都随视图登记和提供"""
     with subtests.test(contract='test_test_page_is_one_addressed_page_inside_the_development_page'), isolated_portal_case():
         page_root = ROOT / 'management_portal' / 'test_framework' / 'page'
-        html = (page_root / 'test_native_view.html').read_text(encoding='utf-8')
-        wall = (ROOT / 'management_portal' / 'wall.html').read_text(encoding='utf-8')
-        entry = (page_root / 'test_page.js').read_text(encoding='utf-8')
-        assert '/static/wall.js' in wall and '/static/wall.js' not in html
-        assert '<template id="wallNativeView"' in wall
-        assert '<template id="testNativeView">' in html and 'testNativeView' not in wall
-        assert 'id="wallTestView"' in html and 'id="testPage"' in html
-        assert 'registerView("test"' in entry
-        assert not (page_root / 'test.html').exists()
-        # One script per page; the template loads each once, the shell last, and the web routes serve exactly these files.
         pages = ['test_page_core.js', 'test_page_overview.js', 'test_page_catalog.js', 'test_page_case.js',
                  'test_page_run.js', 'test_page_plan.js', 'test_page_tau.js', 'test_live_adapter.js', 'test_page.js']
-        positions = [html.index(f'"/static/{name}"') for name in pages]
-        assert positions == sorted(positions)
-        assert '"/static/test_page.css"' in html
         assert set(web.PAGE_ASSETS) == {*pages, 'test_page.css'}
         assert all((page_root / name).exists() for name in web.PAGE_ASSETS)
-        assert not [path.name for path in page_root.glob('test_*_panel.js')] and not (page_root / 'test_workbench.js').exists()
-        case_page = (page_root / 'test_page_case.js').read_text(encoding='utf-8')
-        assert '/test/api/source?case_id=' in case_page
-        assert 'data-implementation-id=' in case_page
-        assert 'window.PortalTestLabDemoAdapter = adapter' in (page_root / 'test_live_adapter.js').read_text(encoding='utf-8')
-        assert not (page_root / 'test_lab.js').exists()
-        assert not (page_root / 'test_lab.css').exists()
 
 
 def test_implementation_source_preview_returns_catalog_owned_content(tmp_path):

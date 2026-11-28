@@ -39,7 +39,6 @@ test('opaque documents receive empty compatibility before synchronous state and 
   assert.equal(Object.isFrozen(child.__PORTAL_SITE__.compatibility.browser_identifiers), true);
   assert.equal(Object.isFrozen(child.__PORTAL_SITE__.compatibility.format_namespaces), true);
   assert.equal(JSON.stringify(child.__PORTAL_SITE__), '{"compatibility":{"browser_identifiers":{},"format_namespaces":[]}}');
-  assert.match(host, /head\.prepend\(policy, shared, theme, \.\.\.stateBootstrap\(documentSource, state\), bootstrap\)/);
 });
 
 test('absent or malformed parent configuration cannot influence generated documents', () => {

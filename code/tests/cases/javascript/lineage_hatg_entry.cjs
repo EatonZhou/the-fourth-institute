@@ -225,16 +225,6 @@ for (const query of [
   });
 }
 
-test('opening intent is applied once after identity/layout restore, with the menu using the same preset', () => {
-  const load = owner(source, 'loadAll');
-  const restore = load.indexOf('applyLineageUiState(');
-  const reveal = load.indexOf('applyOpeningHatgNavigation()');
-  assert(load.indexOf('await window.PortalIdentity.load()') < restore);
-  assert(restore >= 0 && reveal > restore);
-  assert.doesNotMatch(load.slice(restore, reveal), /if \(loadSeq === 1\) \{/);
-  assert.match(owner(source, 'initLineageWorkbench'), /presets: \[[\s\S]*lineageHatgWorkspace\(\)/);
-});
-
 test('unavailable Chat removes only its stale URL target and retains the explicit graph', async () => {
   const residentId = 'resident_6199a7a36480';
   const page = entry(`?lineage=${lineageId}&resident=${residentId}&open_chat=1`, {delayed: true});

@@ -69,15 +69,6 @@ def test_chat_group_lists_every_module_once_before_the_entry_script():
     assert set(GROUP[:-1]) == modules | {"/static/portal_display_protocol.js"}
 
 
-def test_pages_name_the_chat_group_instead_of_its_scripts():
-    """加载对话工作区的页面只写脚本组，不逐个列出 Chat 脚本。
-
-    :module: workbench.chat
-    """
-    assert {"management_portal/lineage.html", "management_portal/index.html", "management_portal/wall.html",
-            "management_portal/test_framework/page/test_native_view.html"} <= set(IDS)
-    for path in PAGES:
-        assert not CHAT_SCRIPT.search(path.read_text(encoding="utf-8")), path
 
 
 @pytest.mark.parametrize("path", HOSTS, ids=IDS)

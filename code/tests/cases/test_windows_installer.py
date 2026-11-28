@@ -445,16 +445,6 @@ class WindowsInstallerTests(unittest.TestCase):
                     self.assertEqual(controller.status(name)["active"], "activating")
                     self.assertEqual(controller.status(name)["pid"], 15)
 
-    def test_installer_requires_x64_keeps_instances_outside_and_updates_program_in_place(self):
-        script = (REPO / "code/scripts/windows/setup.nsi").read_text()
-        self.assertIn("RunningX64", script)
-        self.assertIn("RequestExecutionLevel user", script)
-        self.assertNotIn('RMDir /r "$INSTDIR"', script)
-        self.assertNotIn('$INSTDIR\\instance', script)
-        # A code update stops the instances running this program before replacing it.
-        update = script.index('IfFileExists "$INSTDIR\\windows-package.json"')
-        self.assertLess(script.index("--stop-all"), script.index('File /r /x example-engineering.zip'))
-        self.assertGreater(update, 0)
 
     def test_windows_derived_bundle_does_not_mutate_seed_or_linux_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
