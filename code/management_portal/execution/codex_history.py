@@ -171,8 +171,6 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
         if is_display_only_reasoning(segment):
             continue
         parts = (metadata.get("message") or {}).get("parts") or []
-        if any(part.get("type") != "text" for part in parts):
-            raise ValueError("Historical attachment lacks a frozen content block")
         role = metadata.get("role") or {"input": "user", "model": "assistant"}.get(kind)
         if role == "agent":
             role = "assistant"
@@ -180,6 +178,10 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
             raise ValueError(f"unsupported historical {kind} message role: {role}")
         if not isinstance(content, str):
             raise ValueError(f"unsupported historical {kind} content")
+        # Legacy display parts can be references. Replay the recorded body
+        # without resolving mutable links or dropping the message boundary.
+        if not content and parts:
+            content = "[Historical message without replayable content]"
         item: dict[str, Any] = {
             # Segment identities belong to Portal provenance. Invented
             # Responses item IDs are rejected by the model on replay.

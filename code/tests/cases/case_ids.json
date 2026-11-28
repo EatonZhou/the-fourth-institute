@@ -3174,7 +3174,7 @@
     "tests/cases/test_resident_agent_lifecycle.py::test_main_agent_check_rejects_provider_child_identity": "test_06b107a2950f",
     "tests/cases/test_resident_agent_lifecycle.py::test_registration_candidate_uses_only_declared_storage_fields": "test_8a9b5feb28eb",
     "tests/cases/test_resident_agent_lifecycle.py::test_registration_has_an_empty_independent_trace": "test_22f7deacfea9",
-    "tests/cases/test_resident_api_context.py::test_unrepresentable_history_errors": "test_4524570fb6d7",
+    "tests/cases/test_resident_api_context.py::test_reference_only_attachment_replays_available_history": "test_4524570fb6d7",
     "tests/cases/test_resident_api_context.py::test_cleared_chat_is_not_resent_as_api_history": "test_d94e7d8e8080",
     "tests/cases/test_resident_api_context.py::test_fresh_migration_keeps_chat_but_starts_new_model_api_history": "test_011bee74307f",
     "tests/cases/test_resident_api_context.py::test_history_read_fence_does_not_include_current_or_future_messages": "test_c0253e07dfbb",

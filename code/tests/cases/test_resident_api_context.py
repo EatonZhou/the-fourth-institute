@@ -29,13 +29,17 @@ def test_preserves_compaction_and_media(monkeypatch):
     ]
 
 
-def test_unrepresentable_history_errors(monkeypatch):
-    """无法无损映射的历史附件显式报错。"""
-    segment = {"segment_id": "s", "segment_type": "input", "content": "text",
+@pytest.mark.parametrize("text", ["see attached", ""])
+def test_reference_only_attachment_replays_available_history(monkeypatch, text):
+    segment = {"segment_type": "input", "content": text,
                "metadata": {"message": {"parts": [{"type": "attachment"}]}}}
-    monkeypatch.setattr(context.execution_port, "delivery_context_snapshot", lambda *args, **kwargs: {"segments": [segment]})
-    with pytest.raises(ValueError, match="attachment"):
-        context.api_history(RID, "current")
+    reply = {"segment_type": "model", "content": "next"}
+    monkeypatch.setattr(context.execution_port, "delivery_context_snapshot",
+                        lambda *args, **kwargs: {"segments": [segment, reply]})
+    history = context.api_history(RID, "current")
+    assert [(item["role"], item["content"][0]["text"]) for item in history] == [
+        ("user", text or "[Historical message without replayable content]"), ("assistant", "next"),
+    ]
 
 
 def test_history_read_fence_does_not_include_current_or_future_messages():
