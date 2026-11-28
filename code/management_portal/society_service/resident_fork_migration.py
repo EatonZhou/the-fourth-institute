@@ -55,3 +55,36 @@ def migrate(connection, *, intent_ids=()):
         changed += 1
     return {"column_added": added, "records_changed": changed,
             **({"intents_changed": intents_changed} if intent_ids else {})}
+
+
+def inspect_fork_records(connection):
+    """Read the complete derivation catalog without DDL, locks or conversion.
+
+    Eligibility here covers the record only, not creation intents or the
+    availability of an execution owner's frozen context. Never infer a missing
+    cutoff from timestamps, a title or a child's current conversation.
+    """
+    columns = {row["column_name"] for row in connection.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema=current_schema() AND table_name='resident_derivations'").fetchall()}
+    required = {"resident_id", "fork_mode", "source_message_id"}
+    if not required <= columns:
+        raise ValueError("Fork diagnostics requires resident_derivations with resident_id, fork_mode and source_message_id")
+    fields = ["resident_id", "fork_mode", "source_message_id"]
+    fields += [name for name in ("recent_rounds", "source_resident_id", "context_source_resident_id", "forked_from_at") if name in columns]
+    records = []
+    for row in connection.execute("SELECT " + ",".join(fields) + " FROM resident_derivations ORDER BY resident_id").fetchall():
+        current = dict(row)
+        current.setdefault("recent_rounds", None)
+        item = dict(current)
+        try:
+            converted = canonical_record(current)
+        except ValueError as error:
+            item.update(convertible=False, reason=str(error))
+            if current.get("fork_mode") == "historical_selected" and not current.get("source_message_id"):
+                item["evidence_required"] = "Original source message boundary and frozen selection proving the canonical message window"
+        else:
+            item.update(convertible=True, needs_conversion=converted != current,
+                        target_fork_mode=converted.get("fork_mode"), target_recent_rounds=converted.get("recent_rounds"))
+        records.append(item)
+    return {"recent_rounds_column_present": "recent_rounds" in columns, "records": records}

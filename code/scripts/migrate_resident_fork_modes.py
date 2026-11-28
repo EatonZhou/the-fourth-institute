@@ -38,9 +38,16 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--intent-id", action="append", default=[], help="Explicit pending creation operation ID; repeat for several")
     parser.add_argument("--list-intents", action="store_true", help="Read pending intent IDs and conversion eligibility only")
+    parser.add_argument("--list-records", action="store_true", help="Read all derivation conversion eligibility and exact evidence gaps; no schema changes")
     args = parser.parse_args()
     database = portal_database(schema="lineage")
-    if args.list_intents:
+    if args.list_records:
+        if args.apply or args.intent_id or args.list_intents:
+            parser.error("--list-records cannot be combined with --apply, --intent-id or --list-intents")
+        from management_portal.society_service.resident_fork_migration import inspect_fork_records
+        with database.read() as connection:
+            print(json.dumps(inspect_fork_records(connection), default=str))
+    elif args.list_intents:
         if args.apply or args.intent_id:
             parser.error("--list-intents cannot be combined with --apply or --intent-id")
         from management_portal.society_service.creation_intents import inspect_fork_intents
