@@ -10,7 +10,7 @@ from . import postgres as telepus_postgres
 from .database_time import iso_time
 
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 TELEGRAM_BOT_TOKEN_RE = re.compile(r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b")
 MODES = ("assistant", "exact")
 
@@ -167,25 +167,29 @@ class RouterStore:
             version = ""
             if conn.execute("SELECT to_regclass(current_schema() || '.meta')").fetchone()[0]:
                 marker = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-                if marker is None or marker[0] not in {"7", "8", "9", "10", "11", str(SCHEMA_VERSION)}:
+                if marker is None or marker[0] not in {"7", "8", "9", "10", "11", "12", str(SCHEMA_VERSION)}:
                     raise RuntimeError("Telepus database requires the coordinated schema migration")
                 version = marker[0]
             if version != str(SCHEMA_VERSION):
-                if version not in {"8", "9", "10", "11"}:
+                if version not in {"8", "9", "10", "11", "12"}:
                     conn.executescript(SCHEMA_DDL)
                     from .weixin_store import init_tables
                     init_tables(conn)
-                if version not in {"10", "11"}:
+                if version not in {"10", "11", "12"}:
                     conn.execute("ALTER TABLE message_links ADD COLUMN IF NOT EXISTS excerpt TEXT NOT NULL DEFAULT ''")
                     from .notifications import DDL as NOTIFICATION_DDL
                     conn.executescript(NOTIFICATION_DDL)
-                if version != "11":
+                if version not in {"11", "12"}:
                     conn.execute("ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS external_message_id TEXT NOT NULL DEFAULT ''")
                     conn.execute("ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS quote_fingerprints JSONB NOT NULL DEFAULT '[]'")
                     conn.execute("ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS is_summary BOOLEAN NOT NULL DEFAULT FALSE")
                 # 11 -> 12: message times and locally handled text for quotes (new table only).
-                from .weixin_quote import DDL as QUOTE_DDL
-                conn.executescript(QUOTE_DDL)
+                if version != "12":
+                    from .weixin_quote import DDL as QUOTE_DDL
+                    conn.executescript(QUOTE_DDL)
+                # 12 -> 13: question reminder mode (each/digest); existing "on" means each.
+                conn.execute("ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT ''")
+                conn.execute("UPDATE notification_preferences SET mode='each' WHERE category='question' AND enabled AND mode=''")
                 conn.execute(
                     "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     ("schema_version", str(SCHEMA_VERSION)),

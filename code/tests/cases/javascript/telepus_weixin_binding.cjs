@@ -94,8 +94,12 @@ const {chromium} = require('../../../management_portal/test_framework/tau_runtim
     assert.equal(await page.locator('[data-weixin-bind]').count(), 0);
     await page.locator('[data-weixin-notification="mention"]').check();
     assert(await page.locator('[data-weixin-notification="mention"]').isChecked());
-    await page.locator('[data-weixin-notification="question"]').check();
-    assert(await page.locator('[data-weixin-notification="question"]').isChecked());
+    await page.locator('[data-weixin-notification="question"]').selectOption('digest');
+    assert.equal(await page.locator('[data-weixin-notification="question"]').inputValue(), 'digest');
+    assert.equal((await page.evaluate(() => calls.at(-1))).args.question, 'digest');
+    assert(await page.locator('[data-weixin-notification="lineage_failure"]').isChecked());
+    await page.locator('[data-weixin-notification="lineage_failure"]').uncheck();
+    assert((await page.evaluate(() => calls.at(-1))).args.lineage_failure === false);
     await page.locator('[data-weixin-notification="mention"]').uncheck();
     assert(!(await page.locator('[data-weixin-notification="mention"]').isChecked()));
     assert((await page.evaluate(() => calls.at(-1))).args.mention === false);

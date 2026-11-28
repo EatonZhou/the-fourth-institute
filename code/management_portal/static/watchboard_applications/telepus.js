@@ -138,7 +138,10 @@
                 ${user.service_error ? window.PortalI18n.html`<span role="status" data-weixin-service-error>${esc(window.PortalI18n.t(user.service_error))}</span>` : ""}
                 <span class="watchboardNotificationSettings">
                   <label><input type="checkbox" data-weixin-notification="mention" data-weixin-user="${esc(userId)}" ${user.notifications?.mention ? "checked" : ""} ${user.can_manage && status === "active" ? "" : "disabled"}> 聊天室 @ 我</label>
-                  <label><input type="checkbox" data-weixin-notification="question" data-weixin-user="${esc(userId)}" ${user.notifications?.question ? "checked" : ""} ${user.can_manage && status === "active" ? "" : "disabled"}> 待我回答</label>
+                  <label>待我回答 <select data-weixin-notification="question" data-weixin-user="${esc(userId)}" ${user.can_manage && status === "active" ? "" : "disabled"}>
+                    ${[["each", "逐条提醒"], ["digest", "每 30 分钟摘要"], ["off", "关闭"]].map(([value, label]) => window.PortalI18n.html`<option value="${value}" ${(user.notifications?.question || "off") === value ? "selected" : ""}>${esc(window.PortalI18n.t(label))}</option>`)}
+                  </select></label>
+                  <label><input type="checkbox" data-weixin-notification="lineage_failure" data-weixin-user="${esc(userId)}" ${user.notifications?.lineage_failure !== false ? "checked" : ""} ${user.can_manage && status === "active" ? "" : "disabled"}> Lineage 自动执行失败</label>
                 </span>
                 <span>${user.can_manage ? window.PortalI18n.html`
                   ${status === "active" && user.service_error ? window.PortalI18n.html`<button class="portalButton is-compact" data-weixin-bind="${esc(userId)}">启用消息服务</button>` : ""}
@@ -262,13 +265,15 @@
 
       function bind(box, dashboard) {
         box.querySelectorAll("[data-weixin-notification]").forEach(input => {
+          const previous = input.type === "checkbox" ? input.checked : input.value;
           input.addEventListener("change", async () => {
             input.disabled = true;
             try {
-              await weixinOperation("weixin-notifications", { user_id: input.dataset.weixinUser, [input.dataset.weixinNotification]: input.checked });
+              const value = input.type === "checkbox" ? input.checked : input.value;
+              await weixinOperation("weixin-notifications", { user_id: input.dataset.weixinUser, [input.dataset.weixinNotification]: value });
               renderWatchboard();
             } catch (err) {
-              input.checked = !input.checked;
+              if (input.type === "checkbox") input.checked = previous; else input.value = previous;
               input.disabled = false;
               portalUi.toast(portalUi.errorMessage(window.PortalI18n.t("更新微信提醒"), err), "error");
             }

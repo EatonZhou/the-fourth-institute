@@ -97,8 +97,8 @@ def test_defaults_command_and_self_admin_permissions(reminder, monkeypatch):
     assert settings(ACTOR, changes={'mention': True})['mention']
     with pytest.raises(PermissionError):
         settings('bob', ACTOR, {'question': True})
-    assert settings('admin', ACTOR, {'question': True}) == {'mention': True, 'question': True}
-    assert settings(ACTOR, changes={'mention': False, 'question': False}) == {'mention': False, 'question': False}
+    assert settings('admin', ACTOR, {'question': True}) == {'mention': True, 'question': 'each', 'lineage_failure': True}
+    assert settings(ACTOR, changes={'mention': False, 'question': False}) == {'mention': False, 'question': 'off', 'lineage_failure': True}
     incoming(r.adapter, r.server, '/notify mention on', message_id=2)
     incoming(r.adapter, r.server, '/notify question on', message_id=3)
     assert r.notices.preferences(ACTOR) == {'mention': True, 'question': True}

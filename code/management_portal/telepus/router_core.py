@@ -319,6 +319,8 @@ class RouterCore:
                 message = (event.get("payload") or {}).get("message") or {}
                 # A message the target addresses to this User, outside any request.
                 if message.get("role") == "agent" and _recipient_is(message, actor):
+                    if not self._forwards(actor, message):
+                        continue  # Stays in Portal and the Mailbox; only the phone push is skipped.
                     outgoing.extend(self._reply_messages(state, watched, message, proactive=True))
         now = time.monotonic()
         recheck = force or now - self._last_input_check.get(chat_id, 0.0) >= INPUT_RECHECK_SECONDS
@@ -400,6 +402,13 @@ class RouterCore:
         marks = [item["watch_from"] for item in items if isinstance(item.get("watch_from"), tuple)]
         for resident_id in {mark[0] for mark in marks}:
             self.store.rewind_watch_cursor(chat_id, resident_id, min(mark[1] for mark in marks if mark[0] == resident_id))
+
+    def _forwards(self, actor: str, message: dict[str, Any]) -> bool:
+        """Whether a proactive message is pushed; platform failure notices follow the user's setting."""
+        from .notifications import LINEAGE_FAILURE_PREFIX, Notifications
+        if not str(message.get("business_ref") or "").startswith(LINEAGE_FAILURE_PREFIX):
+            return True
+        return Notifications(self.store).forwards_lineage_failure(actor)
 
     def _reply_messages(self, state: dict[str, Any], resident_id: str, message: dict[str, Any], *,
                         reply_to: int = 0, proactive: bool = False) -> list[dict[str, Any]]:

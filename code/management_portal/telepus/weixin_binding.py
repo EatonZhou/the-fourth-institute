@@ -82,7 +82,7 @@ class WeixinBinding:
             users.append({'portal_actor': actor, 'status': 'unbound'})
         return {'current_user': actor, 'users': [
             {**user, 'service_error': service_error if user['status'] == 'active' else '',
-             'notifications': notifications.preferences(user['portal_actor']),
+             'notifications': notifications.settings_view(user['portal_actor']),
              'current_actor': same_actor(actor, user['portal_actor']),
              'can_manage': self.can_manage(actor, user['portal_actor'])}
             for user in sorted(users, key=lambda u: u['portal_actor'].casefold())]}

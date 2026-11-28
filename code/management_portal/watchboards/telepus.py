@@ -56,9 +56,9 @@ def project(context) -> dict:
 def act(context, operation: str, arguments: dict) -> dict:
     if operation == 'weixin-notifications':
         from management_portal.telepus.notifications import settings
-        if set(arguments) - {'user_id', 'mention', 'question'}:
+        if set(arguments) - {'user_id', 'mention', 'question', 'lineage_failure'}:
             raise ValueError('Unsupported Weixin notification setting')
-        changes = {k: arguments[k] for k in ('mention', 'question') if k in arguments}
+        changes = {k: arguments[k] for k in ('mention', 'question', 'lineage_failure') if k in arguments}
         return {'preferences': settings(context.actor, arguments.get('user_id', ''), changes)}
     if operation.startswith("weixin-"):
         from management_portal.telepus.weixin_binding import WeixinBinding

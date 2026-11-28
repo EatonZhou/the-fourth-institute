@@ -199,7 +199,7 @@ class WeixinPresentation(TelegramPresentation):
         '',
         '**命令**',
         '- /help 本说明',
-        '- /notify 查看提醒；/notify mention on|off 开关聊天室 @ 我；/notify question on|off 开关待我回答',
+        '- /notify 查看提醒；/notify mention on|off 开关聊天室 @ 我；/notify question each|digest|off 待我回答逐条、每 30 分钟摘要或关闭；/notify lineage_failure on|off 开关 Lineage 自动执行失败通知',
         '- /home 回到个人助手',
         '- /route <resident_id> 直接联系一个 Resident',
         '- /where 当前目标',
@@ -242,13 +242,21 @@ class WeixinPresentation(TelegramPresentation):
             from .notifications import Notifications
             notifications = Notifications(core.store)
             args = argument.split()
-            if args and (len(args) != 2 or args[0] not in ('mention', 'question') or args[1] not in ('on', 'off')):
-                return core._reply(['用法：/notify；/notify mention on|off；/notify question on|off'])
+            values = {'mention': ('on', 'off'), 'lineage_failure': ('on', 'off'), 'question': ('each', 'digest', 'off', 'on')}
+            if args and (len(args) != 2 or args[1] not in values.get(args[0], ())):
+                return core._reply(['用法：/notify；/notify mention on|off；/notify question each|digest|off；'
+                                    '/notify lineage_failure on|off'])
             # Inbound identity and per-user lock are already established by the adapter.
             actor = state['portal_actor']
-            prefs = notifications.update(actor, **{args[0]: args[1] == 'on'}) if args else notifications.preferences(actor)
+            if args:
+                value = args[1] if args[0] == 'question' and args[1] != 'on' else args[1] == 'on'
+                prefs = notifications.update(actor, **{args[0]: 'each' if value is True and args[0] == 'question' else value})
+            else:
+                prefs = notifications.settings_view(actor)
+            question = {'each': '逐条提醒', 'digest': '每 30 分钟摘要', 'off': '关闭'}[prefs['question']]
             return core._reply([f"微信提醒：\n聊天室 @ 我：{'开启' if prefs['mention'] else '关闭'}\n"
-                                f"待我回答：{'开启' if prefs['question'] else '关闭'}\n开启后只提醒新出现的事项。"])
+                                f"待我回答：{question}\n"
+                                f"Lineage 自动执行失败：{'推送' if prefs['lineage_failure'] else '不推送'}\n开启后只提醒新出现的事项。"])
         if session and command in {'/back', '/skip'}:
             if command == '/back':
                 session['step'] = max(0, session['step'] - 1)

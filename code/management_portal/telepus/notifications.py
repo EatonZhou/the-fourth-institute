@@ -8,12 +8,19 @@ import time
 from .router_store import now_iso
 from .weixin_store import WeixinStore, chat_key
 
+# Mailbox categories that are watched and reminded about.
 CATEGORIES = ('mention', 'question')
+# How question reminders are pushed; 'each' is the original one-per-question behavior.
+QUESTION_MODES = ('each', 'digest', 'off')
+DIGEST_SECONDS = 1800
+# Platform failure notices (business_ref lineage-failure:*) forwarded as proactive messages.
+LINEAGE_FAILURE_PREFIX = 'lineage-failure:'
 DDL = """
 CREATE TABLE IF NOT EXISTS notification_preferences (
  portal_actor TEXT NOT NULL, category TEXT NOT NULL,
  enabled BOOLEAN NOT NULL DEFAULT FALSE, enabled_at TIMESTAMPTZ,
  baseline_ready BOOLEAN NOT NULL DEFAULT FALSE,
+ mode TEXT NOT NULL DEFAULT '',
  PRIMARY KEY(portal_actor,category)
 );
 CREATE TABLE IF NOT EXISTS notification_deliveries (
@@ -81,16 +88,46 @@ class Notifications:
         self._snapshots.pop(actor, None)
         self._read_at.pop(actor, None)
 
-    def preferences(self, actor):
+    def _rows(self, actor):
         self.router.init_schema()
         with self.router.connect() as c:
-            rows = c.execute('SELECT category,enabled FROM notification_preferences WHERE portal_actor=?', (actor,)).fetchall()
-        return {**dict.fromkeys(CATEGORIES, False), **{r['category']: r['enabled'] for r in rows}}
+            return {r['category']: dict(r) for r in c.execute(
+                'SELECT category,enabled,mode FROM notification_preferences WHERE portal_actor=?', (actor,)).fetchall()}
+
+    def preferences(self, actor):
+        """Which Mailbox categories are watched (question is on for each and digest)."""
+        rows = self._rows(actor)
+        return {category: bool((rows.get(category) or {}).get('enabled')) for category in CATEGORIES}
+
+    def settings_view(self, actor):
+        """The user-facing settings: mention on/off, question each/digest/off, lineage_failure on/off."""
+        rows = self._rows(actor)
+        question = rows.get('question') or {}
+        failure = rows.get('lineage_failure')
+        return {'mention': bool((rows.get('mention') or {}).get('enabled')),
+                'question': (question.get('mode') or 'each') if question.get('enabled') else 'off',
+                'lineage_failure': True if failure is None else bool(failure['enabled'])}
+
+    def question_mode(self, actor):
+        return self.settings_view(actor)['question']
+
+    def forwards_lineage_failure(self, actor):
+        return self.settings_view(actor)['lineage_failure']
 
     def update(self, actor, **changes):
+        """Apply mention (bool), question (each/digest/off; booleans mean each/off) and lineage_failure (bool)."""
         self._discard_transient(actor)
-        if set(changes) - set(CATEGORIES) or any(type(v) is not bool for v in changes.values()):
-            raise ValueError('提醒设置必须是 mention/question 布尔值')
+        if set(changes) - {'mention', 'question', 'lineage_failure'}:
+            raise ValueError('提醒设置只有 mention、question、lineage_failure')
+        question = changes.pop('question', None)
+        failure = changes.pop('lineage_failure', None)
+        if question is True or question is False:
+            question = 'each' if question else 'off'
+        if (question is not None and question not in QUESTION_MODES) or (failure is not None and type(failure) is not bool) \
+                or any(type(v) is not bool for v in changes.values()):
+            raise ValueError('mention、lineage_failure 为布尔值，question 为 each、digest 或 off')
+        if question is not None:
+            changes['question'] = question != 'off'
         account = self.store.account(actor)
         if any(changes.values()) and (not account or account['status'] != 'active'):
             raise ValueError('请先绑定微信，再开启提醒')
@@ -110,13 +147,22 @@ class Notifications:
                 c.execute("DELETE FROM notification_deliveries WHERE portal_actor=? AND category=? AND status!='sent'",
                           (actor, category))
             self._reconcile(c, actor, {category: current[category] for category in enabling if category in current})
+            if question is not None:
+                c.execute("INSERT INTO notification_preferences(portal_actor,category,enabled,mode) VALUES(?,'question',?,?) "
+                          "ON CONFLICT(portal_actor,category) DO UPDATE SET mode=excluded.mode",
+                          (actor, question != 'off', '' if question == 'off' else question))
+            if failure is not None:
+                c.execute("INSERT INTO notification_preferences(portal_actor,category,enabled,enabled_at,baseline_ready) "
+                          "VALUES(?,'lineage_failure',?,?,TRUE) ON CONFLICT(portal_actor,category) DO UPDATE SET "
+                          "enabled=excluded.enabled,enabled_at=excluded.enabled_at", (actor, failure, now_iso()))
             c.execute('DELETE FROM meta WHERE key=?', ('notification-watch:' + actor,))
-        return self.preferences(actor)
+        return self.settings_view(actor)
 
     def clear(self, actor):
         self._discard_transient(actor)
         with self.router.connect() as c:
             c.execute('DELETE FROM notification_preferences WHERE portal_actor=?', (actor,))
+            c.execute('DELETE FROM meta WHERE key=?', ('notification-digest:' + actor,))
             c.execute('DELETE FROM notification_deliveries WHERE portal_actor=?', (actor,))
             c.execute('DELETE FROM meta WHERE key=?', ('notification-watch:' + actor,))
             c.execute("DELETE FROM outbound_queue WHERE item->>'notification_actor'=?", (actor,))
@@ -247,7 +293,42 @@ class Notifications:
         reused = cached is not None and 0 <= self.clock() - cached[0] < 2
         current = cached[1] if reused else self.snapshot(actor)
         self.reconcile(actor, current)
-        return any(r['category'] in current and r['key'] in current[r['category']] for r in self.pending(actor))
+        ready = [r for r in self.pending(actor) if r['category'] in current and r['key'] in current[r['category']]]
+        return bool(self._digest_split(actor, ready)[0] or self._digest_due(actor, ready))
+
+    def _digest_split(self, actor, ready):
+        """(reminders sent one by one or in a summary, questions waiting for the digest)."""
+        if self.question_mode(actor) != 'digest':
+            return ready, []
+        return [r for r in ready if r['category'] != 'question'], [r for r in ready if r['category'] == 'question']
+
+    def _digest_due(self, actor, ready):
+        questions = self._digest_split(actor, ready)[1]
+        last = self.router.get_meta('notification-digest:' + actor, '')
+        due = not last or self.clock() - float(last) >= DIGEST_SECONDS
+        return questions if questions and due else []
+
+    def _digest(self, actor, current, rows):
+        """One count-only summary of pending questions, by Resident; quoting it only points to Portal."""
+        from .mention_reply import fingerprint
+        counts = {}
+        for row in rows:
+            item = current['question'][row['key']]
+            resident = item['resident_id']
+            if resident not in counts:
+                title = item.get('title') or ''
+                if not title:
+                    try:
+                        title = self.portal.resident(actor, resident).get('title') or resident
+                    except Exception as exc:
+                        self.diagnostic(actor, exc)
+                        title = resident
+                counts[resident] = [' '.join(str(title).split()).replace('*', ''), 0]
+            counts[resident][1] += 1
+        text = (f'❓ {len(rows)} 个问题在等你：' + '、'.join(f'{title} {n}' for title, n in counts.values())
+                + '（回 Portal 回答）')
+        return {'keys': [r['key'] for r in rows], 'text': text, 'summary': True,
+                'fingerprints': sorted({fingerprint(text)} - {''}), 'digest_actor': actor}
 
     def prepare(self, actor, available=1):
         """Revalidate immediately before sending; return None to retain the queue."""
@@ -260,8 +341,13 @@ class Notifications:
         self.reconcile(actor, current)
         rows = self.pending(actor)
         ready = [r for r in rows if r['category'] in current and r['key'] in current[r['category']]]
+        digest_rows = self._digest_due(actor, ready)
+        ready = self._digest_split(actor, ready)[0]
+        digest = [self._digest(actor, current, digest_rows)] if digest_rows else []
         if not ready:
-            return None if rows else []
+            # Questions held for the next digest keep the queue open.
+            return digest or (None if rows else [])
+        available = max(1, available - len(digest))
         from .weixin_format import notification_text, without_links
         from .mention_reply import enrich, fingerprint
         from .question_reminder import read_questions
@@ -291,7 +377,7 @@ class Notifications:
             blocked = not individual or any(item['category'] == 'question' and len(item['questions']) > 3 for item in group_items)
             prepared.append({'keys': group_keys, 'text': text, 'summary': blocked,
                              'fingerprints': sorted(hashes - {''})})
-        return prepared
+        return prepared + digest
 
     def sent(self, group, external_id):
         with self.router.connect() as c:
@@ -299,6 +385,8 @@ class Notifications:
                 c.execute("UPDATE notification_deliveries SET status='sent',sent_at=?,external_message_id=?,"
                           "quote_fingerprints=?::jsonb,is_summary=? WHERE key=? AND status='pending'",
                           (now_iso(), str(external_id or ''), json.dumps(group['fingerprints']), group['summary'], key))
+        if group.get('digest_actor'):
+            self.router.set_meta('notification-digest:' + group['digest_actor'], str(self.clock()))
 
     def quoted(self, actor, quote):
         from .mention_reply import fingerprint
@@ -322,4 +410,4 @@ def settings(caller, user_id='', changes=None):
     actor = binding.target(caller, user_id)
     notifications = Notifications(binding.store.router)
     with binding.store.lock(actor):
-        return notifications.preferences(actor) if changes is None else notifications.update(actor, **changes)
+        return notifications.settings_view(actor) if changes is None else notifications.update(actor, **changes)

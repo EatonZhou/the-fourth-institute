@@ -59,7 +59,7 @@ def weixin_notifications(inv: Invocation) -> dict[str, Any]:
     from .notifications import settings
     changes = None
     if inv.name == 'UpdateTelepusWeixinNotifications':
-        changes = {k: inv.argument(k) for k in ('mention', 'question') if inv.argument(k) is not None}
+        changes = {k: inv.argument(k) for k in ('mention', 'question', 'lineage_failure') if inv.argument(k) is not None}
     return {'preferences': settings(inv.caller, inv.argument('user_id', ''), changes)}
 
 
