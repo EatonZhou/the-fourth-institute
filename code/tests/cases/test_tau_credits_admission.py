@@ -58,3 +58,17 @@ def test_preparation_honors_existing_paid_binding(configured,quota_service,monke
     result=tau_runtime.prepare_configuration(assignment,cancelled=lambda:False,emit=lambda _:None,poll_interval=0)
     assert result['ready']
     configured.restart.assert_not_called()
+
+
+def test_unknown_quota_refreshes_then_reads_session_gate(configured, quota_service, monkeypatch):
+    service, _ = quota_service
+    statuses = iter([
+        {'status': 'execution_blocked', 'execution_gate': {'reason': 'quota_unknown', 'account_id': 'codex_two'}},
+        {'status': 'ready', 'ready': True},
+    ])
+    monkeypatch.setattr(tau_runtime, 'resident_status', lambda _: next(statuses))
+    result = tau_runtime.prepare_configuration(
+        configured.assignment, cancelled=lambda: False, emit=lambda _: None, poll_interval=0,
+    )
+    assert result['ready']
+    service.accounts.assert_called_once_with(force_refresh=True)

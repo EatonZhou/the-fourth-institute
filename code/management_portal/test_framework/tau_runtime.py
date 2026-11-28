@@ -360,6 +360,7 @@ def prepare_configuration(
             "未发送用例，也未替换模块 Resident。前提为原账号额度恢复，或真实人类"
             "通过支持入口确认精确 Session 的 credits；服务主体不能代为确认。"
         )
+    quota_refresh_deadlines = {}
     last_phase = ""
     while True:
         if cancelled():
@@ -369,6 +370,18 @@ def prepare_configuration(
         try:
             status = resident_status(assignment)
             if status['status'] == 'execution_blocked':
+                gate = status['execution_gate']
+                account_id = gate.get('account_id')
+                if gate.get('reason') == 'quota_unknown' and account_id:
+                    if account_id not in quota_refresh_deadlines:
+                        from management_portal.execution.service import ExecutionService
+
+                        ExecutionService().accounts(force_refresh=True)
+                        quota_refresh_deadlines[account_id] = time.monotonic() + 30
+                    if time.monotonic() < quota_refresh_deadlines[account_id]:
+                        time.sleep(poll_interval)
+                        continue
+                    raise CaseNotSent(f'TAU 等待账号 {account_id} 刷新额度超时；未发送用例。')
                 raise CaseNotSent('TAU 当前 Session 执行前提未满足，未发送用例；保留账号与 Session，'
                                   '正式回读执行门禁，所需 credits 仅由真实人类通过支持入口确认：'
                                   + str(status['execution_gate'].get('reason') or 'execution_gate_unavailable'))
