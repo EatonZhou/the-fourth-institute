@@ -25,23 +25,22 @@ def rpc(method, params, *, caller):
 def materialize(selections, *, caller, execution_id):
     try:
         catalog = rpc("application.tools.list", {}, caller=caller)
+    except InterruptedError:
+        raise
     except Exception:
-        if any(item.get("required") for item in selections):
-            raise
         return [], [{"ref": item["ref"], "observation": "unknown",
                      "reason": "application_catalog_unavailable"} for item in selections], {}
     declarations = {item["ref"]: item for item in catalog["tools"]}
+    by_name = {item["name"]: item for item in declarations.values()}
     attached, observations, dependencies = [], [], {}
     for selection in selections:
         ref = selection["ref"]
-        declaration = declarations.get(ref)
+        declaration = by_name.get(selection["portal_name"]) if "portal_name" in selection else declarations.get(ref)
         if declaration is None:
-            if selection.get("required"):
-                raise ValueError(f"Required application tool missing: {ref}")
-            observations.append({"ref": ref, "observation": "missing"})
+            observations.append({"ref": ref, "observation": "missing", "reason": "tool_missing"})
             continue
         dependencies[ref] = declaration
-        def handler(arguments, ref=ref):
+        def handler(arguments, ref=declaration["ref"]):
             if not isinstance(arguments, dict) or set(arguments) - {"arguments", "idempotency_key", "expected_version"}:
                 raise ValueError("Expected arguments and optional application call controls")
             call = dict(arguments)

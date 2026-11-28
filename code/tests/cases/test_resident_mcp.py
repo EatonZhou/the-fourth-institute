@@ -19,6 +19,63 @@ TOOL = {"name": "echo", "description": "Echo a value", "inputSchema": {
     "additionalProperties": False}}
 
 
+def mount_tool_record(record, names, **kwargs):
+    from types import SimpleNamespace
+    from management_portal.execution.resident_tool_mounts import mount_record
+    invocation = SimpleNamespace(request=SimpleNamespace(
+        metadata={"resident_id": ACTOR}, execution_id="execution_test"),
+        harness_tools=(), harness_capabilities={"portal_tools"})
+    return mount_record(record, names, invocation=invocation,
+                        context=SimpleNamespace(is_cancelled=lambda: False), **kwargs)
+
+
+def test_tool_record_mount_calls_selected_mcp_and_freezes_connection(mcp, resources, connection):
+    docs, reads = resources
+    document, log = connection
+    ref = "tool_123456789abc"
+    record = {"resource_id": ref, "resource_type": "tool", "title": "Echo",
+              "description": "Echo service", "usage": "Supply value",
+              "mount": {"type": "mcp", "connection": document}}
+    docs[ref] = record
+    mounted = mount_tool_record(record, ["echo"])
+    tool, = mounted.tools
+    assert tool.capability_ref == ref
+    assert mounted.definitions[0]["usage"] == "Supply value"
+    assert json.loads(tool.handler({"value": "hello"}))["content"][0]["text"] == "hello"
+    assert reads == [(ref, ACTOR), (ref, ACTOR)]
+    assert messages(log)[-1]["params"]["_meta"]["tfi/resident_id"] == ACTOR
+    observation, = mounted.observations
+    expected = {ref: {"connection_digest": observation["connection_digest"],
+                      "tools": {"echo": observation["tool_digest"]}}}
+    assert mount_tool_record(record, ["echo"], expected_dependencies=expected).tools
+    docs[ref] = {**record, "mount": {"type": "mcp", "connection": {
+        **document, "timeout_seconds": 2}}}
+    with pytest.raises(mcp.MCPError, match="connection_changed"):
+        tool.handler({"value": "not sent"})
+    restored = mount_tool_record(record, ["echo"], expected_dependencies=expected)
+    assert not restored.tools
+    assert restored.observations[0]["reason"] == "recovery_connection_changed"
+    assert restored.definitions == mounted.definitions
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_tool_record_mount_failure_retains_description(mcp, resources, connection, missing):
+    docs, _ = resources
+    document, log = connection
+    ref = "tool_123456789abc"
+    record = {"resource_id": ref, "resource_type": "tool", "title": "Echo",
+              "description": "Echo service", "usage": "Supply value",
+              "mount": {"type": "mcp", "connection": document}}
+    if not missing:
+        document["transport"]["env"] = {"AUTH_TOKEN": {"ref": SECRET}}
+        docs[ref] = record
+        docs[SECRET] = PermissionError("credential refused")
+    result = mount_tool_record(record, ["echo"])
+    assert not result.tools and result.definitions[0]["usage"] == "Supply value"
+    assert result.observations[0]["reason"] == ("resource_missing" if missing else "access_denied")
+    assert not log.exists()
+
+
 def test_setup_directory_discovers_without_calling_or_registering(mcp, resources, connection):
     docs, _ = resources
     docs[REF], log = connection
@@ -221,8 +278,8 @@ def test_disabled_empty_and_missing_selection(mcp, resources, connection):
     assert tools == () and reads == []
     tools, obs = build(mcp, [select(tools=["absent"], required=False)])
     assert tools == () and obs[0]["status"] == "missing"
-    with pytest.raises(ValueError, match="required.*tool_missing"):
-        build(mcp, [select(tools=["absent"])])
+    tools, obs = build(mcp, [select(tools=["absent"])])
+    assert tools == () and obs[0]["required"] and obs[0]["reason"] == "tool_missing"
 
 
 @pytest.mark.parametrize("mode,reason", [("version", "unsupported_protocol"),
@@ -362,12 +419,12 @@ def test_credentials_and_extra_connection_fields_are_rejected(mcp, resources, co
     assert obs[0]["reason"] == "invalid_connection"
 
 
-def test_required_connection_with_no_tools_fails(mcp, resources, connection):
+def test_required_connection_with_no_tools_records_missing(mcp, resources, connection):
     docs, _ = resources
     docs[REF], _ = connection
     docs[REF]["transport"]["args"][-1] = "empty"
-    with pytest.raises(ValueError, match="required.*tool_missing"):
-        build(mcp, [select()])
+    tools, obs = build(mcp, [select()])
+    assert tools == () and obs[0]["required"] and obs[0]["reason"] == "tool_missing"
 
 
 @pytest.mark.parametrize("extra", [{}, {"tools": []}])

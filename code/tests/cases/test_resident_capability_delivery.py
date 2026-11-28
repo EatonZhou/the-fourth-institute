@@ -127,11 +127,11 @@ def test_optional_empty_kimi_catalog_never_reports_sent(runtime, monkeypatch, re
 
 @pytest.mark.parametrize("kind", ["builtin", "mcp"])
 @pytest.mark.parametrize("reason", ["service_not_ready", "publish_failure", "prepare_failure", "empty_catalog"])
-def test_required_kimi_tools_missing_from_offer_fail_before_model(runtime, monkeypatch, kind, reason):
+def test_required_kimi_tools_missing_from_offer_allow_model_turn(runtime, monkeypatch, kind, reason):
     fail_offer(monkeypatch, reason)
-    with pytest.raises((ValueError, RuntimeError), match="(?i)required"):
-        runtime.service.execute(invocation(kind=kind, required=True), runtime.context)
-    assert runtime.model_calls == []
+    result = runtime.service.execute(invocation(kind=kind, required=True), runtime.context)
+    assert result.output["message"] == "done"
+    assert len(runtime.model_calls) == 1 and runtime.model_calls[0]["tools"] == []
     assert all(data["delivery"] != "sent" for data in deliveries(runtime))
 
 

@@ -198,26 +198,26 @@ def test_recovery_freezes_application_declarations(rpc, monkeypatch):
     before = invocation()
     assembly.prepare(before, context)
     monkeypatch.setattr(transport, "rpc", lambda *a, **k: {"tools": [DECL.schema() | {"description": "changed"}]})
-    with pytest.raises(ValueError, match="recovery"):
-        assembly.prepare(replace(before, recovery_checkpoint={"capability_assembly": context.snapshots[0]}), Context())
+    recovered = Context()
+    result = assembly.prepare(replace(before, recovery_checkpoint={"capability_assembly": context.snapshots[0]}), recovered)
+    assert result.harness_tools == ()
+    assert recovered.snapshots[0]["observations"][0]["reason"] == "recovery_tool_changed"
 
 
-def test_required_unsupported_or_missing_fails_before_model(rpc, monkeypatch):
-    with pytest.raises(ValueError, match="unsupported"):
-        assembly.prepare(invocation(True, harness_capabilities=frozenset()), Context())
-    monkeypatch.setattr(transport, "rpc", lambda *a, **k: {"tools": []})
-    with pytest.raises(ValueError, match="missing"):
-        assembly.prepare(invocation(True), Context())
+def test_required_unsupported_or_missing_records_reason(rpc, monkeypatch):
     context = Context()
-    assert assembly.prepare(invocation(), context).harness_tools == ()
-    assert any(o["observation"] == "missing" for o in context.snapshots[0]["observations"])
+    assert assembly.prepare(invocation(True, harness_capabilities=frozenset()), context).harness_tools == ()
+    assert context.snapshots[0]["observations"][0]["reason"] == "provider_tools_unsupported"
+    monkeypatch.setattr(transport, "rpc", lambda *a, **k: {"tools": []})
+    context = Context()
+    assert assembly.prepare(invocation(True), context).harness_tools == ()
+    assert context.snapshots[0]["observations"] == [
+        {"ref": REF, "observation": "missing", "reason": "tool_missing"}]
 
 
-def test_fixed_session_requires_explicit_new_session_for_required(rpc):
+def test_fixed_session_records_pending_required_mount(rpc):
     old = SimpleNamespace(backend_session_id="existing", backend_route_id="same")
-    with pytest.raises(ValueError, match="new session"):
-        assembly.prepare(invocation(True, session=old), Context())
-    result = assembly.prepare(invocation(session=old), Context())
+    result = assembly.prepare(invocation(True, session=old), Context())
     assert result.session is old
     assert result.request.runtime_options["resident_assembly"]["tools"][0]["application"] == "pending_session"
 
@@ -268,15 +268,14 @@ def test_signed_rpc_uses_authenticated_actor_and_rejects_tampering(monkeypatch):
     assert seen == ["resident_123456789abc"]
 
 
-def test_optional_catalog_failure_is_observed_and_required_failure_stops(monkeypatch):
+@pytest.mark.parametrize("required", [False, True])
+def test_catalog_failure_is_observed(monkeypatch, required):
     def unavailable(*args, **kwargs):
         raise ConnectionError("unavailable")
     monkeypatch.setattr(transport, "rpc", unavailable)
     context = Context()
-    assert assembly.prepare(invocation(), context).harness_tools == ()
+    assert assembly.prepare(invocation(required), context).harness_tools == ()
     assert context.snapshots[0]["observations"][0]["reason"] == "application_catalog_unavailable"
-    with pytest.raises(ConnectionError):
-        assembly.prepare(invocation(True), Context())
 
 
 def test_independent_catalog_does_not_open_isa(operation):
@@ -442,3 +441,81 @@ def test_missing_tool_module_is_omitted_from_web_and_permission_schemes(monkeypa
             owner.compile({**repository.builtin_documents()["default"], "scheme_id": "local_apps"})
     finally:
         portal_features.contributions.cache_clear()
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_registered_portal_mount_uses_declared_name_and_authenticated_operation(rpc, monkeypatch, supported):
+    from management_portal.execution import resident_tool_mounts
+    from management_portal import tool_mounts
+
+    rid = "tool_0123456789ab"
+    before = invocation(harness_capabilities=frozenset({"portal_tools"} if supported else ()))
+    before.request.runtime_options["runtime_settings"]["capability_config"]["tools"] = [{"ref": rid, "required": True}]
+    reads = []
+    def read(ref, *, actor):
+        reads.append((ref, actor))
+        return json.dumps({"resource_type": "tool", "resource_id": rid, "title": "Test",
+                           "description": "Description", "usage": "Usage",
+                           "mount": {"type": "portal", "name": DECL.name}}).encode(), "application/json", {}
+    monkeypatch.setattr(resident_tool_mounts, "get_resource_service", lambda: SimpleNamespace(read_content=read))
+    monkeypatch.setattr(tool_mounts, "portal_function_names", lambda: {DECL.name})
+    monkeypatch.setattr(assembly, "current_selection", lambda *_: {"tools": [{"ref": rid}]})
+    context = Context()
+    result = assembly.prepare(before, context)
+    assert reads == [(rid, before.request.metadata["resident_id"])]
+    snapshot = context.snapshots[0]
+    assert snapshot["tool_definitions"] == [
+        {"resource_id": rid, "title": "Test", "description": "Description", "usage": "Usage"}]
+    if supported:
+        mounted, = result.harness_tools
+        assert (mounted.capability_ref, mounted.name) == (rid, DECL.name)
+        mounted.handler({"arguments": {"object_id": "one"}})
+        method, params, caller = rpc[-1]
+        assert (method, params["call"]["tool"], caller) == ("application.tools.execute", REF, reads[0][1])
+    else:
+        assert not result.harness_tools and not rpc
+        assert snapshot["observations"] == [
+            {"ref": rid, "observation": "found", "reason": "provider_tools_unsupported"}]
+
+
+def test_mount_record_dispatches_through_existing_business_authorization(operation, monkeypatch):
+    from management_portal.execution.resident_tool_mounts import mount_record
+    from management_portal import tool_mounts
+    from management_portal.hatg import routing
+
+    before = invocation()
+    current = before.request.metadata["resident_id"]
+    checks = []
+    monkeypatch.setattr(tool_mounts, "portal_function_names", lambda: {DECL.name})
+    monkeypatch.setattr(routing, "execute", lambda *args: SimpleNamespace(
+        raise_for_error=lambda: {"settings": {"capability_config": {"tools": [{"ref": REF}]}}}))
+    def remote(method, params, *, caller):
+        if method == "application.tools.list":
+            return {"tools": [DECL.schema()]}
+        checks.append((caller, params["execution_id"]))
+        return apps.execute(params["call"], InstructionContext(caller, "harness"))
+    monkeypatch.setattr(transport, "rpc", remote)
+    record = {"resource_id": "tool_0123456789ab", "title": "Write", "description": "Write object",
+              "usage": "Pass object_id", "mount": {"type": "portal", "name": DECL.name}}
+    mounted = mount_record(record, [], invocation=before, context=Context())
+    tool, = mounted.tools
+    assert json.loads(tool.handler({"arguments": {"object_id": "one"}}))["status"] == "committed"
+    assert operation[1:] == ([current], [current])
+    assert checks == [(current, before.request.execution_id)]
+    assert mounted.observations == [{"ref": record["resource_id"], "observation": "found", "reason": "assembled"}]
+
+
+@pytest.mark.parametrize("supported,selected,reason", [
+    (False, ["echo"], "provider_tools_unsupported"), (True, [], "unselected")])
+def test_mount_record_retains_mcp_usage_without_discovery(supported, selected, reason):
+    from management_portal.execution.resident_tool_mounts import mount_record
+
+    record = {"resource_id": "tool_0123456789ab", "title": "Lookup", "description": "Look up",
+              "usage": "Pass a name", "mount": {"type": "mcp", "connection": {
+                  "schema": "tfi.mcp-connection.v1", "protocol_version": "2025-06-18",
+                  "transport": {"type": "stdio", "command": "/missing/test-server"}}}}
+    before = invocation(required=True, harness_capabilities=frozenset({"portal_tools"} if supported else ()))
+    mounted = mount_record(record, selected, invocation=before, context=Context())
+    assert mounted.tools == []
+    assert mounted.observations == [{"ref": record["resource_id"], "observation": "found", "reason": reason}]
+    assert mounted.definitions == [{k: record[k] for k in ("resource_id", "title", "description", "usage")}]

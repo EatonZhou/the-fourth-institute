@@ -20,38 +20,23 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import hashlib
-import ipaddress
 import os
 import re
 from typing import Callable
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import jsonschema
 
 from management_portal.resources import get_resource_service
+from management_portal.tool_mounts import MountValidationError, validate_mcp_connection
 from .harness import HarnessTool, current_tool_call_id
-from .resident_mcp_transport import MCPError, PROTOCOL, connect, decode, encode
+from .resident_mcp_transport import MCPError, connect, decode, encode
 
 _MAX_DOCUMENT = 128 * 1024
-_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
-_RESERVED_HEADERS = {"host", "content-length", "connection", "transfer-encoding", "accept",
-                     "content-type", "mcp-session-id", "mcp-protocol-version", "origin"}
 
 
 def _text(value, max_length=4096):
     return isinstance(value, str) and bool(value) and len(value) <= max_length and not any(ord(c) < 32 for c in value)
-
-
-def _keys(value, allowed, required=()):
-    if not isinstance(value, dict) or set(value) - set(allowed) or not set(required) <= set(value):
-        raise MCPError("invalid_connection")
-
-
-def _ref(value):
-    _keys(value, {"ref"}, {"ref"})
-    if not _text(value["ref"], 512):
-        raise MCPError("invalid_connection")
 
 
 def _read(ref: str, caller: str) -> bytes:
@@ -73,59 +58,19 @@ def _read(ref: str, caller: str) -> bytes:
 
 def _document(ref, caller):
     doc = decode(_read(ref, caller))
-    _keys(doc, {"schema", "protocol_version", "timeout_seconds", "transport"},
-          {"schema", "protocol_version", "transport"})
-    if doc["schema"] != "tfi.mcp-connection.v1":
-        raise MCPError("invalid_connection")
-    if doc["protocol_version"] != PROTOCOL:
-        raise MCPError("unsupported_protocol")
-    timeout = doc.setdefault("timeout_seconds", 30)
-    if type(timeout) not in (float, int) or not 0.05 <= timeout <= 120:
-        raise MCPError("invalid_connection")
-    transport = doc["transport"]
-    if not isinstance(transport, dict):
-        raise MCPError("invalid_connection")
-    if transport.get("type") == "stdio":
-        _keys(transport, {"type", "command", "args", "env_allowlist", "env"}, {"type", "command"})
-        command = transport["command"]
-        if not _text(command) or not os.path.isabs(command):
-            raise MCPError("invalid_connection")
-        args = transport.get("args", [])
-        allowlist = transport.get("env_allowlist", [])
-        if not isinstance(args, list) or len(args) > 128 or any(not isinstance(a, str) or "\0" in a for a in args):
-            raise MCPError("invalid_connection")
-        if not isinstance(allowlist, list) or any(not isinstance(k, str) or not _NAME.fullmatch(k) for k in allowlist):
-            raise MCPError("invalid_connection")
-        refs = transport.get("env", {})
-        if not isinstance(refs, dict) or any(not _NAME.fullmatch(k) for k in refs):
-            raise MCPError("invalid_connection")
-    elif transport.get("type") == "streamable_http":
-        _keys(transport, {"type", "url", "headers"}, {"type", "url"})
-        if not _text(transport["url"]):
-            raise MCPError("invalid_connection")
-        try:
-            url = urlsplit(transport["url"])
-            loopback = url.hostname == "localhost"
-            if not loopback:
-                try:
-                    loopback = ipaddress.ip_address(url.hostname or "").is_loopback
-                except ValueError:
-                    pass
-            if not url.hostname or url.username or url.password or url.query or url.fragment or (
-                    url.scheme != "https" and not (url.scheme == "http" and loopback)):
-                raise ValueError()
-            _ = url.port
-        except ValueError:
-            raise MCPError("invalid_connection") from None
-        refs = transport.get("headers", {})
-        if (not isinstance(refs, dict) or any(not _HEADER.fullmatch(k) or k.lower() in _RESERVED_HEADERS for k in refs)
-                or len({k.lower() for k in refs}) != len(refs)):
-            raise MCPError("invalid_connection")
-    else:
-        raise MCPError("unsupported_transport")
-    for value in refs.values():
-        _ref(value)
-    return doc
+    try:
+        if ref.startswith("tool_"):
+            if (not isinstance(doc, dict) or doc.get("resource_id") != ref
+                    or doc.get("resource_type") != "tool"):
+                raise MCPError("tool_identity_mismatch")
+            from management_portal.tool_mounts import validate_mount
+            mount = validate_mount(doc.get("mount"))
+            if not mount or mount["type"] != "mcp":
+                raise MCPError("mcp_mount_missing", status="missing")
+            doc = mount["connection"]
+        return validate_mcp_connection(doc)
+    except MountValidationError as exc:
+        raise MCPError(str(exc)) from None
 
 
 def _credentials(doc, caller):
@@ -259,8 +204,7 @@ def materialize_mcp_tools(selections, *, caller: str, execution_id: str,
                           expected_dependencies: dict[str, dict] | None = None):
     """Discover selected schemas, returning tools and non-secret observations.
 
-    Optional discovery failures become observations. Required failures raise
-    before the provider sees an invocation. The handler captures caller and
+    Discovery failures become observations for both optional and required mounts. The handler captures caller and
     execution; caller-looking keys in tool arguments have no authority.
     An omitted or empty tools list selects nothing, including for required refs.
     On recovery, expected_dependencies freezes connection documents and entire
@@ -307,8 +251,6 @@ def materialize_mcp_tools(selections, *, caller: str, execution_id: str,
                         or _digest(directory[name]) != expected["tools"][name]):
                     raise MCPError("recovery_tool_changed")
                 if name not in directory:
-                    if required:
-                        raise MCPError("tool_missing", status="missing")
                     staged_observations.append({**base, "local_name": name, "status": "missing",
                         "observation": "missing", "reason": "tool_missing"})
                     continue
@@ -323,7 +265,7 @@ def materialize_mcp_tools(selections, *, caller: str, execution_id: str,
                 handler = _handler(ref, doc, item, caller, execution_id, is_cancelled)
                 staged_tools.append(HarnessTool(alias, item.get("description", ""),
                     copy.deepcopy(item["inputSchema"]), handler,
-                    capability_ref=f"mcp:{ref}#{quote(name, safe='')}",
+                    capability_ref=ref if ref.startswith("tool_") else f"mcp:{ref}#{quote(name, safe='')}",
                     connection_ref=ref, local_name=name))
                 staged_observations.append({**base, "local_name": name, "name": alias,
                     "status": "discovered", "observation": "found", "reason": "tools_list_received",
@@ -334,8 +276,6 @@ def materialize_mcp_tools(selections, *, caller: str, execution_id: str,
         except MCPError as exc:
             if expected_dependencies is not None:
                 raise
-            if required:
-                raise MCPError("required_mcp: " + exc.reason, status=exc.status) from None
             observations.append({**base, "status": exc.status, "reason": exc.reason,
                 "observation": "missing" if exc.status == "missing" else "unknown"})
     return tuple(tools), observations
