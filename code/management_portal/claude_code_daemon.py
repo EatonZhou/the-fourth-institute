@@ -702,8 +702,6 @@ def _cli_environment(
         mirror_product_env(env, key, "")
     identity = resident_session_environment(params.get("resident_environment"))
     env.update(identity)
-    from .resident_shell_environment import resident_tool_environment
-    env.update(resident_tool_environment(identity, path=env.get("PATH")))
     if params.get("inherit_portal_database"):
         if not env["PORTAL_RESIDENT_ID"]:
             raise ValueError("Portal database environment requires Resident identity")

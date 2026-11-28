@@ -1,2 +1,0 @@
-#!/bin/sh
-exec "${PORTAL_TOOLING_PYTHON:-python3}" "$(dirname "$0")/portal_uv.py" "$@"

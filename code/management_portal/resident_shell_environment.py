@@ -142,11 +142,6 @@ def write_shared_workspace_environment(value: Mapping[str, str] | None, *, sessi
     if not re.fullmatch(r"resident_[0-9a-f]{12}", resident):
         return
     text = "".join(f"export {key}={shlex.quote(item)}\n" for key, item in sorted(workspace_fields(environment).items()))
-    if environment.get("PORTAL_RESIDENT_WORKSPACE"):
-        tools = resident_tool_environment(environment)
-        text += "".join(f"export {key}={shlex.quote(item)}\n" for key, item in tools.items() if key != "PATH")
-        prefixes = tools["PATH"].split(os.pathsep)[:2]
-        text += 'export PATH=' + shlex.quote(os.pathsep.join(prefixes)) + ':"$PATH"\n'
     directory = shared_workspace_environment_dir()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     atomic_write_private_bytes(directory / f"{resident}.sh", text.encode())
@@ -176,14 +171,6 @@ def resident_identity_fingerprint(value: Mapping[str, Any] | None) -> dict[str, 
     return environment
 
 
-def resident_tool_environment(identity: Mapping[str, str], *, path: str | None = None) -> dict[str, str]:
-    workspace = identity.get("PORTAL_RESIDENT_WORKSPACE")
-    if not workspace:
-        return {}
-    from management_common.workspace_tooling import environment
-    return environment(Path(workspace), path=path)
-
-
 def resident_process_environment(params: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     """The environment a Resident's local agent process starts with, and the Resident identity in it.
 
@@ -196,7 +183,6 @@ def resident_process_environment(params: Mapping[str, Any]) -> tuple[dict[str, s
     environment = {key: value for key, value in os.environ.items() if key in PROCESS_ENVIRONMENT_KEYS}
     identity = resident_identity_fingerprint(params.get("resident_environment"))
     environment.update(identity)
-    environment.update(resident_tool_environment(identity, path=environment.get("PATH", "")))
     if params.get("inherit_portal_database"):
         if not identity.get("PORTAL_RESIDENT_ID"):
             raise ValueError("Portal database environment requires Resident identity")
