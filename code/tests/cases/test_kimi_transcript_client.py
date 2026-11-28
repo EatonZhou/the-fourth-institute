@@ -80,3 +80,81 @@ def test_missing_native_session_is_distinct_from_an_unsupported_subscription():
     with pytest.raises(UnsupportedKimiProtocol):
         stream._accept({"code": 0}, {})
     stream._accept({"code": 0}, {"accepted": ["old-session"], "not_found": []})
+
+
+def test_missing_session_on_reattach_preserves_accepted_prompt(tmp_path):
+    from management_portal.kimi_code_client import KimiCodeObservationLost
+    from management_portal.kimi_live_events import KimiSessionNotFound
+
+    client = KimiTranscriptClient("http://localhost", home=tmp_path)
+    client._open_event_stream = Mock(side_effect=KimiSessionNotFound("gone"))
+    client._request = Mock()
+    with pytest.raises(KimiCodeObservationLost):
+        client.run_turn(session_id="lost", prompt="original", turn_id="accepted", continue_prompt="continue")
+    client._request.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["seeded", "ordinary", "accepted", "injected", "race", "protocol_error"])
+def test_missing_session_first_delivery_uses_original_seed_only_when_rebindable(tmp_path, mode):
+    from dataclasses import replace
+    from management_portal.execution.backend_contracts import BackendContext
+    from management_portal.execution.kimi_backend import KimiBackend
+    from management_portal.execution.session_manager import SessionManager
+    from management_portal.kimi_live_events import KimiSessionNotFound, UnsupportedKimiProtocol
+    from management_portal.kimi_code_client import KimiCodeTurnResult
+    from tests.cases.test_dsh_backend import invocation
+
+    turn = invocation("kimi", {})
+    manager = SessionManager()
+    binding = turn.request.session.binding_id
+    manager.bind_session(binding, provider="kimi", backend_session_id="lost")
+    session = manager.prepare(turn.request)
+    store = manager.agent_data
+    segment = store.put_segment(segment_type="input", content_type="text/plain", content="earlier question")
+    seed = {"segments": [{"segment_id": segment}], "prompt": "current question"}
+    request = replace(turn.request, metadata={} if mode == "ordinary" else {"fork_context_input": seed})
+    if mode == "injected":
+        session = replace(session, context_injection_count=1)
+    if mode == "accepted":
+        store.begin_execution(execution_id="previous", agent_id=request.agent_id,
+                              actor_ref=request.actor, provider="kimi", started_at="2026-10-01T00:00:00Z")
+        store.bind_execution_provider_session("previous", provider_session_ref=session.provider_session_ref)
+        store.record_input_acceptance("previous", agent_id=request.agent_id, provider_turn_id="accepted")
+    client = Mock(home=tmp_path)
+    client.session_tools.return_value = []
+    client.create_session.return_value = {"id": "replacement"}
+    if mode == "race":
+        def concurrent_create(**kwargs):
+            manager.bind_session("concurrent-binding", provider="kimi", backend_session_id="winner")
+            manager.replace_session(binding, "concurrent-binding")
+            return {"id": "replacement"}
+        client.create_session.side_effect = concurrent_create
+    error = UnsupportedKimiProtocol if mode == "protocol_error" else KimiSessionNotFound
+    client.run_turn.side_effect = [error("gone"), KimiCodeTurnResult("replacement", "turn", "done", {}, 1)]
+    backend = KimiBackend(client)
+    turn = backend.prepare_context_seed(replace(turn, request=request, session=session, user_prompt="current question",
+                                               system_context="", attach_system_context=False,
+                                               session_system_context="full rules", is_new_backend_session=False))
+    context = BackendContext(emit_event=lambda *_: None, cancellation_requested=lambda: False,
+                             set_interrupt_target=lambda *_: None)
+    if mode == "race":
+        with pytest.raises(RuntimeError, match="binding changed"):
+            backend.execute(turn, context)
+        client.close_session.assert_called_once_with(binding, "replacement")
+        assert client.run_turn.call_count == 1
+        assert manager.prepare(request).backend_session_id == "winner"
+        return
+    if mode != "seeded":
+        with pytest.raises(error):
+            backend.execute(turn, context)
+        client.create_session.assert_not_called()
+        assert manager.prepare(request).backend_session_id == "lost"
+        return
+    result = backend.execute(turn, context)
+    assert result.output["message"] == "done"
+    assert manager.prepare(request).backend_session_id == result.backend_session_id == "replacement"
+    assert client.create_session.call_args.kwargs["system_prompt"] == "full rules"
+    sent = client.run_turn.call_args_list
+    assert [call.kwargs["session_id"] for call in sent] == ["lost", "replacement"]
+    assert "earlier question" in sent[1].kwargs["prompt"] == sent[0].kwargs["prompt"]
+    assert sent[1].kwargs["prompt"].endswith("current question")

@@ -28,6 +28,8 @@ class UnsupportedKimiProtocol(ConnectionError):
 class KimiSessionNotFound(ConnectionError):
     """The live server explicitly rejected an unknown session identifier."""
 
+    error_code = "provider_session_not_found"
+
 
 def _open_websocket(url, timeout):
     port = url.port or (443 if url.scheme == "https" else 80)

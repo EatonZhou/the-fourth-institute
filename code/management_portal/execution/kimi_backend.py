@@ -15,8 +15,9 @@ from typing import Any, Callable
 from management_common.portal_paths import path as portal_path
 from management_portal import kimi_portal_tools
 from management_portal.kimi_code_client import KimiCodeDetached, shared_client as shared_kimi_client
+from management_portal.kimi_live_events import KimiSessionNotFound
 
-from .backend_contracts import BackendContext, BackendInvocation, BackendResult
+from .backend_contracts import BackendContext, BackendInvocation, BackendResult, full_system_context
 from .contracts import ExecutionRecoveryDeferred, positive_int
 from .kimi_tool_gateway import KimiToolGateway, publish_catalog
 from .native_session_compaction import kimi_wire_path, read_kimi_latest_compaction
@@ -101,27 +102,62 @@ class KimiBackend(NativeSocketBackend):
             remember_session(result.backend_session_id, route)
             return result
         if not session.backend_session_id and request.operation in {"create", "turn"}:
-            options = request.runtime_options
-            created = self.client_factory().create_session(
-                cwd=request.cwd, title=str(options.get("title") or "Portal execution"),
-                system_prompt=invocation.system_context if invocation.attach_system_context else "",
-                tools=list(options.get("tools") or []),
-                permission_mode=str(options.get("permission_mode") or request.permission_profile),
-                model=str(options.get("model") or ""),
-            )
-            session_id = str(created.get("id") or "")
-            if not session_id:
-                raise RuntimeError("Kimi session creation returned no session id")
-            if route:
-                from management_portal.kimi_account_runtime import remember_session
-                remember_session(session_id, route)
+            session_id = self._create_session(invocation, route)
             session = replace(session, backend_session_id=session_id)
             invocation = replace(invocation, session=session)
         if request.operation == "create":
             context.set_interrupt_target(session.backend_session_id)
             return BackendResult(output={"message": "", "provider": self.provider_id, "operation": "create"},
                                  backend_session_id=session.backend_session_id, backend_route_id=route)
-        return super().execute(invocation, context)
+        try:
+            return super().execute(invocation, context)
+        except KimiSessionNotFound:
+            # An ordinary turn's trace is already bound to its old native session.
+            # Only a seeded first delivery can still bind its trace on acceptance.
+            if (request.operation != "turn" or session.mode != "persistent"
+                    or not session.provider_session_ref or session.context_injection_count
+                    or invocation.recovery_checkpoint.get("turn_id")
+                    or not (request.metadata.get("fork_context_input") or {}).get("segments")):
+                raise
+            from .session_manager import SessionManager
+            sessions = SessionManager()
+            if sessions.has_context(session.binding_id, agent_id=request.agent_id) or context.is_cancelled():
+                raise
+            replacement = replace(invocation, is_new_backend_session=True, attach_system_context=True,
+                                  system_context=full_system_context(invocation))
+            session_id = self._create_session(replacement, route)
+            try:
+                swapped = sessions.replace_unaccepted_session(request, session, backend_session_id=session_id,
+                                                             backend_route_id=route)
+            except (RuntimeError, ValueError, KeyError):
+                # A concurrent delivery may already have claimed the binding.
+                # Archive only the unused native candidate we just created.
+                if sessions.provider_binding(session.binding_id).get("backend_session_id") != session_id:
+                    self.client_factory().close_session(session.binding_id, session_id)
+                raise
+            replacement = replace(replacement, session=replace(
+                session, backend_session_id=session_id, is_new_backend_session=True,
+                provider_session_ref=swapped["current_binding"]["provider_session_ref"],
+            ))
+            return super().execute(replacement, context)
+
+    def _create_session(self, invocation, route):
+        request = invocation.request
+        options = request.runtime_options
+        created = self.client_factory().create_session(
+            cwd=request.cwd, title=str(options.get("title") or "Portal execution"),
+            system_prompt=invocation.system_context if invocation.attach_system_context else "",
+            tools=list(options.get("tools") or []),
+            permission_mode=str(options.get("permission_mode") or request.permission_profile),
+            model=str(options.get("model") or ""),
+        )
+        session_id = str(created.get("id") or "")
+        if not session_id:
+            raise RuntimeError("Kimi session creation returned no session id")
+        if route:
+            from management_portal.kimi_account_runtime import remember_session
+            remember_session(session_id, route)
+        return session_id
 
     def turn_output(self, result):
         output = super().turn_output(result)

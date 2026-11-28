@@ -31,7 +31,10 @@ class TranscriptStream(KimiLiveStream):
 
     def _accept(self, frame, payload):
         if not frame.get("code") and self.session_id in (payload.get("not_found") or []):
-            raise KimiSessionNotFound("Kimi session no longer exists on this server")
+            raise KimiSessionNotFound(
+                "Kimi session no longer exists on this server. "
+                "Use RestartSession to preserve the Resident's context on the next input."
+            )
         if frame.get("code") or self.session_id not in payload.get("accepted", []):
             raise UnsupportedKimiProtocol("Kimi rejected the transcript subscription")
 
@@ -171,7 +174,10 @@ class KimiTranscriptClient(KimiCodeClient):
     def resume_turn(self, *, session_id, prompt_id, event_callback=None, tools=None, detach_requested=None):
         if not session_id or not prompt_id:
             raise ValueError("session_id and prompt_id are required")
-        stream = self._open_event_stream(session_id)
+        try:
+            stream = self._open_event_stream(session_id)
+        except KimiSessionNotFound as exc:
+            raise KimiCodeObservationLost("Kimi lost the session of the accepted prompt") from exc
         try:
             return self._follow_prompt(session_id=session_id, prompt_id=prompt_id, tools=tools or [],
                                        started_at=time.monotonic(), emit=event_callback or (lambda event: None),
