@@ -663,19 +663,27 @@ class CodexTurnRun:
             # Native compact trims tool history to its configured model window.
             # Resume the same durable thread with a smaller budget only for
             # the compact operation. run_turn reloads its normal config.
-            session.client.compact_thread(
-                session.thread_id,
-                config={**self.turn_options["config"], "model_context_window": window // 2,
-                        "thread_unload_delay_secs": 0},
-                cancellation_requested=session.provider_cancelled,
-                **self.backend._compaction_wait_options(),
-            )
+            try:
+                session.client.compact_thread(
+                    session.thread_id,
+                    config={**self.turn_options["config"], "model_context_window": window // 2,
+                            "thread_unload_delay_secs": 0},
+                    cancellation_requested=session.provider_cancelled,
+                    **self.backend._compaction_wait_options(),
+                )
+            except CodexRemoteCompactOverflow:
+                from .codex_overflow_compaction import staged_compaction
+                staged_compaction(self)
         replacement = self.backend._record_new_compaction(
             context=self.context, route=session.route, thread_id=session.thread_id,
             previous_fingerprint=baseline, wait_seconds=1.0, required=True,
         )
         if not replacement or not replacement.replacement_history:
             raise failure
+        if proof := self.overflow_attempt.get("carry"):
+            from .codex_overflow_compaction import matches_carry
+            if not matches_carry(replacement, proof):
+                raise RuntimeError("Recovered Codex checkpoint differs from the verified provider result")
         self.previous_compaction = replacement
         session.client.unload_for_compaction_config(session.thread_id, session.provider_cancelled)
         self.persist_recovery_state(self._continuation_state(

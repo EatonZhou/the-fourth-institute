@@ -1,0 +1,41 @@
+import hashlib
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from management_portal.execution.codex_overflow_compaction import (
+    _carry_items, carry_proof, matches_carry, projected_items,
+)
+
+
+def test_compact_projection_keeps_order_media_and_source(tmp_path):
+    text = "旧记录" * 5000
+    image = {"type": "input_image", "image_url": "data:image/png;base64,AA=="}
+    tool = {"type": "function_call_output", "call_id": "a", "output": [
+        {"type": "input_text", "text": text}, image,
+    ]}
+    user = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续"}]}
+    source = tmp_path / "rollout"
+    before = "".join(json.dumps({"type": "response_item", "payload": i}) + "\n" for i in [tool, user])
+    source.write_text(before)
+    reduced, last = projected_items(source)
+    assert last == user
+    assert reduced["output"][1] == image
+    assert hashlib.sha256(text.encode()).hexdigest() in reduced["output"][0]["text"]
+    assert reduced["call_id"] == "a"
+    assert source.read_text() == before
+
+
+def test_compaction_keeps_provider_checkpoint_and_user_media_in_sequence():
+    user = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "x" * 2048}]}
+    image = {**user, "content": [{"type": "input_image", "image_url": "data:image/png;base64,AA=="}]}
+    checkpoint = {"type": "compaction", "encrypted_content": "new"}
+    carry = _carry_items([user, image], [user, user, image, checkpoint, image])
+    assert carry[0] == user and "identical to compacted message 1" in carry[1]["content"][0]["text"]
+    assert carry[2:] == [image, checkpoint, image]
+    proof = carry_proof(carry)
+    assert matches_carry(SimpleNamespace(replacement_history=[{}, *carry]), proof)
+    assert not matches_carry(SimpleNamespace(replacement_history=carry[1:]), proof)
+    with pytest.raises(ValueError, match="new encrypted"):
+        _carry_items([checkpoint], [checkpoint])

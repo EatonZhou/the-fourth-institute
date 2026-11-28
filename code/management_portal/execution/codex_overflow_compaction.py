@@ -1,0 +1,171 @@
+"""Recover an oversized native window without replacing the Resident's thread."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from .codex_rollout_history import _is_rollback_event
+
+
+def _shorten(text):
+    if not isinstance(text, str) or len(text) <= 4096:
+        return text
+    raw = text.encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    return f"{text[:2048]}\n[Archived tool output: {len(raw)} bytes, sha256 {digest}]\n{text[-1024:]}"
+
+
+def projected_items(path: Path):
+    items = []
+    usable = True
+    with path.open("rb") as stream:
+        for line in stream:
+            row = json.loads(line)
+            kind, item = row["type"], row["payload"]
+            if kind == "session_meta" and item.get("forked_from_id"):
+                usable = False  # Its inherited prefix is stored in the parent rollout.
+            elif kind == "compacted":
+                usable = isinstance(item.get("replacement_history"), list)
+                items = list(item["replacement_history"]) if usable else []
+            elif kind == "event_msg" and _is_rollback_event(item):
+                usable = False
+            elif kind == "response_item":
+                items.append(item)
+    if not usable:
+        raise ValueError("Codex rollout does not contain the complete current window")
+
+    changed = False
+    for index, item in enumerate(items):
+        if item.get("type") not in {"function_call_output", "custom_tool_call_output"}:
+            continue
+        output = item.get("output")
+        if isinstance(output, list):
+            reduced = [
+                {**part, "text": _shorten(part["text"])}
+                if isinstance(part, dict) and part.get("type") in {"text", "input_text"} and "text" in part
+                else part for part in output
+            ]
+        else:
+            reduced = _shorten(output)
+        if output != reduced:
+            items[index] = {**item, "output": reduced}
+            changed = True
+    if not changed:
+        raise ValueError("No oversized text tool output in the committed Codex window")
+    return items
+
+
+def _body(item):
+    return json.dumps(item.get("content"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _carry_items(source, replacement):
+    """Preserve the compactor's user context, including media and repeated requests."""
+    known = {_body(item) for item in source if item.get("type") == "message"}
+    old_checkpoints = {item.get("encrypted_content") for item in source if item.get("type") == "compaction"}
+    checkpoints = [item for item in replacement if item.get("type") == "compaction"]
+    if (len(checkpoints) != 1 or not checkpoints[0].get("encrypted_content")
+            or checkpoints[0]["encrypted_content"] in old_checkpoints):
+        raise ValueError("Provider did not commit a new encrypted compaction")
+    seen = {}
+    carry = []
+    for item in replacement:
+        kind = item.get("type")
+        if kind == "additional_tools":
+            continue  # Native resume renders the original thread's tools.
+        if kind == "message":
+            body = _body(item)
+            role = item["role"]
+            if role in {"developer", "system"} and body not in known:
+                continue  # Scratch thread's generated instructions.
+            content = item["content"]
+            if role == "user" and body not in known and len(content) == 1 and any(
+                part.get("text", "").startswith("<environment_context>") for part in content
+            ):
+                continue
+            if role == "user" and len(body) > 512 and all(part.get("type") == "input_text" for part in content):
+                # Preserve occurrences and order. Large identical scheduler envelopes
+                # can otherwise exhaust native cross-window retention on their own.
+                if body in seen:
+                    item = {**item, "content": [{"type": "input_text", "text":
+                        f"[Repeated user message, identical to compacted message {seen[body]}.]"}]}
+                else:
+                    seen[body] = len(carry) + 1
+        carry.append(item)
+    return carry
+
+
+def _model_item(item):
+    # Codex may allocate fresh item IDs on injection.
+    return {k: v for k, v in item.items() if k not in {"id", "internal_chat_message_metadata_passthrough"}}
+
+
+def carry_proof(items):
+    digest = hashlib.sha256()
+    for item in items:
+        digest.update(json.dumps(_model_item(item), sort_keys=True, separators=(",", ":")).encode())
+        digest.update(b"\n")
+    return {"count": len(items), "sha256": digest.hexdigest()}
+
+
+def matches_carry(compaction, proof):
+    count = proof["count"]
+    return bool(compaction and count > 0 and len(compaction.replacement_history) >= count
+                and carry_proof(compaction.replacement_history[-count:]) == proof)
+
+
+def staged_compaction(run):
+    session, backend = run.session, run.backend
+    client, cancel = session.client, session.provider_cancelled
+    route, original = session.route, session.thread_id
+    path = Path(backend.account_registry.find_thread_rollout(route.account_id, original))
+    source = projected_items(path)
+    model = run.request.runtime_options.get("model")
+    config = {**run.turn_options["config"], "thread_unload_delay_secs": 0}
+    scratch = client.start_thread({
+        "cwd": run.request.cwd, "ephemeral": False, "approvalPolicy": "never", "sandbox": "read-only",
+        **({"model": model} if model else {}), "config": {"thread_unload_delay_secs": 0},
+    }, cancellation_requested=cancel)["thread"]["id"]
+    if not scratch or scratch == original:
+        raise RuntimeError("Provider did not create an independent compaction thread")
+    options = backend._compaction_wait_options()
+
+    def install(thread, carry):
+        if client.active_turn_id(thread):
+            raise RuntimeError("Thread became active during Codex compaction recovery")
+        client.unload_for_compaction_config(thread, cancel)
+        install_config = {**config, "features.token_budget": True}
+        client.request("thread/resume", {"threadId": thread, "excludeTurns": True, "config": install_config},
+                       cancellation_requested=cancel)
+        client.threads.mark_loaded(thread)
+        try:
+            client.request("thread/inject_items", {
+                "threadId": thread, "items": [{"item": item, "retention": "always"} for item in carry],
+            }, cancellation_requested=cancel)
+            client.compact_thread(thread, cancellation_requested=cancel, **options)
+        finally:
+            client.unload_for_compaction_config(thread, cancel)
+        actual = backend._latest_compaction(route, thread)
+        if not matches_carry(actual, carry_proof(carry)):
+            raise RuntimeError("Native window did not retain the complete staged compaction")
+
+    try:
+        for offset in range(0, len(source), 16):
+            client.request("thread/inject_items", {"threadId": scratch, "items": source[offset:offset + 16]},
+                           cancellation_requested=cancel)
+        client.compact_thread(scratch, cancellation_requested=cancel, **options)
+        client.unload_for_compaction_config(scratch, cancel)
+        compact = backend._latest_compaction(route, scratch)
+        if not compact:
+            raise RuntimeError("Provider did not persist the staged compaction")
+        carry = _carry_items(source, compact.replacement_history)
+        install(scratch, carry)  # Exercise the native retention budget before touching the live window.
+    finally:
+        client.request("thread/archive", {"threadId": scratch})
+    if source != projected_items(path):
+        raise RuntimeError("Codex window changed while preparing recovery")
+    run.overflow_attempt["carry"] = carry_proof(carry)
+    run.persist_recovery_state(run.provider_recovery_state)
+    install(original, carry)
