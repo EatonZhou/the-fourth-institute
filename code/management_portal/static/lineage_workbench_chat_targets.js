@@ -238,6 +238,8 @@
     function rememberChatWorkspaceBeforeSwitch(nextSnapshot) {
       const current = currentChatTarget();
       if (!current || !nextSnapshot) return false;
+      const deletion = window.PortalResidentService?.deletionState?.(residentIdForSelection(current));
+      if (deletion?.deletion_pending || deletion?.deleted) return false;
       if (chatWorkspaceSnapshotKey(current) === chatWorkspaceSnapshotKey(nextSnapshot)) return false;
       state.previousChatWorkspace = current;
       // The tab's interface record names the Resident being left, so the

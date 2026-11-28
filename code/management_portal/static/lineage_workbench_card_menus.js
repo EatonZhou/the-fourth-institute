@@ -502,7 +502,9 @@
           resident_id: exactResidentId,
         });
         window.PortalUI.toast(window.PortalI18n.t("正在删除 Resident…"), "info", toastOptions);
-        const next = fallbackTarget || state.previousChatWorkspace;
+        const previous = fallbackTarget || state.previousChatWorkspace;
+        const next = previous?.id && previous.id !== exactResidentId && !unavailableResidentBindings.has(previous.id)
+          ? previous : firstAvailableResidentChatTarget({excludedResidentIds: new Set(pendingResidentDeletions)});
         if (selectedResidentId() === exactResidentId && next?.id && (!next.kind || next.kind === "resident")
           && next.id !== exactResidentId && !pendingResidentDeletions.has(next.id)
           && !unavailableResidentBindings.has(next.id)) {

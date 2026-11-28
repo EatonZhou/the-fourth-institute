@@ -77,12 +77,14 @@ function deletionFixture() {
     refreshResidentSidebarIfDue: async () => {}, syncLineageHatgPanel: async () => {},
     activeChatTargetId: () => state.chatTarget?.key, activeLineageId: () => 'lineage_one',
     writeLastSelection: noop, syncChatTargetLocation: noop, stopPreviewRefresh: noop,
+    firstAvailableResidentChatTarget: () => null,
+    previousChatWorkspaceFromInterfaceHistory: () => null,
     selectResident: async (id, options) => {
       calls.push(['select', id]);
       state.chatTarget = {id, key: 'resident:' + id, lineage_id: options.lineageId};
     },
   });
-  vm.runInContext(declarations(['lineage_workbench.js', ...workbenchModuleFiles()], ['deleteResidentFromWorkbench', 'removeDeletedResidentSurfaces',
+  vm.runInContext(declarations(['lineage_workbench.js', ...workbenchModuleFiles()], ['deleteResidentFromWorkbench', 'onResidentDeletionPending', 'removeDeletedResidentSurfaces',
     'clearDeletedResidentLocation', 'loadDetail', 'loadFolder']), ctx);
   return {ctx, target, state, removal, historyRead, calls, notices, primary, secondary, other, location};
 }
@@ -222,6 +224,23 @@ test('confirming deletion navigates to the previous Resident before the write re
   assert.equal(f.state.chatTarget.id, 'resident_other', 'failure keeps the active conversation');
   assert.equal(f.state.residents.length, 1);
   assert.match(f.notices.at(-1)[0], /denied/);
+});
+
+test('HATG pending deletion leaves the target before any receipt, and cleanup preserves the new Chat', async () => {
+  const f = deletionFixture();
+  f.ctx.window.PortalResidentService = {deletionState: () => ({deleted: false, deletion_pending: false})};
+  f.state.previousChatWorkspace = {kind: 'resident', id: 'resident_other', lineage_id: 'lineage_one'};
+  f.ctx.onResidentDeletionPending({detail: {resident_id: f.target.id, phase: 'pending'}});
+  assert.equal(f.state.chatTarget.id, 'resident_other');
+  await f.ctx.removeDeletedResidentSurfaces([f.target.id]);
+  assert.equal(f.state.chatTarget.id, 'resident_other');
+  assert.equal(f.other.contract, undefined);
+});
+
+test('HATG pending deletion with no selectable Resident clears the old chat target', () => {
+  const f = deletionFixture();
+  f.ctx.onResidentDeletionPending({detail: {resident_id: f.target.id, phase: 'pending'}});
+  assert.equal(f.state.chatTarget, null);
 });
 
 function previewFixture({restoreDocument, onEmpty} = {}) {

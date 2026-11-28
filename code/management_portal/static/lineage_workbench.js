@@ -1262,6 +1262,31 @@
       });
       chatroomRefreshCoordinator.start();
       lineageStateController.listen("page", window, "portal:agent-conversation-open", openLineageConversationFromInbox);
+      function onResidentDeletionPending(event) {
+        const { resident_id: residentId, phase } = event.detail || {};
+        if (phase !== "pending" || !residentId || pendingResidentDeletions.has(residentId)
+          || selectedResidentId() !== residentId) return;
+        const deleted = new Set([residentId]);
+        const previous = state.previousChatWorkspace || previousChatWorkspaceFromInterfaceHistory();
+        const usable = target => target?.kind === "resident" && target.id && !deleted.has(target.id)
+          && !unavailableResidentBindings.has(target.id)
+          && !window.PortalResidentService.deletionState(target.id).deletion_pending
+          && !window.PortalResidentService.deletionState(target.id).deleted;
+        const next = usable(previous) ? previous : firstAvailableResidentChatTarget({excludedResidentIds: deleted});
+        if (next) {
+          void selectResident(next.id, {lineageId: next.lineage_id, title: next.title, forceView: true}).catch(error => {
+            window.PortalUI.toast(error.message || String(error), "error");
+          });
+        } else {
+          commitChatTarget(null);
+          beginChatWorkspaceNavigation();
+          clearDeletedResidentLocation(deleted);
+          writeLineageUiState({ lastChatTarget: null });
+          resetChatRenderState();
+          syncSelectedResidentSurface();
+        }
+      }
+      lineageStateController.listen("page", window, "portal:resident-deletion", onResidentDeletionPending);
       lineageStateController.listen("page", window, "portal:resident-menu-changed", event => {
         if (event.detail?.type !== "delete") return;
         void removeDeletedResidentSurfaces([event.detail.residentId])

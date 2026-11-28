@@ -205,7 +205,12 @@
       if (!context || context.busy || context.saving) return;
       if (menuState.options.onDelete) {
         context.busy = true;
-        try { if (await menuState.options.onDelete(node) && menuState.nodeMenuContext === context) dialog.close({force: true}); }
+        const closeAfterConfirmation = () => {
+          if (menuState.nodeMenuContext === context) dialog.close({force: true});
+        };
+        try {
+          if (await menuState.options.onDelete(node, closeAfterConfirmation)) closeAfterConfirmation();
+        }
         finally { context.busy = false; }
         return;
       }

@@ -241,7 +241,7 @@
 
     function residentMenuHandlers() {
       return {
-        onDelete: node => removeSelectedNode({nodeId: node.id}),
+        onDelete: (node, onConfirmed) => removeSelectedNode({nodeId: node.id, onConfirmed}),
         onChanged: async ({type, residentId, lineageId, targetLineageId, result}) => {
           if (state.lineage?.lineage_id !== lineageId) return;
           if (type === "rename") {
@@ -413,6 +413,7 @@
         tone: "danger",
       })) return false;
 
+      options.onConfirmed?.();
       try {
           const result = await societyService.deleteNode( {
             lineage_id: lineageId,

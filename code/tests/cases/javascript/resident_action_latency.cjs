@@ -16,19 +16,23 @@ function service(execute) {
   return w.PortalSocietyService.createClient({execute,getRevision:()=>7});
 }
 async function deletion() {
-  const events=[],read=deferred(),node={id:'R',title:'Fixture'};
-  const client=service(async (name,args,controls)=>{events.push({name,args,controls});return name==='GetLineage'?read.promise:{deleted_resident_ids:['R']};});
+  const events=[],read=deferred(),write=deferred(),node={id:'R',title:'Fixture'};
+  const client=service(async (name,args,controls)=>{events.push({name,args,controls});return name==='GetLineage'?read.promise:write.promise;});
   const state={lineage:{lineage_id:'L',revision:7,nodes:[node],edges:[]},residents:[{resident_id:'R'}],selectedNodeId:'R'};
   const ui=moduleOwner('hatg_resident_dialogs.js','PortalHatgResidentDialogs',{
     state,societyService:client,nodeById:()=>node,currentNode:()=>node,familyForFacade:()=>null,nodeResidentId:n=>n.id,
     clearNodeSelection:()=>events.push({name:'clear-selection'}),setSyncStatus:()=>{},toast:()=>{},
     commitLineage:()=>events.push({name:'render-lineage'}),loadResults:async()=>events.push({name:'read-results'}),
   });
-  assert.equal(await ui.removeSelectedNode({nodeId:'R',skipConfirm:true}),true);
+  const removal = ui.removeSelectedNode({nodeId:'R',skipConfirm:true,onConfirmed:()=>events.push({name:'close-menu'})});
+  await tick();
+  assert.equal(events[0].name, 'close-menu', 'confirmed menu closes before the write settles');
+  write.resolve({deleted_resident_ids:['R']});
+  assert.equal(await removal,true);
   await tick();assert.equal(events.some(e=>e.name==='render-lineage'),false);
   assert.equal(state.residents.length,0,'committed delete updates sidebar before graph read completes');
   assert.equal(events.filter(e=>e.name==='ApplyLineageChanges').length,1);
-  assert.equal(events[0].controls.expectedVersion,7);assert.equal(events[0].controls.idempotencyKey,'resident-delete:isolated-key');
+  assert.equal(events.find(e=>e.controls).controls.expectedVersion,7);assert.equal(events.find(e=>e.controls).controls.idempotencyKey,'resident-delete:isolated-key');
   read.resolve({lineage:{lineage_id:'L',revision:8,nodes:[],edges:[]}});await tick();
   assert.equal(events.filter(e=>e.name==='GetLineage').length,1);
   assert.equal(events.filter(e=>e.name==='render-lineage').length,1);traces.push({scenario:'delete-real-dialog',events});
