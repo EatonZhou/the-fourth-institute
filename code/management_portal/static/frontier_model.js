@@ -26,7 +26,10 @@ export function validateItem(item, items = []) {
 }
 export function readItems(doc) {
   if (doc == null) return [];
-  if (doc.schema !== 'tfi.exploration-frontier.v1' || !Array.isArray(doc.items)) throw new Error(t('Map 节点数据格式不受支持。'));
+  if (!Array.isArray(doc.items)) throw new Error(t('Map 节点数据格式不受支持。'));
+  if (doc.items.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+    throw new Error(t('Map 节点数据格式不受支持。'));
+  }
   for (const item of doc.items) validateItem(item,doc.items);
   return doc.items;
 }

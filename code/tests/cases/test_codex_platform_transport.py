@@ -153,6 +153,19 @@ def test_startup_timeout_reaps_process_and_never_advertises(tmp_path, fake_codex
     assert not endpoint.exists()
 
 
+@pytest.mark.parametrize("tag", [None, "archive.codex-websocket.v9"])
+def test_endpoint_reads_same_loopback_binding_regardless_of_label(tmp_path, tag):
+    endpoint = tmp_path / "endpoint.json"
+    record = {"host": "127.0.0.1", "port": 21234, "token": "a" * 64}
+    if tag is not None:
+        record["schema"] = tag
+    atomic_write_private_bytes(endpoint, json.dumps(record).encode())
+    assert host._read_endpoint(endpoint) == record
+    atomic_write_private_bytes(endpoint, json.dumps({**record, "token": "invalid"}).encode())
+    with pytest.raises(ValueError, match="endpoint"):
+        host._read_endpoint(endpoint)
+
+
 def test_endpoint_cannot_redirect_credentials_to_network(tmp_path):
     endpoint = tmp_path / "endpoint.json"
     atomic_write_private_bytes(endpoint, json.dumps({"schema":host._SCHEMA, "host":"example.com",

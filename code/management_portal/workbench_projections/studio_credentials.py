@@ -64,7 +64,6 @@ def studio_script(prompt: str) -> str:
     """
     return '\n'.join([
         'request="${event.payload.data.studio_request}"',
-        f'if [ "${{request.schema}}" != {quote(REQUEST_SCHEMA)} ]; then fail "缺少投影任务绑定"; fi',
         'if [ -z "${request.job_id}" ] || [ -z "${request.message_id}" ]; then fail "缺少任务或输入标识"; fi',
         'if [ "${request.resident_id}" != "${endpoint.target}" ]; then fail "设计者与任务绑定不一致"; fi',
         'if [ "${request.workbench_id:0:10}" != "workbench_" ]; then fail "授权目标必须是任务稿件"; fi',

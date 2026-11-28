@@ -44,7 +44,7 @@ def test_unknown_diagnostic_is_bounded_and_preserves_private_operations(workspac
 
 
 @pytest.mark.parametrize('declaration,expected,reason', [
-    ({'version': 999, 'workspace_ids': []}, 'unknown', 'invalid_declaration'),
+    ({'version': 999}, 'unknown', 'invalid_declaration'),
     ({'version': 1, 'workspace_ids': [WID]}, 'dependent', 'declared_reference'),
 ])
 def test_diagnostics_do_not_change_classification(workspace, tmp_path, declaration, expected, reason):

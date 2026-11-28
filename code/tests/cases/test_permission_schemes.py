@@ -22,6 +22,23 @@ PROJECT = "Team"
 LINEAGE = "lineage_aaaaaaaaaaaa"
 
 
+@pytest.mark.parametrize("tag", [None, "archive.permission-scheme.v9"])
+def test_compile_scheme_uses_tree_and_rule_structure_independently_of_label(tag):
+    from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
+
+    source = copy.deepcopy(next(iter(builtin_documents().values())))
+    expected = compile_scheme(source)
+    source.pop("schema")
+    if tag is not None:
+        source["schema"] = tag
+    compiled = compile_scheme(source)
+    assert compiled.rules_digest == expected.rules_digest
+    assert compiled.trees == expected.trees
+    assert compiled.rules == expected.rules
+    with pytest.raises(SchemeError, match="三棵树"):
+        compile_scheme({**source, "trees": {}})
+
+
 def facts():
     return [user_fact("alice"), user_fact("carol"), Fact("project", PROJECT), Fact("lineage", LINEAGE, {"project": PROJECT})]
 

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 import base64
 import hashlib
@@ -139,8 +138,8 @@ class PortalTwoFactorStore:
 
     def _load(self) -> dict:
         payload = self.state.read({"schema": SCHEMA, "users": {}})
-        if not schema_matches(payload.get("schema"), "tfi.portal-two-factor.v1") or not isinstance(payload.get("users"), dict):
-            raise RuntimeError("Unsupported two_factor schema")
+        if not isinstance(payload, dict) or not isinstance(payload.get("users"), dict):
+            raise RuntimeError("Invalid two_factor store structure")
         return payload
 
     @staticmethod

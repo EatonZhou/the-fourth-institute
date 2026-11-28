@@ -275,7 +275,7 @@ def refresh_deep_read_provenance(payload: dict, actor: str) -> dict:
         document = path.read_text()
         match = re.match(r"\A---\n([\s\S]*?)\n---\n", document)
         metadata = yaml.safe_load(match.group(1)) if match else None
-        if not isinstance(metadata, dict) or metadata.get("schema") != "tfi.paper_analysis.v1" or metadata.get("paper_id") != paper_id:
+        if not isinstance(metadata, dict) or metadata.get("paper_id") != paper_id:
             raise ValueError("Analysis has no matching managed provenance header")
         metadata.update(_analysis_model_metadata(usage))
         updated = "---\n" + yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False) + "---\n" + document[match.end():]

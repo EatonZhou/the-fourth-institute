@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 71
+  number: 72
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T17:01:26Z"
+  updated_at: "2026-11-28T19:28:31Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -221,6 +221,8 @@ CreateWorkspace 要求目标位置不存在；RegisterWorkspace 要求目标是�
 固定槽在默认方案中免检，领域继续检查可见性：原操作调用者可以读取自己的清理记录；其他调用者必须有对应对象的读取权限，否则返回 `instruction.forbidden`。注销结果与文件清理进度分别报告；清理失败不恢复登记，后台持久重试，重启后继续。该入口不授予对象权限，不提供任意目录清理或管理员重试动作。
 
 ### Article 恢复（系统脚本）
+
+原登记证据取自受控历史读取口，精确工具位置、内容摘要、完整输入输出、RegisterResource 成功回执及请求与 Article 结果的身份、路径、项目、主文件必须一致。回执与资源记录的 schema 仅为自述标签；标签不同或缺失不替代任何实际字段、当前权限或独立登记账本的核验，也不触发历史内容改写。没有可靠的原记录或账本材料时继续明确报缺证，不从标签推断作者、权限或身份。
 
 已注销 Article 的原 ID 恢复是针对历史事故的一次性补救流程，依赖登记账本、墓碑和清理记录，不属于通用资源机制，不登记为指令。它由系统脚本 `article_restore` 完成，有两个子步骤：`check`（有界只读证据预检）和 `apply`（原 ID 部分恢复）。脚本源码在 `scripts/article_restore.py`，经站点配置绑定的固定 Portal 运维 Lineage 由 `RunScript` 运行，调用者须对该 Lineage 有 @admin（decision_5ff0cb51ed84、decision_8b510cbd9c58）；脚本取运行记录里的真实调用者（User 或 Resident）交给恢复预检与提交逻辑，原领域核验（Article 或原 Resident 的 @admin、源的 @viewer、目标 Project 的 @contributor）由该逻辑逐项执行；脚本以宿主权限只读观察墓碑、登记账本、保留回执与清理记录，这种观察不是新的指令执行或授权，`arguments.step` 选择 `check` 或 `apply`。两者还须提供：`article_id`、`resident_id`、`ordinal`、`tool_index`、`tool_item_id`、`expected_hash`、`source_address`、`source_version`、`primary_file`、`primary_version`、`project_id`、`target_relative_path`；`apply` 另有 `inheritance_digest`、`decision_resident_id`、`proposal_message_id`、`decision_message_id`。
 

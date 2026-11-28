@@ -27,15 +27,15 @@ links:
   derived_from: []
 
 version:
-  number: 78
+  number: 79
   created_at: "2026-10-18T12:51:08Z"
   created_by:
     user: "ET"
     agent: "resident_667111522609"
-  updated_at: "2026-11-28T18:50:23Z"
+  updated_at: "2026-11-28T19:28:29Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 metaness: 3
 ---
 # TFI Portal 开源发行：命名、发布内容、首次部署与发布工作台
@@ -68,7 +68,7 @@ Portal 基础代码随发行版完整保留，不逐项枚举，也不在工作�
 
 Linux、Windows 与 macOS 使用同一仓库和主线，共用业务代码、数据模型与 ISA。安装及启动按实际操作系统与架构选择能力实现，不用平台 Git 分支，也不在各业务调用点复制一套流程。公共入口不在模块顶层加载另一个平台专有的模块。
 
-- 进程与进程树由 `management_common.process_runtime` 统一拥有。Linux/macOS 使用独立进程组，Windows 在恢复执行前加入 Job Object；超时、取消与父宿主退出按树回收。旧持久运行缺少有效所有权时保留未知，不能凭裸 PID 杀进程或自动重放。主动脱离 POSIX 进程组的外部程序需要部署侧隔离，普通进程组不宣称能够控制它。
+- 进程与进程树由 `management_common.process_runtime` 统一拥有。Linux/macOS 使用独立进程组，Windows 在恢复执行前加入 Job Object；超时、取消与父宿主退出按树回收。持久运行回执以所属平台的进程组或 Job 身份为依据，版本标签仅作描述。缺少有效所有权证据时保留未知，不能凭裸 PID 杀进程或自动重放。主动脱离 POSIX 进程组的外部程序需要部署侧隔离，普通进程组不宣称能够控制它。
 - 交互终端独立于普通管道执行：POSIX PTY 与 Windows ConPTY 使用同一终端接口。Windows 原生命令采用参数向量；批处理包装不能当作 CRT 参数转义，不能安全表达的参数在启动前拒绝，优先调用明确的解释器和入口文件。
 - 本机通信通过统一的 local IPC 接口。POSIX 使用 Unix socket；Windows 使用动态回环端口、当前用户私有的端点文件与双向挑战认证；内部业务 RPC 继续执行请求签名及 ISA 权限校验，具体合同见 decision_96a887d83e8a。退出清理只能删除自己这一代的端点。
 - 文件锁、私有文件权限、原子替换与资源相对路径由公共文件能力处理。Windows 的 ACL、重解析点及路径大小写不能由 Unix mode 位或字符串前缀判断代替。资源地址仍使用平台无关的分隔符；本机文件路径到执行边界再转换。

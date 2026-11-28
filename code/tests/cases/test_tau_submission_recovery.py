@@ -258,7 +258,7 @@ def test_settle_one_rejected_workflow_delivery(tmp_path, monkeypatch, scenario):
             / "tau-invocation.json")
     path.parent.mkdir(parents=True)
     snap = {**handle, "effect_id": "wrong"} if scenario == "snapshot_drift" else handle
-    path.write_text(json.dumps({"schema": "tfi.tau-invocation-checkpoint.v1",
+    path.write_text(json.dumps({"schema": "arbitrary-checkpoint-label",
                                 "safe_to_cleanup": False, "handle": snap}))
     seen = []
 

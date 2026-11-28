@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 22
+  number: 23
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-24T16:26:00Z"
+  updated_at: "2026-11-28T19:38:32Z"
   updated_by:
     user: ""
-    agent: "resident_5286e5d339cf"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -45,7 +45,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # 外部访问 Portal 的网络入口规范
 
 Portal 可以从 TFI Portal 主机所在的局域网访问，也可以经受控的公网入口访问。公网请求依次经过边界网关、加密隧道、主机 Nginx 和 Portal Router，最后到达主机上的某个 Portal 实例。本文说明请求经过哪些节点、每个节点负责什么、Router 怎样选择实例和转发请求，以及应用可以信任哪些网络信息。登录身份和业务权限由 Portal 应用检查，见 decision_3fe3cca8fd95。宿主机及其上托管进程向外访问公网与内网的出口边界见 decision_c904b005080d。
@@ -138,7 +137,7 @@ Router 按下面的顺序为每个请求选择实例：
 
 ## 实例登记
 
-Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，本站两个 Router 都指向 `<实例根>/config/deployments.json`；未指定时为实例根下的 `deployments.json`；当前格式为 `tfi.portal-deployments.v1`，读取仅接受该精确格式，读取不迁移原文件）读取可用实例。每个实例记录 ID、类型（`dev`、`release` 或 `exploration`）、显示名称、排序、是否启用和内部地址。文件修改后，Router 在下一次请求时读取新内容，不需要重启。
+Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，本站两个 Router 都指向 `<实例根>/config/deployments.json`；未指定时为实例根下的 `deployments.json`；写出标签为 `tfi.portal-deployments.v1`；标签不作准入条件，读取依据实例记录的实际字段、身份与地址约束，读取不迁移原文件）读取可用实例。每个实例记录 ID、类型（`dev`、`release` 或 `exploration`）、显示名称、排序、是否启用和内部地址。文件修改后，Router 在下一次请求时读取新内容，不需要重启。
 
 内部地址必须满足：
 

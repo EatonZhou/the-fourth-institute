@@ -151,10 +151,7 @@ def sample_review(batch_id: str, options: dict, *, state_dir: Path | None = None
 
 
 def validated_reviews(batch: dict, results: dict) -> list[dict]:
-    # main selects the active Release import tree before this reader is called.
-    from management_common.format_tags import schema_matches
-
-    if not schema_matches(results.get("schema"), "tfi.harness-review-results.v1") or results.get("batch_id") != batch["batch_id"]:
+    if not isinstance(results, dict) or results.get("batch_id") != batch["batch_id"]:
         raise ValueError("review results do not match the sampling batch")
     reviews = results.get("reviews")
     if not isinstance(reviews, list):

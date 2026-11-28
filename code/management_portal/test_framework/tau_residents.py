@@ -61,9 +61,7 @@ class TauResidentAssignments:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"TAU Resident 映射无法读取：{self.path}") from exc
-        if (not isinstance(payload, dict)
-                or payload.get("schema") != "tfi.portal-tau-residents.v1"
-                or not isinstance(payload.get("assignments"), dict)):
+        if not isinstance(payload, dict) or not isinstance(payload.get("assignments"), dict):
             raise RuntimeError(f"TAU Resident 映射结构无效：{self.path}")
         return payload
 

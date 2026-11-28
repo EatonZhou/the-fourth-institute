@@ -45,6 +45,19 @@ def test_observed_server_failure_admits_one_fallback(owner,code):
     assert ask(owner)['provider']=='kimi' and owner.execution.submits==2
 
 
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_fallback_requires_wire_evidence_with_optional_format_label(label):
+    from management_portal.paper_translation_service import ReaderTranslationService
+
+    snapshot = failure("http_error", 503)
+    transport = snapshot["result"]["error_details"]["provider_transport"]
+    del transport["schema"]
+    transport.update(label)
+    assert ReaderTranslationService._fallback_reason(snapshot) == "http_503"
+    transport["source"] = "inferred_from_error_message"
+    assert ReaderTranslationService._fallback_reason(snapshot) is None
+
+
 def test_manual_deepseek_failure_never_falls_back(owner):
     setup(owner)
     assert ask(owner,mode='deepseek')['status']=='failed'

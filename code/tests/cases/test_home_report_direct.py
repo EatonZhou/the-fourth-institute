@@ -119,7 +119,7 @@ class HomeReportTests(unittest.TestCase):
         def read(name, args):
             if name == "GetProject": return {"project": {"title": "P"}, "team": {"lineages": [{"lineage_id": LINEAGE, "title": "团队"}]}}
             if name == "GetResearchMap": return {"directions": [], "revision": 0}
-            if name == "GetSharedState": return {"value": {"schema": "tfi.exploration-frontier.v1", "items": [
+            if name == "GetSharedState": return {"value": {"schema": "different-format-label", "items": [None,
                 {"id": "actual", "title": "已登记工作", "progress": "正在研究", "sources": ["article_0123456789ab"]}]}}
             if name == "ResolveResource": return {"resource": {"title": "材料", "version": 1}}
             raise AssertionError(name)

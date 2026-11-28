@@ -325,7 +325,8 @@ KIMI_SUBAGENT_TOOLS = frozenset({"Agent", "AgentSwarm"})
 def kimi_text_only(options):
     constraints = options.get('execution_constraints')
     if constraints is None: return False
-    if constraints != {'version': 1, 'text_only': True, 'context': 'fresh'}:
+    if (not isinstance(constraints, Mapping) or constraints.keys() - {"version"} != {"text_only", "context"}
+            or constraints["text_only"] is not True or constraints["context"] != "fresh"):
         raise ValueError('Unsupported Kimi execution constraints')
     return True
 

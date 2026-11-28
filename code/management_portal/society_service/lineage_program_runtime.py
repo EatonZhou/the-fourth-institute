@@ -1,5 +1,5 @@
 """The stored Program runtime of a Lineage: its shape, the normalization rule every stored
-object passes, transactions and reads, the migration between rule versions, the
+object passes on write, transactions and reads, the
 participants' state maps and the runtime clock.
 
 The work on it lives with what it is about: occurrences (``lineage_program_occurrences``),
@@ -12,7 +12,6 @@ Effect results (``lineage_program_effect_results``) and Resident inputs
 from __future__ import annotations
 
 import re
-import time
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -27,17 +26,6 @@ MAX_EVENT_CURSORS = 256
 MAX_EVENT_FIRE_CURSORS = 256
 # An Event Source watching several Residents keeps one observation per Resident.
 MAX_WATCHED_RESIDENTS = 200
-# Every stored runtime object is normalized when it is written: ProgramWork
-# normalizes each object it loads and flushes. Reads return the stored objects
-# as they are once lineage_meta records that this rule wrote all of them.
-# A change to _normalize or anything it calls must add 1 here. The Release
-# SocietyService then renormalizes every stored object once at its start
-# (migrate_stored_runtime), and reads normalize again until that finishes.
-# test_lineage_program_runtime_normalization pins the rule's source to this number.
-RUNTIME_NORMALIZATION = 6
-_NORMALIZATION_KEY = "program_runtime_normalization"
-_TRUST_SECONDS = 60.0
-_trust: tuple[float, bool] = (float("-inf"), False)
 
 
 def _normalize_pending_delivery(raw: dict[str, Any]) -> dict[str, Any]:
@@ -399,10 +387,12 @@ def _normalize(raw: object) -> dict[str, Any]:
 
 
 def _delivery_profile(raw: dict[str, Any]) -> dict[str, Any]:
+    from .resident_prepared_input_admission import fresh_text_constraints
+
     result = {"isolated": bool(raw.get("isolated"))}
     if raw.get('execution_constraints') is not None:
         constraints = raw['execution_constraints']
-        if not result['isolated'] or constraints != {'version': 1, 'text_only': True, 'context': 'fresh'}:
+        if not result['isolated'] or not fresh_text_constraints(constraints):
             raise ValueError('Invalid constrained delivery profile')
         result['execution_constraints'] = dict(constraints)
     return result
@@ -445,88 +435,19 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _stored_normalization(connection: Any) -> int:
-    row = connection.execute("SELECT value FROM lineage_meta WHERE key=%s", (_NORMALIZATION_KEY,)).fetchone()
-    try:
-        return int(row["value"]) if row else 0
-    except (TypeError, ValueError):
-        return 0
-
-
-def _reads_trusted(connection: Any) -> bool:
-    """Whether this rule normalized every stored object; checked again once a minute."""
-
-    global _trust
-    checked_at, trusted = _trust
-    now = time.monotonic()
-    if now - checked_at >= _TRUST_SECONDS:
-        trusted = _stored_normalization(connection) == RUNTIME_NORMALIZATION
-        _trust = (now, trusted)
-    return trusted
-
-
-def migrate_stored_runtime() -> dict[str, Any]:
-    """Renormalize every stored object once after RUNTIME_NORMALIZATION changed.
-
-    Each Lineage is one short transaction that writes back only the objects
-    this rule changes. The stored number moves only after all of them, so
-    reads keep normalizing until the migration has finished.
-    """
-
-    database = get_lineage_data_store().database
-    with database.read_current() as connection:
-        if _stored_normalization(connection) == RUNTIME_NORMALIZATION:
-            return {"normalization": RUNTIME_NORMALIZATION, "lineages": 0, "migrated": 0}
-        lineage_ids = sorted({row["lineage_id"] for row in connection.execute(
-            " UNION ".join(f"SELECT lineage_id FROM {table}" for table in program_work_storage.COLUMNS),
-        ).fetchall()})
-    migrated = 0
-    for lineage_id in lineage_ids:
-        with program_work_storage.transaction(database, lineage_id) as runtime:
-            # Touch the fields in lock order, as every runtime writer does:
-            # the expiry notices come between the wires and the operators.
-            for field in program_work_storage.LOCK_ORDER:
-                if field == "expired_deliveries":
-                    expired = runtime[field]
-                    value = _normalize_object(field, "", expired) if expired else []
-                    if value != expired:
-                        migrated += 1
-                        runtime[field] = value
-                    continue
-                objects = runtime[field]
-                for key in list(objects):
-                    value = _normalize_object(field, key, objects[key])
-                    if value != objects[key]:
-                        migrated += 1
-                        if value is None:
-                            del objects[key]
-                        else:
-                            objects[key] = value
-    database.write(lambda connection: connection.execute(
-        "INSERT INTO lineage_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (_NORMALIZATION_KEY, str(RUNTIME_NORMALIZATION)),
-    ))
-    return {"normalization": RUNTIME_NORMALIZATION, "lineages": len(lineage_ids), "migrated": migrated}
-
-
 def read_runtime(lineage_id: str) -> dict[str, Any]:
     clean_id = _item_id(lineage_id, field="lineage_id")
     with get_lineage_data_store().database.read_current() as connection:
         stored = program_work_storage.read(connection, clean_id)
-        if _reads_trusted(connection):
-            return {**empty_runtime(), **stored}
-    return _normalize(stored)
+        return {**empty_runtime(), **stored}
 
 
 def _read_object(lineage_id: str, field: str, key: str) -> Any:
-    """One normalized source, operator or delivery profile, read on its own."""
+    """One stored source, operator or delivery profile, read on its own."""
 
     clean_id = _item_id(lineage_id, field="lineage_id")
     with get_lineage_data_store().database.read_current() as connection:
-        stored = program_work_storage.read_object(connection, clean_id, field, key)
-        if stored is None or _reads_trusted(connection):
-            return stored
-    return _normalize_object(field, key, stored)
+        return program_work_storage.read_object(connection, clean_id, field, key)
 
 
 def read_operator_state(lineage_id: str, operator_id: str) -> dict[str, Any]:

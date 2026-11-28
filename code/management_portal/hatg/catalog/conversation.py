@@ -33,7 +33,7 @@ DELIVERED = (
 )
 DELIVERY_CONTEXT = (
     P("context_policy", description="fresh 使用独立上下文，仅用于 enqueue_and_trigger", enum=("fresh", "session")),
-    P("execution_constraints", "object", "显式受限文本任务，仅支持 version=1,text_only=true,context=fresh"),
+    P("execution_constraints", "object", "显式受限文本任务，要求 text_only=true、context=fresh；version 是可省略的描述标签"),
     P("business_ref", description="调用方业务记录的统一 ID 或地址"),
 )
 

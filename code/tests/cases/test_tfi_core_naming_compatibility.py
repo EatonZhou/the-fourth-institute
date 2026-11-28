@@ -1,4 +1,4 @@
-"""Canonical security readers reject deleted tags and preserve all authority guards."""
+"""Security readers preserve identity attribution and authority guards."""
 import copy
 import hashlib
 import hmac
@@ -16,38 +16,42 @@ from management_portal.portal_password_reset import PortalPasswordResetStore
 from management_portal.portal_two_factor import PortalTwoFactorStore
 
 
-@pytest.mark.parametrize('prefix', ['archive', 'tfi'])
-def test_origin_identity_and_call_preserve_authority_and_payload(prefix):
-    """来源、操作身份和指令读取保持权限与载荷，删除标签被拒绝且输入不变"""
-    for origin in (principal.message_origin('alice'), principal.mailbox_origin('alice')):
-        version = origin['schema'].rsplit('.', 1)[1]
-        origin['schema'] = f'{prefix}.message-origin.{version}'
+@pytest.mark.parametrize("tag", [None, "archive.message-origin.v9", "tfi.message-origin.v1", "tfi.message-origin.v2"])
+def test_origin_and_operation_identity_validate_authority_independently_of_schema(tag):
+    for origin in (principal.message_origin("alice", channel="weixin"), principal.mailbox_origin("alice")):
+        origin.pop("schema")
+        if tag is not None:
+            origin["schema"] = tag
         original = copy.deepcopy(origin)
-        if prefix == 'archive':
-            with pytest.raises(ValueError):
-                principal.validate_message_origin(origin)
-        else:
-            assert principal.validate_message_origin(origin)['sender'] == origin['sender']
-        assert origin == original
-        canonical = {**origin, 'schema': f'tfi.message-origin.{version}'}
-        with pytest.raises(ValueError):
-            principal.validate_message_origin({**canonical, 'producer': {'kind': 'user', 'id': 'alice'}})
-        with pytest.raises(ValueError):
-            principal.validate_message_origin({**origin, 'schema': f'{prefix}.message-origin.v3'})
-    identity = principal.OperationIdentity.for_actor('alice', initiated_by='bob').to_dict()
-    identity['schema'] = f'{prefix}.operation-identity.v1'
+        assert principal.validate_message_origin(origin) == original == origin
+        with pytest.raises(ValueError, match="producer"):
+            principal.validate_message_origin({**origin, "producer": {"kind": "user", "id": "alice"}})
+        with pytest.raises(ValueError, match="authenticated sender"):
+            principal.message_attribution({"origin": origin, "author_id": "bob"})
+
+    mailbox = principal.mailbox_origin("alice")
+    mailbox.pop("initiated_by")
+    with pytest.raises(ValueError, match="initiated_by"):
+        principal.validate_message_origin(mailbox)
+    with pytest.raises(ValueError, match="external channel"):
+        principal.validate_message_origin({**principal.mailbox_origin("alice"), "channel": {"kind": "weixin"}})
+    with pytest.raises(ValueError):
+        principal.validate_message_origin({**mailbox, "sender": {"kind": "user", "id": "mailbox"}})
+
+    expected = principal.OperationIdentity.for_actor("alice", initiated_by="bob")
+    identity = expected.to_dict()
+    identity.pop("schema")
+    if tag is not None:
+        identity["schema"] = tag
     original = copy.deepcopy(identity)
-    if prefix == 'archive':
-        with pytest.raises(ValueError):
-            principal.OperationIdentity.from_dict(identity)
-    else:
-        parsed = principal.OperationIdentity.from_dict(identity)
-        assert parsed.principal.id == 'alice' and parsed.initiated_by.id == 'bob'
+    assert principal.OperationIdentity.from_dict(identity) == expected
     assert identity == original
-    with pytest.raises(ValueError):
-        principal.OperationIdentity.from_dict({**identity, 'schema': f'{prefix}.operation-identity.v2'})
-    with pytest.raises(ValueError):
-        principal.OperationIdentity.from_dict({**identity, 'schema': 'tfi.operation-identity.v1', 'producer': {'kind': 'user', 'id': 'bob'}})
+    with pytest.raises(ValueError, match="producer"):
+        principal.OperationIdentity.from_dict({**identity, "producer": {"kind": "user", "id": "bob"}})
+
+
+@pytest.mark.parametrize('prefix', ['archive', 'tfi'])
+def test_call_preserves_authority_and_payload(prefix):
     call = {'schema': f'{prefix}.hatg-instruction.v2', 'instruction': 'GetResident',
             'arguments': {'resident_id': 'resident_111111111111'},
             'idempotency_key': 'frozen-key', 'expected_version': 'unchanged-token'}
@@ -64,31 +68,28 @@ def test_origin_identity_and_call_preserve_authority_and_payload(prefix):
             InstructionCall.from_payload({**untagged, **changes})
 
 
-def _signed_wire(prefix, *, params=None):
+def _signed_wire(tag, *, params=None):
     """Independent wire encoder: do not share the production signing helper."""
     key = b'compatibility-test-key-only-32-bytes'
     params = {'value': 'frozen'} if params is None else params
-    auth = {'schema': f'{prefix}.resource-rpc-auth.v1', 'actor': 'alice', 'issued_at': 1000, 'nonce': 'nonce-1'}
+    auth = {'schema': tag, 'actor': 'alice', 'issued_at': 1000, 'nonce': 'nonce-1'}
     canonical = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
     preimage = {**auth, 'method': 'read', 'params_sha256': hashlib.sha256(canonical(params)).hexdigest()}
     auth['signature'] = hmac.new(key, canonical(preimage), hashlib.sha256).hexdigest()
     return key, params, auth
 
 
-@pytest.mark.parametrize('prefix', ['archive', 'tfi'])
-def test_rpc_uses_signed_schema_and_retains_tamper_expiry_replay_guards(prefix, monkeypatch):
-    """RPC拒绝签名正确的删除标签，规范签名仍防篡改、过期和重放"""
-    key, params, auth = _signed_wire(prefix)
+@pytest.mark.parametrize('tag', ['archive.resource-rpc-auth.v2', 'tfi.resource-rpc-auth.v1'])
+def test_rpc_uses_signed_schema_and_retains_tamper_expiry_replay_guards(tag, monkeypatch):
+    """验证原签名标签、请求参数、有效期及重放保护。"""
+    key, params, auth = _signed_wire(tag)
     original = copy.deepcopy(auth)
-    if prefix == 'archive':
-        with pytest.raises(PermissionError, match='invalid Portal RPC authentication'):
-            rpc_auth.verify_rpc_auth(key, 'read', params, auth, now=1000)
-        assert auth == original
-        return
     assert rpc_auth.verify_rpc_auth(key, 'read', params, auth, now=1000) == ('alice', 'nonce-1', 1000)
     assert auth == original
-    for changes in ({'schema': ('tfi' if prefix == 'archive' else 'archive') + '.resource-rpc-auth.v1'},
-                    {'schema': f'{prefix}.resource-rpc-auth.v2'}, {'actor': 'bob'}, {'nonce': 'nonce-2'}, {'issued_at': 999}):
+    unsigned_label = {name: value for name, value in auth.items() if name != 'schema'}
+    with pytest.raises(PermissionError):
+        rpc_auth.verify_rpc_auth(key, 'read', params, unsigned_label, now=1000)
+    for changes in ({'schema': 'modified'}, {'actor': 'bob'}, {'nonce': 'nonce-2'}, {'issued_at': 999}):
         with pytest.raises(PermissionError):
             rpc_auth.verify_rpc_auth(key, 'read', params, {**auth, **changes}, now=1000)
     for method, altered, now in [('write', params, 1000), ('read', {'value': 'changed'}, 1000), ('read', params, 1031)]:
@@ -100,66 +101,58 @@ def test_rpc_uses_signed_schema_and_retains_tamper_expiry_replay_guards(prefix, 
     with pytest.raises(PermissionError, match='replayed'):
         receiver.authenticate('read', params, auth)
     # New requests sign the canonical tag, covered by an independent encoder.
-    assert rpc_auth.sign_rpc_auth(key, 'read', params, actor='alice', issued_at=1000, nonce='nonce-1') == _signed_wire('tfi')[2]
+    assert rpc_auth.sign_rpc_auth(key, 'read', params, actor='alice', issued_at=1000, nonce='nonce-1') == _signed_wire('tfi.resource-rpc-auth.v1')[2]
 
 
-@pytest.mark.parametrize('prefix', ['archive', 'tfi'])
-@pytest.mark.parametrize('cls,tag,field', [(PortalPasskeyStore, 'portal-passkeys', 'users'),
-    (PortalPasswordResetStore, 'portal-password-resets', 'tokens'), (PortalTwoFactorStore, 'portal-two-factor', 'users')])
-def test_identity_store_read_is_nonwriting_and_keeps_shape_validation(prefix, cls, tag, field):
-    """身份存储读取拒绝删除标签，规范记录仍校验版本和形状且不写回"""
-    record = {'schema': f'{prefix}.{tag}.v1', field: {'existing': {'opaque': 'retained'}}}
+@pytest.mark.parametrize("tag", [None, "archive.identity.v2", "tfi.identity.v1"])
+@pytest.mark.parametrize("cls,field", [(PortalPasskeyStore, "users"),
+    (PortalPasswordResetStore, "tokens"), (PortalTwoFactorStore, "users")])
+def test_identity_store_read_is_nonwriting_and_keeps_shape_validation(tag, cls, field):
+    record = {field: {"existing": {"opaque": "retained"}}}
+    if tag is not None:
+        record["schema"] = tag
     original = copy.deepcopy(record)
     store = object.__new__(cls)
     store.state = SimpleNamespace(read=lambda default: record)
-    if prefix == 'archive':
-        with pytest.raises(RuntimeError):
-            store._load()
-        assert record == original
-        return
-    assert store._load() == record and record == original
-    record['schema'] = f'{prefix}.{tag}.v2'
-    with pytest.raises(RuntimeError):
-        store._load()
-    record['schema'] = original['schema']
+    assert store._load() == original == record
     record[field] = []
     with pytest.raises(RuntimeError):
         store._load()
+    record = []
+    with pytest.raises(RuntimeError):
+        store._load()
 
 
-@pytest.mark.parametrize('prefix', ['archive', 'tfi'])
-def test_access_reader_preserves_payload_and_rejects_invalid_fields(prefix):
-    """访问记录读取保留载荷并拒绝删除标签、错误版本和未知字段"""
+@pytest.mark.parametrize('tag', [None, 'archive.record.v9', 'tfi.record.v1'])
+def test_access_reader_preserves_payload_and_rejects_invalid_fields(tag):
+    """访问记录读取保留载荷并拒绝无效结构和未知字段"""
     store = object.__new__(PortalAccessStore)
-    record = {'schema': f'{prefix}.portal-access.v1', 'users': {}, 'updated_at': 'fixed-token'}
+    record = {'users': {}, 'updated_at': 'fixed-token'}
+    if tag is not None:
+        record["schema"] = tag
     original = copy.deepcopy(record)
-    if prefix == 'archive':
-        with pytest.raises(ValueError):
-            store._normalize(record)
-        assert record == original
-        return
     assert store._normalize(record)['updated_at'] == 'fixed-token' and record == original
-    for changes in ({'schema': f'{prefix}.portal-access.v2'}, {'users': []}, {'extra': True}):
+    for changes in ({'users': []}, {'extra': True}):
         with pytest.raises(ValueError):
             store._normalize({**record, **changes})
 
+    with pytest.raises(ValueError):
+        store._normalize({key: value for key, value in record.items() if key != "updated_at"})
 
-@pytest.mark.parametrize('prefix', ['archive', 'tfi'])
-def test_resource_change_reader_keeps_execution_actor_and_frozen_text(prefix):
-    """资源变更读取保留冻结文本，拒绝删除格式及不匹配的执行者和执行ID"""
-    change = {'schema': f'{prefix}.resource-content-change.v1', 'execution_id': 'execution-test', 'actor': 'alice',
+
+@pytest.mark.parametrize('tag', [None, 'archive.record.v9', 'tfi.record.v1'])
+def test_resource_change_reader_keeps_execution_actor_and_frozen_text(tag):
+    """资源变更读取保留冻结文本并核验执行者和执行 ID"""
+    change = {'execution_id': 'execution-test', 'actor': 'alice',
               'change_id': 'change_test', 'resource_id': 'resource_test', 'address': 'resource_test',
               'path': 'test.txt', 'created_at': 'fixed',
               'before': {'version': 'v1', 'sha256': 'old-sha', 'text': 'before\n'},
               'after': {'version': 'v2', 'sha256': 'new-sha', 'text': 'after\n'}}
+    if tag is not None:
+        change["schema"] = tag
     original = copy.deepcopy(change)
-    if prefix == 'archive':
-        with pytest.raises(ValueError):
-            resource_turn_artifacts.content_part([change], execution_id='execution-test', actor='alice')
-        assert change == original
-        return
     result = resource_turn_artifacts.content_part([change], execution_id='execution-test', actor='alice')
     assert '-before\n+after\n' in result['diff'] and change == original
-    for changes in ({'schema': f'{prefix}.resource-content-change.v2'}, {'actor': 'bob'}, {'execution_id': 'other'}):
+    for changes in ({'actor': 'bob'}, {'execution_id': 'other'}):
         with pytest.raises(ValueError):
             resource_turn_artifacts.content_part([{**change, **changes}], execution_id='execution-test', actor='alice')

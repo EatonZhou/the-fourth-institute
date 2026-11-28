@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 66
+  number: 67
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-26T16:30:34Z"
+  updated_at: "2026-11-28T19:41:15Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -91,6 +91,7 @@ links:
 **向 Resident 投递一条用户消息；Resident 空闲时立即开始处理，忙碌时按接收顺序排队。**
 
 - 参数：`resident_id`、`message`、`activation_policy`、`context_policy`、`execution_constraints`、`business_ref`。消息由 `message_id`、`role`、`content_parts`、可选 `metadata` 和 `quote` 组成。
+- `execution_constraints` 非空时只接受受限文本任务：`text_only` 必须严格为 `true`，`context` 必须为 `fresh`，额外字段拒绝；可选 `version` 仅为描述标签，省略或改变不影响准入。准备、工作流、图运行和执行装配共用这些实际约束；执行时关闭工具与子任务。准备意图仍绑定完整原文，标签不替代身份、授权或图绑定校验。
 - 授权需随接收方任务生效时，按下一节准备、签发和投递。普通消息直接投递。按时长临时凭证沿权限指令原规则独立签发（decision_22227d0ad075）。
 - 消息中的资源引用不做权限检查：发送方可以引用任何地址，收件方读取时按自己的权限判定（weihao 2026-10-18）。需要让收件方读到它原本读不到的资源时，用 `CreateTemporaryCredential` 授权。
 - Family 的成员或 steward 发给 Family 外的 Resident 时，以包含它、但不包含收件方的最外层门面投递，门面对话另记一条写明收件人的记录；Family 内部互发和外部直接找成员开始的对话保留本人身份（decision_44cf587c1721）。

@@ -45,7 +45,8 @@ def resolve(*, actor, target_resident_id, reference):
 
 def _resolve(*, actor, target_resident_id, reference):
     from .business_context import message_metadata
-    if set(reference) != {'type', 'version', 'business_context'} or reference.get('version') != 1:
+    if (not isinstance(reference, dict) or set(reference) - {'version'} != {'type', 'business_context'}
+            or reference['type'] != 'business.history'):
         raise ValueError('Invalid business history reference')
     context = message_metadata({'business_context': reference['business_context']})['business_context']
     from .paper_projection import ROLES

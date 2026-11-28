@@ -1849,7 +1849,7 @@ def test_tau_prompt_identity_does_not_change_with_normal_dev_build_restart(tmp_p
 
 
 def test_agent_use_dev_preflight_verifies_build_page_and_actor(tmp_path: Path) -> None:
-    """DEV 预检核对构建版本、页面组件指纹、实例和登录身份，构建不符单独归类
+    """DEV 预检核对构建版本、Test 组件、实例和登录身份，构建不符单独归类
 
     :design: decision_c953eab654cd
     :design-point:
@@ -1863,7 +1863,7 @@ def test_agent_use_dev_preflight_verifies_build_page_and_actor(tmp_path: Path) -
     responses = {
         "/api/health": {"deployment": "dev", "build_id": "dev-current"},
         "/development?view=test": '<main id="projectionMain"></main>',
-        "/development/native-views?view=test": {"html": '<section data-test-workbench-version="component-v2"></section>'},
+        "/development/native-views?view=test": {"html": '<section id="wallTestView" data-test-workbench-version="component-v2"></section>'},
         "/api/me": {"username": "test-actor", "portal_deployment": "dev", "build_id": "dev-current"},
     }
 
@@ -1892,7 +1892,7 @@ def test_agent_use_dev_preflight_verifies_build_page_and_actor(tmp_path: Path) -
 
     native_views = responses["/development/native-views?view=test"]
     responses["/development/native-views?view=test"] = {"html": "<section></section>"}
-    with pytest.raises(DevTargetError, match="组件指纹"):
+    with pytest.raises(DevTargetError, match="缺少 Test 组件"):
         verifier.verify(storage)
     responses["/development/native-views?view=test"] = native_views
 

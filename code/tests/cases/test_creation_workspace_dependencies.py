@@ -117,8 +117,9 @@ def test_empty_installed_legacy_schema_proves_no_pending_operations_without_ddl(
 
 
 @pytest.mark.parametrize('document', [
-    {'version': True, 'workspace_ids': []},
-    {'version': 2, 'workspace_ids': []},
+    {'version': 1},
+    {'workspace_ids': None},
+    {'workspace_ids': [WID, WID]},
     {'version': 1, 'workspace_ids': 'workspace_111111111111'},
     {'version': 1, 'workspace_ids': [], 'complete': False},
 ])
@@ -263,3 +264,26 @@ def test_resolver_cannot_erase_new_request_dependencies(workspace, resolved):
             contents={'source': WID}, initialize=lambda stage, effects: None,
             workspace_dependencies=[WID], resolve_workspace_dependencies=lambda *a, **kw: resolved)
     assert not target.exists()
+
+
+@pytest.mark.parametrize('label', [None, True, 999, 'arbitrary'])
+@pytest.mark.parametrize('ids', [[], [WID]])
+def test_dependency_labels_do_not_change_reader_or_retry(workspace, label, ids):
+    prepare(workspace)
+    creation = operation(ids)
+    target = workspace.root / 'label-test'
+    with creation.prepare([(target, 'directory')]):
+        pass
+    declaration = {'workspace_ids': ids}
+    if label is not None:
+        declaration['version'] = label
+    with creation.db.transaction() as connection:
+        connection.execute(f'UPDATE {creation.table} SET workspace_dependencies=%s::jsonb WHERE operation_id=%s',
+                           (json.dumps(declaration), creation.key))
+        assert creation_dependency_record(creation.key, connection=connection)['workspace_dependencies'] == declaration
+        assert pending_creation_workspace_dependency(WID, connection=connection) == ('dependent' if ids else 'independent')
+    retry = operation(ids)
+    with retry.prepare([(target, 'directory')]):
+        with retry.db.transaction() as connection:
+            retry.assert_workspace_dependencies(ids, connection=connection)
+            assert creation_dependency_record(retry.key, connection=connection)['workspace_dependencies'] == declaration

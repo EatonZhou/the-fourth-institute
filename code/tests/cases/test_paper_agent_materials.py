@@ -31,6 +31,8 @@ def resolve(reference):
 
 def test_snapshot_is_job_retained_and_reused(env):
     full, reference, snapshot = prepare()
+    assert resolve({k: v for k, v in reference.items() if k != 'version'}) == snapshot
+    assert resolve({**reference, 'version': 'label'}) == snapshot
     again, same_reference, same_snapshot = prepare('new text')
     assert (again, same_reference, same_snapshot) == (full, reference, snapshot)
     assert env[1] and all(item == ('paper-1', 'reader') for item in env[1])

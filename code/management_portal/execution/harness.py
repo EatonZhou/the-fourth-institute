@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
-
 import json
 import logging
 import threading
@@ -326,10 +324,11 @@ def controlled_policy_overrides(overrides: object, metadata: Any) -> dict[str, o
     carries them is refused.
     """
 
+    from .contracts import control_family
     from .harness_policy_table import HARNESS_EXPERIMENT_SCHEMA, validate_overrides
 
     if not (
-        schema_matches(metadata.get("experiment_schema"), HARNESS_EXPERIMENT_SCHEMA)
+        control_family(metadata.get("experiment_schema")) == control_family(HARNESS_EXPERIMENT_SCHEMA)
         and str(metadata.get("experiment_run_id") or "").strip()
         and str(metadata.get("experiment_pair_id") or "").strip()
     ):

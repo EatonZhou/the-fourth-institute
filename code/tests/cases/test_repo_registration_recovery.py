@@ -175,3 +175,54 @@ def test_recovery_uses_retained_build_when_cached_head_is_obsolete(tmp_path, mon
         receipt, = get_registry_store().documents("repo_registration_recoveries").values()
         assert receipt["revision_evidence"]["commit"] == commit
         assert receipt["unavailable_historical_heads"] == ["a" * 40]
+
+
+@pytest.mark.parametrize("label", [None, "different-label"])
+def test_recovery_format_labels_do_not_authorize_or_block(tmp_path, monkeypatch, label):
+    service, old, replacement, current, changes = setup_recovery(tmp_path, monkeypatch)
+    evidence = json.loads(service.read_content.return_value[0])
+    for document in (evidence, evidence['result']['resource']):
+        document.pop('schema', None)
+        if label is not None:
+            document['schema'] = label
+    raw = json.dumps(evidence).encode()
+    service.read_content.return_value = (raw, 'application/json', {})
+    changes['evidence_sha256'] = hashlib.sha256(raw).hexdigest()
+    result = service.update(old['id'], changes, actor='tester')
+    assert result['resource_id'] == old['id']
+    receipt, = get_registry_store().documents('repo_registration_recoveries').values()
+    assert receipt['source_record'] == evidence['result']['resource']
+
+
+@pytest.mark.parametrize("change", ['envelope', 'result', 'resource', 'wrong_id', 'wrong_status'])
+def test_recovery_valid_digest_cannot_replace_real_structure_or_identity(tmp_path, monkeypatch, change):
+    service, old, replacement, current, changes = setup_recovery(tmp_path, monkeypatch)
+    evidence = json.loads(service.read_content.return_value[0])
+    if change == 'envelope': evidence = []
+    elif change == 'result': evidence['result'] = []
+    elif change == 'resource': evidence['result']['resource'] = []
+    elif change == 'wrong_id': evidence['result']['resource']['resource_id'] = 'repo_111111111111'
+    else: evidence['status'] = 'failed'
+    raw = json.dumps(evidence).encode()
+    service.read_content.return_value = (raw, 'application/json', {})
+    changes['evidence_sha256'] = hashlib.sha256(raw).hexdigest()
+    before = get_registry_store().snapshots('repo', 'repo_registration_recoveries')
+    with pytest.raises(ValueError): service.update(old['id'], changes, actor='tester')
+    assert get_registry_store().snapshots('repo', 'repo_registration_recoveries') == before
+
+
+@pytest.mark.parametrize('label', [None, 'different-label'])
+def test_recovery_retained_build_label_is_not_a_gate(label):
+    from management_portal.resources.repo_recovery import _retained_revision
+    repo = 'repo_111111111111'
+    record = {'resource_id': 'workbench_111111111111', 'type': 'workbench',
+              'application': {'repo_id': repo, 'commit': 'a' * 40},
+              'application_build': {'status': 'ready', 'commit': 'a' * 40}}
+    evidence = {'instruction': 'ResolveResource', 'status': 'committed', 'instruction_id': 'receipt',
+                'result': {'resource': record}}
+    if label is not None: evidence['schema'] = label
+    raw = json.dumps(evidence).encode()
+    service = mock.Mock()
+    service.read_content.return_value = (raw, 'application/json', {})
+    result = _retained_revision(service, repo, {'address': 'proof', 'sha256': hashlib.sha256(raw).hexdigest()}, actor='tester')
+    assert result['commit'] == 'a' * 40

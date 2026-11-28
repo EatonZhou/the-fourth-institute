@@ -67,7 +67,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from management_common.format_tags import schema_matches
 from management_portal.hatg.declarations import DecisionSlot, decision_elements
 
 from ..engine.model import DENY, PERMIT, TREES, Node, Tree
@@ -494,8 +493,8 @@ def compile_scheme(source: Mapping[str, Any], *,
     ``before``: the rules a release left, compiled only to compare with (``_instructions``).
     """
     errors = _Errors()
-    if not isinstance(source, Mapping) or not schema_matches(source.get("schema"), expected="tfi.permission-scheme.v2"):
-        raise SchemeError([{"path": "schema", "message": f"必须是 {SCHEMA}"}])
+    if not isinstance(source, Mapping):
+        raise SchemeError([{"path": "$", "message": "权限方案必须是对象"}])
     for name in sorted(set(source) - FIELDS):
         errors.add(name, "未知字段")
     scheme_id = source.get("scheme_id")

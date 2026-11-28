@@ -105,7 +105,8 @@ def prepare_task_input(*,actor,scope,attempt,subject,full_prompt):
 
 def resolve_task_reference(*,actor,target_resident_id,reference):
     from management_portal.paper_store import DATA_ROOT
-    if set(reference)!={'type','version','key'} or reference['version']!=1 or reference['type']!='paper.task-material':
+    if (not isinstance(reference, dict) or set(reference) - {'version'} != {'type', 'key'}
+            or reference['type'] != 'paper.task-material'):
         raise ValueError('Invalid task material reference')
     key=_identity(reference['key']);directory=(DATA_ROOT/'job_materials').resolve()/key
     if directory.is_symlink():raise PermissionError('Linked task directory refused')

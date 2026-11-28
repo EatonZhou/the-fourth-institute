@@ -347,8 +347,7 @@ class TauCampaignExecutor:
             if not isinstance(snapshot, dict) or not isinstance(snapshot.get("handle"), dict):
                 raise ValueError("原 TAU 调用快照格式不正确")
             saved = snapshot["handle"]
-            if (snapshot.get("schema") != "tfi.tau-invocation-checkpoint.v1"
-                    or snapshot.get("safe_to_cleanup") is not False
+            if (snapshot.get("safe_to_cleanup") is not False
                     or any(saved.get(key) != handle.get(key) for key in
                            (*binding_keys, "instruction", "instruction_id", "submission_state", "message_id"))):
                 raise ValueError("原 TAU 调用与快照不一致")

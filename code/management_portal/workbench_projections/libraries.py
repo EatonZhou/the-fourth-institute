@@ -6,7 +6,6 @@ import json
 import re
 from pathlib import Path, PurePosixPath
 
-from management_common.format_tags import schema_matches
 from management_portal.resources import ResourceOperationError
 
 
@@ -32,8 +31,8 @@ def registry() -> dict:
     Only read_library() opens assets. The manifest does not contain host paths.
     """
     manifest = json.loads((_ROOT / "manifest.json").read_text(encoding="utf-8"))
-    if not schema_matches(manifest.get("schema"), expected="tfi.projection-libraries.v1"):
-        raise _error("registry", "登记库清单版本无效", 500)
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("libraries"), dict):
+        raise _error("registry", "登记库清单需要 libraries 对象", 500)
     libraries = manifest["libraries"]
     seen = set()
     for library in libraries.values():

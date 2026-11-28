@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-12'
 version:
-  number: 21
+  number: 22
   created_at: "2026-09-12"
   created_by:
     user: ""
     agent: "resident_8be5b285cc4b"
-  updated_at: "2026-11-20T03:09:22Z"
+  updated_at: "2026-11-28T19:17:51Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 7
 ai_generated: false
 links:
@@ -41,7 +41,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # Portal 根身份、消息署名与异步执行归属
 
 Portal 中的每一次业务操作都记在一个稳定的身份名下：一位人类用户，或者一个 Resident。这个身份称为操作的**根身份**。权限检查、指令执行记录和消息署名都以根身份为准。Project、Lineage、Event、Effect、工作区和 Provider 会话只说明操作针对什么对象、属于哪个范围、由什么引起，它们本身不产生新的调用者身份。
@@ -76,7 +75,7 @@ Portal 用 `Principal`（身份）表示一个参与者。一个身份由类型�
 
 ## 消息署名
 
-普通消息通过 `origin` 记录来历（新写入格式 `tfi.message-origin.v1`，读取仅接受该精确格式）：
+普通消息通过 `origin` 记录来历。读取核对 `sender`、`producer`、可选的 `initiated_by` 与 `channel`，`schema` 是描述标签。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -89,7 +88,7 @@ Portal 用 `Principal`（身份）表示一个参与者。一个身份由类型�
 
 消息的 `author_id` 是发出者的 ID，用于查询和展示；它与 `origin.sender` 不一致时，这条消息被拒绝写入。
 
-Mailbox 群体消息使用来源 v2：新写入 `tfi.message-origin.v2`，读取仅接受该精确格式。`sender` 固定为 `{"kind":"mailbox","id":"mailbox"}`，`initiated_by` 必须记录真实整理者。Mailbox 只是署名类型，不是 Principal，不能登录、持有权限或成为指令执行身份。群体消息与原成员的关系及整理流程由 decision_15f7df737ed5 规定。读取不自动改写历史记录，认证根身份、发起者和 producer 的职责不因前缀变化而改变。
+Mailbox 群体消息通过 `sender` 标明来源身份。`sender` 固定为 `{"kind":"mailbox","id":"mailbox"}`，`initiated_by` 必须记录真实整理者。Mailbox 只是署名类型，不是 Principal，不能登录、持有权限或成为指令执行身份。群体消息与原成员的关系及整理流程由 decision_15f7df737ed5 规定。历史记录保留原始来源。Mailbox 来源只含带组织者的署名及生产服务。
 
 - **发给 Resident 的消息都以用户输入交给模型。** 不论发出者是人还是另一个 Resident，传给 Provider 时都使用 `role=user`；正文保持原样，发出者记录在 `origin` 中。
 - **回复和通知由实际产生它的一方署名。** 模型回复署名为实际执行的 Resident，系统通知署名为服务身份。

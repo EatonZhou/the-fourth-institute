@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
-
 import json
 import threading
 from copy import deepcopy
@@ -51,8 +49,7 @@ class ServiceInvocationStore:
     def _read(self, connection, key):
         record = self.decode(connection.execute('SELECT * FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation=%s', key).fetchone())
         if record and (
-            not schema_matches(record.get("schema"), "tfi.service-invocation-plan.v1")
-            or not isinstance(record.get("batches"), list)
+            not isinstance(record.get("batches"), list)
             or not record["batches"]
         ):
             raise ServiceInvocationConflict(

@@ -227,7 +227,7 @@ class PairedRuntimeTest(unittest.TestCase):
             script = ("import sys\n"
                       "from management_common import loaded_modules\n"
                       "loaded_modules.track()\n"
-                      "import management_common.format_tags\n"
+                      "import management_common.product_environment\n"
                       "print(len(loaded_modules.loaded(loaded_modules.directory(sys.argv[1]))['resource']))\n"
                       "sys.stdout.flush(); sys.stdin.read()\n")
             with subprocess.Popen([sys.executable, "-c", script, directory], env=env, text=True,
@@ -235,7 +235,7 @@ class PairedRuntimeTest(unittest.TestCase):
                 self.assertGreater(int(process.stdout.readline()), 1)
                 names = loaded_modules.loaded(folder)["resource"]
                 self.assertIn("management_common.loaded_modules", names)
-                self.assertIn("management_common.format_tags", names)
+                self.assertIn("management_common.product_environment", names)
                 self.assertNotIn("json", names)
                 process.communicate("")
             # A record of a process that has exited is dropped.

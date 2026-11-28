@@ -319,12 +319,11 @@ class HarnessArtifactStore:
         *,
         expected_handle: str,
     ) -> None:
-        if (
-            envelope.get("schema") != "portal.harness-artifact"
-            or str(envelope.get("handle") or "") != expected_handle
-        ):
+        if envelope.get("handle") != expected_handle:
             raise RuntimeError("Harness artifact identity is invalid")
-        content = str(envelope.get("content") or "")
+        content = envelope.get("content")
+        if not isinstance(content, str):
+            raise RuntimeError("Harness artifact content must be text")
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         if digest != str(envelope.get("sha256") or ""):
             raise RuntimeError("Harness artifact content digest is invalid")

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 35
+  number: 36
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-11-19T10:37:35Z"
+  updated_at: "2026-11-28T19:28:30Z"
   updated_by:
     user: ""
-    agent: "resident_2546a3558662"
+    agent: "resident_6199a7a36480"
 importance: 7
 metaness: 3
 ai_generated: false
@@ -32,7 +32,6 @@ links:
   derived_from:
   - article_c30f093138b5
 ---
-
 # Portal 开发投影：软件开发范式（架构与协议、阶段进展、未来演化）
 
 Portal 开发投影是 Portal 工程自身的软件开发工作台。它按投影协议 v2（decision_7a5ae487e2e9）把 Portal 的代码仓库、设计规范（`SPEC.md` 与 `decision_*`）、改进计划（`IMPROVE.md` 与 `plan_*`）和开发团队的工作组织成三个功能区，并在右侧提供与开发团队门面交谈的对话区。用户对 Portal 的理解、反馈和实现需求都在这个界面里表达：看架构、看进展、看方向，有想法或需求时直接告诉门面，由背后的 Lineage 完成设计、开发、验证和汇报。
@@ -186,11 +185,11 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
 
 模块地图由架构成员按自己对 Portal 架构的理解设计，像架构师画架构图一样决定层次和取舍，不从 Design 列表或目录结构机械生成。
 
-当前地图写出 `tfi.portal-architecture.v1`，数组与 ID 地址结构保持不变，以 `model_version: 2` 标记运行单元模型。读取器只接受该精确格式，不接受其他格式名或版本，当前地图覆盖更新，不另建历史地图副本或提交索引。`system` 与 `external_actors` 说明系统边界；`modules` 用 `level` 区分运行单元、组件和外部系统，`parent` 表达真实的组成归属，可以继续指向内部组件，`layer` 提供布局提示。共享库可用 `deployed_in` 说明实际嵌入哪些进程，不把共享库假设为独立服务。部署位置不能穷尽职责分解，跨运行单元的能力视图通过明确关联组织现有对象，不改变真实归属。模块关系、协议和机制事实由同一架构权威维护，视图选择不建立另一套事实。流程放在 `scenarios`，必须区分规范演示与实际执行记录。
+当前地图写出 `tfi.portal-architecture.v1`，数组与 ID 地址结构保持不变，以 `model_version: 2` 标记运行单元模型。读取器按模块、协议和 Design 主归属字段核对地图，标签可省略；当前地图覆盖更新，不另建历史地图副本或提交索引。`system` 与 `external_actors` 说明系统边界；`modules` 用 `level` 区分运行单元、组件和外部系统，`parent` 表达真实的组成归属，可以继续指向内部组件，`layer` 提供布局提示。共享库可用 `deployed_in` 说明实际嵌入哪些进程，不把共享库假设为独立服务。部署位置不能穷尽职责分解，跨运行单元的能力视图通过明确关联组织现有对象，不改变真实归属。模块关系、协议和机制事实由同一架构权威维护，视图选择不建立另一套事实。流程放在 `scenarios`，必须区分规范演示与实际执行记录。
 
 `features` 是地图的功能维度：发行包可以摘掉的每个功能（`management_portal/portal_features.py` 的功能声明，decision_15aab18c0ab3）列出一次，写功能键、标题和承载它代码的模块。功能横跨模块，例如 Paper 的页面接口在 Web、业务流程在领域工作流、资源提供者在资源类型；这一段只说明功能落在哪些模块，不改变模块的组成归属。
 
-每份 Design 的主归属写在唯一一个模块、协议或 `system` 节点的 `designs` 中；`system` 只用于描述整体运行边界的总览 Design。协议的 `related_designs` 只声明交互依据，不增加主归属；参与者数组不表示调用先后。核对脚本收到未标记 `model_version` 的输入时，按该输入格式判断模块拥有 Design、协议的 `designs` 只是引用；这种输入格式兼容不生成历史架构视图或历史快照。
+每份 Design 的主归属写在唯一一个模块、协议或 `system` 节点的 `designs` 中；`system` 只用于描述整体运行边界的总览 Design。协议的 `related_designs` 只声明交互依据，不增加主归属；参与者数组不表示调用先后。核对脚本对每份地图执行相同的归属、端点和实现路径检查。
 
 ### 演化图 `architecture/evolution.yaml`（Portal 仓库）
 

@@ -1,11 +1,9 @@
-"""Versioned v2 page packages; validation is shared by every save/publish path."""
+"""Page package validation shared by every save/publish path."""
 from __future__ import annotations
 
 import json
 import re
 from urllib.parse import urlsplit
-
-from management_common.format_tags import schema_matches
 
 from .content import ContentTemplateError, validate_content
 
@@ -38,7 +36,6 @@ def validate_page(manifest, panels, bindings, application=None):
             raise ContentTemplateError(message)
 
     require(isinstance(manifest, dict), "页面清单必须是对象")
-    require(schema_matches(manifest.get("schema"), expected="tfi.projection.v2"), "不支持的投影页面清单版本")
     require(not set(manifest) - {"schema", "sidebar", "chat", "context", "navigation", "external_links"}, "页面清单包含未知字段")
     links = manifest.get("external_links", {})
     require(isinstance(links, dict) and len(links) <= 32, "外部应用入口须为最多 32 项的对象")

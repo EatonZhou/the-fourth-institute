@@ -77,12 +77,14 @@
     const readFlags = () => {
       try {
         const value = JSON.parse(localStorage.getItem(storageKey()) || '[]');
-        // Keep one installation/user/conversation key. Legacy ID arrays are
-        // flags; migrate on the next confirmed edit, never on a read.
-        if (Array.isArray(value)) return new Map(value.filter(id => typeof id === 'string').map(id => [id, 'flag']));
-        return new Map((value?.version === 2 && Array.isArray(value.markers) ? value.markers : [])
-          .filter(item => item && typeof item.id === 'string').map(item => [item.id, markerKind(item.icon)]));
-      } catch { return new Map(flags); }
+        // Legacy ID arrays explicitly encode flags. An unknown stored shape
+        // cannot safely be replaced by a new marker list.
+        if (Array.isArray(value)) return value.every(id => typeof id === 'string')
+          ? new Map(value.map(id => [id, 'flag'])) : null;
+        if (!Array.isArray(value?.markers) || value.markers.some(item => typeof item?.id !== 'string'
+          || !Object.hasOwn(markerPaths, item.icon))) return null;
+        return new Map(value.markers.map(item => [item.id, item.icon]));
+      } catch { return null; }
     };
     const human = item => roleFor(item) === 'human' && !item.local_delivery && !item.pending
       && (!item.origin?.sender?.kind || item.origin.sender.kind === 'user');
@@ -96,22 +98,23 @@
     };
     function resetScope() {
       if (currentScope === scopeKey()) return;
-      currentScope = scopeKey(); flags = new Map(); flags = readFlags(); progress.clear(); cursor = -1;
+      currentScope = scopeKey(); flags = readFlags() || new Map(); progress.clear(); cursor = -1;
       historyRequest = null; historyNotice.textContent = ''; paintHistory();
       uncertain = false; awaitingRefresh = false; refreshing = false; refreshEpoch++; search = []; navigation++; closePreview(); cancelPress(); signature = ''; layoutDirty = statusDirty = searchDirty = true;
     }
     function toggle(key) {
       resetScope(); const request = requestFor(key); if (!request) return false;
-      return setMarker(key, readFlags().has(request) ? null : 'flag');
+      return setMarker(key, readFlags()?.has(request) ? null : 'flag');
     }
     function setMarker(key, kind) {
       resetScope(); const request = requestFor(key); if (!request) return false;
-      const before = readFlags(), next = new Map(before);
+      const before = readFlags(), next = new Map(before || flags);
       if (kind === null) next.delete(request); else next.set(request, markerKind(kind));
       const value = JSON.stringify({ version: 2, markers: [...next].sort(([a], [b]) => a.localeCompare(b)).map(([id, icon]) => ({ id, icon })) });
       let previousValue, attempted = false;
       try {
         if (!identity()) throw new Error(t('请先登录'));
+        if (!before) throw new Error(t('关注未保存，请重试'));
         // PortalState's writers are intentionally best-effort. Personal flags
         // need a confirmed write, using the same installation-scoped key.
         previousValue = localStorage.getItem(storageKey()); attempted = true;
@@ -126,7 +129,7 @@
           if (previousValue === null) localStorage.removeItem(storageKey());
           else localStorage.setItem(storageKey(), previousValue);
         } catch { /* Storage remains unavailable; keep the last confirmed UI. */ }
-        flags = before;
+        if (before) flags = before;
         notice.textContent = t('关注未保存，请重试');
         window.PortalUI?.toast?.(notice.textContent, 'error');
         statusDirty = true; schedule(); return false;
@@ -631,7 +634,7 @@
     for (const name of ['offline', 'portal:events-error']) on(window, name, lost);
     for (const name of ['online', 'portal:events-ready']) on(window, name, () => { if (awaitingRefresh) void refresh(); });
     on(window, 'portal:identity-changed', () => { resetScope(); schedule(); });
-    const syncFlags = event => { if (event.key === storageKey() || event.detail?.key === storageKey() || event.key === null) { flags = readFlags(); statusDirty = true; schedule(); if (popup) showPreview(popup.items, popup.trigger, popup.explicit); } };
+    const syncFlags = event => { if (event.key === storageKey() || event.detail?.key === storageKey() || event.key === null) { flags = readFlags() || flags; statusDirty = true; schedule(); if (popup) showPreview(popup.items, popup.trigger, popup.explicit); } };
     on(window, flagEvent, syncFlags); on(window, 'storage', syncFlags);
     // Content changes that affect row height are observed geometrically. Avoid
     // subtree character/attribute observation on streaming text and decorations.

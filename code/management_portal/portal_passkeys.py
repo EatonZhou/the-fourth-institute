@@ -1,5 +1,4 @@
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 import base64
 import copy
@@ -53,8 +52,8 @@ class PortalPasskeyStore:
 
     def _load(self) -> dict:
         payload = self.state.read({"schema": SCHEMA, "users": {}})
-        if not schema_matches(payload.get("schema"), "tfi.portal-passkeys.v1") or not isinstance(payload.get("users"), dict):
-            raise RuntimeError("Unsupported passkeys schema")
+        if not isinstance(payload, dict) or not isinstance(payload.get("users"), dict):
+            raise RuntimeError("Invalid passkeys store structure")
         return payload
 
     @staticmethod

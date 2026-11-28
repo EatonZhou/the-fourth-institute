@@ -7,7 +7,7 @@ from typing import Any
 
 from management_common.database_time import iso_time
 
-from .contracts import control_family, ExecutionInputControl, ExecutionTurnSettingsControl, execution_timestamp
+from .contracts import turn_control_kind, ExecutionInputControl, ExecutionTurnSettingsControl, execution_timestamp
 from .scheduler_changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
 from .scheduler_rows import ACTIVE_STATUSES, assert_owner, compact_json, json_object
 
@@ -188,9 +188,7 @@ class TurnControls:
                 (updated_at, execution_id),
             )
             payload = json_object(row["input_json"])
-            is_settings = (
-                control_family(payload.get("schema")) == "tfi.execution-turn-settings-control"
-            )
+            is_settings = turn_control_kind(payload) == "settings"
             self.changes.event(
                 connection,
                 execution_id,

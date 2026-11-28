@@ -100,13 +100,13 @@
       const session = JSON.parse(raw);
       const startedAt = Number(session?.startedAt || 0);
       if (
-        session?.v !== SESSION_VERSION
+        !session || typeof session !== "object"
         || !/^[A-Za-z0-9-]{16,100}$/.test(String(session.sessionId || ""))
         || !String(session.caseId || "")
         || !["target", "returning"].includes(String(session.phase || ""))
-        || !startedAt
-        || Date.now() - startedAt > SESSION_TTL
-      ) {
+        || !Number.isFinite(startedAt) || startedAt <= 0
+      ) return null;
+      if (Date.now() - startedAt > SESSION_TTL) {
         clearSession();
         return null;
       }
@@ -118,7 +118,6 @@
       ).pathname);
       return session;
     } catch {
-      clearSession();
       return null;
     }
   }
@@ -197,16 +196,16 @@
     });
   }
 
-  async function waitForAdapter(id, expectedVersion) {
+  async function waitForAdapter(id) {
     await loadDesignAdapter(id);
     const started = performance.now();
-    const version = Number(expectedVersion);
     while (performance.now() - started < READY_TIMEOUT) {
       const adapter = adapterFor(id);
       if (
         adapter
         && adapter.id === id
-        && Number(adapter.version) === version
+        && typeof adapter.prepare === "function"
+        && typeof adapter.commit === "function"
         && adapter.ready?.()
       ) return adapter;
       await delay(80);
@@ -221,13 +220,12 @@
     );
     const demo = payload?.demo;
     if (
-      !global.PortalCompatibility.schemaMatches(payload?.schema, "tfi.portal-live-tour.v1")
+      !payload || typeof payload !== "object"
       || String(payload.case_id || "") !== String(caseId || "")
       || !demo
       || demo.mode !== "direct"
       || demo.risk !== "read-only"
       || !String(demo.adapter || "")
-      || Number(demo.adapter_version) !== 1
       || !Array.isArray(demo.direct_steps)
       || !demo.direct_steps.length
       || demo.direct_steps.length > 40
@@ -706,7 +704,7 @@
 
   async function restoreOrigin(session) {
     try {
-      const adapter = await waitForAdapter("test-lab", 1);
+      const adapter = await waitForAdapter("test-lab");
       await adapter.restore?.(session.originState || {});
       clearSession();
       global.PortalUI?.toast?.("已返回 Test，并恢复演示前的筛选与位置。", "success", {
@@ -798,10 +796,7 @@
       render();
       return false;
     }
-    runtime.adapter = await waitForAdapter(
-      descriptor.demo.adapter,
-      descriptor.demo.adapter_version,
-    );
+    runtime.adapter = await waitForAdapter(descriptor.demo.adapter);
     global.PortalState?.beginEphemeral?.(`live-tour:${session.sessionId}`);
     runtime.adapterSnapshot = await runtime.adapter.capture?.();
     installWriteGuard();

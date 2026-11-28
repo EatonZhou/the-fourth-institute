@@ -55,8 +55,10 @@ def run():
     summaries._run_summary_job(PAPER, actor=ACTOR, job_id=JOB)
 
 
-def test_new_job_persists_canonical_receipt_and_material_identity(env):
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_new_job_persists_canonical_receipt_and_material_identity(env, label):
     sent, _ = env
+    paper_store._update_paper_run_record(PAPER, {"job_id": JOB, "summary_input": {"phase": "new", **label}})
     run()
     job = read_job()
     assert job['summary_input']['receipt']['input_message_id'] == 'input-original'
@@ -74,7 +76,7 @@ def test_legacy_running_never_delivers(env):
     job.pop('summary_input', None)
     job['status'] = 'running'
     summaries._write_paper_run_record(PAPER, job)
-    with pytest.raises(projection.InputConfirmationPending, match='Legacy'):
+    with pytest.raises(projection.InputConfirmationPending, match='no verified input locator'):
         run()
     assert read_job() == job
     sent.assert_not_called()

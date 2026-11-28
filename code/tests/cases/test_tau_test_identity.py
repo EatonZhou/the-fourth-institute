@@ -64,7 +64,7 @@ def target(tmp_path, monkeypatch, identity_config):
           "portal_deployment": "dev", "build_id": "candidate"}
     replies = {"/api/health": {"deployment": "dev", "build_id": "candidate"},
                "/development?view=test": {},
-               "/development/native-views?view=test": {"html": '<section data-test-workbench-version="component-v2"></section>'},
+               "/development/native-views?view=test": {"html": '<section id="wallTestView" data-test-workbench-version="component-v2"></section>'},
                "/api/me": me}
     def get(url, _headers):
         return json.dumps(replies['/' + url.split('/', 3)[-1]]).encode()

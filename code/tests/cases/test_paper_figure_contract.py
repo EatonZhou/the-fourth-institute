@@ -328,7 +328,7 @@ def test_explanation_generation_and_formal_save_have_distinct_verified_states(ex
 
 
 @pytest.mark.parametrize('change', [
-    {'schema': 'unknown'}, {'paper_id': 'paper_ffffffffffff'}, {'figure_id': 'other-figure'},
+    {'paper_id': 'paper_ffffffffffff'}, {'figure_id': 'other-figure'},
     {'status': 'done'}, {'status': 'error', 'error': 'Cannot read supplied image'},
     {'explanation': ''}, {'explanation': {'text': 'not a string'}},
 ])

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from management_common.format_tags import schema_matches
 
 from .workbench_projections import native
 
@@ -80,10 +79,10 @@ def receipt_from_resident_handle(handle: dict, *, requested_message_id: str = ""
 
 def input_receipt(receipt: dict) -> dict:
     """Validate and normalize one current Paper input receipt."""
-    if not schema_matches(receipt.get("schema"), "tfi.paper-resident-input.v1"):
-        raise PaperInputIdentityError(
-            f"Paper input receipt requires schema {PAPER_INPUT_RECEIPT_SCHEMA}"
-        )
+    if (not isinstance(receipt, dict)
+            or not all(isinstance(receipt.get(key), str) for key in ("resident_id", "lineage_id", "input_message_id"))
+            or ("reply_message_ids" in receipt and not isinstance(receipt["reply_message_ids"], list))):
+        raise PaperInputIdentityError("Invalid Paper input receipt fields")
     normalized = {key: str(receipt.get(key) or "") for key in (
         "resident_id", "lineage_id", "event_id", "event_source_id", "effect_id", "trigger_path_id",
         "requested_message_id", "planned_message_id", "input_message_id", "usage_message_id",
@@ -100,10 +99,11 @@ def input_receipt(receipt: dict) -> dict:
 def confirm_input(*, actor: str, receipt: dict) -> dict:
     """Recover the canonical input through original Event/Path/ISA reads only."""
     from .resident_handoff import resolve_invocation_submission
-    if not receipt.get("schema"):
-        raise InputConfirmationPending("Original submission locator is incomplete; no input was resubmitted")
-    previous = input_receipt(receipt)
-    if previous["input_message_id"]:
+    try:
+        previous = input_receipt(receipt)
+    except PaperInputIdentityError as exc:
+        raise InputConfirmationPending("Original submission locator is incomplete; no input was resubmitted") from exc
+    if previous["input_message_id"] and previous["resident_id"] and previous["lineage_id"]:
         return previous
     if not previous.get("resident_id") or not any(previous.get(key) for key in
             ("event_id", "trigger_path_id", "instruction_id", "idempotency_key")):
@@ -244,11 +244,16 @@ def turn(*, cwd: str = "", **options) -> dict:
 def resume(*, on_submitted=None, receipt: dict | None = None, **options) -> dict:
     from .resident_handoff import resume_and_wait
 
-    previous = input_receipt(receipt or {})
-    if not previous["input_message_id"]:
+    if not receipt:
+        raise PaperInputIdentityError("Paper cannot resume an unconfirmed input identity")
+    previous = input_receipt(receipt)
+    if not all(previous[key] for key in ("resident_id", "lineage_id", "input_message_id")):
         raise PaperInputIdentityError("Paper cannot resume an unconfirmed input identity")
     if str(options.get("message_id") or "") != previous["input_message_id"]:
         raise PaperInputIdentityError("Paper resume message_id does not match its confirmed input_message_id")
+    for key in ("resident_id", "lineage_id"):
+        if options.get(key) != previous[key]:
+            raise PaperInputIdentityError(f"Paper resume {key} does not match the confirmed input")
     result = _completed_result(resume_and_wait(**options), previous)
     if on_submitted:
         on_submitted(deepcopy(result["invocation"]))

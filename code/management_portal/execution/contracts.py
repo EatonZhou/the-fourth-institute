@@ -112,8 +112,17 @@ class ExecutionRecoveryDeferred(ExecutionControlSignal):
         self.retry_after_seconds = max(0.0, float(retry_after_seconds))
 
 
+def turn_control_kind(payload: dict[str, Any]) -> str:
+    """Classify the two canonical queue shapes, rejecting contradictory actions."""
+    if "input" in payload and "settings" not in payload and payload.get("action", "steer") == "steer":
+        return "input"
+    if "settings" in payload and "input" not in payload and payload.get("action") == "update_settings":
+        return "settings"
+    raise ValueError("invalid turn control action or fields")
+
+
 def control_family(label: object) -> str:
-    """Return the control type used by shared input and settings queues."""
+    """Extract the family of a versioned tag for typed experiment metadata."""
     if isinstance(label, str):
         family, separator, revision = label.rpartition(".v")
         if separator and revision.isascii() and revision.isdecimal():
@@ -533,8 +542,6 @@ class ExecutionInputControl:
 
 
     def validate(self) -> "ExecutionInputControl":
-        if control_family(self.schema) != "tfi.execution-input-control":
-            raise ValueError("unsupported execution input control schema")
         if not EXECUTION_INPUT_CONTROL_ID_RE.fullmatch(self.control_id):
             raise ValueError("invalid execution input control id")
         if not EXECUTION_ID_RE.fullmatch(self.execution_id):
@@ -596,6 +603,8 @@ class ExecutionInputControl:
     @classmethod
     def from_payload(cls, payload: object) -> "ExecutionInputControl":
         value = payload if isinstance(payload, dict) else {}
+        if turn_control_kind(value) != "input":
+            raise ValueError("expected execution input control")
         raw_input = value.get("input")
         if not isinstance(raw_input, list):
             raise ValueError("execution input control input must be an array")
@@ -643,8 +652,6 @@ class ExecutionTurnSettingsControl:
         ).validate()
 
     def validate(self) -> "ExecutionTurnSettingsControl":
-        if control_family(self.schema) != "tfi.execution-turn-settings-control":
-            raise ValueError("unsupported execution turn settings control schema")
         if not EXECUTION_INPUT_CONTROL_ID_RE.fullmatch(self.control_id):
             raise ValueError("invalid execution turn settings control id")
         if not EXECUTION_ID_RE.fullmatch(self.execution_id):
@@ -676,6 +683,8 @@ class ExecutionTurnSettingsControl:
     @classmethod
     def from_payload(cls, payload: object) -> "ExecutionTurnSettingsControl":
         value = payload if isinstance(payload, dict) else {}
+        if turn_control_kind(value) != "settings":
+            raise ValueError("expected turn settings control")
         settings = value.get("settings")
         if not isinstance(settings, dict):
             raise ValueError("execution turn settings must be an object")

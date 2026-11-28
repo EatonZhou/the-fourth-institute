@@ -6,7 +6,6 @@ The caller must already be authorized to read the corresponding Lineage Run.
 """
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
 from management_common.portal_paths import path as portal_path
 
 import hashlib
@@ -58,8 +57,7 @@ class ArtifactStore:
     def read(self, lineage_id: str, activation_key: str, reference: dict[str, Any]) -> Any:
         digest = str(reference.get("sha256") or "")
         purpose = reference.get("purpose")
-        if (not schema_matches(reference.get("schema"), "tfi.effect-artifact.v1") or
-                reference.get("lineage_id") != lineage_id or reference.get("activation_key") != activation_key or
+        if (reference.get("lineage_id") != lineage_id or reference.get("activation_key") != activation_key or
                 purpose not in {"recovery", "output"} or len(digest) != 64 or
                 any(c not in "0123456789abcdef" for c in digest)):
             raise ValueError("invalid or foreign Effect artifact reference")

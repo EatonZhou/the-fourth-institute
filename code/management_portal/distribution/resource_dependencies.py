@@ -8,11 +8,11 @@ from .store import digest
 SCHEMA = 'tfi.release-resource-dependencies.v4'
 
 
-def input_digest(snapshot, *, version=3):
+def input_digest(snapshot):
     from .features import normalize_snapshot
     return digest({**{key: snapshot.get(key) for key in ('resource_types', 'document_indexes', 'lineages', 'projections')},
-                   **({key: snapshot.get(key) for key in ('projects', 'manual_projects', 'resource_lineage_options')} if version >= 3 else {}),
-                   **({'projects_selected': normalize_snapshot(snapshot)['projects_page']} if version >= 3 else {}),
+                   **{key: snapshot.get(key) for key in ('projects', 'manual_projects', 'resource_lineage_options')},
+                   'projects_selected': normalize_snapshot(snapshot)['projects_page'],
                    'presentation_selection': presentation_selection(snapshot)})
 
 
@@ -251,10 +251,15 @@ def freeze(snapshot):
 def frozen_or_resolve(snapshot, source, *, additional_ids=()):
     frozen = snapshot.get('resource_dependencies')
     if frozen:
-        legacy = frozen.get('schema') == 'tfi.release-resource-dependencies.v1'
-        version = 2 if frozen.get('schema') == 'tfi.release-resource-dependencies.v2' else 3
-        expected = digest({key: snapshot.get(key) for key in ('resource_types', 'document_indexes', 'lineages', 'projections')}) if legacy else input_digest(snapshot, version=version)
-        if frozen.get('schema') not in {SCHEMA, 'tfi.release-resource-dependencies.v1', 'tfi.release-resource-dependencies.v2', 'tfi.release-resource-dependencies.v3'} or frozen.get('input_sha256') != expected:
+        fields = ('types', 'pages', 'projections', 'lineages', 'projects',
+                  'project_principals', 'projection_resources', 'features',
+                  'application_targets', 'application_bindings', 'edges', 'gaps')
+        if (not isinstance(frozen, dict)
+                or any(not isinstance(frozen.get(key), list) for key in fields)
+                or not isinstance(frozen.get('type_reasons'), dict)
+                or type(frozen.get('valid')) is not bool):
+            raise ValueError('Frozen resource dependencies lack the current structure')
+        if frozen.get('input_sha256') != input_digest(snapshot):
             raise ValueError('Frozen resource dependency scope differs from selected inputs')
         if not additional_ids:
             return deepcopy(frozen)

@@ -242,9 +242,9 @@ def workspace_context(*, actor, slot_id, context, include_materials):
 
 def resolve_reference(*, actor, target_resident_id, reference):
     """Final admission resolver. Never calls back into Resident from Web."""
-    if not isinstance(reference, dict) or len(json.dumps(reference, ensure_ascii=False).encode()) > 32768 or set(reference) != {'type', 'version', 'slot_id', 'expected_principal', 'documents'}:
+    if not isinstance(reference, dict) or len(json.dumps(reference, ensure_ascii=False).encode()) > 32768 or (set(reference) - {'version'}) != {'type', 'slot_id', 'expected_principal', 'documents'}:
         raise ValueError('invalid research reference fields')
-    if reference['type'] != 'paper.research' or type(reference['version']) is not int or reference['version'] != 1:
+    if reference['type'] != 'paper.research':
         raise ValueError('unsupported research reference')
     if reference['expected_principal'] != _actor(actor):
         raise PermissionError('research principal changed')

@@ -220,16 +220,15 @@ class TauAdapter(RunnerAdapter):
         try:
             checkpoint = json.loads(path.read_text(encoding="utf-8"))
             if (not isinstance(checkpoint, dict)
-                    or checkpoint.get("schema") != "tfi.tau-invocation-checkpoint.v1"
                     or checkpoint.get("safe_to_cleanup") is not True):
                 return False
-            handle = checkpoint.get('handle') or {}
-            if not isinstance(handle, dict):
+            handle = checkpoint.get('handle')
+            if not isinstance(handle, dict) or not handle.get('resident_id'):
                 return False
             if not handle.get('message_id'):
-                return True  # No accepted input; the checkpoint confirmed rejection.
-            if not handle.get('resident_id'):
-                return False
+                return (bool(handle.get('request_id')) and handle.get('submission_state') == 'not_submitted'
+                        and (handle.get('submission_failure_kind') != 'delivery_rejected'
+                             or confirmed_delivery_rejection(handle)))
             return _confirmed_terminal_input(handle['resident_id'], handle['message_id'])
         except (ValueError, OSError):
             return False

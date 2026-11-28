@@ -11,7 +11,7 @@ from management_portal.execution.backend_contracts import BackendContext, Backen
 from management_portal.execution.backend_services import AgentSessionService
 from management_portal.execution.chat_completion_service import ChatCompletionService
 from management_portal.execution.contracts import ExecutionRequest, ExecutionRecoveryDeferred, SessionOptions
-from management_portal.execution.input_variants import select_input_variant, validate_input_variants
+from management_portal.execution.input_variants import input_variant_result, select_input_variant, validate_input_variants
 from management_portal.execution.runtime import ExecutionRuntime, RuntimeContext
 from management_portal.execution.session_manager import RuntimeSession
 
@@ -69,6 +69,25 @@ class InputVariantTests(unittest.TestCase):
         ):
             with self.subTest(replacement=replacement), self.assertRaises(ValueError):
                 request(metadata={"input_variants": replacement})
+
+    def test_optional_labels_roundtrip_through_recovery_and_result(self):
+        for label in ({}, {"version": "preview"}, {"version": {"producer": 7}}):
+            with self.subTest(label=label):
+                spec = deepcopy(request().metadata["input_variants"])
+                del spec["version"]
+                call = invocation(request(metadata={"input_variants": {**spec, **label}}))
+                saved = []
+                selected = select_input_variant(call, context(saved.append))
+                receipt = saved[0].copy()
+                del receipt["version"]
+                receipt.update(label)
+                recovered = invocation(call.request, {"input_variant": receipt})
+                ctx = context(Mock())
+                resumed = select_input_variant(recovered, ctx)
+                self.assertEqual(resumed.user_prompt, selected.user_prompt)
+                summary = input_variant_result(resumed, ctx, BackendResult({})).output["input_variant"]
+                self.assertEqual({k: v for k, v in summary.items() if k == "version"}, label)
+                self.assertEqual(summary["input_fingerprint"], receipt["input_fingerprint"])
 
     def test_material_integrity_and_identity_are_required(self):
         for field, value in (("sha256", "not-sha"), ("identity", ""), ("path", "relative")):
@@ -218,7 +237,7 @@ class InputVariantTests(unittest.TestCase):
         select_input_variant(call, context(saved.append))
         provider = Mock()
         service = AgentSessionService({"kimi": provider}, harness=NoHarness())
-        for changes in ({"version": True}, {"policy": None}, {"policy": {}},
+        for changes in ({"policy": None}, {"policy": {}},
                         {"selected": []}, {"user_prompt": "changed"},
                         {"policy": {"scope": "policy", "status": "blocked", "reason": "disabled"}}):
             recovery = {"input_variant": {**saved[0], **changes}}

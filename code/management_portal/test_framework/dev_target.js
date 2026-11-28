@@ -13,7 +13,7 @@ function targetFile() {
 }
 function resolveTestTarget() {
   const payload = JSON.parse(fs.readFileSync(targetFile(), 'utf8'));
-  if (payload.schema !== 'tfi.portal-test-target.v1') throw new Error('Invalid TAU target schema');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid TAU target object');
   const item = payload.deployment;
   if (!item || !['dev', 'release', 'exploration'].includes(String(item.kind || '').trim().toLowerCase()) ||
       !String(item.label || '').trim() || String(item.label).trim().length > 80) {

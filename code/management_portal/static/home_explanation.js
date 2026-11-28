@@ -557,7 +557,7 @@
         if (identity() !== owner) throw new Error(t("身份已切换，请重新打开解释页。"));
         const data = await read(target, limits.manifest, key);
         const value = JSON.parse(decode(data.bytes));
-        if (value.schema !== "portal-explanation/v1" || !Number.isSafeInteger(value.revision) || value.revision < 1
+        if (!value || !Number.isSafeInteger(value.revision) || value.revision < 1
           || typeof value.title !== "string" || !value.title.trim() || value.title.length > 300
           || ![value.video, value.video_plan, value.interaction, value.supplement].some(Boolean)) throw new Error(t("解释页内容包格式无效。"));
         manifest = value; root.replaceChildren();

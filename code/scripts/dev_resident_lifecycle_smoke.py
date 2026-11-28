@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from management_common.format_tags import schema_matches
 from management_common.json_columns import json_value
 from management_common.portal_database import portal_database
 
@@ -266,10 +265,6 @@ def execution_proof(
         if proof["status"] != "completed":
             raise AssertionError(f"Execution did not complete: {proof}")
         if request:
-            if not schema_matches(request.get("schema"), "tfi.execution-request.v8"):
-                raise AssertionError(
-                    f"Execution used the wrong request contract: {request}"
-                )
             if request.get("service_type") != "agent_session":
                 raise AssertionError(
                     f"Resident work used the wrong execution service: {request}"
@@ -298,7 +293,7 @@ def execution_proof(
             proof["system_instructions_policy"] = instructions.get(
                 "injection_policy"
             )
-            proof["request_schema"] = request["schema"]
+            proof["request_schema"] = request.get("schema")
         else:
             if not str(proof.get("acknowledged_at") or ""):
                 raise AssertionError(

@@ -17,8 +17,6 @@ from urllib.parse import urlencode
 
 from PIL import Image, UnidentifiedImageError
 
-from management_common.format_tags import schema_matches
-
 SPRITE_RARITIES = (
     "R", "SR", "SR", "SSR", "R", "R", "R", "R", "R",
     "R", "R", "R", "R", "SR", "R", "R", "R", "R",
@@ -94,8 +92,7 @@ class AvatarSubjects:
 
     def avatar(self, subject: str, record: Any) -> dict[str, Any]:
         """The avatar a stored record stands for, with its image URL."""
-        if not isinstance(record, dict) or not schema_matches(record.get("schema"), self.schema) \
-                or record.get(self.identity_field) != self.identity(subject):
+        if not isinstance(record, dict) or record.get(self.identity_field) != self.identity(subject):
             raise ValueError("Invalid avatar record")
         kind = record.get("kind", "sprite")
         if kind == "sprite":

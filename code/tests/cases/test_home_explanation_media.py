@@ -367,6 +367,19 @@ def test_producer_annotations_do_not_gate_audio_or_ready_media(setup):
         media.status(**ref, actor='reader')
 
 
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_media_uses_manifest_and_plan_fields_independently_of_format_label(setup, label):
+    service, _, put = setup
+    data = visual_plan()
+    del data["schema"]
+    data.update(label)
+    ref = put("page.json", {**label, "video_plan": put("plan.json", data)})
+    context = Media(service, fake_render).context(**ref, actor="reader")
+    assert context["plan"]["title"] == data["title"]
+    assert context["plan"]["audio"] == data["audio"]
+    assert "schema" not in context["plan"]
+
+
 def test_missing_fixed_audio_rejected_before_job_creation(setup):
     service, _, put = setup
     data = plan()

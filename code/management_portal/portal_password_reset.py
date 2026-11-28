@@ -1,5 +1,4 @@
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 import hashlib
 import logging
@@ -41,7 +40,7 @@ class PortalPasswordResetStore:
 
     def _load(self) -> dict[str, Any]:
         payload = self.state.read({"schema": RESET_SCHEMA, "tokens": {}})
-        if not schema_matches(payload.get("schema"), "tfi.portal-password-resets.v1") or not isinstance(payload.get("tokens"), dict):
+        if not isinstance(payload, dict) or not isinstance(payload.get("tokens"), dict):
             raise RuntimeError("Portal password reset store is unreadable")
         return payload
 

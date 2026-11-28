@@ -249,3 +249,13 @@ def test_wall_point_returns_its_only_primary_test_and_reports_unbound_siblings(t
     sibling = wall.test_binding({"block": [POINTS[1]["id"]]}, "fixture-user")
     assert sibling["test_binding"]["status"] == "unbound"
     assert wall.test_binding({"case_id": [ids["test_other"]]}, "fixture-user")["status"] == "unbound"
+
+
+def test_direct_live_label_preserves_read_only_and_capability_checks():
+    from management_portal.test_framework.models import parse_live, CatalogError
+    live = dict(mode='direct', risk='read-only', target='/test', adapter='fixture',
+                direct_steps=[{'capability': 'read'}], adapter_version='descriptive')
+    assert parse_live(live, 'fixture') == live
+    for changes in ({'direct_steps': [{}]}, {'risk': 'write'}):
+        with pytest.raises(CatalogError):
+            parse_live({**live, **changes}, 'fixture')

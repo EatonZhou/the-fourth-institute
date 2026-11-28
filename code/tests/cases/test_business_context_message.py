@@ -191,3 +191,17 @@ def test_same_figure_identity_changed_bytes_is_a_different_material_group(tmp_pa
         metadata={'paper_id':'paper_fixture','material_version':version}) for i,version in enumerate([original,corrected])]
     assert contexts[0]['subject_ref']==contexts[1]['subject_ref']
     assert contexts[0]['group_ref']!=contexts[1]['group_ref']
+
+
+def test_business_history_reference_checks_subject_owner_independently_of_label():
+    from management_portal import paper_business_history
+    reference = {'type': 'business.history', 'business_context': {
+        'application': 'paper.deep-read', 'subject_ref': 'request:alice:hash',
+        'group_ref': 'group', 'attempt_ref': 'attempt'}}
+    def resolve(actor, ref):
+        return paper_business_history.resolve(actor=actor, target_resident_id='research', reference=ref)
+    assert 'label' in resolve('alice', reference)
+    assert resolve('alice', dict(reference, version='label')) == resolve('alice', reference)
+    assert resolve('bob', reference)['visible'] is False
+    with pytest.raises(ValueError):
+        resolve('alice', {'type': 'business.history'})

@@ -40,9 +40,10 @@ from management_portal.test_framework.dev_target import (
 )
 
 
-def test_explicit_release_target_verifies_identity_build_and_actor(tmp_path, monkeypatch):
+@pytest.mark.parametrize("schema_label", [{}, {"schema": "different-format-label"}])
+def test_explicit_release_target_verifies_identity_build_and_actor(tmp_path, monkeypatch, schema_label):
     target_file = tmp_path / 'target.json'
-    target = {'schema': 'tfi.portal-test-target.v1', 'deployment': {
+    target = {**schema_label, 'deployment': {
         'id': 'release', 'kind': 'release', 'label': 'Test instance',
         'origin': 'http://127.0.0.1:28399', 'build_id': 'candidate-123',
     }}
@@ -54,7 +55,7 @@ def test_explicit_release_target_verifies_identity_build_and_actor(tmp_path, mon
     replies = {
         '/api/health': {'deployment': 'release', 'build_id': 'candidate-123'},
         '/development?view=test': {},
-        '/development/native-views?view=test': {'html': '<section data-test-workbench-version="component-v2"></section>'},
+        '/development/native-views?view=test': {'html': '<section id="wallTestView" data-test-workbench-version="observed-label"></section>'},
         '/api/me': {'username': 'test-actor', 'portal_deployment': 'release', 'build_id': 'candidate-123'},
     }
     def get(url, headers):
@@ -63,7 +64,11 @@ def test_explicit_release_target_verifies_identity_build_and_actor(tmp_path, mon
             assert headers['Cookie'] == 'session=test-only'
         return json.dumps(replies[path]).encode()
     verifier = DevTargetVerifier(http_get=get)
-    assert verifier.verify(storage).actual_build_id == 'candidate-123'
+    verified = verifier.verify(storage)
+    assert verified.actual_build_id == 'candidate-123'
+    assert verified.page_fingerprint == 'observed-label'
+    replies['/development/native-views?view=test'] = {'html': '<section id="wallTestView"></section>'}
+    assert verifier.verify(storage).page_fingerprint == ''
     replies['/api/health']['deployment'] = 'other'
     with pytest.raises(DevTargetError):
         verifier.verify(storage)

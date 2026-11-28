@@ -5,6 +5,7 @@ import copy
 from types import SimpleNamespace
 
 import pytest
+from unittest.mock import Mock
 
 from management_portal.workbench_projections import studio, studio_credentials as subject
 from management_portal.society_service import lineage_effect_script as scripts
@@ -111,7 +112,26 @@ def test_payload_only_saved_job_scope_and_actual_caller():
         subject.submission_payload(saved, actor=saved["created_by"], store=denied)
 
 
-@pytest.mark.parametrize("changes", [{"schema": "other"}, {"job_id": ""}, {"message_id": ""},
+@pytest.mark.parametrize("tag", [None, "archive.studio-task.v9"])
+def test_studio_uses_saved_binding_independently_of_label(tag):
+    saved = job()
+    inputs = effect_script_inputs({"endpoints": {"target": RESIDENT}}, invocation(saved))
+    request = inputs["event"]["payload"]["data"]["studio_request"]
+    if tag is None:
+        del request["schema"]
+    else:
+        request["schema"] = tag
+    admit = Mock(return_value=scripts.CallResult(False, {}, {"message": "stop after admission check"}))
+    replacement = subject.studio_script(studio.FLOWS["generate"][1])
+    scripts.Interpreter(scripts.parse(replacement), inputs=inputs, execute_call=admit).run()
+    admit.assert_called_once()
+    call = admit.call_args.args[0]
+    assert call.instruction == "PrepareResidentInput"
+    assert call.arguments["resident_id"] == RESIDENT
+    assert call.arguments["message"]["message_id"] == request["message_id"]
+
+
+@pytest.mark.parametrize("changes", [{"job_id": ""}, {"message_id": ""},
                                     {"resident_id": "resident_222222222222"},
                                     {"workbench_id": "lineage_111111111111"}])
 def test_bad_binding_fails_before_any_instruction(changes):
@@ -321,6 +341,23 @@ def test_studio_installs_owned_scripts_in_real_graph_and_preserves_custom(future
     assert studio.install(None, app, actor) == installed
     assert len(writes) == after_upgrade
     target = installed["generate"]["effect_id"]
+    current = subject.studio_script(studio.FLOWS["generate"][1])
+    lines = current.splitlines()
+    lines.insert(1, 'if [ "${request.schema}" != "tfi.projection-studio-request.v1" ]; then fail "缺少投影任务绑定"; fi')
+    guarded = "\n".join(lines)
+    operation = {"op": "update", "kind": "component", "id": target}
+    ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+        {**operation, "changes": {"config.script": guarded}},
+    ]}, actor=actor)
+    before = lineage_workflows.lineage_graph(actor, lineage_id)
+    assert next(c for c in before["program"]["components"] if c["id"] == target)["config"]["script"] == guarded
+    ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+        {**operation, "changes": {"config.script": current}},
+    ]}, actor=actor, version=before["revision"])
+    upgraded = lineage_workflows.lineage_graph(actor, lineage_id)
+    assert upgraded["program"]["wires"] == before["program"]["wires"]
+    assert next(c for c in upgraded["program"]["components"] if c["id"] == target)["config"]["script"] == current
+    assert studio.install(None, app, actor) == installed
     custom = scripts.deliver_message_script("A hand-edited task")
     ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [{
         "op": "update", "kind": "component", "id": target, "changes": {"config.script": custom},

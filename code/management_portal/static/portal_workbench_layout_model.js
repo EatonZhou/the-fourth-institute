@@ -15,6 +15,33 @@
     "readStoredState", "render", "restorePanelState", "root", "runtimeContext", "shellState", "stackNode", "stored",
   ]);
 
+  const isRecord = value => !!value && typeof value === "object" && !Array.isArray(value);
+
+  function hasLayoutShape(node, depth = 0) {
+    if (!isRecord(node) || depth > 64) return false;
+    if (node.type === "panel") return typeof node.panelId === "string" && !!node.panelId;
+    return (node.type === "stack" || node.type === "split")
+      && Array.isArray(node.children) && node.children.every(child => hasLayoutShape(child, depth + 1));
+  }
+
+  function hasPreviewTabsShape(panelState) {
+    const tabs = panelState?.value?.documentTabs;
+    if (panelState?.packageType !== "preview" || tabs === undefined) return true;
+    const validate = global.PortalWorkspaceSurfaceTabsRestore?.hasPersistenceShape;
+    return Array.isArray(tabs) && tabs.every(snapshot => validate?.(snapshot) === true);
+  }
+
+  function hasStateShape(state) {
+    return isRecord(state) && Object.hasOwn(state, "layout")
+      && (state.layout === null || hasLayoutShape(state.layout))
+      && ["panelIds", "hidden", "collapsed"].every(key => state[key] === undefined
+        || (Array.isArray(state[key]) && state[key].every(value => typeof value === "string")))
+      && (state.openEditors === undefined || (Array.isArray(state.openEditors)
+        && state.openEditors.every(spec => typeof spec?.id === "string" && typeof spec.type === "string")))
+      && ["savedWorkspaces", "placements", "panelStates"].every(key => state[key] === undefined || isRecord(state[key]))
+      && Object.values(state.panelStates || {}).every(hasPreviewTabsShape);
+  }
+
   function createLayoutModel(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalWorkbenchLayoutModel is missing: ${missing.join(", ")}`);
@@ -24,13 +51,41 @@
       root, runtimeContext, shellState, stackNode, stored,
     } = dependencies;
 
+    function hasStoredBytes(state) {
+      if (!options.store && shellState.storageUser) {
+        const key = global.PortalWorkbench?.storage?.userStorageKey?.("workbench", id, shellState.storageUser);
+        if (key && global.PortalState?.storage?.readText?.(key, null) != null) return true;
+      }
+      return !isRecord(state) || Object.keys(state).length > 0;
+    }
+
+    function protectStore() {
+      const store = shellState.storage;
+      shellState.storage = Object.freeze({
+        ...store,
+        write: () => store.read(),
+        replace: () => store.read(),
+      });
+    }
+
+    const restoredLayout = hasStateShape(stored);
+    if (restoredLayout) {
+      // The sibling Panel snapshot reader still expects the current writer
+      // annotation. Adapt only the working copy after validating the layout.
+      if (!Object.isFrozen(stored)) stored.schemaVersion = SCHEMA_VERSION;
+      shellState.layoutLocked = stored.layoutLocked === true;
+    } else if (hasStoredBytes(stored)) {
+      protectStore();
+    }
+    const initial = restoredLayout ? stored : {};
+
     const rawPanels = Array.isArray(options.initialEditors) ? options.initialEditors.slice() : [];
     const singletonTypes = new Set(rawPanels
       .filter(panel => panel?.singleton === true || panelPackages.get(String(panel?.type || ""))?.instances === "single")
       .map(panel => String(panel.type || ""))
       .filter(Boolean));
-    if (stored.schemaVersion === SCHEMA_VERSION && Array.isArray(stored.openEditors)) {
-      stored.openEditors.forEach(spec => {
+    if (restoredLayout && Array.isArray(initial.openEditors)) {
+      initial.openEditors.forEach(spec => {
         if (singletonTypes.has(String(spec?.type || ""))) return;
         const restored = options.restorePanel?.(clone(spec));
         if (restored) {
@@ -67,15 +122,15 @@
     const defaultPreset = factoryPresets.get(String(options.defaultPreset || "")) || factoryPresets.values().next().value;
     const defaultLayout = clone(options.defaultLayout || defaultPreset?.layout || stackNode([...panelIds]));
     const storedPanelIds = new Set(
-      stored.schemaVersion === SCHEMA_VERSION && Array.isArray(stored.panelIds)
-        ? stored.panelIds.map(String)
+      restoredLayout && Array.isArray(initial.panelIds)
+        ? initial.panelIds.map(String)
         : [],
     );
-    const savedWorkspaces = stored.schemaVersion === SCHEMA_VERSION && stored.savedWorkspaces
-      ? { ...stored.savedWorkspaces }
+    const savedWorkspaces = restoredLayout && initial.savedWorkspaces
+      ? { ...initial.savedWorkspaces }
       : {};
-    const placements = stored.schemaVersion === SCHEMA_VERSION && stored.placements
-      ? { ...stored.placements }
+    const placements = restoredLayout && initial.placements
+      ? { ...initial.placements }
       : {};
     function hiddenPanelsForLayout(hiddenIds, knownPanelIds) {
       const result = new Set(hiddenIds);
@@ -87,25 +142,25 @@
       return result;
     }
     shellState.hidden = hiddenPanelsForLayout(
-      stored.schemaVersion === SCHEMA_VERSION
-        ? (stored.hidden || [])
+      restoredLayout
+        ? (initial.hidden || [])
         : (defaultPreset?.hidden || []),
       storedPanelIds,
     );
     shellState.collapsed = new Set(
-      stored.schemaVersion === SCHEMA_VERSION
-        ? (stored.collapsed || []).filter(panelId => panelIds.has(String(panelId)))
+      restoredLayout
+        ? (initial.collapsed || []).filter(panelId => panelIds.has(String(panelId)))
         : [],
     );
     [...shellState.hidden].forEach(panelId => shellState.collapsed.delete(String(panelId)));
     const visiblePanelIds = () => new Set([...panelIds].filter(panelId => !shellState.hidden.has(panelId)));
     shellState.model = normalizeLayout(
-      stored.schemaVersion === SCHEMA_VERSION ? stored.layout : (defaultPreset?.layout || defaultLayout),
+      restoredLayout ? initial.layout : (defaultPreset?.layout || defaultLayout),
       visiblePanelIds(),
     );
 
-    shellState.activeOpenTargetPanelId = descriptors.has(String(stored.activeOpenTargetPanelId || ""))
-      ? String(stored.activeOpenTargetPanelId)
+    shellState.activeOpenTargetPanelId = descriptors.has(String(initial.activeOpenTargetPanelId || ""))
+      ? String(initial.activeOpenTargetPanelId)
       : (collectPanelIds(shellState.model).find(panelId => !descriptors.get(panelId)?.openSource) || "");
     shellState.mobileActivePanelId = String(
       options.mobilePrimaryPanelId
@@ -115,7 +170,7 @@
       || "",
     );
     const lastOpenTargetByType = new Map();
-    shellState.activeWorkspaceName = String(stored.activeWorkspaceName || defaultPreset?.name || options.label || "工作区");
+    shellState.activeWorkspaceName = String(initial.activeWorkspaceName || defaultPreset?.name || options.label || "工作区");
 
     function restoreIdentityLayout() {
       const user = global.PortalIdentity?.username?.() || "";
@@ -123,12 +178,16 @@
       const previousUser = shellState.storageUser;
       shellState.storageUser = user;
       shellState.storage = defaultWorkbenchStore(id, user);
-      const saved = readStoredState();
-      if (saved.schemaVersion !== SCHEMA_VERSION && !previousUser) {
+      const raw = shellState.storage.read();
+      const present = hasStoredBytes(raw);
+      const unreadable = present && !hasStateShape(raw);
+      if (unreadable) protectStore();
+      const saved = unreadable ? raw : readStoredState();
+      if (!present && !previousUser) {
         persist();
         return;
       }
-      const state = saved.schemaVersion === SCHEMA_VERSION ? saved : {};
+      const state = hasStateShape(saved) ? {...saved, schemaVersion: SCHEMA_VERSION} : {};
       shellState.layoutLocked = state.layoutLocked === true;
       for (const record of [placements, savedWorkspaces]) {
         Object.keys(record).forEach(key => delete record[key]);

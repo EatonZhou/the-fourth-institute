@@ -13,8 +13,6 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from management_common.format_tags import schema_matches
-
 from knowledge_board_lan.knowledge_source import (
     _FRONT_MATTER_PATTERN,
     _version_principal,
@@ -200,8 +198,8 @@ def _knowledge_version_recovery_source(
     for row in changes:
         change = row["change"]
         if (
-            row["ordinal"] <= previous_ordinal
-            or not schema_matches(change.get("schema"), expected="tfi.resource-content-change.v1")
+            not isinstance(change, dict)
+            or row["ordinal"] <= previous_ordinal
             or change.get("change_id") != row["change_id"]
             or change.get("actor") != row["actor"]
             or change.get("execution_id") != row["execution_id"]

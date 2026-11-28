@@ -114,7 +114,7 @@ def test_historical_retry_rejects_bad_tag_or_unproven_receipt_without_writes():
 
 
 def test_permission_scheme_alias_preserves_rules_and_raw_source_digest():
-    """权限方案只编译规范标签，旧 archive 标签在 schema 处被拒；规范方案规则与内置默认方案一致，摘要按原始内容计算且包含标签
+    """权限方案按实际规则编译；描述标签不影响规则，摘要仍绑定原始内容。
 
     编译不改动输入；复制来源摘要排除显示身份但包含 schema，所以新旧标签的摘要不同。
     """
@@ -122,13 +122,12 @@ def test_permission_scheme_alias_preserves_rules_and_raw_source_digest():
     new = {**copy.deepcopy(old), "schema": "tfi.permission-scheme.v2"}
     old_bytes = json.dumps(old, ensure_ascii=False, sort_keys=True)
     new_bytes = json.dumps(new, ensure_ascii=False, sort_keys=True)
-    with pytest.raises(SchemeError) as error:
-        compile_scheme(old)
-    assert error.value.errors[0]["path"] == "schema"
+    labelled = compile_scheme(old)
     canonical = compile_scheme(new)
     reference = compile_scheme(builtin_documents()["default"])
     for field in ("trees", "patterns", "fixed", "rules", "instructions", "user_categories", "rules_digest"):
         assert getattr(canonical, field) == getattr(reference, field)
+        assert getattr(labelled, field) == getattr(reference, field)
     assert dict(canonical.source) == new
     assert canonical.digest == hashlib.sha256(new_bytes.encode()).hexdigest()[:16]
     # The copy-source digest excludes display identity, but includes the schema.
@@ -141,14 +140,12 @@ def test_permission_scheme_alias_preserves_rules_and_raw_source_digest():
     assert json.dumps(new, ensure_ascii=False, sort_keys=True) == new_bytes
 
 
-def test_permission_scheme_rejects_wrong_tag_and_keeps_field_validation():
+def test_permission_scheme_ignores_labels_and_keeps_field_validation():
     old = {**builtin_documents()["default"], "schema": "archive.permission-scheme.v2"}
     for tag in invalid_tags("permission-scheme") + ["tfi.permission-scheme.v1"]:
         raw = {**copy.deepcopy(old), "schema": tag}
         before = copy.deepcopy(raw)
-        with pytest.raises(SchemeError) as error:
-            compile_scheme(raw)
-        assert error.value.errors[0]["path"] == "schema"
+        assert compile_scheme(raw).rules_digest == compile_scheme(old).rules_digest
         assert raw == before
     with pytest.raises(SchemeError) as error:
         compile_scheme({**old, "schema": "tfi.permission-scheme.v2", "trees": {}})
@@ -179,11 +176,7 @@ def test_recovery_reads_evidence_without_changing_receipt_or_content(tmp_path, n
     path, original, current, store, ids = recovery_evidence(tmp_path, f"{namespace}.resource-content-change.v1")
     retained = store.for_changes(ids)
     stamp = path.stat().st_mtime_ns
-    if namespace == "archive":
-        with pytest.raises(ValueError, match="different scope or order"):
-            knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids)
-    else:
-        assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
+    assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
     assert store.for_changes(ids) == retained
     assert path.read_text() == current
     assert path.stat().st_mtime_ns == stamp
@@ -191,11 +184,10 @@ def test_recovery_reads_evidence_without_changing_receipt_or_content(tmp_path, n
 
 @pytest.mark.parametrize("tag", ["tfi.resource-content-change.v2", "archive.resource-content-change.v2",
                                  "tfi.unrelated.v1", None, {}, 7])
-def test_recovery_rejects_bad_schema_without_changing_evidence(tmp_path, tag):
-    path, _, current, store, ids = recovery_evidence(tmp_path, tag)
+def test_recovery_ignores_labels_without_changing_evidence(tmp_path, tag):
+    path, original, current, store, ids = recovery_evidence(tmp_path, tag)
     retained = store.for_changes(ids)
-    with pytest.raises(ValueError, match="different scope or order"):
-        knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids)
+    assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
     assert store.for_changes(ids) == retained
     assert path.read_text() == current
 
@@ -206,9 +198,7 @@ def test_recovery_rejects_bad_schema_without_changing_evidence(tmp_path, tag):
 def test_recovery_alias_cannot_bypass_snapshot_hash(tmp_path, namespace):
     path, _, current, store, ids = recovery_evidence(tmp_path, f"{namespace}.resource-content-change.v1", corrupt=True)
     retained = store.for_changes(ids)
-    # The canonical case must reach hash validation; the alias fails earlier.
-    reason = "different scope or order" if namespace == "archive" else "snapshot hash is invalid"
-    with pytest.raises(ValueError, match=reason):
+    with pytest.raises(ValueError, match="snapshot hash is invalid"):
         knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids)
     assert store.for_changes(ids) == retained
     assert path.read_text() == current

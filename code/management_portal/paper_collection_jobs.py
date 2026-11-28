@@ -6,7 +6,6 @@ from pathlib import Path
 import secrets
 import sys
 
-from management_common.format_tags import schema_matches
 from management_common.database_time import instant
 from management_common.directory_retention import RetentionStore
 from management_portal import paper_state_store
@@ -180,12 +179,12 @@ def _paper_collection_filter_summary(job_id: str) -> dict | None:
 
 def _recover_paper_collection_job(job: dict, actor: str) -> dict:
     from management_portal import business_tasks
-    from management_portal.paper_collector import require_actor
+    from management_portal.paper_collector import has_job_identity, require_actor
     from management_portal.paper_projection import input_receipt
 
     if (not actor or job.get("created_by") != actor or job.get("deleted")
             or job.get("status") not in {"queued", "running"}
-            or not schema_matches(job.get("collector_contract"), "tfi.paper.collector.v2")):
+            or not has_job_identity(job)):
         return job
     try:
         require_actor(actor)
@@ -198,7 +197,7 @@ def _recover_paper_collection_job(job: dict, actor: str) -> dict:
             return job
         if (current.get("deleted") or current.get("status") not in {"queued", "running"}
                 or current.get("created_by") != actor
-                or not schema_matches(current.get("collector_contract"), "tfi.paper.collector.v2")
+                or not has_job_identity(current)
                 or "existing_paper_ids" not in current
                 or business_tasks.is_active(f"paper-collection:{job_id}")):
             return current
@@ -317,11 +316,10 @@ def delete_paper_collection_job(payload: dict, actor: str = "") -> dict:
 def _start_paper_collection_task(job: dict) -> dict:
     from contextvars import copy_context
     from management_portal import business_tasks
-    from management_portal.paper_collector import require_actor
+    from management_portal.paper_collector import require_actor, require_job_input
 
-    if not schema_matches(job.get("collector_contract"), "tfi.paper.collector.v2"):
-        raise RuntimeError("Collector job does not satisfy the current execution contract")
     require_actor(str(job.get("created_by") or ""))
+    require_job_input(job)
 
     job_id = str(job.get("job_id") or "")
     def fail(exc: BaseException) -> None:

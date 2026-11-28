@@ -84,7 +84,7 @@ def test_input_projection_rejects_mismatched_turn_and_cross_agent_source(deliver
 
 
 def test_input_origin_survives_contract_round_trip(delivered_input):
-    """ExecutionInputControl 序列化往返保留来源片段，缺少 schema 时拒绝解析"""
+    """ExecutionInputControl 序列化往返保留来源片段，标签缺失时仍绑定原来源"""
     _, _, _, _, receipt = delivered_input
     assert ExecutionInputControl.from_payload(receipt).to_payload()["source_segment_id"] == receipt["source_segment_id"]
     without_source = dict(receipt)
@@ -92,8 +92,7 @@ def test_input_origin_survives_contract_round_trip(delivered_input):
     assert "source_segment_id" not in ExecutionInputControl.from_payload(without_source).to_payload()
     without_schema = dict(receipt)
     without_schema.pop("schema")
-    with pytest.raises(ValueError, match="unsupported execution input control schema"):
-        ExecutionInputControl.from_payload(without_schema)
+    assert ExecutionInputControl.from_payload(without_schema).source_segment_id == receipt["source_segment_id"]
 
 
 def test_historical_projection_does_not_restore_compacted_input(delivered_input):

@@ -73,7 +73,7 @@ test('restored editor keeps its locator when the package snapshot stores target 
     const binding = {kind: 'chat', resident_id: 'resident_dynamic', lineage_id: 'lineage_saved'};
     const key = h.window.PortalWorkbench.storage.userStorageKey('workbench', 'lineage', 'reader');
     h.window.PortalState.storage.writeJson(key, {
-      schemaVersion: 2, panelIds: ['chat', 'dynamic'],
+      schemaVersion: 99, panelIds: ['chat', 'dynamic'],
       openEditors: [{id: 'dynamic', type: 'binding-fixture', binding}],
       panelStates: {dynamic: {packageType: 'binding-fixture', packageVersion: 1,
         schemaVersion: 1, value: {target: binding, draft: 'unsent'}}},
@@ -90,6 +90,19 @@ test('restored editor keeps its locator when the package snapshot stores target 
       .openEditors.find(spec => spec.id === 'dynamic').binding), binding);
     assert.equal(reads.find(([id]) => id === 'dynamic')[1].draft, 'unsent');
   } finally { await h.cleanup(); await reload.cleanup(); }
+});
+
+test('unreadable per-user workbench layout is not replaced by the default view', async () => {
+  const h = createHarness();
+  try {
+    install(h, 'protected-layout'); register(h, [], {});
+    const key = h.window.PortalWorkbench.storage.userStorageKey('workbench', 'lineage', 'reader');
+    const raw = '{"schemaVersion":2,"layout":{"type":"unknown","data":"keep"}}';
+    h.window.PortalState.storage.writeText(key, raw);
+    const wb = mount(h);
+    wb.hidePanel('chat'); wb.showPanel('chat');
+    assert.equal(h.window.PortalState.storage.readText(key), raw);
+  } finally { await h.cleanup(); }
 });
 
 test('origin reuse isolates installation state, preserves legacy bytes and same-install drafts/layout', async () => {

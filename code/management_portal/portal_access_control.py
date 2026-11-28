@@ -1,5 +1,4 @@
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 from . import access_audit_store
 from .identity_store import IdentityState
@@ -136,8 +135,8 @@ class PortalAccessStore:
     def _normalize(self, raw: object) -> dict[str, Any]:
         if (
             not isinstance(raw, Mapping)
-            or set(raw) != {"schema", "users", "updated_at"}
-            or not schema_matches(raw.get("schema"), "tfi.portal-access.v1")
+            or set(raw) - {"schema", "users", "updated_at"}
+            or "updated_at" not in raw
         ):
             raise ValueError("Portal access store does not match current contract")
         payload = raw

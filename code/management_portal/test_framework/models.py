@@ -65,18 +65,11 @@ def parse_live(value: Any, case_id: str) -> dict[str, Any] | None:
             raise CatalogError(f"{case_id}：真实页面 Live 必须是 read-only")
         if not str(live.get("adapter") or "").strip():
             raise CatalogError(f"{case_id}：真实页面 Live 必须指定 adapter")
-        try:
-            adapter_version = int(live.get("adapter_version") or 1)
-        except (TypeError, ValueError) as exc:
-            raise CatalogError(f"{case_id}：Live adapter_version 无效") from exc
-        if adapter_version != 1:
-            raise CatalogError(f"{case_id}：不支持 Live adapter_version {adapter_version}")
         steps = live.get("direct_steps")
         if not isinstance(steps, list) or not steps:
             raise CatalogError(f"{case_id}：真实页面 Live 必须包含 direct_steps")
         if any(not isinstance(step, dict) or not str(step.get("capability") or "").strip() for step in steps):
             raise CatalogError(f"{case_id}：真实页面 Live 的每一步都必须包含 capability")
-        live["adapter_version"] = adapter_version
         return live
     raise CatalogError(f"{case_id}：Live mode 必须是 direct 或 sandbox")
 

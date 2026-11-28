@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
-
 import json
 import logging
 import math
@@ -40,7 +38,7 @@ def sanitize_transport_observation(value: Any) -> dict | None:
     value = _mapping(value)
     phase = value.get("phase")
     outcome = value.get("outcome")
-    if (not schema_matches(value.get("schema"), "tfi.provider-transport.v1") or not isinstance(phase, str) or phase not in PHASES
+    if (not isinstance(phase, str) or phase not in PHASES
             or not isinstance(outcome, str) or outcome not in {"completed", "failed"}):
         return None
     request, response = _mapping(value.get("request")), _mapping(value.get("response"))

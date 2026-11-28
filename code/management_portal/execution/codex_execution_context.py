@@ -30,7 +30,7 @@ def _read(path: Path, route: str, thread: str) -> Path | None:
         value = json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
         return None
-    if (not isinstance(value, dict) or value.get('schema') != 'tfi.codex-thread-context.v1'
+    if (not isinstance(value, dict)
             or value.get('route') != route or value.get('thread') != thread
             or not re.fullmatch(r'[0-9a-f]{64}\.json', str(value.get('filename') or ''))):
         raise ValueError('Invalid Codex thread execution context locator')

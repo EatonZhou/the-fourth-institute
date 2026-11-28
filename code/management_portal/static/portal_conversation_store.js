@@ -330,8 +330,23 @@
     return cursors;
   }
 
+  function hasSnapshotShape(value) {
+    return Array.isArray(value?.entries)
+      && value.entries.every(entry => typeof entry?.key === "string" && entry.key.trim()
+        && typeof entry.kind === "string" && entry.kind.trim())
+      && (value.revision === undefined || Number.isSafeInteger(value.revision))
+      && (value.next_page_token === undefined || typeof value.next_page_token === "string");
+  }
+
   function persistSnapshot() {
-    writeStored(storageKey(SNAPSHOT_STORAGE_PREFIX), {
+    const key = storageKey(SNAPSHOT_STORAGE_PREFIX);
+    if (!key) return;
+    const unknown = {};
+    const stored = readStored(key, unknown);
+    // Preserve any unreadable snapshot in the actor's current namespace.
+    const raw = window.PortalState.storage.readText?.(key, null);
+    if (stored !== unknown ? !hasSnapshotShape(stored) : raw != null) return;
+    writeStored(key, {
       schema_version: SNAPSHOT_SCHEMA_VERSION,
       entries: state.entries.slice(0, PAGE_SIZE),
       next_page_token: "",
@@ -344,7 +359,7 @@
 
   function restoreSnapshot() {
     const payload = readStored(storageKey(SNAPSHOT_STORAGE_PREFIX), null);
-    if (Number(payload?.schema_version) !== SNAPSHOT_SCHEMA_VERSION || !Array.isArray(payload?.entries)) return false;
+    if (!hasSnapshotShape(payload)) return false;
     state.entries = sortEntries(uniqueEntries(payload.entries.slice(0, PAGE_SIZE).map(entry => (
       ["running", "queued"].includes(String(entry?.status || "")) ? { ...entry, status: "idle" } : entry
     ))));

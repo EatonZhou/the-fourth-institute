@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from management_common.format_tags import schema_matches
 from management_common.directory_retention import enqueue_directory_cleanup
 from management_portal.execution.activity_redaction import redact_sensitive_text
 from management_portal.business_tasks import process_identity, process_is_alive
@@ -134,7 +133,6 @@ class RunRecords:
             raise RuntimeError(f"测试运行记录无法读取：{self.path}") from exc
         if (
             not isinstance(raw, dict)
-            or not schema_matches(raw.get("schema"), expected="tfi.test-run-index.v1")
             or not isinstance(raw.get("runs"), list)
         ):
             raise RuntimeError(f"测试运行记录结构无效：{self.path}")

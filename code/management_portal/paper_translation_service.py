@@ -327,8 +327,10 @@ class ReaderTranslationService:
         result = snapshot.get('result') or {}
         if (result.get('output') or {}).get('message'): return None
         evidence = (result.get('error_details') or {}).get('provider_transport') or {}
-        if evidence.get('schema') != 'tfi.provider-transport.v1' or evidence.get('source') != 'recorded_http_transport': return None
-        status = (evidence.get('response') or {}).get('http_status')
+        if not isinstance(evidence, dict) or evidence.get('source') != 'recorded_http_transport': return None
+        response = evidence.get('response') or {}
+        if not isinstance(response, dict): return None
+        status = response.get('http_status')
         code = result.get('error_code') or ''
         if code in ('permission_denied','cancelled'): return None
         if status in (400,401,402,403,404,405,413,415,422,429,500,502,503,504): return 'http_' + str(status)

@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from datetime import datetime, timezone
 
 import pytest
@@ -136,13 +137,46 @@ def test_failed_home_page_does_not_advance_cursor(tmp_path):
         journal.close()
 
 
-def test_journal_version_mismatch_requires_explicit_backfill(tmp_path):
-    journal = RefreshJournal(tmp_path / 'index')
+@pytest.mark.parametrize('change', ['UPDATE version SET value=99', 'DROP TABLE version'])
+def test_journal_format_label_does_not_invalidate_retained_evidence(tmp_path, change):
+    root = tmp_path / 'index'
+    journal = RefreshJournal(root)
+    journal.sync_home('claude', 'a', lambda *_: [[home_row(10)]])
     with journal.db:
-        journal.db.execute('UPDATE version SET value=99')
+        journal.db.execute(change)
+    journal.close()
+    reopened = RefreshJournal(root)
+    try:
+        assert reopened.db.execute('SELECT after_id FROM reset_home').fetchone() == (10,)
+        assert reopened.db.execute('SELECT count(*) FROM observations').fetchone() == (1,)
+        if change.startswith('UPDATE'):
+            assert reopened.db.execute('SELECT value FROM version').fetchone() == (99,)
+        else:
+            assert not reopened.db.execute("SELECT 1 FROM sqlite_master WHERE name='version'").fetchone()
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize('change', [
+    'ALTER TABLE files RENAME COLUMN anchor TO old_anchor',
+    'DROP TABLE reset_home',
+    'CREATE TABLE files_copy AS SELECT * FROM files',
+    'DELETE FROM parser_signature',
+])
+def test_incomplete_existing_journal_is_not_reconstructed(tmp_path, change):
+    root = tmp_path / 'index'
+    journal = RefreshJournal(root)
+    with journal.db:
+        journal.db.execute(change)
+        if change.startswith('CREATE'):
+            journal.db.execute('DROP TABLE files')
+            journal.db.execute('ALTER TABLE files_copy RENAME TO files')
+    before = list(journal.db.iterdump())
     journal.close()
     with pytest.raises(ValueError, match='backfill'):
-        RefreshJournal(tmp_path / 'index')
+        RefreshJournal(root)
+    with sqlite3.connect(root / 'refresh.sqlite') as db:
+        assert list(db.iterdump()) == before
 
 
 def test_parser_fingerprint_mismatch_requires_explicit_backfill(tmp_path):

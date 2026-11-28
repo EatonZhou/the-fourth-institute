@@ -17,7 +17,7 @@ def fixture(tmp_path):
     (tmp_path / 'src').mkdir()
     (tmp_path / 'src/owned.py').write_text('')
     mapping = {'schema': check.SCHEMA, 'modules': [
-        {'id': 'one', 'code_paths': ['src'], 'designs': [D], 'instruction_owners': ['lineage']}],
+        {'id': 'one', 'level': 'runtime', 'layer': 'service', 'title': 'One', 'code_paths': ['src'], 'designs': [D], 'instruction_owners': ['lineage']}],
         'protocols': []}
     docs = {D: {'links': {'source': [str(tmp_path / 'src/owned.py')]}}}
     return check.Repository(tmp_path), mapping, docs
@@ -58,16 +58,14 @@ def runtime_audit(repo, mapping, docs):
     return check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])
 
 
-@pytest.mark.parametrize('schema', [
-    'tfi.portal-architecture.v2',
-    'tfi.portal-architecture.v1.extra', 'tfi.other.v1', None, {'version': 1},
-])
-def test_map_schema_rejects_wrong_versions_and_other_formats(tmp_path, schema):
-    """双读只兼容同格式同版本，不能接受其他标签或非字符串。"""
+@pytest.mark.parametrize('tags', [{}, {'schema': 'other', 'model_version': 99}])
+def test_map_uses_current_ownership_and_audits_required_fields(tmp_path, tags):
     repo, mapping, docs = runtime_fixture(tmp_path)
-    mapping['schema'] = schema
-    with pytest.raises(ValueError, match='unsupported module map schema'):
-        runtime_audit(repo, mapping, docs)
+    del mapping['schema'], mapping['model_version']
+    mapping.update(tags)
+    assert runtime_audit(repo, mapping, docs)['design_owners'][D] == {'kind': 'protocol', 'id': 'read'}
+    del mapping['modules'][0]['layer']
+    assert runtime_audit(repo, mapping, docs)['by_code'] == {'module.invalid_layer': 1}
 
 
 def test_direct_cli_imports_from_outside_repository(tmp_path):
@@ -263,12 +261,12 @@ def test_system_is_not_an_ancestor_and_legacy_singular_design_is_not_primary(tmp
     assert report['by_code'] == {'module.invalid_parent': 1, 'design.source_without_protocol': 1}
 
 
-def test_legacy_protocol_designs_remain_non_owning_for_historical_audits(tmp_path):
-    """旧格式协议里的 Design 不计入主归属，历史审计不产生发现"""
+def test_untagged_map_checks_ownership_and_protocol_contract(tmp_path):
+    """无标签地图同样报告重复的 Design 归属和不完整的协议端点"""
     repo, mapping, docs = fixture(tmp_path)
     mapping['protocols'] = [{'id': 'old', 'modules': ['one', 'one'], 'designs': [D],
                             'description': 'old evidence contract', 'example': 'read'}]
-    assert runtime_audit(repo, mapping, docs)['findings'] == []
+    assert runtime_audit(repo, mapping, docs)['by_code'] == {'design.ownership': 1, 'protocol.invalid_contract': 1}
 
 
 def test_clean_map_and_exact_directory_boundary(tmp_path):
@@ -276,6 +274,8 @@ def test_clean_map_and_exact_directory_boundary(tmp_path):
     repo, mapping, docs = fixture(tmp_path)
     clean = check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])
     assert clean['findings'] == []
+    (tmp_path / 'src-other').mkdir()
+    (tmp_path / 'src-other/unowned.py').touch()
     docs[D]['links']['source'] += [str(tmp_path / 'src-other/unowned.py')]
     result = check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])
     assert result['by_code'] == {'design.source_unmapped': 1}
@@ -286,11 +286,11 @@ def test_tests_are_excluded_and_cross_module_source_requires_design_protocol(tmp
     repo, mapping, docs = fixture(tmp_path)
     (tmp_path / 'other').mkdir()
     (tmp_path / 'other/api.py').write_text('')
-    mapping['modules'].append({'id': 'other', 'code_paths': ['other'], 'designs': [], 'instruction_owners': []})
+    mapping['modules'].append({'id': 'other', 'level': 'runtime', 'layer': 'service', 'title': 'Other', 'code_paths': ['other'], 'designs': [], 'instruction_owners': []})
     docs[D]['links']['source'] += ['tests/untracked.py', 'other/api.py']
     result = check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])
     assert result['by_code'] == {'design.source_without_protocol': 1}
-    mapping['protocols'] = [{'id': 'cross', 'modules': ['one', 'other'], 'designs': [D],
+    mapping['protocols'] = [{'id': 'cross', 'title': 'Cross', 'modules': ['one', 'other'], 'related_designs': [D],
                              'description': 'call other', 'example': 'one calls api'}]
     assert check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])['findings'] == []
 
@@ -303,7 +303,7 @@ def test_safe_error_code_keeps_diagnostic_without_payload():
 def test_duplicate_owners_designs_missing_paths_and_inaccessible_resources(tmp_path):
     """Design 重复归属、缺演进文件、指令归属不符、路径缺失和资源不可读各自报出并判审计失败"""
     repo, mapping, docs = fixture(tmp_path)
-    mapping['modules'].append({'id': 'two', 'designs': [D], 'code_paths': ['absent*'],
+    mapping['modules'].append({'id': 'two', 'level': 'runtime', 'layer': 'service', 'title': 'Two', 'designs': [D], 'code_paths': ['absent*'],
                                'instruction_owners': ['lineage']})
     result = check.audit(repo, mapping, [D], [], None, {}, [{'owner': 'lineage'}, {'owner': 'web'}],
                          {D: 'InstructionFailed'})

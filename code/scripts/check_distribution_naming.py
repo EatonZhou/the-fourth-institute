@@ -42,7 +42,7 @@ def load_policy(root: Path, relative: str = POLICY) -> dict:
     if path.is_symlink():
         raise ValueError("naming policy must be a regular repository file")
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or set(data) != {"schema", "rules", "exceptions", "deferred"} or data["schema"] != "tfi.distribution-scan-rules.v1":
+    if not isinstance(data, dict) or set(data) - {"schema"} != {"rules", "exceptions", "deferred"}:
         raise ValueError("invalid naming policy schema")
     if not isinstance(data["rules"], dict) or not {"laboratory-path", "private-address"} <= set(data["rules"]) or set(data["rules"]) - {"legacy-name", "laboratory-path", "private-address"}:
         raise ValueError("policy must declare all naming rules")

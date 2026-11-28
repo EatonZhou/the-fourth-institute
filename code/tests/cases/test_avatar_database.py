@@ -101,14 +101,17 @@ class AvatarDatabaseTests(unittest.TestCase):
             self.assertIsNone(row["image"])
             self.assertIsNone(row["version"])
 
-    def test_records_must_match_their_subject_and_format(self):
+    def test_records_must_match_their_subject_and_avatar_shape(self):
         subjects = UserAvatarSubjects()
         record = {"schema": subjects.schema, "username": "alice", "kind": "sprite", "sprite_index": 8}
         self.assertEqual(subjects.avatar("alice", record)["sprite_index"], 8)
-        for changes in ({"schema": "archive.user-avatar.v1"}, {"schema": "tfi.user-avatar.v2"}, {"schema": None},
-                        {"username": "bob"}):
-            with self.assertRaisesRegex(ValueError, "Invalid avatar record"):
-                subjects.avatar("alice", {**record, **changes})
+        record.pop("schema")
+        self.assertEqual(subjects.avatar("alice", record)["sprite_index"], 8)
+        self.assertEqual(subjects.avatar("alice", {**record, "schema": "archive.user-avatar.v2"})["sprite_index"], 8)
+        with self.assertRaisesRegex(ValueError, "Invalid avatar record"):
+            subjects.avatar("alice", {**record, "username": "bob"})
+        with self.assertRaisesRegex(ValueError, "Invalid avatar version"):
+            subjects.avatar("alice", {**record, "kind": "upload", "version": "not-a-digest"})
 
     def test_concurrent_resident_first_draw_is_persisted_once(self):
         resident = "resident_123456789abc"

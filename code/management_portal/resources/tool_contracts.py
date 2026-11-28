@@ -12,7 +12,7 @@ _PROPERTIES = {
                   {"type": "object", "required": ["type", "name"], "additionalProperties": False,
                    "properties": {"type": {"const": "portal", "description": "Portal 函数挂载。"}, "name": {"type": "string", "description": "实际提供的 Portal 函数名。"}}},
                   {"type": "object", "required": ["type", "connection"], "additionalProperties": False,
-                   "properties": {"type": {"const": "mcp", "description": "MCP 服务器挂载。"}, "connection": {"type": "object", "description": "tfi.mcp-connection.v1 连接文档。"}}},
+                   "properties": {"type": {"const": "mcp", "description": "MCP 服务器挂载。"}, "connection": {"type": "object", "description": "MCP 连接文档；包含 transport 与 protocol_version。"}}},
               ]},
 }
 REGISTER_CONTRACT = {

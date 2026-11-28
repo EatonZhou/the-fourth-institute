@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 21
+  number: 22
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-11-03T19:33:24Z"
+  updated_at: "2026-11-28T19:17:52Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_6199a7a36480"
 importance: 7
 metaness: 3
 ai_generated: false
@@ -31,7 +31,6 @@ links:
   derived_from:
   - article_c30f093138b5
 ---
-
 # Portal 投影协议 v2：页面清单、门面对话、语义对象与变化通知
 
 投影界面（Portal 中称为工作台，Workbench）把一个或多个 Lineage 的协作能力、领域资源和正式产物组织成面向某种工作的页面。Lineage 是语义核心：谁负责什么、哪个流程做什么、产物是什么，都由 Lineage、领域服务和资源登记决定；投影界面选择其中一部分，组织成视图与操作。用户在界面上使用一个真实功能，就是在调用对应的 Lineage 流程、领域接口或资源；用户在界面上与 AI 交谈，就是在与 Lineage 中某个 Resident 交谈。
@@ -69,7 +68,7 @@ v2 增加保留角色名 `facade`，表示投影界面对话区所连的 Residen
 
 ## 页面清单
 
-v2 工作台的每个修订版本由一份页面清单和若干面板源码组成。新建清单使用 `tfi.projection.v2`，读取仅接受该精确格式，既有版本和原始摘要绑定保持。清单与源码一起保存、一起发布，发布规则与 v1 相同：草稿不影响在线页面，发布只选定一个已保存的修订版本。
+使用页面清单的工作台修订由一份页面清单和若干面板源码组成。服务核对功能区、面板源和绑定字段，原始摘要固定所选修订。清单与源码一起保存、一起发布。草稿不影响在线页面，发布只选定一个已保存的修订版本。
 
 ```yaml
 schema: tfi.projection.v2

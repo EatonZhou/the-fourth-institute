@@ -212,14 +212,16 @@ def test_tfi_framework_format_writers_cleanup_receipt(tmp_path, monkeypatch):
     """规范 checkpoint 生成清理回执，不操作真实进程或团队。"""
     from management_portal.test_framework import tau_fixtures
     checkpoint = tmp_path / "tau-invocation.json"
-    checkpoint.write_text(json.dumps({"schema": f"tfi.tau-invocation-checkpoint.v1", "safe_to_cleanup": True}))
+    checkpoint.write_text(json.dumps({"schema": "descriptive", "safe_to_cleanup": True,
+                                      "handle": {"submission_state": "not_submitted", "resident_id": "original",
+                                                 "request_id": "request-original"}}))
     before = checkpoint.read_bytes()
     monkeypatch.setattr(runner_adapters, "_terminate_artifact_helpers", lambda _: [])
     monkeypatch.setattr(runner_adapters, "_artifact_helper_targets", lambda _: set())
     monkeypatch.setattr(tau_fixtures, "cleanup", lambda _: {"complete": True, "fixture_only": True})
     adapter = runner_adapters.TauAdapter.__new__(runner_adapters.TauAdapter)
-    for invalid in ("archive.tau-invocation-checkpoint.v1", "tfi.tau-invocation-checkpoint.v2", None):
-        checkpoint.write_text(json.dumps({"schema": invalid, "safe_to_cleanup": True}))
+    for invalid in ({}, {"submission_state": "pending"}, None):
+        checkpoint.write_text(json.dumps({"handle": invalid, "safe_to_cleanup": True}))
         invalid_bytes = checkpoint.read_bytes()
         assert not adapter.cleanup_ready(run_dir=tmp_path)
         with pytest.raises(RuntimeError, match="尚未确认终止"):

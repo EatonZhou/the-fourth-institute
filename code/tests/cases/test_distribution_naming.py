@@ -125,3 +125,15 @@ def test_compressed_fixture_is_scanned_and_scope_is_required(tmp_path, capsys):
     findings,_,_=check.scan(tmp_path,['capture.json.gz'],p)
     assert any(f.rule=='source-user' for f in findings)
     with pytest.raises(SystemExit): check.main(['--root',str(tmp_path)])
+
+
+def test_policy_validates_rules_independently_of_format_label(tmp_path):
+    rules = policy(schema="descriptive")
+    path = tmp_path / check.POLICY
+    path.parent.mkdir()
+    path.write_text(yaml.safe_dump(rules))
+    assert check.load_policy(tmp_path)["rules"] == rules["rules"]
+    del rules["rules"]
+    path.write_text(yaml.safe_dump(rules))
+    with pytest.raises(ValueError):
+        check.load_policy(tmp_path)

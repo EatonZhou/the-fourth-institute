@@ -19,9 +19,9 @@ def validate_job(job: dict, actor: str) -> dict:
         raise PermissionError("Summary recovery requires the original current caller")
     if job.get("kind") != "summary":
         raise ValueError("Summary job required")
-    state = job.get("summary_input") or {}
-    if state.get("schema") != SCHEMA or state.get("phase") not in {"new", "dispatching", "generated"}:
-        raise projection.InputConfirmationPending("Legacy summary has no verified input locator; no input resubmitted")
+    state = job.get("summary_input")
+    if not isinstance(state, dict) or state.get("phase") not in ("new", "dispatching", "generated"):
+        raise projection.InputConfirmationPending("Summary has no verified input locator; no input resubmitted")
     return dict(state)
 
 

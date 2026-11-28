@@ -59,13 +59,17 @@ for (const prefix of ['tfi']) {
     assert.equal(reader.resourceAddressFromPortalHref('/resource/article?item=resident_012345abcdef'), '');
     assert.equal(reader.normalizeResourceAddress(`${address}/file/notes.md`), `${address}/file/notes.md`);
     assert.equal(contract.schema, schema, 'reader must not rewrite producer tag');
-    assert.throws(() => routeReader(schema, { routes: null }), /iterable/);
+    assert.throws(() => routeReader(schema, { routes: null }), /published resource route contract/);
   });
 }
-test('resource routes reject wrong namespace/name/version/type and missing tags', () => {
-  for (const tag of invalidTags('resource-portal-routes')) {
-    assert.throws(() => routeReader(tag), /published resource route contract/, JSON.stringify(tag));
+test('resource routes read current fields without relying on the producer label', () => {
+  for (const label of [undefined, "different-format-label"]) {
+    const {reader} = routeReader(label);
+    assert.equal(reader.resourceAddressFromPortalHref('/resource/article?item=article_012345abcdef'), 'article_012345abcdef');
   }
+  assert.throws(() => routeReader(undefined, {identity_parameters: null}), /published resource route contract/);
+  assert.throws(() => routeReader(undefined, {routes: [{path: "//other.test/", parameter: "item", resource_type: "article"}]}),
+    /published resource route contract/);
 });
 
 const primitiveFixture = JSON.parse(fs.readFileSync(path.join(STATIC, 'lineage_primitive_definitions.json'), 'utf8'));
@@ -139,12 +143,12 @@ for (const prefix of ['tfi']) {
     assert.equal(requests[0].url, '/test/api/demo?case_id=demo-case');
     assert.equal(requests[0].options.headers.Accept, 'application/json');
   });
-  test(`live tour: ${prefix} retains case, mode, risk, version, step and origin guards`, async () => {
+  test(`live tour: ${prefix} retains case, mode, risk, step and origin guards`, async () => {
     const baseline = descriptor(`${prefix}.portal-live-tour.v1`);
     const changes = [
       p => { p.case_id = 'another-case'; }, p => { delete p.demo; },
       p => { p.demo.mode = 'embedded'; }, p => { p.demo.risk = 'write'; },
-      p => { p.demo.adapter = ''; }, p => { p.demo.adapter_version = 2; },
+      p => { p.demo.adapter = ''; },
       p => { p.demo.direct_steps = {}; }, p => { p.demo.direct_steps = []; },
       p => { p.demo.direct_steps = Array.from({ length: 41 }, () => ({ capability: 'inspect' })); },
       p => { p.demo.direct_steps = [null]; }, p => { p.demo.direct_steps = [{}]; },
@@ -163,11 +167,44 @@ for (const prefix of ['tfi']) {
     assert.deepEqual(wrongOrigin.writes, []);
   });
 }
-test('live tour rejects wrong namespace/name/version/type and missing tags', async () => {
-  for (const schema of invalidTags('portal-live-tour')) {
-    const { reader, writes, navigation } = tourReader(descriptor(schema));
-    await assert.rejects(reader.start(caseRecord), /没有返回有效/);
-    assert.deepEqual(writes, []);
-    assert.deepEqual(navigation, []);
+test('live tour accepts a current plan across labels while keeping its revision', async () => {
+  for (const label of [undefined, "different-format-label"]) {
+    const payload = descriptor(label);
+    payload.demo.adapter_version = 42;
+    const {reader, writes, navigation} = tourReader(payload);
+    await reader.start(caseRecord);
+    assert.equal(writes[0].revision, "rev-1");
+    assert.equal(navigation.length, 1);
   }
+});
+
+test('Test Lab Live entry checks the read-only capability contract by fields', async () => {
+  const {babelParse} = require('../babel_parse.cjs');
+  const traverse = require('@babel/traverse').default;
+  const source = fs.readFileSync(path.join(STATIC, 'portal_design_live_testlab.js'), 'utf8');
+  let method;
+  traverse(babelParse(source, 'portal_design_live_testlab.js'), {
+    ObjectMethod(path) {
+      if (path.node.key.value === 'testlab.live-entry') method = source.slice(path.node.start, path.node.end);
+    },
+  });
+  assert.ok(method);
+  let descriptor;
+  const check = vm.runInNewContext(`({${method}})["testlab.live-entry"]`, {
+    URL, location: new URL('https://portal.test/development?view=test'),
+    element: () => ({disabled: false}), checkSignal() {},
+    requireCondition: (condition, message) => assert.ok(condition, message),
+    same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    test: () => ({api: async () => descriptor}),
+  });
+  const live = {mode: 'direct', risk: 'read-only', target: '/lineage', adapter: 'design-lineage',
+    direct_steps: [{capability: 'inspect', caption: 'Inspect'}]};
+  const section = {isConnected: true};
+  const prepared = {item: {id: 'demo-case', live}, target: {querySelector: () => section}};
+  for (const adapterLabel of [undefined, 42]) {
+    descriptor = {case_id: 'demo-case', demo: {...live, adapter_version: adapterLabel}};
+    assert.equal((await check(prepared)).target, section);
+  }
+  descriptor.demo.risk = 'write';
+  await assert.rejects(check(prepared), /只读适配器契约/);
 });

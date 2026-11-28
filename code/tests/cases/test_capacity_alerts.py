@@ -24,6 +24,21 @@ def advance(state, sample):
                           policy=alerts.policy_with())
 
 
+def test_capacity_observation_and_outbox_reuse_state_across_labels():
+    state = advance(None, snapshot(database=95))
+    sample = snapshot(seconds=300, database=95)
+    sample.pop("schema")
+    state["schema"] = "archive.capacity-alerts.v9"
+    result = advance(state, sample)
+    assert result["sequence"] == state["sequence"] == 1
+    assert result["outbox"] == state["outbox"]
+    assert result["metrics"]["database"]["level"] == "critical"
+    with pytest.raises(ValueError, match="alert state"):
+        advance({**state, "outbox": {}}, sample)
+    with pytest.raises(ValueError, match="capacity snapshot"):
+        advance(state, {**sample, "database": []})
+
+
 @pytest.mark.parametrize("source,key,values", [
     ("database", "database", (80, 90, 75, 70)),
     ("disk", "disk:device:1", (85, 95, 82, 80)),

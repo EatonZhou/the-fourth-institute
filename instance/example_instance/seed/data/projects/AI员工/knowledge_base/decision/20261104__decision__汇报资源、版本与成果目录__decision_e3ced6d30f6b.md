@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-04'
 version:
-  number: 9
+  number: 10
   created_at: "2026-11-04"
   created_by:
     user: ""
     agent: "resident_2546a3558662"
-  updated_at: "2026-11-06T10:09:40Z"
+  updated_at: "2026-11-28T19:17:53Z"
   updated_by:
     user: ""
-    agent: "resident_0741a4fdb06d"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: true
 links:
@@ -103,7 +103,7 @@ Home 传入 `origin_context={resident_id,message_id,fence_index}`；报告服务
 
 ## 固定解释包也使用汇报身份
 
-作者编写的 `portal-explanation/v1` 包是新汇报的唯一内容入口，登记为 `report_ID`；不再把存储包的 `workspace_ID` 当作汇报身份，不新增平行资源类型。汇报修订保存 `content_kind=explanation` 与固定 `explanation_target={address,sha256}`，指向经过当前权限和摘要核验的解释包。正式引用始终为 `view=report,target={kind:report,id,revision}`，地址、搜索、共享 Chat 入口及 Preview 标识均使用该汇报 ID。
+作者编写的解释包是新汇报的唯一内容入口，登记为 `report_ID`；不再把存储包的 `workspace_ID` 当作汇报身份，不新增平行资源类型。汇报修订保存 `content_kind=explanation` 与固定 `explanation_target={address,sha256}`，指向经过当前权限和摘要核验的解释包。正式引用始终为 `view=report,target={kind:report,id,revision}`，地址、搜索、共享 Chat 入口及 Preview 标识均使用该汇报 ID。
 
 显式登记走 `POST /api/home-report/explanations`，请求仅接受固定包地址和摘要；创建者来自实际认证主体。相同创建者与固定包重复提交复用同一资源。跨主体的发现、复用与分享仍须遵守报告及全部来源的当前权限，持有地址或摘要不能替代授权。`GET /api/home-report/explanations` 只定位已有可读引用，缺少登记返回明确不存在；GET、历史恢复和设置保存不创建资源。
 

@@ -38,9 +38,7 @@ def _ref(value):
 def validate_mcp_connection(document):
     doc = copy.deepcopy(document)
     _keys(doc, {"schema", "protocol_version", "timeout_seconds", "transport"},
-          {"schema", "protocol_version", "transport"})
-    if doc["schema"] != "tfi.mcp-connection.v1":
-        raise MountValidationError("invalid_connection")
+          {"protocol_version", "transport"})
     if doc["protocol_version"] != PROTOCOL:
         raise MountValidationError("unsupported_protocol")
     timeout = doc.setdefault("timeout_seconds", 30)

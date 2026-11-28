@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 71
+  number: 72
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-13T21:10:39Z"
+  updated_at: "2026-11-28T19:42:20Z"
   updated_by:
     user: ""
-    agent: "resident_737599f56947"
+    agent: "resident_2e9ea0072551"
 importance: 10
 metaness: 3
 ai_generated: true
@@ -156,9 +156,9 @@ Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids�
 
 Program 工作状态按对象加锁和读取。每个事件源、连线、算子和投递档案各有一把事务级咨询锁，过期投递列表整体一把。一次事务只读取并锁定它实际用到的对象，提交时只写变化的行；同一 Lineage 中处理不同对象的工作互不等待，例如一个定时事件源在推进时，另一个事件源的投递照常提交。需要一组对象时一次性加锁，类别按“事件源 → 连线 → 过期投递 → 算子 → 投递档案”的顺序，同一类别内按对象 ID 排序，避免互相等待成环；违反这个顺序的加锁会记录带调用栈的警告。过期投递的清理按连线进行，处理积压时才扫过全部连线。只读的投递档案和算子状态查询直接读取单个对象，不加锁。Resident 最近执行从 agent.executions 读取，Effect 最近结果从 trigger_path_steps 读取，不保存第二份结果缓存。查询按 Lineage、Resident 或组件身份及发生时间索引定位，不能扫描全部历史。Lineage 的 runtime_revision 只用于当前运行状态的失效通知与并发控制，不表达历史图版本。
 
-Program 工作对象在写入时规范化，读取时直接使用已存内容。规范化做的是：校验 ID，去重并截断游标列表，把计数限制为非负整数，按限额整理待投递内容。写入事务在加载和提交时对它触碰的每个对象都做一遍，提交的始终是规范化后的对象。规范化规则有一个版本号 `RUNTIME_NORMALIZATION`，`lineage_meta` 的 `program_runtime_normalization` 记录已存数据是哪个版本的规则写成的。只有两者相等时，`read_runtime` 和单对象读取才不再规范化；不相等时照旧边读边规范化。进程每分钟重新核对一次这个记录。
+Program 工作对象在写入时规范化。事务仅处理触及的对象，校验 ID，去重并截断游标列表，将计数限制为非负整数，并按限额整理待投递内容。整组与单对象查询直接读取已存字段。连线恢复继续使用持久的 `owner_recovery_checked` 标记。
 
-修改规范化规则（`_normalize` 及它调用的函数和限额）时，必须把版本号加一并更新测试里记录的规则摘要，`test_lineage_program_runtime_normalization` 会拦住漏改。发布后，Release SocietyService 启动时逐个 Lineage 用新规则重写已存对象，只写回有变化的对象，全部完成后再更新 `lineage_meta` 的记录。迁移完成之前，读取按新规则规范化。Dev 不执行这项迁移，因为它可能运行未发布的规则；Dev 规则版本与记录不一致时，它的读取也保持规范化。当前规范化规则编号为 `6`，规则摘要为 `b2b1c23bfab8275c25eec686dbf5da7753827455f2dc59e5a6d701d701abeda8`。规则 `5` 保留的 `owner_recovery_checked` 恢复核验标记继续有效；规则 `6` 为已有的 `execution_constraints` 规范化规则登记新版本，不改变执行约束的语义。`RULE_DIGESTS` 保留历版摘要，便于核对历史规则。该编号用于选择是否需要执行真实规范化，不作为现存库或服务启动的版本对齐门禁；实际对象字段、并发写入与摘要校验仍按其 owner 合同处理。2026-10-19 上线时，现网 33 个有运行数据的非个人 Lineage 的已存对象都已经是规范化结果。
+SocietyService 启动时恢复待办、执行协调与日常维护，并在配置启用时同步模板。启动与读取均不依据规范化规则编号扫描、重建或回写 Program 工作对象。发现实际结构不符合领域契约时，先记录受影响对象和具体字段；确需维护时单独处理。图修订、写入锁和并发条件继续由原 owner 校验。2026-10-19 上线时的核验覆盖当时 33 个有运行数据的非个人 Lineage。
 
 ### Resident
 

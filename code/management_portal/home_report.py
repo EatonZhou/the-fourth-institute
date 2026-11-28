@@ -127,7 +127,7 @@ class ReportReader:
             return []
         if doc is None:
             return []
-        if not isinstance(doc, dict) or doc.get("schema") != "tfi.exploration-frontier.v1" or not isinstance(doc.get("items"), list):
+        if not isinstance(doc, dict) or not isinstance(doc.get("items"), list):
             self.warnings.append("工作线格式不受支持，未将其解释为进展。")
             return []
         source = self.source("GetSharedState", args, "探索前沿工作线", doc, address=identifier)
@@ -135,7 +135,8 @@ class ReportReader:
         items = doc["items"]
         if len(items) > MAX_ROWS:
             self.warnings.append(f"本次读取前 {MAX_ROWS} 条工作线；完整内容可在来源中查看。")
-        for item in items[:MAX_ROWS]:
+        readable_items = [item for item in items[:MAX_ROWS] if isinstance(item, dict)]
+        for item in readable_items:
             refs = item.get("sources")
             if not isinstance(refs, list) or not refs:
                 self.warnings.append("缺少可核对来源的工作线未展示。")
@@ -163,7 +164,7 @@ class ReportReader:
                          "sources": [lineage_source, source, *sources],
                          "open": {"view": "frontier", "target": {"kind": "lineage", "id": identifier, "focus": item.get("id")}}})
         visible = {row["id"] for row in rows}
-        for item in items[:MAX_ROWS]:
+        for item in readable_items:
             if not item.get("parent"):
                 continue
             edge = {"from": f'{identifier}/{item["id"]}', "to": f'{identifier}/{item["parent"]}', "kind": item.get("relation")}

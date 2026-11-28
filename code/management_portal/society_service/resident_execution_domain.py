@@ -34,6 +34,7 @@ from . import (
 from .domain_ports import execution_port, resident_domain_port, resident_terminal_port
 from .resident_access import manage_refusal
 from .resident_default_backend import configuration
+from .resident_prepared_input_admission import fresh_text_constraints
 from management_portal.execution.accounts import DefaultAccountUnavailable
 from .resident_fork_context import (
     initial_context_compaction_completed as _initial_context_compaction_completed,
@@ -1632,7 +1633,7 @@ def validate_text_only_input(job):
     constraints = job.get('execution_constraints')
     if constraints is None:
         return None
-    if constraints != {'version': 1, 'text_only': True, 'context': 'fresh'}:
+    if not fresh_text_constraints(constraints):
         raise ValueError('Unsupported execution constraints')
     for field in ('input_media', 'context_refs', 'additional_skills', 'runtime_context', 'fork_context_input'):
         value = job.get(field)
@@ -1648,7 +1649,7 @@ def validate_text_only_input(job):
 def _build_resident_execution_request(record, job):
     admitted = _lineage_delivery_profile(job).get('execution_constraints')
     if admitted is not None:
-        if job.get('execution_constraints') is not None and job['execution_constraints'] != admitted:
+        if job.get('execution_constraints') is not None and not fresh_text_constraints(job['execution_constraints']):
             raise ValueError('Job constraints differ from the admitted input')
         job['execution_constraints'] = dict(admitted)
     constraints = validate_text_only_input(job)

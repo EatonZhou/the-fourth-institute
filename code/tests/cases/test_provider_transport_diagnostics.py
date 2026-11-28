@@ -239,3 +239,14 @@ def test_transport_metadata_is_whitelisted(configured, monkeypatch):
     clean = sanitize_transport_observation(observed)
     assert clean["response"]["http_status"] is None and clean["response"]["body_bytes"] is None
     assert clean["durations_ms"]["total"] is None and SECRET not in json.dumps(clean, allow_nan=False)
+
+
+@pytest.mark.parametrize("tag", [None, "archive.provider-transport.v9"])
+def test_transport_observation_uses_phase_and_outcome_independently_of_label(tag):
+    observation = {"phase": "reading_response_body", "outcome": "failed", "error_kind": "read_timeout"}
+    if tag is not None:
+        observation["schema"] = tag
+    clean = sanitize_transport_observation(observation)
+    assert clean["phase"] == "reading_response_body"
+    assert clean["error_kind"] == "read_timeout"
+    assert sanitize_transport_observation({**observation, "phase": "unrecognized"}) is None

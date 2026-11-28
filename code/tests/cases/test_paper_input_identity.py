@@ -229,13 +229,14 @@ def test_missing_bound_input_remains_an_input_error_not_permission_or_resubmissi
     submit.assert_not_called()
 
 
-def test_paper_input_receipt_requires_the_exact_current_schema():
-    """论文输入回执必须采用当前精确 schema"""
-    with pytest.raises(paper_projection.PaperInputIdentityError, match='requires schema'):
-        paper_projection.input_receipt({**HANDLE, 'input_message_id': HANDLE['message_id']})
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_paper_input_receipt_uses_canonical_fields(label):
+    with pytest.raises(paper_projection.PaperInputIdentityError, match="receipt fields"):
+        paper_projection.input_receipt(HANDLE)
     receipt = paper_projection.receipt_from_resident_handle(HANDLE)
-    assert paper_projection.input_receipt(receipt) == receipt
-    assert 'message_id' not in receipt
+    raw = {key: value for key, value in receipt.items() if key != "schema"}
+    assert paper_projection.input_receipt({**raw, **label}) == receipt
+    assert "message_id" not in receipt
 
 
 @pytest.mark.parametrize('outcome', ['completed', 'queued', 'identity_conflict'])

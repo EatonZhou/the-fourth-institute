@@ -57,7 +57,7 @@ def _read(path: Path) -> dict:
 
 
 def _validate(data: dict) -> dict:
-    if (not isinstance(data, dict) or data.get("schema") != _SCHEMA or data.get("host") != "127.0.0.1"
+    if (not isinstance(data, dict) or data.get("host") != "127.0.0.1"
             or type(data.get("port")) is not int or not 0 < data["port"] < 65536
             or not isinstance(data.get("secret"), str) or len(data["secret"]) != 64):
         raise ValueError("Invalid local IPC rendezvous")

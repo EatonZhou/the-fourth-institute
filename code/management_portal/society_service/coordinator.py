@@ -41,12 +41,8 @@ class LineageCoordinator:
         timer_lease: Callable[[], bool] | None = None,
         timer_lease_seconds: float = 30.0,
         sync_templates: Callable[[], dict[str, Any]] | None = None,
-        migrate_runtime: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
-        # Run once per start: template-owned structure and stored Program
-        # runtime follow the running code.
         self._sync_templates = sync_templates
-        self._migrate_runtime = migrate_runtime
         self._wake_for_due_sources = bool(wake_for_due_sources)
         # With a lease, only its holder wakes Lineages for due sources; the
         # lease is renewed every ``timer_lease_seconds``.
@@ -507,18 +503,6 @@ class LineageCoordinator:
         if result.get("synced") or result.get("failed"):
             print(f"Template structure sync: {json.dumps(result, ensure_ascii=False, sort_keys=True)}", file=sys.stderr)
 
-    def _migrate_stored_runtime(self) -> None:
-        try:
-            result = dict(self._migrate_runtime() or {})
-        except Exception as exc:
-            self._record_error(exc)
-            return
-        with self._lock:
-            self._state["last_runtime_migration"] = result
-            self._state["last_runtime_migration_at"] = _now_iso()
-        if result.get("lineages"):
-            print(f"Program runtime migration: {json.dumps(result, sort_keys=True)}", file=sys.stderr)
-
     def _recover_resident(self, resident_id: str) -> None:
         try:
             result = dict(self._resume_resident(resident_id) or {})
@@ -643,8 +627,6 @@ class LineageCoordinator:
         self._submit(("maintenance", "housekeeping"), self._run_housekeeping)
         if self._sync_templates is not None:
             self._submit(("maintenance", "template-sync"), self._sync_template_structure)
-        if self._migrate_runtime is not None:
-            self._submit(("maintenance", "runtime-migration"), self._migrate_stored_runtime)
         next_housekeeping = (
             time.monotonic() + self._housekeeping_seconds
         )

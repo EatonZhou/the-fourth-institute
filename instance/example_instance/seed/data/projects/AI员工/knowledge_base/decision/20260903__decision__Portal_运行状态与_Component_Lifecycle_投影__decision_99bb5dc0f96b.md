@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 13
+  number: 14
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T03:39:22Z"
+  updated_at: "2026-11-28T19:17:52Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -69,8 +69,8 @@ Portal 启动、后台服务重启、发布激活或数据库暂时无法读取�
 
 ## 基本概念
 
-- **数据库结构标记**（schema marker）：AgentData（保存 Agent 对话和执行数据的数据库 schema）中表 `agent_store_meta` 里 `key = 'schema'` 的一行，值是数据库结构的版本名。当前结构版本由 `management_common/agent_data_schema.py` 的 `AGENT_DATA_SCHEMA` 定义。AgentData 存储新建 schema 时写入它；打开已有 schema 时，标记或表结构与当前代码不符就拒绝打开。
-- **运行状态**：用户路由器接口 `/__portal_router/status` 的返回内容，schema 为 `tfi.portal-runtime-status.v1`。它只检查数据库结构标记，因此在 Portal Web 不可用时也能回答。
+- **数据库结构标记**（schema marker）是 AgentData 的 `agent_store_meta` 表中 `key = 'schema'` 对应的描述标签。AgentData 存储负责实际数据库表结构的校验。
+- **运行状态**：用户路由器接口 `/__portal_router/status` 的返回内容，schema 为 `tfi.portal-runtime-status.v1`。它直接读取数据库，可在 Portal Web 不可用时回答。
 - **实时健康**：Portal Web 处理状态请求时调用服务健康检查得到的结果。组件状态接口调用 SocietyService 与 ResourceService 的客户端检查，各自最多等待 2.25 秒。
 - **组件状态接口**：`GET /lineage/api/service-status` 和 `GET /resource/api/service-status`，schema 为 `tfi.portal-component-status.v1`。它们只由实时健康得出，交给页面的恢复组件使用。
 - **构建标识**：环境变量 `PORTAL_BUILD_ID` 的值，进程启动时读取一次；未设置时为 `development`。它用于显示和诊断；组件是否加载了新代码，以重启后的健康检查为准。
@@ -82,9 +82,9 @@ Portal 启动、后台服务重启、发布激活或数据库暂时无法读取�
 ## 设计点
 
 - **每类来源只有一个写入者，读取方不改写。** 路由器只读结构标记；Web 只探测服务；构建标识由组件的启动环境决定；receipt 和激活记录只由激活任务写出；Worker 健康文件只由 Worker Manager 写出。状态接口不运行迁移、不回收租约，也不改写这些文件；修复由服务初始化、维护任务、重新发布或重启完成。
-- **运行状态只读取数据库结构标记。** 它执行一条查询，不检查其他表，不执行迁移，也不探测 ResourceService、SocietyService 或 ExecutionService。
-- **结构标记与期望值不同时，运行状态仍报告数据库可用。** 数据库可以读取，因此返回 `ready: true`，同时以 `retryable: true` 和提示要求核对数据库版本与部署版本。
-- **结构标记无法读取时，运行状态报告暂时不可用。** 数据库暂时无法连接或表不可读时返回 `unavailable`，`retryable: true`，页面继续重试。
+- **运行状态使用只读数据库探测。** 读取 AgentData 元数据表的存在状态及其中的结构标记。
+- **探测成功时返回数据库可用。** 元数据表、标记的存在及标签值仅供诊断。
+- **数据库探测失败时返回 `unavailable` 与 `retryable: true`。** 连接故障或查询失败时，页面继续重试。
 - **路由器无法取得运行状态时，报告不可恢复。** 读取运行状态的过程本身出错时，路由器返回 `blocked` 和 `terminal: true`，页面停止自动重连，等待运维处理。
 - **组件状态只看实时健康。** 健康检查成功时返回 `ready`；SocietyService 抛出忙碌异常时返回 `busy`；其他失败一律返回 `unavailable`。计划内重启与意外断线在组件状态中没有区别，页面都按暂时不可用处理并自动重试。
 - **页面在组件状态不就绪时再查询一次运行状态。** 运行状态为不可恢复时，页面以它为准停止自动重连；否则按组件状态继续重试。
@@ -97,28 +97,27 @@ Portal 启动、后台服务重启、发布激活或数据库暂时无法读取�
 
 用户路由器提供 `GET` 和 `HEAD /__portal_router/status`，无需登录，其他方法返回 `405` 并带 `Allow: GET, HEAD`。响应始终是 HTTP `200`（使恢复页面总能解析同一种格式），带 `Cache-Control: no-store`；`HEAD` 只返回响应头。
 
-路由器只公开以下字段：`schema`、`ok`、`ready`、`state`、`code`、`terminal`、`retryable`、`title`、`message`。读取过程内部还产生 `agent_data`（期望与实际的结构版本及是否一致）和 `detail`（异常文本），这些内容不出现在公开响应中。
+路由器只公开以下字段：`schema`、`ok`、`ready`、`state`、`code`、`terminal`、`retryable`、`title`、`message`。读取过程内部还产生 `agent_data`（期望和实读的描述标签）和 `detail`（异常文本），这些内容不出现在公开响应中。
 
-### 四种结果
+### 状态结果
 
 | 情况 | `ok` | `ready` | `state` | `code` | `terminal` | `retryable` | 标题 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 标记与期望一致 | true | true | `ready` | 空 | false | false | Portal 数据库已就绪 |
-| 标记与期望不同 | true | true | `ready` | `agent_data_schema_marker_mismatch` | false | true | Portal 数据库可用 |
-| 标记无法读取 | false | false | `unavailable` | `agent_data_schema_unreadable` | false | true | 数据库状态暂时不可用 |
+| 数据库探测成功 | true | true | `ready` | 空 | false | false | Portal 数据库已就绪 |
+| 数据库探测失败 | false | false | `unavailable` | `agent_data_schema_unreadable` | false | true | 数据库状态暂时不可用 |
 | 路由器读取运行状态出错 | false | false | `blocked` | `runtime_status_unavailable` | true | false | 服务状态无法确认 |
 
-`message` 用中文说明具体情况，例如标记不同时写明“数据库标记为 vX，当前运行版本为 vY。请核对数据库版本与部署版本。”
+`message` 用中文说明探测结果。
 
 ### 读取方式
 
-期望的结构版本默认取共享常量 `AGENT_DATA_SCHEMA`，与 AgentData 存储使用同一来源。调用 `portal_runtime_status(expected_agent_data_schema=...)` 可显式指定期望值；路由器按默认值调用，`PORTAL_EXPECTED_AGENT_DATA_SCHEMA` 不再作为配置入口。比较 AgentData 标签时，实际完整的 `tfi.agent-data.vN` 标签（`N` 表示版本号）必须与期望值精确相同；其他标记继续按状态矩阵报告。读取通过 Portal 的共享数据库层连接 `PORTAL_DATABASE_URL` 指向的 PostgreSQL，在 AgentData 所在的 schema 中执行：
+诊断标签的期望值默认取 `AGENT_DATA_SCHEMA`。共享数据库层先查询 AgentData 元数据表是否存在，有表时执行以下只读查询。
 
 ```sql
 SELECT value FROM agent_store_meta WHERE key = 'schema'
 ```
 
-共享数据库层在进程第一次使用时建立连接池（最多等待 15 秒），并确保对应 schema 存在。连接失败、等待超时、表不存在都归为“标记无法读取”。
+共享数据库层在进程第一次使用时建立连接池（最多等待 15 秒），并确保对应 schema 存在。连接失败、等待超时或查询错误归为数据库探测失败。
 
 ## 服务实时健康
 
@@ -210,7 +209,6 @@ sequenceDiagram
 
 | 情况 | 状态表现 | 恢复方式 |
 | --- | --- | --- |
-| 数据库结构标记与期望不同 | 运行状态可用，`retryable: true`；AgentData 存储拒绝打开该 schema | 核对数据库版本与部署版本 |
 | 数据库暂时无法读取 | 运行状态 `unavailable` | 页面继续重试；运行状态不执行迁移 |
 | 路由器读取运行状态出错 | `blocked`，`terminal: true` | 页面停止自动重连，由运维修复 |
 | 组件正在重启或意外退出 | 组件状态 `unavailable` | 页面按建议间隔重试，服务恢复后自动就绪 |

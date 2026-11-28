@@ -35,7 +35,7 @@ def test_harness_reviews_preserve_identity_and_validation(prefix, invalid):
     elif invalid == 'score':
         results['reviews'][0]['score'] = 2
     original = deepcopy((batch, results))
-    if invalid or prefix != "tfi.":
+    if invalid in {'batch', 'score'}:
         with pytest.raises(ValueError):
             harness.validated_reviews(batch, results)
     else:
@@ -78,8 +78,8 @@ def test_smoke_proof_reads_retained_request_without_business_or_writes(monkeypat
         return SimpleNamespace(execute=execute, close=lambda: closed.append(schema))
 
     monkeypatch.setattr(smoke, '_read_connection', connect)
-    if invalid or prefix != 'tfi.':
-        with pytest.raises(AssertionError, match='wrong request contract' if invalid == 'version' or prefix != 'tfi.' else 'wrong execution service'):
+    if invalid == 'service':
+        with pytest.raises(AssertionError, match='wrong execution service'):
             smoke.execution_proof(['message-fixture'])
     else:
         proof, = smoke.execution_proof(['message-fixture'])
@@ -96,8 +96,8 @@ def test_smoke_proof_reads_retained_request_without_business_or_writes(monkeypat
 def test_script_imports_outside_repository_without_pythonpath(tmp_path, script):
     command = [sys.executable, '-I', '-c',
                'import runpy, sys; runpy.run_path(sys.argv[1], run_name="read_only_import"); '
-               'from management_common.format_tags import schema_matches; '
-               'assert schema_matches("tfi.execution-request.v8", "tfi.execution-request.v8")',
+               'from management_common.product_environment import read_product_env; '
+               'assert read_product_env("PORTAL_RESIDENT_ID", environ={}) is None',
                str(REPO / 'scripts' / script)]
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr

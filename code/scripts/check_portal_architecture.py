@@ -30,7 +30,6 @@ from markdown_it import MarkdownIt
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from management_common.format_tags import schema_matches
 from management_common.product_environment import read_product_env
 
 SCHEMA = 'tfi.portal-architecture.v1'
@@ -333,12 +332,6 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
     def note(code, subject, **details):
         findings.append(dict(code=code, subject=subject, **details))
 
-    if not schema_matches(mapping.get('schema'), SCHEMA):
-        raise ValueError('unsupported module map schema')
-    model_version = mapping.get('model_version', 1)
-    if model_version not in (1, 2):
-        raise ValueError('unsupported module model version')
-    runtime_model = model_version == 2
     modules = mapping['modules']
     protocols = mapping.get('protocols', [])
     ids = [m['id'] for m in modules]
@@ -372,7 +365,7 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
         return module in by_id and (endpoint == module or endpoint in ancestors[module])
 
     def evidence(edge):
-        return edge.get('designs', []) + (edge.get('related_designs', []) if runtime_model else [])
+        return edge.get('designs', []) + edge.get('related_designs', [])
 
     def has_protocol(design, owner, other):
         return any(design in evidence(edge)
@@ -387,37 +380,35 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
             owners[owner].append(mid)
         for design in m.get('designs', []):
             designs[design].append(('module', mid))
-        if runtime_model:
-            if m.get('layer') not in {'frontend', 'entry', 'service', 'storage', 'external'}:
-                note('module.invalid_layer', mid, layer=m.get('layer'))
-            if m.get('level') not in {'runtime', 'component', 'external'}:
-                note('module.invalid_level', mid, level=m.get('level'))
-            elif ((m['level'] == 'component') != bool(m.get('parent'))
-                  or (m.get('parent') in by_id
-                      and by_id[m['parent']].get('level') not in {'runtime', 'component'})):
-                note('module.invalid_level', mid, level=m['level'])
-            if not m.get('title'):
-                note('module.title_missing', mid)
-        external = runtime_model and m.get('level') == 'external' and m.get('implementation') == 'external'
+        if m.get('layer') not in {'frontend', 'entry', 'service', 'storage', 'external'}:
+            note('module.invalid_layer', mid, layer=m.get('layer'))
+        if m.get('level') not in {'runtime', 'component', 'external'}:
+            note('module.invalid_level', mid, level=m.get('level'))
+        elif ((m['level'] == 'component') != bool(m.get('parent'))
+              or (m.get('parent') in by_id
+                  and by_id[m['parent']].get('level') not in {'runtime', 'component'})):
+            note('module.invalid_level', mid, level=m['level'])
+        if not m.get('title'):
+            note('module.title_missing', mid)
+        external = m.get('level') == 'external' and m.get('implementation') == 'external'
         if not m.get('code_paths') and not external:
             note('module.paths_empty', mid)
         for pattern in m.get('code_paths', []):
             if not repo.exists(pattern):
                 note('module.path_missing', mid, path=pattern)
-    if runtime_model:
-        # The historical singular system.design was descriptive, not a primary
-        # assignment. Only the explicit plural list participates in ownership.
-        system = mapping.get('system') or {}
-        for design in system.get('designs', []):
-            designs[design].append(('system', system.get('id', '')))
-        if system.get('designs') and not system.get('id'):
-            note('system.id_missing', 'system')
-        for pid, count in Counter(p['id'] for p in protocols).items():
-            if count != 1:
-                note('protocol.duplicate', pid, count=count)
-        for edge in protocols:
-            for design in edge.get('designs', []):
-                designs[design].append(('protocol', edge['id']))
+    # The historical singular system.design was descriptive, not a primary
+    # assignment. Only the explicit plural list participates in ownership.
+    system = mapping.get('system') or {}
+    for design in system.get('designs', []):
+        designs[design].append(('system', system.get('id', '')))
+    if system.get('designs') and not system.get('id'):
+        note('system.id_missing', 'system')
+    for pid, count in Counter(p['id'] for p in protocols).items():
+        if count != 1:
+            note('protocol.duplicate', pid, count=count)
+    for edge in protocols:
+        for design in edge.get('designs', []):
+            designs[design].append(('protocol', edge['id']))
     for design in sorted(set(spec) | set(designs)):
         if design not in spec:
             note('design.not_indexed', design, owners=designs[design])
@@ -451,12 +442,11 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
                 continue
             candidates = [other['id'] for other in modules
                           if any(repo.matches(path, p) for p in other.get('code_paths', []))]
-            if runtime_model:
-                # A parent directory may contain several registered components.
-                # A file assigned to a descendant is not the ancestor's own
-                # assembly code and cannot grant access to sibling components.
-                candidates = [mid for mid in candidates
-                              if not any(mid in ancestors[other] for other in candidates)]
+            # A parent directory may contain several registered components.
+            # A file assigned to a descendant is not the ancestor's own
+            # assembly code and cannot grant access to sibling components.
+            candidates = [mid for mid in candidates
+                          if not any(mid in ancestors[other] for other in candidates)]
             if owner_kind == 'system':
                 covered = bool(candidates)
             elif owner_kind == 'module':
@@ -469,7 +459,7 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
                 elif not any(has_protocol(design, owner, other) for owner in owner_modules for other in candidates):
                     note('design.source_without_protocol', design, **{owner_kind: owner_id}, path=path,
                          candidate_modules=candidates)
-            if (covered or runtime_model) and not repo.exists(path):
+            if not repo.exists(path):
                 note('design.source_missing', design, **{owner_kind: owner_id}, path=path)
     used_owners = sorted({i['owner'] for i in instructions})
     for owner in sorted(set(used_owners) | set(owners)):
@@ -478,7 +468,7 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
     for edge in protocols:
         if len(edge.get('modules', [])) < 2 or not edge.get('description') or not edge.get('example'):
             note('protocol.incomplete', edge['id'])
-        if runtime_model and (not edge.get('title') or len(set(edge.get('modules', []))) < 2):
+        if (not edge.get('title') or len(set(edge.get('modules', []))) < 2):
             note('protocol.invalid_contract', edge['id'])
         for mid in edge.get('modules', []):
             if mid not in by_id:
@@ -532,7 +522,7 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
         note('resource.read_failed', address, error=error)
     findings.sort(key=lambda f: json.dumps(f, sort_keys=True, ensure_ascii=False))
     return {'schema': AUDIT_SCHEMA, 'commit': repo.commit,
-            'model_version': model_version,
+            'model_version': mapping.get('model_version'),
             'design_owners': {d: {'kind': items[0][0], 'id': items[0][1]}
                               for d, items in sorted(designs.items()) if len(items) == 1},
             'system_designs': sorted(d for d, items in designs.items()

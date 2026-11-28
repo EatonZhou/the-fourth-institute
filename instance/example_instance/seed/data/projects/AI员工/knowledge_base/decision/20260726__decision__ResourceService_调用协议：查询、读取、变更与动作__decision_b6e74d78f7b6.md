@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 44
+  number: 45
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T16:29:12Z"
+  updated_at: "2026-11-28T19:28:31Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -201,6 +201,8 @@ Portal 页面、Resident 和 Portal 的其他服务都通过 ResourceService 查
 ## 协作资源
 
 ### 协作资源的同步
+
+内部删除重放材料的隔离不能依赖格式标签来判定损坏。只有原身份和删除时间与公共投影、所属领域的真实删除事实一致，且没有认证回执、来源 memo 的指纹结构确实无效时，受控维护才可在原锁与完整前像条件下归档并隔离 memo。若指纹结构完整而原始 incoming 描述不可得，保留材料并报告缺证；不能把它与当前公共投影不相同当作损坏。维护保存原始材料、归档摘要和审计，保留墓碑与其他删除事实，不恢复证明、不释放身份复用，也不开放通用删除入口。
 
 Resident、Lineage 和工作区的关系由协作领域（SocietyService）保存。资源的读取权限由权限系统决定（decision_b820faf42218），ResourceService 的资源记录不保存 ACL 或可见范围；同步进来的协作描述同时更新对象在权限树上的位置。SocietyService 通过以下受信方法把协作对象同步到 ResourceService：
 

@@ -5,6 +5,7 @@ import os
 import stat
 import subprocess
 from pathlib import Path
+import pytest
 
 from management_portal import repo_credentials_backend
 
@@ -161,3 +162,26 @@ def test_git_credential_helper_reads_only_private_matching_material(
         env=environment,
     )
     assert insecure.stdout.strip() == "quit=true"
+
+
+@pytest.mark.parametrize("tag", [None, "archive.git-credential.v9"])
+def test_authenticated_credential_read_does_not_depend_on_label(tmp_path, tag):
+    backend = repo_credentials_backend
+    root, key_path = _paths(tmp_path)
+    context = {"protocol": "https", "host": "example.test", "username": "fixture"}
+    saved = backend.save_credential("alice", context, username="fixture", secret="synthetic-token", root=root, key_path=key_path)
+    path = backend._record_path("alice", saved["credential_id"], root)
+    cipher = backend._fernet(key_path, create=False)
+    record = json.loads(cipher.decrypt(path.read_bytes()))
+    record.pop("schema")
+    if tag is not None:
+        record["schema"] = tag
+    backend._write_record(path, record, cipher)
+    frozen = path.read_bytes()
+    assert backend.find_credential("alice", context, root=root, key_path=key_path) == record
+    assert backend.find_credential("bob", context, root=root, key_path=key_path) is None
+    assert path.read_bytes() == frozen
+
+    backend._write_record(path, {**record, "secret": {"unexpected": True}}, cipher)
+    with pytest.raises(backend.RepoCredentialStoreError, match="structure"):
+        backend.find_credential("alice", context, root=root, key_path=key_path)

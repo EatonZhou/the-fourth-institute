@@ -12,6 +12,16 @@
     "render", "restoreToken", "snapshot",
   ]);
 
+  function hasPersistenceShape(persisted) {
+    const records = persisted?.documents;
+    return Array.isArray(records)
+      && (persisted.activeKey === undefined || typeof persisted.activeKey === "string")
+      && records.every(record => typeof record?.key === "string" && record.key.trim()
+        && record.value && typeof record.value === "object" && !Array.isArray(record.value)
+        && (record.pinned === undefined || typeof record.pinned === "boolean"))
+      && new Set(records.map(record => record.key)).size === records.length;
+  }
+
   function createTabsRestore(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalWorkspaceSurfaceTabsRestore is missing: ${missing.join(", ")}`);
@@ -28,27 +38,43 @@
       console.error(window.PortalI18n.t("Preview tab restore failed"), error);
     };
     const restorePersistence = async (persisted = {}) => {
-      const records = persisted.schemaVersion === 1
-        && Array.isArray(persisted.documents)
-        ? persisted.documents
-        : [];
+      if (!hasPersistenceShape(persisted)) {
+        reportRestoreError(new Error(window.PortalI18n.t("Preview tab restore failed")), persisted);
+        return snapshot();
+      }
+      const records = persisted.documents;
       const sequence = ++documentTabsState.restoreSequence;
       const restoreErrors = [];
       documentTabsState.restoringSequence = sequence;
+      // Resolve locators before replacing current tabs. A historical record
+      // that this surface cannot translate must not emit an empty save.
+      const requests = new Map();
+      for (const record of records) {
+        try {
+          const request = await options.restoreDocument?.(record.value, record);
+          if (sequence !== documentTabsState.restoreSequence) return snapshot();
+          const key = String(request?.key || record.key).trim();
+          if (!request || typeof request !== "object" || Array.isArray(request) || !key || requests.has(key)) {
+            throw new Error(window.PortalI18n.t("Preview tab restore failed"));
+          }
+          requests.set(key, {request, record});
+        } catch (error) {
+          if (sequence === documentTabsState.restoreSequence) {
+            documentTabsState.restoringSequence = 0;
+            reportRestoreError(error, record);
+          }
+          return snapshot();
+        }
+      }
       orderedDocuments().forEach(documentState => documentState.session?.destroy?.());
       documents.clear();
       documentTabsState.tabs = [];
       documentTabsState.activeKey = "";
-      for (const record of records) {
+      for (const [key, {request, record}] of requests) {
         if (sequence !== documentTabsState.restoreSequence) return snapshot();
-        let key = "";
         try {
-          const restoredRequest = await options.restoreDocument?.(record.value, record);
-          if (sequence !== documentTabsState.restoreSequence) return snapshot();
-          key = String(restoredRequest?.key || record.key || "").trim();
-          if (!key || !restoredRequest || typeof restoredRequest !== "object") continue;
           const result = await open({
-            ...restoredRequest,
+            ...request,
             key,
             pinned: record.pinned === true,
             __portalPreviewRestoreToken: restoreToken,
@@ -59,13 +85,11 @@
               : new Error(String(result.error || "Preview tab restore failed"));
           }
         } catch (error) {
-          const partial = key ? documents.get(key) : null;
+          const partial = documents.get(key);
           partial?.session?.destroy?.();
-          if (key) {
-            documents.delete(key);
-            documentTabsState.tabs = documentTabsState.tabs.filter(item => item !== key);
-            if (documentTabsState.activeKey === key) documentTabsState.activeKey = "";
-          }
+          documents.delete(key);
+          documentTabsState.tabs = documentTabsState.tabs.filter(item => item !== key);
+          if (documentTabsState.activeKey === key) documentTabsState.activeKey = "";
           reportRestoreError(error, record);
           restoreErrors.push({ error, record });
         }
@@ -102,5 +126,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceTabsRestore = Object.freeze({ createTabsRestore, dependencies: DEPENDENCIES });
+  window.PortalWorkspaceSurfaceTabsRestore = Object.freeze({ createTabsRestore, hasPersistenceShape, dependencies: DEPENDENCIES });
 })();

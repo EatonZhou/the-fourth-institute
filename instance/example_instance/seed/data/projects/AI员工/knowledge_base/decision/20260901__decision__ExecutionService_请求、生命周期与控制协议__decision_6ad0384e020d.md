@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 54
+  number: 55
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T18:53:08Z"
+  updated_at: "2026-11-28T19:47:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -207,7 +207,7 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 
 ### 运行中的控制
 
-- **`execution.input.append`**：接收完整的追加输入。共享控制队列按输入控制与设置控制两个类型分派，类型名后的数字不参与选择。它为非终态的、支持运行中输入的一轮对话新增一条 `pending` 控制，并唤醒 Worker。权限在对应 ISA 入口由权限系统检查（decision_b820faf42218）；这里校验执行状态、Provider 能力与目标轮次。终态、不支持的 Provider、非 `turn` 操作或当前一轮已经改变都会失败。
+- **`execution.input.append`**：接收完整的追加输入。共享控制队列按动作和互斥的 input、settings 字段分派；两者同时出现或动作与内容冲突时拒绝。格式标签不参与路由。Worker 按控制项的实际队列来源回报结果。它为非终态的、支持运行中输入的一轮对话新增一条 `pending` 控制，并唤醒 Worker。权限在对应 ISA 入口由权限系统检查（decision_b820faf42218）；这里校验执行状态、Provider 能力与目标轮次。终态、不支持的 Provider、非 `turn` 操作或当前一轮已经改变都会失败。
 - **`execution.turn_settings.update`**：接收本轮设置更新，规则同上。
 - **`execution.input.get`**：参数为 `control_id` 和 `agent_id`，返回这条控制的持久回执。控制不存在时返回 `null`；控制存在但所属执行缺失或 `agent_id` 不符时以 `KeyError` 拒绝，不返回其他执行者的回执。重复读取不会重复投递。
 - **`execution.cancel`**：参数为 `execution_id`、必填 `actor`、可选 `reason`、可选 `performed_by`（实际执行取消的人，默认等于 `actor`）和可选 `queued_only`。`actor` 必须等于执行所有者，`performed_by` 记录实际操作者。排队中的执行立即变为 `cancelled`；已领取或运行中的执行记下取消请求并通知 Worker。`queued_only=true` 时只取消排队中的执行，其他状态原样返回。重复取消保持已有的终态或标志。

@@ -70,11 +70,15 @@ def deliver(
     )
     constraints = inv.argument('execution_constraints')
     if constraints is not None:
-        if constraints != {'version': 1, 'text_only': True, 'context': 'fresh'} or inv.argument('context_policy') != 'fresh':
-            raise invalid('execution_constraints requires the v1 text_only fresh contract')
+        from ..resident_prepared_input_admission import fresh_text_constraints
+
+        if not fresh_text_constraints(constraints) or inv.argument('context_policy') != 'fresh':
+            raise invalid('execution_constraints requires the text_only fresh contract')
         if not body.get('content_parts') or any(not isinstance(part, dict) or part.get('type') != 'text'
                                                 for part in body['content_parts']):
             raise invalid('text_only delivery only accepts explicit text parts')
+        # Encode the validated delivery profile in the current writer format.
+        constraints = {**constraints, "version": 1}
     if inv.argument("context_policy") == "fresh":
         from .. import lineage_program_resident_inputs, resident_conversation_stream
 

@@ -21,7 +21,7 @@ from .contracts import (
     ExecutionResult,
     ExecutionServiceHealth,
     ExecutionTurnSettingsControl,
-    control_family,
+    turn_control_kind,
 )
 from management_portal.notifications import business_projection_subject
 
@@ -441,7 +441,7 @@ def complete_input_control(server: Any, params: dict[str, Any]) -> Any:
         error=str(params.get("error") or ""),
     )
     if receipt.get("status") == "delivered":
-        if control_family(receipt.get("schema")) == "tfi.execution-turn-settings-control":
+        if turn_control_kind(receipt) == "settings":
             # Both controls share receipt storage and this Worker endpoint;
             # a settings acknowledgement carries no input to put in the trace.
             ExecutionTurnSettingsControl.from_payload(receipt)

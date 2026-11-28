@@ -10,27 +10,24 @@ from pathlib import Path
 
 import pytest
 
-from management_common.format_tags import schema_matches
 from management_portal.test_framework import compatibility, paths
 from tests.cases.instance_test_support import select_instance
 
 
-def test_record_marker_must_be_the_canonical_schema(tmp_path):
-    """Only the canonical schema marker authorizes a record; rejection never rewrites it."""
+def test_run_index_checks_structure_and_leaves_file_untouched(tmp_path):
     from management_portal.test_framework.records import RunRecords
-    canonical = "tfi.test-run-index.v1"
+
     record = tmp_path / "runs.json"
-    for marker in ("archive.controlled-run-index.v1", "archive.test-run-index.v1", "tfi.test-run-index.v2", None):
-        raw = json.dumps({"schema": marker, "runs": [], "digest": "frozen"}).encode()
+    for label in ({}, {"schema": "different-format-label"}):
+        raw = json.dumps({**label, "runs": [], "digest": "frozen"}).encode()
         record.write_bytes(raw)
-        assert not schema_matches(marker, canonical)
-        with pytest.raises(RuntimeError, match="结构无效"):
-            RunRecords(record)._read_index()
+        assert RunRecords(record)._read_index() == []
         assert record.read_bytes() == raw
-    record.write_text(json.dumps({"schema": canonical, "runs": [], "digest": "frozen"}))
-    before_record = record.read_bytes()
-    assert RunRecords(record)._read_index() == []
-    assert record.read_bytes() == before_record
+    raw = json.dumps({"runs": {}, "digest": "frozen"}).encode()
+    record.write_bytes(raw)
+    with pytest.raises(RuntimeError, match="结构无效"):
+        RunRecords(record)._read_index()
+    assert record.read_bytes() == raw
 
 
 def test_actor_and_state_follow_the_selected_instance(tmp_path, monkeypatch):
@@ -55,7 +52,6 @@ def test_actor_and_state_follow_the_selected_instance(tmp_path, monkeypatch):
 def test_actor_defaults_and_rejects_empty_identity(tmp_path, monkeypatch):
     select_instance(monkeypatch, tmp_path / "instance", site={})
     assert compatibility.test_actor() == "test-actor"
-    assert not schema_matches("archive.test-run-index.v1", "tfi.test-run-index.v1")
     select_instance(monkeypatch, tmp_path / "instance", site={"deployment": {"test_framework": {"actor": ""}}})
     with pytest.raises(ValueError):
         compatibility.test_actor()
@@ -80,13 +76,13 @@ def test_catalog_and_runner_admit_only_the_canonical_live_profile(tmp_path):
     assert RunnerRegistry().profile("live.controlled").id == "live.controlled"
     assert lane({"implementation": {"profiles": ["live.controlled"]}}) == "live"
     live = source.with_name("live_cases.json")
-    for schema in ("archive.portal-live-cases.v1", "tfi.portal-live-cases.v2", None):
-        live.write_text(json.dumps({"schema": schema, "implementations": {}}))
+    for label in ({}, {"schema": "different-format-label"}):
+        live.write_text(json.dumps({**label, "implementations": {}}))
         original_live = live.read_bytes()
-        assert build_catalog(tmp_path).errors
+        assert not build_catalog(tmp_path).errors
         assert live.read_bytes() == original_live
-    live.write_text(json.dumps({"schema": "tfi.portal-live-cases.v1", "implementations": {}}))
-    assert not build_catalog(tmp_path).errors
+    live.write_text(json.dumps({"implementations": []}))
+    assert build_catalog(tmp_path).errors
 
 
 def test_live_document_projects_only_public_configuration_before_state(tmp_path, monkeypatch):

@@ -11,8 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from management_common.file_lock import lock_stream
-from management_common.format_tags import schema_matches
-from management_portal.test_framework.catalog_source import JS_TEST_RE, build_catalog, javascript_title
+from management_portal.test_framework.catalog_source import DECLARATIVE_TAU_SOURCES, JS_TEST_RE, build_catalog, javascript_title
 from management_portal.test_framework.models import ASPECTS, IMPORTANCE, CatalogError, Implementation, TestCase, clean_list, design_point_ref
 from management_portal.test_framework.taxonomy import CORE_FEATURE, features as feature_titles
 
@@ -80,10 +79,9 @@ def source_digests(case_id: str, implementation: dict[str, Any], root: Path = RO
         if implementation.get('runner') != 'tau' or path.suffix != '.json':
             return digests
         document = json.loads(content)
-        if not any(schema_matches(document.get('schema'), expected=tag) for tag in (
-            'tfi.portal-tau-cases.v1', 'tfi.portal-spec-design-cases.v1',
-        )):
-            raise ValueError('unknown TAU source schema')
+        if (path.parent != root.resolve() / 'tests' / 'cases' or path.name not in DECLARATIVE_TAU_SOURCES
+                or not isinstance(document, dict) or not isinstance(document.get('cases'), list)):
+            raise ValueError('invalid declarative TAU source')
         matches = [case for case in document['cases'] if case['id'] == case_id]
         if len(matches) != 1:
             raise ValueError('TAU case must have one declaration')

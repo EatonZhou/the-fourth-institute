@@ -5,7 +5,6 @@ this workflow owns only observations, hysteresis and its notification outbox.
 """
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
 from management_common.disk_accounting import SHARED_WARNING_PERCENT
 
 from copy import deepcopy
@@ -196,10 +195,14 @@ def _disk_alerts(state, report, admins, lineage_id):
 
 
 def advance(previous, snapshot, *, lineage_id, recipients, policy, disk_report=None, admins=()):
-    if not schema_matches(snapshot.get("schema"), "tfi.runtime-capacity.v1"):
-        raise ValueError("Unsupported runtime capacity schema")
-    if previous and not schema_matches(previous.get("schema"), "tfi.capacity-alerts.v1"):
-        raise ValueError("Unsupported capacity alert state")
+    if (not isinstance(snapshot, dict) or not isinstance(snapshot.get("observed_at"), str)
+            or any(not isinstance(snapshot.get(key), dict) for key in ("database", "disks", "execution_queue"))):
+        raise ValueError("Invalid runtime capacity snapshot")
+    if previous is not None and (not isinstance(previous, dict) or (previous and (
+        type(previous.get("sequence")) is not int or previous["sequence"] < 0
+        or not isinstance(previous.get("metrics"), dict) or not isinstance(previous.get("outbox"), list)
+    ))):
+        raise ValueError("Invalid capacity alert state")
     observed = snapshot["observed_at"]
     now = _timestamp(observed)
     state = deepcopy(previous) if previous else {"schema": SCHEMA, "sequence": 0, "metrics": {}, "outbox": []}

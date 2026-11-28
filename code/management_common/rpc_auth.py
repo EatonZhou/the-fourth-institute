@@ -1,6 +1,5 @@
 """Shared message authentication for Portal's local service sockets."""
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 import hashlib
 import hmac
@@ -155,7 +154,8 @@ def verify_rpc_auth(
 ) -> tuple[str, str, int]:
     if not isinstance(raw_auth, dict):
         raise PermissionError("authenticated RPC actor required")
-    if not schema_matches(raw_auth.get("schema"), "tfi.resource-rpc-auth.v1"):
+    schema = raw_auth.get("schema")
+    if not isinstance(schema, str):
         raise PermissionError("invalid Portal RPC authentication")
     actor = str(raw_auth.get("actor") or "").strip()
     nonce = str(raw_auth.get("nonce") or "").strip()
@@ -179,7 +179,7 @@ def verify_rpc_auth(
             actor=actor,
             issued_at=issued_at,
             nonce=nonce,
-            schema=raw_auth["schema"],
+            schema=schema,
         ),
         hashlib.sha256,
     ).hexdigest()

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -130,37 +129,23 @@ def mailbox_origin(initiated_by: object, *, producer_service: str = "portal") ->
     }
 
 
-def _validate_mailbox_origin(value: Mapping[str, object]) -> dict[str, object]:
-    if set(value) != {"schema", "sender", "producer", "initiated_by"}:
-        raise ValueError("a Mailbox origin needs sender, producer and initiated_by")
-    if dict(value.get("sender") or {}) != MAILBOX_SENDER:
-        raise ValueError("message-origin.v2 is only for the Mailbox sender")
-    producer = Principal.from_dict(value.get("producer") or {})
-    if producer.kind != "service":
-        raise ValueError("message producer must be a service identity")
-    initiated_by = Principal.from_dict(value.get("initiated_by") or {})
-    return {
-        "schema": MAILBOX_ORIGIN_SCHEMA,
-        "sender": dict(MAILBOX_SENDER),
-        "producer": producer.to_dict(),
-        "initiated_by": initiated_by.to_dict(),
-    }
-
-
 def validate_message_origin(value: Mapping[str, object]) -> dict[str, object]:
-    if schema_matches(value.get("schema"), "tfi.message-origin.v2"):
-        return _validate_mailbox_origin(value)
-    if not schema_matches(value.get("schema"), "tfi.message-origin.v1"):
-        raise ValueError("invalid message origin schema")
-    if set(value) - {"schema", "sender", "producer", "initiated_by", "channel"}:
+    if not isinstance(value, Mapping) or set(value) - {"schema", "sender", "producer", "initiated_by", "channel"}:
         raise ValueError("unsupported message origin fields")
-    result: dict[str, object] = {"schema": value["schema"]}
+    sender = value.get("sender")
+    is_mailbox = isinstance(sender, Mapping) and sender == MAILBOX_SENDER
+    if is_mailbox and ("initiated_by" not in value or "channel" in value):
+        raise ValueError("a Mailbox origin needs initiated_by and has no external channel")
+    result: dict[str, object] = {"schema": value["schema"]} if "schema" in value else {}
     for key in ("sender", "producer", "initiated_by"):
         if key == "initiated_by" and key not in value:
             continue
         raw = value.get(key)
         if not isinstance(raw, Mapping):
             raise ValueError(f"message origin requires {key}")
+        if key == "sender" and is_mailbox:
+            result[key] = dict(MAILBOX_SENDER)
+            continue
         principal = Principal.from_dict(raw)
         if key == "producer" and principal.kind != "service":
             raise ValueError("message producer must be a service identity")
@@ -270,13 +255,11 @@ class OperationIdentity:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> OperationIdentity:
-        if not isinstance(value, Mapping) or set(value) != {"schema", "principal", "initiated_by", "producer"}:
+        if not isinstance(value, Mapping) or set(value) - {"schema", "principal", "initiated_by", "producer"}:
             raise ValueError("invalid operation identity fields")
-        if not schema_matches(value["schema"], "tfi.operation-identity.v1"):
-            raise ValueError("invalid operation identity schema")
         principals = {}
         for key in ("principal", "initiated_by", "producer"):
-            if not isinstance(value[key], Mapping):
+            if not isinstance(value.get(key), Mapping):
                 raise ValueError(f"operation identity requires {key}")
             principals[key] = Principal.from_dict(value[key])
         return cls(**principals)

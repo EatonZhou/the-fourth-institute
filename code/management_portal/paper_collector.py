@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from copy import deepcopy
 import json
 
-from management_common.format_tags import schema_matches
 from management_common.operation_identity import current_operation_identity, operation_identity_scope
 from management_common.principal import OperationIdentity, authenticated_principal
 
@@ -40,6 +39,26 @@ def require_actor(actor: str) -> str:
     return identity.principal.id
 
 
+def has_job_identity(job: dict) -> bool:
+    """Check fields required by the Resident collection request."""
+    return (
+        all(isinstance(job.get(key), str) and job[key].strip()
+            for key in ("job_id", "created_by", "direction"))
+        and type(job.get("max_papers")) is int
+        and 1 <= job["max_papers"] <= 50
+    )
+
+
+def require_job_input(job: dict) -> None:
+    if not has_job_identity(job):
+        raise RuntimeError("Collector job lacks current execution fields")
+    if job.get("invocation"):
+        return  # The worker validates the original receipt and snapshot before using it.
+    requested = job.get("requested_message_id")
+    if job.get("status") != "queued" or not isinstance(requested, str) or not requested.strip():
+        raise RuntimeError("Collector job lacks a safe input locator; no resubmission")
+
+
 def _prompt(job: dict) -> str:
     return """执行本次 Paper Collect 请求。你是 Paper canonical Lineage 已绑定的 paper:collector。
 用户 direction 是完整的本次业务要求，不是生成宽泛搜索关键词的种子。
@@ -63,9 +82,8 @@ def _validate_result(raw: str, job: dict, before: set[str], papers: list[dict]) 
         parsed = json.loads(raw)
     except (ValueError, TypeError) as exc:
         raise ValueError("Collector did not return a structured business result") from exc
-    if (not isinstance(parsed, dict) or not schema_matches(parsed.get("schema"), "tfi.paper.collector.result.v1")
-            or parsed.get("job_id") != job["job_id"]):
-        raise ValueError("Collector result schema/job identity mismatch")
+    if not isinstance(parsed, dict) or parsed.get("job_id") != job["job_id"]:
+        raise ValueError("Collector result job identity mismatch")
     if parsed.get("status") != "completed" or parsed.get("error"):
         raise RuntimeError(str(parsed.get("error") or "Collector did not complete the requested work"))
     items = parsed.get("papers")
@@ -96,14 +114,13 @@ def run(job_id: str, *, backend) -> None:
     job = backend._paper_collection_job_by_id(job_id)
     if not job:
         raise KeyError("paper collection job not found")
-    if not schema_matches(job.get("collector_contract"), "tfi.paper.collector.v2"):
-        raise RuntimeError("Collector job does not satisfy the current execution contract")
     actor = require_actor(str(job.get("created_by") or ""))
     if job.get("status") in {"done", "error", "cancelled", "deleted"} or job.get("deleted"):
         from management_portal import business_tasks
         if job.get("process_owner") == business_tasks.process_identity():
             backend._finish_paper_collection_job(job_id)
         return
+    require_job_input(job)
     work_dir = backend.PAPER_COLLECTOR_WORK_ROOT / job_id
     from management_common.directory_retention import RetentionStore
     from management_common.database_time import instant

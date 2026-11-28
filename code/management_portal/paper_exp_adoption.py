@@ -74,8 +74,9 @@ def adopt_exp(payload, actor):
     if directory.is_symlink() or manifest_path.is_symlink():
         raise PermissionError("Linked material reference refused")
     encoded = manifest_path.read_bytes()
-    manifest = json.loads(encoded); meta = manifest.get("metadata") or {}
-    if (_digest(encoded) != values["manifest_sha256"] or manifest.get("schema") != "tfi.paper-task-material.v1" or
+    manifest = json.loads(encoded)
+    meta = manifest.get("metadata") if isinstance(manifest, dict) else None
+    if (_digest(encoded) != values["manifest_sha256"] or not isinstance(meta, dict) or
             manifest.get("paper_id") != values["paper_id"] or meta.get("attempt") != attempt or
             meta.get("scope") != "paper:exp" or meta.get("actor") != original.get("created_by") or
             meta.get("target_resident_id") != values["resident_id"]):

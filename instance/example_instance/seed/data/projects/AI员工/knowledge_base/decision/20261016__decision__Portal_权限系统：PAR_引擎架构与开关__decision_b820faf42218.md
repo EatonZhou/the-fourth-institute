@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 101
+  number: 102
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-11-28T08:49:46Z"
+  updated_at: "2026-11-28T19:17:51Z"
   updated_by:
     user: ""
-    agent: "resident_f0be6136f8c8"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -56,7 +56,6 @@ links:
   derived_from:
   - thinking_3cbdd375ebf8
 ---
-
 # Portal 权限系统：PAR 引擎架构与开关
 
 Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行动作 a。它由一个与 Portal 业务无关的通用 PAR 引擎、把 Portal 对象翻译成 PAR 元素的适配层，以及可替换的权限方案组成，全部收在一个权限端口后面，并可以在执行设置中整体关闭。形式模型见 thinking_3cbdd375ebf8；Portal 的默认方案见 decision_600ae27b0538；权限指令见 decision_22227d0ad075。
@@ -169,7 +168,7 @@ Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
 
 ### 3.5 规则编译器与方案仓库
 
-方案规则是一份 JSON 数据（新写入 `tfi.permission-scheme.v2`，读取仅接受该精确格式），顶层只有 `schema`、`scheme_id`、`title`、`description`、`trees`、`entries`、`instructions`：三棵树的声明节点、表规则、A 元素的分类。树上的节点分两类：**分类节点**是固定集合，例如“共享”“管理（admin）”；**规则节点**带 `each`，表示“每个某类对象”，并写一条放置规则（第 5.9 节）：`under` 写放在哪类关系对象之下（例如 R 树中“每个 Project”下的“每个 Lineage”写 `under: project`），`otherwise` 写没有这个关系时放到本树哪个分类节点。挂在规则节点下的规则节点，`under` 必须是父节点的对象类型，`otherwise` 省略时为树的兜底节点（`default_parent`）；挂在分类节点下的规则节点没有关系时就放在这个分类节点下，不写 `otherwise`。方案没有覆盖的对象类型放在兜底节点下。P 树的分类节点可以带 `user_category`（`portal_admin`、`member` 或 `intern`），表示该分类的 User 放在这个节点下，每个分类最多一个节点。表规则分两种（第 5.8 节）：**节点规则** `{p, a, r}` 三者都是分类节点，生成实例中的一行固定表项；**关系规则** `{relation, a, r}` 的 `r` 是 R 树的规则节点，事实适配层对其中每个对象按关系找到主体，各写一行。可用的对象类型、放置关系（`placements`）、关系（`relations`）、资源类型和 User 分类由 `scheme/vocabulary.py` 给出（GetPermissionScheme 的 `vocabulary` 另附全部 ISA 指令及参数，每条带 `elements`：它声明的判定槽，每项是一个 A 元素）。`instructions` 写 `{"<A 元素>": {"a": <A 树分类节点>, "r": <R 树分类节点，只用于固定槽>}}`，编译后该元素挂在 `a` 下，覆盖该节点的表项就打开这个元素；方案不能写 `argument`、`types`、`optional`、`via`、`place`，判定对象由声明给出（weihao 2026-10-19）。参数槽的参数是已保存记录的 ID 时，声明写 `via="<记录>.<字段>"`、不写类型：入口按 ID 读出记录，用记录在该字段里保存的对象作为判定对象；记录不存在时整次调用返回 `instruction.not_found`，记录在该字段里没有对象时这个槽不产生请求。可用的记录字段由 `vocabulary.RECORDS` 给出（编辑器读 `vocabulary.records`），目前有 `permission_entry.r`（表项已保存的 r）和 `instruction_execution.lineage`（回执所属的 Lineage，调用者作用域的回执没有）。创建对象的指令按新对象将要落下的位置判定时，声明写 `place={<关系对象类型>: (参数路径…)}`，槽的参数是新对象的类型参数，不写 `via` 和类型：入口取每种关系对象第一个给出的 ID，按放置规则算出新对象在 R 树中的父节点（关系对象，没有时为 `otherwise`，类型没有放置规则时为兜底节点），和事实适配层登记后放置它的计算相同（`CompiledScheme.placement`）；`@public` 这类分类节点不是对象，按没有关系对象处理。`place` 的键由 `vocabulary.place_related` 给出（目前默认方案只用于 RegisterResource，decision_600ae27b0538）。编译器不认识任何节点名；例如默认方案把发消息的几条指令放在“协作（contributor）”下的“给 Resident 发消息”节点，一条表项就能只打开这一组指令。
+方案规则是一份 JSON 对象。编译按树、规则和指令分类的字段核对，`schema` 是可选的自述标签。顶层字段只包括 `schema`、`scheme_id`、`title`、`description`、`trees`、`entries`、`instructions`：三棵树的声明节点、表规则、A 元素的分类。树上的节点分两类：**分类节点**是固定集合，例如“共享”“管理（admin）”；**规则节点**带 `each`，表示“每个某类对象”，并写一条放置规则（第 5.9 节）：`under` 写放在哪类关系对象之下（例如 R 树中“每个 Project”下的“每个 Lineage”写 `under: project`），`otherwise` 写没有这个关系时放到本树哪个分类节点。挂在规则节点下的规则节点，`under` 必须是父节点的对象类型，`otherwise` 省略时为树的兜底节点（`default_parent`）；挂在分类节点下的规则节点没有关系时就放在这个分类节点下，不写 `otherwise`。方案没有覆盖的对象类型放在兜底节点下。P 树的分类节点可以带 `user_category`（`portal_admin`、`member` 或 `intern`），表示该分类的 User 放在这个节点下，每个分类最多一个节点。表规则分两种（第 5.8 节）：**节点规则** `{p, a, r}` 三者都是分类节点，生成实例中的一行固定表项；**关系规则** `{relation, a, r}` 的 `r` 是 R 树的规则节点，事实适配层对其中每个对象按关系找到主体，各写一行。可用的对象类型、放置关系（`placements`）、关系（`relations`）、资源类型和 User 分类由 `scheme/vocabulary.py` 给出（GetPermissionScheme 的 `vocabulary` 另附全部 ISA 指令及参数，每条带 `elements`：它声明的判定槽，每项是一个 A 元素）。`instructions` 写 `{"<A 元素>": {"a": <A 树分类节点>, "r": <R 树分类节点，只用于固定槽>}}`，编译后该元素挂在 `a` 下，覆盖该节点的表项就打开这个元素；方案不能写 `argument`、`types`、`optional`、`via`、`place`，判定对象由声明给出（weihao 2026-10-19）。参数槽的参数是已保存记录的 ID 时，声明写 `via="<记录>.<字段>"`、不写类型：入口按 ID 读出记录，用记录在该字段里保存的对象作为判定对象；记录不存在时整次调用返回 `instruction.not_found`，记录在该字段里没有对象时这个槽不产生请求。可用的记录字段由 `vocabulary.RECORDS` 给出（编辑器读 `vocabulary.records`），目前有 `permission_entry.r`（表项已保存的 r）和 `instruction_execution.lineage`（回执所属的 Lineage，调用者作用域的回执没有）。创建对象的指令按新对象将要落下的位置判定时，声明写 `place={<关系对象类型>: (参数路径…)}`，槽的参数是新对象的类型参数，不写 `via` 和类型：入口取每种关系对象第一个给出的 ID，按放置规则算出新对象在 R 树中的父节点（关系对象，没有时为 `otherwise`，类型没有放置规则时为兜底节点），和事实适配层登记后放置它的计算相同（`CompiledScheme.placement`）；`@public` 这类分类节点不是对象，按没有关系对象处理。`place` 的键由 `vocabulary.place_related` 给出（目前默认方案只用于 RegisterResource，decision_600ae27b0538）。编译器不认识任何节点名；例如默认方案把发消息的几条指令放在“协作（contributor）”下的“给 Resident 发消息”节点，一条表项就能只打开这一组指令。
 
 编译器检查结构：三棵树各有一个根、父节点都已声明、没有环；分类节点不挂在规则节点下；`user_category` 只写在 P 树分类节点上，取值有效且不重复；每类对象在一棵树里按同一关系只有一个规则节点，并且确实有它声明的放置关系；`otherwise` 是本树分类节点；节点规则只引用分类节点，关系规则的关系取自固定种类并只用于它适用的对象（“所属”还要求方案在 P 树放置这类对象）；一条表项不能同时有 `p` 和 `relation`；`instructions` 中的每个 A 元素都由某条指令声明，`a` 是 A 树分类节点，`r` 只写在固定槽上且是 R 树分类节点。判定槽本身的结构（参数已声明、via 与类型互斥、place 的参数路径已声明）在指令声明构造时检查，登记情况由声明规则测试核对。错误逐条返回，每条带规则中的 JSON 路径。这项检查只针对新建和修改的规则：读取已有方案（内置或已保存）时，分类中本 Portal 没有声明的 A 元素被跳过并在日志中告警一次，规则对其余元素照常生效，读出的规则也不含这些元素，所以复制或修改后保存时它们随之去掉。打包时摘掉一个功能，它的指令随之消失，方案不因此无法编译（decision_15aab18c0ab3）。编译器不检查表规则之间的含义，例如 deny 覆盖范围内的 permit 照常编译。
 

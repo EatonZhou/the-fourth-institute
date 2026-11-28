@@ -19,7 +19,6 @@ package = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(package))
 for name in (
     'management_common.file_permissions',
-    'management_common.format_tags',
     'management_common.product_environment',
     'management_common.instance_manifest',
     'management_common.service_components',

@@ -164,3 +164,20 @@ def test_current_article_registration_can_have_no_generic_ledger(tmp_path):
     with pytest.raises(KeyError, match='registration ledger is missing'):
         ResourceRegistrationStore().verify_deleted('article', fields, actor=RESIDENT,
             operation_id='RegisterResource:legacy-article', resource_id=resource_id)
+
+
+@pytest.mark.parametrize('label', [None, 'other-format'])
+def test_article_receipt_labels_are_descriptive_not_authority(evidence, label):
+    item = evidence[1]['items'][0]
+    wrapper = json.loads(item['output_text'])
+    receipt = json.loads(wrapper['output'][0]['text'])
+    for document in (receipt, receipt['result']['resource']):
+        document.pop('schema', None)
+        if label is not None:
+            document['schema'] = label
+    wrapper['output'][0]['text'] = json.dumps(receipt)
+    item['output_text'] = json.dumps(wrapper)
+    before = deepcopy(evidence[1])
+    result = read(evidence)
+    assert result['record'] == receipt['result']['resource']
+    assert evidence[1] == before

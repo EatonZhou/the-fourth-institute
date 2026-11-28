@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T16:16:23Z"
+  updated_at: "2026-11-28T19:28:29Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -67,7 +67,7 @@ Repo 也可以明确登记为不附带 Git 工作副本的导出源码树：它�
 - **Repo 登记**：PostgreSQL 资源登记表 `repo` 集合中每个 Repo 一条记录，采用 `tfi.repo.v1`，保存来源类型、内容根，以及适用时的 checkout、远端、所属 Project、简介、推送策略和 SSH 私钥引用。
 - **远端（remote）**：登记的远程仓库。`fetch` 取回远端信息，`pull` 把远端变化合并到当前分支，`push` 把本地提交发送到远端。
 - **推送策略**：登记中的开关，决定自动提交之后是否继续 push。它不绕过远端自己的权限。
-- **Git 凭据**：每位 Portal 用户私人保存的远端认证信息（HTTPS 的访问令牌或 SSH 口令），新建格式为 `tfi.repo-git-credential.v1`，认证解密后仅接受该精确格式，不改验密算法或回写原 token。凭据加密目录为 `portal_paths` 的 `secrets_dir/repo-git-credentials`；密钥路径为 `secrets_dir/repo-git-credentials.master-key`，二者不由环境变量配置。任何接口都不返回其中的秘密内容，只返回凭据 ID 和脱敏的匹配信息。
+- **Git 凭据**：每位 Portal 用户私人保存的远端认证信息（HTTPS 的访问令牌或 SSH 口令），认证解密后核对凭据 ID、账号归属、协议、匹配对象、凭据类型、状态和秘密值字段。格式标签仅作描述，读取保留原记录。凭据加密目录为 `portal_paths` 的 `secrets_dir/repo-git-credentials`；密钥路径为 `secrets_dir/repo-git-credentials.master-key`，二者不由环境变量配置。任何接口都不返回其中的秘密内容，只返回凭据 ID 和脱敏的匹配信息。
 - **Git 常用词**：分支（branch）是一条可以切换的提交线；标签（tag）标记一个提交；`HEAD` 是当前检出的位置；diff 是文件变化；blame 逐行显示最后修改它的提交和作者；已跟踪（tracked）文件是 Git 在管理的文件，未跟踪（untracked）文件是新出现、还没加入 Git 的文件。
 
 ## 内容来源与稳定文件地址

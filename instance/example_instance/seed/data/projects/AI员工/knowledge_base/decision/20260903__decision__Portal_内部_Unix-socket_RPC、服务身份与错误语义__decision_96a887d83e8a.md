@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 29
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-30T19:20:00Z"
+  updated_at: "2026-11-28T19:28:29Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -107,7 +107,7 @@ sequenceDiagram
 
 请求格式为 `{"id": "<随机 ID>", "method": "<方法名>", "params": {...}}`。成功响应为 `{"id": ..., "ok": true, "result": ...}`；失败响应为 `{"id": ..., "ok": false, "error": {...}}`，`error` 的字段由各服务的错误格式决定（见下文）。
 
-四个服务端都按端点地址族监听：每个连接在单独的后台线程中处理，连接等待队列的长度为系统允许的最大值（`socket.SOMAXCONN`）。Unix socket 启动时清理旧 socket 文件、绑定后设 `0660`，关闭时删除；Windows TCP 只绑定本机回环地址，端点描述文件须原子写入且仅当前用户可读写；退出时仅清理本代描述，不能删除新一代端点。认证失败不能把任何字节送入业务处理器。当前 Linux 部署由各自的 systemd 用户服务管理进程。
+四个服务端都按端点地址族监听：每个连接在单独的后台线程中处理，连接等待队列的长度为系统允许的最大值（`socket.SOMAXCONN`）。Unix socket 启动时清理旧 socket 文件、绑定后设 `0660`，关闭时删除；Windows TCP 只绑定本机回环地址，端点描述文件须原子写入且仅当前用户可读写。读取核对回环地址、端口及握手密钥，格式标签仅作描述；退出时仅清理本代描述，不能删除新一代端点。认证失败不能把任何字节送入业务处理器。当前 Linux 部署由各自的 systemd 用户服务管理进程。
 
 ## 服务停止与工作恢复
 
@@ -134,7 +134,7 @@ Portal Web 因此在后台服务重启期间让页面请求等待，不再立即
 
 ResourceService、SocietyService、ExecutionService 与 Portal Web 的 socket 请求都必须带签名，包括健康检查、Worker 控制、领域调用、指令流与恢复确认。客户端对实际连接的目标 socket 选择密钥；跨实例重试也使用目标实例的密钥。
 
-- 客户端把入口确认的调用者放进签名块 `auth`。签名内容包括格式名（新请求使用 `tfi.resource-rpc-auth.v1`，仅接受该精确格式；验证签名使用请求携带的原标签，不改写签名原像）、方法名、调用者、签发时间、nonce 和完整参数的 SHA-256 摘要；没有人或 Resident 调用者的内部控制请求使用空调用者。
+- 客户端把入口确认的调用者放进签名块 `auth`。签名内容包括请求实际携带的 `schema` 字符串（新请求写入 `tfi.resource-rpc-auth.v1`，验证使用收到的原值）、方法名、调用者、签发时间、nonce 和完整参数的 SHA-256 摘要；没有人或 Resident 调用者的内部控制请求使用空调用者。
 - 服务启动时从 socket 旁的 `resource-rpc-signing.key` 读取密钥，缺失时生成权限为 `0600` 的随机密钥。`PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE` 可指定密钥路径。密钥至少 32 字节。Unix 上要求密钥文件权限不允许同组或其他用户读写；Windows 同样把密钥放在服务 socket 逻辑路径旁，各部署运行时的密钥互相独立。通过 `management_common/file_permissions.py` 在文件创建时设置并在读取时验证当前用户 NTFS ACL、文件所有者与非重解析点路径。Windows 的 `stat` 权限位不能表示 ACL，不能用 Unix 的 `0600` 检查代替 ACL 验证；自定义密钥路径也执行相同检查，不能仅信任部署约定。
 - 服务端先验证签名，随后才分派请求。签发时间与当前时间相差不超过 30 秒；nonce 非空、不超过 128 字符，且服务端近期未见过；参数摘要与签名必须匹配。过期、篡改和重放请求均在领域执行前拒绝。
 - `instruction.execute` 的签名调用者必须与 `context.caller` 一致；`_authorization` 中的主体也必须属于同一调用者。Lineage 领域请求遵守同样的主体绑定规则。ResourceService 带调用者的方法从签名取得 actor，拒绝参数再声明 actor；ExecutionService 保留的 actor 参数必须与签名一致。

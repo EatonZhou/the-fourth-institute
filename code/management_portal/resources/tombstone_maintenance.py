@@ -17,7 +17,7 @@ from management_common.portal_database import portal_database
 from management_common.file_permissions import set_created_file_permissions
 from . import registry_store
 from .collaboration_registry import CollaborationDescriptorStore
-from .domain_projection_evidence import SOURCE_COLLECTION, EVIDENCE_COLLECTION, SOURCE_SCHEMA
+from .domain_projection_evidence import SOURCE_COLLECTION, EVIDENCE_COLLECTION
 
 QUARANTINE_COLLECTION = 'domain_tombstone_quarantines'
 
@@ -131,11 +131,14 @@ def quarantine_resident_memo(store, resource_id, *, expected, archive_path, acto
                 or _instant(public['deleted_at']) != _instant(typed['deleted_at'])
                 or typed.get('resident_id') != resource_id):
             raise ValueError('Public and typed deletion facts do not agree')
-        if (source.get('schema') == SOURCE_SCHEMA
-                or not str(source.get('schema', '')).endswith('.domain-tombstone-source.v2')
-                or source.get('resource_id') != resource_id
+        if (source.get('resource_id') != resource_id
                 or _instant(source.get('deleted_at')) != _instant(public['deleted_at'])):
-            raise ValueError('Only an exact obsolete same-version replay memo can be quarantined')
+            raise ValueError('Replay memo identity and deletion time must match owner facts')
+        # A label cannot prove corruption. An intact digest could identify an
+        # unavailable original incoming descriptor, not the public projection.
+        fingerprint = source.get('source_fingerprint')
+        if isinstance(fingerprint, str) and re.fullmatch(r'[0-9a-f]{64}', fingerprint):
+            raise ValueError('Structurally valid replay fingerprint requires original evidence')
         receipt = dict(schema='tfi.domain-tombstone-quarantine.v1', resource_id=resource_id,
                        actor=actor, reason=reason, maintained_at=datetime.now(timezone.utc).isoformat(),
                        request_sha256=request_sha, proof_recovered=False)

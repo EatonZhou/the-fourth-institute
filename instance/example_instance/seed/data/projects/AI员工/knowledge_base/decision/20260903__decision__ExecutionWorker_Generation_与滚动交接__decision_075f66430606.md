@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 30
+  number: 31
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-12T18:53:32Z"
+  updated_at: "2026-11-28T19:47:45Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -147,7 +147,7 @@ Worker 在本地记录租约截止时间。与 Scheduler 的连接中断超过�
 
 WorkerManager 让旧 Worker 进入退出流程时，先在 Scheduler 中把它标为 `draining`，由既有领取和控制等待唤醒 Worker，执行持久交接；不向 Provider 后代发送停止信号来代替交接。普通排空等待默认 180 秒（`PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS`，最少 1 秒），超时后再给 30 秒宽限（`PORTAL_EXECUTION_WORKER_KILL_GRACE_SECONDS`，最少 1 秒），仍未退出就强制结束所拥有的 Worker 进程树。
 
-正常 Worker 滚动换代时，已经发出而不能重新接回的轮次，在原 Worker 仍持有有效租约时不受普通排空期限截断。Worker 发布 `owner_bound_executions`，每项仅含 execution_id 和从当前本地租约截止时间换算的 lease_expires_at；资格丢失、租约过期、后端完成或可恢复结果已持久化后不再报告。Manager 必须核对健康文件的结构版本、Worker ID、build_id、PID 和有限且未到期的租约时间，才保留该旧进程。过时或损坏的健康信息不能无限延长生命周期。旧 Worker 在等待期间继续续租并更新健康，不领取新工作。显式进程退出、Manager 自身退出或整站停止仍使用原有整体有界预算，不能以此延期。
+正常 Worker 滚动换代时，已经发出而不能重新接回的轮次，在原 Worker 仍持有有效租约时不受普通排空期限截断。Worker 发布 `owner_bound_executions`，每项仅含 execution_id 和从当前本地租约截止时间换算的 lease_expires_at；资格丢失、租约过期、后端完成或可恢复结果已持久化后不再报告。Manager 必须核对健康文件的实际字段、Worker ID、build_id、PID 和有限且未到期的租约时间，才保留该旧进程。过时或损坏的健康信息不能无限延长生命周期。旧 Worker 在等待期间继续续租并更新健康，不领取新工作。显式进程退出、Manager 自身退出或整站停止仍使用原有整体有界预算，不能以此延期。
 
 生命周期控制 RPC（draining、handover、unregister）不等待服务重启：连接不可用立即返回，单次响应等待最多 2 秒；Manager 整体退出时还受同一个剩余退出预算约束，不能在截止之后再发起请求。整站停服在同一 systemd 事务内提交所有停止任务，按依赖关系先退出 Worker，再停止 ExecutionService，避免退出清理依赖已经关闭的服务。
 

@@ -187,15 +187,16 @@ def test_zero_matches_is_distinct_from_execution_failure(monkeypatch, collector)
     assert job["status"] == "done" and job["results"] == [] and job["registered_count"] == 0
 
 
-def test_noncanonical_job_is_not_replayed_or_modified(monkeypatch, collector):
-    """缺少当前执行契约的旧收集任务不会被执行或修改"""
+def test_job_without_input_locator_is_not_replayed_or_modified(monkeypatch, collector):
+    """缺少原始投递定位的收集任务不会被执行或修改"""
     job, updates, *_ = collector
-    job.pop("collector_contract")
+    job.pop("requested_message_id")
+    job["status"] = "running"
     old, native = deepcopy(job), Mock()
     monkeypatch.setattr(paper_projection.native, "turn", native)
-    with pytest.raises(RuntimeError, match="current execution contract"):
+    with pytest.raises(RuntimeError, match="no resubmission"):
         paper_collection_jobs._run_paper_collection_job(job["job_id"])
-    with pytest.raises(RuntimeError, match="current execution contract"):
+    with pytest.raises(RuntimeError, match="no resubmission"):
         paper_collection_jobs._start_paper_collection_task(job)
     assert job == old and not updates
     native.assert_not_called()
@@ -279,11 +280,11 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
     native.assert_not_called()
 
 
-@pytest.mark.parametrize("condition", ["untrusted", "other_owner", "live_process", "unconfirmed", "no_snapshot", "legacy"])
+@pytest.mark.parametrize("condition", ["untrusted", "other_owner", "live_process", "unconfirmed", "no_snapshot", "invalid_job"])
 def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monkeypatch, collector, condition):
     """Collector 恢复要求可信调用者和已确认输入
 
-    缺少认证、原请求者不匹配、原进程存活、输入未确认、缺少库快照或旧协议时，列表读取不会重新启动任务。
+    缺少认证、原请求者不匹配、原进程存活、输入未确认、缺少库快照或必要任务字段时，列表读取不会重新启动任务。
 
     :importance: P1
     """
@@ -303,8 +304,8 @@ def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monk
         job["invocation"] = paper_projection.receipt_from_resident_handle({**HANDLE, "status": "queued"})
     elif condition == "no_snapshot":
         del job["existing_paper_ids"]
-    elif condition == "legacy":
-        job["collector_contract"] = "old"
+    elif condition == "invalid_job":
+        del job["direction"]
     paper_state_store.append("collector_jobs", deepcopy(job))
     start = Mock(side_effect=AssertionError("must not recover this input"))
     monkeypatch.setattr(paper_collection_jobs, "_start_paper_collection_task", start)

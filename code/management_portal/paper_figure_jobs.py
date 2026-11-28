@@ -11,7 +11,6 @@ import secrets
 
 from PIL import Image
 
-from management_common.format_tags import schema_matches
 from . import paper_job_ownership
 from .paper_figure_ownership import FigureAdapter
 from management_portal.paper_figures import _figure_public, _figure_update, _figures_dir, _load_figures
@@ -683,9 +682,8 @@ Analysis excerpt:
     except (TypeError, ValueError) as exc:
         raise ValueError("Figure explanation requires a structured generation result, not a submission claim or free text") from exc
     if (not isinstance(generated, dict)
-            or not schema_matches(generated.get("schema"), "tfi.paper.figure-explanation.result.v1")
             or generated.get("paper_id") != paper.get("id") or generated.get("figure_id") != figure.get("figure_id")):
-        raise ValueError("Figure explanation generation result schema or Paper/Figure identity mismatch")
+        raise ValueError("Figure explanation generation result has a Paper/Figure identity mismatch")
     if generated.get("status") == "error":
         raise RuntimeError(f"Figure explanation generation failed: {str(generated.get('error') or 'no reason provided')[:2000]}")
     explanation = generated.get("explanation")

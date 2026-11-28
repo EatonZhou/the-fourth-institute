@@ -56,7 +56,7 @@ def evidence(isolated_portal_case, monkeypatch):
         key = "task-" + digest(("paper:exp\0" + attempt).encode()); directory = root / "job_materials" / key
         directory.mkdir(parents=True)
         material = b"original immutable material"; material_hash = digest(material)
-        manifest = {"schema": "tfi.paper-task-material.v1", "paper_id": paper["id"], "sha256": material_hash,
+        manifest = {"schema": "different-format-label", "paper_id": paper["id"], "sha256": material_hash,
                     "metadata": {"actor": "original", "scope": "paper:exp", "attempt": attempt, "target_resident_id": "resident"}}
         encoded = json.dumps(manifest).encode(); (directory / "manifest.json").write_bytes(encoded)
         (directory / (material_hash + ".txt")).write_bytes(material)
@@ -83,7 +83,7 @@ def test_adopt_dry_run_then_fenced_save_and_idempotency(evidence):
 
 @pytest.mark.parametrize("mutation", ["reply_to", "execution", "ambiguous", "incomplete", "target", "newer", "cas",
     "source_missing", "source_execution", "work_running", "work_missing", "primary_input",
-    "other_reply", "input_author", "input_initiator", "resident_initiator"])
+    "manifest_sha", "other_reply", "input_author", "input_initiator", "resident_initiator"])
 def test_adopt_rejects_incomplete_ambiguous_or_stale_proof(evidence, mutation):
     e = evidence; payload = deepcopy(e.payload)
     if mutation == "reply_to": e.reply["reply_to_message_id"] = "another"
@@ -93,6 +93,7 @@ def test_adopt_rejects_incomplete_ambiguous_or_stale_proof(evidence, mutation):
     if mutation == "work_running": e.state["work"]["state"] = "running"
     if mutation == "work_missing": e.state.pop("work")
     if mutation == "primary_input": e.state["work"]["primary_message_id"] = "another"
+    if mutation == "manifest_sha": payload["manifest_sha256"] = "0" * 64
     if mutation == "other_reply": e.state["reply_message_ids"] = ["another"]
     if mutation == "input_author": e.public_input["author_id"] = "another"
     if mutation == "input_initiator": e.public_input["origin"]["initiated_by"]["id"] = "another"

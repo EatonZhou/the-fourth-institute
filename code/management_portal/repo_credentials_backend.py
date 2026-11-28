@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
-from management_common.format_tags import schema_matches
 from management_common.portal_paths import path as portal_path
 from management_common import file_permissions
 from management_common.clock import utc_now_iso
@@ -132,10 +131,14 @@ def _read_record(path: Path, cipher: Fernet) -> dict[str, Any]:
         raise RepoCredentialStoreError(
             f"Git credential record cannot be decrypted: {path.name}"
         ) from exc
-    if not isinstance(record, dict) or not schema_matches(record.get("schema"), "tfi.repo-git-credential.v1"):
-        raise RepoCredentialStoreError(
-            f"Git credential record has an unsupported schema: {path.name}"
-        )
+    fields = ("credential_id", "actor", "protocol", "host", "username", "auth_type", "status", "secret")
+    if (not isinstance(record, dict)
+            or any(not isinstance(record.get(field), str) for field in fields)
+            or record["credential_id"] != path.stem
+            or record["protocol"] not in _VALID_PROTOCOLS
+            or record["auth_type"] not in _VALID_AUTH_TYPES
+            or record["status"] not in {"active", "invalid"}):
+        raise RepoCredentialStoreError(f"Git credential record has an invalid structure: {path.name}")
     return record
 
 

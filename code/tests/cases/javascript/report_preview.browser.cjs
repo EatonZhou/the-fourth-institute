@@ -16,8 +16,8 @@ const lifecycle=process.argv.find(value=>value.startsWith('--lifecycle='))?.spli
 const interactionAddress='workspace_123456789abc/file/lesson/interaction.html';
 const interaction='<h2>图文起点</h2>'+Array.from({length:30},(_,i)=>`<p style="padding:24px">第${i+1}步：继续向下阅读长图文。</p>`).join('')+'<button id="end">图文结尾</button>';
 const sha=value=>createHash('sha256').update(value).digest('hex');
-const manifest=JSON.stringify({schema:'portal-explanation/v1',title:'汇报中的解释',revision:1,quality:'low',supplement:{address:notesAddress,sha256:sha(notes)},...(scrollOnly?{interaction:{address:interactionAddress,sha256:sha(interaction)}}:{})});
-const snapshot = { schema: 'tfi.home-report.v1', report_id: id, revision: 3, latest_revision: 4,
+const manifest=JSON.stringify({schema:'archived-label',title:'汇报中的解释',revision:1,quality:'low',supplement:{address:notesAddress,sha256:sha(notes)},...(scrollOnly?{interaction:{address:interactionAddress,sha256:sha(interaction)}}:{})});
+const snapshot = { report_id: id, revision: 3, latest_revision: 4,
   title: '本轮进展', goal: '阅读已保存的成果', quality: 'medium', format: 'interactive',
   target: { kind: 'project', id: 'fixture' }, version: 'a'.repeat(64), checked_at: '2026-11-05T00:00:00Z',
   sources: [], warnings: [], counts: { '已完成': 1 }, reasoning: { available: false }, exports: [],

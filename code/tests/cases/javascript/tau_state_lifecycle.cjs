@@ -360,7 +360,7 @@ test('Preview restoration never saves a partially restored tab collection', asyn
     key: value.path, path: value.path,
     load: () => value.path === '/B' ? read.promise : Promise.resolve({path: value.path}),
   })});
-  const pending = f.tabs.restorePersistence({schemaVersion: 1, activeKey: '/A', documents: [
+  const pending = f.tabs.restorePersistence({schemaVersion: 99, activeKey: '/A', documents: [
     {key: '/A', pinned: true, value: {path: '/A'}},
     {key: '/B', pinned: true, value: {path: '/B'}},
   ]});
@@ -374,6 +374,21 @@ test('Preview restoration never saves a partially restored tab collection', asyn
   assert.equal(f.tabs.isRestoring(), false);
   assert.equal(f.saved.at(-1).binding.path, '/A');
   assert.deepEqual(f.saved.at(-1).tabs.documents.map(d => d.value.path), ['/A', '/B']);
+});
+
+test('Preview leaves mounted tabs and persistence alone for an unknown tab structure', async () => {
+  const f = previewFixture({restoreDocument: value => value.path ? {key: value.path, path: value.path} : null});
+  await f.tabs.open({key: '/A', path: '/A', load: async () => ({path: '/A'})});
+  await new Promise(resolve => setImmediate(resolve));
+  const before = f.saved.length;
+  await f.tabs.restorePersistence({schemaVersion: 1, documents: [{key: '/unknown', data: {path: '/unknown'}}]});
+  assert.equal(f.tabs.snapshot().activeKey, '/A');
+  assert.equal(f.saved.length, before);
+  assert.equal(f.errors.length, 1);
+  await f.tabs.restorePersistence({documents: [{key: '/unknown', value: {legacyPath: '/unknown'}}]});
+  assert.equal(f.tabs.snapshot().activeKey, '/A');
+  assert.equal(f.saved.length, before);
+  assert.equal(f.errors.length, 2);
 });
 
 test('unreadable restored Preview explains the failed file without retaining its content', async () => {
@@ -471,4 +486,76 @@ test('replacement cancellation and racing reads never discard current edits or r
   assert.equal(f.tabs.active().key, 'C');
   assert.equal(f.ctx.binding.path, '/C');
   assert.deepEqual(Array.from(f.tabs.snapshot().tabs), ['C']);
+});
+
+test('conversation snapshots restore current entry fields and preserve unknown bytes', () => {
+  const entry = {key: 'resident:resident_000000000001', kind: 'resident',
+    resident_id: 'resident_000000000001', status: 'running'};
+  let raw = JSON.stringify({schema_version: 99, entries: [entry], revision: 6});
+  const writes = [];
+  const state = {};
+  const ctx = vm.createContext({state, PAGE_SIZE: 50, SNAPSHOT_SCHEMA_VERSION: 1, SNAPSHOT_STORAGE_PREFIX: 'snapshot',
+    storageKey: () => 'installation:reader:snapshot',
+    readStored: (_key, fallback) => { try { return JSON.parse(raw) || fallback; } catch { return fallback; } },
+    writeStored: (...args) => writes.push(args),
+    window: {PortalState: {storage: {readText: () => raw}}},
+    sortEntries: entries => entries, uniqueEntries: entries => entries, acceptEntries: noop,
+    residentCursorMap: () => new Map([[entry.resident_id, 0]]),
+  });
+  vm.runInContext(declarations('portal_conversation_store.js', ['hasSnapshotShape', 'persistSnapshot', 'restoreSnapshot']), ctx);
+  assert.equal(ctx.restoreSnapshot(), true);
+  assert.equal(state.entries[0].status, 'idle');
+  assert.equal(state.revision, 6);
+  assert.equal(state.unverifiedResidentIds.has(entry.resident_id), true);
+  for (const old of ['{"entries":[{"legacy_id":"keep"}]}', 'bad-json']) {
+    raw = old;
+    assert.equal(ctx.restoreSnapshot(), false);
+    ctx.persistSnapshot();
+    assert.equal(raw, old);
+  }
+  assert.deepEqual(writes, []);
+  raw = null;
+  ctx.persistSnapshot();
+  assert.equal(writes[0][0], 'installation:reader:snapshot');
+});
+
+test('round rail reads explicit icons across labels while unknown markers stay invalid', () => {
+  let raw = '{"version":27,"markers":[{"id":"x","icon":"star"}]}';
+  const ctx = vm.createContext({localStorage: {getItem: () => raw, setItem: (_key,value) => { raw = value; }},
+    storageKey: () => 'isolated', markerPaths: {star: '', flag: ''}, markerKind: value => value,
+    resetScope: noop, requestFor: () => 'x', identity: () => 'reader',
+    flags: new Map(), notice: {}, t: value => value, window: {}, schedule: noop, statusDirty: false});
+  vm.runInContext(declarations('chat_workspace_round_rail.js', ['readFlags', 'setMarker']), ctx);
+  assert.equal(ctx.readFlags().get('x'), 'star');
+  raw = '["x"]';
+  assert.equal(ctx.readFlags().get('x'), 'flag');
+  raw = '{"markers":[{"id":"x","icon":"unknown"}]}';
+  assert.equal(ctx.readFlags(), null);
+  const before = raw;
+  assert.equal(ctx.setMarker("x", "flag"), false);
+  assert.equal(raw, before);
+});
+
+test('TAU target accepts an optional format label and keeps loopback and build checks', () => {
+  const os = require('node:os');
+  const target = require('../../../management_portal/test_framework/dev_target.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-tau-structure-'));
+  const file = path.join(dir, 'target.json');
+  const oldPath = process.env.PORTAL_TEST_TARGET_FILE;
+  const deployment = {kind: 'release', label: 'Test', id: 'release', origin: 'http://127.0.0.1:28000', build_id: 'build-1'};
+  process.env.PORTAL_TEST_TARGET_FILE = file;
+  try {
+    for (const label of [{}, {schema: 'different-format-label'}]) {
+      fs.writeFileSync(file, JSON.stringify({...label, deployment}));
+      assert.equal(target.resolveTestTarget().origin, deployment.origin);
+    }
+    for (const patch of [{origin: 'https://example.invalid'}, {build_id: ''}]) {
+      fs.writeFileSync(file, JSON.stringify({deployment: {...deployment, ...patch}}));
+      assert.throws(() => target.resolveTestTarget());
+    }
+  } finally {
+    if (oldPath === undefined) delete process.env.PORTAL_TEST_TARGET_FILE;
+    else process.env.PORTAL_TEST_TARGET_FILE = oldPath;
+    fs.rmSync(dir, {recursive: true});
+  }
 });

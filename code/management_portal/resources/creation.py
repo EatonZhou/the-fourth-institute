@@ -165,6 +165,25 @@ def _workspace_dependency_document(ids):
     return {'version': 1, 'workspace_ids': sorted(set(values))}
 
 
+def _workspace_dependency_ids(declaration):
+    if (type(declaration) is not dict or set(declaration) - {'version', 'workspace_ids'}
+            or not isinstance(declaration.get('workspace_ids'), list)):
+        raise ValueError('Workspace dependency declaration requires workspace_ids array')
+    ids = declaration['workspace_ids']
+    if ids != _workspace_dependency_document(ids)['workspace_ids']:
+        raise ValueError('Workspace dependency IDs must be unique and sorted')
+    return ids
+
+
+def _same_workspace_dependencies(left, right):
+    if left is None or right is None:
+        return left is None and right is None
+    try:
+        return _workspace_dependency_ids(left) == _workspace_dependency_ids(right)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def creation_dependency_record(operation_id, *, connection):
     """Read one target/staging operation in the caller's transaction, without DDL.
 
@@ -192,8 +211,8 @@ def creation_dependency_record(operation_id, *, connection):
     declaration = result['workspace_dependencies']
     if declaration is not None:
         try:
-            valid = (type(declaration) is dict and type(declaration.get('version')) is int
-                     and declaration == _workspace_dependency_document(declaration['workspace_ids']))
+            _workspace_dependency_ids(declaration)
+            valid = True
         except (KeyError, TypeError, ValueError):
             valid = False
         if not valid:
@@ -250,11 +269,7 @@ def pending_creation_workspace_dependency(workspace_id, *, connection, diagnosti
             unknown = True
             continue
         try:
-            if (type(declaration) is not dict or type(declaration.get('version')) is not int
-                    or declaration != _workspace_dependency_document(declaration['workspace_ids'])):
-                unknown = True
-                note('invalid_declaration')
-                continue
+            _workspace_dependency_ids(declaration)
         except (KeyError, TypeError, ValueError):
             unknown = True
             note('invalid_declaration')
@@ -443,7 +458,7 @@ class Creation:
                         raise ValueError('Creation operation ID was already used with different arguments')
                     if not row['completed'] and row['scope_id'] != current_lifecycle():
                         raise ValueError('Unfinished creation belongs to another resource lifecycle')
-                    if not row['completed'] and row['workspace_dependencies'] != self.workspace_dependencies:
+                    if not row['completed'] and not _same_workspace_dependencies(row['workspace_dependencies'], self.workspace_dependencies):
                         raise CreationDependencyUnknown('Creation Workspace dependency declaration changed')
                     self.artifacts = row['artifacts']
                     self.completed = row['completed']
@@ -515,7 +530,7 @@ class Creation:
         self.queue.lock(connection)
         record = creation_dependency_record(self.key, connection=connection)
         declaration = record['workspace_dependencies'] if record else None
-        if declaration is None or declaration != self.workspace_dependencies:
+        if declaration is None or not _same_workspace_dependencies(declaration, self.workspace_dependencies):
             raise CreationDependencyUnknown('Creation Workspace dependency declaration is missing or changed')
         actual = _workspace_dependency_document(ids)['workspace_ids']
         if not set(actual) <= set(declaration['workspace_ids']):

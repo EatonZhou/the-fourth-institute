@@ -91,14 +91,13 @@ def read_tool_registration(*, article_id: str, actor: str, resident_id: str,
     if not isinstance(blocks, list) or len(blocks) != 1 or not isinstance(blocks[0], dict) or blocks[0].get('type') != 'text':
         raise ValueError('Original tool did not return a single service receipt')
     receipt = _object(blocks[0].get('text'))
-    if (receipt.get('schema') != 'tfi.hatg-instruction-result.v2'
-            or receipt.get('instruction') != 'RegisterResource' or receipt.get('status') != 'committed'
+    if (receipt.get('instruction') != 'RegisterResource' or receipt.get('status') != 'committed'
             or not isinstance(receipt.get('instruction_id'), str) or not receipt['instruction_id']):
         raise ValueError('Original RegisterResource did not commit')
     result = receipt.get('result')
     record = result.get('resource') if isinstance(result, dict) else None
     if (not isinstance(record, dict) or result.get('resource_id') != article_id
-            or record.get('resource_id') != article_id or record.get('schema') != 'tfi.article.v1'
+            or record.get('resource_id') != article_id
             or record.get('type') != 'article' or not record.get('created_at')
             or not fields.get('path') or record.get('canonical_root') != fields['path']
             or not isinstance(fields.get('project_ids'), list) or not fields['project_ids']

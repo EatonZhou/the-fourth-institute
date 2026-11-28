@@ -204,10 +204,12 @@ def test_project_principal_missing_definition_blocks_but_uninitialized_project_d
     assert 'Project principal' in result['gaps'][0]['reason']
 
 
-def test_frozen_v3_does_not_gain_project_principal_retroactively():
+def test_frozen_labels_do_not_change_scope_and_incomplete_records_are_not_inferred():
     snapshot = selected('decision')
     frozen = dependencies.resolve(snapshot, Source())
     frozen['schema'] = 'tfi.release-resource-dependencies.v3'
-    frozen.pop('project_principals')
     snapshot['resource_dependencies'] = frozen
     assert dependencies.frozen_or_resolve(snapshot, Source()) == frozen
+    frozen.pop('project_principals')
+    with pytest.raises(ValueError, match='current structure'):
+        dependencies.frozen_or_resolve(snapshot, Source())

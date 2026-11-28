@@ -40,7 +40,7 @@ from .codex_history_delivery import CodexHistoryDelivery
 from .context_seed import seed_reached_provider
 from .codex_recovery import CodexRecoveryBudget
 from .codex_rollout_history import CodexCompaction, read_codex_turn_error, read_codex_turn_input_recorded
-from .contracts import control_family, ExecutionRecoveryDeferred, ExecutionRequest
+from .contracts import ExecutionRecoveryDeferred, ExecutionRequest
 from .transport import ExecutionClaimOwnershipLost
 from .control_messages import report_harness_control
 from .provider_continuation import (
@@ -60,6 +60,10 @@ def codex_goal_command(options: Mapping[str, Any]) -> dict[str, Any]:
 
     goal = options.get("goal")
     return dict(goal) if isinstance(goal, dict) else {}
+
+
+class _ExecutionQueueControl(dict):
+    """Marks the polling source until Codex returns this item to its callback."""
 
 
 @dataclass
@@ -200,7 +204,7 @@ class CodexTurnRun:
     def next_turn_control(self) -> dict[str, Any] | None:
         external = self.context.next_turn_control()
         if external is not None:
-            return external
+            return _ExecutionQueueControl(external)
         if self.event_processor is not None:
             return self.event_processor.next_control()
         return None
@@ -211,10 +215,7 @@ class CodexTurnRun:
         delivered: bool,
         error: str,
     ) -> None:
-        if (
-            control_family(control.get("schema")) == "tfi.execution-input-control"
-            or control_family(control.get("schema")) == "tfi.execution-turn-settings-control"
-        ):
+        if isinstance(control, _ExecutionQueueControl):
             self.context.record_turn_control_result(
                 control,
                 delivered,

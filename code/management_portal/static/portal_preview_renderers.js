@@ -297,7 +297,12 @@
     if (document.source !== "resource" || document.contentKind !== "json"
       || !/^workspace_[0-9a-f]{12}\/file\/.+/.test(address)) return "";
     try {
-      return JSON.parse(document.content).schema === "portal-explanation/v1" ? address : "";
+      const value = JSON.parse(document.content);
+      return value && Number.isSafeInteger(value.revision) && value.revision > 0
+      && typeof value.title === "string" && value.title.trim() && value.title.length <= 300
+      && [value.video, value.video_plan, value.interaction, value.supplement].some(ref =>
+        typeof ref?.address === "string" && /^workspace_[0-9a-f]{12}\/file\/.+/.test(ref.address)
+        && typeof ref.sha256 === "string" && /^[a-f0-9]{64}$/.test(ref.sha256)) ? address : "";
     } catch (_) { return ""; }
   }
 
@@ -382,8 +387,8 @@
     render(root, document) {
       const address = reportAddress(document);
       const snapshot = JSON.parse(document.content);
-      const revision = snapshot.revision;
-      if (snapshot.schema !== "tfi.home-report.v1" || snapshot.report_id !== address[1]
+      const revision = snapshot?.revision;
+      if (!snapshot || snapshot.report_id !== address[1]
         || !Number.isSafeInteger(revision) || revision < 1
         || (address[2] && String(revision) !== address[2])) {
         throw new Error(window.PortalI18n.t("汇报版本与资源地址不一致，请刷新后重试。"));

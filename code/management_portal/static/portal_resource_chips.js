@@ -8,7 +8,13 @@
   const RESOURCE_ROOT_PARTS_RE = /^(?<resourceType>[a-z][a-z0-9]*(?:_[a-z0-9]+)*)_[0-9a-f]{12}$/;
   const routeContract = global.PortalResourceRoutes;
   if (
-    !global.PortalCompatibility.schemaMatches(routeContract?.schema, "tfi.resource-portal-routes.v1")
+    !Array.isArray(routeContract?.routes) || !Array.isArray(routeContract.text_resource_types)
+    || !Array.isArray(routeContract.identity_parameters)
+    || (routeContract.navigation_resource_types != null && !Array.isArray(routeContract.navigation_resource_types))
+    || (routeContract.navigation_references != null && !Array.isArray(routeContract.navigation_references))
+    || !routeContract.routes.every(route => typeof route?.path === "string" && route.path.startsWith("/")
+      && !route.path.startsWith("//") && typeof route.resource_type === "string" && route.resource_type
+      && typeof route.parameter === "string" && route.parameter)
   ) {
     throw new Error("PortalResourceChips requires the published resource route contract.");
   }
@@ -711,9 +717,13 @@
     if (resourceSupportsTextPreview(clean, reference)) {
       const document = await loadTextPreview(clean, { ...options, reference });
       if (/^workspace_[a-f0-9]{12}\/file\/.+/.test(clean) && global.PortalPreview?.resolveDisplayIntent) {
-        let manifest;
-        try { manifest = JSON.parse(document.content); } catch (_) {}
-        if (manifest?.schema === 'portal-explanation/v1') {
+        let value;
+        try { value = JSON.parse(document.content); } catch (_) {}
+        if (value && Number.isSafeInteger(value.revision) && value.revision > 0
+          && typeof value.title === "string" && value.title.trim() && value.title.length <= 300
+          && [value.video, value.video_plan, value.interaction, value.supplement].some(ref =>
+            typeof ref?.address === "string" && /^workspace_[0-9a-f]{12}\/file\/.+/.test(ref.address)
+            && typeof ref.sha256 === "string" && /^[a-f0-9]{64}$/.test(ref.sha256))) {
           const {sha256} = await import('/static/portal_sha256.js');
           try {
             const resolved = await global.PortalPreview.resolveDisplayIntent({view:'explanation', target:{

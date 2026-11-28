@@ -658,8 +658,7 @@ class ExecutionWorkerManager:
         import math
 
         health = self._health(worker)
-        if (health.get("schema") != "tfi.execution-worker-health.v1"
-                or health.get("worker_id") != worker.worker_id
+        if (health.get("worker_id") != worker.worker_id
                 or health.get("build_id") != worker.build_id
                 or health.get("pid") != worker.process.pid):
             return False

@@ -31,6 +31,12 @@ def _absolute(value: Any) -> str:
     return value
 
 
+def _object(value, name):
+    if not isinstance(value, dict):
+        raise ValueError(name + " must be an object")
+    return value
+
+
 def _retained_revision(service, resource_id: str, proof: dict, *, actor: str) -> dict:
     """A successful frozen build can outlive a stale cached registration HEAD."""
     address = str(proof.get("address") or "")
@@ -38,14 +44,14 @@ def _retained_revision(service, resource_id: str, proof: dict, *, actor: str) ->
     digest = hashlib.sha256(data).hexdigest()
     if digest != proof.get("sha256"):
         raise ValueError("Revision evidence SHA256 changed")
-    evidence = json.loads(data)
-    record = evidence.get("result", {}).get("resource", {})
-    target = evidence.get("result", {}).get("target", {})
-    application = record.get("application") or {}
-    build = record.get("application_build") or {}
+    evidence = _object(json.loads(data), "Recovery evidence")
+    result = _object(evidence.get("result"), "Recovery result")
+    record = _object(result.get("resource"), "Recovery resource")
+    target = _object(result.get("target", {}), "Recovery target")
+    application = _object(record.get("application"), "Build application")
+    build = _object(record.get("application_build"), "Application build")
     commit = str(application.get("commit") or "")
-    if (evidence.get("schema") != "tfi.hatg-instruction-result.v2"
-            or evidence.get("instruction") != "ResolveResource"
+    if (evidence.get("instruction") != "ResolveResource"
             or evidence.get("status") != "committed" or not evidence.get("instruction_id")
             or (record.get("type") or target.get("resource_type")) != "workbench"
             or not re.fullmatch(r"workbench_[0-9a-f]{12}", str(record.get("resource_id") or ""))
@@ -68,14 +74,14 @@ def restore_registration(service, resource_id: str, payload: dict, *, actor: str
     evidence_hash = hashlib.sha256(data).hexdigest()
     if evidence_hash != payload.get("evidence_sha256"):
         raise ValueError("Recovery evidence SHA256 changed")
-    evidence = json.loads(data)
-    if (evidence.get("schema") != "tfi.hatg-instruction-result.v2"
-            or evidence.get("instruction") != "ResolveResource"
+    evidence = _object(json.loads(data), "Recovery evidence")
+    if (evidence.get("instruction") != "ResolveResource"
             or evidence.get("status") != "committed"
             or not evidence.get("instruction_id")):
         raise ValueError("Recovery requires a retained successful ResolveResource receipt")
-    source = evidence.get("result", {}).get("resource", {})
-    if (source.get("resource_id") != resource_id or source.get("schema") != repos.REGISTRY_SCHEMA
+    result = _object(evidence.get("result"), "Recovery result")
+    source = _object(result.get("resource"), "Recovery resource")
+    if (source.get("resource_id") != resource_id
             or source.get("type") != "repo" or source.get("status") != "active"
             or not source.get("created_at")):
         raise ValueError("Historical Repo identity does not match recovery target")

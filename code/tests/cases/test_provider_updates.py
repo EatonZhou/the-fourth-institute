@@ -167,6 +167,24 @@ def test_management_version_refresh_only_observes_and_preserves_pending(monkeypa
     activate.assert_not_called()
 
 
+def test_cached_provider_observations_use_recorded_fields(monkeypatch, tmp_path):
+    _isolated(monkeypatch, tmp_path)
+    updates.STATE_ROOT.mkdir()
+    path = updates.STATE_ROOT / "provider-updates.json"
+    observations = {}
+    for provider, label in (("claude", {}), ("kimi", {"version_format": "next"}),
+                            ("dsh", {"version_format": 9})):
+        observations[provider] = {**label, "available_version": provider + "-available",
+                                  "checked_at": "2026-11-28T10:00:00Z", "check_error": ""}
+    path.write_text(json.dumps({"observations": observations}))
+    before = path.read_bytes()
+    result = updates.provider_runtime_status()
+    for provider, cached in observations.items():
+        assert result[provider]["available_version"] == cached["available_version"]
+        assert result[provider]["checked_at"] == cached["checked_at"]
+    assert path.read_bytes() == before
+
+
 def test_management_version_check_failure_is_isolated_and_safe(monkeypatch, tmp_path):
     """单个 Provider 版本查询失败不影响其他 Provider，错误不泄露上游细节
 

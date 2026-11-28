@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 53
+  number: 55
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-12T18:47:05Z"
+  updated_at: "2026-11-28T19:28:30Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -225,7 +225,7 @@ Implementation 的字段：
 | --- | --- |
 | `tau-residents.json` | TAU 模块与 Resident 的绑定 |
 | `target.json` | TAU 的测试目标（schema `tfi.portal-test-target.v1`）：明确选定的受测 Dev 部署及其期望的运行 `build_id`；缺失或无效时 TAU 不可用。环境变量 `PORTAL_TEST_TARGET_FILE` 可指定其他路径；该文件不入 Git |
-| `runs.json` | 运行索引（schema `tfi.portal-test-run-index.v1`），每条运行一行摘要 |
+| `runs.json` | 运行索引，`runs` 数组中每条运行一行摘要 |
 | `runs/<run_id>.json` | 每条运行的完整记录 |
 | `run-artifacts/<run_id>/` | 本地运行每组的完整输出和 `results.jsonl` 测试事件；历史 TAU 用例的证据 |
 
@@ -268,7 +268,7 @@ Portal 的真实状态目录（当前运行用户的 `~/.local/state/tfi-portal`
 
 ### Live 演示定义
 
-条目的 `live` 定义有两种模式：`direct` 在登记的本地真实页面执行具名适配器步骤，必须声明 `risk: "read-only"`、`adapter`、`adapter_version: 1` 和非空的 `direct_steps`（每步有 `capability`）；`sandbox` 在隔离的沙盒页面中回放 `steps`（每步有 `action`）。两种模式的 `target` 都必须是站内路径。`GET /test/api/demo` 返回登记的演示定义，未知条目返回 `404`，没有演示或定义无效返回 `400`；`GET /test/api/demo-frame` 返回沙盒页面，并附带禁止外部连接、表单和子框架的内容安全策略。演示的页面呈现见 `decision_f2a6a5dd4646`。
+条目的 `live` 定义有两种模式：`direct` 在登记的本地真实页面执行具名适配器步骤，必须声明 `risk: "read-only"`、`adapter` 和非空的 `direct_steps`（每步有 `capability`）；`sandbox` 在隔离的沙盒页面中回放 `steps`（每步有 `action`）。两种模式的 `target` 都必须是站内路径。`GET /test/api/demo` 返回登记的演示定义，未知条目返回 `404`，没有演示或定义无效返回 `400`；`GET /test/api/demo-frame` 返回沙盒页面，并附带禁止外部连接、表单和子框架的内容安全策略。演示的页面呈现见 `decision_f2a6a5dd4646`。
 
 ### 运行记录恢复与维护
 
@@ -277,7 +277,7 @@ Run 文件是真值，摘要索引不能单独证明终态或清理完成。恢�
 ### 一次测试的流程
 
 ```text
-测试源码（docstring）+ 显式用例 JSON + case_ids.json
+测试源码（docstring）+ 按目录位置识别的显式用例 JSON + case_ids.json
   → 构建目录并校验（错误条目进入 catalog_errors）
   → 查询与筛选
   → 预览：选出可运行的实现并记录源码摘要

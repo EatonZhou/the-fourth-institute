@@ -106,7 +106,7 @@ def declarations(source, projections):
         declaration = regular_file(root, (directory / DECLARATION).as_posix())
         raw = declaration.read_bytes()
         value = json.loads(raw)
-        if value.get('schema') != SCHEMA or value.get('code_repository') != repo_id or not isinstance(value.get('files'), list):
+        if not isinstance(value, dict) or value.get('code_repository') != repo_id or not isinstance(value.get('files'), list):
             raise ValueError('Projection release dependencies do not match the application repository')
         files, seen = [], set()
         for item in [*value['files'], *json_root_files(source, value.get('json_roots', []))]:

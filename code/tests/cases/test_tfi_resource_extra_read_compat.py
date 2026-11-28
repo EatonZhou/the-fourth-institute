@@ -1,4 +1,4 @@
-"""Canonical Paper/Repo readers reject deleted tags and retain authentication and encryption.
+"""Paper readers use current fields. Repo checks retain authentication and encryption.
 
 :design: decision_15aab18c0ab3
 """
@@ -81,11 +81,10 @@ def test_figure_result_alias_keeps_content_usage_and_files(figure_reader):
         "## Original explanation", usage)
 
 
-def test_figure_reader_rejects_bad_tag_and_keeps_identity_and_status_checks(figure_reader):
-    read, _ = figure_reader
-    for tag in bad_tags("paper.figure-explanation.result", 1):
-        with pytest.raises(ValueError, match="schema or Paper/Figure identity mismatch"):
-            read(figure_result(tag))
+def test_figure_reader_uses_fields_and_keeps_identity_and_status_checks(figure_reader):
+    read, usage = figure_reader
+    for tag in ("different-format-label", None):
+        assert read(figure_result(tag)) == ("## Original explanation", usage)
     valid = figure_result("tfi.paper.figure-explanation.result.v1")
     for patch in ({"paper_id": "paper_ffffffffffff"}, {"figure_id": "fig-002"}):
         with pytest.raises(ValueError, match="identity mismatch"):
@@ -115,16 +114,17 @@ def test_collector_result_alias_keeps_raw_payload_and_verified_results():
     assert (job, papers, payload) == original
 
 
-def test_collector_result_rejects_bad_tag_job_and_unverified_claims():
-    for tag in bad_tags("paper.collector.result", 1):
-        job, papers, payload = collector_case(tag)
-        with pytest.raises(ValueError, match="schema/job identity mismatch"):
-            paper_collector._validate_result(json.dumps(payload), job, {PAPER_ID}, papers)
+def test_collector_result_keeps_job_identity_and_proof():
     job, papers, payload = collector_case("tfi.paper.collector.result.v1")
-    with pytest.raises(ValueError, match="schema/job identity mismatch"):
+    with pytest.raises(ValueError, match="job identity mismatch"):
         paper_collector._validate_result(json.dumps({**payload, "job_id": "different"}), job, {PAPER_ID}, papers)
     with pytest.raises(PermissionError, match="currently authorized"):
         paper_collector._validate_result(json.dumps(payload), job, {PAPER_ID}, [])
+    for label in ({}, {"schema": "different-format-label"}):
+        raw = {key: value for key, value in payload.items() if key != "schema"}
+        parsed, results, registered = paper_collector._validate_result(json.dumps({**raw, **label}), job, {PAPER_ID}, papers)
+        assert parsed == {**raw, **label}
+        assert results[0]["paper_id"] == PAPER_ID and registered == 0
     forged = {**payload, "papers": [{"paper_id": PAPER_ID, "action": "registered"}]}
     with pytest.raises(ValueError, match="pre-existing paper"):
         paper_collector._validate_result(json.dumps(forged), job, {PAPER_ID}, papers)
@@ -141,15 +141,6 @@ def test_collector_contract_alias_still_requires_real_request_identity(monkeypat
     assert job == before
 
 
-def test_collector_contract_rejects_bad_versions_before_actor_lookup(monkeypatch):
-    monkeypatch.setattr(paper_collector, "require_actor", lambda *a: pytest.fail("invalid contract reached actor lookup"))
-    for tag in bad_tags("paper.collector", 2):
-        job = {"collector_contract": tag}
-        with pytest.raises(RuntimeError, match="current execution contract"):
-            paper_collector.run("isolated-job", backend=SimpleNamespace(_paper_collection_job_by_id=lambda job_id: job))
-        assert job == {"collector_contract": tag}
-
-
 def test_collection_start_contract_keeps_real_identity_guard(monkeypatch):
     """启动规范合同的收集任务前核对原始认证身份，缺失时不启动也不写任务"""
     from management_portal import business_tasks
@@ -164,21 +155,12 @@ def test_collection_start_contract_keeps_real_identity_guard(monkeypatch):
     assert job == before
 
 
-def test_collection_start_rejects_bad_contract_before_identity(monkeypatch):
-    monkeypatch.setattr(paper_collector, "require_actor", lambda *a: pytest.fail("bad contract reached actor"))
-    for tag in bad_tags("paper.collector", 2):
-        job = {"collector_contract": tag}
-        with pytest.raises(RuntimeError, match="current execution contract"):
-            paper_collection_jobs._start_paper_collection_task(job)
-        assert job == {"collector_contract": tag}
-
-
 @pytest.fixture
 def recovery_reader(monkeypatch):
     from management_portal import business_tasks
 
     job = {"job_id": "isolated-job", "created_by": "fixture-user", "status": "running",
-           "collector_contract": "tfi.paper.collector.v2"}
+           "collector_contract": "tfi.paper.collector.v2", "max_papers": 1, "direction": "bounded fixture"}
     current = {**job, "existing_paper_ids": [], "process_owner": {"pid": "isolated-other-owner"},
                "invocation": {"schema": "tfi.paper-resident-input.v1",
                               "resident_id": "resident_0123456789ab", "lineage_id": "lineage_0123456789ab",
@@ -212,25 +194,14 @@ def recovery_reader(monkeypatch):
     return job, current, calls, read
 
 
-def test_collection_recovery_accepts_each_contract_at_locked_read(recovery_reader):
-    """任务与加锁读取的记录都为规范合同时恢复采用加锁读取的记录，并核对输入回执与进程归属"""
+def test_collection_recovery_checks_original_input_independently_of_labels(recovery_reader):
+    """恢复采用加锁读取的任务记录，并核对原输入回执与进程归属"""
     job, current, calls, read = recovery_reader
-    job["collector_contract"] = "tfi.paper.collector.v2"
-    current["collector_contract"] = "tfi.paper.collector.v2"
+    del job["collector_contract"]
+    current["collector_contract"] = "different-format-label"
+    del current["invocation"]["schema"]
     assert read() is current
     assert calls == ["read", "receipt", "confirmed-owner"]
-
-
-def test_collection_recovery_rejects_bad_outer_and_locked_contract(recovery_reader):
-    job, current, calls, read = recovery_reader
-    for tag in bad_tags("paper.collector", 2):
-        job["collector_contract"] = tag
-        assert read() is job
-        assert calls == []
-        job["collector_contract"] = "tfi.paper.collector.v2"
-        current["collector_contract"] = tag
-        assert read() is current
-        assert calls == ["read"]
 
 
 def test_collection_recovery_retains_identity_state_and_confirmed_input_guards(recovery_reader, monkeypatch):
@@ -248,7 +219,7 @@ def test_collection_recovery_retains_identity_state_and_confirmed_input_guards(r
             current.clear()
             current.update(copy.deepcopy(baseline[1]))
     for patch in ({"input_identity_status": "unconfirmed"}, {"input_message_id": ""},
-                  {"resident_id": ""}, {"lineage_id": ""}, {"schema": "tfi.paper-resident-input.v999"}):
+                  {"resident_id": ""}, {"lineage_id": ""}, {"input_message_id": None}):
         current["invocation"] = {**baseline[1]["invocation"], **patch}
         assert read() is current
         assert calls == ["read", "receipt"]
@@ -277,11 +248,11 @@ def test_input_receipt_alias_keeps_input_identity_and_original_dictionary():
     assert unconfirmed["input_message_id"] == ""
 
 
-def test_input_receipt_rejects_bad_schema_without_changing_input():
+def test_input_receipt_rejects_missing_fields_without_changing_input():
     for tag in bad_tags("paper-resident-input", 1):
         receipt = {"schema": tag}
         original = copy.deepcopy(receipt)
-        with pytest.raises(paper_projection.PaperInputIdentityError, match="requires schema"):
+        with pytest.raises(paper_projection.PaperInputIdentityError, match="receipt fields"):
             paper_projection.input_receipt(receipt)
         assert receipt == original
 

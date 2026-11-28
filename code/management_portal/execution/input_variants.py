@@ -20,8 +20,7 @@ def validate_input_variants(request):
     spec = request.metadata.get("input_variants")
     if spec is None:
         return None
-    if (not isinstance(spec, dict) or set(spec) != {"version", "path_prompt", "materials"}
-            or type(spec["version"]) is not int or spec["version"] != 1):
+    if not isinstance(spec, dict) or spec.keys() - {"version"} != {"path_prompt", "materials"}:
         raise ValueError("Unsupported input_variants contract")
     if (request.session.mode != "stateless" or request.input_media
             or (request.service_type, request.operation) not in {
@@ -69,8 +68,7 @@ def select_input_variant(invocation, context):
     if frozen is None:
         frozen = invocation.recovery_checkpoint.get("input_variant")
     if frozen is not None:
-        if (not isinstance(frozen, dict) or type(frozen.get("version")) is not int
-                or frozen["version"] != 1
+        if (not isinstance(frozen, dict)
                 or frozen.get("execution_id") != request.execution_id
                 or frozen.get("input_fingerprint") != fingerprint
                 or frozen.get("selected") not in ("path", "full")
@@ -121,8 +119,10 @@ def input_variant_result(invocation, context, result):
             'prompt_chars': len(invocation.user_prompt), 'contains_snapshot_path': False}})
     decision = context.current_input_variant()
     summary = {key: decision[key] for key in (
-        "version", "execution_id", "input_fingerprint", "selected", "policy", "user_prompt_sha256",
+        "execution_id", "input_fingerprint", "selected", "policy", "user_prompt_sha256",
     )}
+    if "version" in decision:
+        summary["version"] = decision["version"]
     from .input_variant_trace import trace_invocation
     row = trace_invocation('result', invocation, context)
     summary.update({key: row[key] for key in ('business_ref', 'role', 'reason', 'prompt_chars', 'contains_snapshot_path')})

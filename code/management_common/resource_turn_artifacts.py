@@ -1,5 +1,4 @@
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 import difflib
 import hashlib
@@ -21,7 +20,7 @@ def content_part(changes: list[dict], *, execution_id: str, actor: str) -> dict:
     summaries = []
     truncated = False
     for change in changes:
-        if (not schema_matches(change.get("schema"), "tfi.resource-content-change.v1")
+        if (not isinstance(change, dict)
                 or change.get("execution_id") != execution_id or change.get("actor") != actor):
             raise ValueError("Resource change must belong to this execution and actor")
         before, after = change["before"], change["after"]

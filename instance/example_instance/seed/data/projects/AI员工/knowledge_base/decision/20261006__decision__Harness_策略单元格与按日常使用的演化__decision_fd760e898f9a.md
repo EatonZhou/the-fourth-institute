@@ -25,15 +25,15 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 31
+  number: 32
   created_at: "2026-10-06T10:53:38Z"
   created_by:
     user: "ET"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-24T09:40:37Z"
+  updated_at: "2026-11-28T19:47:45Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 metaness: 2
 ---
 # Harness 策略单元格与按日常使用的演化
@@ -91,7 +91,7 @@ AgentHarness 的自动策略（decision_5c62deb8253a）按信号选插件，再�
 4. 生成的计划是本 turn 的阈值权威层，保存到恢复点；运行期和观察者只计量，不再按档位收紧参数。下一 turn 根据更新后的信号重新生成计划。
 5. 信号中记下 `policy_cell`、`policy_arm`（`champion` / `challenger`）、`policy_version` 和 `policy_overrides`。效果账本按这些字段把 turn 归到单元格和组。
 
-内部实验请求只有携带完整实验标记（schema、run ID、pair ID）才能使用 `policy_overrides`，每个覆盖值必须落在允许范围内；其余请求直接拒绝。这类请求记为 `policy_arm=experiment`，不参与生产单元格评估。
+内部实验请求只有携带完整实验标记（实验类型、run ID、pair ID；同一实验类型的数字格式版本不参与选择）才能使用 `policy_overrides`，每个覆盖值必须落在允许范围内；其余请求直接拒绝。这类请求记为 `policy_arm=experiment`，不参与生产单元格评估。
 
 ## 每天的评估
 

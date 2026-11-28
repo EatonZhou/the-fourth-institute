@@ -1,4 +1,4 @@
-"""Exact namespace compatibility at the projection Python read boundaries.
+"""Projection manifests and library reads preserve content and integrity.
 
 :module: workbench.panels
 :importance: P1
@@ -111,37 +111,35 @@ def test_tfi_projection_format_compatibility_libraries_accepts_exact_tag(tmp_pat
     assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before}
 
 
-# Detailed string/type classification belongs to schema_matches tests. Each
-# reader retains representative failures plus its own error and read-only contract.
-@pytest.mark.parametrize("tag", [
-    "archive.projection.v2",
-    "tfi.projection.v3", "tfi.projection.v2.extra", "tfi.projection-libraries.v2",
-    {"schema": "tfi.projection.v2"},
-])
-def test_tfi_projection_format_compatibility_page_rejects_other_tags(tag):
+@pytest.mark.parametrize("tag", [None, "archive.projection.v2", "tfi.projection.v3"])
+def test_page_accepts_different_or_absent_label_without_rewriting(tag):
     value = _definition("tfi")
-    value["manifest"]["schema"] = tag
+    value["manifest"].pop("schema")
+    if tag is not None:
+        value["manifest"]["schema"] = tag
     before = deepcopy(value)
-    with _read_only(), pytest.raises(page.ContentTemplateError, match="清单版本"):
+    with _read_only():
         page.validate_page(value["manifest"], value["panels"], value["bindings"])
-    with _read_only(), pytest.raises(ProjectionError) as raised:
-        validate_manifest(value)
-    assert raised.value.code == "projection.manifest"
+        assert validate_manifest(value) == before
     assert value == before
 
 
-@pytest.mark.parametrize("tag", [
-    "archive.projection-libraries.v1",
-    "tfi.projection-libraries.v2", "tfi.projection-libraries.v1.extra",
-    "tfi.projection.v1", {},
-])
-def test_tfi_projection_format_compatibility_library_rejects_other_tags(tmp_path, monkeypatch, tag):
-    manifest_path, asset, _ = _library_root(tmp_path, monkeypatch, tag)
-    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in (manifest_path, asset)}
+@pytest.mark.parametrize("tag", [None, "archive.projection-libraries.v1", "tfi.projection-libraries.v2"])
+def test_library_accepts_different_or_absent_label_without_rewriting(tmp_path, monkeypatch, tag):
+    manifest_path, asset, manifest = _library_root(tmp_path, monkeypatch, tag)
+    if tag is None:
+        manifest.pop("schema")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = {path: path.read_bytes() for path in (manifest_path, asset)}
+    with _read_only():
+        entry = manifest["libraries"]["example"]["entry"]
+        assert libraries.read_library(entry) == (ASSET, "text/javascript")
+    assert {path: path.read_bytes() for path in before} == before
+    manifest["libraries"] = []
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with _read_only(), pytest.raises(ResourceOperationError) as raised:
         libraries.registry()
     assert raised.value.code == "projection.library_registry"
-    assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before}
 
 
 @pytest.mark.parametrize("namespace", NAMESPACES)

@@ -83,6 +83,15 @@ def releasing_approval(message_id: str) -> Approval | None:
     return intent.approval if intent is not None and intent.message_id == message_id else None
 
 
+def fresh_text_constraints(value: object) -> bool:
+    return (
+        isinstance(value, Mapping)
+        and value.keys() - {"version"} == {"text_only", "context"}
+        and value["text_only"] is True
+        and value["context"] == "fresh"
+    )
+
+
 def build_intent(
     resident_id: str, issuer: str, message: Mapping[str, Any], *, context_policy: str | None,
     execution_constraints: Mapping[str, Any] | None, business_ref: str,
@@ -104,13 +113,10 @@ def build_intent(
     if context not in {"session", "fresh"}:
         raise ValueError("context_policy 必须是 session 或 fresh")
     if execution_constraints is not None:
-        if (not isinstance(execution_constraints, Mapping) or context != "fresh"
-                or dict(execution_constraints) != {"version": 1, "text_only": True, "context": "fresh"}
-                or type(execution_constraints.get("version")) is not int
-                or execution_constraints.get("text_only") is not True
+        if (not fresh_text_constraints(execution_constraints) or context != "fresh"
                 or not body.get("content_parts")
                 or any(part.get("type") != "text" for part in body["content_parts"])):
-            raise ValueError("execution_constraints 要求 fresh 上下文和明确的 v1 纯文本输入")
+            raise ValueError("execution_constraints 要求 fresh 上下文和明确的纯文本输入")
     canonical = json.dumps({
         "message": body, "context_policy": context,
         "execution_constraints": execution_constraints, "business_ref": business_ref or "",

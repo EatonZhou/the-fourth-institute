@@ -17,6 +17,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from .society_service.resident_prepared_input_admission import fresh_text_constraints
 from . import isa_client
 from .hatg.contracts import InstructionError
 from .society_service import SocietyServiceUnavailable
@@ -222,8 +223,8 @@ class WorkflowBindings:
                 raise ValueError("目标 Effect 配置不属于此业务模板")
         else:
             desired_effect = _deliver_effect_config(prompt, execution_constraints=execution_constraints)
-        if execution_constraints is not None and (context_policy != 'fresh' or execution_constraints != {'version': 1, 'text_only': True, 'context': 'fresh'}):
-            raise ValueError('Constrained workflow requires v1 text_only and fresh')
+        if execution_constraints is not None and (context_policy != 'fresh' or not fresh_text_constraints(execution_constraints)):
+            raise ValueError('Constrained workflow requires text_only and fresh')
         if context_policy not in (None, "session", "fresh"):
             raise ValueError("工作流 context_policy 必须为 session 或 fresh")
         identity = hashlib.sha256(json.dumps([lineage_id, resident_id, name]).encode()).hexdigest()
@@ -249,7 +250,7 @@ class WorkflowBindings:
             else:
                 parts = deliver_script_parts(source)
                 effect_current = execution_constraints is None or (
-                    parts and parts[2].get("execution_constraints") == execution_constraints
+                    parts and fresh_text_constraints(parts[2].get("execution_constraints"))
                 )
             if policy_current and effect_current:
                 return binding
@@ -309,7 +310,7 @@ class WorkflowBindings:
             else:
                 if execution_constraints is not None:
                     fixed = deliver_script_parts(str((components[effect].get("config") or {}).get("script") or ""))
-                    if not fixed or fixed[2].get("execution_constraints") != execution_constraints:
+                    if not fixed or not fresh_text_constraints(fixed[2].get("execution_constraints")):
                         raise ValueError("Existing Effect must explicitly declare execution_constraints before use")
                 self._keep_prompt_current(actor, lineage_id, identity, state, components[effect], prompt)
             if include_envelope is not None or context_policy is not None:

@@ -241,3 +241,26 @@ listenLocal(server, process.argv[2], {tcp:process.argv[4] === 'True' ? undefined
         if process.poll() is None:
             process.kill()
         process.communicate(timeout=3)
+
+
+@pytest.mark.parametrize("tag", [None, "archive.local-ipc.v9"])
+def test_authenticated_client_uses_rendezvous_without_schema_gate(tmp_path, tag):
+    path = tmp_path / "endpoint"
+    with LocalListener(path, transport="tcp") as listener:
+        record = json.loads(path.read_text())
+        record.pop("schema")
+        if tag is not None:
+            record["schema"] = tag
+        path.write_text(json.dumps(record))
+        def receive():
+            connection, _ = listener.accept()
+            with connection:
+                connection.sendall(b"ok")
+
+        thread = threading.Thread(target=receive, daemon=True)
+        thread.start()
+        with connect_local(path, transport="tcp", timeout=1) as connection:
+            assert connection.recv(2) == b"ok"
+        thread.join(timeout=1)
+        assert not thread.is_alive()
+        assert json.loads(path.read_text()) == record

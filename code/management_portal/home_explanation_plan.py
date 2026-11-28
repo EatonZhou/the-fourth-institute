@@ -337,11 +337,11 @@ def _number(value, low, high):
 
 
 def validate(value):
-    if not isinstance(value, dict) or value.get('schema') != 'portal-explanation-video/v1':
+    if not isinstance(value, dict):
         raise ValueError('不支持的视频生成计划')
     # The envelope may carry producer annotations. Only the validated render
     # fields below cross into the renderer; annotations are never read/executed.
-    result = {'schema': value['schema'], 'title': _text(value.get('title'), 100)}
+    result = {'title': _text(value.get('title'), 100)}
     nodes, scenes = value.get('nodes', []), value.get('scenes')
     if not isinstance(nodes, list) or len(nodes) > 16 or not isinstance(scenes, list) or not 1 <= len(scenes) <= 24:
         raise ValueError('计划最多16个节点、1–24个阶段')

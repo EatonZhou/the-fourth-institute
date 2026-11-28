@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from management_common.format_tags import schema_matches
 from management_portal.test_framework.catalog_metadata import aspects_for, importance_for, module_for
 from management_portal.test_framework.models import (ASPECTS, IMPLEMENTATION_RISKS, IMPORTANCE, LIFECYCLES, CatalogError, TestCase,
                                     design_point_ref)
@@ -176,11 +175,13 @@ def source_paths(root: Path) -> list[Path]:
     return sorted(cases_root.glob("test_*.py"))
 
 
+DECLARATIVE_TAU_SOURCES = ("tau_cases.json", "spec_design_cases.json")
+
+
 def explicit_paths(root: Path) -> list[Path]:
     cases_root = root / "tests" / "cases"
     return [path for path in (
-        cases_root / "tau_cases.json",
-        cases_root / "spec_design_cases.json",
+        *(cases_root / name for name in DECLARATIVE_TAU_SOURCES),
         *sorted((cases_root / "design_live").glob("*.json")),
     ) if path.is_file()]
 
@@ -300,13 +301,13 @@ def derive_case(test: SourceTest, file_doc: Doc, case_id: str, live: Any,
     return case, errors
 
 
-def _read_json(path: Path, schema: str | None = None) -> dict[str, Any]:
+def _read_mapping(path: Path, field: str) -> dict[str, Any]:
     if not path.is_file():
         return {}
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or (schema and not schema_matches(raw.get("schema"), expected=schema)):
-        raise CatalogError(f"{path.name} 必须使用 {schema}")
-    return raw
+    if not isinstance(raw, dict) or not isinstance(raw.get(field), dict):
+        raise CatalogError(f"{path.name} 必须包含 {field} 映射")
+    return raw[field]
 
 
 def explicit_cases(root: Path) -> list[dict[str, Any]]:
@@ -320,12 +321,6 @@ def _explicit_cases(paths: list[Path]) -> list[dict[str, Any]]:
         if not isinstance(raw, dict) or not isinstance(raw.get("cases"), list):
             raise CatalogError(f"{path}：显式目录必须包含 cases 数组")
         is_live_source = path.parent.name == "design_live"
-        expected_schema = "tfi.portal-design-live-cases.v1" if is_live_source else {
-            "tau_cases.json": "tfi.portal-tau-cases.v1",
-            "spec_design_cases.json": "tfi.portal-spec-design-cases.v1",
-        }[path.name]
-        if not schema_matches(raw.get("schema"), expected=expected_schema):
-            raise CatalogError(f"{path}：显式目录必须使用 {expected_schema}")
         for item in raw["cases"]:
             case = TestCase.parse(item)
             if is_live_source and (not case.design_point_ref or not case.live):
@@ -358,7 +353,7 @@ def _parsed(path: Path, root: Path) -> SourceFile:
 
 
 def read_case_ids(root: Path) -> dict[str, str]:
-    return dict(_read_json(case_ids_path(root), "tfi.test-case-ids.v1").get("ids", {}))
+    return dict(_read_mapping(case_ids_path(root), "ids"))
 
 
 def effective_case_ids(pins: dict[str, str], entrypoints: set[str]) -> tuple[dict[str, str], dict[str, str]]:
@@ -405,7 +400,7 @@ def build_catalog(root: Path) -> Catalog:
         catalog.errors.append({"resource_id": "explicit", "error": str(exc)[:1000]})
     try:
         pins = read_case_ids(root)
-        live = _read_json(live_cases_path(root), "tfi.portal-live-cases.v1").get("implementations", {})
+        live = _read_mapping(live_cases_path(root), "implementations")
     except (CatalogError, ValueError, OSError) as exc:
         pins, live = {}, {}
         catalog.errors.append({"resource_id": "catalog", "error": str(exc)[:1000]})

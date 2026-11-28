@@ -29,7 +29,7 @@ def records(tmp_path, monkeypatch):
     with store.writer('resident', SOURCE_COLLECTION) as writer:
         writer.put('resident', RID, public)
         writer.put(SOURCE_COLLECTION, RID, dict(schema='archive.domain-tombstone-source.v2',
-                   resource_id=RID, deleted_at=TIME, source_fingerprint='b' * 64))
+                   resource_id=RID, deleted_at=TIME, source_fingerprint='invalid-digest'))
     notifications = []
     monkeypatch.setattr(registry_store, 'announce_registry_changes', lambda *a, **kw: notifications.append((a, kw)))
     tmp_path.chmod(0o700)
@@ -240,3 +240,25 @@ def test_archive_failure_and_outer_rollback_do_not_publish_any_mutation(records)
             raise RuntimeError('outer abort')
     assert api().inspect_resident_memo(store, RID) == before
     assert notifications == []
+
+
+@pytest.mark.parametrize('label', [None, 'tfi.domain-tombstone-source.v2', 'arbitrary'])
+@pytest.mark.parametrize('intact_digest', [False, True])
+def test_memo_labels_cannot_prove_corruption_or_authority(records, label, intact_digest):
+    store = records[0]
+    with store.writer(SOURCE_COLLECTION) as writer:
+        source = writer.get(SOURCE_COLLECTION, RID)
+        source.pop('schema', None)
+        if label is not None:
+            source['schema'] = label
+        source['source_fingerprint'] = 'b' * 64 if intact_digest else 'invalid-digest'
+        writer.put(SOURCE_COLLECTION, RID, source)
+    before = api().inspect_resident_memo(store, RID)
+    if intact_digest:
+        with pytest.raises(ValueError, match='requires original evidence'):
+            perform(records, before)
+        assert api().inspect_resident_memo(store, RID) == before
+        assert not records[3].exists()
+    else:
+        assert perform(records, before)['proof_recovered'] is False
+        assert json.loads(records[3].read_text())['before'] == before

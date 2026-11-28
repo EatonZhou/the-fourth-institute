@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 48
+  number: 51
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T06:12:11Z"
+  updated_at: "2026-11-28T19:28:30Z"
   updated_by:
     user: ""
-    agent: "resident_83d75ad3a6c7"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -72,6 +72,16 @@ Workspace ID 标识目录资源，路径是该资源当前的位置。自有归�
 `workspace.workspaces` 是 Workspace 身份、位置、生命周期的唯一真值，目录来源登记按《目录与路径协议》（decision_4aa13bc21e8e）处理。活跃路径有唯一索引；同一真实目录重复登记返回同一个 ID。路径规范化后保存，拒绝相对路径及文件系统根目录。已删除身份不能复活；资源查询从表投影，搜索索引可以重建。
 
 `resource_registry.registry_documents` 不再保存 Workspace 正文或来源副本。通用资源接口保留 workspace 类型与嵌套文件地址，直接适配专表。关系、权限及展示信息从各自的责任方读取。
+
+### Workspace 根目录互斥
+
+不同活跃 Workspace 的实体根不得嵌套：一个根不能是另一个根的祖先或后代。目录边界按当前文件系统解析得到的真实路径比较，同时检查两个方向；不能只比较字符串前缀、只查候选目录的父级，或用符号链接和路径别名规避检查。创建目标尚不存在时，解析其已存在的最近祖先并保留剩余路径，在实际创建或移动提交前重新确认解析结果。无法可靠确认真实边界时拒绝变更，不将无法读取解释为没有重叠。
+
+创建、登记和迁移使用同一目录约束。在目录协调锁与相应资源事务内，复核目标路径、所有受影响的活跃 Workspace 根及在途目标占位，防止两个并发请求各自检查通过后产生重叠。相同真实目录沿既有身份复用规则返回同一 Workspace ID，不建立第二个身份；不能把祖先或后代目录当作同一目录复用。权限检查及个人私有边界保持，错误不得向无权调用者透露其他 Workspace 的路径、身份或内容。
+
+Workspace 内可以有普通业务子目录，也可以通过同一 Workspace ID 加相对路径引用文件或目录；这些子目录不因此成为新的 Workspace。Resident Folder、Lineage Folder 等系统容器与 Workspace 根是不同概念，容器包含 Workspace 不等于 Workspace 之间可以嵌套。
+
+已有重叠登记不构成新增或迁移时的例外。整改应通过正式目录迁移将各 Workspace 根分离，保持其稳定 ID、资料、使用绑定和归属，并同步路径、资源索引及运行依赖；不得以撤销重建身份、删除子登记或丢弃资料代替整改。旧物理入口退役后不留下兼容软链接或其他隐式入口。未完成整改前仍按各资源的当前权限保护资料，不通过父目录扩大对子资源的访问权。
 
 ### 名称更新与版本冲突
 
@@ -151,11 +161,13 @@ Workspace 根地址统一导航到 `/lineage?workspace=<workspace_id>`。页面�
 
 ### 执行前的检查
 
-校验 Resident 活跃、自有引用存在、路径符合 Lineage 布局。Workspace 不存在或已删除时明确失败。迁移独立执行，v35 到 v36 的预演与正式应用使用相同事务；合并重复活跃路径、迁移归属和绑定、清除旧 Workspace JSON 后校验完整 schema。启动只接受新 schema，不自动迁移或保留双写。
+校验 Resident 活跃、自有引用存在、路径符合 Lineage 布局。Workspace 不存在或已删除时明确失败。启动时校验 Workspace 登记与绑定的结构，结构不完整时停止启动。
 
-### 实现来源与入口定位
+### 命令环境中的 Workspace 路径
 
-Workspace 绑定由 `lineage_workspace_binding.py#mount_reference`、`resident_workspace_domain.py#add_resident_reference_workspace` 和 `resident_workspace_storage.py#replace_bindings` 实现。`resident_domain.py` 是重导出这些操作的聚合入口；`workspace_contracts.py` 定义聊天附件缓存、大小与图片校验条件，不实现绑定关系。入口与附件合同作为关联说明保留，绑定的实现来源只列实际负责的文件。
+每轮开始时，执行服务根据当前 Resident 的自有 Workspace 和额外绑定生成路径变量。每个 Workspace 以稳定 ID 对应一个 `PORTAL_WORKSPACE_<大写 ID 后缀>` 变量，值为登记的绝对路径。名称和绑定顺序变化时，变量名保持稳定。
+
+`PORTAL_RESIDENT_WORKSPACE` 指向自有 Workspace。已绑定的目录与所在团队或项目的规范工作目录匹配时，分别提供 `PORTAL_LINEAGE_WORKSPACE` 和 `PORTAL_PROJECT_WORKSPACE`。下一轮使用更新后的绑定，移除已解绑目录的变量。路径变量仅供命令定位文件，读写仍由资源权限与执行沙箱决定。
 
 ### Workspace 显式注销
 
@@ -165,7 +177,6 @@ Workspace 注销的来源、区域内外目录与嵌套登记范围按《目录�
 
 Workspace 注销提交、后台文件清理、持久重试与进度回执按《目录与路径协议》（decision_4aa13bc21e8e）处理。提交前在事务中仅锁定精确目标活态行并重新鉴权，不锁整张 Workspace 表；范围与依赖由领域权威记录取得，不以搜索索引判断；提交后的索引确认继续使用通用 ResourceService 回执。
 
-实现与测试：`resources/providers/workspace.py`、`resources/workspace_dependencies.py`、`society_service/resident_workspace_deletion.py`、`tests/cases/test_workspace_unregistration.py`。
 
 ### 显式保留文件的 Workspace 注销
 
@@ -173,11 +184,11 @@ Workspace 注销提交、后台文件清理、持久重试与进度回执按《�
 
 保留模式仍要求真实调用者对目标拥有 `@admin`，并遵守个人私有边界和版本前提。在目录协调锁和目标行锁内重新核验：Workspace 仍活跃且目录属于自身，没有 Resident 自有引用或额外使用绑定，目录依赖完整就绪。该 Workspace 不得仍拥有其他目录产物或被其他目录依赖其身份。待提交身份依赖由 Society 与 Creation owner 在同一事务中核对，包括物理目录树外的依赖，结果为依赖、独立或未知；只有独立可以继续。原登记位置及当前解析位置与占位同址、被占位覆盖，或路径别名及证据无法确认时仍拒绝。严格子目录中的占位仅在权威 owner 完整证明不依赖目标 Workspace 身份时原样保留，不因物理包含关系取消、解锁或转交该操作；未知写入方及旧记录缺材料不得视为独立。关系来自当前领域权威登记，不以搜索结果、目录为空或已提交绑定为零替代；任何不满足项均在提交前失败。
 
-Creation 在发布目标和 staging 占位前，同事务保存带版本的完整 Workspace 身份依赖声明，独立于原请求 payload；重试不得改变声明，旧缺失声明保留未知，不伪造历史回填。登记、Fork 和 Handoff 生产者冻结显式、继承及来源依赖，并在提交时核对实际使用；默认绑定须冻结，或由 owner 在原事务按固定归属与路径证明不会依赖待退役的自有 Workspace。新占位与退役共享目录锁，实际绑定落表前仍须确认 Workspace 活跃，外键存在不等于未删除。完整声明仅用于依赖证明，不授予资源权限；未知仍阻止父登记退役。
+Creation 在发布目标和 staging 占位前，同事务保存完整 Workspace 身份依赖声明，独立于原请求 payload。声明必须含规范、排序且去重的 workspace_ids 数组；缺少该字段、结构非法或 NULL 均不能证明独立。version 只是自述标签，不参与读取或重试判定，也不因此改写原声明。重试核对同一依赖集合，不能增加或减少身份；实际绑定仍须在原事务核验活态与现有绑定栅栏。旧缺失声明保留未知，不伪造历史回填。登记、Fork 和 Handoff 生产者冻结显式、继承及来源依赖，并在提交时核对实际使用；默认绑定须冻结，或由 owner 在原事务按固定归属与路径证明不会依赖待退役的自有 Workspace。新占位与退役共享目录锁，实际绑定落表前仍须确认 Workspace 活跃，外键存在不等于未删除。完整声明仅用于依赖证明，不授予资源权限；未知仍阻止父登记退役。
 
 旧请求的正常恢复与父登记退役判断分开：只有原操作键、真实发起人、资源身份、生命周期和原请求内容精确匹配，且原操作尚未终态时，owner 才可沿原 NULL 声明恢复；源 Workspace 与最终实际绑定仍在原锁内核验活跃，声明不回填。旧库补列仅由正常 owner 初始化执行；只读依赖检查不建表、不补列，缺少证明仍返回未知。
 
-独立资源与父目录的物理包含关系不构成父身份的拥有关系。同址或嵌套登记拥有独立归属时，保留模式只退休目标 Workspace；子资源登记、使用绑定、目录归属、文件及符号链接全部保持，不级联移除、不转移归属，也不解除他人绑定。真正依赖目标身份的目录产物须先由其 owner 处理，不能凭路径独立推定可退休。
+独立资源与父目录的物理包含关系不构成父身份的拥有关系。历史同址或嵌套登记拥有独立归属时，保留模式只退休目标 Workspace；子资源登记、使用绑定、目录归属、文件及符号链接全部保持，不级联移除、不转移归属，也不解除他人绑定。真正依赖目标身份的目录产物须先由其 owner 处理，不能凭路径独立推定可退休。
 
 成功在同一事务中退休这一身份、撤销其权限资源登记，保存调用者、时间、原位置、当前解析位置及保留文件决定；清理范围和文件清理任务均为空。不排入该资源的讨论投影自动回收，避免讨论 Resident 删除间接清理其工作目录；现有讨论与关联历史保留，保留历史不授予已注销资源的访问权。审计明确记录未退休子登记及保留独立登记、讨论投影的决定，不以零退休子项数冒充不存在嵌套登记。
 

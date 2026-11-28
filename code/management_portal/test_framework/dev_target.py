@@ -20,7 +20,6 @@ from management_portal.test_framework.catalog import ROOT
 
 
 EXPECTED_DEPLOYMENT = "dev"
-EXPECTED_PAGE_FINGERPRINT = "component-v2"
 from management_portal.test_framework.compatibility import test_actor, test_identity
 
 EXPECTED_ACTOR = test_actor()
@@ -97,8 +96,8 @@ def resolve_test_target(target_file: Path | None = None) -> PortalDeployment:
     path = Path(target_file) if target_file is not None else test_target_file()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict) or payload.get("schema") != "tfi.portal-test-target.v1":
-            raise ValueError("expected tfi.portal-test-target.v1")
+        if not isinstance(payload, dict):
+            raise ValueError("expected a test target object")
         deployment = PortalDeployment.from_payload(payload.get("deployment"))
         if not deployment.build_id:
             raise ValueError("target requires the expected running build_id")
@@ -308,9 +307,9 @@ class DevTargetVerifier:
         match = re.search(r'data-test-workbench-version=["\']([^"\']+)["\']', html)
         fingerprint = match.group(1) if match else ""
         observed["page_fingerprint"] = fingerprint
-        if fingerprint != EXPECTED_PAGE_FINGERPRINT:
+        if not re.search(r"""<section\b[^>]*\s+id\s*=\s*(["'])wallTestView\1""", html):
             raise DevTargetError(
-                "所选测试实例 的测试页面没有提供要求的组件指纹。",
+                "所选测试实例的测试页面缺少 Test 组件。",
                 details=observed,
             )
 

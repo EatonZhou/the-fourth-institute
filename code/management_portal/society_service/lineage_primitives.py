@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
-
 import hashlib
 import json
 import math
@@ -643,9 +641,6 @@ def normalize_packet(raw: object) -> Packet:
     )
     if unknown:
         raise ValueError("Packet 不接受字段：" + "、".join(unknown))
-    schema = _text(item.get("schema"), 80)
-    if schema and not schema_matches(schema, "tfi.hatg-packet.v1"):
-        raise ValueError("Packet schema 无效")
     key = _text(item.get("key") or "default", MAX_PACKET_KEY_CHARS).lower()
     if not _PACKET_KEY_RE.fullmatch(key):
         raise ValueError(

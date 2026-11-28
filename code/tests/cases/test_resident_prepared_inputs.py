@@ -143,9 +143,9 @@ def test_prepared_messages_reject_service_and_require_fixed_identity_and_real_wo
         prepared.prepare(resident_id, issuer, _message(message_id=""))
     with pytest.raises(ValueError, match="即时命令"):
         prepared.prepare(resident_id, issuer, _message("/status"))
-    with pytest.raises(ValueError, match="v1"):
+    with pytest.raises(ValueError, match="纯文本"):
         prepared.prepare(resident_id, issuer, _message(), context_policy="fresh",
-                         execution_constraints={"version": True, "context": "fresh", "text_only": True})
+                         execution_constraints={"version": True, "context": "fresh", "text_only": 1})
 
 
 def test_concurrent_prepare_has_global_winner(parties, monkeypatch):

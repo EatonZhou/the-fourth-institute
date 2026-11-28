@@ -11,7 +11,10 @@ created was orphaned.  Two store instances stand in for two processes here.
 """
 from __future__ import annotations
 
+import json
 import threading
+
+import pytest
 
 from management_portal.test_framework.tau_residents import TauResidentAssignments
 
@@ -62,3 +65,17 @@ def test_nested_use_within_one_process_does_not_wait_for_itself(tmp_path):
         assert store.assignment("module.one")["module_id"] == "module.one"
         store.record_identity("module.one", resident_id="resident_cccccccccccc", lineage_id="lineage_cccccccccccc")
     assert store.assignment("module.one")["resident_id"] == "resident_cccccccccccc"
+
+
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_assignment_uses_existing_slot_independently_of_format_label(tmp_path, label):
+    path = tmp_path / "tau-residents.json"
+    slot = {"module_id": "module.one", "slot_id": "persisted-slot"}
+    contents = json.dumps({**label, "assignments": {"module.one": slot}})
+    path.write_text(contents)
+    store = TauResidentAssignments(path)
+    assert store.assignment("module.one") == slot
+    assert path.read_text() == contents
+    path.write_text(json.dumps({**label, "assignments": []}))
+    with pytest.raises(RuntimeError, match="映射结构无效"):
+        store.assignment("module.one")

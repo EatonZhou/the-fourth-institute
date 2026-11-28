@@ -91,8 +91,8 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
         with c.cursor(row_factory=psycopg.rows.tuple_row) as cursor:
             assert verify_frozen(cursor)['passed']
         if started:
-            # SocietyService performs this real migration at startup, before
-            # an administrator can run the repair on an installed instance.
+            # Opening stored runtime before the explicit repair must leave
+            # existing source checkpoints unchanged.
             from management_portal.distribution.initialization import _TargetDatabase
             from management_portal.society_service import lineage_program_runtime as runtime
 
@@ -104,7 +104,10 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
                         return fn(cursor)
 
             monkeypatch.setattr(runtime, 'get_lineage_data_store', lambda: SimpleNamespace(database=Database(c, 'lineage')))
-            assert runtime.migrate_stored_runtime()['migrated'] > 0
+            before = c.execute('SELECT lineage_id,source_id,checkpoint_json FROM lineage.event_source_progress ORDER BY lineage_id,source_id').fetchall()
+            assert before
+            assert isinstance(runtime.read_runtime(before[0]['lineage_id']), dict)
+            assert c.execute('SELECT lineage_id,source_id,checkpoint_json FROM lineage.event_source_progress ORDER BY lineage_id,source_id').fetchall() == before
         if old_ledger:
             c.execute('CREATE SCHEMA distribution_installation')
             c.execute('CREATE TABLE distribution_installation.feature_initializations(id TEXT PRIMARY KEY,evidence JSONB NOT NULL)')

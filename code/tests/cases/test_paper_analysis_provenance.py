@@ -62,6 +62,31 @@ def test_refresh_preserves_body_timestamp_selection_and_failed_job(saved, has_mo
     assert result["usage"]["generation_source"]["input_message_id"] == state["message_id"]
 
 
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_refresh_validates_paper_identity_with_optional_format_label(saved, label):
+    original, _, _, _, _, payload, root, before = saved
+    _, header, body = before.split("---", 2)
+    metadata = yaml.safe_load(header)
+    del metadata["schema"]
+    metadata.update(label)
+    path = root / "analysis.md"
+    updated = "---\n" + yaml.safe_dump(metadata) + "---" + body
+    path.write_text(updated)
+    payload["expected_analysis_sha256"] = hashlib.sha256(updated.encode()).hexdigest()
+    jobs.refresh_deep_read_provenance(payload, "current-caller")
+    after = yaml.safe_load(path.read_text().split("---", 2)[1])
+    assert after["paper_id"] == original["paper_id"]
+    assert after.get("schema") == label.get("schema")
+
+    after["paper_id"] = "paper_000000000000"
+    wrong = "---\n" + yaml.safe_dump(after) + "---" + body
+    path.write_text(wrong)
+    payload["expected_analysis_sha256"] = hashlib.sha256(wrong.encode()).hexdigest()
+    with pytest.raises(ValueError, match="provenance header"):
+        jobs.refresh_deep_read_provenance(payload, "current-caller")
+    assert path.read_text() == wrong
+
+
 @pytest.mark.parametrize("failure", ["permission", "revoked", "digest", "newer", "input", "reply", "access"])
 def test_refresh_rejects_stale_or_unauthorized_provenance(saved, monkeypatch, failure):
     original, records, result, state, reply, payload, root, before = saved

@@ -328,12 +328,6 @@ def _sync_template_structure() -> dict[str, Any]:
     return familize.sync_all_generated_structure()
 
 
-def _migrate_stored_runtime() -> dict[str, Any]:
-    from . import lineage_program_runtime
-
-    return lineage_program_runtime.migrate_stored_runtime()
-
-
 def _domain_handler(domain: str, method: str) -> Any:
     operation = operation_contract(domain, method)
     return getattr(import_module(operation.implementation), method)
@@ -629,9 +623,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 _TIMER_LEASE_HOLDER, ttl_seconds=270,
             ),
             sync_templates=_sync_template_structure,
-            # The instance that syncs published templates also migrates stored
-            # runtime: Dev may run an unpublished normalization rule.
-            migrate_runtime=_migrate_stored_runtime,
         )
         set_execution_cancellation_handler(self.coordinator.notify_execution_cancellation)
         set_execution_wake_handler(self.coordinator.notify_resident)

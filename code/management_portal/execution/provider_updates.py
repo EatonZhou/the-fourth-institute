@@ -951,7 +951,7 @@ def provider_runtime_status(*, refresh=False):
     result = {}
     for provider, runtime in declared.items():
         observed = (state.get("observations") or {}).get(provider) or {}
-        if provider in {"claude", "kimi", "dsh"} and observed.get("version_format") != 2:
+        if not isinstance(observed, dict):
             observed = {}
         try:
             installed = runtime.version_label(runtime.installed(), installed=True)

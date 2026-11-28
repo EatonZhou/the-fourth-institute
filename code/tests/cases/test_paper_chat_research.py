@@ -91,7 +91,7 @@ def test_final_resolver_all_materials_or_nothing_and_target_actor(monkeypatch):
     with research.presentation_store.database().transaction() as db:
         research._put(db, 'alice', research.SLOTS, key, {'state': 'bound', 'resident_id': 'resident_one', 'materials_workspace_id': 'workspace_private'})
     doc = {'paper_id': 'paper_000000000001', 'attachment_id': 'a', 'attachment_version': 'v1'}
-    ref = {'type': 'paper.research', 'version': 1, 'slot_id': key, 'expected_principal': 'alice', 'documents': [doc]}
+    ref = {'type': 'paper.research', 'version': 33, 'slot_id': key, 'expected_principal': 'alice', 'documents': [doc]}
     calls = []
     monkeypatch.setattr(research, '_document', lambda actor, document: calls.append((actor, document)) or document)
     snapshot = research.resolve_reference(actor='alice', target_resident_id='resident_one', reference=ref)

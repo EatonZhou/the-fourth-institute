@@ -22,7 +22,7 @@ const interaction = put('interaction.html', `<!doctype html><html lang="zh"><met
 const plan = put('video-plan.json', JSON.stringify({ title: '查询、匹配、汇总' }), 'application/json');
 const captions = put('captions.vtt', 'WEBVTT\n\n00:00.000 --> 00:02.500\n查询与键匹配，再按权重汇总。\n', 'text/vtt');
 const transcript = put('transcript.txt', '先比较查询和键。接着归一化权重，最后汇总各位置的值。');
-const base = { schema: 'portal-explanation/v1', revision: 1, title: '注意力：每个词，带着问题寻找信息',
+const base = { revision: 1, title: '注意力：每个词，带着问题寻找信息',
   summary: '匹配得到权重，权重决定信息怎样汇入当前词。先动手，再回看计算过程。',
   video_plan: plan, interaction: { ...interaction, title: '改变匹配，观察信息的分配', height: 360 }, supplement,
   sources: [{ label: '原理说明', url: 'https://example.org/paper' }] };

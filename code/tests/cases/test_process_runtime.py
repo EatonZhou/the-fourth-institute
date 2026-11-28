@@ -313,3 +313,19 @@ def test_posix_refuses_to_kill_callers_process_group():
         pytest.skip("POSIX group safety")
     with pytest.raises(ValueError, match="unowned process group"):
         runtime.terminate_process_tree(os.getpgrp())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process lifetime receipt")
+@pytest.mark.parametrize("tag", [None, 9])
+def test_native_lifetime_uses_process_identity_without_version_gate(tag):
+    from management_common import _process_posix as posix
+
+    receipt = posix.lifetime_receipt(os.getpid())
+    receipt.pop("version")
+    if tag is not None:
+        receipt["version"] = tag
+    assert runtime.native_lifetime_alive({**receipt, "platform": "win32"})
+    assert runtime.native_lifetime_alive({**receipt, "namespace": None})
+    assert runtime.native_lifetime_alive({**receipt, "boot": "unknown"})
+    assert runtime.native_lifetime_alive({**receipt, "start": "unknown"})
+    assert not runtime.native_lifetime_alive({**receipt, "start": str(int(receipt["start"]) + 1)})

@@ -1,4 +1,4 @@
-"""测试框架只接受规范格式标签，保留原始摘要、身份与写入格式。
+"""测试框架按当前结构读取，保留原始摘要、身份与写入格式。
 
 :module: operations.test-framework
 :risk: no-external-side-effects
@@ -71,7 +71,7 @@ def reader(request, tmp_path):
         else:
             implementation = Implementation.parse(case["implementations"][0], CASE_ID).public()
             def read():
-                # Catalog loading and source fingerprinting enforce the same tag.
+                # Catalog loading and source fingerprinting share the source classification.
                 explicit_cases(tmp_path)
                 return source_digests(CASE_ID, implementation, tmp_path)
             expected = implementation
@@ -85,10 +85,12 @@ def write_document(path, document):
     return path.read_bytes()
 
 
-def test_framework_reads_exact_namespace_without_rewriting(reader, tmp_path):
-    """仅规范标签可读，原始文件、用例身份和摘要语义保持。"""
+@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
+def test_framework_reads_current_fields_without_rewriting(reader, tmp_path, label):
+    """按结构读取，保留原始文件、用例身份与摘要。"""
     tag, path, document, read, expected = reader
-    document["schema"] = f"tfi.{tag}.v1"
+    document.pop("schema")
+    document.update(label)
     original = write_document(path, document)
     result = read()
     assert path.read_bytes() == original
@@ -107,19 +109,6 @@ def test_framework_reads_exact_namespace_without_rewriting(reader, tmp_path):
         assert result == expected
 
 
-# Each reader must enforce the shared predicate; lexical/type variants belong
-# to test_format_tag_compatibility rather than a reader × spelling product.
-@pytest.mark.parametrize("bad", ["archive.{tag}.v1", "tfi.{tag}.v2"])
-def test_framework_rejects_other_tags_and_versions_without_rewriting(reader, bad):
-    """每个读取入口都拒绝旧前缀和不匹配版本，且不改写原文件。"""
-    tag, path, document, read, _ = reader
-    document["schema"] = bad.format(tag=tag) if isinstance(bad, str) else bad
-    original = write_document(path, document)
-    with pytest.raises(RuntimeError if tag == "test-run-index" else CatalogError):
-        read()
-    assert path.read_bytes() == original
-
-
 def test_framework_keeps_non_schema_validation(reader):
     """规范标签不放宽运行列表、Live 前提或实现身份验证。"""
     tag, path, document, read, _ = reader
@@ -133,10 +122,21 @@ def test_framework_keeps_non_schema_validation(reader):
     else:
         document["cases"][0]["implementations"][0]["id"] = "different-implementation"
     original = write_document(path, document)
-    error = {"test-run-index": RuntimeError, "test-case-ids": TypeError}.get(tag, CatalogError)
+    error = {"test-run-index": RuntimeError}.get(tag, CatalogError)
     with pytest.raises(error):
         read()
     assert path.read_bytes() == original
+
+
+def test_tau_source_classification_uses_repository_owned_location(tmp_path):
+    path = tmp_path / "other" / "tau_cases.json"
+    path.parent.mkdir()
+    source = path.relative_to(tmp_path).as_posix()
+    case = declaration(source)
+    write_document(path, {"schema": "tfi.portal-tau-cases.v1", "cases": [case]})
+    implementation = Implementation.parse(case["implementations"][0], CASE_ID).public()
+    with pytest.raises(CatalogError):
+        source_digests(CASE_ID, implementation, tmp_path)
 
 
 def test_run_index_writer_still_emits_legacy_format(tmp_path):

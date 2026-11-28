@@ -1,4 +1,4 @@
-"""Versioned evidence issued by the authenticated internal projection boundary."""
+"""Evidence issued by the authenticated internal projection boundary."""
 import hashlib
 import json
 from collections.abc import Mapping
@@ -25,27 +25,25 @@ def tombstone_source(descriptor):
 
 
 def same_descriptor(left, right):
-    """Compare canonical v2 descriptors exactly; payloads stay intact."""
-    schema = "tfi.collaboration-descriptor.v2"
+    """Exact accepted event identity; no required format label."""
     return (isinstance(left, Mapping) and isinstance(right, Mapping)
-            and left.get("schema") == schema
-            and right.get("schema") == schema
+            and isinstance(left.get("resource_id"), str) and bool(left["resource_id"])
             and left == right)
 
 
 def matches_tombstone_source(source, descriptor):
-    """Match only the canonical v2 proof of this exact descriptor."""
-    if (not isinstance(source, Mapping)
-            or source.get("schema") != SOURCE_SCHEMA
-            or not isinstance(descriptor, Mapping)
-            or descriptor.get("schema") != "tfi.collaboration-descriptor.v2"):
+    """Verify current proof fields and the unmodified descriptor fingerprint."""
+    if (not isinstance(source, Mapping) or not isinstance(descriptor, Mapping)
+            or not all(isinstance(descriptor.get(key), str) and descriptor[key]
+                       for key in ("resource_id", "deleted_at"))):
         return False
-    return source == tombstone_source(descriptor)
+    expected = tombstone_source(descriptor)
+    return ({key: value for key, value in source.items() if key != "schema"}
+            == {key: value for key, value in expected.items() if key != "schema"})
 
 
 def historical_tombstone_retry(source, receipt, descriptor):
-    """Existing callers must supply a matching canonical v2 proof and receipt."""
+    """Require exact source evidence and authenticated Society provenance."""
     return (matches_tombstone_source(source, descriptor) and isinstance(receipt, Mapping)
-            and receipt.get("schema") == EVIDENCE_SCHEMA
             and receipt.get("domain_identity") == "society-service"
             and same_descriptor(receipt.get("incoming_descriptor"), descriptor))

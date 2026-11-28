@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 63
+  number: 64
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-15T17:58:28Z"
+  updated_at: "2026-11-28T19:17:53Z"
   updated_by:
     user: ""
-    agent: "resident_0caf373eeead"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -64,11 +64,11 @@ Deep Read 和 Experiment 的最新任务由持久存储按完整创建时间与�
 
 ### Paper 输入回执
 
-Paper 领域调用共享 Resident 时，适配器接收共享 handle 中的 `message_id`，并立即转换成 schema 为 `tfi.paper-resident-input.v1` 的 Paper 输入回执；读取只接受该精确格式，不因读取改写原回执或输入身份。回执用 `input_message_id` 表示实际已经投递的输入；`requested_message_id` 记录调用方指定或由适配器分配的本次请求 ID，`planned_message_id` 只记录尚未投递的计划身份，`reply_message_ids` 与 `usage_message_id` 分别关联回复和计费消息。未取得实际输入身份时，回执状态为 `unconfirmed`。Deep Read 保持 `running / confirming submission`，通过原提交定位信息确认实际输入；未确认前不得调用输入恢复、重投或切换 provider，也不得把计划消息 ID 当作已投递输入。
+Paper 领域调用共享 Resident 时，适配器接收共享 handle 中的 `message_id`，并立即转换成 Paper 输入回执；读取核对 `resident_id`、`lineage_id` 与 `input_message_id` 结构，保留原始回执与输入身份。回执用 `input_message_id` 表示实际已经投递的输入；`requested_message_id` 记录调用方指定或由适配器分配的本次请求 ID，`planned_message_id` 只记录尚未投递的计划身份，`reply_message_ids` 与 `usage_message_id` 分别关联回复和计费消息。未取得实际输入身份时，回执状态为 `unconfirmed`。Deep Read 保持 `running / confirming submission`，通过原提交定位信息确认实际输入；未确认前不得调用输入恢复、重投或切换 provider，也不得把计划消息 ID 当作已投递输入。
 
 经 Lineage 工作流投递时，共享提交回执和 Paper 输入回执保留本次 `trigger_path_id`，用于查找 Event 到 Resident 的实际触发路径；提交、完成和中断恢复均保留同一引用。回执不再记录旧的 Resident `invocation_id`。Resident 本轮的实际执行仍由独立的 Execution 记录，路径通过自己的关联表引用 Execution。
 
-持久记录只保存当前回执结构。Figure、Collector 和 Deep Read 的执行恢复在取得实际输入后先校验精确 schema，再以 `input_message_id` 继续等待同一输入。Deep Read 的已生成正文恢复是另一个显式操作：由 contributor 选择来源，产生独立回执并保留原失败。Deep Read job 只保存 `resident_input_message_id`；运行时不读取 `message_id`、`message_id_kind` 或 `resident_message_id` 历史别名。共享 Resident API 的 `message_id` 仍是其当前接口字段，差异只在 Paper adapter 边界转换。
+持久记录只保存当前回执结构。Figure、Collector 和 Deep Read 的执行恢复核对原始 Resident、Lineage 和实际输入标识，再以 `input_message_id` 继续等待同一输入。Collector 同时核对认证调用者和原始库快照。Deep Read 的已生成正文恢复是另一个显式操作：由 contributor 选择来源，产生独立回执并保留原失败。Deep Read job 只保存 `resident_input_message_id`；运行时不读取 `message_id`、`message_id_kind` 或 `resident_message_id` 历史别名。共享 Resident API 的 `message_id` 仍是其当前接口字段，差异只在 Paper adapter 边界转换。
 
 ### 任务材料读取
 
@@ -278,7 +278,7 @@ Review 解析器优先读取模型输出中的 JSON 代码块，再用 JSON 解�
 
 摘要 Job 的输入身份由唯一的 `paper_projection` 合同解释，Job owner 仅持久保存该合同的回执：
 
-- 新任务经摘要 owner 的 create-only 入口创建。重复 job_id 不重置旧记录；同步补齐与登记后台任务使用同一创建入口。新记录保存 `summary_input.schema=tfi.paper-summary-input.v1` 与 `phase=new`，不是对旧任务的隐式迁移标志。内部入口不增加授权通路，调用业务仍须完成真实当前请求者的 Paper 修改授权与 operation identity 绑定。
+- 新任务经摘要 owner 的 create-only 入口创建。重复 job_id 不重置旧记录；同步补齐与登记后台任务使用同一创建入口。新记录保存 `summary_input.phase=new` 作为开始投递前的持久状态。恢复依据原始状态、投递回执和输入身份。缺少可信状态或必要回执的历史任务保持待确认。内部入口不增加授权通路，调用业务仍须完成真实当前请求者的 Paper 修改授权与 operation identity 绑定。
 - 发送前持久化 `phase=dispatching`、job_id/business_ref 及来源材料 SHA；on_assigned/on_submitted 和最终完成回调持久化共享 `tfi.paper-resident-input.v1` 回执。规范接收 Resident 取自实际回执，不能使用补齐脚本调用者代替。planned/requested ID 不当作已受理 input_message_id，确认过的 Resident/Lineage/input 身份禁止变更。
 - 有既存提交意图时，仅以真实原调用者经 `confirm_input` 确认原 Event/Path/ISA 提交，再 `resume` 观察同一规范输入；不重新 turn、不传新 prompt。提交定位丢失、未知或无权读取时保留待确认，不推断未受理。既存记录的 actor 不可被借用；新请求者与保存的 caller 不一致时拒绝恢复。
 - 新协议 Job 可在原进程退出后由获授权业务重新进入同一个 job_id 的 owner 执行入口观察。此能力不是定时扫描器或 Status GET 自动恢复。当前单实例共享文件系统下，创建、观察与保存持有同一按 paper_id/job_id 派生的文件锁；不宣称支持跨部署分布式写入围栏。已有深读、Experiment、Review 的租约机制保持原样。

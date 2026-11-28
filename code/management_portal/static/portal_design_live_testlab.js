@@ -289,7 +289,7 @@
       const target = new URL(live.target, location.href);
       requireCondition(target.origin === location.origin && live.target.startsWith("/") && !live.target.startsWith("//"), "Live 指向站外地址");
       if (live.mode === "direct") {
-        requireCondition(live.risk === "read-only" && live.adapter && live.adapter_version === 1, "真实 Live 缺少只读适配器契约");
+        requireCondition(live.risk === "read-only" && typeof live.adapter === "string" && live.adapter.trim(), "真实 Live 缺少只读适配器契约");
         requireCondition(Array.isArray(live.direct_steps) && live.direct_steps.length > 0 && live.direct_steps.every(step => step.capability && step.caption), "Live 步骤缺少可执行能力或验收说明");
         requireCondition(live.adapter === item.live.adapter && same(live.direct_steps, item.live.direct_steps), "Live 入口与 Catalog 的执行步骤不一致");
       } else {

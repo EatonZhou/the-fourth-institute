@@ -54,13 +54,18 @@ def test_execution_contract_round_trip(namespace, kind):
     payload = obj.to_payload()
     payload['schema'] = tagged(obj.schema, namespace)
     original = deepcopy(payload)
-    parsed = checked(namespace, lambda: type(obj).from_payload(payload), numeric_versions=kind == 'request')
-    if parsed is not None:
-        assert parsed.to_payload() == original
-        if kind == 'request':
-            assert ExecutionRequest.from_payload({**payload, 'schema_version': 999}).schema_version == 999
-            with pytest.raises(ValueError):
-                ExecutionRequest.from_payload({**payload, 'schema_version': True})
+    parsed = type(obj).from_payload(payload)
+    assert parsed.to_payload() == original
+    if kind == 'request':
+        assert ExecutionRequest.from_payload({**payload, 'schema_version': True}).schema_version is True
+        with pytest.raises(ValueError, match="identity"):
+            ExecutionRequest.from_payload({**payload, 'identity': {**payload['identity'], 'actor': 'other'}})
+        with pytest.raises(ValueError, match="input media"):
+            ExecutionRequest.from_payload({**payload, 'input_media': {}})
+    else:
+        other = 'settings' if kind == 'input' else 'input'
+        with pytest.raises(ValueError):
+            type(obj).from_payload({**payload, other: []})
     assert payload == original
 
 
@@ -143,7 +148,7 @@ def test_society_readers_keep_non_schema_validation(tmp_path, monkeypatch, names
         catalog = resident_catalog.ResidentCatalog(tmp_path, LineageDataStore())
         read = lambda: catalog._normalize(value)
     before = deepcopy(value)
-    result = checked(namespace, read, numeric_versions=kind == 'runtime')
+    result = read() if kind == "packet" else checked(namespace, read, numeric_versions=kind == 'runtime')
     assert value == before
     if result is not None:
         assert result
@@ -187,7 +192,7 @@ def test_experiment_readers_retain_authorization_guards(namespace, reader):
     controller = AdaptiveHarnessController()
     read = (lambda: AgentHarness()._config(invocation)) if reader == 'harness' else (
         lambda: controller.resolve(invocation, {}))
-    result = checked(namespace, read)
+    result = checked(namespace, read, numeric_versions=True)
     if result is not None:
         invocation.request.metadata.pop('experiment_run_id')
         with pytest.raises(ValueError, match='controlled experiment'):
@@ -229,23 +234,26 @@ def test_existing_postgres_marker_is_read_only(factory, table, old, namespace):
 def test_turn_pump_control_receipt_routes_to_original_owner(namespace, kind):
     from management_portal.execution.turn_input_pump import TurnInputPump
     tag = f'archive.execution-{ "input" if kind == "input" else "turn-settings" }-control.v1'
-    control = {'schema': tagged(tag, namespace), 'action': 'steer',
-               'control_id': 'control-fixture', 'input': [{'type': 'text', 'text': 'fixture'}]}
+    control = {'schema': tagged(tag, namespace), 'control_id': 'control-fixture'}
+    if kind == 'input':
+        control['input'] = [{'type': 'text', 'text': 'fixture'}]
+    else:
+        control.update(action='update_settings', settings={'service_tier': 'priority'})
     context, processor, deliver = Mock(), Mock(), Mock(return_value=(True, ''))
-    context.next_turn_control.return_value = None
+    context.next_turn_control.side_effect = [control, None]
     processor.next_control.return_value = control
     pump = TurnInputPump(context=context, event_processor=processor, deliver=deliver)
     pump.turn_started('turn-fixture')
     assert pump.pump_once()
-    if namespace != 'tfi':
-        context.record_turn_control_result.assert_not_called()
-        processor.record_control_result.assert_called_once()
-    else:
-        expected = (False, 'turn_settings_unsupported') if kind == 'settings' else (True, '')
-        context.record_turn_control_result.assert_called_once_with(control, *expected)
-        processor.record_control_result.assert_not_called()
-        if kind == 'settings':
-            deliver.assert_not_called()
+    expected = (False, 'turn_settings_unsupported') if kind == 'settings' else (True, '')
+    context.record_turn_control_result.assert_called_once_with(control, *expected)
+    processor.record_control_result.assert_not_called()
+    assert pump.pump_once()
+    processor.record_control_result.assert_called_once_with(control, *expected)
+    context.record_turn_control_result.assert_called_once()
+    if kind == 'settings':
+        deliver.assert_not_called()
+
 
 
 @pytest.mark.parametrize('kind', ['input', 'settings'])
@@ -275,7 +283,7 @@ def test_codex_adapter_control_receipts_use_execution_owner(namespace, kind):
             emit_event=lambda *args: None, cancellation_requested=lambda: False,
             set_interrupt_target=lambda *args: None, turn_control_provider=lambda: control,
             turn_control_result_callback=lambda *args: receipts.append(args)))
-    assert receipts == ([(control, True, '')] if namespace == 'tfi' else [])
+    assert receipts == [(control, True, '')]
 
 
 def test_scheduler_settings_receipt_discriminator(namespace, tmp_path):
@@ -299,10 +307,6 @@ def test_scheduler_settings_receipt_discriminator(namespace, tmp_path):
     control = ExecutionTurnSettingsControl.new(execution_id=request.execution_id, actor=request.actor,
                                               settings={'service_tier': 'priority'})
     control = replace(control, schema=tagged(control.schema, namespace))
-    if namespace != 'tfi':
-        with pytest.raises(ValueError):
-            scheduler.submit_turn_settings_control(control)
-        return
     receipt = scheduler.submit_turn_settings_control(control)
     assert receipt['status'] == 'pending'
     scheduler.complete_input_control(control.control_id, execution_id=request.execution_id,
@@ -336,14 +340,25 @@ def test_service_invocation_projection_tag_read_without_fingerprint_or_row_chang
     marker = tagged(contract.PLAN_SCHEMA, namespace)
     monkeypatch.setattr(storage, 'PLAN_SCHEMA', marker)
     monkeypatch.setattr(storage, 'write', Mock(side_effect=AssertionError('reader wrote plan')))
-    if namespace != 'tfi':
-        with pytest.raises(contract.ServiceInvocationConflict, match='contract'):
-            store.read_plan(job, 'knowledge')
-    else:
-        result = store.read_plan(job, 'knowledge')
-        assert result['schema'] == marker
-        assert result['plan_fingerprint'] == fingerprint
-        assert result['batches'][0]['plan_fingerprint'] == fingerprint
-        assert contract.PLAN_SCHEMA == 'tfi.service-invocation-plan.v1'
-        assert contract.plan_fingerprint(job, batches) == fingerprint
+    result = store.read_plan(job, 'knowledge')
+    assert result['schema'] == marker
+    assert result['plan_fingerprint'] == fingerprint
+    assert result['batches'][0]['plan_fingerprint'] == fingerprint
+    assert contract.PLAN_SCHEMA == 'tfi.service-invocation-plan.v1'
+    assert contract.plan_fingerprint(job, batches) == fingerprint
     assert facts() == before
+
+
+def test_turn_control_action_and_fields_are_authoritative():
+    request = execution_request()
+    identity = dict(execution_id=request.execution_id, actor=request.actor)
+    input_control = ExecutionInputControl.new(**identity, input=[{'type': 'text', 'text': 'ok'}])
+    settings = ExecutionTurnSettingsControl.new(**identity, settings={'service_tier': 'priority'})
+    for valid, other, wrong_action in ((input_control, settings, 'update_settings'),
+                                       (settings, input_control, 'steer')):
+        payload = {**valid.to_payload(), 'schema': other.schema}
+        assert type(valid).from_payload(payload).to_payload() == payload
+        with pytest.raises(ValueError):
+            type(other).from_payload(payload)
+        with pytest.raises(ValueError):
+            type(valid).from_payload({**payload, 'action': wrong_action})

@@ -42,45 +42,65 @@ def home_pages(provider, account, after_id, replay_from):
         database.close()
 
 
+# Positional inserts and replay deduplication depend on column order and primary keys.
+_CURSOR_COLUMNS = ('key TEXT', 'after_id INTEGER', 'latest TEXT')
+_TABLES = (
+    ('files', ('key TEXT', 'stamp TEXT', 'offset INTEGER', 'anchor TEXT'), ('key',)),
+    ('home', _CURSOR_COLUMNS, ('key',)),
+    ('observations', ('source TEXT', 'key TEXT', 'provider TEXT', 'account TEXT', 'at REAL', 'payload TEXT'),
+     ('source', 'key')),
+    ('parser_signature', ('value TEXT',), ()),
+    ('reset_home', _CURSOR_COLUMNS, ('key',)),
+    ('reset_snapshots', ('provider TEXT', 'account TEXT', 'id INTEGER', 'at REAL', 'payload TEXT'),
+     ('provider', 'account', 'id')),
+)
+
+
+def _open_journal(db, signature):
+    # Hold one write lock through first initialization or validation of the saved layout.
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        fresh = not db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()
+        for table, columns, key in _TABLES:
+            if fresh:
+                fields = list(columns)
+                if key:
+                    fields.append('PRIMARY KEY (' + ', '.join(key) + ')')
+                db.execute(f"CREATE TABLE {table} ({', '.join(fields)})")
+                continue
+            layout = [(name, kind.upper(), pk, hidden) for _, name, kind, _, _, pk, hidden
+                      in db.execute(f'PRAGMA table_xinfo({table})')]
+            expected = []
+            for column in columns:
+                name, kind = column.split()
+                expected.append((name, kind, key.index(name) + 1 if name in key else 0, 0))
+            if table not in tables or layout != expected:
+                raise ValueError(f'Invalid refresh journal table {table}; use a new refresh-cache-root for explicit backfill')
+        if fresh:
+            db.execute('CREATE TABLE version(value INTEGER)')
+            db.execute('INSERT INTO version VALUES(1)')
+            db.execute('INSERT INTO parser_signature VALUES(?)', (signature,))
+        elif db.execute('SELECT value FROM parser_signature LIMIT 2').fetchall() != [(signature,)]:
+            raise ValueError('Refresh parser changed or evidence missing; use a new refresh-cache-root for explicit backfill')
+        db.execute('CREATE INDEX IF NOT EXISTS observations_account ON observations(provider,account,at)')
+        db.execute('CREATE INDEX IF NOT EXISTS reset_snapshot_time ON reset_snapshots(provider,account,at)')
+
+
 class RefreshJournal:
     def __init__(self, root='features:provider_usage/refresh-cache'):
         root = record_path(root)
         ensure_private_directory(root)
         path = root / 'refresh.sqlite'
-        self.db = sqlite3.connect(path, timeout=60)
-        path.chmod(0o600)
-        self.db.executescript('''CREATE TABLE IF NOT EXISTS files (
-            key TEXT PRIMARY KEY, stamp TEXT, offset INTEGER, anchor TEXT);
-            CREATE TABLE IF NOT EXISTS home (key TEXT PRIMARY KEY, after_id INTEGER, latest TEXT);
-            CREATE TABLE IF NOT EXISTS observations (
-                source TEXT, key TEXT, provider TEXT, account TEXT, at REAL, payload TEXT,
-                PRIMARY KEY(source,key));
-            CREATE INDEX IF NOT EXISTS observations_account ON observations(provider,account,at);
-            CREATE TABLE IF NOT EXISTS version(value INTEGER);
-            CREATE TABLE IF NOT EXISTS parser_signature(value TEXT);''')
-        self.db.executescript('''CREATE TABLE IF NOT EXISTS reset_home (
-            key TEXT PRIMARY KEY, after_id INTEGER, latest TEXT);
-            CREATE TABLE IF NOT EXISTS reset_snapshots (
-            provider TEXT, account TEXT, id INTEGER, at REAL, payload TEXT,
-            PRIMARY KEY(provider,account,id));
-            CREATE INDEX IF NOT EXISTS reset_snapshot_time ON reset_snapshots(provider,account,at);''')
-        version = self.db.execute('SELECT value FROM version').fetchone()
-        if version is None:
-            with self.db:
-                self.db.execute('INSERT INTO version VALUES(1)')
-        elif version != (1,):
-            self.db.close()
-            raise ValueError('Refresh journal version changed; use a new refresh-cache-root for explicit backfill')
         signature = digest([ast.dump(ast.parse(inspect.getsource(function))) for function in
             (claude_quota_records, home_quota_records, quota_rows, home_pages)])
-        previous = self.db.execute('SELECT value FROM parser_signature').fetchone()
-        if previous is None:
-            # Establish the fingerprint baseline for the initial v1 journal.
-            with self.db:
-                self.db.execute('INSERT INTO parser_signature VALUES(?)', (signature,))
-        elif previous != (signature,):
+        self.db = sqlite3.connect(path, timeout=60)
+        try:
+            path.chmod(0o600)
+            _open_journal(self.db, signature)
+        except BaseException:
             self.db.close()
-            raise ValueError('Refresh parser changed; use a new refresh-cache-root for explicit backfill')
+            raise
         self.stats = {'raw_files_read': 0, 'raw_bytes_read': 0, 'file_cache_hits': 0,
                       'appended_files': 0, 'home_rows_replayed_or_new': 0, 'observations_added': 0,
                       'failures': [], 'home_replay_days': 1}
