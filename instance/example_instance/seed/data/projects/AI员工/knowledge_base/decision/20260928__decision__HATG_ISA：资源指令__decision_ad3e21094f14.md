@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 66
+  number: 69
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-27T16:29:12Z"
+  updated_at: "2026-11-28T16:38:12Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -37,8 +37,6 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 ---
-# HATG ISA：资源指令
-
 资源指令让人和 Agent 查找、读取和保存 TFI Portal 中的持久内容。Resident 查资料、读取某份 Design、保存报告，页面打开资源详情，都使用这一类指令。本类指令都由 ResourceService 执行。所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。
 
 本篇负责资源 ISA 的指令名、参数和返回信封；ResourceService 方法与提交语义以 decision_b6e74d78f7b6 为准，资源类型声明以 decision_355ed742bca5 为准。权限要求见下表及正式 GetInstructionSchema；查找和读取仍有 viewer 要求，不能理解为免检。权限引擎与默认方案分别以 decision_b820faf42218、decision_600ae27b0538 为准；领域的私有性、存在性和字段约束继续生效，授权不扩大资源能力。
@@ -73,6 +71,7 @@ links:
 | `DeleteDeviceSshCredential` | 是 | 删除设备的 SSH 密码凭据 | 对 `resource_id` 有 @admin |
 | `CheckDeviceSsh` | 否 | 测试到设备的 SSH 连接 | 对 `resource_id` 有 @viewer |
 | `RunDeviceCommand` | 是 | 用设备绑定的 SSH 身份在远端执行一条命令 | 对 `resource_id` 有 @use_device（默认所有 Resident 拥有） |
+| `CheckTool` | 否 | 对一个工具做连接与工具发现检查，返回状态和发现的工具列表 | 对 `resource_id` 有 @admin |
 | `UpdateWorkbenchPage` | 是 | 保存一次页面生成结果 | 对 `resource_id` 有 @contributor |
 | `UpdateWorkbenchReversePlan` | 是 | 保存一份反向整理计划 | 对 `resource_id` 有 @contributor |
 | `CreateUpload` | 是 | 开始一次文件上传，返回上传句柄和写入字节的数据通道地址。 | 免检 |
@@ -269,6 +268,12 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 - `CheckDeviceSsh(resource_id, timeout_seconds?)`：测试连接，结果为 `ok`、`error`。
 - `RunDeviceCommand(resource_id, command)`：用设备绑定的 SSH 身份在远端执行命令（30 秒），结果为 `exit_code`、`output`、`truncated`。
 
+### 工具
+
+`tool` 资源（decision_68ec875f4384）的登记、修改和撤销使用 `RegisterResource`、`UpdateResource`、`UnregisterResource`，`GetResourceType("tool").contracts` 给出登记与修改的字段契约；只有 `mcp` 种类的实例可由用户登记、修改和撤销，系统登记的 `harness` 与 `application` 工具不可撤销，请求返回资源域拒绝原因。
+
+- `CheckTool(resource_id)`：对 `mcp` 工具执行一次连接与工具发现，结果含 `status`（`ok` 或 `failed`）、`protocol_version`、`tools`（名称、说明、输入 schema）和失败时的 `error`，并更新资源记录中的最近检查结果；对 `harness`、`application` 工具只返回当前可用状态。检查读取外部服务，不改变任何 Resident 的设置。
+
 ### 工作台保存
 
 - `UpdateWorkbenchPage(resource_id, job_id, base_revision, title?, description?, html)`：保存一次页面生成结果，结果为 `revision`。
@@ -351,6 +356,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `UpdateDeviceSshCredential` | `resource_id`、`password` |
 | `DeleteDeviceSshCredential` | `resource_id` |
 | `CheckDeviceSsh` | `resource_id`、`timeout_seconds` |
+| `CheckTool` | `resource_id` |
 | `RunDeviceCommand` | `resource_id`、`command` |
 | `UpdateWorkbenchPage` | `resource_id`、`job_id`、`base_revision`、`title`、`description`、`html` |
 | `UpdateWorkbenchReversePlan` | `resource_id`、`job_id`、`plan` |

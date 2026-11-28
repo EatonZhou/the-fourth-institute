@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 32
+  number: 33
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T10:45:41Z"
+  updated_at: "2026-11-28T16:37:59Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 3
 ai_generated: true
@@ -53,8 +53,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-# Resident 上下文来源与组装
-
 能力配置、会话装配与账号切换的统一规范入口为 decision_ccbb1cac24aa；本篇规定 Prompt 材料及上下文的实际组装。参数与能力配置 owner 见 decision_8b2fa224616b，会话策略见 decision_c47a13e8b962。
 
 ## Family 持续角色的工作指南
@@ -76,7 +74,7 @@ Family Router 与 Steward 的场景指南由 Family Function Block 的实际 Rou
 
 - **用户输入**：按下表顺序组合的真实消息与材料。
 - **系统指令**：Portal 核心规则、长期说明、业务指令等按类别与 Provider 放置合同传输。
-- **工具与 MCP 定义**：由正式能力提供者及 capability_config v1 选择形成，独立于 Prompt 正文。工具 schema 的发送/接受事实与说明文字的发送分别记录。
+- **工具与 MCP 定义**：由正式能力提供者及 capability_config v1 选择形成，独立于 Prompt 正文；选择以 `tool` 资源的 ID 引用（decision_68ec875f4384）。工具 schema 的发送/接受事实与说明文字的发送分别记录。
 
 | 块 | 何时出现 | 来源 |
 | --- | --- | --- |
@@ -116,7 +114,7 @@ prompt_injection 与业务 prompt_context、capability_config 同属 execution_s
 
 message_envelope 控制标签和会话引导；发送者来自认证身份，来源材料及引用不会因关闭包装而丢失。“纯 TUI”只关闭对应 Portal Prompt 类别，不隐含修改工具/MCP/Skill 选择，不撤销资源权限或 Provider 自带系统提示。
 
-capability_config v1 独立保存 Tools、MCP、Skills 的选择。MCP tools 省略与 [] 都表示未选择该连接的工具，目录发现不自动扩大选择。Skill 已选择、清单已送达和正文已读取是不同事实。hatg_instruction 的参数定义与执行处理来自正式 ISA，Markdown 可以强调使用方式；在文本里提及工具不等于已向 Provider 注册可调用接口。
+capability_config v1 独立保存 Tools、MCP、Skills 的选择，`tools` 与 `mcp` 分组用 `tool` 资源 ID 引用。MCP tools 省略与 [] 都表示未选择该连接的工具，目录发现不自动扩大选择。Skill 已选择、清单已送达和正文已读取是不同事实。hatg_instruction 的参数定义与执行处理来自正式 ISA，Markdown 可以强调使用方式；在文本里提及工具不等于已向 Provider 注册可调用接口。
 
 Fork 使用新 Resident 自己的身份及注入规则。来源历史的启动指令不能替代新身份；是否重发由当轮计划决定。保存 Prompt 不触发推理，首轮专用内容的修改标记后续新会话生效；无法确认替换的旧系统位置不能声称已经更新。
 

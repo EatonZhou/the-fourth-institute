@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 49
+  number: 55
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-05T18:10:06Z"
+  updated_at: "2026-11-28T16:37:58Z"
   updated_by:
     user: ""
-    agent: "resident_81934cf449c0"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -51,9 +51,7 @@ links:
   derived_from:
   - decision_f560803947c6
 ---
-# Resident 统一执行配置：模型、Prompt、后端参数与 Harness
-
-每个 Resident 通过统一设置 owner 保存下一轮使用的模型、推理强度、速度、Provider 权限、协作模式，以及能力与 Prompt 配置。用户从聊天运行摘要或 Resident/Family 设置入口进入，按操作目的修改；Agent 通过 GetResidentSettings 与 UpdateResidentSettings 读写同一份有版本的设置（decision_d19b9909a674）。
+每个 Resident 通过统一设置 owner 保存下一轮使用的模型、推理强度、速度、Provider 权限、协作模式，以及能力与 Prompt 配置。用户从聊天运行摘要或 Resident/Family 设置入口进入同一张运行设置面板，在一页内选择账号和修改运行参数；Agent 通过 GetResidentSettings 与 UpdateResidentSettings 读写同一份有版本的设置（decision_d19b9909a674）。
 
 汇报主动性和质量通过同一设置接口读写，由 Society 拥有独立的 `reporting` 策略，不属于模型或 Harness 参数。
 
@@ -65,9 +63,10 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
 调用与责任路径为：四视图 → interface.conversation 的 `portal_resident_runtime_controller.js` → interface.shell 的 `portal_resident_service.js` → 既有 Society ISA / 已鉴权目录读取。控制器按 resident_id 共用设置、目录、权限和刷新状态，统一差量保存与弹窗生命周期；Service 是浏览器 ISA/HTTP 与重启 receipt 的唯一责任方。通用 Workspace action、Harness 与 Prompt 保持既有职责。
 
-- 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录。参数编辑、能力与 Prompt、切换账号、显式重新开始会话按目的分区，独立核验各动作权限；仅有其中一种权限时不要求获得其他操作权限。
-- “模型与运行参数”显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数；“能力与 Prompt”显示 Tools、MCP、Skills、Prompt 注入与业务指令的期望配置、实际观察和生效时机。
-- “保存参数”与“保存配置”只提交相对已读取版本的实际变化，携带 settings_revision 作为 expected_revision；从适用的下一轮生效，不换账号、不创建会话、不发起模型整理。冲突时保留用户编辑并重新读取，由调用方合并，不能覆盖较新设置。
+- 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录，显示同一张单页运行设置面板：上部选择账号，下部编辑运行参数（形式见 decision_ccbb1cac24aa）。Resident Menu 的 Settings 页内嵌该面板，其他入口在弹窗中打开它。保存参数与切换账号独立核验权限；只有编辑权限时面板不显示账号选择，只有切换权限时不显示参数区。
+- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（Harness 工具、应用工具与 MCP 工具，都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools、MCP、Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
+- 工具分栏按当前用户对该 Resident 的权限显示可编辑或只读状态，修改后显式保存。切换分栏、切换 Resident 或关闭菜单前确认放弃未保存修改；保存期间阻止离开。离开销毁编辑器，过期的异步读取不得覆盖新 Resident 的内容。配置保存不授予资源权限，也不表示旧 Session 已完成工具装配。
+- “保存”只提交相对已读取版本的实际变化，携带 settings_revision 作为 expected_revision；从适用的下一轮生效，不换账号、不创建会话、不发起模型整理。冲突时保留用户编辑并重新读取，由调用方合并，不能覆盖较新设置。
 - 账号选择只更新表单。提交跨 Provider 切换时明确目标模型，由 `RestartSession` 校验完整有效上下文并等待当前执行结束，准备失败时保留原绑定。更换目标重新核验能力，刷新保留未提交编辑。
 - Agent 或脚本用 `RestartSession` 重新建立同一账号的会话；调用时只传目标 Resident 和确需变更的配置。若用户明确要求停止在途工作，先对该输入调用 `CancelInput`，核实其执行已结束，再重启。后续队列保留。清空上下文由 `ClearContext` 或 `CreateContextReset` 负责，失败输入由独立恢复入口处理。
 - 提交前再次核验 resident_id、权限、绑定和设置版本。目标变更、关闭或身份失效时旧交互失效；发出的请求保留其原目标，异步结果不套用到新对象。目录刷新保留未提交编辑，关闭已受理操作的面板不取消后台流程。
@@ -107,15 +106,23 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 - **Model（模型）**：Resident 使用的模型，只能从当前账号的模型目录中选择。
 - **Effort（推理强度）**：模型思考的深度，如 `low`、`medium`、`high`、`xhigh`、`max`。可选值随模型不同。
 - **Speed（速度）**：Codex 的服务等级。`Standard (default)` 为普通等级，`Fast` 对应服务等级 `priority`。只有当前模型提供服务等级时才显示这一项。
-- **Permissions（权限）**：Resident 在机器上执行命令和改文件的权限预设，由能力描述的 `permission_presets` 列出可选值、`permission_labels` 给出显示名称，未显式选择时显示 `default_permission_label`。当前各 Provider 的预设：
+- **Permissions（权限）**：Resident 在机器上执行命令和改文件的权限预设，由能力描述的 `permission_presets` 列出可选值、`permission_labels` 给出显示名称，`default_permission_preset` 与 `default_permission_label` 给出未显式选择时实际运行的预设及其名称。当前各 Provider 的预设：
 
-  | Provider | 可选预设（显示名称） | 未选择时显示 |
+  | Provider | 可选预设（显示名称） | 未选择时实际使用 |
   | --- | --- | --- |
-  | Codex | `default`（Ask）、`auto-review`（Auto-review）、`full-access`（Full Access） | Full Access |
-  | Claude Code | `default`（Restricted）、`full-access`（Full Access） | Full Access |
-  | Kimi Code | `default`（Manual）、`full-access`（Full Access） | Full Access |
+  | Codex | `ask`（Ask）、`auto-review`（Auto-review）、`full-access`（Full Access） | `full-access` |
+  | Claude Code | `restricted`（Restricted）、`full-access`（Full Access） | `full-access` |
+  | Kimi Code | `manual`（Manual）、`full-access`（Full Access） | `full-access` |
+  | Antigravity | `portal-tools-only`（Portal tools only）、`full-access`（Full Access） | `full-access` |
 
-  三个 Provider 未选择预设时都按 `full-access` 运行（ExecutionService 的 `execution/native_options.py` 中各 Provider 的 `default_permission_preset`），所以显示 Full Access；用户需要更严格的权限时显式选择 `default`。
+  受限档的键表达它的含义，各 Provider 未选择预设时都按 `full-access` 运行（ExecutionService 的 `execution/native_options.py` 与 `execution/antigravity_backend.py` 中各 Provider 的 `default_permission_preset`）。`default` 不是权限预设，设置、`UpdateResidentSettings` 和 `/permissions` 都不接受它；2026-11-27 之前存下的 `default` 已在 SocietyService 启动时按 Provider 一次性改为上表的受限档键。
+
+  下拉框只列出 Provider 的预设，没有空值选项：未设置时直接选中实际默认档，并只在这一项后标注 `(default)`，例如 `Full Access (default)`。未改动权限时保存不写入该字段。跨 Provider 分叉时，相同的预设键原样保留；受限档换成目标 Provider 的受限档；目标没有的其他预设被去掉，按目标默认档运行。
+
+  沙箱范围按档位确定，Portal 不额外收窄 Full Access。受限档至少能写该轮 Binding 中 `access=write` 的全部 Workspace，只读绑定保持可读：
+  - Codex 的 `ask` 与 `auto-review` 以 `workspaceWrite` 沙箱策略发送，`writableRoots` 为该轮 filesystem_scope 中可写的 Workspace 绑定，网络关闭。命名权限 profile `:workspace` 无法附加目录，所以改用这个等价策略。该策略可读全机；只读绑定不在 `writableRoots` 中，写入时报 Read-only file system。`full-access` 与只读会话按原样发送。
+  - Antigravity 的 Full Access 把 ACP 根设为除 provider-state 外的全部实例区域，加上宿主用户 home，不限于绑定。ACP 根不限制工具实际能读写的位置：根外的读、写、编辑和 shell 命令都先发 `session/request_permission`，由 Portal 按本轮权限应答。受限档使用可写绑定作为根；ACP 中一个根与其子目录权限相同，所以可写根内嵌只读绑定时保留该可写根，只读子目录随之可写。`portal-tools-only` 关闭原生工具，不传根。
+  - 按发送者降级不变：非所有者的一轮为只读（Codex）或仅 Portal 工具（Antigravity）。
 - **Mode（协作模式）**：Codex 的 `collaboration_mode`，取 `default` 或 `plan`。Default 使用 Provider 的普通执行流程，Plan 使用 Provider 内置的先规划后执行流程；未设置时为 Default。
 
 ## 设计点
@@ -131,7 +138,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
 Prompt 注入策略 prompt_injection 决定 Portal 各类上下文的发送时机，prompt_context 保存业务指令与预置内容。capability_config v1 保存 Tools、MCP、Skills 的结构化选择，三者属于 execution_settings，由同一个设置 owner 管理；Harness 继续独立存于 harness_config，额度保留策略仍由调度 owner 管理。
 
-capability_config 的工具和 Skill 使用正式引用；MCP 选择同时指定连接引用及选中的工具名称。MCP 的 tools 字段省略或显式 [] 都表示不选择该连接的工具，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。版本化配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
+capability_config 的工具、MCP 和 Skill 使用正式引用：`tools` 与 `mcp` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），分组须与工具种类一致；MCP 选择同时指定 `mcp` 种类工具的 ID 及选中的工具名称。平台必备的 Harness 工具（如 `hatg_instruction`）对每个 Resident 始终提供，不出现在 capability_config 中。MCP 的 tools 字段省略或显式 [] 都表示不选择该连接的工具，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。版本化配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
 
 hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Markdown 可以强调和说明其使用方式。Prompt 开关不隐含修改 Tools/MCP 选择，Skill 的选择不等于正文已读取，也不安装软件或授予资源权限。
 
@@ -151,17 +158,17 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 
 ### 摘要与弹窗
 
-四入口共用读取、并发保存与状态刷新；参数、能力与 Prompt、切换账号及重新开始会话按目的展示。会话候选遵守 decision_c47a13e8b962，准备中的值不能冒充当前已生效配置；没有原生会话时配置仍可保存，首条真实输入才触发模型执行。
+四入口共用读取、并发保存与状态刷新，账号与运行参数在同一页展示。会话候选遵守 decision_c47a13e8b962，准备中的值不能冒充当前已生效配置；没有原生会话时配置仍可保存，首条真实输入才触发模型执行。
 
-运行参数、能力配置、账号切换和重新开始会话在同一张尺寸稳定的卡片内切换标签，标题、标签栏及底部操作保持可见，长内容仅在中间区域滚动。切换标签保留未保存编辑。关闭按钮、取消、Escape 与点击卡片外区域均可退出并恢复页面交互；关闭页面不取消已受理的操作。模型与运行参数区不显示绑定诊断；保留非主要的刷新操作，能力生效明细默认折叠。
+弹窗的关闭按钮、取消、Escape 与点击卡片外区域均可退出并恢复页面交互；关闭页面不取消已受理的操作。保存或切换完成后弹窗关闭；内嵌面板以当前生效值重新显示，“还原”放弃未保存的修改。面板不显示绑定诊断。
 
-- **`/fast` 回复只显示开启或关闭的确认及生效说明。** 回复不追加 Session、Backend、Model、Reasoning effort、Fast mode、Permissions 配置列表；当前设置在输入框下方的摘要、Runtime Settings 弹窗和 `/status` 中查看。
-- **运行摘要显示已保存参数，点击进入按目的组织的控制面板。** 摘要仅显示当前 Provider 支持的模型、推理强度、Fast、权限，Plan 时追加 Plan；能力与 Prompt 生效状态在其独立区域查看。
+- **`/fast` 回复只显示开启或关闭的确认及生效说明。** 回复不追加 Session、Backend、Model、Reasoning effort、Fast mode、Permissions 配置列表；当前设置在输入框下方的摘要、运行设置面板和 `/status` 中查看。
+- **运行摘要显示已保存参数，点击打开运行设置面板。** 摘要仅显示当前 Provider 支持的模型、推理强度、Fast、权限，Plan 时追加 Plan。
 - **Family 成员表每行只有一个运行设置入口。** 统一按钮内保留 Backend／账号和推理强度／Fast 两行信息，只显示一个下拉提示；鼠标与键盘使用同一个入口，关闭后焦点返回该成员按钮。Chat 弹层与 Family Menu 共用成员表，读取、差量保存、权限分流、错误重试及迁移中禁用均采用“四入口共享 Resident 运行流程”，目标始终是所选成员。
 - **弹窗只显示能力描述声明的设置项。** 当前模型没有服务等级候选时隐藏 Speed；Provider 没有声明协作模式时既不显示也不接受它。
 - **斜杠命令菜单由 Provider 的声明推出。** `AgentProvider.native_commands` 按声明决定菜单里有哪些原生命令：`/model`、`/fast`、`/permissions`、`/plan` 分别要求能力描述的 `runtime_settings` 含 `model`、`service_tier`、`permissions`、`collaboration_mode`；`/compact` 要求 `operations` 含 `compact`；`/goal` 要求 `native_goals`；`/status` 总是提供。按当前声明，Codex 提供全部七条，Claude Code 与 Kimi Code 提供 `/status`、`/model`、`/permissions`、`/compact`，DSH 提供 `/status`、`/model`、`/compact`。用户仍然输入了没有声明的命令时，Portal 回复“该 Provider 没有这条命令”，不把它当作提示词交给模型。此前菜单按 Provider 名称写死，Claude Code、Kimi Code 和 DSH 也会显示无法执行的 `/fast`、`/goal`、`/permissions`。
 - **`/status` 列出 Provider、设置和 token 统计。** 每个 Provider 都先列出 Provider 名称。Codex 接着列出模型、推理强度、Fast 和权限；Claude Code、Kimi Code 和 DSH 接着列出路线（接受路线的 Provider）、模型、推理强度（运行设置含 `reasoning_effort` 的 Provider）和权限（运行设置含 `permissions` 的 Provider，显示该 Provider 的权限名称）。两者都在后面附上与 `/portal-tokens` 相同的 token 统计（上一轮用量，即这次执行计入的全部请求之和，decision_f1331d57be89）。
-- **`/permissions` 查看或切换 Provider 自己的权限预设。** 不带参数时，回复当前权限名称和可选预设（例如 Claude Code 的 `default`（Restricted）、`full-access`（Full Access），Kimi Code 的 `default`（Manual）、`full-access`（Full Access））；`/permissions <预设>` 由能管理该会话权限的用户切换，与 Runtime Settings 弹窗中的 Permissions 写入同一个设置，后续 turn 生效。Codex 的 `/permissions` 另外提供它自己的三种预设。2026-10-11 之前，Claude Code 和 Kimi Code 的 `/permissions` 只回复“由 Resident owner 关系管理”，既不显示真实预设，也不能切换。
+- **`/permissions` 查看或切换 Provider 自己的权限预设。** 不带参数时，回复当前权限名称和可选预设（例如 Claude Code 的 `restricted`（Restricted）、`full-access`（Full Access），Kimi Code 的 `manual`（Manual）、`full-access`（Full Access））；`/permissions <预设>` 由能管理该会话权限的用户切换，与 Runtime Settings 弹窗中的 Permissions 写入同一个设置，后续 turn 生效。Codex 的 `/permissions` 另外提供它自己的三种预设。2026-10-11 之前，Claude Code 和 Kimi Code 的 `/permissions` 只回复“由 Resident owner 关系管理”，既不显示真实预设，也不能切换。
 - **菜单只来自会话合同。** Chat 输入框只列 `composer.slash_commands` 中的命令，前端不再内置命令清单；给出空列表的会话（Family 门面）和没有给出列表的 Chat（Resident 以外的 Chat、聊天室）不显示菜单。`/portal-help` 按当前 Provider 的声明列出“当前会话命令”和 Portal 私有命令，标题不写 Provider 名称（weihao 2026-10-16）；未知命令的回复列出当前会话支持的命令。Model API Resident 没有 Provider 声明的命令，只有 Portal 私有命令。
 - **Fast 只表示是否使用加速服务等级。** 页面显示 `Fast on` 或 `Fast off`，不显示 `1x`、`2x` 之类的倍率：实际速度和额度消耗随模型、账号和计费方式变化，Portal 没有可靠的统一倍率。
 - **能力描述声明了 Full Access，用户就可以选择它。** Portal 不另按管理员或 owner 身份限制；Resident 实际能读写的文件和资源仍受 Portal 授权检查约束。
@@ -181,7 +188,7 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 
 - **保存只更新期望配置。** 不创建模型会话、初始化任务或“请整理确认”的隐藏输入；正在执行的一轮继续使用已提交快照。参数与支持续轮更新的配置在适用的下一轮生效。
 - **注入时机按各部分合同执行。** 首轮专用 Prompt 在当前会话已启动后修改，显示“后续新会话生效”；Provider 支持续轮更新时记录实际发送位置和接受结果。不能通过保存宣称旧 system prompt 已被替换。
-- **能力变化不自动重建会话。** 能热更新的部分记录发送/接受事实；只支持建会话时装配的部分显示“待显式重新开始会话”。配置缺记录或工具名称缺失不触发自动 compact 或重建。
+- **能力变化不自动重建会话。** 能热更新的部分记录发送/接受事实；只支持建会话时装配的部分在设置的 application 中记为 pending_session，等待显式重新开始会话。配置缺记录或工具名称缺失不触发自动 compact 或重建。
 - **设置通知不改变本轮执行快照。** 需要发出的参数变更通知只说明后续行为，不隐含再次执行、重启或失败任务重试；重复保存同值不重复通知。协作模式明确为 next_turn，保持原有 requested=false/status=next_turn 回执。
 - **保存失败或冲突保留编辑。** 页面区分期望选择、当前实际情况与生效时机；关闭 Prompt 不从已有历史中抹除已送达内容。
 - **选择 Plan 只改变 Provider 的执行流程。** Provider 权限预设与 Portal 资源授权分别保持原语义，不自动提问。
@@ -213,7 +220,7 @@ PostgreSQL resident_execution_configuration
 ### 读取能力与目录
 
 ```text
-Runtime Settings 弹窗 / /model 命令 / UpdateResidentSettings
+运行设置面板 / /model 命令 / UpdateResidentSettings
         │
         ▼
 SocietyService：按调用者权限读取 Resident，解析它当前的 Provider 与账号

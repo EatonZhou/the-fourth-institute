@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: 2026-10-16
 version:
-  number: 53
+  number: 70
   created_at: "2026-10-16T16:03:37Z"
   created_by:
     user: "weihao"
     agent: "resident_9c94c8b365fe"
-  updated_at: "2026-11-14T10:43:24Z"
+  updated_at: "2026-11-28T16:38:13Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -31,9 +31,6 @@ links:
   derived_from:
   - thinking_3cbdd375ebf8
 ---
-
-# Portal 权限默认方案：P、A、R 三棵树与表规则
-
 默认方案是 Portal 权限系统（decision_b820faf42218）的内置方案，它的规则规定 Portal 的主体、动作和资源怎样放进三棵权限树，以及实例的权限表由哪些表规则生成。它的出发点是：树按 Portal 对象的自然归属分层，权限尽量写在类别节点上，少量例外用 deny 表项表达。规则文件是 `permission_system/scheme/builtin/default.json`。
 
 ## 1. A 树：免检与嵌套的分类节点
@@ -64,20 +61,24 @@ A 根：全部动作（@actions）
 | --- | --- |
 | 免检：调用者本人的数据 | Mailbox 条目（UpdateMailboxItem）、撤销自己的访问凭据（RevokeUserAccessToken）、上传（CreateUpload、CreateUploadFromFile）、作者对自己消息与回复的修改（UpdateChatroomMessage、RetractChatroomMessage、DeleteReply）、退出聊天室（LeaveChatroom） |
 | 免检：处理器按固定角色核对调用者 | 门面摘要材料（GetFacadeSummaryInputs，只允许门面本身或对门面有管理权的调用者）、工作摘要（UpdateResidentWorkSummary 只允许本人；UpdateResidentSummaryConsolidation、UpdateFacadeSummary 只允许本 Family 的 Steward）、独立摘要队列（ClaimResidentSummaryJobs 只允许 resident-summary 职责承担者，SubmitResidentSummary、ReleaseResidentSummaryJob 只允许认领者）、临时凭证（AcceptUserAuthorization 由 Society 证明调用 Resident 当前执行中的真实 User 授权来源、由引擎核验签发者持有；CreateTemporaryCredential 由引擎核对签发者此刻持有，任务型另核对同一签发者的待受理准备输入，UpdateTemporaryCredential 只允许签发者，RevokeTemporaryCredential 只允许签发者或接收者） |
-| 对参数所指记录保存的对象有 `@admin` / `@viewer`，在入口判定（`via` 槽位，decision_22227d0ad075；828f133f 起处理代码不再另问引擎） | UpdatePermissionEntry（对 `entry_id` 所指表项已保存的 `r` 要求 `@admin`，改 `r` 时对新 `r` 也要求 `@admin`）、DeletePermissionEntry（对 `entry_id` 或 `entry_ids` 每条表项已保存的 `r` 要求 `@admin`）/ GetInstructionExecution（对 `instruction_id` 所指回执记录的 Lineage 要求 `@viewer`，回执没有 Lineage 时不产生请求；另有免检槽位，只看调用者自己回执的情况由处理代码按调用者过滤） |
-| 免检：目录与创建 | GetInstructionSchema、ListInstructions、GetPermissionSystem、ListPermissionSchemes、GetPermissionScheme、GetPermissionNode、SearchPermissionNodes；CreateChatroom、CreatePost、CreateProject（创建后按创建者规则管理）；CompleteChat（使用已登记的模型接口，与运行 Resident 同级，不返回凭据） |
+| 对参数所指记录保存的对象有 `@admin` / `@viewer`，在入口判定（`via` 槽位，decision_22227d0ad075；828f133f 起处理代码不再另问引擎） | UpdatePermissionEntry（对 `entry_id` 所指表项已保存的 `r` 要求 `@admin`，改 `r` 时对新 `r` 也要求 `@admin`）、DeletePermissionEntry（对 `entry_ids` 每条表项已保存的 `r` 要求 `@admin`）/ GetInstructionExecution（对 `instruction_id` 所指回执记录的 Lineage 要求 `@viewer`，回执没有 Lineage 时不产生请求；另有免检槽位，只看调用者自己回执的情况由处理代码按调用者过滤） |
+| 免检：目录与创建 | GetDirectoryCleanup、GetProjectDeletion（按 ID 读取清理与删除回执，处理器再核对对象）、GetInstructionSchema、ListInstructions、GetPermissionSystem、ListPermissionSchemes、GetPermissionScheme、GetPermissionNode、SearchPermissionNodes；CreateChatroom、CreatePost、CreateProject（创建后按创建者规则管理）；CompleteChat（使用已登记的模型接口，与运行 Resident 同级，不返回凭据） |
 | 对“共享”有 `@viewer`（全员） | 运行状态与用量（GetPortalStatus、GetDeviceStatus、GetRuntimeCapacity、GetUsage、GetProviderUsageEvents、ListProviderAccounts、ListModelApis）、目录与列表（GetResidentSummaryQueue、GetResourceType、ListComponentTypes、GetTemplate、ListTemplates、ListPosts、ListProjects、ListUsers、SearchResidents、SearchResources）、只给出对象 ID 的读取（GetMoveOperation、GetWorkspaceHandoff，处理器再核对所属 Lineage） |
-| 对参数所指对象有 `@viewer` | 聊天室读取与已读（GetChatroom、ListChatroomMessages、UpdateChatroomReadPosition，以及给出 `chatroom_id` 的 SearchMessages、ListInputHistory）、帖子读取、已读与回复（GetPost、UpdatePostReadVersion、CreateReply）、Resident 读取（GetResident、ListResidentStates）、Function Block 读取（GetLineage 结果中的 `function_blocks`）、资源读取（ReadResource、ResolveResource）、CheckDeviceSsh（对必填的 `resource_id`）、GetUser（对 `user_id`，必填；读取本人由“账号本人”规则满足）、门面转交读取（GetRelayContext、CheckRelayTarget，对必填的门面 `resident_id`，领域再次核验门面可读） |
-| 对参数所指对象有 `@contributor` | UpdateChatroomReaction、CreateLineage（对必填的 `project_id`）、知识条目文件（CreateKnowledgeFile、UpdateKnowledgeFileName，对必填的 `resource_id`）、MoveKnowledgeItems（对目标 `project_id`，源条目另核）、UpdateWorkbenchPage、UpdateWorkbenchReversePlan（对必填的 `resource_id`）、UpdateWorkspaceFile（对必填的 `address` 所在的 Workspace；只接受 Workspace 文件地址，不接受绝对路径，weihao 2026-10-18）、门面转交（RelayMessage、ResolveRelayedRequest，对必填的门面 `resident_id`） |
+| 对参数所指对象有 `@viewer` | 聊天室读取与已读（GetChatroom、ListChatroomMessages、UpdateChatroomReadPosition、SearchChatroomMessages、ListChatroomInputHistory，Resident 一侧的 SearchResidentMessages（`resident_ids`）、ListResidentInputHistory（`resident_id`）对所给 Resident 同样要求 `@viewer`）、帖子读取、已读与回复（GetPost、UpdatePostReadVersion、CreateReply）、Resident 读取（GetResident、ListResidentStates）、Function Block 读取（GetLineage 结果中的 `function_blocks`）、资源读取（ReadResource、ResolveResource）、CheckDeviceSsh（对必填的 `resource_id`）、GetUser（对 `user_id`，必填；读取本人由“账号本人”规则满足）、门面转交读取（GetRelayContext、CheckRelayTarget，对必填的门面 `resident_id`，领域再次核验门面可读）、黑板读取（ListBoardEntries、WatchBoard、SetBoardReadPosition，对必填的 `lineage_id`；Resident 调用者另须有该黑板的 `read` 或 `read_write` 连线） |
+| 对参数所指对象有 `@contributor` | UpdateChatroomReaction、CreateLineage（对必填的 `project_id`）、知识条目文件（CreateKnowledgeFile、UpdateKnowledgeFileName，对必填的 `resource_id`）、MoveKnowledgeItems（对目标 `project_id`，源条目另核）、UpdateWorkbenchPage、UpdateWorkbenchReversePlan（对必填的 `resource_id`）、UpdateWorkspaceFile（对必填的 `address` 所在的 Workspace；只接受 Workspace 文件地址，不接受绝对路径，weihao 2026-10-18）、门面转交（RelayMessage、ResolveRelayedRequest，对必填的门面 `resident_id`）、黑板写入与撤回（CreateBoardEntry、DeleteBoardEntry，对必填的 `lineage_id`；Resident 调用者另须有该黑板的 `write` 或 `read_write` 连线；DeleteBoardEntry 对不属于该 Lineage 的调用者，处理器另核作者即调用者本人，weihao 2026-11-27） |
 | 对参数所指设备有 `@admin` | UpdateDeviceSshCredential、DeleteDeviceSshCredential（对必填的 `resource_id`，weihao 2026-11-26；SSH 凭据高于普通设备写入） |
+| 对参数所指工具有 `@admin` | CheckTool（对必填的 `resource_id`；检查会启动或连接外部服务） |
 | 对参数所指设备有“使用设备” | RunDeviceCommand（对必填的 `resource_id`；默认所有 Resident 经表规则拥有，weihao 2026-11-28） |
 | 对参数所指门面 Resident 有 `@admin` | UpdateFacadeMembers（对必填的 `resident_id`，weihao 2026-11-26；它决定谁能接收门面转交的请求） |
 | 对参数所指主体有 `@admin` | GetEffectivePermissions、CheckPermission、CheckInstructionPermission（对必填的 `principal_id`，查看自己也写明；它当作 R 树上的这个 User 或 Resident；账号本人、Project 中的 Resident 和个人 AMA 中的 Resident 都对自己满足）、ListPermissionEntries 的 `p`（`r` 要求 `@viewer`，两者至少给一个） |
-| 对参数所指 User 有 `@admin`（对必填的 `user_id`；账号本人满足，处理自己的数据也写明自己的用户名） | Mailbox（GetMailbox、ClearMailbox 给出 `user_id` 时，WatchMailbox）、ListMailboxTodos、个人访问凭据（CreateUserAccessToken、ListUserAccessTokens）、收藏（GetUserNavigation、UpdateUserNavigation）、GetPulse、ListChatrooms、UpdateUser |
+| 对参数所指 User 有 `@admin`（对必填的 `user_id`；账号本人满足，处理自己的数据也写明自己的用户名） | Mailbox（GetMailbox、ClearMailbox 给出 `user_id` 时，WatchMailbox）、个人访问凭据（CreateUserAccessToken、ListUserAccessTokens）、收藏（GetUserNavigation、SetUserNavigationFavorite）、GetPulse、ListChatrooms、UpdateUser |
 | 对“公共内容”有 `@contributor` / `@admin` | Lineage 模板的 CreateTemplate、UpdateTemplate、RestoreTemplate / DeleteTemplate：Lineage 模板与 skill 同属共享定义；CreateTemplate 从选区生成时还要求对来源 Lineage 有 `@viewer` |
 | 对新资源将要落下的 R 树父节点有 `@contributor`（`place` 槽位，见第 2 节） | RegisterResource（device 落在“共享”，不带 Project 的资源落在公共内容，带 Project 的落在该 Project） |
-| 对参数所指 Lineage 有 `@admin` | DeleteFamily（删除整个 Family 及其成员，与 DeleteLineage 同级）、RunScript（对运行所属的 Lineage；以服务所属操作系统账号在主机上运行，不受沙箱限制；weihao 2026-10-19 起从“Portal 运维”改为按 Lineage 判定） |
+| 对参数所指 Resident 有 `@admin` | GetSentPrompt、GetDeletedResidentHistory（对必填的 `resident_id`；前者读取某条消息实际发给模型的完整输入，后者读取已删除 Resident 的保留历史） |
+| 对参数所指 Lineage 有 `@admin` | ResolveEffectActivation、ResolveTriggerPath（对必填的 `lineage_id`，人工终结结果未知的 Effect 激活或无法自行结束的触发流程）、CancelScriptRun（对脚本运行所属的 Lineage）、DeleteFamily（删除整个 Family 及其成员，与 DeleteLineage 同级）、RunScript（对运行所属的 Lineage；以服务所属操作系统账号在主机上运行，不受沙箱限制；weihao 2026-10-19 起从“Portal 运维”改为按 Lineage 判定） |
+| 对参数所指 Project 有 `@admin` | UpdateLineage 的 `changes.project_id`（可选；给出时对目标 Project 要求 `@admin`，在入口判定；`lineage_id` 槽仍是 `@contributor`） |
 | 对“Portal 运维”有 `@admin` | RestartPortal、CreateModelApi、UpdateModelApi、DeleteModelApi |
+| 对“共享”有 `@admin` | Workspace 的创建与登记（CreateWorkspace、RegisterWorkspace 的固定槽；给出 `owner_id` 时另按所属对象要求 `@contributor`）；Provider 账号的登记、配置与登录：RegisterProviderAccount、UpdateProviderAccount、DeleteProviderAccount、CreateProviderAccountLogin、GetProviderAccountLogin、UpdateProviderAccountLogin、CancelProviderAccountLogin（GetProviderAccountLogin 的结果含 verification_code 与 verification_url，与同组一致要求 `@admin`，不再是全员 `@viewer`）、CheckProviderAccount、GetProviderAccountCheck、GetProviderAccountConfiguration、UpdateProviderAccountConfiguration |
 | 对“共享”有“给 Resident 发消息” | CreateNotification（向人类参与者发通知，与发消息同级） |
 
 帖子置顶与精华通过 `UpdatePostMarks` 修改，要求对“共享”有 `@admin`。知识标签配置使用通用资源读写权限，读取要求共享 `@viewer`，修改要求共享 `@admin`。发布、运行时准备、Colab 会话和 Article 恢复的系统脚本经站点配置 `deployment.portal_operations.lineage_id` 绑定的固定 Portal 运维 Lineage，由 `RunScript` 运行，要求真实调用者对该 Lineage 有 `@admin`；Colab 与 Article 恢复在脚本内还以调用者身份核验设备与 Article 的领域权限（decision_5ff0cb51ed84）。
@@ -110,17 +111,20 @@ R 根（Portal）
 │           ├── Project 内的论文
 │           ├── Project 内的知识条目、article、skill、todo、repo
 │           ├── Project 内的 Workbench
+│           ├── Project 内的成果（已发布或已撤回）
 │           └── 每个 Lineage
 │               ├── 每个 Resident
 │               │   └── Resident 自有的 Workspace
 │               ├── 不属于 Project 的 Workbench
 │               └── 每个 Family
+├── 未发布成果
 └── 个人
     └── 每个 User 的个人空间
         └── 该 User 的个人 AMA Lineage（及其 Resident、Workspace、Family）
 ```
 
-- R 根下先分成“共享”和“个人”两部分。面向全员和管理员的授权写在“共享”节点上，个人空间因此天然不被覆盖，不需要 deny 表项。
+- 成果（deliverable）按状态放置：已发布或已撤回、且记录了所属 Project 的成果放在“Project 内的成果”下，随 Project 的读写权限；草稿和没有所属 Project 的成果放在 R 根下独立的“未发布成果”节点，不继承作者所在 Lineage 或 Project 的可读性，也不在“共享”下，所以全员可读规则不覆盖它。“成果作者”规则（`r` 为“Project 内的成果”）让已发布或已撤回成果的作者与发起这项工作的 User 持有对该成果的 `@admin`；草稿不在这个节点下，访问仍由读取它的服务按作者和来源检查。
+- R 根下先分成“共享”和“个人”两部分（另有“未发布成果”）。面向全员和管理员的授权写在“共享”节点上，个人空间因此天然不被覆盖，不需要 deny 表项。
 - 所有 Project 都在“全部 Project”节点下。授权写在这个节点上，就覆盖现有的和以后新建的每个 Project 及其中的全部资源。
 - 每个资源只有一个父节点。所属对象不止一个时（例如一篇论文关联多个 Project）取记录中的第一个；缺少所属对象时不在“全部 Project”下。每个规则节点写一条放置规则（decision_b820faf42218 §5.9）：`under` 写放在哪类关系对象之下，`otherwise` 写没有这个关系时放到本树哪个分类节点。“Project 内的知识条目”、“Project 内的 Workbench”和“每个 Workbench”写 `otherwise: @public`（公共内容），“Project 内的论文”写 `otherwise: @papers`（公共内容下的论文库），“每个 Lineage”写 `otherwise: @shared`；挂在 Lineage 下的 Resident、Family 和挂在 Resident 下的 Workspace 不写 `otherwise`，没有关系时放到树的兜底节点“共享”。不为尚未登记的所属对象预留位置；关系对象未在实例中时按引擎的缺省放置处理，后续同步或补齐恢复自然归属。具体事务与补齐边界见 decision_b820faf42218 §3.3、§5.7，文件型资源不承诺与权限实例共享事务。
 - 登记新资源时按它将要落下的位置判定（weihao 2026-10-19，ee804aeb）：调用者要在新资源的 R 树父节点上有 `@contributor`。父节点和登记后入树时的计算相同：按资源类型找放置规则，调用给出了所属对象时是那个对象（`fields.project_id`，没有时取 `fields.project_ids` 的第一项），没有时是规则的 `otherwise` 节点，类型不在任何放置规则里时是“共享”。`@public` 这类分类节点不是对象，按没有所属对象处理。所以登记 device 落在“共享”上，只有 Portal 管理员能登记；不带 Project 的知识条目、repo 落在公共内容上，所有人都能登记；带 Project 的落在那个 Project 上，Workbench 也是这样（例如带 `project_ids: [P1, P2]` 的 Workbench 落在 P1 上，要求 P1 的 `@contributor`）；不带 Project 的 Workbench 落在公共内容上。RegisterResource 声明按落点判定的槽：`On("resource_type", place={"project": ("fields.project_id", "fields.project_ids"), "resident": ("$caller",), "personal_space": ("$caller",)})`，默认方案把它放在 `@contributor` 下；`place` 的键必须是放置规则中出现的关系对象类型（词汇 `place_related`），不与 `via`、类型同写。
@@ -171,6 +175,8 @@ AMA 中登记了所有者（`personal_owner_id`）的 Resident 由引擎按所�
 | Project 创建人 | 每个 Project X 的每个创建人：(创建人, @admin, X) permit |
 | 聊天室创建者 | 每个聊天室 c 的创建者：(创建者, @admin, c) permit |
 | 帖子作者 | 每个帖子 n 的作者：(作者, @admin, n) permit |
+| Workspace 登记人 | 每个 Workspace w 的登记人（个人 AMA 的 Resident 登记时连同其主人）：(登记人, @admin, w) permit |
+| 成果作者 | 每个成果 d 的创建者（作者与发起该工作的 User）：(创建者, @admin, d) permit |
 | 账号本人 | 每个 User u：(u, @admin, u 的账号) permit |
 | 个人空间 | 每个 User u：(u, @admin, u 的个人空间) permit |
 | Project 内管理 | 每个 Project X：(X 的 Resident 节点, @admin, X) permit |
@@ -179,13 +185,14 @@ AMA 中登记了所有者（`personal_owner_id`）的 Resident 由引擎按所�
 
 默认方案没有 deny 表项。deny 留给运行中出现的例外，例如在某个 Project 内挖掉一个敏感资源，或临时冻结某个主体。
 
-前六条是节点规则，在规则文件中写成 `{"p", "a", "r"}`，三者都是分类节点，各生成一行。后八条是关系规则（decision_b820faf42218 §5.8），写成 `{"relation", "a", "r"}`，`r` 是 R 树的规则节点，对其中每个对象按关系找到主体各写一行：Project 创建人、聊天室创建者、帖子作者用 `creator`（创建者），账号本人用 `self`（本人），个人空间用 `owner`（所有者），Project 内管理用 `belongs`（所属：主体是该 Project 在 P 树中的节点，即其中全部 Resident），Family steward 用 `steward`，聊天室成员用 `members`（成员）。
+前六条是节点规则，在规则文件中写成 `{"p", "a", "r"}`，三者都是分类节点，各生成一行。后十条是关系规则（decision_b820faf42218 §5.8），写成 `{"relation", "a", "r"}`，`r` 是 R 树的规则节点，对其中每个对象按关系找到主体各写一行：Project 创建人、聊天室创建者、帖子作者、Workspace 登记人、成果作者用 `creator`（创建者），账号本人用 `self`（本人），个人空间用 `owner`（所有者），Project 内管理用 `belongs`（所属：主体是该 Project 在 P 树中的节点，即其中全部 Resident），Family steward 用 `steward`，聊天室成员用 `members`（成员）。
 
-- 资源按它在树上的位置管理，创建者对自己创建的知识条目、论文、Lineage、Resident 等没有额外权限（weihao 2026-10-17）：Project 内的资源由该 Project 的 Resident 和持有该 Project 权限的 User 管理，公共内容由所有人管理。只保留三个例外：实习用户创建 Project 后要能管理它（管理员和一般用户本来就管理全部 Project，他们的创建人表项不改变判定），聊天室只有创建者能删除，帖子只有作者能修改和删除。“Project 创建人”对 Resident 创建的 Project 同样生效。
-- 创建者在资源创建时记录，此后不随修改改变；Project、聊天室、帖子的创建者是创建它的认证调用者。Resident 处理某位 User 的输入时创建的对象，这位 User 也是创建者（weihao 2026-10-18）：User 本可以自己直接创建并成为创建者，交给 Resident 代办不应因此失去这份权限。发起的 User 取自这次调用所属、仍在运行的执行的输入消息来源（经过认证，由投递入口写入）；只认直接输入，输入来自另一个 Resident 时不沿转交链追溯，取不到就只记 Resident。权限端口的 `creation_fields` 计算这两项，创建对象的存储把它们写进对象记录的 `created_by`、`created_for`；创建者有什么权限仍由方案的创建者规则决定。目前写入 `created_for` 的只有 Project 登记记录；帖子表没有这一列，只记作者；聊天室只由 User 创建。已删除的 Resident 不再是主体，不因创建者规则得到表项。三条例外规则以及 steward、聊天室成员规则合称关系规则，只有现存的 User 或 Resident 因它们得到表项；导入脚本这类不是主体的创建者、已删除的 Resident 不生成表项。
+- 资源按它在树上的位置管理，创建者对自己创建的知识条目、论文、Lineage、Resident 等没有额外权限（weihao 2026-10-17）：Project 内的资源由该 Project 的 Resident 和持有该 Project 权限的 User 管理，公共内容由所有人管理。只保留以下例外：实习用户创建 Project 后要能管理它（管理员和一般用户本来就管理全部 Project，他们的创建人表项不改变判定），聊天室只有创建者能删除，帖子只有作者能修改和删除，登记 Workspace 的 User 或 Resident 能管理它（例如解绑后自己注销登记，lukai 2026-11-28）。“Project 创建人”对 Resident 创建的 Project 同样生效。
+- 创建者在资源创建时记录，此后不随修改改变；Project、聊天室、帖子的创建者是创建它的认证调用者。Resident 处理某位 User 的输入时创建的对象，这位 User 也是创建者（weihao 2026-10-18）：User 本可以自己直接创建并成为创建者，交给 Resident 代办不应因此失去这份权限。发起的 User 取自这次调用所属、仍在运行的执行的输入消息来源（经过认证，由投递入口写入）；只认直接输入，输入来自另一个 Resident 时不沿转交链追溯，取不到就只记 Resident。权限端口的 `creation_fields` 计算这两项，创建对象的存储把它们写进对象记录的 `created_by`、`created_for`；创建者有什么权限仍由方案的创建者规则决定。目前写入 `created_for` 的只有 Project 登记记录；帖子表没有这一列，只记作者；聊天室只由 User 创建。已删除的 Resident 不再是主体，不因创建者规则得到表项。这些例外规则以及 steward、聊天室成员规则合称关系规则，只有现存的 User 或 Resident 因它们得到表项；导入脚本这类不是主体的创建者、已删除的 Resident 不生成表项。
 - 关系规则对每个对象写一行，不看其他表项是否已经覆盖（decision_b820faf42218 §5.2）。规则只在对象第一次出现在实例中时应用到这个对象：之后对这行表项的修改、停用或删除保持原样，对象移动也不改动它。关系本身变化时（Family 换 steward、聊天室成员变化），旧关系的行按内容删除，写入新关系的行；对象删除时，指名它的行一并删除。
 - 要收回创建人对某个 Project 的管理权，删除或停用实例中的这行表项；修改方案规则会重新生成实例，这类修改随之丢失。
 - 创建者写在对象自己的记录里，权限系统只读（decision_b820faf42218 §5.7）：Project 登记记录的 `created_by`/`created_for`、聊天室记录的 `created_by`、帖子的作者；steward 每次从 Family 记录读取。开关关闭时创建的对象因此不丢创建者，开启补齐或生成实例时“Project 创建人”从登记记录展开。原 `permission.creators` 表中 3 个 Project 的创建者（MoEChiplet、AgentHarnessOverhead、元胞自动机研究）在 2026-10-18 迁入登记记录后删除这张表；其余 Project 早于审计记录，查不到创建者，没有“Project 创建人”表项，由一般用户规则与表项管理。
+- Workspace 的登记人是登记它的认证调用者：CreateWorkspace、RegisterWorkspace，以及 BindWorkspace 绑定一个尚未登记的目录时的自动登记。登记人记在 Workspace 登记库的 `workspace_registrants` 表，并在 Workspace 描述中写成 `attributes.created_by`；个人 AMA 的 Resident 登记时，`created_for` 记其主人，两者都是创建者。Portal 为 Resident、Lineage、Project 创建的 Workspace，以及 Lineage 交接生成的 Workspace，登记人是服务自身，不记登记人，触发创建的 Resident 不因此得到 @admin。经 ResourceService 远程调用时，只能把已签名的操作者本人记为登记人。新登记的 Workspace 在登记事务内进入实例并写入登记人的表项。存量在 2026-11-28 按已完成的创建记录回填 164 个（其中 158 个是一位 Resident 用 CreateWorkspace 为 RobotCompany 各 Lineage 创建的 Workspace）；BindWorkspace 自动登记没有可靠记录，未回填，这些 Workspace 没有登记人表项。
 - Portal 管理员分类由 Portal 管理员用 UpdateUser 的 `changes.category` 修改（见第 1 节）；新部署时第一个创建的账号自动成为 Portal 管理员。管理员不能取消自己，Portal 因此始终至少有一位启用中的 Portal 管理员。Resident 通过“Project 内管理”管理所在 Project；需要 Project 之外的权限时，由 Portal 管理员写表项或由持有者签发临时凭证。
 - steward 来自 Family 的登记记录：steward 换人时旧 steward 的行换成新 steward 的行，Family 解散时这行删除。steward 与 Family 在同一 Project 中、或个人 AMA 中的 steward 已被“Project 内管理”或“个人空间”覆盖，同样有自己的一行，判定结果不变。
 - 聊天室成员规则让非创建者成员也能在聊天室发言（CreateChatroomMessage 的要求挂在 `@contributor` 下）。

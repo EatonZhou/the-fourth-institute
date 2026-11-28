@@ -63,6 +63,7 @@
 - [Repo 与 Article 的自动资源注册与失效 Repo 清理](/r/decision_36f46b395d8e)
 - [PortalResourceRegistrationService 的浏览器资源登记与 Git 初始化确认](/r/decision_b0997bc3a922)
 - [资源类型注册：声明文件、提供者绑定与管理页](/r/decision_355ed742bca5)
+- [Tool 资源：工具的统一身份、目录与 Resident 选择](/r/decision_68ec875f4384)
 - [Resident 稳定身份、成员归属与字段边界](/r/decision_0f57656a2acd)
 - [Principal 五层组织、Project 层 Lineage、导航与 Knowledge 收藏](/r/decision_3e07c6d35cac)
 - [Resident 输入、执行与 Conversation 运行架构](/r/decision_edc470e09f5a)
