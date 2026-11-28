@@ -69,6 +69,7 @@ class ExecutionWorkerManager:
         self.rpc_source_paths = (
             self.source_root / "management_portal/execution/transport.py",
             self.source_root / "management_common/rpc_auth.py",
+            self.source_root / "management_common/instance_manifest.py",
             self.source_root / "scripts/tfi_release_install.py",
         )
         self.loaded_rpc_source_digests = {
