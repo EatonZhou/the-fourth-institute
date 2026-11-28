@@ -246,3 +246,45 @@ def reconcile_legacy_project_roots(old_projects: Path, project_renames: dict[str
                                'roots': [entry for entry in roots if Path(entry['path']) not in obsolete]})
     # The resource index reconciles against the committed collection revision.
     return result
+
+
+def reconcile_moved_article_root(article_id: str, source: Path, target: Path, *, apply: bool) -> dict[str, Any]:
+    """Correct a moved manuscript registration after verifying its identity on disk."""
+    from management_common.instance_manifest import current_instance
+    if not source.is_absolute() or not target.is_absolute() or source == target:
+        raise ValueError('Article correction requires two distinct absolute roots')
+    try:
+        source.lstat()
+    except FileNotFoundError:
+        if not source.parent.is_dir():
+            raise ValueError(f'Former Article parent is unavailable: {source.parent}') from None
+    else:
+        raise ValueError(f'Former Article root still exists: {source}')
+    projects = current_instance().area('projects')
+    if target.resolve() != target or not source.is_relative_to(projects) or not target.is_relative_to(projects):
+        raise ValueError('Article correction requires real roots in the projects area')
+    if source.relative_to(projects).parts[:1] != target.relative_to(projects).parts[:1]:
+        raise ValueError('Article correction cannot change its project')
+    with get_registry_store().writer(ARTICLE_COLLECTION) as writer:
+        records = writer.documents(ARTICLE_COLLECTION)
+        record = records[article_id]
+        roots = record.get('roots', [])
+        previous = next((entry for entry in roots if Path(entry['path']) == source), None)
+        if previous is None and any(Path(entry['path']) == target for entry in roots):
+            return {'id': article_id, 'changed': False}
+        if previous is None:
+            raise ValueError(f'Expected current Article registration at {source}')
+        for registered_id, other in records.items():
+            if any(Path(entry['path']).resolve() == target for entry in other.get('roots', [])):
+                raise ValueError(f'Target already belongs to Article {registered_id}')
+        discovered = article_discovery.inspect_article_root(target, primary_file=previous['primary_file'])
+        if (discovered['primary_file'] != previous['primary_file'] or not discovered['title_fingerprint']
+                or discovered['title_fingerprint'] != previous.get('title_fingerprint')):
+            raise ValueError('Article primary file and title must match the old registration')
+        if apply:
+            replacement = {**previous, **_root_entry(discovered), 'role': previous['role']}
+            updated = {**record, 'roots': [replacement if entry is previous else entry for entry in roots]}
+            if Path(record['canonical_root']) == source:
+                updated['canonical_root'] = str(target)
+            writer.put(ARTICLE_COLLECTION, article_id, updated)
+    return {'id': article_id, 'changed': True}
