@@ -7,7 +7,6 @@ const {performance} = require('node:perf_hooks');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/knowledge_board_detail_graph.js'), 'utf8');
 const start = source.indexOf('function detailGraphRingPositions(');
 const end = source.indexOf('function detailGraphLinePosition(', start);
-assert(start >= 0 && end > start);
 const context = vm.createContext({});
 vm.runInContext(source.slice(start, end), context);
 

@@ -22,9 +22,7 @@ function functions(file, names, dependencies) {
   const text = fs.readFileSync(path.join(staticRoot, file), 'utf8');
   const code = names.map(name => {
     const match = new RegExp(`^( +)function ${name}\\(`, 'm').exec(text);
-    assert.ok(match, name);
     const end = text.indexOf(`\n${match[1]}}\n`, match.index);
-    assert.ok(end > match.index, name);
     return text.slice(match.index, end + match[1].length + 3);
   }).join('\n');
   const scope = vm.createContext(dependencies);

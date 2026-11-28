@@ -1,5 +1,4 @@
 import json
-import re
 import subprocess
 import hashlib
 
@@ -14,17 +13,6 @@ PANEL_SCRIPTS = [
     "hatg_panel.js", "hatg_panel_lineage_loading.js", "hatg_panel_template_shelf.js",
     "hatg_panel_bindings.js", "hatg_panel_mount.js",
 ]
-
-
-def panel_functions(names):
-    """The named functions of the HATG panel's Lineage loading part, to run under node."""
-    source = (ROOT / "management_portal/static/hatg_panel_lineage_loading.js").read_text()
-    result = []
-    for name in names:
-        found = re.search(r"^    (?:async )?function " + re.escape(name) + r"\([^\n]*.*?^    }$", source, re.M | re.S)
-        assert found, name
-        result.append(found.group())
-    return "\n".join(result)
 
 
 # The production module scripts the probe drives: the Resident ID of a node,

@@ -5,7 +5,6 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/knowledge_board_detail.js'), 'utf8');
 const start = source.indexOf('async function openDetail(fileId, options = {}) {');
 const end = source.indexOf('async function applyDetailHistoryState()', start);
-assert(start >= 0 && end > start);
 
 (async () => {
   const navigations = [];

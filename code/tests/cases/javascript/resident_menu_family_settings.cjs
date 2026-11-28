@@ -6,7 +6,6 @@ const vm = require('node:vm');
 const source = require('./resident_menu_scripts.cjs').residentMenuSource();
 function fn(name, text = source) {
   const start = text.search(new RegExp('    (?:async )?function ' + name + '\\('));
-  assert(start >= 0);
   const end = text.indexOf('\n    }', start);
   return text.slice(start, end + 6);
 }

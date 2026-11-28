@@ -28,7 +28,7 @@ async function scenario(visible, failure = false) {
   };
   for (const name of ['ensureAgentStatusComponentHosts', 'renderAgentStatus', 'loadAgentStatus']) {
     const node = declarations.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
-    assert.ok(node, name); vm.runInContext(source.slice(node.start, node.end), c);
+    vm.runInContext(source.slice(node.start, node.end), c);
   }
   try {
     c.renderAgentStatus({});

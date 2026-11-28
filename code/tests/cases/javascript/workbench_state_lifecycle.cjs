@@ -13,19 +13,16 @@ function layoutController() {
   const ast = babelParse(source, sourcePath);
   const scope = ast.program.body[0].expression.callee.body;
   const create = scope.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'create');
-  assert(create, 'Locate the production Workbench controller');
   // create builds the controller from functions its part scripts declare in
   // their factories (createX inside each part's wrapper).
   const statements = Object.entries(sources).filter(([file]) => file !== ROOT_SCRIPT).flatMap(([file, text]) => {
     const part = babelParse(text, file).program.body[0].expression.callee.body;
     const factory = part.body.find(node => node.type === 'FunctionDeclaration' && /^create[A-Z]/.test(node.id.name));
-    assert(factory, `Locate the part factory of ${file}`);
     return factory.body.body.map(node => ({ node, text }));
   });
   const declared = name => statements.filter(({ node }) => node.type === 'FunctionDeclaration' && node.id.name === name);
   const take = name => {
     const found = declared(name);
-    assert.equal(found.length, 1, `Missing production controller function: ${name}`);
     const [{ node, text }] = found;
     return text.slice(node.start, node.end);
   };

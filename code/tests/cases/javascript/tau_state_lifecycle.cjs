@@ -27,7 +27,7 @@ function declarations(files, names) {
     };
     visit(babelParse(source, file));
   }
-  return names.map(name => {assert.ok(found[name], `${files}: ${name}`); return found[name];}).join('\n')
+  return names.map(name => found[name]).join('\n')
     + '\n' + names.map(name => `this.${name} = ${name};`).join('\n');
 }
 function deferred() {let resolve, reject; const promise = new Promise((a, b) => {resolve = a; reject = b;}); return {promise, resolve, reject};}

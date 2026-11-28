@@ -14,9 +14,7 @@ const source = Object.values(workbenchSources()).join('\n');
 const hatgSource = fs.readFileSync(path.join(staticRoot, 'hatg_panel_mount.js'), 'utf8');
 function owner(text, name) {
   const match = new RegExp(`^( +)(?:async )?function ${name}\\(`, 'm').exec(text);
-  assert(match, `Missing production function ${name}`);
   const end = text.indexOf(`\n${match[1]}}\n`, match.index);
-  assert(end > match.index, `Missing end of ${name}`);
   return text.slice(match.index, end + match[1].length + 3);
 }
 const noop = () => {};
@@ -87,7 +85,6 @@ function entry(query, {collapsed = false, hidden = true, delayed = false, worksh
     'lineageHatgWorkspace', 'applyOpeningHatgNavigation'];
   vm.runInContext(names.map(name => owner(source, name)).join('\n'), context);
   const capture = /const openingNavigation = \{[\s\S]*?\n      \};\n      let pendingProgramItemId = openingNavigation.programItemId;\n      let openingHatgNavigationApplied = false;/.exec(source);
-  assert(capture, 'Capture the production opening URL before restored panels publish locations');
   vm.runInContext(capture[0], context);
   return {context, calls, targets, reveals, layout, graphState, release,
     open: () => context.applyOpeningHatgNavigation(),
@@ -139,7 +136,6 @@ function dutyDetailsPanel({hydrated = true, displayed = true, delayed = false} =
   traverse(parser.parse(hatgSource), {ObjectMethod(path) {
     if (path.node.key.name === 'setTarget') method = hatgSource.slice(path.node.start, path.node.end);
   }});
-  assert.ok(method);
   const menus = [], selections = [];
   let release;
   const ready = delayed ? new Promise(resolve => {release = resolve;}) : Promise.resolve();

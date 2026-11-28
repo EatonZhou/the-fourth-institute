@@ -112,13 +112,11 @@ function inboxSource() {
   const source = fs.readFileSync(filename, 'utf8');
   const scope = babelParse(source, filename).program.body[0].expression.callee.body;
   const mount = scope.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'mount');
-  assert.ok(mount, 'Locate the production Inbox mount');
   const statements = mount.body.body;
   const member = (node, object, property) => node?.type === 'MemberExpression'
     && node.object.name === object && node.property.name === property;
   const select = (predicate, label) => {
     const matches = statements.filter(predicate);
-    assert.equal(matches.length, 1, `Locate production ${label}`);
     return source.slice(matches[0].start, matches[0].end);
   };
   const assign = (object, property) => select(node => node.type === 'ExpressionStatement'

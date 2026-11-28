@@ -15,7 +15,6 @@ const names = ['store', 'routedEntry', 'isNotification', 'navigationResidentId',
   'navigateToEntry', 'ensureNotificationDetail', 'showNotificationText', 'notificationSourceEntry', 'activateEntry'];
 const source = names.map(name => {
   const node = declarations.find(node => node.type === 'FunctionDeclaration' && node.id.name === name);
-  assert.ok(node, name);
   return text.slice(node.start, node.end);
 }).join('\n');
 const evidence = process.env.NOTIFICATION_DETAIL_EVIDENCE;

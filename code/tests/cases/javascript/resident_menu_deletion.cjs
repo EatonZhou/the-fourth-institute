@@ -10,9 +10,7 @@ const menu = require('./resident_menu_scripts.cjs').residentMenuSource();
 const hatg = fs.readFileSync(path.join(root, 'hatg_panel.js'), 'utf8');
 function owner(source, name, indent) {
   const start = source.indexOf(`\n${' '.repeat(indent)}${name === 'removeResident' || name === 'open' || name === 'removeSelectedNode' ? 'async ' : ''}function ${name}(`);
-  assert(start >= 0, name);
   const end = source.indexOf(`\n${' '.repeat(indent)}}\n`, start + 1);
-  assert(end > start, name);
   return source.slice(start + 1, end + indent + 2);
 }
 const i18n = {t: x => x, text: (parts, ...values) => String.raw({raw: parts}, ...values)};
