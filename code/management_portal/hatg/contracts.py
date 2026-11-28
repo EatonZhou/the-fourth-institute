@@ -5,7 +5,6 @@ name, its arguments and two optional controls.  The caller's identity and the
 entry kind come from the entry, never from the call body.
 """
 from __future__ import annotations
-from management_common.format_tags import schema_matches
 
 import copy
 import re
@@ -208,9 +207,6 @@ class InstructionCall:
         unknown = sorted(set(payload) - CALL_FIELDS)
         if unknown:
             raise invalid("调用包含未定义字段：" + "、".join(unknown), fields=unknown)
-        schema = payload.get("schema")
-        if schema not in (None, "") and not schema_matches(schema, "tfi.hatg-instruction.v2"):
-            raise invalid(f"不支持的调用格式：{schema}")
         arguments = payload.get("arguments", {})
         if arguments is None:
             arguments = {}

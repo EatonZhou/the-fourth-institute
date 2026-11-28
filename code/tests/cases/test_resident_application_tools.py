@@ -51,9 +51,10 @@ def operation(monkeypatch):
 
 def test_independent_kernel_reuses_authorization_idempotency_and_cas(operation):
     kernel, writes, authorized = operation
-    payload = CALL | {"idempotency_key": "once", "expected_version": 7}
+    payload = {k: v for k, v in CALL.items() if k != "schema"}
+    payload.update(idempotency_key="once", expected_version=7)
     first = apps.execute(payload, CONTEXT)
-    replay = apps.execute(payload, CONTEXT)
+    replay = apps.execute(payload | {"schema": "custom-label"}, CONTEXT)
     assert first.get("error") is None
     assert first["status"] == replay["status"] == "committed", (first, replay)
     assert replay["replayed"] and replay["call_id"] == first["call_id"]
@@ -64,6 +65,28 @@ def test_independent_kernel_reuses_authorization_idempotency_and_cas(operation):
     assert denied["error"]["code"] == "instruction.forbidden"
     assert len(writes) == 1
     assert kernel.maintain()["pruned"] == 0
+
+
+def test_web_api_accepts_descriptive_schema_and_validates_shape(monkeypatch, operation):
+    from starlette.testclient import TestClient
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from management_portal import asgi
+    client = TestClient(Starlette(routes=[
+        Route("/api/application-tools", asgi.application_tools_api, methods=["GET"]),
+        Route("/api/application-tools/execute", asgi.application_tools_api, methods=["POST"])]))
+    monkeypatch.setattr(asgi, "_instruction_principal", lambda request: ("alice", "web"))
+    monkeypatch.setattr(asgi, "_same_origin", lambda request: True)
+    for label in ({}, {"schema": "custom-label"}):
+        response = client.post("/api/application-tools/execute", json={
+            "tool": REF, "arguments": CALL["arguments"], **label})
+        assert response.status_code == 200
+    for body in ([], {"tool": []}, {"schema": "custom-label"}, CALL | {"caller": "bob"}):
+        invalid = client.post("/api/application-tools/execute", json=body)
+        assert invalid.status_code == 400
+        assert invalid.json()["error"]["code"] == "instruction.invalid_arguments"
+    assert operation[1] == ["alice", "alice"]
+    assert invalid.json()["schema"] == "tfi.application-tool-result.v1"
 
 
 def test_arguments_and_caller_cannot_be_injected(operation):

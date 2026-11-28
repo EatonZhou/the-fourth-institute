@@ -477,7 +477,7 @@ async def application_tools_api(request: Request):
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
         from .hatg.kernel import new_instruction_id
-        error = InstructionError("instruction.invalid_arguments", "Expected tfi.application-tool-call.v1")
+        error = InstructionError("instruction.invalid_arguments", "Invalid JSON in application tool call")
         return JSONResponse({
             "schema": "tfi.application-tool-result.v1",
             "tool": "",

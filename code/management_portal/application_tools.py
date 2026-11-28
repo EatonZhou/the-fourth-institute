@@ -48,10 +48,12 @@ def execute(payload, context: InstructionContext):
     from .hatg.kernel import new_instruction_id
     ref = payload.get("tool", "") if isinstance(payload, dict) else ""
     try:
-        if not isinstance(payload, dict) or payload.get("schema") != "tfi.application-tool-call.v1":
-            raise ValueError("Expected tfi.application-tool-call.v1")
+        if not isinstance(payload, dict):
+            raise ValueError("Application tool call must be a JSON object")
         if set(payload) - {"schema", "tool", "arguments", "idempotency_key", "expected_version"}:
             raise ValueError("Unknown application tool call fields")
+        if not isinstance(ref, str) or not ref.strip():
+            raise ValueError("tool must be a nonempty string")
         declaration = tool_declarations().get(ref)
         if declaration is None:
             raise InstructionError("instruction.unknown", f"Unknown application tool: {ref}")

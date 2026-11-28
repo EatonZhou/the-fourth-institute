@@ -52,19 +52,16 @@ def test_origin_identity_and_call_preserve_authority_and_payload(prefix):
             'arguments': {'resident_id': 'resident_111111111111'},
             'idempotency_key': 'frozen-key', 'expected_version': 'unchanged-token'}
     original = copy.deepcopy(call)
-    if prefix == 'archive':
-        with pytest.raises(InstructionError):
-            InstructionCall.from_payload(call)
-    else:
-        parsed = InstructionCall.from_payload(call)
-        assert parsed.arguments == call['arguments']
-        assert parsed.idempotency_key == 'frozen-key'
-        assert parsed.expected_version == 'unchanged-token'
+    untagged = {key: value for key, value in call.items() if key != 'schema'}
+    parsed = InstructionCall.from_payload(untagged)
+    assert InstructionCall.from_payload(call) == parsed
+    assert parsed.arguments == call['arguments']
+    assert parsed.idempotency_key == 'frozen-key'
+    assert parsed.expected_version == 'unchanged-token'
     assert call == original
-    canonical = {**call, 'schema': 'tfi.hatg-instruction.v2'}
-    for changes in ({'schema': f'{prefix}.hatg-instruction.v3'}, {'arguments': []}, {'caller': 'bob'}):
+    for changes in ({'arguments': []}, {'caller': 'bob'}, {'expected_version': False}):
         with pytest.raises(InstructionError):
-            InstructionCall.from_payload({**canonical, **changes})
+            InstructionCall.from_payload({**untagged, **changes})
 
 
 def _signed_wire(prefix, *, params=None):
