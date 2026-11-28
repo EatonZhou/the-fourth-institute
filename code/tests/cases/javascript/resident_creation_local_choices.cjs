@@ -1,0 +1,20 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), vm = require("node:vm"), path = require("node:path");
+const data = new Map();
+let user = "alice";
+const window = {PortalIdentity: {username: () => user},
+  PortalState: {storage: {readJson: k => data.get(k), writeJson: (k,v) => data.set(k,v)}}};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../../../management_portal/static/portal_lineage_catalogs.js"),"utf8"),{window});
+const ui = window.PortalLineageCatalogs;
+const backend = {backend: "codex", backend_route_id: "one", model: "m"};
+const catalog = {creation_default: backend, backends:[{backend: "codex", routes:[{backend_route_id:"one"}]}]};
+assert.equal(ui.creationChoice(catalog), null);
+ui.rememberCreationChoice(ui.creationChoiceOwner(), backend);
+assert.equal(ui.creationChoice(catalog).model, "m");
+assert.equal(ui.creationChoice({backends:[{backend:"codex",routes:[]}]}), null);
+user = "bob";
+assert.equal(ui.creationChoice(catalog), null);
+ui.rememberCreationChoice("alice", {...backend, model:"wrong"});
+user = "alice";
+assert.equal(ui.creationChoice(catalog).model,"m");
+console.log("PASS local-only creation choice, catalog eligibility and actor isolation");

@@ -156,6 +156,7 @@
     async function submitNodeForm(event) {
       event.preventDefault();
       if (!state.lineage || state.nodeSubmitBusy || $id("nodeSubmitBtn").disabled) return;
+      const creationOwner = window.PortalLineageCatalogs.creationChoiceOwner();
       const button = $id("nodeSubmitBtn");
       $id("nodeFormError").hidden = true;
       $id("nodeFormError").textContent = "";
@@ -184,6 +185,9 @@
           near_resident_id: nearResidentId,
           placement: residentPlacementGeometry({}, { title }),
           ...(family ? { family_id: family.instance.id } : {}),
+        });
+        if (response.resident_id) window.PortalLineageCatalogs.rememberCreationChoice(creationOwner, {
+          backend: provider, backend_route_id: route, model: settings.model,
         });
         // Selecting the new node below draws it.
         commitLineage(response.lineage, { render: false });
@@ -518,7 +522,7 @@
       if (!branchSourceSnapshot) return;
       const fresh = $id("branchModeChoices").querySelector('[value="new-session"]')?.checked;
       const {catalog} = branchSourceSnapshot;
-      const preferred = catalog.creation_default;
+      const preferred = window.PortalLineageCatalogs.creationChoice(catalog);
       const initial = fresh ? {
         source: null, detail: null,
         provider: provider || preferred?.backend || "",
@@ -658,9 +662,13 @@
         payload.defer_refresh = true;
         const lineageId = payload.lineage_id;
         const selectionAtSubmit = state.selectedNodeId;
+        const creationOwner = window.PortalLineageCatalogs.creationChoiceOwner();
         const response = fresh
           ? await societyService.createNode(payload)
           : await societyService.branchNode(payload);
+        if (fresh && response.resident_id) window.PortalLineageCatalogs.rememberCreationChoice(creationOwner, {
+          backend: payload.provider, backend_route_id: payload.account_id,
+        });
         const deferredRefresh = response.refresh;
         const applyResponse = async response => {
         if (state.lineage?.lineage_id !== lineageId) return null;

@@ -360,6 +360,7 @@
       if (!sourceLineageId || state.residentRegisterSaving) return;
       const backend = $id("residentBackendSelect").value;
       if (!backend) { $id("residentBackendSelect").reportValidity(); return; }
+      const creationOwner = window.PortalLineageCatalogs.creationChoiceOwner();
       const payload = {
         lineage_id: sourceLineageId,
         title: $id("residentTitleInput").value.trim(),
@@ -377,6 +378,9 @@
         const result = await residentService.attach(payload);
         const record = result.resident || result;
         if (!record?.resident_id) throw new Error("Attach 返回缺少 resident_id");
+        window.PortalLineageCatalogs.rememberCreationChoice(creationOwner, {
+          backend: payload.backend, backend_route_id: payload.backend_route_id, model: payload.runtime_settings.model,
+        });
         attachedRecord = record;
         state.residents = [record, ...state.residents.filter(item => item.resident_id !== record.resident_id)];
         commitChatTarget(residentChatTarget(

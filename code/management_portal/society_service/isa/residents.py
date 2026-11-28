@@ -4,14 +4,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from management_portal import resident_creation_defaults
 from management_portal.hatg.contracts import InstructionError, invalid
 from management_portal.hatg.catalog.resident import SETTINGS_FIELDS
 from management_portal.hatg.kernel import Invocation
 from management_portal.society_service.resident_context.evidence import SUMMARY_FIELDS
 
 from .common import (
-    caller_account,
     lineage_branches,
     lineage_of_resident,
     lineage_resident_nodes,
@@ -55,14 +53,6 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
     requested_role = inv.argument("backend_role")
     selected_provider, selected_account = inv.argument("provider"), inv.argument("account_id")
     settings = inv.argument("settings") or {}
-    choice = {} if requested_role else resident_creation_defaults.for_creation(
-        inv.caller, selected_provider, selected_account, settings,
-    )
-    if choice:
-        role_provider, role_account = choice["backend"], choice["backend_route_id"]
-        role_settings = {"account_selection": "fixed"}
-        if choice["model"]:
-            role_settings["model"] = choice["model"]
     if requested_role:
         from management_portal.execution.account_registrations import role_configuration
         configured = role_configuration(requested_role)
@@ -77,7 +67,7 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
         "backend": provider,
         **placement(inv, lineage_id),
     }
-    account = selected_account or (role_account if provider == role_provider else "") or (caller_account(inv, provider) if provider else "")
+    account = selected_account or (role_account if provider == role_provider else "")
     if account:
         payload["backend_route_id"] = account
     if selected_account:
@@ -90,16 +80,6 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
     resident = result.get("resident") or {}
     resident_id = str(resident.get("resident_id") or (result.get("node") or {}).get("id") or "")
     membership = _join_family(lineage_id, resident_id, family, inv)
-    if resident_id and provider:
-        try:
-            applied = payload.get("runtime_settings") or {}
-            if resident.get("resident_id") and resident.get("backend") and not applied.get("model"):
-                from management_portal.society_service.resident_runtime_domain import read_resident_runtime_settings
-                applied = read_resident_runtime_settings(resident)
-            resident_creation_defaults.remember(inv.caller, {**payload, **resident}, applied)
-        except Exception:
-            # Creation is committed. A preference-store failure must not invite a duplicate create.
-            LOGGER.exception("Could not remember backend for newly created %s", resident_id)
     return {
         "resident_id": resident_id,
         "lineage_id": lineage_id,

@@ -26,15 +26,15 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 90
+  number: 91
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T15:39:16Z"
+  updated_at: "2026-11-28T20:43:08Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 metaness: 2
 ---
 # HATG ISA：Resident 指令
@@ -90,7 +90,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 新 Resident 的主 Agent 使用 `agent_trace`，`parent_agent_id` 为空。Portal Fork 产生独立主 Agent，来源关系和冻结上下文由派生记录保存；`parent_agent_id` 只表达 Provider 执行中创建的子 Agent 的直接父子关系。
 
-`CreateResident` 的账号按以下顺序确定：调用中显式指定的账号优先；由 Resident 发起且未指定账号时，继承该 Resident 当前使用的账号（仅限同一 Provider）；由页面或 Lineage 内部组件发起且未指定账号时，使用系统默认账号。
+`CreateResident` 的初始 Provider、账号和设置依次取本次调用显式值、命名 `backend_role` 的配置、当前注册的默认选择。调用者自身账号及其历史创建偏好不参与取值；不指定角色时不隐式使用名为 default 的角色。页面可在浏览器本地保存最近选择，预填后作为本次显式参数提交；不可用账号或模型按当前目录重新选择。
 
 `ForkResident` 默认继承上下文来源的 Provider、实际账号和运行设置，也接受显式 `provider` 与 `account_id`。跨 Provider 时按目标账号校准配置，保留所选上下文与通用运行策略。`PromoteSeed` 沿用来源 Provider、账号与运行设置。
 

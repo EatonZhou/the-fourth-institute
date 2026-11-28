@@ -206,13 +206,36 @@
     return selected;
   }
 
+  function creationChoiceOwner() {
+    return String(window.PortalIdentity?.username?.() || "").trim();
+  }
+
+  function creationChoiceKey(owner) {
+    return owner ? `portal.resident-create.recent.${encodeURIComponent(owner)}` : "";
+  }
+
+  function creationChoice(catalog) {
+    const key = creationChoiceKey(creationChoiceOwner());
+    const choice = key && window.PortalState.storage.readJson(key, null);
+    const backend = catalog?.backends?.find(row => row.backend === choice?.backend);
+    if (!backend || (choice.backend_route_id
+      && !backend.routes?.some(route => route.backend_route_id === choice.backend_route_id))) return null;
+    return choice;
+  }
+
+  function rememberCreationChoice(owner, {backend, backend_route_id, model}) {
+    const key = creationChoiceKey(owner);
+    if (!key || owner !== creationChoiceOwner() || !backend) return;
+    window.PortalState.storage.writeJson(key, {
+      backend, backend_route_id: backend_route_id || "", model: model || "",
+    });
+  }
+
   function populateCreationBackends(select, catalog) {
     populateBackends(select, catalog);
-    const choice = catalog?.creation_default;
-    const backend = catalog?.backends?.find(row => row.backend === choice?.backend
-      && row.routes?.some(route => route.backend_route_id === choice.backend_route_id));
-    select.value = backend?.backend || "";
-    return backend ? choice : null;
+    const choice = creationChoice(catalog);
+    select.value = choice?.backend || "";
+    return choice;
   }
 
   // { projects: [{ project_id, status, project_type, ... }], status_vocab } from ListProjects.
@@ -269,7 +292,7 @@
   window.PortalLineageCatalogs = Object.freeze({
     agentBackends,
     populateBackends,
-    populateCreationBackends,
+    populateCreationBackends, creationChoice, creationChoiceOwner, rememberCreationChoice,
     populateCreationRoutes,
     populateCreationEfforts,
     populateServiceTiers,

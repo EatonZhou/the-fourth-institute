@@ -131,21 +131,6 @@ def placement(inv: Invocation, lineage_id: str) -> dict[str, Any]:
     return fields
 
 
-def caller_account(inv: Invocation, provider: str = "") -> str:
-    """Inherit a Resident account only for the same execution provider."""
-
-    if not inv.context.is_resident or inv.entry == "lineage":
-        return ""
-    try:
-        record = protocol().get_resident(inv.caller, inv.caller)
-    except Exception:  # noqa: BLE001 - no account is inherited
-        LOGGER.warning("Resident %s unreadable; its account is not inherited", inv.caller, exc_info=True)
-        return ""
-    if provider and str(record.get("provider") or "codex") != provider:
-        return ""
-    return str(record.get("account") or "").strip()
-
-
 def _targets(inv: Invocation) -> set[str]:
     arguments = inv.arguments
     targets = {str(arguments[name]) for name in ("lineage_id", "target_lineage_id") if arguments.get(name)}
