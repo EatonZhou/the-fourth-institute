@@ -945,33 +945,47 @@ def _disk_triage_large_files(resource: dict[str, Any], roots: list[str]) -> tupl
     threshold_bytes = max(1, DISK_TRIAGE_LARGE_DIR_BYTES)
     limit = max(1, min(50, DISK_TRIAGE_MAX_LARGE_DIRS))
     from management_common.disk_accounting import workspace_usage
-    items = []
-    errors = []
-    for root in map(Path, roots):
+    from management_portal.resources.workspace_store import get_workspace_store
+    workspaces = [Path(item['attributes']['path']) for item in get_workspace_store().descriptors().values()
+                  if item['status'] == 'active']
+    areas = list(map(Path, roots))
+    candidates = [workspace for workspace in workspaces
+                  if not any(workspace.is_relative_to(area) for area in areas)]
+    items, violations, errors = [], [], []
+    for root in areas:
         try:
             children = list(root.iterdir())
         except OSError as exc:
             errors.append(str(exc))
             continue
-        for child in children:
-            if child.is_symlink() or not child.is_dir():
-                continue
-            usage = workspace_usage(child)
-            errors.extend(item['error'] for item in usage['errors'])
-            if usage['bytes'] >= threshold_bytes:
-                items.append({"label": str(child), "detail": _human_bytes(usage['bytes']),
-                              "size_bytes": usage['bytes'], "hdd_dependencies": usage['hdd_dependencies']})
+        candidates.extend(children)
+    for child in candidates:
+        if child.is_symlink() or not child.is_dir():
+            continue
+        usage = workspace_usage(child, workspace_roots=workspaces)
+        errors.extend(item['error'] for item in usage['errors'])
+        violations.extend(usage['link_violations'])
+        if usage['bytes'] >= threshold_bytes:
+            items.append({"label": str(child), "detail": _human_bytes(usage['bytes']),
+                          "size_bytes": usage['bytes'], "hdd_dependencies": usage['hdd_dependencies']})
     items = sorted(items, key=lambda item: item['size_bytes'], reverse=True)[:limit]
     error = " | ".join(errors)
-    if not items:
+    if not items and not violations:
         return None, error
-    largest = items[0]
+    detail = f"{len(items)} 个大目录候选。"
+    if items:
+        largest = items[0]
+        detail += f"最大目录 {largest['label']}（{largest['detail']}）。"
+    if violations:
+        detail += f"发现 {len(violations)} 条违规软链。"
     return {
         "kind": "large_files",
-        "severity": "info",
-        "title": f"大文件夹（超 {_human_bytes(DISK_TRIAGE_LARGE_DIR_BYTES)}，可迁移至 HDD）",
-        "detail": f"{len(items)} 个大目录候选。最大：{largest.get('label')}（{largest.get('detail')}）",
+        "severity": "warning" if violations else "info",
+        "title": "目录容量与 Workspace 链接巡检",
+        "detail": detail,
         "items": items,
+        "link_violation_count": len(violations),
+        "link_violations": violations[:100],
     }, error
 
 

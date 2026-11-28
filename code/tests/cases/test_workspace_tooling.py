@@ -63,3 +63,30 @@ def test_uv_help_uses_native_tool_without_creating_an_installation(tmp_path, mon
     assert calls == [['/test/uv', '--version']]
     assert not (tmp_path / '.python').exists()
     assert not (tmp_path / '.local').exists()
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX file mode fixture')
+def test_uv_mutable_install_marker_is_not_frozen(tmp_path):
+    marker = tmp_path / 'EXTERNALLY-MANAGED'
+    marker.write_bytes(b'managed')
+    binary = tmp_path / 'python'
+    binary.write_bytes(b'fixture')
+    tooling._mark_read_only(tmp_path)
+    assert marker.stat().st_mode & 0o200
+    assert not binary.stat().st_mode & 0o222
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX link fixture')
+def test_python_command_entry_does_not_change_the_interpreter(tmp_path):
+    py = tmp_path / '.python' / 'cpython-3.13.13-linux-x86_64-gnu' / 'bin' / 'python3.13'
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b'interpreter')
+    py.chmod(0o555)
+    bin_dir = tmp_path / '.local' / 'bin'
+    versions = [('cpython-3.13.13-linux-x86_64-gnu', py)]
+    tooling._publish_python_commands(bin_dir, tmp_path, versions, default=True, force=False)
+    tooling._publish_python_commands(bin_dir, tmp_path, versions, default=True, force=False)
+    for name in ('python', 'python3', 'python3.13'):
+        assert not (bin_dir / name).readlink().is_absolute()
+        assert (bin_dir / name).samefile(py)
+    assert py.stat().st_mode & 0o777 == 0o555

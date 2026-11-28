@@ -50,6 +50,6 @@ workspace/
 
 在 Workspace 内直接执行 `uv venv`、`uv sync`；Portal 的 uv 入口自动从 `features:toolchains/python/` 硬链接解释器到该 Workspace 的 `.python/`。需要版本时照常使用 `--python 3.13` 或 `.python-version`。通过 Portal 搬迁 Workspace 时，系统会改写环境配置和命令入口中的旧路径。需要时可按锁文件重建环境。
 
-在 Workspace 内用相对路径链接本 Workspace 的文件或目录。跨盘依赖在实体 `HDD/` 目录内建立入口，并在 `HDD/INDEX.md` 登记目标、用途、版本和维护人。
+在 Workspace 内用相对路径链接本 Workspace 的文件或目录。跨 Workspace 引用写 `workspace_<id>/file/<相对路径>`，结构化记录写 `{"workspace_id": "workspace_<id>", "relative_path": "<相对路径>"}`。运行时用 `PORTAL_WORKSPACE_<大写 ID 后缀>` 拼接相对路径，或调用 `ResolveResource` 取得当前位置。保留资源地址，解析结果只在当次运行使用，不写成软链。跨盘依赖在实体 `HDD/` 目录内建立入口，并在 `HDD/INDEX.md` 登记目标、用途、版本和维护人。
 
 依赖位置、链接与容量口径见 `/r/decision_4aa13bc21e8e` 的「依赖与链接」。管理目录通过对应的 Portal 操作变更；知识条目通过知识接口维护。

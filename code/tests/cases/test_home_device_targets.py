@@ -88,3 +88,20 @@ def test_home_drive_checks_resource_visibility_before_collection(monkeypatch):
     monkeypatch.setattr(google_cloud_devices, "active_drive_transfers", lambda: pytest.fail("unauthorized transfers"))
     request = SimpleNamespace(caller="viewer", argument={"kind": "drive_storage"}.get)
     assert web_isa.get_device_status(request) == {"devices": []}
+
+
+def test_disk_triage_reports_cross_workspace_link_below_size_threshold(tmp_path, monkeypatch):
+    from management_portal.resources import workspace_store
+
+    area = tmp_path / 'projects'
+    a, b = area / 'a' / 'workspace', area / 'b' / 'workspace'
+    a.mkdir(parents=True)
+    b.mkdir(parents=True)
+    (b / 'data').write_text('data')
+    (a / 'cross-link').symlink_to(b / 'data')
+    stores = {str(path): {'attributes': {'path': str(path)}, 'status': 'active'} for path in (a, b)}
+    monkeypatch.setattr(workspace_store, 'get_workspace_store', lambda: SimpleNamespace(descriptors=lambda: stores))
+    result, error = status._disk_triage_large_files({'kind': 'local'}, [str(area)])
+    assert not error and result['severity'] == 'warning'
+    assert result['items'] == [] and result['link_violation_count'] == 1
+    assert result['link_violations'][0]['reason'] == 'cross_workspace'

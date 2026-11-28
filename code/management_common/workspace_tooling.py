@@ -1,6 +1,7 @@
 """Resident tool installation locations and Workspace-local managed Python."""
 from __future__ import annotations
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -110,14 +111,14 @@ def _project_request(project, workspace):
 def _mark_read_only(version):
     if os.name == 'nt':
         return  # NTFS requires special handling to remove a read-only hard link.
-    marker = version / '.portal-readonly'
+    marker = version / '.portal-readonly-v2'
     if marker.is_file():
         return
     for directory, _, files in os.walk(version, followlinks=False):
         for name in files:
             path = Path(directory) / name
             mode = path.lstat().st_mode
-            if stat.S_ISREG(mode) and mode & 0o222:
+            if name != 'EXTERNALLY-MANAGED' and stat.S_ISREG(mode) and mode & 0o222:
                 path.chmod(mode & ~0o222)
     marker.touch()
 
@@ -140,20 +141,34 @@ def _install_shared(uv, shared, local, env, requests, options, project):
     for option in ('--config-file', '--mirror', '--pypy-mirror', '--python-downloads-json-url'):
         if options.get(option):
             install.extend([option, options[option]])
+    installed = []
     with (shared / '.portal.lock').open('a+b') as stream, lock_stream(stream):
-        subprocess.run([*install, *requests], cwd=project, env=shared_env, check=True)
         for request in requests or [None]:
             command = [uv, 'python', 'find', '--system', '--no-python-downloads', '--resolve-links']
             if request:
                 command.append(request)
-            interpreter = Path(subprocess.check_output(command, text=True, cwd=project, env=shared_env).strip())
+            result = subprocess.run(command, text=True, capture_output=True, cwd=project, env=shared_env)
+            if result.returncode:
+                subprocess.run([*install, *([request] if request else [])], cwd=project, env=shared_env, check=True)
+                result = subprocess.run(command, text=True, stdout=subprocess.PIPE, cwd=project, env=shared_env, check=True)
+            interpreter = Path(result.stdout.strip())
             if not interpreter.is_relative_to(shared):
                 raise ValueError(f'Expected a shared managed interpreter: {interpreter}')
             version = shared / interpreter.relative_to(shared).parts[0]
+            # uv rewrites this installation marker on explicit `uv python install`.
+            # Restore owner write permission for versions prepared by earlier Portal builds.
+            for flag in version.glob('lib/python*/EXTERNALLY-MANAGED'):
+                if flag.is_file() and not flag.is_symlink():
+                    mode = flag.stat().st_mode
+                    if not mode & stat.S_IWUSR:
+                        flag.chmod(mode | stat.S_IWUSR)
             _mark_read_only(version)
             _link_tree(version, local / version.name)
-            if not os.path.samefile(interpreter, local / interpreter.relative_to(shared)):
+            path = local / interpreter.relative_to(shared)
+            if not os.path.samefile(interpreter, path):
                 raise ValueError(f'Workspace interpreter is not linked to the shared version: {version.name}')
+            installed.append((version.name, path))
+    return installed
 
 
 def run_uv(arguments: list[str]) -> int:
@@ -201,7 +216,12 @@ def run_uv(arguments: list[str]) -> int:
         else:
             managed_requests.append(item)
     if managed_requests or not requests:
-        _install_shared(uv, shared, local, env, managed_requests, options, project)
+        installed = _install_shared(uv, shared, local, env, managed_requests, options, project)
+    if explicit_install:
+        if '--no-bin' not in options:
+            _publish_python_commands(Path(env['UV_PYTHON_BIN_DIR']), workspace, installed,
+                                     default='--default' in options, force='--force' in options or '-f' in options)
+        return 0
 
     env['UV_PYTHON_DOWNLOADS'] = 'never'
     if command in (['venv'], ['sync'], ['run']):
@@ -210,8 +230,6 @@ def run_uv(arguments: list[str]) -> int:
     effective = list(arguments)
     if command == ['venv']:
         env['UV_VENV_RELOCATABLE'] = 'true'
-    if explicit_install and len(words) == 2 and managed_requests:
-        effective.extend(managed_requests)
     result = subprocess.call([uv, *effective], env=env)
     if result == 0:
         if command == ['venv']:
@@ -220,18 +238,38 @@ def run_uv(arguments: list[str]) -> int:
         elif command in (['sync'], ['run']):
             venv = (project_root / env.get('UV_PROJECT_ENVIRONMENT', '.venv')).resolve()
             reconcile_environment(venv, source=workspace, target=workspace)
-        elif explicit_install:
-            _relative_python_links_for_bin(Path(env['UV_PYTHON_BIN_DIR']), workspace, local)
     return result
 
 
-def _relative_python_links_for_bin(bin_dir, workspace, local):
+def _publish_python_commands(bin_dir, workspace, installed, *, default, force):
+    """Expose uv's installed Python without running the installer over linked files."""
     if not bin_dir.resolve().is_relative_to(workspace):
-        return
-    for entry in sorted(bin_dir.glob('python*')):
-        if entry.is_symlink() and os.path.isabs(os.readlink(entry)) and entry.resolve().is_relative_to(local):
-            target = os.path.relpath(entry.resolve(), entry.parent)
-            with tempfile.TemporaryDirectory(prefix='.portal-link-', dir=entry.parent) as stage:
+        raise ValueError(f'Redirected Workspace command directory: {bin_dir}')
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    marker = b'@rem Portal Workspace Python entry\r\n'
+    for version, interpreter in installed:
+        match = re.match(r'([a-z]+)-(\d+)\.(\d+)\.', version)
+        if match is None:
+            raise ValueError(f'Unrecognized managed Python version: {version}')
+        implementation, major, minor = match.groups()
+        executable = 'python' if implementation == 'cpython' else implementation
+        suffix = 't' if 'freethreaded' in version or interpreter.stem.endswith('t') else ''
+        names = [f'{executable}{major}.{minor}{suffix}']
+        if default:
+            names.extend((executable + major + suffix, executable + suffix))
+        relative = os.path.relpath(interpreter, bin_dir)
+        for name in names:
+            entry = bin_dir / (name + ('.cmd' if os.name == 'nt' else ''))
+            owned = (entry.is_symlink() and entry.resolve().is_relative_to(workspace / '.python'))
+            if os.name == 'nt' and entry.is_file() and not entry.is_symlink():
+                with entry.open('rb') as stream:
+                    owned = stream.read(len(marker)) == marker
+            if os.path.lexists(entry) and not owned and not force:
+                raise FileExistsError(f'Workspace command already exists: {entry}')
+            with tempfile.TemporaryDirectory(prefix='.portal-link-', dir=bin_dir) as stage:
                 link = Path(stage) / entry.name
-                link.symlink_to(target)
+                if os.name == 'nt':
+                    link.write_bytes(marker + os.fsencode(f'@"%~dp0{relative.replace("%", "%%")}" %*\r\n'))
+                else:
+                    link.symlink_to(relative)
                 link.replace(entry)

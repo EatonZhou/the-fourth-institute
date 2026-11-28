@@ -17,7 +17,7 @@ def _directory(info):
     return stat.S_ISDIR(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 0x400
 
 
-def _scan(roots, errors):
+def _scan(roots, errors, *, include_links=False):
     visited = set()
     for root in map(Path, roots):
         stack = [root]
@@ -43,6 +43,8 @@ def _scan(roots, errors):
                             stack.append(Path(entry.path))
                         elif stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 0x400:
                             yield root, Path(entry.path), info
+                        elif include_links and (stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400):
+                            yield root, Path(entry.path), info
             except FileNotFoundError as exc:
                 if directory == root:
                     _record_error(errors, directory, exc)
@@ -50,30 +52,89 @@ def _scan(roots, errors):
                 _record_error(errors, directory, exc)
 
 
-def workspace_usage(root):
-    """Return logical bytes for regular files with one link, plus HDD declarations."""
-    root = Path(root)
-    errors = []
-    size = sum(info.st_size for _, _, info in _scan([root], errors)
-               if stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
-    index = root / 'HDD' / 'INDEX.md'
-    dependencies = []
+def _hdd_rows(workspace, errors):
+    index = workspace / 'HDD' / 'INDEX.md'
+    rows = []
     try:
-        if _directory(root.lstat()) and _directory(index.parent.lstat()) and stat.S_ISREG(index.lstat().st_mode):
-            rows = index.read_text(encoding='utf-8').splitlines()
-            for position, row in enumerate(rows):
-                fields = row.strip().strip('|').split('|')
-                if len(fields) < 2 or not all(field.strip().strip(':').strip('-') == '' for field in fields):
+        if _directory(workspace.lstat()) and _directory(index.parent.lstat()) and stat.S_ISREG(index.lstat().st_mode):
+            table = False
+            header = []
+            target_column = 1
+            for line in index.read_text(encoding='utf-8').splitlines():
+                line = line.strip()
+                if not line.startswith('|'):
+                    table = False
+                    header = []
                     continue
-                for item in rows[position + 1:]:
-                    if '|' not in item:
-                        break
-                    dependencies.append(item.strip())
+                fields = [field.strip().strip('`') for field in line.strip('|').split('|')]
+                if len(fields) >= 2 and all(field.strip(':').strip('-') == '' for field in fields):
+                    table = True
+                    target_column = next((i for i, field in enumerate(header)
+                                          if i and any(label in field.casefold() for label in ('目标', '路径', 'target', 'path'))), 1)
+                elif table and len(fields) > target_column:
+                    rows.append((fields[0], fields[target_column], line))
+                else:
+                    header = fields
     except FileNotFoundError:
         pass
     except (OSError, UnicodeError) as exc:
         _record_error(errors, index, exc)
-    return {'bytes': size, 'errors': errors, 'hdd_dependencies': dependencies}
+    return rows
+
+
+def _workspace_boundary(path, roots):
+    return next((parent for parent in (path, *path.parents) if parent in roots), None)
+
+
+def _link_violation(path, workspace, roots, hdd_rows, errors):
+    try:
+        destination = Path(os.readlink(path))
+        requested = path.parent / destination
+        resolved = requested.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        _record_error(errors, path, exc)
+        return {'path': str(path), 'reason': 'unresolvable_link'}
+    target_workspace = _workspace_boundary(resolved, roots)
+    if target_workspace == workspace and not destination.is_absolute():
+        return None
+    if path.parent == workspace / 'HDD' and target_workspace != workspace:
+        for name, address, _ in hdd_rows:
+            declared = Path(address)
+            if name == path.name and declared.is_absolute() and declared == resolved:
+                return None
+    if target_workspace is not None and target_workspace != workspace:
+        reason = 'cross_workspace'
+    elif target_workspace != workspace:
+        reason = 'outside_workspace'
+    else:
+        reason = 'absolute_workspace_link'
+    return {'path': str(path), 'target': str(resolved), 'reason': reason}
+
+
+def workspace_usage(root, *, workspace_roots=None):
+    """Count quota bytes and classify links against the registered Workspace boundaries."""
+    root = Path(root)
+    roots = {root} if workspace_roots is None else {Path(path) for path in workspace_roots}
+    errors, violations, hdd = [], [], {}
+    size = 0
+    for _, path, info in _scan([root], errors, include_links=True):
+        if stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 0x400:
+            if info.st_nlink == 1:
+                size += info.st_size
+        elif not _directory(info):
+            workspace = _workspace_boundary(path.parent, roots)
+            if workspace is None:
+                continue
+            if workspace not in hdd:
+                hdd[workspace] = _hdd_rows(workspace, errors)
+            issue = _link_violation(path, workspace, roots, hdd[workspace], errors)
+            if issue:
+                violations.append(issue)
+    for workspace in roots:
+        if workspace.is_relative_to(root) and workspace not in hdd:
+            hdd[workspace] = _hdd_rows(workspace, errors)
+    return {'bytes': size, 'errors': errors, 'link_violations': violations,
+            'hdd_dependencies': [row for workspace in sorted(hdd) for _, _, row in hdd[workspace]]}
 
 
 def shared_usage(roots):
