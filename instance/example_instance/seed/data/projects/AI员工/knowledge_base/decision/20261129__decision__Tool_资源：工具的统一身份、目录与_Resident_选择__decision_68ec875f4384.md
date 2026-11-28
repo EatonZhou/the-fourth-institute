@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 4
+  number: 5
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T17:01:26Z"
+  updated_at: "2026-11-28T17:07:52Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -67,7 +67,7 @@ links:
 - **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；有 `mount` 为 `mcp` 的工具时，还可以带 `capabilities`（选中的能力名称）：省略或 `[]` 表示没有选择任何能力，不解释为全部。原来的 `mcp` 分组并入 `tools` 分组，配置版本随之升级（`tfi.resident-capabilities.v2`），`skills` 分组不变。
 - **选中的每个工具，Portal 把它的名称、说明和使用方式放进这一轮的上下文，**让模型知道它的存在和用法；带 `mount` 的工具额外挂载为模型可调用的函数，`mcp` 只挂载被选中的能力。没有 `mount` 的工具，Portal 不执行它。
 - **`hatg_instruction` 对每个 Resident 始终提供。** 它有自己的工具资源，在 Resident 的“工具”分栏里显示为“始终提供”，不能取消，也不出现在 `capability_config` 中。
-- **登记、选择和使用是三件事。** 登记只是让工具有了身份和说明，任何人都可以登记；选择由有权修改某个 Resident 设置的人在“工具”分栏完成；使用发生在 Resident 的对话里。工具运行起来能做什么（例如工具本身可以执行 `sudo`）由工具和它所在的环境决定，不在 Portal 的权限管理范围内，Portal 不为此给登记、修改或选择增加额外限制；Portal 只管理工具资源本身的读写，以及工具背后若是 Portal 指令时该指令的权限。
+- **登记、选择和使用是三件事。** 登记只是让工具有了身份和说明，任何人都可以登记；选择由有权修改某个 Resident 设置的人在“工具”分栏完成；使用发生在 Resident 的对话里。配置在 Resident 上的工具，Resident 可以任意使用：Portal 不对“使用已选工具”增加任何工具级的权限检查，也没有相关代码。工具运行起来能做什么（例如工具本身可以执行 `sudo`）由工具和它所在的环境决定，不在 Portal 的权限管理范围内，登记、修改和选择也不因此增加额外限制。`mount` 为 `portal` 的函数执行的是 Portal 自己的操作，操作本身的权限按它所属指令或操作的规定，不因它是工具而增加或减少。
 - **旧配置的升级。** 已保存的 `application:<名称>` 引用按工具键换成 Portal 登记的对应工具 ID；`mcp` 分组里指向连接文档的引用，升级时为每个连接文档登记一个 `mount` 为 `mcp` 的工具（连接内容复制进来，原文档不改），再把引用换成新工具 ID，选中的能力名称随之带过去。升级是一次性的，之后旧形式的引用在保存时被拒绝。
 
 ### “工具”页面
