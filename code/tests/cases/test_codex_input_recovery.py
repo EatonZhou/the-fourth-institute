@@ -97,10 +97,13 @@ def test_recovery_resends_unrecorded_input_with_attachments_and_persists_choice(
 
 
 @pytest.mark.parametrize("recorded", [True, False])
-@pytest.mark.parametrize("result", ["committed", "uncommitted", "reclaimed", "unreadable", "second_overflow"])
+@pytest.mark.parametrize("result", ["committed", "uncommitted", "reclaimed", "unreadable", "second_overflow",
+                                    "late_terminal"])
 def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded, result):
     """远端压缩溢出只在原线程提交了新历史后按投递凭证续办"""
-    from management_portal.codex_app_server_protocol import terminal_turn_error, CodexRemoteCompactOverflow
+    from management_portal.codex_app_server_protocol import (
+        CodexRemoteCompactOverflow, CodexTurnContinuationRequired, terminal_turn_error,
+    )
 
     invocation = _invocation()
     thread = invocation.session.backend_session_id
@@ -114,7 +117,7 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
     rows = [_event("task_started")]
     if recorded:
         rows.append(_input(invocation.user_prompt))
-    if result != "unreadable":
+    if result not in {"unreadable", "late_terminal"}:
         rows.append(_event("task_complete"))
     client, registry = mock.Mock(), mock.Mock()
     registry.find_thread_rollout.return_value = path
@@ -147,6 +150,22 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
                       "overflow_attempt": {"turn_id": "original", "baseline": baseline}}
     elif result != "uncommitted":
         client.compact_thread.side_effect = commit
+    if result == "late_terminal":
+        def thread_error_before_flush(_thread, _prompt, **options):
+            options["turn_started_callback"]("original")
+            raise CodexTurnContinuationRequired(thread, "original", "provider_system_error")
+
+        client.run_turn.side_effect = thread_error_before_flush
+        with pytest.raises(ExecutionRecoveryDeferred, match="terminal result"):
+            backend.execute(invocation, context)
+        client.run_turn.assert_called_once()
+        client.compact_thread.assert_not_called()
+        checkpoint = saved[-1]
+        assert checkpoint["turn_id"] == "original"
+        terminal = _event("task_complete")
+        terminal["payload"]["error"] = {"message": reason, "codex_error_info": "context_window_exceeded"}
+        _write(path, [compact, *rows, terminal])
+        client.run_turn.side_effect = None
     invocation = replace(invocation, recovery_checkpoint={"turn_id": "original", "provider_recovery_state": checkpoint})
     if result in {"uncommitted", "unreadable"}:
         expected = ExecutionRecoveryDeferred if result == "unreadable" else RuntimeError
@@ -167,6 +186,9 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
         else:
             assert prompt == invocation.user_prompt
         assert "model_context_window" not in client.run_turn.call_args.kwargs["config"]
+        if result == "late_terminal":
+            client.resume_turn.assert_not_called()
+            assert client.run_turn.call_count == 2
     if result in {"reclaimed", "unreadable"}:
         client.compact_thread.assert_not_called()
         assert client.unload_for_compaction_config.call_count == int(result == "reclaimed")

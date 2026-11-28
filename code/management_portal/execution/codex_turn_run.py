@@ -569,6 +569,17 @@ class CodexTurnRun:
         rollout_path = self.backend.account_registry.find_thread_rollout(
             self.session.route.account_id, continuation.thread_id, include_archived=True,
         )
+        # systemError is a thread notification. It can wake the waiter before
+        # Codex commits task_complete (including its actual error) to disk.
+        # Check the exact task boundary *before* reading its error so a flush
+        # between the reads cannot turn a compact overflow into a generic retry.
+        waiting_for_terminal = (
+            continuation.reason == "provider_system_error"
+            and continuation.__cause__ is None
+            and (isinstance(rollout_path, (str, Path))
+                 or self.provider_recovery_state.get("kind") == "awaiting_terminal_error")
+            and read_codex_turn_input_recorded(rollout_path, continuation.turn_id) is None
+        )
         terminal_error = (
             read_codex_turn_error(rollout_path, continuation.turn_id)
             if isinstance(rollout_path, (str, Path)) else None
@@ -583,6 +594,11 @@ class CodexTurnRun:
                 continuation = failure
             elif not isinstance(failure, CodexTurnRetryableFailure):
                 raise failure from continuation
+        elif waiting_for_terminal:
+            reason = "Waiting for Codex to commit the terminal result of the accepted turn"
+            self.recovery_budget.reserve_retry(reason)
+            self.persist_recovery_state({"kind": "awaiting_terminal_error", "turn_id": continuation.turn_id})
+            raise ExecutionRecoveryDeferred(reason, retry_after_seconds=5)
         if isinstance(continuation, CodexRemoteCompactOverflow):
             return self.recover_compact_overflow(continuation)
         provider_error = continuation.reason == "provider_system_error"
@@ -744,6 +760,8 @@ class CodexTurnRun:
                 "Codex accepted a turn but did not return its identity"
             )
         terminal = self.provider_recovery_state
+        if terminal.get("kind") == "awaiting_terminal_error" and terminal.get("turn_id") == current_turn_id:
+            raise CodexTurnContinuationRequired(session.thread_id, current_turn_id, "provider_system_error")
         if terminal.get("kind") == "terminal_turn" and terminal.get("turn_id") == current_turn_id:
             failure = terminal_turn_error(session.thread_id, terminal["turn"])
             if isinstance(failure, (CodexTurnInterrupted, CodexTurnRetryableFailure)):
