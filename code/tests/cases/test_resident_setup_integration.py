@@ -16,25 +16,22 @@ from tests.cases.resident_execution_test_support import resident_record  # noqa:
 from tests.cases.test_resident_capability_assembly import Context, Invocation, Request
 
 
-def test_isa_settings_cas_and_disable_reaches_an_already_assembled_handler(resident_record, monkeypatch):
+def test_isa_settings_cas_and_disable_does_not_revoke_an_assembled_handler(resident_record, monkeypatch):
     rid = resident_record["resident_id"]
     read = residents.get_resident_settings(_invocation("GetResidentSettings", resident_id=rid))
     calls = []
     native = Invocation(request=Request(metadata={"resident_id": rid}, runtime_options={"runtime_settings": read["settings"]}),
                         harness_tools=(HarnessTool("hatg_instruction", "ISA", {"type": "object"}, lambda args: calls.append(args)),))
     prepared = assembly.prepare(native, Context())
-    monkeypatch.setattr(assembly, "current_selection", lambda *_: residents.get_resident_settings(
-        _invocation("GetResidentSettings", resident_id=rid))["settings"].get("capability_config", {}))
     change = {"capability_config": {"schema": "tfi.resident-capabilities.v1", "tools": [{"ref": "portal:hatg_instruction", "enabled": False}]}}
     saved = residents.update_resident_settings(_invocation("UpdateResidentSettings", resident_id=rid,
         expected_revision=read["settings_revision"], changes=change))
     assert saved["application"]["settings_revision"] == saved["settings_revision"]
-    with pytest.raises(PermissionError):
-        prepared.harness_tools[0].handler({})
+    prepared.harness_tools[0].handler({})
     with pytest.raises(LineageConflictError):
         residents.update_resident_settings(_invocation("UpdateResidentSettings", resident_id=rid,
             expected_revision=read["settings_revision"], changes=change))
-    assert not calls
+    assert calls == [{}]
 
 
 def test_saved_request_carries_one_revision_and_prompt_provenance_after_settings_change(resident_record):
@@ -61,11 +58,13 @@ def test_saved_request_carries_one_revision_and_prompt_provenance_after_settings
     assert recovered.to_payload() == first.to_payload()
 
 
-def test_api_required_tool_is_rejected_before_a_model_request():
+def test_api_unsupported_required_tool_records_mount_failure():
     request = Request(operation="generate", provider="provider_api", runtime_options={"runtime_settings": {
         "capability_config": {"tools": [{"ref": "portal:hatg_instruction", "enabled": True, "required": True}]}}})
-    with pytest.raises(ValueError, match="required"):
-        assembly.prepare(Invocation(request=request, harness_capabilities=frozenset()), Context())
+    context = Context()
+    prepared = assembly.prepare(Invocation(request=request, harness_capabilities=frozenset()), context)
+    assert not prepared.harness_tools
+    assert context.plans[0]["observations"][0]["reason"] == "provider_tools_unsupported"
 
 
 def test_formal_switch_handler_and_query_share_actual_binding(monkeypatch, isolated_portal_case):

@@ -24,18 +24,6 @@ def registry():
     return declarations, handlers, versions
 
 
-def require_selected(caller, ref):
-    if not caller.startswith("resident_"):
-        return
-    from .hatg import routing
-    settings = routing.execute(InstructionCall("GetResidentSettings", {"resident_id": caller}),
-                               InstructionContext(caller, "harness")).raise_for_error()
-    config = (settings.get("settings") or {}).get("capability_config") or {}
-    if not any(item.get("ref") == ref and item.get("enabled", True)
-               for item in config.get("tools", [])):
-        raise PermissionError(f"Resident application tool disabled: {ref}")
-
-
 def list_tools(caller):
     # Directory discovery is not business authorization and never registers a tool.
     return {"schema": "tfi.application-tool-catalog.v1",
@@ -67,7 +55,6 @@ def execute(payload, context: InstructionContext):
         declaration = tool_declarations().get(ref)
         if declaration is None:
             raise InstructionError("instruction.unknown", f"Unknown application tool: {ref}")
-        require_selected(context.caller, ref)
         call = InstructionCall.from_payload({k: v for k, v in payload.items()
                                             if k not in {"schema", "tool"}} | {"instruction": declaration.name})
         receipt = kernel().execute(call, context).to_payload()

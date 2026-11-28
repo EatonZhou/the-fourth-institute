@@ -1,4 +1,4 @@
-"""Resident selection is enforced at the actual tool boundary, not by prose."""
+"""Resident selection controls mounting; business authorization belongs to each operation."""
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -66,7 +66,6 @@ def test_tool_record_mcp_assembly_keeps_identity_and_recovery_budget(mcp, resour
                  "mount": {"type": "mcp", "connection": connection[0]}}
     monkeypatch.setattr(resident_tool_mounts, "read_tool", lambda ref, caller: docs[ref])
     config = {"tools": [{"ref": ref, "capabilities": ["echo"]}]}
-    monkeypatch.setattr(assembly, "current_selection", lambda *_: config)
     before = invocation(selections=config["tools"])
     context = Context()
     prepared = assembly.prepare(before, context)
@@ -85,7 +84,6 @@ def test_tool_record_mcp_assembly_keeps_identity_and_recovery_budget(mcp, resour
 
 
 def test_unknown_legacy_registration_keeps_original_session_and_tool(monkeypatch):
-    monkeypatch.setattr(assembly, "current_selection", lambda *args: {})
     before = invocation((tool(),))
     context = Context()
     result = assembly.prepare(before, context)
@@ -95,20 +93,17 @@ def test_unknown_legacy_registration_keeps_original_session_and_tool(monkeypatch
     assert context.plans[0]["provider_managed"] == "unknown"
 
 
-def test_disabled_tool_cannot_be_called_by_an_old_native_session(monkeypatch):
+def test_existing_native_handler_does_not_recheck_selection(monkeypatch):
     calls = []
-    monkeypatch.setattr(assembly, "current_selection", lambda *args: {"tools": [{"ref": "portal:hatg_instruction", "enabled": False}]})
     result = assembly.prepare(invocation((tool(handler=lambda args: calls.append(args)),)), Context())
-    with pytest.raises(PermissionError, match="disabled"):
-        result.harness_tools[0].handler({})
-    assert calls == []
+    result.harness_tools[0].handler({})
+    assert calls == [{}]
 
 
 def test_disabled_schema_removed_even_when_old_provider_remembers_it():
     result = assembly.prepare(invocation((tool(),), [{"ref": "portal:hatg_instruction", "enabled": False}]), Context())
     assert not result.harness_tools[0].expose_schema
-    with pytest.raises(PermissionError):
-        result.harness_tools[0].handler({})
+    result.harness_tools[0].handler({})
 
 
 def test_required_absent_keeps_available_tools():
@@ -155,15 +150,13 @@ def test_recovery_keeps_snapshot_and_fails_only_on_configuration_change():
         assembly.prepare(reconfigured, Context())
 
 
-def test_revocation_lookup_failure_does_not_execute_tool(monkeypatch):
-    def unavailable(*args):
-        raise RuntimeError("settings unavailable")
-    monkeypatch.setattr(assembly, "current_selection", unavailable)
+def test_call_does_not_require_current_settings_lookup(monkeypatch):
+    from management_portal.execution import harness_isa_tool
+    monkeypatch.setattr(harness_isa_tool, "run_instruction", lambda *_a, **_k: pytest.fail("unexpected settings lookup"))
     calls = []
     result = assembly.prepare(invocation((tool(handler=lambda args: calls.append(args)),)), Context())
-    with pytest.raises(RuntimeError):
-        result.harness_tools[0].handler({})
-    assert calls == []
+    result.harness_tools[0].handler({})
+    assert calls == [{}]
 
 
 def test_create_assembles_disabled_tools_without_changing_operation():
@@ -195,7 +188,7 @@ def test_optional_new_tool_on_fixed_session_is_pending_and_legacy_unknown_runs()
         assert context.plans[0]["tools"][0]["application"] == expected
 
 
-def test_mcp_assembly_passes_cancel_and_enforces_exact_selection(monkeypatch):
+def test_mcp_assembly_passes_cancel_and_selection_only_controls_mount(monkeypatch):
     from management_portal.execution import resident_mcp
     from dataclasses import replace
     calls = []
@@ -209,10 +202,8 @@ def test_mcp_assembly_passes_cancel_and_enforces_exact_selection(monkeypatch):
     config = {"mcp": [{"ref": "resource_test", "tools": ["search"]}]}
     before = Invocation(request=Request(runtime_options={"runtime_settings": {"capability_config": config}}))
     result = assembly.prepare(before, context)
-    monkeypatch.setattr(assembly, "current_selection", lambda *_: {"mcp": [{"ref": "resource_test", "tools": []}]})
-    with pytest.raises(PermissionError):
-        result.harness_tools[0].handler({})
-    assert not calls
+    result.harness_tools[0].handler({})
+    assert calls == [{}]
 
 
 def test_delivery_observation_never_infers_acceptance_or_business_success():

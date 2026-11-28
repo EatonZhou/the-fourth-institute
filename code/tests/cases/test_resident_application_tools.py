@@ -71,23 +71,14 @@ def test_arguments_and_caller_cannot_be_injected(operation):
     assert operation[1] == []
 
 
-def test_server_reads_own_current_registration_on_every_call(operation, monkeypatch):
+def test_application_call_uses_business_permission_without_selection_read(operation, monkeypatch):
     from management_portal.hatg import routing
-    selected = []
-    seen = []
-    def settings(call, context):
-        seen.append((call.arguments, context.caller))
-        return SimpleNamespace(raise_for_error=lambda: {"settings": {"capability_config": {"tools": selected}}})
-    monkeypatch.setattr(routing, "execute", settings)
+    monkeypatch.setattr(routing, "execute", lambda *_: pytest.fail("selection is not authorization"))
     context = InstructionContext("resident_123456789abc", "harness")
-    assert apps.execute(CALL, context)["error"]["code"] == "instruction.forbidden"
-    selected.append({"ref": REF, "enabled": True})
-    receipt = apps.execute(CALL, context)
-    assert receipt.get("error") is None
-    assert receipt["status"] == "committed", receipt
-    selected[0]["enabled"] = False
-    assert apps.execute(CALL, context)["error"]["code"] == "instruction.forbidden"
-    assert all(args == {"resident_id": caller} for args, caller in seen)
+    assert apps.execute(CALL, context)["status"] == "committed"
+    assert apps.execute(CALL, InstructionContext("denied", "harness"))["error"]["code"] == "instruction.forbidden"
+    assert operation[1] == [context.caller]
+    assert operation[2] == [context.caller, "denied"]
 
 
 def test_actual_catalog_and_permission_union():
@@ -163,7 +154,7 @@ def test_default_does_not_discover_apps_and_legacy_builtin_keeps_default(monkeyp
     assert not assembly._enabled({}, SimpleNamespace(capability_ref=REF))
 
 
-def test_materialization_and_call_revocation(rpc, operation, monkeypatch):
+def test_materialization_selection_change_does_not_revoke_business_permission(rpc, operation, monkeypatch):
     from management_portal.hatg import routing
     selected = [{'ref': REF}]
     checks = []
@@ -178,7 +169,6 @@ def test_materialization_and_call_revocation(rpc, operation, monkeypatch):
             return apps.execute(params['call'], InstructionContext(caller, 'harness'))
         return remote(method, params, caller=caller)
     monkeypatch.setattr(transport, 'rpc', execute)
-    monkeypatch.setattr(assembly, 'current_selection', lambda *args: pytest.fail('duplicate application registration read'))
     context = Context()
     result = assembly.prepare(invocation(), context)
     tool = result.harness_tools[0]
@@ -186,10 +176,10 @@ def test_materialization_and_call_revocation(rpc, operation, monkeypatch):
     assert json.loads(tool.handler({"arguments": {"object_id": "one"}}))["status"] == "committed"
     assert rpc[-1][2] == "resident_123456789abc"
     selected.clear()
-    denied = json.loads(tool.handler({'arguments': {'object_id': 'one'}}))
-    assert denied['error']['code'] == 'instruction.forbidden'
-    assert checks == ['resident_123456789abc', 'resident_123456789abc']
-    assert len(operation[1]) == 1
+    repeated = json.loads(tool.handler({'arguments': {'object_id': 'one'}}))
+    assert repeated['status'] == 'committed'
+    assert checks == []
+    assert len(operation[1]) == 2
     assert context.snapshots[0]["application_dependencies"][REF]["name"] == DECL.name
 
 
@@ -459,7 +449,6 @@ def test_registered_portal_mount_uses_declared_name_and_authenticated_operation(
                            "mount": {"type": "portal", "name": DECL.name}}).encode(), "application/json", {}
     monkeypatch.setattr(resident_tool_mounts, "get_resource_service", lambda: SimpleNamespace(read_content=read))
     monkeypatch.setattr(tool_mounts, "portal_function_names", lambda: {DECL.name})
-    monkeypatch.setattr(assembly, "current_selection", lambda *_: {"tools": [{"ref": rid}]})
     context = Context()
     result = assembly.prepare(before, context)
     assert reads == [(rid, before.request.metadata["resident_id"])]

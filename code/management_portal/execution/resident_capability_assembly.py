@@ -1,4 +1,4 @@
-"""Freeze Resident-selected tools and enforce revocation at their call boundary.
+"""Freeze Resident-selected tools and observe their authenticated calls.
 
 The durable Execution request owns desired configuration; the existing recovery
 checkpoint owns the assembly. Provider-native catalogs we cannot observe remain
@@ -20,17 +20,6 @@ from .harness import capabilities_of
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":"), allow_nan=False).encode()).hexdigest()
-
-
-def current_selection(resident_id: str, execution_id: str) -> dict:
-    """Read authoritative desired state as the executing Resident, not the model."""
-    from .harness_isa_tool import run_instruction
-    receipt = run_instruction(resident_id, {
-        "instruction": "GetResidentSettings", "arguments": {"resident_id": resident_id},
-    }, execution_id=execution_id)
-    if receipt.get("status") != "committed":
-        raise RuntimeError("Cannot confirm current Resident capability selection")
-    return dict((receipt.get("result", {}).get("settings") or {}).get("capability_config") or {})
 
 
 def _enabled(config: dict, tool: Any) -> bool:
@@ -56,11 +45,6 @@ def _guard(tool: Any, resident_id: str, execution_id: str, selected: bool, conte
     def handler(arguments: dict) -> str:
         if context.is_cancelled():
             raise InterruptedError("Resident tool call cancelled")
-        application = str(tool.capability_ref or '').startswith('application:')
-        # Web rechecks an application's current registration at its execution
-        # boundary. MCP and local built-ins have no such server admission.
-        if not selected or (not application and not _enabled(current_selection(resident_id, execution_id), tool)):
-            raise PermissionError(f"Resident capability disabled: {tool.capability_ref or tool.name}")
         reference = tool.capability_ref or f"portal:{tool.name}"
         context.emit("resident_capability_call", {"ref": reference, "delivery": "observed_call", "result": "running"})
         try:
