@@ -370,7 +370,7 @@ def test_resume_uses_native_history_without_replaying_it(agent):
     session = store.ensure_provider_session(provider="antigravity", backend_route_id="one",
         backend_session_id=first.backend_session_id, agent_id=rid, actor_ref="test")
     ref = current.session.provider_session_ref = session["provider_session_ref"]
-    with pytest.raises(ValueError, match="cannot import"):
+    with pytest.raises(KeyError, match="portal-only"):
         backend.prepare_context_seed(current)
     store.begin_execution(execution_id="acp-first", agent_id=rid, actor_ref="test",
                           provider="antigravity", started_at=utc_now())

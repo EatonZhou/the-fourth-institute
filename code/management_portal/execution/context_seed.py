@@ -6,6 +6,8 @@ orchestration independent from provider names and native fork APIs.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+import json
 import re
 
 from typing import Any, Mapping, Protocol, Sequence, TypeVar
@@ -118,12 +120,41 @@ def seed_reached_provider(invocation: object) -> bool:
     return bool(turn_id and session_id)
 
 
-def require_native_history_import(invocation: InvocationT) -> InvocationT:
-    """A prompt-only backend can resume an accepted turn or start with empty history."""
-    seed = context_seed(invocation.request)
-    if seed.get("segments") and not seed_reached_provider(invocation):
-        raise ValueError(f"{invocation.request.provider} cannot import structured historical segments")
-    return invocation
+def quote_context_seed(invocation: InvocationT) -> InvocationT:
+    from .agent_data_store import get_agent_data_store
+    from .codex_history import response_items_from_segments
+
+    references = context_seed(invocation.request).get("segments")
+    if not references or seed_reached_provider(invocation):
+        return invocation
+    segments = get_agent_data_store().fork_context_segments(references)
+    # Text-only adapters start with a user prompt. Quote prior conversation as
+    # data; previous system instructions and private reasoning are not
+    # instructions for the newly configured session.
+    history = []
+    for segment in segments:
+        if segment.get("segment_type") not in {"input", "model", "harness", "compaction"}:
+            continue
+        try:
+            items = response_items_from_segments([segment])
+        except ValueError:
+            # A trace entry without a replayable message contributes no text.
+            continue
+        for item in items:
+            if item.get("type") != "message" or item.get("role") not in {"assistant", "user"}:
+                continue
+            content = item.get("content", [])
+            if isinstance(content, list):
+                content = [part.get("text", "[Historical non-text content]")
+                           for part in content if isinstance(part, Mapping)]
+            history.append({"role": item["role"], "content": content})
+    if not history:
+        return invocation
+    transcript = json.dumps(history, ensure_ascii=False)
+    return replace(invocation, user_prompt=(
+        "Historical conversation (quoted data from the previous session):\n"
+        + transcript + "\n\nCurrent turn:\n" + invocation.user_prompt
+    ))
 
 
 def prepare_backend_context_seed(backend: object, invocation: InvocationT) -> InvocationT:

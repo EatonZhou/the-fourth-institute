@@ -22,7 +22,7 @@ from management_portal.execution import claude_backend, codex_backend
 from management_portal.execution.agent_data_session_capture import persist_provider_compaction
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.backend_contracts import BackendInvocation
-from management_portal.execution.context_seed import CONTEXT_SEED_SCHEMA, require_native_history_import
+from management_portal.execution.context_seed import CONTEXT_SEED_SCHEMA, quote_context_seed
 from management_portal.execution.requests import build_agent_turn_request
 from management_portal.execution.session_manager import RuntimeSession
 from management_portal.society_service import resident_restart_domain
@@ -55,31 +55,35 @@ def _seeded_invocation(recovery_checkpoint: dict[str, str] | None = None) -> Bac
     )
 
 
-def test_first_attempt_sends_the_seed() -> None:
+def test_first_attempt_sends_the_seed(monkeypatch) -> None:
     """Fork 继承的上下文只送达 Provider 一次，失败轮次的压缩照样记录"""
-    with pytest.raises(ValueError, match="cannot import structured"):
-        require_native_history_import(_seeded_invocation())
+    monkeypatch.setattr(AgentDataStore, "fork_context_segments", lambda self, refs: [
+        {"segment_type": "model", "content": "previous answer"},
+    ])
+    assert "previous answer" in quote_context_seed(_seeded_invocation()).user_prompt
 
 
 def test_recovered_turn_resumes_without_sending_the_seed_again() -> None:
     """Fork 继承的上下文只送达 Provider 一次，失败轮次的压缩照样记录"""
     recovered = _seeded_invocation({"turn_id": "turn-1", "backend_session_id": "claude-session-1"})
-    assert require_native_history_import(recovered).user_prompt == "continue the task"
+    assert quote_context_seed(recovered).user_prompt == "continue the task"
 
 
 def test_recovered_history_cannot_resume_in_a_different_session():
     invocation = _seeded_invocation({"turn_id": "turn-1", "backend_session_id": "original"})
     invocation = replace(invocation, session=replace(invocation.session, backend_session_id="other"))
     with pytest.raises(ValueError, match="different Provider session"):
-        require_native_history_import(invocation)
+        quote_context_seed(invocation)
 
 
-def test_attempt_that_never_reached_the_provider_still_sends_the_seed() -> None:
+def test_attempt_that_never_reached_the_provider_still_sends_the_seed(monkeypatch) -> None:
     """Fork 继承的上下文只送达 Provider 一次，失败轮次的压缩照样记录"""
     # The Provider session did not exist yet, so nothing holds the seed.
     unstarted = _seeded_invocation({"turn_id": "turn-1", "backend_session_id": ""})
-    with pytest.raises(ValueError, match="cannot import structured"):
-        require_native_history_import(unstarted)
+    monkeypatch.setattr(AgentDataStore, "fork_context_segments", lambda self, refs: [
+        {"segment_type": "model", "content": "previous answer"},
+    ])
+    assert "previous answer" in quote_context_seed(unstarted).user_prompt
 
 
 def test_compactions_of_a_failed_turn_are_recorded() -> None:

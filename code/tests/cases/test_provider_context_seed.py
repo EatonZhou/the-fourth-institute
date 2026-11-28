@@ -54,22 +54,25 @@ def _invocation(provider: str) -> BackendInvocation:
 
 @pytest.mark.parametrize("provider", tuple(AGENT_PROVIDERS))
 def test_every_agent_backend_implements_one_context_seed_contract(provider, monkeypatch):
-    """每个后端导入结构化历史或在开始本轮前报告不支持。"""
+    """原生后端导入结构化历史，文本后端继承可见对话。"""
     backend = AgentSessionService().providers[provider]
     invocation = _invocation(provider)
     if provider == "codex":
         assert prepare_backend_context_seed(backend, invocation) is invocation
-    elif provider == "claude":
+    else:
         from management_portal.execution import agent_data_store
-        segment = {"segment_type": "model", "content": "remembered marker"}
+        segments = [
+            {"segment_type": "tool", "content": "private tool data"},
+            {"segment_type": "harness", "content": "internal event"},
+            {"segment_type": "model", "content": "remembered marker"},
+        ]
         monkeypatch.setattr(agent_data_store, "get_agent_data_store",
-                            lambda: SimpleNamespace(fork_context_segments=lambda refs: [segment]))
+                            lambda: SimpleNamespace(fork_context_segments=lambda refs: segments))
         result = prepare_backend_context_seed(backend, invocation)
+        assert "internal event" not in result.user_prompt
+        assert "private tool data" not in result.user_prompt
         assert "remembered marker" in result.user_prompt
         assert result.user_prompt.endswith(invocation.user_prompt)
-    else:
-        with pytest.raises(ValueError, match="cannot import structured historical segments"):
-            prepare_backend_context_seed(backend, invocation)
 
 
 @pytest.mark.parametrize("provider", tuple(AGENT_PROVIDERS))

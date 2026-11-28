@@ -16,7 +16,7 @@ from management_portal.antigravity_input_media import prompt_content
 from .turn_input_pump import TurnInputPump, text_input
 from . import antigravity_cli
 from .backend_contracts import BackendResult
-from .context_seed import context_seed, seed_reached_provider
+from .context_seed import context_seed, quote_context_seed, seed_reached_provider
 from .native_harness_tools import prepare_tools
 from .antigravity_history import _read_steps, _latest_checkpoint
 from .provider_turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
@@ -321,7 +321,7 @@ class AntigravityCliBackend:
 
             if get_agent_data_store().session_has_accepted_input(session.provider_session_ref, request.agent_id):
                 return invocation
-        raise ValueError("antigravity cannot import structured historical segments")
+        return quote_context_seed(invocation)
 
     def execute(self, invocation, context):
         request, session = invocation.request, invocation.session
@@ -360,7 +360,7 @@ class AntigravityCliBackend:
         # session/load restores the original agent. --agent only selects it at creation.
         if sid and portal_only and not created_portal_only:
             raise PermissionError("原会话允许原生工具。请保留 Portal 上下文重建仅用 Portal 工具的会话；本轮输入未发送。")
-        if portal_only and request.operation == "turn" and re.match(r"^/[a-zA-Z][\w-]*(?:\s|$)", invocation.user_prompt.lstrip()):
+        if portal_only and request.operation == "turn" and re.match(r"^/[a-zA-Z][\w-]*(?:\s|$)", getattr(request, "prompt", invocation.user_prompt).lstrip()):
             raise PermissionError("仅用 Portal 工具的会话通过 Portal 命令入口处理斜杠命令。")
         if compact and not sid:
             raise ValueError("Manual compaction requires an existing Antigravity CLI session")
