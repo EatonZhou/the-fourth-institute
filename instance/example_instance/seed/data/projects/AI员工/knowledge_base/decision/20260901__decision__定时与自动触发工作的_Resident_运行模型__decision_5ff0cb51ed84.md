@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 36
+  number: 47
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-06T01:17:38Z"
+  updated_at: "2026-11-27T13:14:13Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_f4407a6779d5"
 importance: 9
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/capacity_alerts.py
-  - ${code_root}/scripts/portal_capacity_alerts.py
-  - ${code_root}/management_portal/scheduled_triggered_monitor.py
-  - ${code_root}/management_portal/backup_lineage.py
-  - ${code_root}/scripts/resource_backup_lineage.py
-  - ${code_root}/management_portal/society_service/lineage_event_dispatch_rules.py
-  - ${code_root}/management_portal/society_service/templates/builtins.py
-  - ${code_root}/management_portal/society_service/lineage_program_runtime.py
-  - ${code_root}/management_portal/society_service/lineage_recurring_schedule.py
-  - ${code_root}/management_portal/society_service/config.py
-  - ${code_root}/management_portal/society_service/lineage_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/capacity_alerts.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_capacity_alerts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/scheduled_triggered_monitor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/backup_lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/resource_backup_lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_event_dispatch_rules.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/builtins.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_recurring_schedule.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/config.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
   related:
   - decision_b06ae321a668
   - decision_865ac8ebef25
@@ -136,13 +136,14 @@ Codex 额度快照与周报告没有生产消费者，System 中不保留该自�
 
 ## 运行容量预警
 
-Portal System 中的“运行容量预警”Function Block 用每五分钟一次的定时 Event 和一个“立即检查运行容量”手动 Event 调用同一个 RunScript Effect。脚本通过正式只读指令 `GetRuntimeCapacity` 观察数据库、主机磁盘和执行队列，不调用模型。来源与字段口径见 decision_4527448ad07f。
+Portal System 中的“运行容量预警”Function Block 用每五分钟一次的定时 Event 和一个“立即检查运行容量”手动 Event 调用同一个 RunScript Effect。脚本通过正式只读指令 `GetRuntimeCapacity` 观察数据库和执行队列；主机磁盘每小时随首次巡检采集，其余轮次传入 `include_disks=false` 跳过磁盘采集。来源与字段口径见 decision_4527448ad07f。
 
 - **监测按来源独立判断。** PostgreSQL 使用全部客户端连接数与普通连接槽的比例；磁盘覆盖本机 `/`、`/share`、`/data` 的现存文件系统，同一设备只计算一次；执行队列使用 ExecutionService 的排队总量，该总量包括配额、派发间隔和会话绑定等待。队列通知明确称为持续积压，不据总量判定数据库或并发容量不足。
-- **首次超限与恢复各通知一次，升为紧急级别时补发一次。** 默认数据库使用率 80% 预警、90% 紧急、降至 70% 及以下恢复；磁盘使用率 85% 预警、95% 紧急、降至 80% 及以下恢复。预警和恢复均需相邻有效观察持续至少五分钟；数据库与磁盘的紧急阈值即时通知。执行队列达到 20 项预警、50 项紧急，超限需持续至少十五分钟；降至 5 项及以下持续五分钟后恢复。
+- **物理磁盘超限时通知所有启用中的 Portal 管理员。** 每小时首次巡检通过 `GetDeviceStatus(kind=physical_disk_capacity)` 读取监控主机已挂载文件系统的介质和 `df` 使用率。SSD 超过 85%、HDD 超过 95% 时，各管理员 Mailbox 首次收到一条警告。持续超限从次日起每天香港时间 09:00 或之后的首次有效巡检再提醒一次，新增管理员补收。回落至阈值或以下后重新布防，采集失败保留告警状态。收件人取自 `ListUsers` 中启用的 `portal_admin`。
+- **数据库与执行队列分别按各自阈值通知。** 数据库使用率 80% 预警、90% 紧急、降至 70% 及以下恢复。预警和恢复均需相邻有效观察持续至少五分钟，达到紧急阈值即时通知。执行队列达到 20 项预警、50 项紧急，超限需持续至少十五分钟，降至 5 项及以下持续五分钟后恢复。
 - **观察中断不能被当作健康恢复。** 来源读取失败时保留其既有容量告警并中断待确认计时，连续五分钟不可读取产生该来源的采集异常通知；恢复读取持续五分钟后解除采集异常。两次有效观察相隔超过十五分钟时重新计时，重复或倒序快照不累加时长。
 - **告警状态与待发通知在 Lineage 共享状态中持久保存。** 单元 `runtime_capacity_alerts` 保存最新快照、阈值、各指标当前级别与候选状态、通知序号和待发列表。先以比较并交换写入状态与待发通知，再调用 `CreateNotification`，最后确认已发送。通知使用稳定 ID；请求结果丢失或进程重启后重发同一 ID，Mailbox 中仍只有一条。并行读写冲突重新读取，不覆盖较新的观察。
-- **接收人和阈值由 Effect 的 RunScript arguments 明确配置。** 初始接收人为 weihao，阈值采用上述默认值；调整配置不创建第二套功能开关。定时 Event 控制自动检查，手动 Event 保留即时检查入口；Effect 关闭后两种入口均不再运行。RunScript 使用同一独占键避免同时启动，运行记录包含实际采样与通知结果。
+- **其余容量告警的接收人和阈值由 Effect 的 RunScript arguments 明确配置。** 初始接收人为 weihao，阈值采用上述默认值；调整配置不创建第二套功能开关。定时 Event 控制自动检查，手动 Event 保留即时检查入口；Effect 关闭后两种入口均不再运行。RunScript 使用同一独占键避免同时启动，运行记录包含实际采样与通知结果。
 - **失败保留可恢复的事实。** 某个容量源不可读不阻断其他来源；共享状态或通知调用失败使脚本失败，沿既有脚本失败处理流程通知管理员，下一轮从待发列表继续。既有告警不因临时缺失指标、通知失败或暂停流程而宣告恢复。
 
 ## 一次定时工作怎样完成

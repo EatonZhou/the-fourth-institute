@@ -5,22 +5,22 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 7
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T01:59:16Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-31T01:59:16Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/agent_context_selection.py
-  - ${code_root}/management_portal/resource_refs.py
-  - ${code_root}/tests/cases/test_resource_refs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_context_selection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_refs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_refs.py
   related:
   - decision_5c62deb8253a
   - decision_cf27d39e39cd
@@ -86,7 +86,7 @@ links:
 
 ### 显式引用与正文引用合并为一个集合
 
-- **先放显式引用，再追加正文中识别出的地址。** 显式引用可以是字符串形式的地址，也可以是对象；对象依次读取 `address`、`resource_id` 和 `id` 字段作为地址。空值被忽略。
+- **先放显式引用，再追加正文中识别出的地址。** 显式引用可以是字符串形式的地址，也可以是对象；对象依次读取 `address`、`resource_id` 和 `id` 字段作为地址；带 `file_reference`（或 `workspace_id`、`repo_id`、`article_id` 加 `relative_path`）的对象转成对应的文件地址（见 `decision_4a9ba5dfada6`），快照中保留这份文件引用。空值被忽略。
 - **合并后按地址去重，总数仍不超过 20 个。**
 - **没有任何候选时直接返回空集合。** 这时不连接 ResourceService，所以不含引用的内容不受资源服务状态影响。
 

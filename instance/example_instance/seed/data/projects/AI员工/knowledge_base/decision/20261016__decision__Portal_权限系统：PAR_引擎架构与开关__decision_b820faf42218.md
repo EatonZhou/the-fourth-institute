@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 99
+  number: 101
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-11-28T06:56:06Z"
+  updated_at: "2026-11-28T08:49:46Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_f0be6136f8c8"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -211,7 +211,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 - Workspace 文件的读写，包括按绝对路径访问（第 5.5 节）。
 - 查看他人的表项、有效权限和临时凭证：指令对 `principal_id` 声明要求，由表判定。
 - Family 进度类指令中“Lineage 管理者”这一分支：指令对 `lineage_id` 声明要求，由表判定；门面与 steward 仍作为领域角色核对。
-- 权限指令本身：谁能编辑方案、写表项，按指令的判定槽与方案的分类判定。修改和删除表项的判定对象来自已保存的表项（decision_898b8911a2ff“判定对象可以来自已保存的记录”）：UpdatePermissionEntry 声明 `On("entry_id", via="permission_entry.r")` 加可选的 `On("r", optional=True)`，DeletePermissionEntry 的 entry_id、entry_ids 都按 `via="permission_entry.r"` 判定，默认方案把这些元素都放在 @admin 下；入口读出表项已保存的 r 后和其他请求一起判定，批量删除时任何一条不通过整批拒绝，处理代码不再问引擎。只看入口参数里的 entry_id 时，表项本身不被判定，任何人都能删除或改写管理员表项。
+- 权限指令本身：谁能编辑方案、写表项，按指令的判定槽与方案的分类判定。修改和删除表项的判定对象来自已保存的表项（decision_898b8911a2ff“判定对象可以来自已保存的记录”）：UpdatePermissionEntry 声明 `On("entry_id", via="permission_entry.r")` 加可选的 `On("r", optional=True)`，DeletePermissionEntry 的 `entry_ids` 按 `via="permission_entry.r"` 判定，默认方案把这些元素都放在 @admin 下；入口读出表项已保存的 r 后和其他请求一起判定，批量删除时任何一条不通过整批拒绝，处理代码不再问引擎。只看入口参数里的 entry_id 时，表项本身不被判定，任何人都能删除或改写管理员表项。
 
 临时凭证还须执行自身定义的检查（第 5.6 节）：签发者此刻必须在该资源上持有所交出的 A 节点。这是临时凭证的定义（“把自己有的权限临时交给别人”），不属于另加的规则。
 

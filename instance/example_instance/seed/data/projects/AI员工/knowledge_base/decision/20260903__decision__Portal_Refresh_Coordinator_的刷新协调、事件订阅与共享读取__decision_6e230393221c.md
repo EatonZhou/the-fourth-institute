@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
-  created_at: '2026-09-03'
+  number: 18
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:52:19Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-10T11:32:29Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_84b50e9a69e6"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_refresh_coordinator.js
-  - ${code_root}/management_portal/static/portal_events.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
   related:
   - decision_00546e28e1e0
   - decision_741b04821171
@@ -142,6 +142,8 @@ portalSubscription：按目标筛选事件，发出 invalidate
 
 协调器接受业务读取函数的结果，不要求各服务采用同一种缓存策略，也不把旧结果解释为最新业务状态。当前 Agent 状态摘要直接读取状态后端；定时与自动触发面板使用后台快照，首份快照未完成时可以返回 `loaded=false`；Conversation 的定向查询直接读取，一般列表的短时缓存过期后不返回旧快照。
 
+Web 的相同读取按 actor 与请求参数分键，快照缓存最多保存128项，超过容量淘汰最久未使用的项。Conversation 一般列表按用户、页大小和分页游标分键，快照新鲜期为2秒；到期或收到失效通知即释放缓存对快照的持有，空闲时也自动回收。定时面板与活跃 Agent 面板分别使用30秒与5秒的新鲜期，可以在后台重建时返回旧值，但旧快照最多保留到最后一次使用后5分钟。每个缓存由一个弱引用定时器处理到期回收，取消与替换按代次隔离；回收不取消在途读取，也不改变调用者已取得的结果。失效前开始的构建不得重新填入新代次缓存。
+
 Home 各区域的采集与展示职责见 decision_00546e28e1e0，Conversation 列表的查询与已读处理见 decision_15f7df737ed5。服务端缓存和失效由各业务提供方负责；浏览器的去重、代次检查、可见性和尾随读取统一遵循本 Design。
 
 ## 页面接入与职责范围
@@ -164,7 +166,7 @@ Home 的 Notice 和运行状态、会话索引、Resident 侧栏、Lineage 面�
 | `destroy()` | 停止并释放可见性监听，结束实例生命周期。 |
 | `reconnect()` | 重置重连预算并尝试重新订阅。 |
 
-自定义订阅还可通过 `onUpdate(result)` 直接提供快照，或通过 `onInvalidate({delay})` 要求读取。直接推送的待应用快照只保留最新一份；事件适配器使用后者。页面通过 `onError(error)` 展示局部错误，显式 `refresh()` 也会把当前请求的错误返回调用方。
+自定义订阅还可通过 `onUpdate(result)` 直接提供快照，或通过 `onInvalidate({delay})` 要求读取。直接推送的待应用快照只保留最新一份；事件适配器使用后者。页面通过 `onError(error, {source})` 区分错误归属：`subscription` 表示订阅建立或连接失败，`refresh` 表示快照读取及其应用失败，`apply` 表示直接推送快照的应用失败。订阅失败不代表业务读取或用户操作失败；业务界面据此选择提示，协调器仍按既有预算轮询和重连。显式 `refresh()` 也会把当前请求的错误返回调用方。
 
 ## 全站连接与共享读取
 

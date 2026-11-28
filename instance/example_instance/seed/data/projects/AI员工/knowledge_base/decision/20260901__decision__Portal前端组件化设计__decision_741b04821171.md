@@ -18,20 +18,20 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_design_system.css
-  - ${code_root}/management_portal/static/portal_components.css
-  - ${code_root}/management_portal/static/portal_workbench.css
-  - ${code_root}/management_portal/static/portal_ui_primitives.js
-  - ${code_root}/management_portal/static/portal_ui.js
-  - ${code_root}/management_portal/static/portal_command_registry.js
-  - ${code_root}/management_portal/static/portal_workbench_context.js
-  - ${code_root}/management_portal/static/portal_workbench.js
-  - ${code_root}/management_portal/static/portal_navigation.js
-  - ${code_root}/management_portal/static/lineage_workbench_state.js
-  - ${code_root}/management_portal/static/lineage_workbench_controller.js
-  - ${code_root}/management_portal/static/hatg_panel_state.js
-  - ${code_root}/management_portal/static/hatg_panel_features.js
-  - ${code_root}/tests/cases/test_portal_component_architecture.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_design_system.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_components.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_ui_primitives.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_ui.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_registry.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench_context.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_navigation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_state.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_controller.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel_state.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel_features.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_component_architecture.py
   related:
   - decision_a6bebf4ac283
   - decision_daba6706a788

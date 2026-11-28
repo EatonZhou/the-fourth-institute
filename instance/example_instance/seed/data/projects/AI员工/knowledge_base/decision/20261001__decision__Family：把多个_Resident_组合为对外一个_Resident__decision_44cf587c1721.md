@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 169
+  number: 172
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-18T02:32:21Z"
+  updated_at: "2026-11-26T14:47:24Z"
   updated_by:
     user: ""
-    agent: "resident_25ac6961fafb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:

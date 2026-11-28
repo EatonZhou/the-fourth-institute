@@ -5,27 +5,27 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 13
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T18:52:42Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T18:52:42Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/knowledge_board_lan/knowledge_backend.py
-  - ${code_root}/knowledge_board_lan/knowledge_board.html
-  - ${code_root}/management_portal/resource_catalog.html
-  - ${code_root}/management_portal/static/resource_catalog.js
-  - ${code_root}/management_portal/resources/providers/experiment.py
-  - ${code_root}/management_portal/page_renderers.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/tests/cases/test_experiment_resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_board.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_catalog.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/experiment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_renderers.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_experiment_resource_provider.py
   related:
   - decision_ad3e21094f14
   - decision_8dc6b3d03ca7
@@ -95,7 +95,7 @@ knowledge_base/experiment/
 
 - ResourceService 的结构化更新只接受 `status`、`importance`、`body` 和 `summary`，且至少提供一项。
 - `body` 与 `summary` 都表示新正文；更新时保留文档已有的第一个一级标题。正文仍受 2,000,000 字符限制。
-- 更新状态和重要性会改写主文档的规范文首。写入在 Project 级实验锁内执行，避免同一项目的登记、更新和删除互相穿插。
+- 更新状态和重要性会改写主文档的规范文首。更新与删除在 Project 级实验锁内执行，避免同一项目的更新和删除互相穿插；登记通过目录路径预留创建，不覆盖已有实验目录。
 - Experiment provider 当前没有修订号或 `expected_version`。并发调用方不能假定服务会检测旧版本；成功的后一次写入成为当前内容。
 - 页面详情的文本保存是当前接入的另一条入口，它直接保存所选实验文本。结构化 provider 更新是 Agent/服务能力，页面尚未为四个字段提供专门表单。
 
@@ -114,7 +114,7 @@ knowledge_base/experiment/
 | --- | --- |
 | 页面 | 搜索、Project 筛选、语义搜索、卡片、详情、伴随文件预览、文本编辑、Chat |
 | HATG 资源指令 / ResourceService | 登记、统一解析、读取、结构化更新、删除 |
-| provider 内部 | Project 锁、目录命名、规范主文档生成、边界校验及按《目录与路径协议》（decision_4aa13bc21e8e）处理文件清理 |
+| provider 内部 | Project 锁（更新与删除）、路径预留、目录命名、规范主文档生成、边界校验及按《目录与路径协议》（decision_4aa13bc21e8e）处理文件清理 |
 
 页面读取需要查看权限（viewer）；详情文本保存、登记和结构化更新需要编辑权限（contributor）；删除需要管理权限（admin）。Experiment provider 进程能写 Project 文件，但只执行 ResourceService 已经授权的操作。
 
@@ -135,14 +135,14 @@ knowledge_base/experiment/
         ↓
 ResourceService 授权并保留 experiment_* ID
         ↓
-Experiment provider 取得 Project 实验锁并复核目录
+Experiment provider 预留 <slug>__<id> 目录路径并复核目录
         ↓
 创建 <slug>__<id>/experiment.md
         ↓
 ResourceService 提交登记，Resource Index 随后发现它
 ```
 
-先保留身份，再写入文档，使 `kb_id` 与最终登记一致。目录锁协调扫描、创建和删除，避免这些操作互相穿插；实验叙述与产物的删除和保留按《目录与路径协议》（decision_4aa13bc21e8e）处理。
+先保留身份，再写入文档，使 `kb_id` 与最终登记一致。路径预留避免登记覆盖已有目录，Project 实验锁协调更新与删除；实验叙述与产物的删除和保留按《目录与路径协议》（decision_4aa13bc21e8e）处理。
 
 ## 精确接口与字段
 

@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
-  created_at: '2026-09-03'
+  number: 17
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:38:28Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-15T12:24:00Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_2546a3558662"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/presentation_store.py
-  - ${code_root}/management_portal/http_ui_state.py
-  - ${code_root}/management_portal/portal_ui_state.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/static/portal_identity.js
-  - ${code_root}/tests/cases/test_portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/presentation_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_ui_state.py
   related:
   - decision_a6bebf4ac283
   - decision_6eac174d85bf
@@ -61,6 +61,12 @@ UI Association（界面关联）是 Portal 为每位登录用户在服务端保�
 | `lineage.hatg-view` | Lineage ID | 用户在该 Lineage 画布上的个人视图设置 | HATG 画布 |
 | `resident-invocations`、`resident-invocation-lineages`、`resident-invocation-creations` | 业务范围 | 业务页面发起讨论时绑定的 Resident、Lineage 和正在进行的创建 | 业务调用流程（decision_725dedbe89b2） |
 | `resident-recommendation` | 固定键 | 用户最近一次推荐 Resident 的请求与结果 | 推荐 Resident 功能（decision_8fe87d812a4c） |
+
+## Paper 个人会话关联
+
+`paper.conversations` 的键为原 `surface-chat:<用户>:paper:<workspace_key>`，值保存原 Resident、owned Workspace、workbench/source 回执与 exported/detached 状态。认证用户是关联所有者；通用 UI Association 写入/删除接口拒绝此命名空间，受控 export/detach 才可改变它。每次使用重新读取当前 Resident 权限和归属，关联不保存或借用过去的授权。
+
+所有者 export 后，该用户关联成为解析权威，同时移除同 scope 的旧 Invocation 缓存关联。共享工作台里的对应声明只作为精确匹配的待清理来源；出现不一致立即失败。工作台编辑者的 detach 只凭该正式导出回执删除精确共享声明，不读取私人 AMA，不以来源用户名作为执行身份。发布和回执分步持久化，重入只续接同一删除差异；无关草稿阻止自动发布。来源全部移除即结束旧绑定读取路径。具体参数与用户操作见 decision_528bf9985705。
 
 ## 设计点
 

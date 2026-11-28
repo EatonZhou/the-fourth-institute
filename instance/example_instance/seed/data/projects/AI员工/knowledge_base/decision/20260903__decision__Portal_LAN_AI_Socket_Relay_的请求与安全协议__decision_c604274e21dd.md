@@ -5,26 +5,26 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 12
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T18:14:22Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-31T18:14:22Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/tests/cases/test_wall08_round4_relay_independent.py
-  - ${code_root}/tests/cases/test_wall08_round4_auxiliary_gaps.py
-  - ${code_root}/management_portal/ai_socket_relay.py
-  - ${code_root}/management_portal/resident_handoff.py
-  - ${code_root}/management_portal/ai_provider_registry.py
-  - ${code_root}/management_portal/model_api_store.py
-  - ${user_home}/.config/systemd/user/tfi-dirtybase-ai-socket-relay.service
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_wall08_round4_relay_independent.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_wall08_round4_auxiliary_gaps.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/ai_socket_relay.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_handoff.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/ai_provider_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/model_api_store.py
+  - /home/dirty-base/.config/systemd/user/tfi-dirtybase-ai-socket-relay.service
   related:
   - decision_725dedbe89b2
   - decision_6c2f91a7d84e
@@ -53,9 +53,9 @@ messages 取 payload.messages 中的对象项；没有 user 消息时补入 Run 
 
 来源地址白名单由 IP 或 CIDR 网段组成，连接建立后、读取正文前检查；空白名单拒绝全部连接。监听地址默认是 127.0.0.1:18484，实际监听与白名单由部署配置决定。无法解析的白名单项使服务启动失败。
 
-一帧由 4 字节大端无符号长度和相应长度的 UTF-8 JSON 对象组成。单连接串行处理请求；写完响应后读取下一帧。每帧默认上限 4 MiB，可由 PORTAL_AI_RELAY_MAX_BYTES 配置，最小 1024 字节。每帧从读取长度到完成正文共享 30 秒截止时间，持续少量发送也不能延长截止时间；读超时或连接断开会关闭连接并释放名额。发送响应也有超时。
+一帧由 4 字节大端无符号长度和相应长度的 UTF-8 JSON 对象组成。单连接串行处理请求；写完响应后读取下一帧。每帧默认上限 4 MiB，可由站点配置 `deployment.ai_relay.max_bytes` 设定，最小 1024 字节。每帧从读取长度到完成正文共享 30 秒截止时间，持续少量发送也不能延长截止时间；读超时或连接断开会关闭连接并释放名额。发送响应也有超时。
 
-连接名额由 PORTAL_AI_RELAY_MAX_CONCURRENT 指定，默认 16、最小 1，从连接接受到关闭期间占用。超过上限立即返回 429 并关闭；对端提前关闭不会使错误响应路径再次抛出异常。
+连接名额由站点配置 `deployment.ai_relay.max_concurrent` 指定，默认 16、最小 1，从连接接受到关闭期间占用。超过上限立即返回 429 并关闭；对端提前关闭不会使错误响应路径再次抛出异常。
 
 ## 版本 1 消息
 

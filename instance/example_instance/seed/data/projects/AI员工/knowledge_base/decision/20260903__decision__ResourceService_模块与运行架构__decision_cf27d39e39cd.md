@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 24
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-04T19:23:30Z"
+  updated_at: "2026-11-26T11:31:09Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -58,10 +58,11 @@ ResourceService（资源统一服务）是承担这件事的 Portal 服务。它
 
 - **资源**：在 ResourceService 中登记、拥有统一 ID 的对象，例如 `decision_*`、`paper_*`、`repo_*`、`workspace_*`。资源的正文和业务字段保存在它所属的领域中。
 - **访问者（actor）**：一次请求代表的身份，可以是 Portal 用户或 Resident。访问者由认证入口确认后随请求传入，ResourceService 按它判断权限。
-- **领域提供器（Provider）**：把一种资源类型接入 ResourceService 的领域实现。提供器按能力分为三种，一个领域只提供自己实际支持的能力：
+- **领域提供器（Provider）**：把一种资源类型接入 ResourceService 的领域实现。提供器按能力分为两种，一个领域只提供自己实际支持的能力：
   - **解析器（Resolver）**：把地址解析成领域对象，可以附带读取正文和按字节区间读取正文的函数；
-  - **变更提供器（Mutation Provider）**：实现登记、修改和撤销登记；
-  - **动作提供器（Action Provider）**：实现该类型独有的操作，例如 Paper 提取参考文献、Project 保存摘要。动作名写作“对象.动词”。
+  - **变更提供器（Mutation Provider）**：实现登记、修改和撤销登记。
+
+  类型专用的操作（例如 Paper 提取参考文献、Project 保存摘要）是各领域的具名指令，不经提供器目录。
 - **资源索引（Resource Index）**：把各领域的资源摘要汇总成一张可以跨类型查询的表，用于搜索、列表和建议。它可以随时从各领域重新生成。
 - **索引适配器（Adapter）**：为资源索引从某一个领域来源生成摘要记录的组件，每个来源一个。
 - **变化提示（change hint）**：领域修改成功后，ResourceService 发给资源索引的一条通知，说明哪个路径、ID 或类型发生了变化，让对应的适配器及时刷新。
@@ -75,7 +76,7 @@ ResourceService（资源统一服务）是承担这件事的 Portal 服务。它
 - **Portal 页面、Resident 和 Portal 的其他服务都通过 ResourceService 访问资源。** 它们不自己扫描文件、解释 ID 或判断资源权限。
 - **页面读取通过 HTTP 接口，修改通过 HATG ISA 指令。** 浏览器用 `GET /api/resources/resolve`、`/api/resources/reference`、`/api/resources/content`、`/api/resource-index/query` 等接口解析、读取和查询；登记、修改、上传和资源专用操作都作为 ISA 指令（`decision_ad3e21094f14`）提交到 `/api/instructions/execute`。
 - **Resident 通过 ISA 资源指令使用 ResourceService。** `SearchResources`、`ReadResource`、`RegisterResource`、`CreateKnowledgeFile` 等指令由 ResourceService 自己执行（`decision_898b8911a2ff`），Resident 与页面得到相同的规则和结果。
-- **其他 Portal 进程使用同名方法。** SocietyService、ExecutionService 和 Portal Web 通过 Unix socket 客户端调用 `query`、`resolve`、`register`、`action` 等方法，参数、返回结构和错误含义与进程内调用相同。
+- **其他 Portal 进程使用同名方法。** SocietyService、ExecutionService 和 Portal Web 通过 Unix socket 客户端调用 `query`、`resolve`、`register`、`update` 等方法，参数、返回结构和错误含义与进程内调用相同。
 
 ### 业务状态留在领域，资源索引只是可重建的查询副本
 
@@ -86,7 +87,7 @@ ResourceService（资源统一服务）是承担这件事的 Portal 服务。它
 
 ### 每项能力按资源类型分别提供
 
-- **可解析、可读取正文、可登记、可修改、可撤销登记和可执行动作是彼此独立的能力。** 类型没有提供某项能力时，请求返回明确的“不支持”。
+- **可解析、可读取正文、可登记、可修改和可撤销登记是彼此独立的能力。** 类型没有提供某项能力时，请求返回明确的“不支持”。
 - **能力由类型声明与已安装的领域提供器共同决定。** 声明文件、部署状态和有效能力的唯一契约见 decision_355ed742bca5；调用方使用 GetResourceType，不维护静态插件能力表。
 - **专用创建与通用删除适配器可以并存。** Chatroom、Paper、Search、Resident 和 Lineage 的专用创建入口保持各自领域规则；已安装的 `UnregisterResource` 适配器复用领域删除流程，不能只删索引。Resident/Lineage 的普通创建和修改仍走专用指令，回收语义见 decision_4a9ba5dfada6「创建与回收的生命周期」。Chatroom 的解析与正文是摘要 JSON，资源索引不收录它（decision_a6bebf4ac283）。
 - **Workspace 元数据更新和 Test 生命周期保持领域合同。** Workspace 更新标题必须带版本令牌（decision_8838269736d3）；Test 的用例生成、删除与恢复见 decision_8273271b67b1。
@@ -102,7 +103,7 @@ ResourceService（资源统一服务）是承担这件事的 Portal 服务。它
 ### 由服务分配 ID 的登记在重试时保持同一个 ID
 
 - **知识条目、Experiment 和工作台的登记由 ResourceService 分配 ID。** 这些提供器声明“服务托管登记”。
-- **同一个登记请求重试得到同一个 ID。** ResourceService 用访问者、资源类型和请求内容（按键排序后的 JSON）计算指纹，第一次请求时在登记账本中为它保留一个 ID；之后键的顺序不同、内容相同的重试，以及进程重启后的重试，都使用这个 ID。提供器必须以这个 ID 完成登记。
+- **同一个登记请求重试得到同一个 ID。** 登记请求以访问者与登记操作 ID（指令的幂等键）定位；没有给出操作 ID 的调用每次都是新的登记。ResourceService 第一次收到某个操作 ID 时，在登记账本中为它保留一个 ID，并记录访问者、资源类型和请求内容（按键排序后的 JSON）的指纹；之后同一操作 ID 的重试（键的顺序不同、内容相同也算），以及进程重启后的重试，都使用这个 ID，同一操作 ID 搭配不同内容被拒绝。提供器必须以这个 ID 完成登记。
 - **撤销登记成功后才释放保留的 ID。** 撤销失败时继续保留，下一次重试仍指向同一个对象。
 - **调用方不能提交或读取内部登记键。** 请求中包含 `registration_key`，或内容无法转换为 JSON 时，在分配 ID 之前拒绝。
 
@@ -116,7 +117,7 @@ ResourceService（资源统一服务）是承担这件事的 Portal 服务。它
                                           ResourceService 门面
              ┌──────────────┬──────────────┬─────────┴────────┬──────────────┬──────────────┐
           权限端口与实例      领域提供器目录     资源索引与适配器      登记账本       变化提示分发
-       （树、权限表、临时凭证）（解析/变更/动作）  （PostgreSQL 快照）   （PostgreSQL）
+       （树、权限表、临时凭证）（解析/变更）    （PostgreSQL 快照）   （PostgreSQL）
                                     │
                     各领域实现（知识库文件、Paper、Repo、Article、设备、测试、Project……）
 ```
@@ -155,7 +156,7 @@ ResourceService 按环境变量 `PORTAL_RESOURCE_SERVICE_MODE` 选择运行模�
 
 ### 按类型加载领域提供器
 
-- **第一次用到某个类型时，只加载负责这个类型的插件。** 解析、变更和动作三种能力分别加载，互不影响。
+- **第一次用到某个类型时，只加载负责这个类型的插件。** 解析和变更两种能力分别加载，互不影响。
 - **同一类型的并发首次请求只加载一次。** 加载在每种能力各自的锁内进行。
 - **加载失败时整体撤回。** 一次加载中任一绑定失败，本次新增的全部绑定都撤回，这个类型保持未加载，下一次请求重新尝试。
 - **同一类型、同一能力只能有一个提供器。** 重复绑定默认报错，显式声明替换时才覆盖。提供器声明的资源类型必须已在共享类型注册表中登记。
@@ -191,23 +192,22 @@ ResourceService 统一结果格式，检查读取权限
 
 ResourceService 负责精确地址分流和协作描述补齐，索引负责候选筛选、当前领域事实投影、业务可见性、排序与分页。查询和建议的完整阶段及结果隔离规则统一见 decision_8dc6b3d03ca7；方法输入与输出见 decision_b6e74d78f7b6。领域事实不等于权限快照，授权结果不跨请求复用。
 
-### 修改资源或执行领域动作
+### 修改资源
 
 ```text
 调用方提交资源 ID（登记时为类型）、请求内容和访问者
         ↓
 ResourceService 检查权限和请求内容
         ↓
-选择变更提供器或动作处理函数，由领域执行
+选择变更提供器，由领域执行
         ↓
 登记：核对返回记录的 ID 和类型，登记权限关系，并同步投影单条索引摘要
 修改、撤销登记：核对返回记录的 ID 和类型，同步授权记录，发送变化提示
-动作：核对返回值是对象后直接返回
 ```
 
 - **变更必须返回规范的资源记录，ID 和类型与预期一致。** 登记成功后，ResourceService 为新资源建立授权记录。
 - **提交状态由调用协议统一定义。** 领域提交后错误、`domain_committed`、`stage` 和 `index_projection` 的字段与调用方重读规则，统一见 decision_b6e74d78f7b6「等待索引确认」及「一次变更怎样完成」。登记同步投影与后台刷新的并发保护由 decision_8dc6b3d03ca7 定义。
-- **动作由领域拥有。** 通用接口核对返回对象，会改变状态的动作由领域通知索引；输入、幂等与结果见各领域动作契约。
+- **类型专用操作由领域拥有。** 它们是具名指令，会改变状态的操作由领域通知索引；输入、幂等与结果见各领域的指令契约。
 
 ## 故障与恢复
 

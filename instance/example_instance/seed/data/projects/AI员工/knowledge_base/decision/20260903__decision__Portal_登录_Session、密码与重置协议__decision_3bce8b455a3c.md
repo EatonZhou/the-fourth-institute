@@ -5,25 +5,25 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 13
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T18:15:44Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T17:33:04Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 10
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/portal_access_control.py
-  - ${code_root}/management_portal/portal_session_auth.py
-  - ${code_root}/management_portal/portal_password_reset.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/tests/cases/test_portal_password_reset.py
-  - ${code_root}/tests/cases/test_portal_security_repair_wave1.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_session_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py
   related:
   - decision_6c3d74a9bc9d
   - decision_34158fdd4078

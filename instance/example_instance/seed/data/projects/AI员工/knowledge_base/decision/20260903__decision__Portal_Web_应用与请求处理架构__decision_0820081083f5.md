@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 19
+  number: 20
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-12T12:27:40Z"
+  updated_at: "2026-11-12T15:11:31Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -171,6 +171,12 @@ Portal Web 把资源地址和已认证的当前用户交给 ResourceService 的 
 4. 其他计划视为不支持的内容计划，按资源错误规则返回。
 
 媒体发送路径只让安全媒体内联展示，其他文件按下载处理；附件名清除路径分隔符和控制字符，并提供 ASCII 文件名与 UTF-8 的 `filename*`。直接读取本地文件也必须以 ResourceService 已鉴权的计划为依据。内部调用和资源错误语义见 decision_96a887d83e8a。
+
+### 条件读取与范围选择
+
+条件读取在目标解析和鉴权成功后进行。静态文件、媒体预览和 Markdown 指南共用实体标签匹配规则：`If-None-Match` 使用弱比较，支持完整标签列表和 `*`；标签内的逗号属于标签，格式不完整的列表不能产生缓存命中。静态内容摘要不存在或不匹配时仍先执行原版本检查，不因条件头绕过 404、409 或权限错误。
+
+媒体预览先判断缓存是否命中，再选择字节范围。命中时返回 304、保留原 ETag 和缓存策略，不读取正文，也不因附带的越界 Range 返回 416。未命中时再按既有 `If-Range` 强比较和单范围规则返回正文；显式下载继续使用 no-store 策略，不启用 304 复用。HEAD 忽略 Range，返回完整表示的响应头而不读取或发送正文；ASGI 适配器必须把请求方法传给公共文件响应 owner，不能退化为 GET。上述规则依照 [HTTP Semantics 的条件顺序与范围语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.2.2)，不扩展为对所有 HTTP 前置条件的实现。
 
 ## 错误响应
 

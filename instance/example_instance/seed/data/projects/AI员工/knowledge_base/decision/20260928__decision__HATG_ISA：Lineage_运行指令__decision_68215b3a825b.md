@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 39
-  created_at: '2026-09-28T10:45:00Z'
+  number: 40
+  created_at: "2026-09-28T10:45:00Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_2a1fc6cd272d
-  updated_at: '2026-10-30T02:36:36Z'
+    user: "weihao"
+    agent: "resident_2a1fc6cd272d"
+  updated_at: "2026-11-24T09:40:34Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/tests/cases/test_isa_audit_g4.py
-  - ${code_root}/tests/cases/test_hatg_run_observation.py
-  - ${code_root}/management_portal/society_service/lineage_program_runtime.py
-  - ${code_root}/management_portal/society_service/trigger_path_observation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_isa_audit_g4.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_hatg_run_observation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/trigger_path_observation.py
   related:
   - decision_898b8911a2ff
   - decision_4adcc1ff2f2c
@@ -118,7 +118,7 @@ Event 目录、调度和恢复机制见 decision_4adcc1ff2f2c。触发根与原�
 
 给出 `wire_id` 时只作用于指向 Resident Invoke 的 Route，`runtime` 包含 `sent_count`、`reserved_count`、`max_messages`、`remaining_messages`、`message_limit_reached`、`generation`。
 
-发送上限由 `CreateWire` / `UpdateWire` 的 `config.max_messages` 设置：缺省或 null 为无限次，0 表示停止发送，正整数表示最多成功投递的消息数。重置递增运行代次，使已发送计数归零；保持连线配置、图版本和历史投递去重记录，不补发已丢弃的消息。尚未确认结果的发送保留占位，避免重置导致超额投递。
+发送上限由 `ApplyLineageChanges` 中连线的 `config.max_messages` 设置：缺省或 null 为无限次，0 表示停止发送，正整数表示最多成功投递的消息数。重置递增运行代次，使已发送计数归零；保持连线配置、图版本和历史投递去重记录，不补发已丢弃的消息。尚未确认结果的发送保留占位，避免重置导致超额投递。
 
 ## 人工处置结果未知的 Effect
 

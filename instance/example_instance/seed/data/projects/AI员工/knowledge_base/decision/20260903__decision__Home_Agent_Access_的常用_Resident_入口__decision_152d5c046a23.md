@@ -5,29 +5,29 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 11
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-10T07:29:20Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-10T07:29:20Z"
   updated_by:
-    user: ''
-    agent: resident_8e46fd96df8c
+    user: ""
+    agent: "resident_8e46fd96df8c"
 status: obsolete
 importance: 8
 metaness: 1
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/resident_discovery_client.py
-  - ${code_root}/management_portal/resident_sidebar_backend.py
-  - ${code_root}/management_portal/index.html
-  - ${code_root}/management_portal/static/home.js
-  - ${code_root}/management_portal/static/home_agent_access.js
-  - ${code_root}/management_portal/static/portal_home_components.js
-  - ${code_root}/management_portal/static/portal_workbench.js
-  - ${code_root}/management_portal/static/portal_conversation_store.js
-  - ${code_root}/management_portal/static/portal_resident_discovery_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_discovery_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_sidebar_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/index.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_agent_access.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_conversation_store.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.js
   related:
   - decision_f560803947c6
   - decision_15f7df737ed5

@@ -5,22 +5,22 @@ project: AI员工
 created_at: 2026-10-17
 version:
   number: 21
-  created_at: '2026-10-16T16:30:21Z'
+  created_at: "2026-10-16T16:30:21Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_81d042763436
-  updated_at: '2026-10-27T12:58:05Z'
+    user: "weihao"
+    agent: "resident_81d042763436"
+  updated_at: "2026-10-27T12:58:05Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 6
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_permission_schemes.js
-  - ${code_root}/management_portal/static/portal_permission_schemes.css
-  - ${code_root}/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_permission_schemes.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_permission_schemes.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
   related:
   - decision_b820faf42218
   - decision_600ae27b0538
@@ -56,7 +56,7 @@ links:
 
 **三棵树。** 依次查看 P、A、R 树。实线框是分类节点，虚线框是规则节点（`each`，Portal 中这一类的每个对象都是它下面的元素），节点旁标出默认位置和规则节点的放置关系。拖动节点改变父节点；右侧详情面板可以改名称、节点 ID（引用随之改写）、父节点、规则节点放置的对象类型和放置关系，也可以新增分类子节点或规则子节点、设为默认位置、删除节点。没有规则节点的对象类型列在树下，拖到节点上即新建对应的规则节点。指令的每个 A 元素用 `a` 归到一个 A 树分类节点（例如默认方案的 `@viewer`、`@contributor`、`@admin`、`@message`），方案里没有单独的等级或管理员字段。A 树的每个分类节点下列出归在这里的 A 元素；把元素拖到另一个分类节点即改变归类。
 
-A 树每个分类节点下有一组“n 个 A 元素”，展开后列出归在这里的 A 元素；没有归类的 A 元素列在 A 树默认位置下（默认方案为 `@unmapped`）。未归类的元素按 A 默认位置判定：参数槽判定参数指向的对象，放行取决于对象在 R 树中的位置；固定槽还落在 R 默认位置，编辑器按覆盖这两个位置的 permit 表规则标出谁能调用，例如默认方案标“未归类：只有管理员能调用”；自定义方案若确有覆盖默认位置的全员 permit，则标“未归类：所有主体都能调用”。免检是显式归类：编辑器从表规则中找出免检节点，即“P 树根 × 该节点 × R 树根”的 permit 所在的 A 分类节点（默认方案为 `@free`；自定义方案须按其实际表规则识别），并标出“免检：所有主体都能调用”。把指令或 A 元素拖到免检节点，参数槽写成 `{"a": <免检节点>}`，固定槽写成 `{"a": <免检节点>, "r": <R 树根>}`；拖到默认位置即取消归类。拖动整条指令时它的全部 A 元素一起改。编辑器不固定任何节点 ID，换一套方案时按它自己的表规则和默认位置显示。
+A 树每个分类节点下有一组“n 个 A 元素”，展开后列出归在这里的 A 元素；没有归类的 A 元素列在 A 树默认位置下（默认方案为 `@admin`）。未归类的元素按 A 默认位置判定：参数槽判定参数指向的对象，放行取决于对象在 R 树中的位置；固定槽还落在 R 默认位置，编辑器按覆盖这两个位置的 permit 表规则标出谁能调用，例如默认方案标“未归类：只有管理员能调用”；自定义方案若确有覆盖默认位置的全员 permit，则标“未归类：所有主体都能调用”。免检是显式归类：编辑器从表规则中找出免检节点，即“P 树根 × 该节点 × R 树根”的 permit 所在的 A 分类节点（默认方案为 `@free`；自定义方案须按其实际表规则识别），并标出“免检：所有主体都能调用”。把指令或 A 元素拖到免检节点，参数槽写成 `{"a": <免检节点>}`，固定槽写成 `{"a": <免检节点>, "r": <R 树根>}`；拖到默认位置即取消归类。拖动整条指令时它的全部 A 元素一起改。编辑器不固定任何节点 ID，换一套方案时按它自己的表规则和默认位置显示。
 
 规则节点的放置关系写在 `under`、`otherwise` 两个字段里（decision_b820faf42218 §5.9）。挂在另一个规则节点下时，对象放在父节点的对象之下，`under` 由父节点的类型决定，详情面板只显示它；另有“没有时放在”下拉，选一个分类节点或留空用树的默认位置，即 `otherwise`。例如默认方案 R 树的“每个 Workbench”在所属 Lineage 之下，没有所属 Lineage 的 Workbench 放在“公共”下。挂在分类节点下时，“放置关系”下拉可选“无：直接放在父节点下”或词汇表允许的相关类型，例如 P 树的“个人 AMA”放在所有者 User 之下；这时没有 `otherwise`。把规则节点拖到别处时，编辑器按新父节点改写这两个字段：移到分类节点下就去掉 `otherwise`，原先由父节点决定的 `under` 一并去掉。
 

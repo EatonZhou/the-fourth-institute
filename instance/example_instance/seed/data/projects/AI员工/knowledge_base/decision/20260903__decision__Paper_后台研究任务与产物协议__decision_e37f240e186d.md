@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 61
+  number: 63
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-14T10:43:19Z"
+  updated_at: "2026-11-15T17:58:28Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_0caf373eeead"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -199,45 +199,13 @@ Paper 的功能按钮绑定流程入口，流程再绑定职责稳定的 Residen
 
 ### 公共能力与持续对话
 
-| Paper 能力 | 流程或组件连接 | 所有权 |
-| --- | --- | --- |
-| 语义搜索 | 公共搜索入口 → 应用配置 `semantic_search:paper` → 共享语义搜索 Resident | 搜索由该 Resident 承担；Paper 提供受权限约束的检索范围和本次查询。能力调用不授予其所在 Lineage 的成员管理权。 |
-| Research Chat 首次实际发言 | 解析业务绑定 → 缺失时触发首次开通流程 → 创建 Resident → 绑定并发送初始化输入 → Chat Workspace 展示同一会话 | Paper 领域拥有目标解析与开通幂等；Resident、会话和消息属于普通 Paper Lineage 成员及公共聊天机制。 |
-| Research Chat 后续发言 | 已绑定 Resident → Chat Workspace → 通用 Resident 消息入口 | 与 Society 页面打开同一 Resident 的 Chat Workspace 相同，不为每轮问答增加 Event／Effect 流程。 |
+共享语义搜索和九个固定功能角色继续使用各自的正式绑定及工作流。持续 Research Chat 按当前用户的个人研究槽或原 legacy scope 恢复，首次创建由用户显式请求，目标仅为其已存在的个人 AMA。Paper 共享 Workbench 不承担个人会话权限或关联；不得为新研究槽回退创建公共成员。
 
-### Research Chat 首次开通与后续对话
+旧会话的 scope、Resident、owned Workspace 和会话保持不变。关联从共享声明转换至用户范围的 `paper.conversations`，经所有者 export 和工作台编辑者 detach 两步完成；缺源、重复、冲突、撤权及发布中断均有明确失败和重入语义，完整协议见 decision_528bf9985705。GET 只观察，关联转换不执行 MoveResident、Workspace 解绑或模型调用；代码发布不等于实际数据转换完成。
 
-单篇对话按 `(Paper Lineage ID, Paper ID, 当前用户 ID)` 解析。只浏览论文或挂载空 Chat Workspace 不创建成员；首次实际发言才申请开通。已存在绑定时直接挂载该 Resident，刷新、重新进入和后续发言复用同一身份。
+身份解析后的首条和后续消息继续走公共 Chat Workspace / Resident 消息入口，材料按当前 actor 和不可变附件版本核验，响应或重试不另建会话、不重复发送。切论文只更新所选研究的材料索引；单篇正式深读仍使用 Deep Read，个人 Chat 不代替正式产物登记。
 
-首次开通包含两个不同动作：
-
-```text
-首次发言 → Paper 绑定解析与幂等占位
-             ├─ 已有有效 Resident → Chat Workspace 正常发送
-             └─ 尚未创建 → 开通 Event → 调用 CreateResident 的 Effect → 普通 Chat Resident
-                                      ↓ effect.succeeded 返回规范 resident_id
-                         保存本次绑定、建立初始化 Effect 的明确 Target
-                                      ↓
-                         调用 DeliverMessage 的 Effect → 论文上下文 + 第一条用户问题
-                                      ↓
-                         Chat Workspace 展示同一 Resident 的消息与回复
-```
-
-创建使用调用 `CreateResident` 的 Effect；初始化使用调用 `DeliverMessage` 的 Effect。创建回执中的规范 `resident_id` 用于绑定本次实例的初始化目标，目标关系通过既有 HATG 图操作建立。每个开通实例独立保存其目标，不临时改写一个共享 Effect 指向“当前用户”。创建成功事件仅说明身份已产生，初始化输入是否投递以及模型是否完成仍有各自回执。
-
-初始化输入由固定阅读协助说明、当前论文的受授权资源引用和首条问题组成，可以在一个规范输入中完成。首次开通流程已投递该输入时，Chat Workspace 只展示回执对应的消息，不再次提交首条问题。后续输入由公共聊天发送入口直接提交，仍沿用 HATG/Resident 消息与权限协议，但无需先触发 Paper 专属 Event 或重发固定初始化文本。
-
-Paper 绑定 owner 对同一业务键的并发首发做幂等控制，持久关联创建回执、目标 Resident 与初始化消息。创建成功而初始化失败时重试初始化；不能再次创建 Resident。重复请求不重复发送首条问题，不同的新问题保持独立消息身份。已绑定成员被删除或移出团队属于明确的失效绑定，按 `decision_528bf9985705` 报错，不当作首次访问静默重建。
-
-研究对话目录逐项读取绑定成员。当前读取被 `instruction.forbidden` 拒绝时，仅隐藏该项并保留关联；明确的不存在结果才按失效绑定规则处理。owner 或控制服务不可用时向调用者报告故障，不能据此删除关联。
-
-Paper 页面与 Society 页面展示的是同一份会话事实。在任一页面发送的消息均能在另一个入口读取；用户之间没有额外的对话隐藏权限。换用户默认解析另一个 Resident，不改变原成员的可见范围。
-
-### Paper Chat 后续目标与独立翻译边界
-
-上述按用户×Paper 首发开通协议描述现行行为。后续 Paper Chat 目标为每用户维护一个或多个持续 Resident，在非全屏管理界面显式新建或指定，全屏沿用所选身份；切论文只更新授权材料索引，不自动切 Resident、清空历史或重发初始化。答疑和多论文关联分析使用 Chat，单篇正式深读继续使用 Deep Read。
-
-材料索引记录稳定资源与附件版本，服务端每次读取重新鉴权；页面传来的 context_text、路径和旧索引不授予权限。旧用户×Paper 会话保留，迁移须显式选择，不自动合并历史。创建、绑定、消息与执行继续使用正式 owner 和幂等回执；此目标尚未迁移或上线，具体材料和 cwd 规则见 decision_528bf9985705。
+### Paper Chat 与独立翻译边界
 
 翻译独立服务使用现行 Google／DeepSeek 路径，不占九角色；Kimi 订阅 verified 翻译实验已永久取消，旧入口只保留明确拒绝及只读绑定检查。ReaderTranslationService 是翻译执行、回执恢复与回退的唯一 owner；TranslationCache 提供 request/get/descriptor/claim/finish 及租约 fencing，不承接独立 run/execute 执行包装。后台 continuation 失败时记录任务 ID 与异常类型，释放本地续跑名额，保留持久请求供显式 POST 重试；失去授权或无法观察原执行不触发自动供应商回退。已授权待上线方案通过正式 Model API／Chat 协议和统一 prompt owner，只发送专用翻译指令、原文、源／目标语言、显式术语及必要格式要求，默认仅返回译文；不附 Portal 通用 system、Resident 身份、历史、工作区或工具目录。专用 MT 按供应商正式输入契约，单 user 协议不强加 system；Paper 不直读密钥另起调用链。
 
@@ -304,9 +272,19 @@ Review 解析器优先读取模型输出中的 JSON 代码块，再用 JSON 解�
 
 解析后按同一份 Review 数据结构检查字段和 reviewer（评审者信息）。缺少内容时保留原始输出，并把评审标为 `incomplete`，让用户看到仍待补齐的部分。长期 Review 只采用模型实际返回且通过校验的内容。
 
-### 短摘要：显式重试失败任务
+### 短摘要：原输入恢复与显式重试
 
-登记后按 `paper:summary` 功能绑定生成 summary.md。`POST /paper/api/papers/summary/retry` 接收 paper_id 与失败的 job_id，校验当前调用者的 Paper contributor 权限，仅允许重试最新的失败摘要。原失败记录保持不变，新任务记录 retry_of 与当前调用者；同一原任务的重复或并发请求复用同一个重试任务。已有重试进入失败终态后，如需再次重试，应明确提交该重试任务的 job_id。成功后通过 Paper detail 的 summary 字段读取正文。本接口不恢复原先未确认的输入，也不承诺后台摘要任务在进程重启后续跑。
+登记后按 `paper:summary` 功能绑定生成 summary.md。`POST /paper/api/papers/summary/retry` 接收 paper_id 与失败的 job_id，校验当前调用者的 Paper contributor 权限，仅允许重试最新的失败摘要。原失败记录保持不变，新任务记录 retry_of 与当前调用者；同一原任务的重复或并发请求复用同一个重试任务。已有重试进入失败终态后，如需再次重试，应明确提交该重试任务的 job_id。成功后通过 Paper detail 的 summary 字段读取正文。此显式重试接口创建新尝试，不替代下述原输入观察，也不授权业务突破每篇单次模型请求等限制。
+
+摘要 Job 的输入身份由唯一的 `paper_projection` 合同解释，Job owner 仅持久保存该合同的回执：
+
+- 新任务经摘要 owner 的 create-only 入口创建。重复 job_id 不重置旧记录；同步补齐与登记后台任务使用同一创建入口。新记录保存 `summary_input.schema=tfi.paper-summary-input.v1` 与 `phase=new`，不是对旧任务的隐式迁移标志。内部入口不增加授权通路，调用业务仍须完成真实当前请求者的 Paper 修改授权与 operation identity 绑定。
+- 发送前持久化 `phase=dispatching`、job_id/business_ref 及来源材料 SHA；on_assigned/on_submitted 和最终完成回调持久化共享 `tfi.paper-resident-input.v1` 回执。规范接收 Resident 取自实际回执，不能使用补齐脚本调用者代替。planned/requested ID 不当作已受理 input_message_id，确认过的 Resident/Lineage/input 身份禁止变更。
+- 有既存提交意图时，仅以真实原调用者经 `confirm_input` 确认原 Event/Path/ISA 提交，再 `resume` 观察同一规范输入；不重新 turn、不传新 prompt。提交定位丢失、未知或无权读取时保留待确认，不推断未受理。既存记录的 actor 不可被借用；新请求者与保存的 caller 不一致时拒绝恢复。
+- 新协议 Job 可在原进程退出后由获授权业务重新进入同一个 job_id 的 owner 执行入口观察。此能力不是定时扫描器或 Status GET 自动恢复。当前单实例共享文件系统下，创建、观察与保存持有同一按 paper_id/job_id 派生的文件锁；不宣称支持跨部署分布式写入围栏。已有深读、Experiment、Review 的租约机制保持原样。
+- 未决观察保持 running/confirming submission；确定的 Resident 输入失败保留 error 与原回执，不因再次观察而发送新模型请求。已生成的摘要、usage 与最终回执先持久缓存为 generated，再写产物；文件保存失败保持 running/saving result，后续仅重用缓存保存。其他任务已有的摘要文件不能替代本 Job 已受理输入的终态核对。
+- 不含新合同或原提交定位的历史 queued/running/error Job 保持未确认；不能按论文 ID、标题、时间邻近性、静默或缺失 Provider turn ID 猜配、判死或补成 new。补关联须由 owner 提供精确原 Job→ScriptRun/Event/ISA→规范输入的权威证据；没有证据时保留原状态。现有显式 retry 保留独立语义，不批量自动重试历史任务。
+- Job attempts、规范输入回执、Provider 执行事实、单次模型请求/零工具用量验收分别取各自正式证据。unknown 不等于零；代码发布、Kimi profile 就绪及单元测试通过均不代表旧业务已恢复或真实调用验收完成。
 
 ### Deep Read：可恢复的深度分析
 
@@ -433,6 +411,7 @@ Contributor 可用 `POST /paper/api/deep-read/provenance` 提交 `{paper_id, job
 
 | 动作 | 活动状态由谁保存 | 成功产物 | Portal 重启后的当前保证 |
 |---|---|---|---|
+| 简短摘要 | 含持久意图、规范输入回执和产物缓存的 summary Job | summary.md 与 usage | 原调用者经 Job owner 接回同一输入；无自动扫描/重投，无定位旧任务保持未确认 |
 | Paper Review | Review job | `review_*` Markdown 与索引 | 不续跑旧活动生成 |
 | Deep Read 执行 | 含规范输入与执行租约的 Deep Read job | Analysis Markdown 与 analysis-ready 状态 | 后台消费者取得租约后确认原提交或等待原输入；Status GET 只读，不重复投递 |
 | Deep Read 正文恢复 | 独立 recovery job 与来源记录 | 通过同一校验的 Analysis Markdown | contributor 显式选择已生成正文；保留旧失败、拒绝后继覆盖，不重新调用模型 |

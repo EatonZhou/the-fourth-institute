@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 10
-  created_at: '2026-09-01'
+  number: 11
+  created_at: "2026-09-01"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:55:19Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T18:02:18Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/static/portal_state.js
-  - ${code_root}/management_portal/static/portal_page_state.js
-  - ${code_root}/management_portal/static/portal_live_tour.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_state.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_page_state.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_live_tour.js
   related:
   - decision_00546e28e1e0
   - decision_741b04821171
@@ -114,7 +114,7 @@ TFI Portal 的一个页面通常包含搜索框、筛选器、可折叠区域、
 ### 防抖和销毁
 
 - 包装器 `debounceWrite(patch)` 按字段合并待写补丁，`debounceSnapshot()` 先取得当前快照再进入同一队列。默认延迟 160 毫秒。
-- 显式延迟优先；当前实现中的数值 0 会按假值处理并回退 `options.delay` 或 160 毫秒。
+- 显式延迟优先，数值 0 表示立即安排写入；未指定时采用 `options.delay`，两者均未指定时为 160 毫秒。
 - `write()`、`replace()` 和 `writeSnapshot()` 先提交待写补丁，再按当前用户和事务作用域执行本次动作。
 - `flush()` 立即提交当前补丁。首次 `destroy()` 先 flush，再移除 `pagehide` 监听；重复销毁保持幂等。
 

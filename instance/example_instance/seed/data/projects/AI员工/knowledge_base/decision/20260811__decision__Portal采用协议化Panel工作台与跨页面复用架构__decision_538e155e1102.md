@@ -4,31 +4,33 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 16
-  created_at: '2026-08-11'
+  number: 21
+  created_at: "2026-08-11"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:50:27Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-14T09:00:42Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_84b50e9a69e6"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_workbench.js
-  - ${code_root}/management_portal/static/portal_workbench_context.js
-  - ${code_root}/management_portal/static/portal_command_registry.js
-  - ${code_root}/management_portal/static/portal_navigation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench_context.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_registry.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_navigation.js
   related:
   - decision_79de71d9890d
   - decision_4348ed990621
+  - insight_ee85097d560b
   - decision_741b04821171
   - decision_9f6135cbbb22
   supersedes: []
-  derived_from: []
+  derived_from:
+  - insight_62b384b1e497
 ---
 # Portal Workbench 与 Panel Package 组合协议
 
@@ -84,7 +86,15 @@ Workbench 交给面板的 **运行上下文（runtime context）** 是面板读�
 | `context`、`contextStore` | 初始的共享选择，或页面自己提供的共享选择存储 |
 | `onPanelEvent` | 接收面板发出的事件 |
 | `restorePanel`、`createEditorDescriptor`、`resolveEditorResource`、`editorTypes` | 重新载入时重建动态实例、按资源打开新实例 |
-| `label`、`toolbarPlacement`、`toolbarHost`、`toolbarRight`、`showSingleTabHeader`、`customizeLabel`、`fitViewport`、`insets`、`mobilePrimaryPanelId` | 工具栏、标签头和视口适配 |
+| `label`、`toolbarPlacement`、`toolbarHost`、`toolbarRight`、`showSingleTabHeader`、`autoHideTabHeader`、`customizeLabel`、`fitViewport`、`insets`、`mobilePrimaryPanelId` | 工具栏、标签头和视口适配 |
+
+页面级工作台的视口适配由共享视口组件负责。挂载后，外壳使用实际窗口高度减去自身在文档中的顶部位置，并将视口坐标换算到元素的 CSS 像素；CSS 的动态视口单位只用于尚未挂载时的初始布局。窗口、可视视口、导航头或外壳尺寸变化，以及页面恢复显示时，组件重新测量；隐藏或已销毁的实例不写入尺寸，销毁时释放观察者与页面监听。高度调整只改变外壳尺寸，不重建聊天、文件面板或草稿。
+
+嵌入页面的 `fitViewport` 工作台沿用自身的 `bottom`、`minHeight`、`maxHeight` 约束，缩放下同样统一视口坐标与 CSS 像素。页面级外壳铺满可用空间，不沿用嵌入式工作台的最大高度上限。
+
+每个标签组平时都收起标签头，无论其中是一个面板还是多个面板、是什么面板，切换标签时只有内容区变化。收起的标签头是一个挂在标签组上边缘的**把手**：宽度等于其中的标签，居中，不盖住面板自己的标题行和按钮。指针移到上边缘、键盘聚焦标签或拖放时把手展开，标签组上边缘同时亮起一条强调色细线，标出把手移动的是哪一组；把手里列出全部标签和关闭键，当前标签用强调色。有多个面板的标签组平时在上边缘中间显示一排**位置短线**，每个标签一条，当前标签那条用强调色，表示组里有几个面板、正在显示第几个；把手展开时短线隐去。标签组折叠、布局锁定时不展开把手。
+
+`showSingleTabHeader: true` 让该 Workbench 的标签头始终作为单独一行显示，不收成把手。`autoHideTabHeader: true` 让移动端也保留各标签组的标签头；不设置时移动端隐藏标签头，改用底部切换器及组件声明的触摸标题入口。两个选项都不传递到嵌套 Workbench。
 
 Workbench 本身只保存布局、活动标签、隐藏、折叠和位置，不保存会话正文、资源权限或文件内容。
 

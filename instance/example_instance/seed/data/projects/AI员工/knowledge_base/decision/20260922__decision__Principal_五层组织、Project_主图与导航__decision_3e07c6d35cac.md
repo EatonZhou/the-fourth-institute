@@ -4,25 +4,25 @@ type: decision
 project: AI员工
 created_at: '2026-09-22'
 version:
-  number: 38
-  created_at: '2026-09-22'
+  number: 57
+  created_at: "2026-09-22"
   created_by:
-    user: ''
-    agent: resident_7d35b0a2ea1e
-  updated_at: '2026-10-27T12:49:18Z'
+    user: ""
+    agent: "resident_7d35b0a2ea1e"
+  updated_at: "2026-11-17T09:41:16Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_002cfebcc51a"
 importance: 8
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/static/portal_project_creation.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/static/principal_navigation.js
-  - ${code_root}/management_portal/society_service/state_store.py
-  - ${code_root}/management_portal/society_service/principal_hierarchy_domain.py
-  - ${code_root}/management_portal/society_service/principal_hierarchy.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_project_creation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_navigation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/principal_hierarchy_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/principal_hierarchy.py
   related:
   - decision_a6bebf4ac283
   - decision_4648f7fa3295
@@ -33,13 +33,14 @@ links:
   - decision_0f57656a2acd
   - decision_6fc653d55c79
   - decision_8fe87d812a4c
+  - thinking_782b00bd9b94
   - decision_bd5217d08c09
   - decision_44cf587c1721
+  - plan_7dddf00a1913
   supersedes: []
   derived_from: []
 metaness: 5
 ---
-
 # Principal 五层组织、Project 层 Lineage 与导航
 
 Portal 中能被授权、能在消息和记录上署名的主体称为 **Principal**。Principal 只有两种实体：人类用户（User）和 Resident（可以跨多次模型会话持续存在的 Agent 身份，decision_0f57656a2acd）。为了让许多用户和 Resident 长期协作，Portal 把它们放进五层组织：Portal Admin、User、Project、Lineage、Resident。组织层级说明“谁负责协调什么”，用来决定默认分类和页面导航；它本身不授予任何权限，实际授权由权限系统判定（decision_b820faf42218）。
@@ -105,30 +106,40 @@ Portal 中能被授权、能在消息和记录上署名的主体称为 **Princip
 
 ### 左侧导航：Lineages 面板
 
-Portal 左侧导航有四个面板：Lineages、Chatroom（decision_a6bebf4ac283）、My Favorite 和 Chat History。本节说明按组织展示的 Lineages 面板和 My Favorite 面板。
+Portal 左侧导航有四个面板：Lineages、Chatroom（decision_a6bebf4ac283）、My Favorite 和 Chat History。本节说明按组织展示的 Lineages 面板和 My Favorite 面板。活动轨上的 Workspace 面板（文件夹图标，行为见 decision_769a35d6b5c7）与这些面板使用同一视觉：标题行与面板同底色，每个工作区是一个共享导航分区，工作区名称是浅色小号大写标题，多于一个文件夹时后跟数量胶囊，展开箭头在名称之后，添加、移除与锁定按钮仍在标题行右侧；文件树放在圆角底板上，文件行圆角、悬停底色略深、当前文件浮起，行内“打开方式”按钮不带底色。Lineages 面板即活动轨上的 Agent 视图，面板标题显示为 Society。
 
 定时或自动触发的 Resident 与其他 Resident 共用 Lineages 和收藏导航；工作看板扩展不决定它所在的导航面板。定时与自动触发工作的汇总与控制由 Home 的“定时与自动触发”面板提供（decision_481dc4e6292c）。浏览器中保存的旧导航视图 `background` 已删除，选择它时自动回到 Lineages。
 
-Lineages 面板从上到下依次是：当前用户的个人 AMA Resident 卡片、Which Resident 推荐卡片、个人助手卡片，以及 **My Projects** 分组。My Projects 列出当前用户有读取权限的 Project，每个 Project 是一张可以展开的卡片，展开后列出其中当前用户有读取权限的普通 Lineage。
+Agent 视图的导航面板标题为 **Society**，标题右侧依次是「＋」（新建 Project）、筛选和刷新按钮。标题与面板同底色，没有单独的标题色带和分隔线；标题下方是常驻的搜索框，其下从上到下依次是入口底板（个人助手入口在前，Which Resident 推荐入口在后）和 **Projects** 分组。Projects 列出当前用户有读取权限的 Project，每个 Project 是一行可以展开的导航行，展开后列出其中当前用户有读取权限的普通 Lineage：子行挂在一条细竖线上，每行由一段横线接入，最后一行处竖线收成 └。分组名是一行浅色小号大写字（PROJECTS），后面跟一个小号数量胶囊；悬停时数量右侧出现收起箭头，收起后箭头一直显示。分组的行放在一块次级底色的圆角底板上，每个分组读作一块，层次由底板而非色条或分隔线表达；底板上悬停的行底色略深，当前行“浮起”：浅色主题为面板色并带细阴影，深色主题为比底板更亮的表面。分组标题、数量和底板来自共享的导航分区（`portalNavSection`，decision_4348ed990621），Society、My Favorite 与 Chatroom 面板共用，只使用主题变量，所有主题自动适配。
 
-- **点击 Project 卡片展开或收起它的 Lineage 列表。** 卡片右侧依次是收藏星标、「＋」、打开箭头和更多菜单。
-- **Project 卡片上的打开箭头进入 Project 层 Lineage。** 箭头同时打开 Project Resident 的对话和 Project 层画布。页面读取导航中已有的 Lineage 与 Leader ID；目标缺失时箭头不可用，点击不创建任何对象。聊天面板被关闭时，箭头同时恢复聊天面板和画布。当前用户无权打开时，卡片显示锁，箭头不可用。
-- **Project 卡片上的「＋」在这个 Project 中新建 Lineage。** 它打开 HATG 的 Lineage 创建表单并预选这个 Project；点击不改变卡片的展开状态，Project 层 Lineage 尚未创建或 HATG 面板收起时也可以使用。填写名称后提交 `CreateLineage`，服务端按目标 Project 检查权限；失败时显示原因并保留表单，成功后进入新 Lineage 并打开添加首个 Resident 的表单。HATG 工具栏中也有独立的 Lineage 创建入口，不需要先选中任何对象。
-- **点击 Lineage 卡片打开它的 Leader 对话和画布。** Lineage 卡片不展开成员列表，也没有单独的打开箭头；卡片本身就是入口。新建的 Lineage 还没有 Leader 时，点击只打开画布，用户可以在画布中添加第一个 Resident。
-- **My Projects 标题右侧的「＋」新建 Project。** 已登录用户都能看到这个入口，列表收起或还没有任何 Project 时也可以使用。表单填写 Project 名称、类型和可选说明，提交 `CreateProject`；服务端以当前登录用户为创建者，并把创建者设为新 Project 的 admin。提交期间按钮不能重复点击；失败时保留表单并显示原因；成功后清空搜索与筛选、刷新导航，并提示在项目卡片中添加 Lineage。
-- **搜索框按 Lineage 名称和项目名称筛选。** 输入框提示“搜索 Lineage 或项目名称”。Project 名称匹配时显示它的全部可见 Lineage；只有某个 Lineage 名称匹配时，只显示这个 Lineage 及其所属 Project。
-- **筛选面板有“显示范围”和“项目”两组选项。** 显示范围取“有内容”（默认，隐藏既没有可见 Lineage、也没有 Project 层 Lineage 的 Project）、“运行中”（只显示有 Resident 正在工作的 Lineage 及其 Project）或“全部”；“项目”选择一个 Project 时只显示这个 Project。筛选条件不是默认值时，面板下方显示当前条件，并提供一键清除。
+Project、Lineage 和顶部的 Resident 入口都使用 Portal Workbench 的共享导航树行（decision_4348ed990621）。顶部两个入口放在一块与分组相同的圆角底板上，没有边框和卡片阴影：左侧是 30px 的 Resident 头像（Which Resident 没有头像时显示“?”），右侧是加粗标题和一行用途或状态说明——个人助手为“个人助手”，运行时追加“· 运行中”和绿色状态点，随 active-agents 投影就地更新；Which Resident 为“帮你找合适的 Resident”。更多菜单与树行一样只在悬停、焦点或菜单打开时出现（触屏始终显示）；当前打开的入口在底板上浮起。树中当前选中的 Project 或 Lineage 行使用中性的浅灰底并加粗名称，不使用强调色。推荐服务尚未就绪、不可用或无权访问时，Which Resident 入口显示为不可点击的状态行。
+
+**导航面板跟随活动轨上的图钉，以停靠或悬停滑出两种方式显示。** 活动轨在视图按钮之下用两条细线夹着一个图钉按钮，其下才是最近活动项。图钉的状态按用户保存在页面状态中（`navigationPinned`）。
+
+- **未固定（能悬停的鼠标设备上的默认方式）**：导航面板平时收在活动轨里，不占工作区宽度。鼠标停在某个视图图标上约 0.12 秒后，导航面板带着该视图从活动轨右侧滑出，浮在工作区上方，布局与分栏比例不变；面板已滑出时移到另一个图标立即切换视图，与 Mailbox 的悬停面板一致。鼠标只是经过图标不会滑出。鼠标离开活动轨和面板约 0.28 秒后面板收回；搜索框获得焦点（例如正在输入）或某行菜单打开时保持滑出，直到点击面板以外、按 Esc 或移开鼠标后焦点离开。点击视图图标也能滑出或收回该视图，供键盘使用。
+- **固定**：导航面板停靠在工作区左侧。点击未打开的视图会打开导航面板并切换到该视图；再点击当前视图会收起导航面板。收起后导航面板不留折叠条，页面只剩活动轨。
+- 点击图钉在两种方式间切换：固定后面板立即停靠展开，取消固定后面板收回活动轨。活动轨只在面板停靠展开或滑出时标出当前视图。面板标题栏没有单独的收起按钮。没有悬停能力的设备（触屏）和手机布局不显示图钉，始终按固定方式工作；手机布局中导航面板由移动视图切换承担，再次点击当前视图只重新选中它。
+
+- **Project 行从左到右是展开箭头、标识方块、名称和 Lineage 数量。** 标识方块显示 Project 已保存的头像；没有头像时显示名称的简写字形，底色由 Project ID 计算出的稳定色相决定，同一 Project 在任何列表、刷新和用户之间颜色相同。Lineage 行在名称前依次显示状态点和 Lineage 头像，没有头像的 Lineage 行只有状态点。活动轨的最近活动项只显示 Resident 名称的简写字形，不显示头像：在轨道尺寸下文字比像素头像更容易分辨是谁。简写放在同色相的淡色底上，字用同色相的深色（深色主题用浅色），仍可按颜色辨认，但不形成抢眼的实心色块。数量为 0 时颜色更浅，数量始终靠行的右端。收藏星标和更多菜单只在指针悬停、键盘焦点进入该行或菜单打开时出现在数量左侧；平时行内只显示数量。没有悬停能力的触屏设备始终显示这两个按钮。
+- **点击 Project 行展开或收起它的 Lineage 列表。**
+- **Project 的更多菜单前两项是「打开对话和 HATG」和「添加 Lineage」，其后是编辑器打开方式和 Project Menu。** 菜单打开期间所在行保持高亮。
+- **「打开对话和 HATG」进入 Project 层 Lineage。** 它同时打开 Project Resident 的对话和 Project 层画布。页面读取导航中已有的 Lineage 与 Leader ID；目标缺失或当前用户无权打开时这一项不可用，点击不创建任何对象。聊天面板被关闭时，它同时恢复聊天面板和画布。当前用户无权打开时，Project 行显示锁。
+- **「添加 Lineage」在这个 Project 中新建 Lineage。** 它打开 HATG 的 Lineage 创建表单并预选这个 Project；不改变行的展开状态，Project 层 Lineage 尚未创建或 HATG 面板收起时也可以使用。填写名称后提交 `CreateLineage`，服务端按目标 Project 检查权限；失败时显示原因并保留表单，成功后进入新 Lineage 并打开添加首个 Resident 的表单。HATG 工具栏中也有独立的 Lineage 创建入口，不需要先选中任何对象。Project 不可读时更多菜单整体不可用。
+- **点击 Lineage 行打开它的 Leader 对话和画布。** Lineage 行显示名称和成员数量，不展开成员列表，也没有单独的打开按钮；行本身就是入口。新建的 Lineage 还没有 Leader 时，点击只打开画布，用户可以在画布中添加第一个 Resident。Lineage 行的数量同样靠右端，收藏星标和更多菜单与 Project 行一样只在悬停、焦点或菜单打开时出现在数量左侧。每个 Lineage 行名称前都有状态点：其中有 Resident 正在运行（排队不算）时为绿色，并带“有 Resident 正在运行”的无障碍名称；否则为浅灰色，不被读屏朗读。运行状态来自首页同一份 active-agents 视图（`PortalResidentService.activeAgents()` 与 `activeAgentsSubscription()`），只包含当前用户可读的 Resident；Resident 事件或 active-agents 投影变化时就地切换状态点，不重建列表。
+- **面板标题右侧的「＋」新建 Project。** 已登录用户都能看到这个入口，列表收起或还没有任何 Project 时也可以使用。表单填写 Project 名称、类型和可选说明，提交 `CreateProject`；服务端以当前登录用户为创建者，并把创建者设为新 Project 的 admin。提交期间按钮不能重复点击；失败时保留表单并显示原因；成功后清空搜索与筛选、刷新导航，并提示可在该 Project 的更多菜单中添加 Lineage。
+- **搜索框按 Lineage 名称和项目名称筛选。** 它是共享搜索框的填充样式（`data-portal-search-shape="filled"`：浅底、无边框、9px 圆角、高 32px），与下方各行左右对齐，占位文字为“搜索”，无障碍名称为“搜索 Project、Lineage”，始终显示在面板标题下方。框内右侧的按键提示“/”说明快捷键：在页面上（输入框之外）按 / 打开 Agent 视图、按图钉状态停靠展开或滑出导航面板，并聚焦搜索框；搜索框获得焦点或已有内容时提示隐藏。Ctrl/⌘K 仍是全站命令面板，不被导航搜索占用。按 Esc 清空搜索。Project 名称匹配时显示它的全部可见 Lineage；只有某个 Lineage 名称匹配时，只显示这个 Lineage 及其所属 Project。
+- **筛选面板有“显示范围”和“项目”两组选项。** 显示范围取“有内容”（默认，隐藏既没有可见 Lineage、也没有 Project 层 Lineage 的 Project）、“运行中”（只显示有 Resident 正在运行的 Lineage 及其 Project，运行状态变化时列表随之更新）或“全部”；“项目”选择一个 Project 时只显示这个 Project。筛选条件不是默认值时，面板下方显示当前条件，并提供一键清除。
 
 ### 左侧导航：My Favorite 面板
 
-- **My Favorite 顶部与 Lineages 共用 Ask Me Anything、Which Resident 和个人助手三个入口。** 三张卡片按此顺序位于收藏分组上方，不要求先收藏。它们打开同一个已登记 Resident 的对话，并复用菜单、运行状态、未读状态与权限提示；收藏列表为空或读取失败时仍展示这些入口。个人 AMA 尚未关联时沿用 Lineages 的展示行为。
-- **My Favorite 面板收藏 Project 和 Lineage。** Project 收藏的地址是 `project:<project_id>`，Lineage 收藏的地址是 `lineage:<lineage_id>`，因此还没有 Project 层 Lineage 的 Project 也可以收藏。收藏的 Project 和 Lineage 使用与 My Projects 相同的卡片、展开规则、箭头和菜单。
-- **星标只表示是否收藏，锁只表示授权被拒绝。** 空心星表示未收藏，实心星表示已收藏。收藏的 Project 或 Lineage 被删除后，它的卡片随之消失，收藏自动取消，个人导航（`GetUserNavigation`）中也不再出现。收藏对象找不到或服务暂时不可用时，卡片显示对应原因，不显示锁；这些收藏始终可以取消。
+- **My Favorite 顶部与 Lineages 共用 Which Resident 和个人助手入口。** 这些入口以同一块入口底板、同样的顺序位于收藏分组上方，不要求先收藏。它们打开同一个已登记 Resident 的对话，并复用菜单、运行状态、未读状态与权限提示；收藏列表为空或读取失败时仍展示这些入口。个人 AMA 尚未关联时沿用 Lineages 的展示行为。
+- **My Favorite 先显示 Projects 与 Lineages，再显示 Knowledge。** Knowledge 仅收录资源路由契约中 `detail_kind=knowledge` 的知识条目，以及以这些条目为根地址的附属文件；组织对象继续使用原有分组。 Project 收藏的地址是 `project:<project_id>`，Lineage 收藏的地址是 `lineage:<lineage_id>`，因此还没有 Project 层 Lineage 的 Project 也可以收藏。收藏的 Project 和 Lineage 使用与 Projects 分组相同的导航行、展开规则和菜单。
+- **星标只表示是否收藏，锁只表示授权被拒绝。** 空心星表示未收藏，实心星表示已收藏。收藏的 Project 或 Lineage 被删除后，它的行随之消失，收藏自动取消，个人导航（`GetUserNavigation`）中也不再出现。收藏对象找不到或服务暂时不可用时，行以灰色标题和“类型 · 原因”说明显示，不显示锁；这些收藏始终可以取消。
 
 ### User 层入口：AMA、Which Resident 与个人助手
 
 - **Which Resident 卡片打开负责推荐 Resident 的那个 Resident 的对话。** 这个 Resident 由应用配置 `resident_discovery` 指定（decision_6591e7793116）；卡片使用与 AMA 相同的 Resident 菜单。用户在普通聊天输入框中描述需求，推荐结果、候选的 Open/Fork 选择和纠正表单以卡片形式出现在消息区（decision_8fe87d812a4c）。接收者配置缺失和明确的权限拒绝分别显示不同的提示。
-- **个人助手卡片打开用户私人 Family 的门面对话。** 卡片读取用户的个人助手入口关联（`lineage-workbench.personal-assistant`），确认门面可读后显示个人 Lineage 的当前标题（默认「Ask Me Anything | My Lineage」）；用户改名后，Lineage 变更事件让卡片重新读取标题。关联缺失或目标不可读时不显示这张卡片，其他入口照常（decision_bd5217d08c09）。
+- **个人助手卡片打开用户私人 Family 的门面对话。** 卡片读取用户的个人助手入口关联（`lineage-workbench.personal-assistant`），确认门面可读后显示门面 Resident 自己的名字（默认「<用户名> 的 AMA」，用户可以改名，例如 Dolty），门面读不到名字时退回个人 Lineage 的标题；门面或 Lineage 改名后，相应变更事件让卡片重新读取名字。关联缺失或目标不可读时不显示这张卡片，其他入口照常（decision_bd5217d08c09）。
 - **全局悬浮的「我的 Mailbox」按钮下方有个人助手的章鱼按钮。** 两者拼成一个不留缝隙的悬浮标签，共用尺寸、拖动位置和避让，靠底色区分，面板互斥；鼠标停在章鱼上展开门面对话，触屏点按切换。细节见 decision_bd5217d08c09。
 
 ## 实现说明
@@ -142,7 +153,7 @@ Lineages 面板从上到下依次是：当前用户的个人 AMA Resident 卡片
 | 结构引用维护 | `society_service/state_store.py` | 在成员或 Leader 变化的同一事务中重算 Project 层 Lineage 的节点，检查离任 Leader 是否仍被引用 |
 | 画布投影 | `society_service/lineage_view_projection.py` | 读取 Lineage 时按当前用户权限处理结构引用节点 |
 | 导航树 | `static/principal_navigation.js` | 把导航数据整理成 Project 分组，并应用搜索和筛选 |
-| Lineages 面板 | `static/lineage_workbench.js`、`static/portal_navigation.js` | 渲染卡片、处理展开、打开、收藏与筛选 |
+| Lineages 面板 | `static/lineage_workbench.js`、`static/portal_navigation.js` | 渲染 Resident 入口卡片与 Project/Lineage 导航行，处理展开、打开、收藏与筛选 |
 | 新建 Project 对话框 | `static/portal_project_creation.js` | 收集表单并提交 `CreateProject` |
 
 ### 数据怎样到达导航
@@ -157,7 +168,7 @@ SocietyService.navigation(当前用户)
 principal_navigation.projectGroups(导航数据, 侧栏成员, 搜索与筛选条件)
         │
         ▼
-My Projects / My Favorite 的卡片
+Projects / My Favorite 的导航行
 ```
 
 ## 相邻 Design
@@ -172,4 +183,15 @@ My Projects / My Favorite 的卡片
 
 ## 导航首屏的读取范围
 
-Lineage Navigation 的首屏快照只读取 Project 层级和 Lineage 摘要，使用摘要中的标题、Leader ID 与成员 ID/数量构造卡片，不读取 Resident 目录。个人 AMA、Which Resident、个人助手等 Chat 快捷入口通过独立请求加载；打开 Lineage Menu 时才用 `GetLineage` 读取成员标题。侧栏不显示 Resident 运行状态、工作标记或未读标记，也不订阅批量 Resident 状态。
+Lineage Navigation 的首屏快照只读取 Project 层级和 Lineage 摘要，使用摘要中的标题、Leader ID 与成员 ID/数量构造导航行，不读取 Resident 目录。个人 AMA、Which Resident、个人助手等 Chat 快捷入口通过独立请求加载；打开 Lineage Menu 时才用 `GetLineage` 读取成员标题。侧栏不显示单个 Resident 的工作标记或未读标记；Lineage 运行点只读取 active-agents 视图，不逐个订阅 Resident 状态。
+
+
+### Knowledge 收藏与快捷浏览
+
+My Favorite 中，Projects 与 Lineages 和 Knowledge 是同级折叠分组，Knowledge 位于前者之后。两组均使用浏览器原生 details/summary，摘要行就是共享导航分区的标题：浅色小号大写分组名、数量胶囊，以及其后的浅色展开（▾）/收起（▸）三角；分组内容放在与 Society 相同的圆角底板上。展开与收起由同一原生交互处理，支持鼠标和键盘；Projects 的折叠状态继续保存到现有导航展示状态，切换它不重建其他收藏分组。导航列表和知识分组的网格列受可用宽度约束，长标题不能扩大侧栏或挤出收藏按钮。知识条目与 Project、Lineage 行一样是共享导航行（`portalNavRow`），在底板上透明，悬停时底色略加深；行内收藏星标不显示按钮背景或边框，保留点击范围、状态提示和键盘焦点反馈。条目采用普通字重、单行标题，显示不下时省略；完整标题、类型、可用的项目来源和资源地址保留在悬停提示中。不可用状态在条目中标明，取消收藏按钮保持可用。窄侧栏和放大显示时仍须保证条目不横向溢出、星标和键盘焦点可见。此布局不改变用户的缩放或布局偏好。
+
+资源收藏属于个人展示状态，以当前认证用户和稳定资源地址标识，不向资源写入字段，也不授予访问权限。根资源以及资源内的文件地址都可收藏；同一地址重复添加保持一条。Paper、Resident、Lineage 与 Workbench 根对象复用各自既有收藏记录，其他资源及文件地址使用同一 presentation store 的 resource 分区，不建立第二份收藏真值。
+
+知识库卡片、详情、全局搜索结果和文件 Preview 对知识地址以空心/实心星提供收藏与取消入口。通用星标支持资源路由声明的知识类型及 Article 根地址；Knowledge 列表只使用资源路由的知识分类，以根地址判断附属文件，不以正文类型或可预览性替代知识分类。Article 页面通过同一收藏组件声明 Article 分组，展示自己的文章收藏列表；Article 根地址不进入 Knowledge 分组。Resident、Lineage、Project、Paper、Workbench、Workspace 等非知识地址不出现在 Knowledge 分组，也不显示通用知识星标；它们已有的专属收藏入口和持久记录保持原样。分类调整不删除任何收藏。各入口共享服务端状态；保存成功后同步当前页，在其他标签页收到变更或重新获得焦点时刷新。身份切换清空旧账号投影，迟到请求不能覆盖新账号；保存失败保留原值并提示。Knowledge 栏显示精简标题，其类型及可用的项目来源通过悬停可查，刷新后恢复，取消收藏同步移除列表项。
+
+收藏列表在当前身份下重新解析标题与访问状态，不持久缓存私有标题。无权或失效资源只保留地址和状态，允许取消收藏。添加时验证可访问，取消时不要求该资源仍可读。打开时再次解析权限与最新页面地址：可预览且当前有 Preview 宿主时按 new-tab 打开，保留原标签和草稿；导航型资源或没有 Preview 宿主的页面进入资源的规范详情地址。正文、下载和不可预览内容继续由原资源页面和 Preview renderer 负责。收藏不复制正文、不扩展资源权限。

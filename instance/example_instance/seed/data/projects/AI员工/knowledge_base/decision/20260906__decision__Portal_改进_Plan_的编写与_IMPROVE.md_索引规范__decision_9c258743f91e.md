@@ -17,8 +17,8 @@ importance: 8
 ai_generated: false
 links:
   source:
-  - ${code_root}/IMPROVE.md
-  - ${code_root}/core_skills/manage-knowledge-base/archive-plan-item.md
+  - /opt/tfi/the-fourth-institute-dev/code/IMPROVE.md
+  - /opt/tfi/the-fourth-institute-dev/code/core_skills/manage-knowledge-base/archive-plan-item.md
   related:
   - decision_ef80c6d3b5ee
   supersedes:

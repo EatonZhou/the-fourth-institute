@@ -5,29 +5,29 @@ project: AI员工
 created_at: '2026-09-04'
 version:
   number: 10
-  created_at: '2026-09-04'
+  created_at: "2026-09-04"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T18:16:06Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T17:34:03Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/management_portal/resources/changes.py
-  - ${code_root}/management_portal/resources/index_runtime.py
-  - ${code_root}/management_portal/resources/service.py
-  - ${code_root}/management_portal/notifications/file_watch.py
-  - ${code_root}/management_portal/resource_index_backend.py
-  - ${code_root}/management_portal/resource_index_refresh.py
-  - ${code_root}/management_portal/knowledge_archive_projection.py
-  - ${code_root}/tests/cases/test_resource_index_backend.py
-  - ${code_root}/tests/cases/test_knowledge_archive_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/file_watch.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_refresh.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/knowledge_archive_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_archive_projection.py
   related:
   - decision_ecf0f2b2de28
   - decision_96a887d83e8a

@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 4
-  created_at: '2026-10-29'
+  number: 6
+  created_at: "2026-10-29"
   created_by:
-    user: tfi-exported-user
-    agent: resident_dbfb834a0539
-  updated_at: '2026-10-29T11:24:19Z'
+    user: "weihao"
+    agent: "resident_dbfb834a0539"
+  updated_at: "2026-11-26T12:10:43Z"
   updated_by:
-    user: ''
-    agent: resident_dbfb834a0539
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/research_map_store.py
-  - ${code_root}/management_portal/research_map_web_isa.py
-  - ${code_root}/management_portal/research_map_instructions.py
-  - ${code_root}/management_portal/research_map_automation.py
-  - skills:write-research-map/SKILL.md
-  - ${code_root}/management_portal/static/project_map.js
-  - ${code_root}/management_portal/static/project_map_drawer.js
-  - ${code_root}/management_portal/static/project_map_layout.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_instructions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_automation.py
+  - /share/Skills/write-research-map/SKILL.md
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map_drawer.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map_layout.js
   related:
   - decision_46c37026e8ea
   - decision_4648f7fa3295

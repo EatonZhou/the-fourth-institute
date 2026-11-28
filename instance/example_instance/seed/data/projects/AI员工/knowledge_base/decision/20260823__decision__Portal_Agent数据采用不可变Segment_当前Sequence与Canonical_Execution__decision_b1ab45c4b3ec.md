@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 101
+  number: 102
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-18T04:13:47Z"
+  updated_at: "2026-11-23T18:42:47Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_62dbdb2288fb"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -98,6 +98,8 @@ AgentData 保存 Agent 工作使用的内容。Segment 是不可变的内容版�
 Chat 展示策略由 Portal 的 conversation/message projection service 拥有。默认读取通信消息及运行通知；其他前端可以选择不同角色或内容类型。Segment、Trace 和运行记录均不保存 hidden_from_chat、show_in_chat、send_to_ai 等消费者资格标记。
 
 已完成输入的回复优先取其明确标记为 `final_answer` 的模型消息；重放或延迟到达的 commentary 不覆盖该最终答案。同一输入有多个最终答案时取轨迹中最后一个，没有最终标记时才取最后一条模型消息。失败或停止输入仍取结束该输入的通知。选择只读取已有通信事实，不改写消息身份、轨迹顺序或正文。
+
+新接纳的用户消息采用同一个有序节点序列化规则生成首次正文和执行输入。消息事实记录 `parts_encoding=inline-v1`、有序分段（文字只记长度，不复制文字）以及附件校验后得到的 `file_references` 对应关系。首次正文保留文件句柄，执行正文在同一位置使用已解析路径；投影只按已记录的顺序、文字长度和精确文件引用读取当前正文，不根据 basename 或展示文件名反推身份。执行后的 file 节点携带实际 source，原 upload_id 和名称仍保留。正文已被转换而无法按记录还原时，只显示当前文本，不追加旧 file 节点；旧格式的读取兼容集中于同一个投影 owner，不改写历史 Payload 或移动旧文件。
 
 聊天始终解包当前 Segment。包装完整时返回其中的当前正文；包装不存在、被破坏或无法确定地解包时，返回当前完整内容。解包失败不报错，不恢复转换前的正文。合并后的 trace 只有一个结果，聊天也只显示这个结果。消息的旧正文不保存在 metadata 中供显示层回退。
 
@@ -222,7 +224,7 @@ AgentData 的健康查询读取数据库连接及可用的描述性标签；meta
 
 所有 Resident 执行都以同一 Portal 输入身份建立正文替换及回复关联。原生会话传输选项中的 client_user_message_id 与 API 请求元数据中的 user_message_id 都引用该输入；录入时将其归一到同一关联规则。执行输入消费原输入当前引用，模型完成事件的 reply_to_message_id 指向该输入身份，业务服务据此读取结果。API 请求不能留下原输入与执行输入两个当前条目，也不能因 Provider 类型而失去回复关联。
 
-运行期间的模型 Segment 只从完成的 Provider 事件写入；显式迁移冻结的原生有效窗口按其独立来源保存，不补造模型完成事件。界面通知先到达时作为运行通知保存；完成事件到达后，在同一事务中用内容事件替换该通知的位置。重复通知读取当前内容，不再次写入模型正文。相同执行的多条真实 final 事件均保留在 trace，其他消费者可以使用不同策略。聊天服务投递最终回复时，在共享该回复身份的已捕获 final 中，优先按时间顺序选正文完全一致的第一条。没有完全一致的候选时，按同一顺序比较去掉首尾空白的正文，因为采集可能已经裁掉首尾空白。正文仍不一致时，报错 `Captured message does not match the selected content`。投递保留原回复的首尾空白。比较前，两边都将 `portal-question` 代码块解析为提问卡片，再比较文本部分。已捕获的 Segment 保留代码块原文。
+运行期间的模型 Segment 只从完成的 Provider 事件写入；显式迁移冻结的原生有效窗口按其独立来源保存，不补造模型完成事件。界面通知先到达时作为运行通知保存；完成事件到达后，在同一事务中用内容事件替换该通知的位置。重复通知读取当前内容，不再次写入模型正文。相同执行的多条真实 final 事件均保留在 trace，其他消费者可以使用不同策略。聊天服务投递最终回复时，在共享该回复身份的已捕获 final 中，按时间顺序选第一条正文与这条回复相同的，没有相同的就报错 `Captured message does not match the selected content`，不随便拿一条。比较之前，两边的 `portal-question` 代码块都先转成提问卡片再去掉：投递的回复已经把代码块转成了 `async_questions` 部分，已捕获的 Segment 仍保留代码块原文（`agent_data_messages.answer_text`）。
 
 模型输出中的提问卡片由聊天服务读取时解析。模型文字中出现的用户包装标签是输出正文，不执行输入解包。模型原始响应附件和用量由运行记录及 Execution 提供，消息元数据不复制正文或执行统计。多段文字与附件以结构顺序和文字长度恢复；Harness 改写后长度不再匹配时展示当前文字及附件。
 

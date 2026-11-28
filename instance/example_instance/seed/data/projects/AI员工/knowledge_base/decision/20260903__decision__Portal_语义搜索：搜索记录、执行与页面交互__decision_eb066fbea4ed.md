@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 26
-  created_at: '2026-09-03'
+  number: 27
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T02:00:28Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-10T11:32:29Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_84b50e9a69e6"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/society_service/resident_input_scope.py
-  - ${code_root}/management_portal/search_identity_backend.py
-  - ${code_root}/management_portal/semantic_search_jobs.py
-  - ${code_root}/management_portal/static/portal_semantic_search.js
-  - ${code_root}/management_portal/board_semantic_search_backend.py
-  - ${code_root}/knowledge_board_lan/knowledge_backend.py
-  - ${code_root}/management_portal/paper_search.py
-  - ${code_root}/management_portal/paper_library.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/tests/cases/test_shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_input_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/semantic_search_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_semantic_search.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/board_semantic_search_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_search.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_library.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_shared_search_adapter.py
   related:
   - decision_528bf9985705
   - decision_f67ae5e70793
@@ -80,7 +80,7 @@ Portal 的普通筛选适合已知关键词。语义搜索让用户用一句自�
 - **用户输入非空问题并点击语义搜索按钮后，页面创建一个搜索，任务面板立即显示它的排队或运行状态。** WALL 中按 Enter 也会创建；输入时仍只做关键词筛选。
 - **运行完成后，任务行显示结果数量。** 结果数大于零的已完成搜索可以选中；结果数为零时保留状态和提示，不能选中。
 - **选中一个搜索后，页面只展示它的结果中当前用户可读的条目，并显示当前搜索栏。** 再次点击当前搜索可以退出，回到普通列表。
-- **搜索的状态**为 `queued`（排队）、`running`（运行中）、`done`（完成）、`error`（失败）和 `deleted`（已删除）。
+- **搜索的状态**为 `queued`（排队）、`running`（运行中）、`done`（完成）、`error`（失败）、`cancelled`（运行被所属调用取消）和 `deleted`（已删除）。
 
 ### 管理与共享
 
@@ -159,6 +159,7 @@ Portal 的普通筛选适合已知关键词。语义搜索让用户用一句自�
 - **公开方法**：`load`（读取列表）、`start`（创建搜索）、`jobs`（当前列表）、`activeId` 与 `activeJob`（当前选中的搜索）、`setActiveId` 与 `clearActive`（选中与退出）、`filterAndSort`（把页面记录按选中搜索过滤排序）、`resultFor`（读取某条记录的匹配说明）、`destroy`（解除监听并关闭菜单）。刷新和删除由任务面板中的按钮触发。
 - **读取调度**：列表读取统一由 `PortalRefreshCoordinator` 管理。同一控制器串行读取，进行中的读取收到强制刷新时排队补读；销毁控制器时停止订阅、轮询和未完成的读取。
 - **变化通知**：`portalSubscription` 只转交与页面范围匹配的投影变化。协调器将连续事件在 100 毫秒内合并刷新，响应事件通道就绪，并以两秒轮询作为事件断开时的读取保障。
+- **错误归属**：协调器的错误回调携带来源。事件订阅失败由协调器继续轮询和重连，不触发语义搜索失败提示；是否已有搜索或选中结果都不改变这一规则。列表读取、结果应用及用户发起的创建、刷新和删除操作失败仍进入搜索错误提示，并保留已显示的结果。
 - **排序**：默认按服务端给出的相关度排序；WALL 在匹配集合上继续使用页面选择的排序。
 - **防止重复与串页**：创建进行中时阻止重复提交；销毁后迟到的响应不再更新页面；WALL 切换工程时新建控制器，避免不同工程的搜索和回调混在一起。
 

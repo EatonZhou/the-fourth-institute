@@ -4,49 +4,49 @@ type: decision
 project: AI员工
 created_at: '2026-07-22'
 version:
-  number: 45
+  number: 48
   created_at: "2026-07-22"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-06T01:17:37Z"
+  updated_at: "2026-11-12T11:07:51Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_2e9ea0072551"
 importance: 9
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/resources/timing.py
-  - ${code_root}/management_portal/resources/access.py
-  - ${code_root}/management_portal/resources/service.py
-  - ${code_root}/core_skills/tfi-unified-id/SKILL.md
-  - ${code_root}/management_portal/resource_index_backend.py
-  - ${code_root}/management_portal/resource_index_store.py
-  - ${code_root}/management_portal/resource_index_refresh.py
-  - ${code_root}/management_portal/resource_index_adapters.py
-  - ${code_root}/management_portal/resource_index_knowledge.py
-  - ${code_root}/management_portal/resource_index_registries.py
-  - ${code_root}/management_portal/paper_resource_index.py
-  - ${code_root}/management_portal/article_resource_index.py
-  - ${code_root}/management_portal/portal_features.py
-  - ${code_root}/tests/cases/test_resource_index_optional_features.py
-  - ${code_root}/management_portal/resource_source_changes.py
-  - ${code_root}/management_portal/resources/schema.py
-  - ${code_root}/management_portal/resources/contracts.py
-  - ${code_root}/management_portal/resources/index.py
-  - ${code_root}/management_portal/resources/index_runtime.py
-  - ${code_root}/management_portal/resources/query.py
-  - ${code_root}/management_portal/search_identity_backend.py
-  - ${code_root}/management_portal/resources/providers/search.py
-  - ${code_root}/management_portal/resources/providers/test.py
-  - ${code_root}/management_portal/test_framework/catalog.py
-  - ${code_root}/management_portal/test_framework/resource_index.py
-  - ${code_root}/tests/cases/test_resource_index_backend.py
-  - ${code_root}/tests/cases/test_resource_source_changes.py
-  - ${code_root}/tests/cases/test_resource_service_status.py
-  - ${code_root}/tests/cases/test_search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/timing.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/access.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/core_skills/tfi-unified-id/SKILL.md
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_refresh.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_adapters.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_knowledge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_registries.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_resource_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_resource_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_features.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_optional_features.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_source_changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/schema.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/query.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/search.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/test.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/test_framework/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/test_framework/resource_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_source_changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_search_identity_backend.py
   related:
   - decision_b820faf42218
   - decision_600ae27b0538
@@ -132,6 +132,8 @@ Portal 的资源列表、资源选择器、全局搜索框和语义搜索，需�
 
 ### 协作资源按当前生命周期显示
 
+描述规范化在一次投影内复用已解析身份，不重复解析相同主 ID 和关系目标；类型声明到期复查仍校验当前注册内容，并合并并发复查。Workspace 的生命周期读取只取权威身份和删除状态，不为再次核对删除而重建路径与完整描述；该读取保留在描述装配之后，不能用旧描述替代当前删除事实。
+
 Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyService）记录，索引可能稍后才更新。
 
 - **普通查询使用协作领域中当前的 `status` 与 `deleted_at`。** 协作领域已经标记删除时，默认查询立即隐藏这个资源，即使索引中仍是旧的活动摘要；恢复为活动状态后，索引中旧的删除记录也不会阻止它显示。
@@ -144,6 +146,7 @@ Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyServic
 ### 全局搜索建议
 
 - **Ctrl/⌘ K 的建议只匹配资源 ID 和标题。** 不区分大小写，不使用 `summary` 和其他检索词。
+- **不包含个人 Todo。** `mailbox_todo` 只通过带所有者范围的查询发现，宽泛的查询和建议都不返回它。
 - **可以限定一个类型。** 给出 `resource_type` 时先按类型缩小候选，再评分；只等待这个类型的适配器就绪，其他类型的故障不影响结果。
 - **不可见的候选不占名额。** 返回前对候选逐批补齐描述、统一投影一次当前规范业务事实，再应用动态条件和当前访问者的权限；自定义描述投影不能跳过这一边界。结果最多为调用方指定的数量，每项包含摘要和匹配分数。建议结果没有总数和分页；返回的嵌套对象同样与索引隔离。
 
@@ -167,9 +170,11 @@ Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyServic
 | `paper` | paper | Paper 清单 |
 | `paper_review` | review（Paper 评审） | Paper 评审记录 |
 | `project` | project | Project 登记表 |
-| `collaboration` | resident、lineage、workspace | 协作登记记录 |
-| `resource_registry` | repo、article | Repo 与 Article 的资源登记表（`decision_36f46b395d8e`） |
+| `collaboration` | resident、lineage、workspace、family | 协作登记记录 |
+| `resource_registry` | repo、article，以及功能通过 `resource.registry_projection` 增加的登记类型（如 deliverable、report） | Repo 与 Article 的资源登记表（`decision_36f46b395d8e`）及各功能的登记集合 |
 | `device` | device | 设备登记表 |
+| `knowledge_tags` | knowledge_tags | Project 登记表中的知识标签配置（单例） |
+| `mailbox_todo` | mailbox_todo | 用户 Mailbox 的 Todo，仅作发现缓存 |
 | `saved_search` | search | 语义搜索记录（`decision_eb066fbea4ed`） |
 | `test` | test | Test Catalog 与实例中的修改（`decision_8273271b67b1`） |
 | `workbench` | workbench | 工作台登记 |
@@ -214,10 +219,13 @@ Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyServic
 
 ### 一次刷新怎样执行
 
+刷新 owner 在存储锁内固定本次旧记录引用，之后按需给适配器提供隔离的记录副本。完整历史读取能力保持；未消费的历史记录不预先深复制或排序，局部提交仅比较变化 ID 对应的旧记录。无变化来源检查先读取轻量来源路径及适配器声明的必要字段，不为发现没有变化而物化全部资源正文属性；指纹变化或无法局部读取时仍走完整刷新。固定快照与并发发布隔离，适配器修改副本不能修改存储记录或提交比较依据。
+
+
 投影代码指纹覆盖核心索引（`resource_index_*` 各模块）、已参与的功能适配器和登记投影源，以及直接使用的 Knowledge、Skill 文档解析器。功能投影源的参与集合也进入指纹。解析器改变标题或摘要规则后，原文件即使没有修改也需要重新投影；下一次普通检查会重新读取完整来源，不能继续保留旧解析规则生成的摘要。
 
 1. **有路径、且适配器支持按路径读取时，只读取这些路径。** 适配器返回一个局部变化；索引只提交与现有记录确实不同的新增和覆盖，以及确实存在的删除。某个路径读取失败时，按路径逐个重试。
-2. **有来源变化检查的适配器只读取变化的来源。** `project_knowledge`、`paper` 和 `paper_review` 声明自己的来源范围：从哪些目录向下列几层、只列哪些目录名、匹配哪些文件名，以及哪些单独的文件。Paper 评审列表保存在数据库表 `paper.reviews` 中，没有可供检查的文件；Paper 后端修改评审列表后，按资源类型 `review` 发出变化通知，`paper_review` 适配器收到后做一次强制的完整刷新。普通刷新时，索引启动一个子进程（`resource_source_changes.py`）列出这个范围，报告 inode 变更时间（ctime）不早于上次检查开始前 2 秒的目录和文件，并检查已有记录的来源文件是否还在。写入、新建、改名和权限修改都会更新文件的 ctime，目录中增删条目会更新目录的 ctime。子进程单独运行，所以列出数万个文件时不占用服务进程的解释器锁，也不拖慢同时到达的查询。没有变化时只记录检查时间；有变化时，把变化的目录和文件、消失的来源和等待期间加入的路径交给适配器按路径读取，结果与完整扫描相同。以下情况改为读取完整快照：适配器还没有按这种方式检查过；索引代码（`resource_index_backend.py`）或适配器读取的登记表版本在上次检查后变了；适配器无法单独应用这些路径（例如同一评审 ID 出现在另一个文件中）；收到强制的完整刷新（观察事件溢出、刷新接口）。带路径的强制刷新仍按第 1 步处理。
+2. **有来源变化检查的适配器只读取变化的来源。** `project_knowledge`、`paper` 和 `paper_review` 声明自己的来源范围：从哪些目录向下列几层、只列哪些目录名、匹配哪些文件名，以及哪些单独的文件。Paper 评审列表保存在数据库表 `paper.reviews` 中，没有可供检查的文件；Paper 后端修改评审列表后，按资源类型 `review` 发出变化通知，`paper_review` 适配器收到后做一次强制的完整刷新。普通刷新时，索引启动一个子进程（`resource_source_changes.py`）列出这个范围，报告 inode 变更时间（ctime）不早于上次检查开始前 2 秒的目录和文件，并检查已有记录的来源文件是否还在。写入、新建、改名和权限修改都会更新文件的 ctime，目录中增删条目会更新目录的 ctime。子进程单独运行，所以列出数万个文件时不占用服务进程的解释器锁，也不拖慢同时到达的查询。没有变化时只记录检查时间；有变化时，把变化的目录和文件、消失的来源和等待期间加入的路径交给适配器按路径读取，结果与完整扫描相同。以下情况改为读取完整快照：适配器还没有按这种方式检查过；投影代码指纹（见上一段）或适配器读取的登记表版本在上次检查后变了；适配器无法单独应用这些路径（例如同一评审 ID 出现在另一个文件中）；收到强制的完整刷新（观察事件溢出、刷新接口）。带路径的强制刷新仍按第 1 步处理。
 3. **其他适配器比较来源指纹。** 普通刷新时，如果适配器已经有成功的快照，且来源指纹与上次相同，就只记录检查时间，不重新读取。
 4. **需要时读取完整快照。** 适配器枚举它负责的全部资源；索引在一次提交中写入新增和更新，并删除上一版存在、这一版缺失的记录。
 
@@ -225,21 +233,21 @@ Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyServic
 
 - **一次提交要么全部可见，要么全部不可见。** 查询者只能看到提交前或提交后的完整状态。提交校验失败时，不推进进度，也不暴露一半的记录。
 - **每个记录只属于一个适配器。** 适配器不能删除或覆盖别的适配器的记录。
-- **每次成功提交推进这个适配器的版本代次（generation），并记录成功时间。** 代次是确认来源进度的依据；`projection_state(adapter)` 返回它。
+- **每次成功提交推进索引存储的变更代次（generation），并记录这个适配器的成功时间。** 代次是进程内的单调计数，用来判断某次扫描开始之后是否已有同步投影（见下）；`projection_state(adapter)` 返回适配器上一次提交保存的来源状态，例如 Project 清单与状态词表。
 - **记录先在内存中批量更新，持久化后再发布变化。** 后台刷新完成后，索引把记录写入 PostgreSQL，再通知等待者和订阅者。
 - **注销同步删除。** 领域删除提交后，ResourceService 同步清除该资源的索引摘要，再返回注销成功。一个资源类型可以由多个适配器提供，例如 Knowledge 与 Paper 都提供 Review；单条摘要仍只有一个来源所有者。已有摘要按记录的来源执行删除，并为所有声明该类型的适配器记录该资源 ID 的删除代次；摘要尚未入索引时也记录删除代次。早于注销开始的扫描不能重新写入已删除资源，其他资源和来源不受影响。索引清理失败保留领域已提交的事实，并返回提交后错误供后续处置。
 - **早于同步变更开始的扫描不能覆盖变更结果。** 索引记录单条同步投影的代次；后台完整快照或局部变化提交时，跳过扫描开始之后已被同步投影的资源 ID，防止旧扫描结果把刚登记或更新的记录删除、改回旧值，或复活已注销身份。
 - **同一资源的修改和投影有共同顺序。** ResourceService 按资源 ID 串行执行领域更新、授权同步和单对象投影；注销使用同一个边界，不同资源可并行。单对象适配器在这个边界内读取当前来源并持久化，延迟到达的协作投影重新读取当前描述。协作描述重复提交时仍确认索引，补齐此前领域已提交而投影失败的部分。
-- **查询不等待数据库写入和刷新中的复制。** 索引存储的内存锁只用于交换记录引用：持久化在锁内取出待写的变化，数据库写入及其与另一 Portal 实例共享的 schema 级 advisory lock 都在锁外完成；刷新在锁内取得现有记录的引用，复制、比较和来源路径解析在锁外进行。存储中的记录只整体替换、从不原地修改，所以这些引用在锁外仍然一致。写入期间产生的变化以更新的代次等待下一次持久化；写入失败时，没有写入的变化放回待写集合，已被同一记录或适配器的更新变化取代的除外。
+- **查询不等待数据库写入和刷新中的复制。** 索引存储的内存锁只用于交换记录引用：持久化在锁内取出待写的变化，数据库写入及其与另一 Portal 实例共享的 schema 级 advisory lock 都在锁外完成；刷新在锁内取得现有记录的引用，复制、比较和来源路径解析在锁外进行。存储中的记录只整体替换、从不原地修改，所以这些引用在锁外仍然一致。写入期间产生的变化以更新的代次等待下一次持久化；写入失败时，没有写入的变化放回待写集合，已被同一记录或适配器的更新变化取代的除外。 授权快照也在同一锁内取得内容版本和记录引用，属性副本在锁外生成；并发发布或重新载入替换记录，不能改变已经取得的旧快照。
 - **记录变化后广播一条通知。** ResourceService 进程通过 Portal 的通知总线发布 `projection_updated` 事件，内容包括适配器名称、新增与删除的数量，以及变化的资源 ID。变化超过 128 个时不列出 ID，改为 `snapshot_required: true`，订阅者需要重新读取完整结果。事件只用来提示变化，查询仍以索引为准。
 
 ## 持久化、健康与恢复
 
-适配器检查时间与索引内容更新时间分别持久化。来源无变化的检查仍记录适配器新鲜度和检查点；`index_updated_at` 值未变时，不为该元数据行生成新的PostgreSQL行版本。真实索引内容变化继续保存记录、适配器进度及改变后的内容时间；持久化失败仍按原待写集合恢复，不丢弃并发变化。
+适配器检查时间与索引内容更新时间分别管理。来源无变化、语义指纹未变的连续检查可以在 60 秒的观察窗口内合并检查点写入，新鲜度和检查游标先更新内存；窗口后的下一次检查重新持久化。指纹或其他语义状态改变、错误恢复及真实资源变更仍立即进入持久化流程。合并期间进程退出时，从较早的耐久游标重复检查来源，不能因此跳过变化；这不是独立的定时持久化任务，也不承诺没有后续检查时恰好 60 秒落盘。`index_updated_at` 值未变时，不为该元数据行生成新的 PostgreSQL 行版本。持久化失败仍恢复待写集合，不丢弃并发变化；同一适配器的写入和移除继续遵守原有串行与提交边界。
 
 
 - **新建索引存储写入 `tfi.resource-index-store.v1` 标记**，保存在资源 schema 中。已有标记必须精确等于 `tfi.resource-index-store.v1`；初始化遇到既有行不更新 value，不因启动或重试改写历史 marker。读取校验不执行数据迁移、不改变数据库 DDL 或版本号。
-- **健康状态按适配器报告**：记录数、版本代次、最近检查、最近成功、来源级错误和 `resource_error_count`，以及正在运行和排队中的适配器。
+- **健康状态按适配器报告**：记录数、最近检查、最近成功、来源级错误和 `resource_error_count`，以及正在运行和排队中的适配器。
 - **慢查询与锁等待写入服务日志。** 查询超过 0.3 秒时报告各步骤耗时，索引内存锁的等待或持有达到 0.2 秒时报告等待者与持有者，变化路由分别计时身份检查、适配器匹配和索引查找（格式见 `decision_cf27d39e39cd`）。
 - **进程重启后先使用上次持久化的快照。** 查询立即可用，随后每个适配器做一次普通刷新：有来源变化检查的适配器只读取停机期间变化的来源，其他适配器按来源指纹决定是否重新读取。索引代码变化后的第一次刷新会完整扫描一次。
 
@@ -268,3 +276,6 @@ Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyServic
 TODO 与 Review 知识文件均由 `project_knowledge` 适配器收录，并带 `knowledge` facet。TODO 的稳定身份取 front matter 的 `id`，其他知识类型取 `kb_id`；缺失身份的文件不从文件名推断 ID。TODO 的 `assignees`、`task_status`、`finished_at`、`archived_at` 直接取自 front matter，其中 `task_status` 投影为资源的 `status`。索引完整扫描与按路径增量刷新使用同一份文件解析，删除文件时移除记录。文件格式见 Skill `manage-knowledge-base` 的 `archive-todo-item.md`。
 
 按索引解析的资源若带 `knowledge` facet，地址解析委托给 Knowledge 的文件与正文解析器，使 TODO、Review 与其他知识条目提供一致的详情、下载和嵌套文件地址。Paper 评审保留自己的 facet 与论文页面入口。
+
+
+普通文本查询先在索引候选上早筛，再依据本次动态描述重新过滤和评分。后一个阶段的评分仅由本次查询中未改变的记录对象传到排名阶段，不跨请求、对象副本或动态事实版本缓存，排名不再重复相同过滤及评分。排名鉴权与结果页的当前能力核验仍独立执行，权限撤回不能因评分复用而延迟生效。资源查询统一依赖 ResourceAccessPolicy；不再传递不参与判断的 portal_access 参数。

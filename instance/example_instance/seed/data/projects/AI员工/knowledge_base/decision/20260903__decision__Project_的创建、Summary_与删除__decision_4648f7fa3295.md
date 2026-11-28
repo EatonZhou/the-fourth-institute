@@ -18,21 +18,21 @@ metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/tests/cases/test_project_deletion_purge.py
-  - ${code_root}/management_portal/static/portal_resource_registration_service.js
-  - ${code_root}/management_portal/discussion_residents.py
-  - ${code_root}/management_portal/hatg/catalog/organization.py
-  - ${code_root}/management_portal/http_projects.py
-  - ${code_root}/management_portal/static/portal_project_creation.js
-  - ${code_root}/management_portal/resources/isa.py
-  - ${code_root}/management_portal/resources/providers/project.py
-  - ${code_root}/management_portal/resource_views.py
-  - ${code_root}/management_portal/society_service/project_domain.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/static/project_settings.js
-  - ${code_root}/tests/cases/test_project_resource_provider.py
-  - ${code_root}/tests/cases/test_project_summary_backend.py
-  - ${code_root}/tests/cases/test_project_deletion.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_deletion_purge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resource_registration_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/discussion_residents.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/organization.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_projects.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_project_creation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/project.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_views.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/project_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_summary_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_deletion.py
   related:
   - decision_22227d0ad075
   - decision_b820faf42218
@@ -213,3 +213,4 @@ ResourceService：最后撤销项目本身，注销对应权限记录与头像
 ## 知识条目迁入项目
 
 知识条目迁入 Project 通过 `MoveKnowledgeItems` 完成：以目标 Project 为 `project_id`，提交条目 ID 和版本列表。Project provider 提供目标与权限入口，Knowledge owner 维护主文件、目录登记与版本，ResourceService 批量同步在线索引。接口及失败恢复见 decision_3ece26686464、decision_ad3e21094f14；此指令不搬迁整个 Project 或其运行团队。
+

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-05T10:51:49Z"
+  updated_at: "2026-11-24T09:40:25Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -115,7 +115,7 @@ Domain RPC 使用 Portal 内部 RPC 的传输方式：本机 Unix socket 上每�
 
 结果以 JSON 返回：路径编码为字符串，元组和集合编码为数组，映射编码为对象。进程内调用可以得到原生 Python 对象，含义相同。
 
-调用方使用 `society_service/transport.py` 中的 `SocietyServiceClient`。它的默认超时是 120 秒，读取健康状态用 5 秒，唤醒 Resident 用 1 秒。建立连接失败（包括连接阶段超时）时抛出 `SocietyServiceUnavailable`，请求尚未提交；请求发送或等待响应阶段超时抛出 `SocietyServiceBusy`，结果可能未知。连接中断或响应格式错误按本篇错误合同返回 `SocietyServiceUnavailable`。客户端不自动重发结果未知的写请求。
+调用方使用 `society_service/transport.py` 中的 `SocietyServiceClient`。它的默认超时是 360 秒，读取健康状态用 15 秒，唤醒 Resident 用 3 秒。建立连接失败（包括连接阶段超时）时抛出 `SocietyServiceUnavailable`，请求尚未提交；请求发送或等待响应阶段超时抛出 `SocietyServiceBusy`，结果可能未知。连接中断或响应格式错误按本篇错误合同返回 `SocietyServiceUnavailable`。客户端不自动重发结果未知的写请求。
 
 ## 顶层方法
 
@@ -166,7 +166,7 @@ Domain RPC 使用 Portal 内部 RPC 的传输方式：本机 Unix socket 上每�
 | `catalog:<name>` | 登记目录自身的一致性，例如跨 Lineage 的唯一性检查；`catalog:principal-hierarchy` 让 Project 主图的唯一性检查与组织结构修改依次进行 |
 | Program 执行权（每个 Lineage 一个文件锁） | 仅保护最终投递的 Route 复核与提交、终态精确领取／账本消费、观察游标提交，以及改变执行契约时的提交和清理。终态处理、对账与脚本推进不能整轮持有它 |
 
-上面的锁由进程内的可重入锁和 `PORTAL_LINEAGE_ROOT/.locks/` 下的文件锁组成，同一线程可以重复进入，多个 Portal 进程之间也互斥。另有两种“归属锁”，以尝试获取的方式使用，取不到就说明另一个进程已经在做这件事，本次放弃：`resident-continuation:<id>` 保证每个 Resident 同时只有一个完成等待者，`resident-lifecycle:<operation_id>` 保证每个生命周期操作同时只有一个执行者。等待或持有超过 `PORTAL_LINEAGE_SLOW_LOCK_SECONDS`（默认 1 秒）的情况计入健康统计的近期慢事件。
+上面的锁由进程内的可重入锁和 features 区域 `lineage_data/.locks/` 下的文件锁组成，同一线程可以重复进入，多个 Portal 进程之间也互斥。另有两种“归属锁”，以尝试获取的方式使用，取不到就说明另一个进程已经在做这件事，本次放弃：`resident-continuation:<id>` 保证每个 Resident 同时只有一个完成等待者，`resident-lifecycle:<operation_id>` 保证每个生命周期操作同时只有一个执行者。等待或持有超过 `PORTAL_LINEAGE_SLOW_LOCK_SECONDS`（默认 1 秒）的情况计入健康统计的近期慢事件。
 
 ### 通用规则
 

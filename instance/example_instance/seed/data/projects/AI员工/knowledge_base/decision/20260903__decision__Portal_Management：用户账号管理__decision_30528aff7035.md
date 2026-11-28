@@ -5,33 +5,33 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 47
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T03:25:43Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T17:26:31Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_common/portal_network.py
-  - ${code_root}/management_portal/http_admin.py
-  - ${code_root}/tests/cases/test_portal_network_settings.py
-  - ${code_root}/management_portal/static/portal_user_enrollment.js
-  - ${code_root}/management_portal/http_user_enrollment.py
-  - ${code_root}/management_portal/user_enrollment.py
-  - ${code_root}/management_portal/web_isa.py
-  - ${code_root}/management_portal/portal_access_control.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/static/portal_management.js
-  - ${code_root}/tests/cases/test_portal_access_control.py
-  - ${code_root}/tests/cases/test_security_wave5.py
-  - ${code_root}/management_portal/join.html
-  - ${code_root}/management_portal/login.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_network_settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_enrollment.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave5.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/join.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/login.html
   related:
   - decision_3286d4167180
   - decision_600ae27b0538

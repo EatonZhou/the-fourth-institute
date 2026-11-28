@@ -4,27 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-08-15'
 version:
-  number: 17
-  created_at: '2026-08-15'
+  number: 18
+  created_at: "2026-08-15"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:52:59Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-26T14:48:13Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_editor_open_service.js
-  - ${code_root}/management_portal/static/portal_editor_open_commands.js
-  - ${code_root}/management_portal/static/portal_workbench.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/static/lineage_graph.js
-  - ${code_root}/management_portal/static/hatg_panel.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_editor_open_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_editor_open_commands.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_graph.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.css
   related:
+  - insight_ee85097d560b
+  - thinking_7fa3e2b6c491
   - decision_61e50306cc79
   - decision_9f6135cbbb22
   supersedes: []

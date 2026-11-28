@@ -5,14 +5,14 @@ project: AI员工
 created_at: '2026-09-07'
 version:
   number: 3
-  created_at: '2026-09-07'
+  created_at: "2026-09-07"
   created_by:
-    user: ''
-    agent: resident_7f73350311e8
-  updated_at: '2026-09-07T16:37:15Z'
+    user: ""
+    agent: "resident_7f73350311e8"
+  updated_at: "2026-09-07T16:37:15Z"
   updated_by:
-    user: ''
-    agent: resident_7f73350311e8
+    user: ""
+    agent: "resident_7f73350311e8"
 importance: 7
 ai_generated: false
 links:
@@ -20,7 +20,8 @@ links:
   related:
   - decision_ef80c6d3b5ee
   supersedes: []
-  derived_from: []
+  derived_from:
+  - thinking_7fa3e2b6c491
 ---
 **Portal的语义内核与个性化前端投影**: Portal 可以让共同工作持续存在，让界面随参与者和任务改变。本文沿着 `thinking_7fa3e2b6c491` 的多视图思路，探索稳定协作含义与灵活界面之间的关系。
 

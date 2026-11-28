@@ -5,34 +5,34 @@ project: AI员工
 created_at: '2026-08-03'
 version:
   number: 17
-  created_at: '2026-08-03'
+  created_at: "2026-08-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:38:31Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T03:38:31Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/tests/cases/test_resident_sse.py
-  - ${code_root}/management_portal/resource_index_backend.py
-  - ${code_root}/management_portal/society_service/changes.py
-  - ${code_root}/management_portal/notifications/subjects.py
-  - ${code_root}/management_portal/notifications/bus.py
-  - ${code_root}/management_portal/notifications/async_fanout.py
-  - ${code_root}/management_portal/notifications/realtime_lifecycle.py
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/static/portal_events.js
-  - ${code_root}/management_portal/static/resident_protocol.js
-  - ${code_root}/tests/cases/test_notifications.py
-  - ${code_root}/tests/cases/test_portal_asgi.py
-  - ${code_root}/management_portal/notifications/config.py
-  - ${code_root}/management_portal/chatroom_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_sse.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/subjects.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/bus.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/async_fanout.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/realtime_lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resident_protocol.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_notifications.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/config.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/chatroom_backend.py
   related:
   - decision_0e043d5f81be
   - decision_71aa039e3211

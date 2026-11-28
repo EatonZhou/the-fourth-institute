@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-27'
 version:
-  number: 100
+  number: 106
   created_at: "2026-08-27"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-21T17:39:12Z"
+  updated_at: "2026-11-27T09:17:17Z"
   updated_by:
     user: ""
-    agent: "resident_62dbdb2288fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -225,7 +225,7 @@ WatchConversationEvents 的首批立即返回；每批末尾提供检查点 `{cu
 | --- | --- |
 | `resident_id` 或 `user_id` | 二选一。`user_id` 把消息发给用户（见下文“发给用户”）；`resident_id` 直接指定接收者。按职责登记投递的 `duty` 参数已经移除（decision_6591e7793116）。 |
 | `message` | 对象，只允许 `message_id`、`role`、`content_parts` 和可选的 `quote`；`quote` 只需给出 `{"message_id": ...}`，作者和摘录由服务端填写（见消息字段表）。引用多给字段、指向另一段对话或没有正文的消息、指向这条消息自己时返回参数错误；普通引用中发送者读不了被引用的消息时返回无权限；同一 `message_id` 重试沿用已接受的引用，改引另一条消息返回冲突；info 消息、授权调用的隔离输入和发给用户的消息不带引用。 |
-| `activation_policy` | 可选：`enqueue_and_trigger`（正常发送，默认）、`inject_active_turn`（注入正在进行的处理）或 `attach_to_next`（info 消息，随下一次请求送达）。 |
+| `activation_policy` | 可选：`enqueue_and_trigger`（正常发送，默认）或 `attach_to_next`（info 消息，随下一次请求送达）。向正在进行的处理补充消息使用 `InjectMailboxItem`，不是 `DeliverMessage` 的取值。 |
 | `business_ref` | 可选，调用方业务记录的统一 ID 或地址，随输入保存，调用方据此把回复和状态对应到自己的业务记录。 |
 | `reply_to_message_id` | 可选，发给 Family 门面时指明回复的是门面发来的哪条消息：填调用者自己对话中收到的那条消息的 ID，平台核验收件关系后，换算成门面对它的发件记录并以 `quote` 引用，无需读取整个门面对话的权限（decision_44cf587c1721）。这条消息不是收件门面发来的、同时给了 `quote`、是 info 消息、发给用户、Router 转交或授权调用的隔离输入时返回参数错误。 |
 
@@ -234,7 +234,7 @@ WatchConversationEvents 的首批立即返回；每批末尾提供检查点 `{cu
 - **普通异步请求的受理回执只确认持久接收。** `accepted=true`、`resident_id` 和 `message_id` 表示输入、处理状态与后续发布任务已经提交；回执可以不带完整 `message`、`queue`、`state`、`controls` 和 `cursor`。客户端通过后续快照、Input state 和事件流补齐展示，不能把受理当成模型已开始处理或已完成。展示发布失败由后台恢复，不影响已提交的输入。输入检查点保存仅处理可重排的原消息与状态，不在受理回调中读取运行目录或清理图片。后台发布待办加载完整 Resident 与 Workspace 投影后，按检查点保留窗口清理过期图片，再确认本次发布；目录解析或清理失败保留同一待办供重试，不把已受理消息报告为拒收，也不重新派发输入。Family 门面的消息受理也只确认持久接收，不在发送回执中重新生成聚合状态或遍历历史转交来计算额度按钮；到达通知及路由仍按门面原有路径可靠发布。info 消息、原生命令和同步 Provider 保留各自的处理语义，需要返回完整状态时仍按读取者生成 controls。转交的权限、成员归属与引用标题检查只读取当前身份、配置和 Family 关系，运行目录与 Workspace 路径由实际附件或执行准备按需读取。
 - **受理读取边界：** 无显式引用且不回答问题卡的输入，引用准备只使用目标地址，不重复装配 Resident 身份或读取引用历史；正式受理在提交边界读取当前身份并核验存在、注册和投递权限。显式引用、问题卡答复、原样转交的引用继承及不可变消息重试仍由对应 owner 核验，不使用跨提交的身份缓存代替核权。
 - **正常发送（`enqueue_and_trigger`）：** Resident 空闲且接单打开时立即开始处理；正在忙时按接收顺序排队，轮到后自动开始，不需要再发一条消息唤醒。执行容量、全局节流和接单开关各自生效，发送本身不增加等待或延迟。接单关闭时消息照常接收并等待，打开后推进。
-- **注入（`inject_active_turn`）：** 要求目标 Provider 支持、并且确实有正在进行的处理；Codex、Claude Code、Kimi Code、DSH 和 OpenCode 支持。只注入文字，带图片的注入消息改为下一轮处理。Provider 不支持、Resident 空闲、没有执行绑定、正在停止或正在压缩上下文时，在接收消息之前就明确拒绝，调用者可以改用正常发送。被接收的注入消息与队列中的“立即注入”（`InjectMailboxItem`）使用同一套持久回执和幂等身份：回执 `pending` 表示正在等当前处理接收，不等于已经送达；注入意图持久化时消息从普通队列转入在途输入，受理回执为 `accepted=true, injected=false, delivery_status=pending`；对话中的展示不表示执行端已经接收。如果当前处理在接收前结束，同一条消息退回普通队首，等待下一轮处理，客户端从后续队列投影和 Input state 观察结果，不重新生成消息，也不重复调用模型。为业务调用隔离的输入不能注入别的处理上下文。
+- **注入（`InjectMailboxItem`）：** 不通过 `DeliverMessage` 的 `activation_policy` 表达；`DeliverMessage` 收到 `inject_active_turn` 时直接拒绝，调用者先正常发送，再对队列中的这条消息调用 `InjectMailboxItem`。注入要求目标 Provider 支持、并且确实有正在进行的处理；Codex、Claude Code、Kimi Code、DSH 和 OpenCode 支持。只注入文字，带图片的注入消息改为下一轮处理。Provider 不支持、Resident 空闲、没有执行绑定、正在停止或正在压缩上下文时，在接收消息之前就明确拒绝，调用者可以改用正常发送。被接收的注入消息与队列中的“立即注入”（`InjectMailboxItem`）使用同一套持久回执和幂等身份：回执 `pending` 表示正在等当前处理接收，不等于已经送达；注入意图持久化时消息从普通队列转入在途输入，受理回执为 `accepted=true, injected=false, delivery_status=pending`；对话中的展示不表示执行端已经接收。如果当前处理在接收前结束，同一条消息退回普通队首，等待下一轮处理，客户端从后续队列投影和 Input state 观察结果，不重新生成消息，也不重复调用模型。为业务调用隔离的输入不能注入别的处理上下文。
 - **随下一次请求送达（`attach_to_next`）：** 用于 info 消息，只能包含消息内容，不能带引用、媒体、运行上下文或附加 Skill，也不能是授权调用的隔离输入。消息进入对话、保持 `queued`，不开始处理；下一条请求生成执行请求时，所有等待中的 info 作为背景更新放在请求正文之前一起送达，之后记为 `completed`。每个 Resident 最多积压 200 条，超过时拒绝。
 - **Family 门面接受和任何 Resident 一样的消息内容。** 门面不执行；平台已核实明确目标时，受理后通过转交 owner 直接投递，不等待路由事件或 Router 模型；需要选择目标的请求才等待 Family Router。请求可以带图片、文件和引用：门面收到时按发送者检查每个附件和引用（只能发送自己上传的附件，工作区路径须在门面的 Workspace 内），不通过的整条拒收；info 消息和发给任何 Resident 的 info 一样只包含消息内容。Router 原样（`content_parts` 不变）转交时，成员按原发送者的权限读取其中的附件和引用，如同发送者直接发给它；消息带 `quote` 时，被引用的是承接成员自己的回复或它承接过的请求，转交副本的 `quote` 指向成员对话中的那条消息，否则只保留作者和摘录；转交时改动了消息的，按转交者自己的权限读取。成员读不了的附件照常被拒绝（图片要求 `accepts_images`，文件要求 `accepts_files`）。`inject_active_turn`、授权调用的隔离输入，以及门面所属 steward 发来的消息仍被拒绝（decision_44cf587c1721）。
 - **发给用户。** 给出 `user_id` 时，调用者必须是 Resident，`activation_policy` 只能省略或为 `enqueue_and_trigger`，`content_parts` 只包含文字和资源引用（`text`、`resource_reference`），并且有非空文字。消息不进入任何队列，也不开始工作：它以发送方的身份写入发送方自己的对话，`role` 为 `agent`，没有 `reply_to_message_id`，立即显示，`recipients` 记录这位用户；发送方在 Family 内时，按下一条规则写入门面的对话，以门面身份发出（decision_44cf587c1721）。收件用户必须能查看这段对话，否则以无权限拒绝。省略 `message_id` 并带幂等键时，ID 由收件用户、调用者和幂等键推导，重试得到同一条消息；同一 ID 换了正文返回冲突。结果中的 `resident_id` 是消息所在的对话（发送方或门面），`sender_id` 是实际署名，`recipients` 是收件人，`input_state` 为空对象。用户的 Mailbox 把发给自己、尚未读的消息算作未读（decision_15f7df737ed5）；用户在这段对话中回复，回复是发给这个 Resident 或门面的普通消息。给 Resident 和给用户发消息使用同一条指令，不另设通道。

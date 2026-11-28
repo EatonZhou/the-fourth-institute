@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 69
-  created_at: '2026-09-28T10:45:00Z'
+  number: 71
+  created_at: "2026-09-28T10:45:00Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_2a1fc6cd272d
-  updated_at: '2026-11-26T05:11:38Z'
+    user: "weihao"
+    agent: "resident_2a1fc6cd272d"
+  updated_at: "2026-11-26T14:41:51Z"
   updated_by:
-    user: ''
-    agent: resident_021703e3659a
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/society_service/function_block_domain.py
-  - ${code_root}/management_portal/society_service/graph_storage.py
-  - ${code_root}/management_portal/hatg/catalog/function_block.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/function_block_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/function_block.py
   related:
   - decision_898b8911a2ff
   - decision_4adcc1ff2f2c

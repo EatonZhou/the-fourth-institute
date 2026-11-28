@@ -5,19 +5,22 @@ project: AI员工
 created_at: '2026-09-07'
 version:
   number: 5
-  created_at: '2026-09-07'
+  created_at: "2026-09-07"
   created_by:
-    user: ''
-    agent: resident_c0ad17310e9c
-  updated_at: '2026-09-07T16:43:08Z'
+    user: ""
+    agent: "resident_c0ad17310e9c"
+  updated_at: "2026-09-07T16:43:08Z"
   updated_by:
-    user: ''
-    agent: resident_c0ad17310e9c
+    user: ""
+    agent: "resident_c0ad17310e9c"
 importance: 7
 ai_generated: false
 links:
   source: []
   related:
+  - idea_ed11640ca31b
+  - idea_74dad79bce35
+  - insight_483dcb39104c
   - decision_ef80c6d3b5ee
   supersedes: []
   derived_from: []

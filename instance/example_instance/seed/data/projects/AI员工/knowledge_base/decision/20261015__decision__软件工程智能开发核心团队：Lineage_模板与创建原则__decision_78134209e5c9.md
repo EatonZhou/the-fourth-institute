@@ -5,20 +5,20 @@ project: AI员工
 created_at: '2026-10-15'
 version:
   number: 11
-  created_at: '2026-10-15'
+  created_at: "2026-10-15"
   created_by:
-    user: tfi-exported-user
-    agent: resident_e8b66d1ae69d
-  updated_at: '2026-10-31T18:14:50Z'
+    user: "weihao"
+    agent: "resident_e8b66d1ae69d"
+  updated_at: "2026-10-31T18:14:50Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 8
 metaness: 4
 ai_generated: false
 links:
   source:
-  - skills:create-software-dev-team/SKILL.md
+  - /share/Skills/create-software-dev-team/SKILL.md
   related:
   - decision_13e1a748cf04
   - decision_7a5ae487e2e9

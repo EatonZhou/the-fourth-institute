@@ -4,32 +4,32 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 28
-  created_at: '2026-09-30T13:04:00Z'
+  number: 33
+  created_at: "2026-09-30T13:04:00Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_83172d354aa9
-  updated_at: '2026-10-31T01:58:07Z'
+    user: "weihao"
+    agent: "resident_83172d354aa9"
+  updated_at: "2026-11-19T13:17:56Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_40987d147438"
 importance: 6
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/static/portal_resident_service.js
-  - ${code_root}/management_portal/society_service/watchboard_lineage.py
-  - ${code_root}/management_portal/society_service/resident_watchboard_domain.py
-  - ${code_root}/management_portal/watchboards/service.py
-  - ${code_root}/management_portal/watchboards/telepus.py
-  - ${code_root}/management_portal/http_agent_workbench.py
-  - ${code_root}/management_portal/static/lineage_workbench_watchboard.js
-  - ${code_root}/management_portal/static/watchboard_applications/registry.js
-  - ${code_root}/tests/cases/test_resident_watchboard.py
-  - ${code_root}/tests/cases/test_watchboard_applications.py
-  - skills:create-resident-watchboard/SKILL.md
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/watchboard_lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_watchboard_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/telepus.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_workbench.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_watchboard.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/watchboard_applications/registry.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_watchboard.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_watchboard_applications.py
+  - /share/Skills/create-resident-watchboard/SKILL.md
   related:
   - decision_898b8911a2ff
   - decision_ce44377c3257
@@ -79,7 +79,7 @@ Watchboard（监控板）是可以安装在 Resident 上的扩展面板。有些
 - **用户从 Resident 扩展菜单安装面板。** 安装以 `<owned_workspace_id>/file/watchboard/<相对路径>` 地址补齐自有工作区中缺失的骨架文件，再在所属 Lineage 中添加组件。已有文件沿用原文。定义提交失败时面板未安装，已写文件保留供重试使用。
 - **命令与面板一起定义在 Lineage 中。** 每条命令对应一个手动事件源和一个执行脚本的 Effect；更改运行计划通过 Lineage 定义操作完成。清单是安装输入，修改清单后可以移除再安装以重新生成命令映射。
 - **移除保留脚本、配置和状态。** 移除删除这块面板对应的组件及关联连线，后续不能再从面板触发。已经启动的脚本仍按其运行记录管理，需要停止时使用取消操作。
-- **Fork 保留独立文件，安装使用新 Resident 的组件引用。** 来源文件复制到目标自有工作区，不沿用来源组件 ID。目标显式安装后才有自己的命令入口，不自动启动后台消费者。
+- **Fork 保留独立文件，安装使用新 Resident 的组件引用。** 来源文件在 Resident 创建流程持有的暂存目录中复制，与目标 Resident Folder 一起发布；发布前不占用目标正式目录。复制中断由同一创建流程保留并清理其暂存文件，不注册半成品 Resident，也不修改来源文件。目标副本不沿用来源组件 ID；显式安装后才有自己的命令入口，不自动启动后台消费者。
 
 
 ### 读取与权限
@@ -92,8 +92,8 @@ Watchboard（监控板）是可以安装在 Resident 上的扩展面板。有些
 
 ### 通用面板
 
-- **固定展开按聊天工作区的实际宽度布局，可以调整宽度或收起。** 宽聊天区显示在对话右侧并可拖动调整宽度；聊天区宽度不超过 780px 时显示在消息下方、输入与提问区域上方。窄布局的固定展开高度不超过剩余消息区的 35% 且不超过 240px，最小保留 38px 的标题；不能按浏览器宽度覆盖成固定高度，也不能随应用长内容撑高。固定展开/收起状态和宽度保存为这个用户的工作台偏好。
-- **收起后只留边缘小标，不保留侧栏或横条。** 小标悬浮在消息区右边缘，不占聊天布局空间；鼠标悬停或键盘聚焦时浮出 Watchboard，移开后延迟收回。浮出面板限制在消息区域内，不推动消息、不遮挡输入框和提问区。点击或触屏轻点小标可保持浮出，再点、点外部或按 Esc 收回；面板内的“固定展开”恢复占位布局。临时浮出不改写用户的收起偏好，刷新保留偏好，切换 Resident 或销毁工作区清理浮出状态。交互在前端完成，复用 Portal Overlay 的层级与 Esc 管理，数据与命令仍由 Watchboard 自身接口持有。
+- **默认收起，固定展开仅在宽聊天区适用。** 首次打开或没有有效保存值时只显示右侧边缘小标。宽聊天区可以固定在对话右侧并拖动调整宽度；聊天框进入窄布局（容器宽度不超过 780px，或工作区自身的响应式规则要求纵向布局）时，统一使用边缘小标和浮出面板，不再堆叠在消息下方。恢复旧的展开偏好、刷新或缩放都遵守此规则。窄布局中的标题按钮收回浮出面板；点击小标仍可保持浮出。固定展开/收起状态和宽度保存为这个用户的工作台偏好，临时窄布局不改写保存值，重新变宽时恢复原有固定偏好。
+- **收起后只留边缘小标，不保留侧栏或横条。** 小标悬浮在消息区右边缘，不占聊天布局空间；鼠标悬停或键盘聚焦时浮出 Watchboard，移开后延迟收回。浮出面板限制在消息区域内，不推动消息、不遮挡输入框和提问区。点击或触屏轻点小标可保持浮出，再点、点外部或按 Esc 收回；宽布局中面板内的“固定展开”恢复右侧占位布局。临时浮出不改写用户的收起偏好，刷新保留偏好，切换 Resident 或销毁工作区清理浮出状态。交互在前端完成，复用 Portal Overlay 的层级与 Esc 管理，数据与命令仍由 Watchboard 自身接口持有。
 - **消息和 Watchboard 独立滚动。** 面板滚动不带动消息，标题与固定展开/收起按钮在滚动时始终可见；浮出期间可以正常操作应用，打开应用弹窗时保持来源面板，Esc 优先关闭顶层弹窗。应用内容只影响面板内部，不挤占输入框与提问卡片，浮出、固定展开、收起、刷新和工作区缩放沿用同一布局规则。
 - **打开时立即加载。** 切换 Resident、打开页面或重新显示时立即读取完整的 Watchboard；之后只在有命令正在运行时每 2 秒刷新一次，空闲时不轮询。第一次读取失败时自动重试，最多 3 次，之后显示错误和“重试”按钮。
 - **没有匹配的工作台应用时显示通用面板。** 通用面板从上到下显示：
@@ -125,12 +125,31 @@ Watchboard（监控板）是可以安装在 Resident 上的扩展面板。有些
 
 | 应用 | 匹配条件 | 提供的内容 |
 | --- | --- | --- |
-| Telepus | Resident 是固定的 Telepus Resident | Telegram 联系人与 Portal 用户的对应表；保存（`save`）与删除（`delete`）联系人（decision_692a484e9bea） |
+| Telepus | 已安装 Watchboard 的 `watchboard.yaml` 中 `layout` 为 `telepus-channels` | 分区展示 Telegram 联系人与 Portal 用户对应表及保存、删除操作，WeChat 微信绑定状态及扫码绑定、解除绑定操作 |
 | WireGuard | `watchboard.yaml` 的 `layout` 为 `wireguard-device-manager` | 设备与连接管理界面 |
 
 Telepus 有服务端部分，负责补充数据和执行操作；WireGuard 只有浏览器部分，使用通用的读取、配置和命令接口。2026-10-05 起，DailySchedule、RobotCompany、PaperCollector 与 KnowledgeHygiene 四个应用随对应的旧 Agent 程序一起删除：这些工作改由 Resident 按职责说明完成（decision_5ff0cb51ed84），不再有 Watchboard 脚本目录。
 
 Telepus 联系人的授权、身份映射和状态保存由 decision_692a484e9bea 定义。Watchboard 仅承载其应用视图和操作入口。
+
+### 发行时的面板依赖
+
+选中 Lineage 时，已安装面板的 `watchboard.<resident_id>.view` 组件与其自有 Workspace 中的面板依赖一起导出；`own_outputs=false` 只排除普通工作区产物，不排除面板声明。发行器缺少清单、清单格式错误或缺少已声明文件时，把该 Resident 记入未解决依赖，阻止生成可安装工程。运行页面缺少 `agent.yaml` 时明确报告文件缺失。
+
+只承载视图的面板携带 `agent.yaml`、`watchboard.yaml` 的声明字段，使用 `commands: {}` 和 `configs: []`。布局仍由所选功能提供的应用匹配；面板文件不会自动启用未选择的功能。
+
+有命令的面板在 `agent.yaml.distribution.files` 中逐项列出相对文件路径，包括入口脚本、代码依赖和可公开的初始配置。例如：
+
+```yaml
+entrypoint: src/main.py
+commands:
+  status: {}
+configs: [config/config.yaml]
+distribution:
+  files: [src/main.py, config/config.yaml]
+```
+
+清单隐式携带，不重复列入 files。配置仅填写发行模板，不填写本机凭据；联系人、微信绑定及认证凭据由新实例重新配置。发行器拒绝绝对路径、上级路径、软链文件、隐藏文件以及 state/logs/secrets/runtime/cache 目录。即使选择工作区全部产物，已安装面板目录也仅携带这些显式文件；其余状态、日志和通过别名引用的源运行内容不带出。源站文件保持不变。示例数据可用原有 Resident ID 和安装组件提供空的专用面板，不依赖源站新建成员或源联系人数据。
 
 ## 实现说明
 
@@ -151,7 +170,7 @@ Telepus 联系人的授权、身份映射和状态保存由 decision_692a484e9be
 
 `GET /api/agent-workbench/residents/watchboard?id=<resident_id>` 仍是页面只读投影入口；工作台应用的操作入口属于应用自身。安装、移除、配置保存和运行命令均没有专用 HTTP 写入口或 Domain RPC。
 
-`run_watchboard_command.py` 是 RunScript 的轻量入口：从 Effect 输入取出安装时的命令定义，把声明过的参数转换成 argv，然后 exec 工作区内的入口脚本。参数转换在这个入口统一完成；取消、时限、退出码和日志由 ScriptRun 持有。
+`run_watchboard_command.py` 是 RunScript 的轻量入口：从 Effect 输入取出安装时的命令定义，把声明过的参数转换成 argv，然后运行工作区内的入口脚本。POSIX 使用 exec 保留原进程身份；Windows 使用受管子进程并等待其结束，继承标准输出和标准错误，将入口脚本的退出码作为包装进程退出码。子进程及后代始终在原 ScriptRun 的进程树内，取消或时限到达时一起结束；只有入口脚本结束且进程树清理完成后才记录终态。参数转换在这个入口统一完成；取消、时限、退出码和日志由 ScriptRun 持有。
 
 
 ### 清单格式
@@ -178,7 +197,7 @@ Telepus 联系人的授权、身份映射和状态保存由 decision_692a484e9be
 
 ### 保留的基础服务边界
 
-Telepus 的 Watchboard 展示清单保存在其自有工作区 `watchboard/`，使用所属 Lineage 的面板标识组件表达安装事实，清单没有命令和脚本配置。桥接由独立的 router、portal-refresh、breakglass-worker systemd 服务运行，工作目录是 Lineage 的 `script/`；联系人数据保存在 PostgreSQL 的 `telepus.telegram_contacts` 表，Telegram 路由按这张表决定每个 Telegram 用户以哪个 Portal User 身份操作（decision_692a484e9bea）。面板的安装和移除只改变展示组件，不启动或停止桥接服务，也不移动联系人数据。
+Telepus 的 Watchboard 集中安装在 Family 门面，展示清单保存在门面的自有工作区 `watchboard/`。应用匹配由展示清单决定，不依赖桥接执行成员的 Resident ID；Telegram 与 WeChat 在界面中分为独立区域。迁移展示入口时先准备目标清单，再迁移面板标识组件，原成员的历史文件保留。使用所属 Lineage 的面板标识组件表达安装事实，清单没有命令和脚本配置。桥接由独立的 router、portal-refresh、breakglass-worker systemd 服务运行，工作目录是 Lineage 的 `script/`；联系人数据保存在 PostgreSQL 的 `telepus.telegram_contacts` 表，Telegram 路由按这张表决定每个 Telegram 用户以哪个 Portal User 身份操作（decision_692a484e9bea）。面板的安装和移除只改变展示组件，不启动或停止桥接服务，也不移动联系人数据。
 
 WireGuard 的 `status` 和 `save-metadata` 采用通用的手动事件源与 RunScript Effect。脚本、配置和状态存放在 Resident 自有工作区的 `watchboard/` 内；脚本通过主机上的 SSH 访问 VPS。设备页沿用通用命令接口，刷新设备状态和保存展示资料均由 Lineage 触发，运行状态与输出由 ScriptRun 提供。
 

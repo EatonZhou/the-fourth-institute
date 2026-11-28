@@ -5,32 +5,32 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 31
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:49:30Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-27T12:49:30Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/resources/rpc_auth.py
-  - ${code_root}/management_common/principal.py
-  - ${code_root}/management_portal/user_enrollment.py
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/management_portal/page_api_auth.py
-  - ${code_root}/management_portal/permission_system/__init__.py
-  - ${code_root}/management_portal/portal_access_control.py
-  - ${code_root}/management_portal/portal_session_auth.py
-  - ${code_root}/management_portal/portal_passkeys.py
-  - ${code_root}/management_portal/portal_two_factor.py
-  - ${code_root}/management_portal/portal_password_reset.py
-  - ${code_root}/management_portal/agent_token_auth.py
-  - ${code_root}/management_portal/resources/access.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/rpc_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/principal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_api_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_session_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_token_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/access.py
   related:
   - decision_b820faf42218
   - decision_600ae27b0538
@@ -62,7 +62,7 @@ Portal 的每个请求都要回答两个问题：发出请求的是谁，以及�
 
 | 主体 | ID 形式 | 例子 |
 | --- | --- | --- |
-| User：人类用户 | 用户名，1–80 个 ASCII 字母、数字或 `_ . @ + -` | `TFI portal` |
+| User：人类用户 | 用户名，1–80 个 ASCII 字母、数字或 `_ . @ + -` | `weihao` |
 | Resident：持续工作的 Agent 身份 | `resident_` 加 12 位小写十六进制 | `resident_1a2b3c4d5e6f` |
 | 服务：Portal 自身的基础设施 | 固定登记的名称 | `portal`、`ai-socket-relay` |
 

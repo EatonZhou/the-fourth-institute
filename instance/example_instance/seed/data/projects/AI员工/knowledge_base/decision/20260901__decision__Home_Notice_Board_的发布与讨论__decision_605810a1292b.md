@@ -4,28 +4,28 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 20
-  created_at: '2026-09-01'
+  number: 23
+  created_at: "2026-09-01"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:51:15Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-24T09:40:24Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 1
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/resources/isa.py
-  - ${code_root}/management_portal/notice_board_backend.py
-  - ${code_root}/management_portal/notice_board_classifier.py
-  - ${code_root}/management_portal/notice_board_home.html
-  - ${code_root}/management_portal/static/notice_board_home.js
-  - ${code_root}/management_portal/static/notice_board_home.css
-  - ${code_root}/management_portal/static/portal_home_components.js
-  - ${code_root}/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_classifier.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_home.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/notice_board_home.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/notice_board_home.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
   related:
   - decision_3fe3cca8fd95
   - decision_dca903d71575
@@ -45,6 +45,8 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 ## 设计点
 
 ### 从列表到详情
+
+- 帖子的统一浏览器落点为 `/?notice_post=<帖子 ID>`。Notice Board 功能通过 `resource.portal_routes` 声明该落点；搜索、索引和旧 `/r/notice_ID`、`/resource?address=notice_ID` 入口使用同一规则，无需重建索引。Home 按原 `GetPost` 权限读取并打开详情，路由本身不授予读取权限，也不写已读状态；未安装 Notice Board 时不生成该功能落点。
 
 - Workbench 标签行显示 **Notice Board**，正文直接从分类筛选和帖子列表开始，不重复显示标题。
 - 面板可以拖拽、分组、折叠、关闭和恢复；这些布局操作只改变页面布局。
@@ -115,6 +117,10 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 帖子、回复、管理标记和已读记录保存在 PostgreSQL 的 `notice` schema 中，每个业务动作在一个事务内提交或整体回滚。帖子创建、修改和删除提交后，ResourceService 同步统一资源登记，并通知权限系统：创建时把帖子放到 R 树“共享”下并记录作者为创建者，删除时把它移出权限树。同步失败明确返回 `resource.mutation_post_commit_failed`、`domain_committed: true` 和帖子 ID，原业务记录已经提交，调用者须先核对原对象再恢复投影，不能重复创建帖子。分类任务在 `pending`（等待）或 `claiming`（已被领取）状态时遇到进程重启，会被重新领取；每个任务最多尝试 5 次，之后标为失败。自动分类由经过认证的 Portal 服务主体（kind=service、id=portal）在系统入口触发 Portal System 中“Notice Board 自动分类”Function Block 的 Event，再由 Effect 调用 DeliverMessage 交给配置的分类 Resident；结果继续由同一服务主体观察，不借用帖子作者或指定用户名的权限。
 
 分类 Event 与 Effect 的关闭状态由 Lineage 持久保存，均通过 SetComponentPaused 的 `paused: true|false` 控制。关闭任一节点，或绑定、连线缺失时，分类任务保留在 durable 队列中等待，不消耗五次尝试额度；帖子仍能正常发布和手工选分类。恢复开启后处理原任务，内容指纹仍须匹配。触发过程中遇到暂停，已产生的 Event 和 Trigger Path 保存到任务中，恢复只观察这一条流程，不重复触发。流程已投递的消息继续按原 message_id 等待；流程终态失败则保留错误和路径，供检查。
+
+分类任务取得流程句柄或输入消息 ID 后，使用原句柄观察进展。输入仍在执行或回复投影尚未就绪时保持等待状态，不将正常等待记成超时错误，也不重新提交输入。传输异常保留错误；错误变化、恢复正常等待以及确定终态时更新任务，流程失败同时保存最新失败回执。成功完成或因帖子内容变化而放弃应用分类时清除此前观察错误。
+
+任务业务字段未变化时不写 Registry，也不刷新 updated_at。观察节拍保存在进程内的单调时钟中，每条任务分别控制；默认每五秒观察一次，环境配置最小两秒。其间继续推进其他就绪任务；新请求与停止信号可唤醒等待。进程重启可以立即观察原句柄，仍不重放输入。实际领取租约、提交重试次数和必要恢复期限继续持久化；这些有业务含义的变化不按无变化写入处理。该节拍不构成跨进程单次观察保证。
 
 应用配置只指定承担者，图中的组件以 client_key `system:notice_classifier:event`、`system:notice_classifier:effect` 定位。Event 必须经唯一 route 进入该 Effect，Effect 的 target 端点必须指向当前配置的 Resident；改标题不改变绑定，切换承担者时须显式更新图中连线。不在应用配置中另存一个开关。
 

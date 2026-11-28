@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 32
-  created_at: '2026-10-07T03:07:05Z'
+  number: 38
+  created_at: "2026-10-07T03:07:05Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_dfadf5a85ef9
-  updated_at: '2026-10-29T16:54:23Z'
+    user: "weihao"
+    agent: "resident_dfadf5a85ef9"
+  updated_at: "2026-11-26T14:36:16Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/society_service/script_runs/service.py
-  - ${code_root}/management_portal/society_service/script_runs/runtime.py
-  - ${code_root}/management_portal/society_service/script_runs/runner.py
-  - ${code_root}/management_portal/society_service/script_runs/worker.py
-  - ${code_root}/management_portal/hatg/catalog/script_run.py
-  - ${code_root}/tests/cases/test_script_runs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/runner.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/worker.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/script_run.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_script_runs.py
   related:
   - decision_4adcc1ff2f2c
   - decision_5ff0cb51ed84
@@ -92,7 +92,7 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 
 | 环境变量 | 内容 |
 | --- | --- |
-| `PORTAL_SCRIPT_INPUT` | 一个 JSON 文件：`script_run_id`、`arguments`、`caller_id`、`lineage_id`、`run_id`、`effect_id` |
+| `PORTAL_SCRIPT_INPUT` | 一个 JSON 文件：`script_run_id`、`arguments`、`caller_id`、`lineage_id`、`trigger_path_id`、`effect_id` |
 | `PORTAL_SCRIPT_OUTPUT` | 脚本写入一个 JSON 对象（最大 64 KB），作为本次运行的输出字段；不写时输出为空对象 |
 | `PORTAL_SCRIPT_ARTIFACTS` | 产物目录。写在这里的文件随运行保存，最多 200 个、合计 50 MB |
 | `PORTAL_ISA_SOCKET` | 本次运行的本地 IPC 端点。POSIX 为 Unix socket；Windows 为当前用户私有端点文件，经双向挑战认证连接回环端口 |
@@ -125,7 +125,7 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 | `cancelled` | 被 `CancelScriptRun` 停止 |
 | `lost` | 运行单元已经消失却没有留下结果，由运行协调器判定 |
 
-运行记录包括：`script_run_id`、`path`、`runtime`、`sha256`、`argv`、`arguments`、`caller_id`、`lineage_id`、`run_id`、`effect_id`、`exclusive_key`、`status`、`exit_code`、`error_code`、`outputs`、`stderr_tail`（末尾 8 KB）、`artifacts`（名称、大小、媒体类型）、`started_at`、`finished_at`、`duration_seconds`。
+运行记录包括：`script_run_id`、`path`、`runtime`、`sha256`、`argv`、`arguments`、`caller_id`、`lineage_id`、`trigger_path_id`、`effect_id`、`exclusive_key`、`cwd`、`timeout_seconds`、`status`、`exit_code`、`error_code`、`outputs`、`stderr_tail`（末尾 8 KB）、`artifacts`（名称、大小、媒体类型）、`started_at`、`finished_at`、`duration_seconds`。`GetScriptRun` 的结果声明列出这些字段，其中 `exclusive_key`、`timeout_seconds` 没有值时省略，`exit_code` 在运行中或没有退出码时为空。
 
 脚本业务执行记录保存 60 天。只有已完成通知的终态记录严格超过 60 天才进入记录回收；运行中和未完成通知的记录继续保留。日志及后台产物自确认结束起保存 7 天，由目录维护提交持久清理意图，文件到期不删除业务记录，也不阻塞结构化结果通知。文件已到期时，历史记录仍提供状态、退出码及结构化回执，不保证原日志或产物继续可下载。运行记录由 PostgreSQL `portal_state` 中的 `script_runs` namespace 保存，与 LineageData 的 schema 版本独立。
 

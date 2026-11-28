@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 22
-  created_at: '2026-09-03'
+  number: 24
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:56:18Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-08T18:09:22Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_1607e5997317"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_overlay.js
-  - ${code_root}/management_portal/static/portal_theme.js
-  - ${code_root}/management_portal/static/portal_ui.js
-  - ${code_root}/management_portal/static/portal_form_controls.js
-  - ${code_root}/management_portal/static/portal_toolbar.js
-  - ${code_root}/management_portal/static/portal_board_toolbar.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_overlay.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_ui.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_form_controls.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_toolbar.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_board_toolbar.js
   related:
   - decision_741b04821171
   - decision_538e155e1102
@@ -183,6 +183,7 @@ Portal 页面在业务内容周围反复用到同一批交互：弹出菜单、�
 - `bindFilterSummary` 的条目可以是简单值或对象；“是否生效”可以是布尔值或函数。清除操作可以返回 Promise，完成后在下一个微任务重新计算摘要。无效的根元素返回空的释放函数。
 - 可清除输入框自动增强 `text` 和 `search` 类型的输入框（禁用的不增强）：`search` 类型总是增强；`text` 类型在它的名称、标签或所在区域看起来是搜索或筛选框时增强（中英文关键词，例如 search、filter、搜索、筛选、关键词）。`data-portal-clearable="0"` 或 `"1"` 可以强制关闭或打开。包装元素保留输入框原来的弹性布局、宽度和对齐。
 - 搜索框的宿主必须包含一个输入框。同一宿主重复挂载返回原实例；没有声明类型时设为 `search`，并补上可读标签、图标和清除按钮。搜索框通过 `PortalUIPrimitives.registerEnhancer` 接入共享插入发现机制；全页扫描与监听的唯一归属见 decision_741b04821171，表单模块不另建全页观察器。
+- 宿主用 `data-portal-search-density`（`compact`、`micro`、`command`）选择高度，用 `data-portal-search-shape="filled"` 选择导航面板使用的填充样式（浅底、无边框、9px 圆角、高 32px；获得焦点时转为面板底色并显示焦点框）。搜索框有聚焦快捷键时，宿主在输入框后放 `<kbd class="portalSearchFieldHint" aria-hidden="true">`，写明按键；输入框获得焦点或已有内容时提示自动隐藏。快捷键本身由页面在命令注册表中登记，不由搜索框模块监听；Ctrl/⌘K 属于全站命令面板，页面搜索框不占用。
 
 ### 工具栏
 

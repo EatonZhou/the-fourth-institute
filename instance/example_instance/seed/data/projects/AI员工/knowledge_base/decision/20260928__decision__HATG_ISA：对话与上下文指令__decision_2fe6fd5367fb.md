@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 62
+  number: 66
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-19T08:46:57Z"
+  updated_at: "2026-11-26T16:30:34Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"

@@ -4,32 +4,32 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 7
-  created_at: '2026-09-03'
+  number: 8
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-30T07:01:30Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-04T05:15:32Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_dbcd3920b7cc"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/wall_backend.py
-  - ${code_root}/management_portal/business_tasks.py
-  - ${code_root}/management_portal/board_semantic_search_backend.py
-  - ${code_root}/management_portal/paper_summaries.py
-  - ${code_root}/management_portal/paper_reviews.py
-  - ${code_root}/management_portal/paper_reading_jobs.py
-  - ${code_root}/management_portal/paper_figure_jobs.py
-  - ${code_root}/management_portal/paper_assets.py
-  - ${code_root}/management_portal/paper_collection_jobs.py
-  - ${code_root}/tests/cases/test_background_process_execution.py
-  - ${code_root}/tests/cases/test_paper_review_execution.py
-  - ${code_root}/tests/cases/test_paper_ccf_enrichment_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/wall_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/business_tasks.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/board_semantic_search_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_summaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reviews.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reading_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_figure_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_assets.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_collection_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_background_process_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_review_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_ccf_enrichment_execution.py
   related:
   - decision_25eb93d803a4
   - decision_6ad0384e020d

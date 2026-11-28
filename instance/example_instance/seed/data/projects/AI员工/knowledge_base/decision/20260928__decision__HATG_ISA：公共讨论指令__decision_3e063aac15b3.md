@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 27
-  created_at: '2026-09-28T14:30:00Z'
+  number: 30
+  created_at: "2026-09-28T14:30:00Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_2a1fc6cd272d
-  updated_at: '2026-10-31T01:31:15Z'
+    user: "weihao"
+    agent: "resident_2a1fc6cd272d"
+  updated_at: "2026-11-26T14:36:17Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/web_isa.py
-  - ${code_root}/management_portal/notice_board_backend.py
-  - ${code_root}/management_portal/portal_pulse_backend.py
-  - ${code_root}/management_portal/chatroom_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_pulse_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/chatroom_backend.py
   related:
   - decision_898b8911a2ff
   - decision_605810a1292b
@@ -282,3 +282,4 @@ links:
 | `SetChatroomMuted` | `chatroom_id`、`muted` |
 | `ListChatroomInputHistory` | `chatroom_id`、`cursor`、`limit` |
 | `SearchChatroomMessages` | `chatroom_id`、`query`、`cursor`、`limit` |
+

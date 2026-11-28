@@ -5,23 +5,23 @@ project: AI员工
 created_at: '2026-09-04'
 version:
   number: 9
-  created_at: '2026-09-04'
+  created_at: "2026-09-04"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:57:43Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-27T12:57:43Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_api.js
-  - ${code_root}/management_portal/static/portal_instruction_client.js
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/tests/cases/test_portal_response_delivery.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_api.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_instruction_client.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_response_delivery.py
   related:
   - decision_ad3e21094f14
   - decision_898b8911a2ff

@@ -5,29 +5,29 @@ project: AI员工
 created_at: '2026-10-13'
 version:
   number: 10
-  created_at: '2026-10-13T03:38:20Z'
+  created_at: "2026-10-13T03:38:20Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_974313e40e72
-  updated_at: '2026-10-27T12:48:46Z'
+    user: "ET"
+    agent: "resident_974313e40e72"
+  updated_at: "2026-10-27T12:48:46Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 7
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/docs/guide/human.md
-  - ${code_root}/docs/guide/agent.md
-  - ${code_root}/docs/guide/admin.md
-  - ${code_root}/scripts/portal_setup.py
-  - ${code_root}/management_portal/http_user_enrollment.py
-  - ${code_root}/management_portal/http_user_guide.py
-  - ${code_root}/management_portal/user_guide.html
-  - ${code_root}/management_portal/static/portal_nav.js
-  - ${code_root}/scripts/portal_user.py
-  - ${code_root}/tests/cases/test_user_guide.py
+  - /opt/tfi/the-fourth-institute-dev/code/docs/guide/human.md
+  - /opt/tfi/the-fourth-institute-dev/code/docs/guide/agent.md
+  - /opt/tfi/the-fourth-institute-dev/code/docs/guide/admin.md
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_setup.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_user_guide.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_guide.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_user.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_user_guide.py
   related:
   - decision_30528aff7035
   - decision_6eac174d85bf
@@ -85,7 +85,7 @@ Portal 的 User 可能是人类，也可能是以 User 身份工作的外部 age
 
 1. 部署者在运行 Portal 的主机上，用与 Portal Web 服务相同的环境（`PORTAL_DATABASE_URL`，以及设置了的 `PORTAL_DATABASE_NAMESPACE`；也可用 `--env-file` 指定该服务的环境文件）运行 `python3 scripts/portal_setup.py first-admin --username <用户名> [--display-name <显示名>] --url <Portal 地址>`。
 2. 命令写入一条带 `first_admin` 标记的邀请（`user_invitations.first_admin`），有效期 1 天，只能使用一次。设置码只在终端打印一次，存储中只保存它的摘要。再次运行命令会撤销尚未使用的旧设置链接。
-3. 加入页预览这条邀请时显示“你将以 X 成为这个 Portal 的首个管理员，设置链接有效至 …”。Portal 创建的第一个账号在创建它的同一事务中成为 Portal 管理员（账号记录 `category = portal_admin`，TFI portal 2026-10-19，decision_b820faf42218 §3.1），不论它来自设置链接、普通邀请还是 CreateUser；设置链接本身不授予任何东西。账号创建后记审计 `first_admin_granted`，领取响应带 `administrator: {granted: true}`；页面显示“你是这个 Portal 的首个管理员”并提供“打开管理员指引”（`/guide#admin`）。
+3. 加入页预览这条邀请时显示“你将以 X 成为这个 Portal 的首个管理员，设置链接有效至 …”。Portal 创建的第一个账号在创建它的同一事务中成为 Portal 管理员（账号记录 `category = portal_admin`，weihao 2026-10-19，decision_b820faf42218 §3.1），不论它来自设置链接、普通邀请还是 CreateUser；设置链接本身不授予任何东西。账号创建后记审计 `first_admin_granted`，领取响应带 `administrator: {granted: true}`；页面显示“你是这个 Portal 的首个管理员”并提供“打开管理员指引”（`/guide#admin`）。
 
 只要 Portal 中已经有账号（已删除账号留下的记录也算），命令拒绝创建设置链接，已经发出的设置链接也在领取时拒绝（`This Portal already has accounts`）。之后的管理员由现有 Portal 管理员用 UpdateUser 的 `changes.category` 设为 `portal_admin`；管理员名单只有管理员能改，不能取消自己，所以 Portal 始终至少有一位启用中的管理员（decision_6eac174d85bf）。
 

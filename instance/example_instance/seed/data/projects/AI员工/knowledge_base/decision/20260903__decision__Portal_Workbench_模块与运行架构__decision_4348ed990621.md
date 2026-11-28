@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 32
-  created_at: '2026-09-03'
+  number: 45
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:49:36Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-23T13:39:43Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_62dbdb2288fb"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_workbench.js
-  - ${code_root}/management_portal/static/portal_workbench_context.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/static/portal_detail_workbench.js
-  - ${code_root}/management_portal/static/portal_workbench.css
-  - ${code_root}/management_portal/static/portal_command_registry.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench_context.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_detail_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_registry.js
   related:
   - decision_538e155e1102
   - decision_741b04821171
@@ -51,7 +51,7 @@ Portal Workbench 是 Portal 复杂页面中的可编排工作区。用户在 Age
 - **活动轨（Activity Rail）**是一列快捷入口。它可以显示固定视图、最近活动、运行状态和未读点，并允许用户调整视图顺序。
 - **移动端面板切换器**是在窄屏上出现的面板入口栏。移动端一次显示一个主面板，但所有已装配且未隐藏的面板仍可到达。
 
-“折叠”与“隐藏”含义不同：折叠后的面板仍在原分栏中并保留窄条；隐藏后的可选面板离开当前布局，用户通过恢复入口把它放回。
+“折叠”与“隐藏”含义不同：折叠后的面板仍在原分栏中并保留窄条；隐藏后的可选面板离开当前布局，用户通过恢复入口把它放回。页面的活动轨负责打开某个面板时，该面板的描述声明 `collapseToRail: true`：它的标签组只含这类面板时，折叠后不保留窄条，占用宽度为 0，标签组带 `data-collapsed-to-rail` 并不渲染；它仍在原分栏中，展开后回到原位置和比例。Lineage 页的导航面板使用这一声明。这类面板还可以不改变布局地从活动轨旁滑出：工作台的 `setPanelFlyout(panelId, open)` 让折叠到活动轨的面板所在标签组带上 `data-flyout-open`，以绝对定位浮在画布左缘（宽度取 `--portal-workbench-flyout-width`，默认 300px），带阴影与短暂的滑入动画；面板此时按显示中处理（框架不再隐藏、可见性生命周期照常触发），布局里仍是折叠状态。同一时间只有一个面板滑出，`panelFlyout()` 返回它的 ID，`setPanelFlyout(id, false)` 收回。何时滑出、何时收回由页面决定。
 
 ## 支撑这些界面的运行概念
 
@@ -80,8 +80,9 @@ Portal Workbench 是 Portal 复杂页面中的可编排工作区。用户在 Age
 - 拖动结束或取消时才提交持久化快照，连续移动不会把每一帧都写入存储。拖动只由发起它的指针驱动；捕获丢失、窗口失焦、页面隐藏、Escape、分隔柄移除或解绑都结束当前手势，释放指针捕获、全局事件监听和禁止文字选择的状态，并且只发出一次结束通知。中断保留最后可见尺寸，后续调宽与正文选择不依赖刷新页面。共享拖动实现拥有这段生命周期，页面和面板无需分别清理。
 - 键盘用户可以聚焦分隔条。方向键每次移动 24 像素，按住 Shift 时步长扩大四倍，Home 与 End 移到允许范围两端；每次键盘操作后保存布局。
 - 分隔条公开无障碍的分隔线角色、方向和当前范围。
-- 横向折叠区保留 44 像素，纵向折叠区保留 34 像素；相邻展开区横向至少保留 96 像素，纵向至少保留 72 像素。
-- 嵌套分栏会合并子树最小尺寸约束。可用空间足够时，各展开区域保留子树所需的最小尺寸；空间不足时，按各子树的最小尺寸比例分配空间，并扣除折叠条和分隔柄。包含多个并排面板的子树据此取得所需空间，异常的历史权重或极端拖动不能让单个导航区挤占这些空间。
+- 分隔条连接当前视觉上相邻的展开区域：中间若有一个或多个折叠到活动轨、占用尺寸为 0 的面板组，则跳过这些组，仍保留一个可操作的分隔条。拖动与键盘调整只改变两侧可见区域，收起组的原比例保持不变；恢复中间组后，分隔条立即改为调整新的相邻区域。保留实体窄条的普通折叠区不被跨越。
+- 横向折叠区保留 44 像素，纵向折叠区保留 34 像素，声明 `collapseToRail` 的标签组为 0；相邻展开区横向至少保留 96 像素，纵向至少保留 72 像素。
+- 标签组的最小尺寸由当前活动面板声明，未显示的同组面板不参与约束。切换标签后，分隔柄沿用现有 DOM，但指针和键盘调宽都读取当前活动面板的尺寸要求，避免把初始标签的限制继续用于新标签。嵌套分栏会合并各个可见子树的最小尺寸约束。可用空间足够时，各展开区域保留子树所需的最小尺寸；空间不足时，按各子树的最小尺寸比例分配空间，并扣除折叠条和分隔柄。包含多个并排面板的子树据此取得所需空间，异常的历史权重或极端拖动不能让单个导航区挤占这些空间。
 
 ### 布局调整菜单
 
@@ -106,11 +107,15 @@ Portal Workbench 是 Portal 复杂页面中的可编排工作区。用户在 Age
 
 固定能力由共享 Workbench 负责。布局命令与控制器入口共同检查当前工作台及其祖先的固定状态，页面无需声明独立分支。持久化字段 `layoutLocked` 记录本工作台的用户偏好，`isLayoutLocked()` 返回包含祖先约束的有效状态，`setLayoutLocked(boolean)` 和命令 `workbench.toggle-layout-lock` 提供统一入口。切换只修改布局外观与控件状态并通知尺寸变化，不重建布局树、不重新挂载 Panel runtime；隐藏的编辑标签同时退出键盘交互。内容区始终占据布局的最后一行；常驻标题、悬浮标题、多标签组和移动端共用这一规则，标题隐藏后不保留空行。
 
-共享契约由两组 Node 用例验证，它们直接运行生产代码 `static/portal_workbench.js`：`tests/cases/test_workbench_state_lifecycle.py` 核对面板隐藏后重开时恢复方向、顺序和原分栏比例；`tests/cases/test_workbench_visibility_state.py` 在 jsdom 中运行完整控制器和渲染，核对折叠约束下的选择、聚焦和显示请求被拒绝。真实浏览器中的布局尺寸、焦点和页面组合外观目前没有自动化测试。
+共享契约由两组 Node 用例验证，它们直接运行生产代码 `static/portal_workbench.js`：`tests/cases/test_workbench_state_lifecycle.py` 核对面板隐藏后重开时恢复方向、顺序和原分栏比例；`tests/cases/test_workbench_visibility_state.py` 在 jsdom 中运行完整控制器和渲染，核对折叠约束下的选择、聚焦和显示请求被拒绝。`tests/cases/javascript/article_favorites.browser.cjs` 在真实 Chromium 中验证 Article 独立收藏/Git 与文件树/搜索组的切换、跨零宽折叠组调宽、刷新恢复及重新展开后的调整对象；`workbench_collapse_to_rail.cjs` 核对横纵分栏连续折叠组的键盘调整与原比例保留。
 
 ### 桌面、移动端与活动轨
 
 带活动轨的页面使用公共 Workbench 页面布局组件，Lineage、投影独立页、Studio 预览和多视图组合共享同一份布局实现。布局组件同时拥有活动轨宽度、border-box 盒模型、相邻内容槽位与间距；页面不自行复制侧栏定位或以额外边距补偿。窄屏时由该组件把活动轨和内容转换为上下排列，隐藏活动轨时同时取消占位。业务页面提供入口与内容，应用面板在分配的空间内工作；布局规则变化只修改公共组件，不要求页面逐一同步尺寸。
+
+**桌面端的活动轨与工作区左缘的面板拼合成一个导航外框。** 两者之间没有间距；活动轨只保留左侧圆角，贴着它的标签组（单独一个标签组、顶层纵向分栏的各标签组，或顶层横向分栏的第一列）去掉左侧圆角和左边框颜色。这样页面侧栏不需要自己画边框去对齐活动轨。窄屏时活动轨转为顶部横条，恢复完整圆角并与内容留出小间距。
+
+**活动轨与面板同色系，配色来自主题的导航变量。** 主题基础层定义 `--nav-surface`、`--nav-text`、`--nav-text-strong`、`--nav-hover`、`--nav-selected`、`--nav-divider` 和 `--nav-accent`，取值由主题自己的 `--panel-2`、`--muted`、`--text`、`--border` 和 `--accent` 推导：导航底是次级面板色略带强调色，文字与图标沿用主题正文和弱化文字色，所以活动轨在每个主题下都与相邻面板融为一体，不形成反差色带。活动轨右侧以主题边框与面板分隔。当前视图用强调色浅底和左侧强调色指示条标出。最近活动项默认显示简写字形，底色是调用方提供的稳定色相的淡色（浅色方案约 14% 不透明度，深色方案约 16%），字用同色相的深色，深色方案改用浅色，均经 `light-dark()` 随主题切换；悬停时底色略加深，当前项改为同色相的细描边。调用方也可以用 `avatar: {kind, id}` 指明头像归属，活动轨再通过 `PortalUIPrimitives.paintAvatars` 读取已保存的头像替换简写；Lineage 页面的 Resident 快捷项不传头像，因为在轨道尺寸下文字简写比像素头像更容易分辨是谁。当前项外加一圈 `--nav-accent` 描边；未读点用强调色，未读点、运行环和排队条以导航底色作描边，在任何主题下都与底色分开。鼠标进入和离开视图按钮时，活动轨分别调用页面的 `onViewHover(view)` 与 `onViewLeave(view)`（触屏和触控笔不触发），供页面实现悬停滑出。调用方传入 `pin: {pinned, pinnedLabel, unpinnedLabel}` 时，活动轨在视图按钮与最近活动项之间放一个两侧各有一条细线的图钉按钮（`aria-pressed` 表示是否固定；未固定时图钉倾斜、颜色变淡），点击后切换并调用 `onPinChange(pinned)`，控制器提供 `isPinned()`、`setPinned()`；没有悬停能力的设备不显示图钉。点击视图按钮时，活动轨把这次点击是否落在当前视图上（`{repeated}`）交给页面的 `onViewSelect`；页面据此收起它负责的面板，或重新选中视图。页面也可用 `setActiveView("")` 在面板收起时取消视图标记。头像标记通过 `PortalResidentAvatar.markup` 输出，上传图片的 `url("…")` 写入 style 时按属性值转义。使用活动轨的页面不覆盖这些颜色，只能通过已声明的变量调整指示条位置和图标尺寸。
 
 - 桌面端恢复用户保存的预设、命名工作区、面板位置、活动标签、隐藏状态和折叠状态。
 - 移动端把当前活动面板投影为唯一主视图，并在切换器中列出全部已装配且未隐藏的面板。用户无需先恢复桌面分栏。
@@ -130,6 +135,8 @@ Portal Workbench 是 Portal 复杂页面中的可编排工作区。用户在 Age
 | Workbench Context | 在当前工作台中发布目标引用和变更序号 | 读取目标详情、判断领域请求新旧 |
 | Command scope | 统一命令可见性、可用性、快捷键和忙碌状态 | 决定领域操作是否获服务端授权 |
 | 页面状态存储 | 关联用户、页面、工作台与可恢复快照 | 保存领域真值或继承权限 |
+| 导航树行（`portalNavRow`，与 Explorer 文件行同属 Workbench 样式） | 组织对象列表的无边框行：可展开的分组行与叶子行、主按钮、稳定色相标识方块、名称前的状态点（`portalNavRowStatus`，空闲浅灰，`is-running` 用主题成功色）、右对齐数量、操作槽（可设为悬停或聚焦时才显示，带状态的按下按钮始终显示，出现在数量左侧）、子项挂在细竖线上并由横线接入（末项收成 └）、当前项的中性浅灰底与菜单打开时的高亮；`is-entry` 入口行是 46px 高、带 30px 头像和标题加说明两行文字的行；单独使用时是带细边框和面板底色的卡片，当前项边框转为强调色，放在导航分区底板上时去掉边框与底色，当前项按底板规则浮起 | 行内数据、点击后的领域操作、权限判断 |
+| 导航分区（`portalNavSection`，同属 Workbench 样式） | 侧边视图把行分成具名分区：浅色小号大写标题（`portalNavSectionLabel`）后跟数量胶囊（`portalNavSectionCount`），分区内容放在次级底色的圆角底板（`portalNavSectionBody`）上；底板上的导航行悬停时底色略深，当前行浮起（`light-dark()`：浅色方案为面板色，深色方案为更亮的表面，带细阴影）。Society、My Favorite、Knowledge 收藏与 Chatroom 列表共用 | 分区的成员、排序、折叠状态与数量来源 |
 
 ## 一次面板装配怎样流动
 
@@ -219,3 +226,5 @@ HATG Panel 的初始状态由 `hatg_panel_state.js` 创建；监听分组和 pag
 ## 工作台资源权限与所属项目
 
 工作台目录、内置入口和直接读取均遵循工作台资源的读取权限；内置身份不豁免项目拒绝。所属项目可经 UpdateResource 的 project_ids 修改，须有目标项目管理权限，沿用修订与显式发布流程。
+
+删除所属 Project 时，以工作台当前修订的 project_ids 确定归属。工作台身份、全部修订和修订从表、个人偏好与角色创建请求，与 Project 注销在同一事务中删除；应用构建沿用原资源保留和目录清理机制，讨论 Resident 释放请求持久排队。收藏与搜索索引由 Project 删除回执重试。已移到其他项目的工作台不会因旧发布修订仍引用原项目而删除。仍承担权威业务入口的工作台阻止本次 Project 删除，身份登记事务整体回滚。工作台写入同时检查所属 Project 是否已经注销，拒绝向已删除项目追加工作台。

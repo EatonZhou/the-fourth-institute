@@ -5,33 +5,33 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 13
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:39:22Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T03:39:22Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/runtime_status.py
-  - ${code_root}/management_portal/portal_deployment_router.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/http_portal_session.py
-  - ${code_root}/management_portal/static/portal_component_recovery.js
-  - ${code_root}/management_portal/execution/worker_manager.py
-  - ${code_root}/scripts/tfi_development_runtime.py
-  - ${code_root}/scripts/tfi_release_install.py
-  - ${code_root}/scripts/portal_services.py
-  - ${code_root}/tests/cases/test_portal_runtime_status.py
-  - ${code_root}/tests/cases/test_society_service_status.py
-  - ${code_root}/tests/cases/test_resource_service_status.py
-  - ${code_root}/tests/cases/test_development_runtime.py
-  - ${code_root}/tests/cases/test_portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_portal_session.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_runtime_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_society_service_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_services.py
   related:
   - decision_b1ab45c4b3ec
   - decision_08bb2d9141f9
@@ -88,7 +88,7 @@ Portal 启动、后台服务重启、发布激活或数据库暂时无法读取�
 - **路由器无法取得运行状态时，报告不可恢复。** 读取运行状态的过程本身出错时，路由器返回 `blocked` 和 `terminal: true`，页面停止自动重连，等待运维处理。
 - **组件状态只看实时健康。** 健康检查成功时返回 `ready`；SocietyService 抛出忙碌异常时返回 `busy`；其他失败一律返回 `unavailable`。计划内重启与意外断线在组件状态中没有区别，页面都按暂时不可用处理并自动重试。
 - **页面在组件状态不就绪时再查询一次运行状态。** 运行状态为不可恢复时，页面以它为准停止自动重连；否则按组件状态继续重试。
-- **构建标识跟随进程启动。** 激活先把新标识写入 `config/generation.env`，再重启受影响的组件，新进程启动时才读到它；本次没有重启的组件继续报告原来的标识。
+- **构建标识跟随进程启动。** 激活先把新标识写入 `runtime/deployments/release/generation.env`，再重启受影响的组件，新进程启动时才读到它；本次没有重启的组件继续报告原来的标识。
 - **激活结果以 receipt 为准。** 发布命令在激活开始前就返回 receipt 路径，激活任务结束后才写出 receipt。Git 推送成功或 receipt 尚未写出，都不说明服务已经加载新代码。
 
 ## 运行状态
@@ -140,7 +140,7 @@ ResourceService 没有忙碌状态。
 
 ### 运维查询
 
-在 `code/` 目录运行 `./scripts/portal_services status` 或 `health`（可加 `--instance dev|release`），或调用 ISA `GetPortalStatus`，都经配对运行时读取每个 Web 的 `/api/health`：Web 可连接、`ok` 不为假且报告的实例名与所查实例一致时，该实例的 `ok` 与 `runtime_ok` 为真。结果同时给出 Web 的健康内容、它运行的源码目录、共享源码目录，以及共享后台服务的单元名 `<service_prefix>-resource.service`、`-execution.service`、`-society.service`、`-worker.service`。
+在 `code/` 目录运行 `./scripts/portal_services status` 或 `health`（可加 `--deployment dev|release`），或调用 ISA `GetPortalStatus`，都经配对运行时读取每个 Web 的 `/api/health`：Web 可连接、`ok` 不为假且报告的实例名与所查实例一致时，该实例的 `ok` 与 `runtime_ok` 为真。结果同时给出 Web 的健康内容、它运行的源码目录、共享源码目录，以及共享后台服务的单元名 `<service_prefix>-resource.service`、`-execution.service`、`-society.service`、`-worker.service`。
 
 没有配置 Dev 的独立安装实例返回 `supported: false`，其状态由 `scripts/install_tfi_release status --root <实例安装根目录>` 读取：它要求各服务单元处于运行状态、Web 健康接口报告正确实例且 ExecutionService 与 SocietyService 健康，并要求 Worker 健康文件为 `ok` 且在 60 秒内更新过。
 
@@ -148,11 +148,11 @@ ResourceService 没有忙碌状态。
 
 | 进程 | `PORTAL_BUILD_ID` 的来源 |
 | --- | --- |
-| Release Web、ResourceService、ExecutionService、SocietyService 和 Worker Manager | `scripts/tfi_release_install.py` 为组件生成启动环境时读取 `config/generation.env`；安装时写入本次安装的运行 ID，每次发布激活改写为 `portal-<Release 提交的前 12 位>` |
-| Dev Web | `scripts/tfi_development_runtime.py web` 启动时设为 `dev-<Dev 工作树 HEAD 的前 12 位>` |
-| ExecutionWorker | Worker Manager 每次启动新 Worker 时读取 `PORTAL_EXECUTION_WORKER_GENERATION_ENV` 指向的 `config/generation.env`，Worker ID 中包含该标识 |
+| Release Web、ResourceService、ExecutionService、SocietyService 和 Worker Manager | `management_portal/service_runtime.py` 为组件生成启动环境时读取 `runtime/deployments/release/generation.env`；每次发布激活改写为 `portal-<Release 提交的前 12 位>`，尚无该文件时不设置，进程报告缺省值 `development` |
+| Dev Web | `management_portal/service_runtime.py` 启动时设为 `dev-<Dev 工作树 HEAD 的前 12 位>` |
+| ExecutionWorker | Worker Manager 每次启动新 Worker 时读取实例清单给出的 `runtime/deployments/release/generation.env`，Worker ID 中包含该标识 |
 
-Worker Manager 收到 HUP 时重新读取标识：与当前 Worker 相同就保留当前 Worker，不同才按交接协议换代。因此只改写 `config/generation.env` 不会让任何组件换代，必须重启组件或通知 Worker Manager。
+Worker Manager 收到 HUP 时重新读取标识：与当前 Worker 相同就保留当前 Worker，不同才按交接协议换代。因此只改写 `runtime/deployments/release/generation.env` 不会让任何组件换代，必须重启组件或通知 Worker Manager。
 
 ## 激活记录
 
@@ -189,7 +189,7 @@ Worker Manager 在状态变化和周期检查时原子替换这个文件。主�
 sequenceDiagram
     participant P as tfi_dev.py publish
     participant A as 激活任务（systemd-run）
-    participant G as config/generation.env
+    participant G as runtime/deployments/release/generation.env
     participant S as 受影响组件
     participant M as Worker Manager
     participant R as receipt 与激活记录

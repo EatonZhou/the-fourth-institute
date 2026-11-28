@@ -4,34 +4,34 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 27
+  number: 39
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-08T12:11:37Z"
+  updated_at: "2026-11-27T09:18:20Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/paper_projection.py
-  - ${code_root}/management_portal/paper_store.py
-  - ${code_root}/management_portal/paper_resources.py
-  - ${code_root}/management_portal/paper_detail.py
-  - ${code_root}/management_portal/paper_reviews.py
-  - ${code_root}/management_portal/paper_reading_jobs.py
-  - ${code_root}/management_portal/paper_figure_jobs.py
-  - ${code_root}/management_portal/paper.html
-  - ${code_root}/management_portal/resource_views.py
-  - ${code_root}/tests/cases/test_paper_registration_authors.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/tests/cases/test_paper_store_index.py
-  - ${code_root}/tests/cases/test_paper_library_search.py
-  - ${code_root}/tests/cases/test_paper_registration_upload.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_detail.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reviews.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reading_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_figure_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_views.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_registration_authors.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_store_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_library_search.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_registration_upload.py
   related:
   - decision_1a2730dcd3d1
   - decision_e37f240e186d
@@ -72,7 +72,7 @@ links:
 - **语义检索** 根据自然语言在当前用户可见的 Paper 中排序，运行记录归后台协议。
 - **Collector** 根据研究方向或查询收集并登记论文，任务列表显示进度、所有者和结果，运行归后台协议。用户提交前可以把单次最多收集数量设为 1–50；页面与后端共同限制该范围，实际找到数量与新登记数量分别显示。
 - **Research Workspace 模式** 是中间区域的八个按钮。模式切换只改变当前工作内容，稳定 Paper 身份保持不变。
-- **Reader** 是阅读模式，内部把 Analysis 和 PDF 分为标签页。页面分别保持它们的滚动状态，切换时已挂载 PDF 不会重新加载。
+- **Reader** 在页内并排展示 Analysis 和 PDF 预览，各面板可折叠并保留阅读位置。PDF 面板提供“全屏阅读”，进入覆盖浏览器内容区的独立阅读界面。React 阅读组件和高亮操作只在全屏界面加载和使用。
 - **文本选择菜单** 出现在 Reader 的选区旁。`Add to Chat` 把文字加入聊天草稿；`Translate` 翻译；`Find Ref` 查找引用；`Regist Ref` 登记引用；`Explain` 解释选区。Add to Chat 不自动发送。
 - **登记窗口** 是上传 PDF、观察提取进度和修正元数据的表单。它在正式 Paper 创建前使用临时登记草稿。
 
@@ -108,30 +108,36 @@ Paper 页面的 AI 工作都由一个普通 Lineage 完成，本文称它为 **P
 | 类型 | 属于哪里、怎样共享 | 页面怎样使用 |
 | --- | --- | --- |
 | 语义搜索 Resident | Portal 范围职责 `search.paper` 登记的 Resident，由各页面共用，不属于 Paper Lineage | 页面通过共享的语义搜索提交当前用户、查询和按权限选出的候选论文，规则见 decision_eb066fbea4ed 与 decision_1a2730dcd3d1 |
-| 九个功能 Resident | 属于 Paper Lineage，所有用户共用，不按用户、论文或任务复制；角色键和产物职责统一见 decision_e37f240e186d 的“固定功能对应表” | 页面按钮触发 Lineage 中对应的事件，由 Effect 把本次任务投递给对应 Resident；功能对应表与结果协议见 decision_e37f240e186d |
-| Research Chat Resident | 属于 Paper Lineage，每位用户在每篇论文上各有一个 | 单篇阅读问答只使用当前用户在当前论文上的 Resident；回到同一篇论文时继续原来的对话 |
+| 九个固定功能角色 | 属于 Paper Lineage，所有用户共用，不按用户、论文或任务复制；角色键和产物职责统一见 decision_e37f240e186d 的“固定功能对应表” | 页面按钮触发 Lineage 中对应的事件，由 Effect 把本次任务投递给对应 Resident；功能对应表与结果协议见 decision_e37f240e186d |
+| Research Chat Resident | 新研究槽属于当前用户已有的个人 AMA；旧会话保留原身份并显式转换关联 | 用户选择持续 Resident，切论文更新材料索引，全屏沿用同一选择 |
 
 语义搜索 Resident 所在的 Lineage 是 Portal 的公共搜索服务，不是第二个 Paper Lineage；使用搜索也不带来对那个 Lineage 的管理权限。
 
 ### Research Chat 的身份与可见性
 
-单篇 Research Chat 的唯一业务键为 `(Paper Lineage ID, Paper ID, 当前用户 ID)`。用户首次实际发起该论文的聊天时，在 Paper Lineage 内幂等创建并绑定一个普通 Resident；并发打开、刷新或重新进入不能创建副本。尚未开始聊天时，页面可以显示空会话，不应因浏览论文而批量创建成员。
+Research Chat 的目标由当前用户范围关联持有。新建持续研究槽使用 `paper.research.slots`，用户显式新建后在其已存在的个人 AMA 中创建普通 Resident；缺 AMA、归属不符或权限不足明确失败，绝不回退公共 Paper Lineage。浏览、刷新、读取目录和挂载空会话不创建或迁移身份，也不调用模型。每个 Resident 保留自己的 owned Workspace 与 cwd，材料索引引用用户 AMA 的受控目录；文件与会话权限继续由现有 owner 核验。
 
-第一次使用时，Lineage 中的流程先创建这个 Resident，再把论文上下文和第一个问题投递给它。之后，Paper 页面的 Chat 面板直接显示它的对话，每次发言都走 Portal 统一的聊天发送流程，与在 Society 页面中对话相同。创建、初始化、重试和绑定的流程见 decision_e37f240e186d。
+旧会话保留原 `surface-chat:<用户>:paper:<workspace_key>`、Resident、会话、workspace_key 和 owned Workspace。未转换的共享声明只作为只读迁移来源，查询限于当前用户的 scope；重复 scope、来源缺失、归属失配和关联冲突明确失败。已导出的 `paper.conversations` 是该 scope 的唯一解析权威；残留声明必须与导出回执一致，不能自动选择其中一个。每次查询重新以当前 actor 读取 Resident，撤销授权立即阻止后续访问，导出记录不授予永久可见性。目录仅隐藏明确 forbidden 项并保留引用；不存在和服务不可用分别处理，不笼统吞掉 403/404。
 
-不同用户针对同一 Paper 使用不同 Resident，隔离的是默认聊天目标和各自的会话上下文，不是当前访问权限。Paper 页面不自动绑定其他用户的论文聊天；但权限系统允许读取 Paper Lineage 的人都能在 Society 页面看到这些 Resident、阅读其会话，有输入权限的人可以继续输入并参与对话。页面必须将这种共享团队可见性说明清楚，不能称为私有聊天，也不能在后端按聊天创建者新增用户之间的隐藏或禁止输入规则。
+### 持续研究 Chat、材料索引与用户 cwd
 
-聊天原始绑定用户与实际发送者分别记录。其他用户直接参与一个 Resident 的对话，不改变它在 Paper 页面上属于哪个用户与论文的绑定；消息仍保留真实发送者。以后若引入更细粒度权限，需要另行修改授权协议，不能把尚未提供的隐私能力描述为现有保证。
+每用户可维护一个或多个持续研究 Resident，显式新建、选择或重试。全屏沿用所选身份；切换论文只更新授权材料索引，不切换 Resident、不清空历史或重发初始化。材料索引保存 Paper ID、附件和不可变版本；每次材料读取重新鉴权，移出材料不擦除已存在的会话。Chat/Resident owner 拥有消息、执行和取消，Paper owner 只负责目标关联及材料，正式单篇深读继续使用共享 Deep Read。
 
-未选中单篇 Paper 的集合聊天仍属于同一个 Paper Lineage，以当前用户和明确的集合 workspace 为目标解析上下文，不伪造 Paper ID，也不创建集合专属 Lineage。它不改变单篇聊天的上述业务键。
+### 旧关联的受控转换
+
+转换关联与 MoveResident 是独立操作。前者不移动 Resident、改 cwd、解绑 Workspace、复制历史或调用模型；后者须由相应持权方通过正式 Society 迁移流程执行，完成后核对原身份、owned Workspace 和会话。
+
+1. 原会话所有者以本人 User 身份 POST `/api/workbenches/personal-conversations/export`，提交 `{scope, expected_resident_id}`。服务核对 scope 用户、Resident created_by、当前读取权限及唯一 owned Workspace；缺来源或冲突拒绝。成功保存 exported 用户关联，保留原标识并移除旧 Invocation 同 scope 缓存。重复请求核对相同身份后返回同一关联，不新建身份。
+2. Workbench 编辑者以自己的身份 POST `/api/workbenches/personal-conversations/detach`，提交 `{workbench_id, scope, expected_resident_id}`。服务核对当前 Workbench 写权及所有者导出回执，只删除完全匹配的旧声明；空的非 main 个人 alias 一并移除。其他共享角色仍完整校验，失效则拒绝发布，不需要读取他人 AMA。
+3. 保存成功而发布失败时保留 exported 关联；重入只发布精确的 detach 差异，有其他草稿则拒绝。发布成功后状态为 detached，回执丢失可幂等重入。剩余旧声明为有限迁移库存，不能增加或改写；全部 detached 后该工作台的旧来源读取自然结束。
+
+仅代码发布不执行上述数据转换。没有用户授权时，保留共享旧声明与原会话；须由 lukai 等各所有者完成第一步，再由持权编辑者完成第二步。其他 Resident 的管理和私人 AMA 授权仍按各自正式操作核验。
 
 ### 绑定与删除
 
-九个功能 Resident 在 Paper 页面可以使用时已经绑定好，用户不需要额外“连接团队”。Research Chat Resident 在实际使用时才创建。它们都是普通 Resident，页面的 AI 操作全部通过它们完成。
+九个固定功能角色属于共享 Paper Lineage，共享 Workbench 保存、发布、启用与诊断只依赖这些共享角色和事件。个人声明不作为共享角色或公共调用资格，不要求合法编辑者持有其他用户 AMA 的读取权限。共享角色失效仍拒绝发布；个人关联失效只影响其相应会话。
 
-已绑定的功能 Resident 或聊天 Resident 被删除、移出 Lineage 或解除绑定时，对应操作返回 `projection.resident_unbound`；Paper Lineage 不可用时返回 `projection.lineage_unbound` 或实际的权限错误。服务不会自动新建替代的 Resident、改用其他用户的聊天或改绑到其他 Lineage；第一次创建聊天和恢复已被删除的绑定是两种不同的操作，后者由有 Paper Lineage 管理权限的人明确处理。
-
-删除页面不删除 Paper Lineage、其中的 Resident 或对话；删除论文也不删除已经产生的对话。搜索、筛选、阅读、草稿和不涉及 AI 的文件操作由页面和 Paper 服务直接完成，不经过 Lineage。
+删除页面或论文不删除已经产生的个人研究会话。个人关联解析失败不创建替代 Resident、不选择其他用户会话、不重新投递输入。Google／DeepSeek 翻译仍是独立服务，不因个人 Chat 新增共享翻译角色。
 
 ## 用户完成工作的路径
 
@@ -141,7 +147,9 @@ Paper 页面的 AI 工作都由一个普通 Lineage 完成，本文称它为 **P
 2. 用户输入文本，并按年份、venue、标签、Project 或 folder tree 组合筛选。文本相关性按标题优先、精确标签高于摘要的顺序计算，作者、摘要和其他元数据参加后续匹配。
 3. 页面先显示前 100 条结果，每次“加载更多”再追加 100 条；用户也可以把当前筛选后的列表导出为 Markdown。
 4. 用户选择 Paper。中间区域按需请求 manifest 和指定长期产物，PDF 通过单独受控 URL 加载，不嵌入详情 JSON。
-5. 页面重新加载时会重新读取 Library 和当前 Paper 详情；左右栏折叠状态只影响布局。 页面先取得当前用户身份，再恢复该用户保存的筛选条件、所选论文和阅读模式；恢复后的详情读取不自动启动 AI 研究任务。
+5. 页面先取得当前用户身份，再恢复该用户保存的筛选条件、所选论文和阅读模式。有明确 Paper ID 的直达链接或恢复视图并行读取 Library 与论文详情；目录请求缓慢或失败时，论文仍独立打开，目录区域保留错误与重试入口。PDF 在基础详情就绪后开始加载，分析面板独立等待摘要和分析内容。恢复后的详情读取不自动启动 AI 研究任务。
+
+目录响应到达时保留当前已打开的论文视图，避免再次创建阅读面板。页内与全屏切换保留同一 Reader 文档与批注；布局跟随仍响应容器移动和尺寸变化，但仅在属性或矩形变化时写入 DOM。离开 Reader 模式后保留的隐藏实例不测量文档矩形，也不逐帧重写 hidden、inert 或样式。批注保存与退出失败时保留文档的规则继续有效。
 
 Library 响应还提供 folder tree、可用筛选词表和研究工作流摘要，页面用这些辅助数据组织当前集合。
 
@@ -174,21 +182,44 @@ PDF 入库统一检查内容是否以 `%PDF` 文件头开始，上传、直接�
 
 ### 阅读并把上下文交给 Research Chat
 
-1. 用户选择一篇 Paper 后进入 Reader。页面可以展示 Analysis 或 PDF，并保持两个标签页各自的滚动位置。
+1. 用户选择一篇 Paper 后进入 Reader。页内展示 Analysis 与 PDF 预览，各自保留滚动位置。点击 PDF 面板的“全屏阅读”进入完整阅读界面，退出或按 Esc 返回页内预览并恢复当前 PDF 阅读位置。
 2. 用户选择文本并执行菜单动作。Add to Chat 只填入草稿，由用户决定何时发送。
 3. 选中 Paper 时，页面向规范 Chat Workspace route 发送受控单篇上下文：Paper ID、标题、作者、venue、年份、bundle root、可用文件路径、摘要和 analysis 摘录。
 4. 未选中 Paper 时，页面发送当前 Library collection：模式、查询和筛选，以及数量受控的候选 Paper。
 5. CCF 等尚未登记的目录条目只有在用户显式附加时进入 Chat；它们不会因此获得本地 Paper 身份。
 
-Paper 页面按本文的用户与论文绑定规则解析 Paper Lineage 内的 Research Chat Resident，再组装研究上下文；Chat Workspace/Resident 协议拥有消息、会话和执行生命周期。Translate、Explain、Find Ref 和 Regist Ref 等选区问答复用当前用户的这个聊天 Resident，不新增功能团队或专用翻译成员。
+Paper 页面按本文用户研究槽或保留的旧会话 scope 解析 Research Chat Resident，Chat Workspace/Resident 协议拥有消息、会话和执行生命周期。Add to Chat 保留草稿语义；Explain、Find Ref、Regist Ref 等交互按各自业务入口处理，引用登记仍由业务 owner 校验保存。选区 Translate 的现行 Google／DeepSeek 独立服务路径与聊天分离，不再将所有翻译写成复用 Chat，也不新增共享翻译 Resident。
 
-### 全屏阅读器的 PDF 读取
+翻译可称第十项业务能力，九个共享研究角色仍维持原清单。已授权待上线方案仅发送翻译指令、原文、源／目标语言、显式术语和格式要求，默认只返回译文；去除 Portal 通用 system、身份、协作、历史、工作区及工具目录。通过正式 Model API／Chat adapter 和统一 prompt owner 构造，不在 Paper 直读密钥。专用 MT 若只支持单 user，则按正式参数传语言与术语，不额外添加 system。
 
-全屏阅读使用 Zotero Reader，页内预览沿用 PDF.js。
+Dev 已交付 material_task_instructions 和配方 v2，最终 wire 替身验证通过，尚未发布、加载。新配方进入账号私有缓存键，已受理 v1 继续原配方恢复，Google 协议不变；缓存命中或 Preview 不作为生产送达证明。保留鉴权、文档版本、取消、执行绑定及真实 provider/model 记录。Kimi 订阅 verified 翻译实验已永久取消；旧创建/翻译入口明确拒绝，既有绑定仅供只读检查。缓存不再创建或查询实验专用结果表，不接受内部 verified 准备及复用证明接口；历史 verified 任务仍禁止成功发布，授权且租约有效的失败记录可完成。普通 Model API 翻译与该实验分别管理，供应商上线状态以实际发布回执为准。
+
+### 全屏阅读与个人批注
+
+全屏入口使用固定提交 04795bfbafd55600e042d62e05f9a4147458ae53 的 Zotero Reader，维护独立可重现保存契约补丁；仅全屏启用，页内预览继续使用 PDF.js。宿主在实际页面渲染后确认近期阅读，同次嵌入式与全屏共享确认身份，退出后重新打开形成新的阅读确认。React 宿主关闭前先提交焦点编辑再等待公开 flushAnnotations，失败保留修改和交互，不销毁文档。
+
+附件由已登记 Paper manifest 定向解析；显式 POST open 才按需导入单篇不可变版本，保留原 PDF 与历史版本，不扫描迁移全库。个人批注绑定认证账号、Paper、附件 ID 和不可变版本；服务端使用 revision CAS 与同正文 operation_id 回执重放，替换与批注提交共用权威锁，替换后拒绝旧版本写入。所有请求核验 expected principal，POST 同源校验；客户端不能指定文件路径或其他账号。旧 PDF.js 高亮与阅读位置不自动迁移，不宣称跨引擎恢复。
+
+Paper 注销通过 Reader 删除意图协调，注销事实不明不清理，活跃对象失败后可解除遗留冻结；既有目录维护恢复有界意图，bundle 队列唯一负责物理删除。无 Reader 数据的普通 Paper 删除不建 Reader 表或目录。全屏 API 为 POST /paper/api/reader/open、GET/POST /paper/api/reader/annotations、GET /paper/api/reader/pdf，构建资源由 protected /paper/reader-assets/ 提供。回退旧全屏构建时保留批注回执和附件版本，不自动回收。
 
 全屏阅读器的 `POST /paper/api/reader/open` 可用 `Prefer: return=minimal` 取得当前认证账号与固定的 Paper、附件 ID 和不可变版本。宿主并行读取该版本的个人批注与第一段 PDF，批注初始状态就绪后才开放编辑。PDF.js 通过 `GET /paper/api/reader/pdf` 按页面需要取段，服务端对有效范围返回 `206` 和 `Content-Range`，越界返回 `416`。兼容服务若对首段请求返回完整 `200`，宿主以该响应作为完整文档打开。
 
 每个 PDF 请求独立验证当前认证账号、expected principal、Paper 访问权和附件版本，响应使用 `private, no-store`。同次阅读的所有分段都绑定打开时的版本。替换附件后，仍有权限的用户可读取已保留的旧版本；权限撤销、版本不可用或后续分段与打开时的长度和范围不一致时，读取返回失败。批注继续绑定该账号与文档版本，替换后旧版本写入被拒绝，关闭仍需等待批注保存成功。
+
+### 历史 PDF.js 全屏接口（保留数据，不再作为默认宿主）
+
+全屏阅读覆盖浏览器内容区，默认按可用宽度显示 PDF。React 仅承担全屏外壳，通过同源 iframe 加载固定版本的 Mozilla PDF.js 完整 Viewer。文字选择附近的高亮按钮、点击高亮后的颜色与删除工具、撤销、搜索及缩放复用 Viewer 原生交互。页内 PDF 保持公共预览器，不加载 React 或高亮工具。关闭全屏前保存修改，退出后恢复页内阅读位置并释放渲染和订阅。
+
+高亮是当前认证账号的个人阅读状态，按账号、稳定 Paper ID、PDF fingerprint 和高亮 UUID 保存于共享 presentation 存储。记录保留原文及各页归一化矩形，可附带经过校验的 PDF.js 原生高亮几何数据，以恢复颜色、旋转及手绘。旧矩形记录打开时转换成可编辑标记，但不写回；只有实际修改才升级保存格式。缩放、窗口变化或刷新后按页内坐标恢复；不同 PDF fingerprint 不混用标记。无文字层的扫描 PDF 可以阅读和手绘，文字高亮需要文本层。
+
+读取、新增和删除高亮都校验当前 Paper viewer 权限；身份来自认证上下文，不能通过请求指定其他账号。只读论文用户可以保存自己的高亮，高亮不修改原 PDF 或资源权限。逐条幂等写入避免覆盖其他高亮。个人状态载入前禁止编辑。原生编辑立即显示，界面区分待保存与已同步；保存失败保留当前修改并提供重试，退出保存失败则留在阅读器，不把失败显示为成功。删除账号时清理其个人高亮。
+
+Viewer 绑定当前 Paper，不允许通过本地打开或拖放替换文档。Portal 个人存储只接收高亮，未接入个人存储的批注、签名、图片等编辑入口隐藏。PDF 原文件内嵌注释与个人高亮分开管理。
+
+`GET /paper/api/highlights?id=&document=` 返回当前账号对指定 Paper 和 PDF fingerprint 的高亮。
+`POST /paper/api/highlights` 使用 `paper_id`、`document` 和 `operation`：
+新增或更新为 `add`，携带 `highlight:{id,text,rects:[{page,x,y,width,height}],native?:[...]}`；
+删除为 `delete`，携带高亮 `id`。页码从 1 开始，矩形按页宽高归一化到 0–1。可选 `native` 仅接受高亮类型、对应页码、有限数字坐标、颜色、透明度、厚度及有大小上限的文字四边形或手绘点，不存储任意动作或脚本。
 
 ### 替换 PDF、只删 PDF 或删除 Paper
 
@@ -207,6 +238,8 @@ Paper 页面按本文的用户与论文绑定规则解析 Paper Lineage 内的 R
 新增收藏必须验证调用者对目标 Paper 的当前读取权限；只读用户也能维护自己的收藏，无须论文 contributor 权限。身份仅从服务端认证上下文取得，忽略请求自报用户。取消收藏只操作调用者的个人记录，因此论文被删除或权限收回后仍可清理自己的失效收藏。
 
 “只看收藏”与文本、年份、venue、tag、project、Today、Collector 和语义搜索结果共同过滤；它与当前可见论文取交集，保留原有相关性分数和顺序，不为收藏额外提升排名。Library 返回当前用户的 `favorite_ids` 供各入口显示；失效收藏 ID 可以保留，但不会使不可见论文的元数据进入结果。并发收藏写入由持久状态事务串行化，避免覆盖其他论文或其他用户的更新。
+
+近期阅读和收藏列表按有限批次读取当前用户可见的论文索引。索引中的 JSON 记录可存于历史 TEXT 列或 JSONB 列；查询在 SQL 表达式中统一转换为 JSONB 后执行筛选与排序，不要求页面读取先迁移已有列。一次索引查询内的多批读取使用数据库统一的只读快照边界；事务隔离级别在任何查询执行前设置，兼容独立连接池与按 schema 共享的连接池。分页和个人记录不会绕过论文的当前访问检查。
 
 ## 设计点
 
@@ -286,3 +319,7 @@ Contributor 使用 `POST /paper/api/papers/assets/retry`，提交详情中的 `{
 Paper 页面与 Library API 的 URL 身份参数固定为 `paper`、`semantic` 和 `collector`；前后端不接受 `paper_id`、`search`、`semantic_id` 或 `collector_id` 别名。
 
 登记成功并打开论文后，地址栏立即以 `paper` 参数保存返回的 Paper ID，与在 Library 中选择论文使用同一套地址同步规则。刷新页面或复制地址后仍能打开同一篇论文。
+
+## 分析 v0 与短摘要
+
+中文短摘要作为 Reader 分析面板的 v0 阅读内容，在尚无 Analysis 正文时显示“分析 v0 · 短摘要”。存在深读正文时展示该正文。v0 直接读取 summary.md，不复制到 analysis.md、不标记 analysis_ready，也不把短摘要计入完成深读的论文数。顶部详情不重复展示摘要。分析正文隐藏受控生成头部，面板显示简洁来源及 token 用量，技术定位字段按需展开。

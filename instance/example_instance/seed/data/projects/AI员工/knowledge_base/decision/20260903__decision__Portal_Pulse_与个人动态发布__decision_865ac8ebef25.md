@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 23
+  number: 25
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-14T10:43:20Z"
+  updated_at: "2026-11-26T14:14:23Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"

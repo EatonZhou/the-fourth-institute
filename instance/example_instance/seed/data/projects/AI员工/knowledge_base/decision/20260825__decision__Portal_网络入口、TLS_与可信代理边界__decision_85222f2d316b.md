@@ -4,33 +4,33 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 20
+  number: 22
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-06T01:17:38Z"
+  updated_at: "2026-11-24T16:26:00Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_5286e5d339cf"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_common/portal_network.py
-  - ${code_root}/management_portal/http_admin.py
-  - ${code_root}/management_common/instance_manifest.py
-  - ${code_root}/tests/cases/test_portal_network_settings.py
-  - ${code_root}/scripts/portal_user.py
-  - ${code_root}/scripts/portal_service_units.py
-  - ${code_root}/management_portal/portal_password_reset.py
-  - ${code_root}/management_portal/portal_deployment_registry.py
-  - ${code_root}/management_portal/portal_deployment_router.py
-  - ${code_root}/scripts/tfi_development_runtime.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/tests/cases/test_portal_deployment_router.py
-  - ${code_root}/tests/cases/test_portal_security_repair_wave1.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_manifest.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_network_settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_user.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_service_units.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py
   related:
   - decision_850e6248d680
   - decision_99bb5dc0f96b
@@ -41,13 +41,14 @@ links:
   - decision_fb910c43ab07
   - decision_3fe3cca8fd95
   - decision_34158fdd4078
+  - decision_c904b005080d
   supersedes: []
   derived_from: []
 ---
 
-# Portal 网络入口、TLS 与可信代理边界
+# 外部访问 Portal 的网络入口规范
 
-Portal 可以从 TFI Portal 主机所在的局域网访问，也可以经受控的公网入口访问。公网请求依次经过边界网关、加密隧道、主机 Nginx 和 Portal Router，最后到达主机上的某个 Portal 实例。本文说明请求经过哪些节点、每个节点负责什么、Router 怎样选择实例和转发请求，以及应用可以信任哪些网络信息。登录身份和业务权限由 Portal 应用检查，见 decision_3fe3cca8fd95。
+Portal 可以从 TFI Portal 主机所在的局域网访问，也可以经受控的公网入口访问。公网请求依次经过边界网关、加密隧道、主机 Nginx 和 Portal Router，最后到达主机上的某个 Portal 实例。本文说明请求经过哪些节点、每个节点负责什么、Router 怎样选择实例和转发请求，以及应用可以信任哪些网络信息。登录身份和业务权限由 Portal 应用检查，见 decision_3fe3cca8fd95。宿主机及其上托管进程向外访问公网与内网的出口边界见 decision_c904b005080d。
 
 ## 基本概念
 
@@ -99,7 +100,7 @@ Router 按下面的顺序为每个请求选择实例：
 
 1. **账号安全相关的请求总是交给 Dev。** 包括 `/api/auth/passkeys/`、`/api/auth/password-reset/`、`/api/account/` 下的接口，以及 `/forgot-password`、`/reset-password` 和账号设置页面的脚本与样式。这样同一次安全操作不会跨越两个版本不同的实例。
 2. **已登录的用户使用自己保存的实例偏好。** 偏好必须属于当前用户、指向当前登记的实例；否则忽略。
-3. **没有有效偏好时使用默认实例。** 显式 `PORTAL_ROUTER_DEV_USERS` 或站点配置 `router_dev_users` 名单（未配置时为空）中的用户默认使用 Dev，其他用户默认使用 Release；默认实例不可用时依次改用 Release、Dev。
+3. **没有有效偏好时使用默认实例。** 显式 `PORTAL_ROUTER_DEV_USERS` 或站点配置 `deployment.router.dev_users` 名单（未配置时为空）中的用户默认使用 Dev，其他用户默认使用 Release；默认实例不可用时依次改用 Release、Dev。
 4. **未登录时，`/login` 与 `/login/verify` 交给 Dev，其他请求交给 Release。**
 
 - **用户可以读取和修改自己的实例偏好。** 接口 `/__portal_router/preference`：`GET` 返回默认实例、当前偏好、实际生效的实例和可选实例列表；`POST` 提交 `{"deployment": "<部署 ID>"}`，只接受当前登记的实例。未登录返回 401，请求体超过 4096 字节返回 413，不支持的方法返回 405。
@@ -162,12 +163,14 @@ Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，�
 
 ## 站点网络设置
 
-网络设置文件由安装程序按目标配置写入（`scripts/tfi_instance_config.py` 生成 `config/network.env`），部署层的 `management_common.portal_network` 负责读取；Portal 管理只读显示，不提供修改入口。配置文件按显式 `PORTAL_NETWORK_CONFIG`、站点 `deployment.network_config`、当前服务账号的 `~/.config/tfi/portal-network.env` 顺序定位；不探测旧产品目录，也不隐式读取另一实例的配置。需要沿用既有部署文件时，由部署者显式指定路径。指定路径必须为绝对路径，Dev、Release、Router 与进程启动器使用同一个站点文件。文件权限为 0600，可能包含代理认证信息，不进入源码、诊断响应或普通日志。
+监听范围与入口端口由当前实例的 `instance.json` 中 `network.bind`、`network.entry_port` 决定；允许网段通过站点配置读取。Portal 管理的“网络设置”页显示访问地址与访问范围，并提供出站代理的手动设置。保存代理不改变监听、端口、允许网段、Nginx、TLS、域名或防火墙。对于启用宿主机默认隧道出口的部署（如 dirty-base），出站默认不配置 HTTP/HTTPS 代理环境变量，宿主机出站与受控直连规则以 decision_c904b005080d 为准。
 
-访问设置由 `PORTAL_ACCESS_MODE`（`local` 或 `remote`）和 `PORTAL_PORT`（1024–65535 的整数）组成；默认端口为 18084。尚无显式模式时保留原 `--bind`/`--allow-network` 启动与旧网段兼容；已有旧网段不会被启动参数覆盖，读取以 `legacy_restriction` 标记它。写入显式模式后按新模式与端口运行；读取不转换历史限制。配置缺失按本机范围处理；非法配置被拒绝，不能静默扩大访问范围。
+出站代理的唯一配置入口是 `management_common.portal_network`，文件为当前实例 实例根目录下的 `secrets/network.env`。文件权限为 0600，可能包含代理认证信息，不进入源码、诊断响应或普通日志。保存使用文件锁与同目录临时文件原子替换，保留其他配置项和注释；校验失败、版本冲突或替换失败时保留原文件。
 
-出站代理包括 HTTP、HTTPS、通用代理和逗号分隔的不走代理地址：每个协议为空时使用通用代理，全部为空表示明确直连。文件中没有代理键时，读取既有 Provider 出口文件与服务环境；有代理键时，文件以 `PORTAL_NETWORK_<变量名>` 保存各项原值，并以大小写环境变量保存有效值。HTTP/HTTPS 的通用回退只影响有效环境，页面仍显示原值。
+代理表单提供“使用服务环境”和“手动设置”。手动设置包括 HTTP、HTTPS、统一代理和逗号分隔的不使用代理地址。HTTP、HTTPS 留空时采用统一代理；全部代理 URL 留空表示明确直连。恢复服务环境时移除文件中的代理配置项，沿用 Provider 出口文件与服务环境。文件以 `PORTAL_NETWORK_<变量名>` 保存各项原值，并以大小写环境变量保存有效值；HTTP/HTTPS 的统一代理回退只影响有效环境，页面仍显示原值。
 
-部署渲染器在每个服务已有 EnvironmentFile 后追加此可选文件，文件中的代理作用于随后启动的服务；运行中的服务需要重启才会使用新环境。Resident 新进程和 Provider 登录进程在启动时读取已保存代理，保留既有身份与凭据隔离；文件变化不会重启已运行的 AI 会话。此配置不修改 Nginx、TLS、域名或防火墙。
+管理 API 仅接受已登录的 Portal 管理员，以当前会话认证，不采用请求正文或外层 actor 参数自报身份。GET `/api/admin/network` 返回 `access={mode,port,urls}`、`proxy={http,https,all,no_proxy}`、`proxy_source=environment|saved` 和 `revision`。POST 同一路径接受且仅接受 `{proxy,expected_revision}`：proxy 为完整四字段字符串对象时保存手动设置，为 null 时恢复服务环境。HTTP 写请求沿用管理入口的同源校验；无管理员身份返回 403。revision 包含配置文件与当前代理来源，过期保存返回 409，提示重新读取；无效字段或 URL 返回 400，内部读写失败返回不包含路径、认证信息等细节的 500。
 
-管理 API 只接受已登录的 Portal 管理员，不采用请求正文或外层 actor 参数自报身份。GET `/api/admin/network` 返回 `access={mode,port,urls,legacy_restriction}`、`proxy={http,https,all,no_proxy}` 和 `proxy_source=environment|saved`；无管理员身份返回 403，读取错误返回不含内部细节的 500。Portal 没有修改网络设置的接口。
+前端按需读取，编辑时保留草稿，保存期间禁用编辑及重复提交；保存失败保留输入，成功后采用服务端返回的新值与 revision。重新读取或关闭未保存页面前确认丢弃修改。界面不提供修改监听范围或端口的提交字段。
+
+部署渲染器在每个服务已有 EnvironmentFile 后追加此可选文件，文件中的代理作用于随后启动的服务；运行中的服务需重启后使用新环境。Resident 新进程和 Provider 登录进程在启动时读取已保存代理，保留既有身份与凭据隔离；保存代理不会重启已运行的 AI 会话。

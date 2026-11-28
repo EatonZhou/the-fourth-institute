@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 12
-  created_at: '2026-09-03'
+  number: 13
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:55:23Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-06T09:43:08Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_ccb14c2755ad"
 importance: 8
 metaness: 1
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_command_palette.js
-  - ${code_root}/management_portal/static/portal_command_registry.js
-  - ${code_root}/management_portal/static/portal_navigation.js
-  - ${code_root}/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_palette.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_registry.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_navigation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
   related:
   - decision_741b04821171
   - decision_8dc6b3d03ca7
@@ -73,6 +73,14 @@ Portal 全局资源搜索是每个业务页面都可以使用的资源入口。�
 - **打开资源前，先确认它的当前地址。** Portal 旧资源入口和直接地址会向服务端解析当前 URL；外部 URL 直接导航。
 - **地址解析失败时，仍尝试打开原链接。** 404 表示地址无法解析，其他错误也不会完全阻断已有 URL；面板回退资源结果自带的目标。
 - **一次资源激活期间忽略重复点击。** 导航成功后由页面卸载结束状态；没有可用目标时恢复可激活状态。
+
+### 在当前页面预览结果
+
+可预览的结果项提供右键菜单“在preview里打开标签页”。菜单绑定被右键的结果地址，使用共享 Preview 文件菜单和 `mode: "new-tab"` 请求现有宿主；原有文档及草稿保留，已有同一目标按宿主标签页规则激活。宿主接管后关闭搜索浮层；没有可用宿主时保留搜索并提示无法打开。普通单击、方向键和 Enter 仍执行原页面导航。
+
+资源是否支持预览由统一资源引用组件的能力规则决定；Resident、Lineage 等导航型资源不提供此菜单。预览仍经当前身份的资源引用和正文读取接口，权限拒绝、失效地址和不支持的格式由现有 Preview 错误与下载展示处理，不把结果摘要或路径当作正文或额外授权。菜单打开后身份变化使该次预览动作失效。
+
+搜索浮层中的右键菜单使用共享浮层管理：跟随触发控件所在弹层的层级，Escape 优先关闭菜单，再关闭搜索；不另设独立层级或预览页面。
 
 ### 权限范围
 

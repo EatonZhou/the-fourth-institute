@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-24'
 version:
-  number: 44
+  number: 47
   created_at: "2026-09-24"
   created_by:
     user: ""
     agent: "resident_403556d33f74"
-  updated_at: "2026-11-04T07:43:56Z"
+  updated_at: "2026-11-26T12:15:33Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
@@ -113,7 +113,7 @@ Release 快进、推送和激活排队之前，发布器检查两棵树下所需
 
 ## 激活与边界
 
-实例的 `config/development.json` 登记两棵源码树、两个内部 Web 端口与公共路由端口；部署登记列出真实可用的 Dev/Release 入口。路由沿用同一套登录凭据和用户偏好，切换后同一 Resident、会话和资源继续可用。界面不能仅显示两个按钮却把它们指到同一个 Web。
+实例清单 `instance.json` 的 `deployments` 登记两棵源码树和两个内部 Web 端口，`network.entry_port` 是公共路由端口；部署登记列出真实可用的 Dev/Release 入口。路由沿用同一套登录凭据和用户偏好，切换后同一 Resident、会话和资源继续可用。界面不能仅显示两个按钮却把它们指到同一个 Web。
 
 共享服务按代码职责选择更新；Worker 使用已有平滑换代机制，保留执行 ID 与在途输入。普通发布不重启 PostgreSQL、NATS 或 Provider 账号服务，不创建或恢复旧数据库。独立单元测试使用隔离夹具；这种隔离不改变本站两个 Web 共用业务状态的设计。
 

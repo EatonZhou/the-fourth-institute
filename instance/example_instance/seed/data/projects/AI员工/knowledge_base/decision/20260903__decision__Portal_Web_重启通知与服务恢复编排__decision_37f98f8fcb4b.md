@@ -5,38 +5,38 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 17
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T18:14:27Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-31T18:14:27Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/web_server.py
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/management_portal/notifications/realtime_lifecycle.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/static/portal_events.js
-  - ${code_root}/management_portal/static/portal_theme.js
-  - ${code_root}/management_portal/portal_deployment_router.py
-  - ${code_root}/scripts/portal_services.py
-  - ${code_root}/scripts/tfi_development_runtime.py
-  - ${code_root}/scripts/tfi_release_install.py
-  - ${code_root}/management_common/service_shutdown.py
-  - ${code_root}/management_portal/society_service/lineage_program_polling.py
-  - ${code_root}/management_portal/society_service/lineage_program_terminal_reconciliation.py
-  - ${code_root}/management_portal/society_service/coordinator.py
-  - ${code_root}/tests/cases/test_service_shutdown.py
-  - ${code_root}/tests/cases/test_portal_asgi.py
-  - ${code_root}/tests/cases/test_web_server.py
-  - ${code_root}/tests/cases/test_portal_services.py
-  - ${code_root}/tests/cases/test_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/realtime_lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/service_shutdown.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_polling.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_terminal_reconciliation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/coordinator.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_service_shutdown.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_development_runtime.py
   related:
   - decision_ab9880dc4c9d
   - decision_6e230393221c
@@ -56,7 +56,7 @@ Portal 在发布新代码、Dev 加载源码修改或运维修复时，需要重
 
 ## 基本概念
 
-- **Web**：向浏览器提供页面、HTTP API 和实时连接的网页进程。Dev 的 Web 是 `<前缀>-dev-web.service`，Release 的 Web 是 `<前缀>-web.service`，用户入口 `<前缀>-router.service` 按用户的选择把请求转给其中之一。
+- **Web**：向浏览器提供页面、HTTP API 和实时连接的网页进程。Dev 的 Web 是 `<前缀>-dev-web.service`，Release 的 Web 是 `<前缀>-web.service`，用户入口 `<前缀>-gateway.service` 按用户的选择把请求转给其中之一。
 - **受控重启**：由配对运行时 `scripts/tfi_development_runtime.py` 执行的重启。`./scripts/portal_services restart`、`./scripts/portal_services request-restart` 和 ISA `RestartPortal` 使用它的按组件重启，`tfi_dev.py publish` 使用它的发布激活。控制面知道哪些单元被重启，并在重启后检查 Web 健康。进程崩溃、断电或网络中断不经过控制面，浏览器靠同样的恢复探测发现新进程。
 - **实时连接**：浏览器与 Web 之间保持打开的事件流（`/api/events`），Web 通过它把页面数据变化和通知推送给浏览器。
 - **实时连接开关**（`RealtimeConnectionLifecycle`）：Web 进程内的一个对象，记录当前是否接受新的实时连接，并持有一个结束信号。Web 停止时开关关闭、信号发出。

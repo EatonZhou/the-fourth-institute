@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 37
-  created_at: '2026-09-04'
+  number: 39
+  created_at: "2026-09-04"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T01:59:01Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-26T14:31:30Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/application_bindings.py
-  - ${code_root}/management_portal/resource_lineages.py
-  - ${code_root}/management_portal/discussion_residents.py
-  - ${code_root}/management_portal/service_invocation_contract.py
-  - ${code_root}/management_portal/society_service/service_invocation_store.py
-  - ${code_root}/management_portal/society_service/service_invocation_domain.py
-  - ${code_root}/management_portal/shared_search_invocation.py
-  - ${code_root}/management_portal/resident_handoff.py
-  - ${code_root}/tests/cases/test_business_execution_handoff.py
-  - ${code_root}/tests/cases/test_resident_invocation_backend_binding.py
-  - ${code_root}/tests/cases/test_resident_invocation_wait.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/application_bindings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_lineages.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/discussion_residents.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/service_invocation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/service_invocation_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/service_invocation_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_invocation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_handoff.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_business_execution_handoff.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_invocation_backend_binding.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_invocation_wait.py
   related:
   - decision_2fe6fd5367fb
   - decision_eb066fbea4ed

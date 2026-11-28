@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 4
+  number: 5
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-05T02:06:37Z"
+  updated_at: "2026-11-10T12:28:37Z"
   updated_by:
     user: ""
-    agent: "resident_62dbdb2288fb"
+    agent: "resident_6d2f1e2db936"
 importance: 7
 ai_generated: true
 links:
@@ -58,6 +58,8 @@ metaness: 3
 - 用户在门面清空此前对话上下文后，门面的 `context_reset_at` 同时终止这段 AMA 历史投影。快照、分页和按消息 ID 查找或引用均遵守该边界，旧 `personal-history:<ordinal>` 令牌失效；已存在清空标记的门面也直接适用。清空后新增的门面对话照常展示和分页，AMA 原始对话保留在原入口。
 
 ## 路由与偏好
+
+微信和 Telegram 的个人门面消息采用 [手机助手](/r/decision_d09c55133f12) 的专用直达规则：首条消息按既有生命周期准备唯一手机助手，问答和引用仍回原成员，其余交手机助手；网页 Solo/Mute 不改变这个选择。平台自动准备此固定成员是手机渠道功能的一部分，不扩展 steward 自主调整其他成员的权限。下面的 Router 偏好适用于网页消息。
 
  只有一个成员时，Router 脚本直接转交，不调用模型。多个成员时，Router 在通用规则之外遵循个人助手规则：同一话题交给上一轮答复的成员，用户换话题、点名或要求改派时才重新选择；个人偏好和改派纠正优先于职责相似度；没有明显更合适的成员时交给 AMA，AMA 接受自由对话。个人偏好里的外部 Resident 不能作为内部转交目标。
 

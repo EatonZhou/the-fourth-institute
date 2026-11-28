@@ -1,18 +1,18 @@
 ---
 kb_id: concept_00ef3c3e03a7
 type: concept
-project: AI员工
+project: "AI员工"
 created_at: 2026-01-26
 version:
   number: 1
-  created_at: '2026-01-26'
+  created_at: "2026-01-26"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-19T10:16:44Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-19T10:16:44Z"
   updated_by:
-    user: tfi-exported-user
-    agent: ''
+    user: "weihao"
+    agent: ""
 importance: 9
 ai_generated: false
 links:

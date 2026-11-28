@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 28
-  created_at: '2026-09-03'
+  number: 30
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:39:10Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-12T18:53:32Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_2e9ea0072551"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/execution/worker_manager.py
-  - ${code_root}/management_portal/execution/worker.py
-  - ${code_root}/tests/cases/test_execution_worker_manager.py
-  - ${code_root}/tests/cases/test_execution_worker_handover.py
-  - ${code_root}/management_portal/execution/runtime.py
-  - ${code_root}/management_portal/execution/provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_worker_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_worker_handover.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
   related:
   - decision_25eb93d803a4
   - decision_850e6248d680
@@ -42,7 +42,7 @@ ExecutionWorker 是实际领取并运行模型执行的进程；WorkerManager �
 
 ## 对象与状态
 
-- **代际（generation）**：一代 Worker 对应的代码版本。WorkerManager 读取 `PORTAL_EXECUTION_WORKER_GENERATION_ENV` 指向的 `runtime/deployments/release/generation.env` 中的 `PORTAL_BUILD_ID`，每次激活发布都会改写这个文件；读不到时使用 WorkerManager 启动环境里的 `PORTAL_BUILD_ID`。
+- **代际（generation）**：一代 Worker 对应的代码版本。WorkerManager 读取实例清单给出的 `runtime/deployments/release/generation.env` 中的 `PORTAL_BUILD_ID`，每次激活发布都会改写这个文件；读不到时使用 WorkerManager 启动环境里的 `PORTAL_BUILD_ID`。
 - **Worker ID**：由配置前缀、代际、WorkerManager 进程 ID 和启动序号组成，例如 `<前缀>:<代际>:<pid>:<序号>`。每启动一个新 Worker，序号加一。
 - **Worker 状态**：
   - `standby`：已经登记，等待健康检查，还不能领取新工作。
@@ -100,6 +100,8 @@ WorkerManager 是一个常驻循环，每 0.5 秒检查一次：有没有收到�
 
 旧 Worker 通过 `scheduler.handover.prepare` 在有效资格下保存交接恢复点。只有恢复点可以使用时结果才是“就绪”；还没有输入已接收或可恢复的证据时，不会把原任务改写成猜测性的 `continue`。用户已经取消时，按取消流程收尾。
 
+恢复准入同时核对 Provider 的实际能力，不能仅凭 session ID、turn ID 或旧的 `resumable=true` 判断运行中轮次可接管。Runtime 生成恢复点与 Scheduler 的准备、释放及失租恢复共用此判定；Scheduler 优先使用不可变执行请求中的 Provider，兼容缺少 Provider 字段的旧恢复点。已持久完成的结果可以补交；尚未完成且适配器不支持接回同轮的执行（如 Antigravity ACP）由旧 Worker 在原资格下续租、排空；正常滚动换代保留有效租约，显式停服仍遵守退出预算。超过预算或进程实际中断后保留结果不确定语义，不发送原输入来伪造恢复。
+
 交接恢复点记下原 Worker、Provider 会话和精确的那一轮。Codex、Claude Code、Kimi Code、DSH 和 OpenCode 的计划交接均保留 Provider 中正在运行的一轮，准备结果为“无需中断”；旧 Worker 解除跟随，新 Worker 接回同一 turn。不能用 `turn/interrupt` 代替解除跟随：模型的工具等待被中断，不证明原生子进程或副作用已经停止。真正的用户停止仍走精确中断；已经发出的控制请求须返回后才释放资格，避免迟到的请求影响新的一轮。Runtime 保留执行内容和恢复位置，计划移交不产生失败或取消终态。
 
 每项执行退出后，旧 Worker 调用 `scheduler.requeue`，保留原请求和恢复点，释放原领取令牌。Scheduler 在释放事务中再次检查取消；已经有停止请求且 Provider 仍可能运行时，先进入待中断队列，由下一位 Worker 中断后收敛为 `cancelled`；没有 Provider 工作时直接取消。新 Worker 用新的令牌恢复同一个执行，旧 Worker 之后的写入都会被拒绝。
@@ -143,7 +145,9 @@ Worker 在本地记录租约截止时间。与 Scheduler 的连接中断超过�
 
 ## 进程退出与故障兜底
 
-WorkerManager 让旧 Worker 进入退出流程时，先在 Scheduler 中把它标为 `draining`，由既有领取和控制等待唤醒 Worker，执行持久交接；不向 Provider 后代发送停止信号来代替交接。退出等待默认 180 秒（`PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS`，最少 1 秒），超时后再给 30 秒宽限（`PORTAL_EXECUTION_WORKER_KILL_GRACE_SECONDS`，最少 1 秒），仍未退出就强制结束所拥有的 Worker 进程树。这个期限只约束遗留任务和卡住的进程，正常的逐项交接不需要等到它。
+WorkerManager 让旧 Worker 进入退出流程时，先在 Scheduler 中把它标为 `draining`，由既有领取和控制等待唤醒 Worker，执行持久交接；不向 Provider 后代发送停止信号来代替交接。普通排空等待默认 180 秒（`PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS`，最少 1 秒），超时后再给 30 秒宽限（`PORTAL_EXECUTION_WORKER_KILL_GRACE_SECONDS`，最少 1 秒），仍未退出就强制结束所拥有的 Worker 进程树。
+
+正常 Worker 滚动换代时，已经发出而不能重新接回的轮次，在原 Worker 仍持有有效租约时不受普通排空期限截断。Worker 发布 `owner_bound_executions`，每项仅含 execution_id 和从当前本地租约截止时间换算的 lease_expires_at；资格丢失、租约过期、后端完成或可恢复结果已持久化后不再报告。Manager 必须核对健康文件的结构版本、Worker ID、build_id、PID 和有限且未到期的租约时间，才保留该旧进程。过时或损坏的健康信息不能无限延长生命周期。旧 Worker 在等待期间继续续租并更新健康，不领取新工作。显式进程退出、Manager 自身退出或整站停止仍使用原有整体有界预算，不能以此延期。
 
 生命周期控制 RPC（draining、handover、unregister）不等待服务重启：连接不可用立即返回，单次响应等待最多 2 秒；Manager 整体退出时还受同一个剩余退出预算约束，不能在截止之后再发起请求。整站停服在同一 systemd 事务内提交所有停止任务，按依赖关系先退出 Worker，再停止 ExecutionService，避免退出清理依赖已经关闭的服务。
 

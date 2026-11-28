@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-10-02'
 version:
-  number: 43
-  created_at: '2026-10-02T15:40:00Z'
+  number: 53
+  created_at: "2026-10-02T15:40:00Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_86d81a32a7eb
-  updated_at: '2026-10-27T12:55:35Z'
+    user: "ET"
+    agent: "resident_86d81a32a7eb"
+  updated_at: "2026-11-26T14:27:11Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/chatroom_backend.py
-  - ${code_root}/management_portal/static/portal_chatroom_view.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/chatroom_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chatroom_view.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
   related:
   - decision_edc470e09f5a
   - decision_b1ab45c4b3ec

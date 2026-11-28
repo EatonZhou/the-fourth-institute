@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 51
+  number: 53
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-02T03:42:55Z"
+  updated_at: "2026-11-12T18:47:05Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -149,11 +149,15 @@ Implementation 的字段：
 | `GET /test/api/demo?case_id=`、`GET /test/api/demo-frame` | 登录 | Live 演示定义和沙盒演示页面 |
 | `GET /test/api/run?run_id=` | 登录 | 一条运行记录 |
 | `GET /test/api/tau/residents?module=` | 登录 | TAU 模块 Resident 状态（见 `decision_c953eab654cd`） |
+| `GET /test/api/tau/admission` | 登录 | TAU 准入状态：Society 持有的 `tau` 应用目标配置（含 `admission_paused` 与修订号）和当前用户是否可以管理（`can_manage`，即是否 Portal 管理员） |
 | `POST /test/api/preview` | 登录 | 预览运行计划 |
 | `POST /test/api/run` | 已通过接口认证 | 启动运行 |
 | `POST /test/api/run/cancel` | 运行发起者 | 取消运行 |
 | `POST /test/api/runs/delete` | 已通过接口认证 | 删除已结束的报告 |
 | `POST /test/api/tau/resident/rotate`、`/configure` | 已通过接口认证 | 轮换或配置 TAU 模块 Resident（见 `decision_c953eab654cd`） |
+| `POST /test/api/tau/admission` | Portal 管理员 | 暂停或恢复接收新的 TAU Campaign：请求体 `paused`（布尔值）和 `expected_revision`；暂停不影响已经开始的运行，创建 Campaign 的持久受理在共享准入锁内核对该配置 |
+| `POST /test/api/tau/cleanup/retry` | 运行发起者 | 恢复终态模块组的团队回收：请求体 `run_id`、`group_id`（见 `decision_c953eab654cd`） |
+| `POST /test/api/tau/delivery/settle` | 运行发起者 | 结算一次明确被拒绝而仍待定的投递：请求体 `run_id`、`group_id`、`case_id`、`request_id`（见 `decision_c953eab654cd`） |
 
 错误的通用含义：条目、实现或运行不存在返回 `404`，权限不足返回 `403`，输入无效（包括目录校验错误）返回 `400`，其他异常返回 `500`。
 
@@ -220,6 +224,7 @@ Implementation 的字段：
 | 文件 | 内容 |
 | --- | --- |
 | `tau-residents.json` | TAU 模块与 Resident 的绑定 |
+| `target.json` | TAU 的测试目标（schema `tfi.portal-test-target.v1`）：明确选定的受测 Dev 部署及其期望的运行 `build_id`；缺失或无效时 TAU 不可用。环境变量 `PORTAL_TEST_TARGET_FILE` 可指定其他路径；该文件不入 Git |
 | `runs.json` | 运行索引（schema `tfi.portal-test-run-index.v1`），每条运行一行摘要 |
 | `runs/<run_id>.json` | 每条运行的完整记录 |
 | `run-artifacts/<run_id>/` | 本地运行每组的完整输出和 `results.jsonl` 测试事件；历史 TAU 用例的证据 |
@@ -264,6 +269,10 @@ Portal 的真实状态目录（当前运行用户的 `~/.local/state/tfi-portal`
 ### Live 演示定义
 
 条目的 `live` 定义有两种模式：`direct` 在登记的本地真实页面执行具名适配器步骤，必须声明 `risk: "read-only"`、`adapter`、`adapter_version: 1` 和非空的 `direct_steps`（每步有 `capability`）；`sandbox` 在隔离的沙盒页面中回放 `steps`（每步有 `action`）。两种模式的 `target` 都必须是站内路径。`GET /test/api/demo` 返回登记的演示定义，未知条目返回 `404`，没有演示或定义无效返回 `400`；`GET /test/api/demo-frame` 返回沙盒页面，并附带禁止外部连接、表单和子框架的内容安全策略。演示的页面呈现见 `decision_f2a6a5dd4646`。
+
+### 运行记录恢复与维护
+
+Run 文件是真值，摘要索引不能单独证明终态或清理完成。恢复在同一锁内检查每条选中 Run，完成本地失联收尾并生成无主接续集合；已有执行身份保护与原生执行单元互斥保持。批量维护先选终态未完成的资源清理，域动作在记录锁外执行；回执提交时重新核对当前 Run，保留并行字段并跳过已删除、活跃或已完成项。先提交每条记录，再一次提交索引；跨文件写入失败由后续真值扫描恢复。 连续相同清理失败不重复追加诊断摘要，但仍实际重试并报告失败。回执及详情未变化时不重写真值；索引修复独立于回执是否变化，真实记录变更仍遵守记录先写、批末提交索引的顺序。目录删除仍以已提交的持久清理意图为前提。
 
 ### 一次测试的流程
 

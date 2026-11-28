@@ -118,6 +118,7 @@ Article 未安装时，不读取 Article 登记、不发现或登记稿件，也
 - **用户注销一个 Repo 或 Article 时，领域实现把它的全部路径写入忽略记录。** 后台以后不会把用户刚刚注销的目录重新登记回来。
 - **用户手动登记一个路径时，领域实现按正式流程清除该路径的忽略记录。** 清除忽略不能越过目录清理占位或复活已注销身份；是否可登记仍由目录责任方核验。
 - 忽略记录保存在 PostgreSQL 资源登记表的 `auto_registration_ignore` 集合，新写入的格式标识为 `tfi.resource-auto-ignores.v1`；已有忽略记录继续读取，不因标签更名而重写。当前命名与部署配置规则见 decision_15aab18c0ab3，每项包含资源类型、规范路径、被注销资源的统一 ID 和写入时间。
+- **忽略记录只保护仍然存在的目录。** 每轮核对在有可用 Project 根目录时，先删除指向已不存在目录的忽略记录；之后在同一路径重新建立的目录按新目录处理。被删除的记录写入报告的 `pruned_suppressions`。
 
 ### 无效的 Git 标记会被报告
 
@@ -145,6 +146,7 @@ Article 未安装时，不读取 Article 登记、不发现或登记稿件，也
 | `project_count` | 本轮扫描的 Project 数量 |
 | `registered` | 本轮新登记的 Repo 与 Article 的统一 ID |
 | `removed` | 本轮注销的失效或误分类 Repo 的统一 ID |
+| `pruned_suppressions` | 本轮因目录已不存在而删除的忽略记录 |
 | `skipped_articles` | 不能作为 Article 登记的目录及原因 |
 | `invalid_git_markers` | 无法解析为仓库的 `.git` 位置及原因 |
 | `resource_errors` | 验证、登记或注销失败的资源，包括资源类型、ID 或路径、操作和错误说明 |

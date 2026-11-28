@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 43
+  number: 44
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-05T04:04:00Z"
+  updated_at: "2026-11-05T04:15:52Z"
   updated_by:
     user: ""
     agent: "resident_dbcd3920b7cc"
@@ -247,7 +247,7 @@ SocietyService 按数据一致性边界保护提交；锁种类、取锁顺序�
 
 协调器根据持久的 Resident 工作、生命周期操作与 Program 恢复候选接续未完成工作；Program 的恢复候选与时间唤醒分开维护，不以启动时全量扫描所有 Lineage 代替恢复索引。Event 投递、结算及协调器唤醒与重试语义见 decision_4adcc1ff2f2c。
 
-- **同一时刻只有一个实例为定时 Event Source 唤醒 Lineage。** Dev 与 Release 共用 Lineage 数据，为到期的 `time.reached` 等定时来源唤醒 Lineage 的工作只由持有 LineageData 中“定时租约”的协调器执行；租约有效期 90 秒，持有者每 30 秒续约，持有者停止后另一个实例接手，两个实例因此不会同时对同一个 Lineage 做定时对账。设置 `PORTAL_LINEAGE_TIMER_INSTANCE` 时，只有名称相同的实例有资格持有租约。已经耗尽触发次数的来源和计划时间已过的来源不再登记唤醒时间，到期的工作由当次对账或重试处理。
+- **同一时刻只有一个实例为定时 Event Source 唤醒 Lineage。** Dev 与 Release 共用 Lineage 数据，为到期的 `time.reached` 等定时来源唤醒 Lineage 的工作只由持有 LineageData 中“定时租约”的协调器执行；租约有效期 270 秒，持有者每 30 秒续约，持有者停止后另一个实例接手，两个实例因此不会同时对同一个 Lineage 做定时对账。设置 `PORTAL_LINEAGE_TIMER_INSTANCE` 时，只有名称相同的实例有资格持有租约。已经耗尽触发次数的来源和计划时间已过的来源不再登记唤醒时间，到期的工作由当次对账或重试处理。
 - **进入队列的消息立即派发自己的 Event。** 消息被 Resident 接受后，SocietyService 通知协调器；协调器为每条消息在单独的工作线程（8 个）中派发它引起的 `resident.message_received` Event，并随后对这个 Lineage 做一次对账，确保派发失败时 Event 仍会产生。Family Router 因此在消息到达时立即开始路由，多条消息并行路由（decision_44cf587c1721）。没有派发入口时，协调器只请求对这个 Lineage 对账。对账只依据已经保存的 Event、claim、lease、终态和当前图代次推进安全的步骤，不凭内存推测外部动作是否已经发生。协调器的执行、生命周期和取消三类工作各使用 8 个工作线程，同一对象的重复唤醒合并为一次；Resident 终态归并失败时，30 秒后重试。周期清理默认每 300 秒一次（`PORTAL_LINEAGE_HOUSEKEEPING_SECONDS`，最短 60 秒），每次最多检查 128 条已过期的执行活动轨迹。
 
 ### 健康

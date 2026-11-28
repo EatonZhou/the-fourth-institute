@@ -65,6 +65,7 @@
 - [资源类型注册：声明文件、提供者绑定与管理页](/r/decision_355ed742bca5)
 - [Tool 资源：工具的统一身份、目录与 Resident 选择](/r/decision_68ec875f4384)
 - [Resident 稳定身份、成员归属与字段边界](/r/decision_0f57656a2acd)
+- [Resident 构成与配置协议](/r/decision_80631c81d464)
 - [Principal 五层组织、Project 层 Lineage、导航与 Knowledge 收藏](/r/decision_3e07c6d35cac)
 - [Resident 输入、执行与 Conversation 运行架构](/r/decision_edc470e09f5a)
 - [Portal Resident Invocation 的共享业务调用与结果收敛](/r/decision_725dedbe89b2)

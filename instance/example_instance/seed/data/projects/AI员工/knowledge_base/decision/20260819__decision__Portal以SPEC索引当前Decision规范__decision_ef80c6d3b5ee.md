@@ -18,8 +18,8 @@ metaness: 5
 ai_generated: false
 links:
   source:
-  - ${code_root}/SPEC.md
-  - ${code_root}/core_skills/tfi-agent-rule/portal-development.md
+  - /opt/tfi/the-fourth-institute-dev/code/SPEC.md
+  - /opt/tfi/the-fourth-institute-dev/code/core_skills/tfi-agent-rule/portal-development.md
   related:
   - decision_34158fdd4078
   supersedes: []

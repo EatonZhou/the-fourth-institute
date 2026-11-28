@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 17
-  created_at: '2026-10-18T14:45:00Z'
+  number: 20
+  created_at: "2026-10-18T14:45:00Z"
   created_by:
-    user: tfi-exported-user
-    agent: resident_667111522609
-  updated_at: '2026-10-27T12:48:59Z'
+    user: "ET"
+    agent: "resident_667111522609"
+  updated_at: "2026-11-26T14:31:30Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_common/resource_identity.py
-  - ${code_root}/config/resource-types/device.json
-  - ${code_root}/config/resource-types/_registry.json
-  - ${code_root}/management_portal/resources/resource_types.py
-  - ${code_root}/management_portal/resources/service.py
-  - ${code_root}/management_portal/resources/providers/__init__.py
-  - ${code_root}/management_portal/static/portal_management_resource_types.js
-  - ${code_root}/management_portal/static/portal_management.js
-  - ${code_root}/management_portal/static/portal_nav.js
-  - ${code_root}/management_portal/static/resource_tabs.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/resource_identity.py
+  - /opt/tfi/the-fourth-institute-dev/code/config/resource-types/device.json
+  - /opt/tfi/the-fourth-institute-dev/code/config/resource-types/_registry.json
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_types.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management_resource_types.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_tabs.js
   related:
   - decision_4a9ba5dfada6
   - decision_15aab18c0ab3
@@ -49,7 +49,7 @@ ID 语法、地址解析和打开地址仍由 decision_4a9ba5dfada6 规定；资
 
 - **资源类型（type）**：统一 ID 中下划线之前的部分，例如 `repo`、`decision`。分类（category）为 `resource`（独立资源）或 `knowledge_entry`（知识库条目）。
 - **类型声明（declaration）**：描述一个类型的 JSON 文件，位于仓库 `config/resource-types/<类型>.json`，一个类型一个文件。
-- **提供者（provider）**：实现一个类型行为的模块，位于 `management_portal/resources/providers/`，负责登记机制、修改、撤销登记、地址解析、正文读取与专用动作。统一登记政策来自类型声明，`GetResourceType.registerable` 合成声明政策与提供者机制；`updatable`、`unregisterable` 与 `actions` 来自提供者。
+- **提供者（provider）**：实现一个类型行为的模块，位于 `management_portal/resources/providers/`，负责登记机制、修改、撤销登记、地址解析与正文读取。统一登记政策来自类型声明，`GetResourceType.registerable` 合成声明政策与提供者机制；`updatable` 与 `unregisterable` 来自提供者。
 - **类型注册表（`ResourceTypeRegistry`）**：进程内读取全部声明的组件，负责校验 ID、给出类型元数据。
 - **类型状态**：`enabled`（启用）、`disabled`（停用）、`not_installed`（未安装：声明存在，提供者所属功能未包含在本次部署中）。
 - **实例**：某个类型下已登记的一个资源；数量来自资源索引。
@@ -63,7 +63,7 @@ ID 语法、地址解析和打开地址仍由 decision_4a9ba5dfada6 规定；资
 - **新增类型只需要一个声明文件和一个提供者模块。** 资源索引、Resource 页面的类别导航、权限方案的资源树和 `RegisterResource` 都从声明读取类型，代码中没有第二份类型列表。
 - **声明与提供者不一致时按原因区分。** 声明的 `unit` 所标记功能已包含而提供者模块缺失或无法导入时，ResourceService 拒绝启动；对应功能未包含时，类型记为未安装，服务正常启动。
 - **统一登记的政策与实现机制分别检查。** 声明的 `registerable` 决定 User 是否可通过 `RegisterResource` 登记；mutation 提供者的 `register` 是实现机制。List/Get 顶层有效 `registerable` 等于声明为 true 且按需装载后的提供者具有 `register`，未安装类型为 false，不能因提供者尚未装载而误报 false。声明 true 却没有机制属于声明完整性错误，由覆盖全部声明的定向测试拦截。类型通过已安装、已启用检查后，声明 false 即返回 `resource_type.not_registerable`，即使提供者有登记机制也不放行；chatroom、paper、search 等仍由各自专用指令创建。
-- **声明原文与有效能力分别返回。** `ListResourceTypes.types[].declaration` 与 `GetResourceType.declaration` 是原始声明的独立副本，供完整只读 JSON 展示，不受顶层能力合成覆盖。`updatable`、`unregisterable` 与 `actions` 继续由提供者给出；页面能力展示使用顶层有效值，原文展示使用 `declaration`。
+- **声明原文与有效能力分别返回。** `ListResourceTypes.types[].declaration` 与 `GetResourceType.declaration` 是原始声明的独立副本，供完整只读 JSON 展示，不受顶层能力合成覆盖。`updatable` 与 `unregisterable` 继续由提供者给出；页面能力展示使用顶层有效值，原文展示使用 `declaration`。
 
 ### 状态
 
@@ -77,7 +77,7 @@ ID 语法、地址解析和打开地址仍由 decision_4a9ba5dfada6 规定；资
 
 - **Portal 管理新增“资源类型”分栏。** 表格列出类型、分类、标题、状态、实例数、提供者与所属功能、目录位置、是否可登记；可按分类和状态筛选。点开一行显示类型声明全文。
 - **管理员在这里启用或停用类型。** 停用前显示该类型的实例数和它出现的页面，确认后生效；未安装的类型只能查看。
-- **启用与停用需要“Portal 运维”节点的 admin，查看需要对“共享”的 viewer。** 权限系统关闭时任何已登录 User 可用。
+- **启用与停用、查看分别需要对“共享”的 admin 和 viewer。** 权限系统关闭时任何已登录 User 可用。
 - **只有查看权限的用户也能打开资源类型分栏。** 页面隐藏用户管理和类型启停入口，读取类型无需先请求用户管理数据；服务端拒绝一次启停请求后，当前分栏也隐藏写操作。
 - **状态版本冲突时刷新当前类型并提示重试。** 用户再次操作时使用刷新后的版本；页面不自动覆盖其他人的修改。
 - **类型状态改变后，当前页面的资源导航同步更新。** 已停用和未安装的类型不参与类别生成；页面附加在类别栏中的操作控件保持原有节点与交互状态。
@@ -93,7 +93,7 @@ ID 语法、地址解析和打开地址仍由 decision_4a9ba5dfada6 规定；资
   "category": "resource",
   "title": {"zh": "设备", "en": "Device"},
   "description": "A managed device. Servers and independently schedulable GPUs...",
-  "provider": "management_portal.resources.providers.device:DeviceProvider",
+  "provider": "management_portal.resources.providers.device:install_resolver",
   "catalog_section": "device",
   "catalog_order": 60,
   "registerable": true,
@@ -121,8 +121,8 @@ ID 语法、地址解析和打开地址仍由 decision_4a9ba5dfada6 规定；资
 
 本页通过 `ListResourceTypes`、`GetResourceType` 读取声明与状态，通过 `SetResourceTypeEnabled` 更新启停状态。三条指令由 ResourceService 执行；正式参数、返回结构、`expected_version` 信封与冲突回执统一由资源指令规范 decision_ad3e21094f14 定义，并由 `GetInstructionSchema` 提供当前机器契约。本文保留声明、安装/启停政策和管理页行为，不再维护第二份 ISA 参数表。
 
-`SetResourceTypeEnabled` 的授权规则由权限方案规范 decision_600ae27b0538 与资源指令规范 decision_ad3e21094f14 统一说明。当前正式 ISA 声明与内建方案实际要求 `@shared` 的 admin，与上文管理页要求“Portal 运维”admin 的规则存在偏差，需另行核对并修正；本次正文整理不改变该管理规则或授权行为。类型的不可登记、停用或未安装是资源域拒绝原因；它们如何映射为 ISA 错误及调用方怎样识别，见 decision_ad3e21094f14。
+`SetResourceTypeEnabled` 的授权规则由权限方案规范 decision_600ae27b0538 与资源指令规范 decision_ad3e21094f14 统一说明：正式 ISA 声明与内建方案对“共享”要求 `@admin`，与管理页的启停规则一致。类型的不可登记、停用或未安装是资源域拒绝原因；它们如何映射为 ISA 错误及调用方怎样识别，见 decision_ad3e21094f14。
 
 ### Workspace 的注销能力
 
-Workspace 的提供者注册 unregister 回调，`GetResourceType("workspace")` 与 ResourceService capabilities 同源返回 `unregisterable=true`，`registerable=false` 保持不变。能力表示入口存在，不代表调用者获授权；注销仍要求目标 Workspace 的 `@admin`，并执行未被使用及无嵌套登记检查。目录删除范围、拒绝原因与事务边界见 decision_8838269736d3；ISA 契约见 decision_ad3e21094f14。
+Workspace 的提供者注册 unregister 回调，`GetResourceType("workspace")` 与 ResourceService capabilities 同源返回 `unregisterable=true`，`registerable=false` 保持不变。能力表示入口存在，不代表调用者获授权；注销仍要求目标 Workspace 的 `@admin`；使用它的绑定被解除，其目录内的嵌套登记随注销级联，不因被使用或有嵌套登记而拒绝。目录删除范围与事务边界见 decision_4aa13bc21e8e 与 decision_8838269736d3；ISA 契约见 decision_ad3e21094f14。

@@ -4,37 +4,37 @@ type: decision
 project: AI员工
 created_at: '2026-09-20'
 version:
-  number: 60
-  created_at: '2026-09-20'
+  number: 65
+  created_at: "2026-09-20"
   created_by:
-    user: ''
-    agent: resident_8be5b285cc4b
-  updated_at: '2026-11-01T03:39:18Z'
+    user: ""
+    agent: "resident_8be5b285cc4b"
+  updated_at: "2026-11-26T19:40:45Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_user_avatar.js
-  - ${code_root}/management_portal/static/portal_resident_avatar.js
-  - ${code_root}/management_portal/static/portal_avatar_editor.js
-  - ${code_root}/management_portal/static/portal_resident_menu.css
-  - ${code_root}/management_portal/avatar_store.py
-  - ${code_root}/management_portal/avatar_database.py
-  - ${code_root}/management_portal/static/settings.js
-  - ${code_root}/management_portal/static/portal_management.js
-  - ${code_root}/management_portal/static/portal_nav.js
-  - ${code_root}/management_portal/static/portal_scope_menu.js
-  - ${code_root}/management_portal/static/principal_backpack.css
-  - ${code_root}/management_portal/static/principal_backpack.js
-  - ${code_root}/management_portal/web_isa.py
-  - ${code_root}/management_portal/http_account.py
-  - ${code_root}/management_portal/user_avatar.py
-  - ${code_root}/management_portal/resident_avatar.py
-  - ${code_root}/management_portal/http_principal_backpack.py
-  - ${code_root}/management_portal/principal_backpack.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_avatar.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_avatar.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_avatar_editor.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_menu.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/avatar_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/avatar_database.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_scope_menu.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_backpack.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_backpack.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_account.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_avatar.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_avatar.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_principal_backpack.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/principal_backpack.py
   related:
   - decision_b820faf42218
   - decision_22227d0ad075

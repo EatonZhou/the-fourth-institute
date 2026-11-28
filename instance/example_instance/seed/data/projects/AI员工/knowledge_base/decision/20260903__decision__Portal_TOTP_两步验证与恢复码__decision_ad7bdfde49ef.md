@@ -5,24 +5,24 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 9
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:55:50Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-27T12:55:50Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/portal_two_factor.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/static/settings.js
-  - ${code_root}/tests/cases/test_portal_two_factor.py
-  - ${code_root}/tests/cases/test_security_wave3.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave3.py
   related:
   - decision_6c3d74a9bc9d
   - decision_34158fdd4078

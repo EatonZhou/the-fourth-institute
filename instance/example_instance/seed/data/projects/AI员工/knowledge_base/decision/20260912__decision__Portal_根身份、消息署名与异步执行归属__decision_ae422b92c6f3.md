@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-09-12'
 version:
-  number: 18
-  created_at: '2026-09-12'
+  number: 21
+  created_at: "2026-09-12"
   created_by:
-    user: ''
-    agent: resident_8be5b285cc4b
-  updated_at: '2026-10-30T08:30:41Z'
+    user: ""
+    agent: "resident_8be5b285cc4b"
+  updated_at: "2026-11-20T03:09:22Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_2e9ea0072551"
 importance: 7
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/society_service/lineage_program_terminal_reconciliation.py
-  - ${code_root}/management_portal/static/portal_chat_workspace.js
-  - ${code_root}/management_portal/society_service/lineage_subgraph.py
-  - ${code_root}/management_portal/society_service/lineage_program_effect_execution.py
-  - ${code_root}/management_common/operation_identity.py
-  - ${code_root}/management_portal/hatg/kernel.py
-  - ${code_root}/management_portal/execution/agent_data_store.py
-  - ${code_root}/management_common/principal.py
-  - ${code_root}/management_portal/society_service/lineage_domain.py
-  - ${code_root}/management_portal/society_service/lineage_resident_controls.py
-  - ${code_root}/management_portal/society_service/resident_domain.py
-  - ${code_root}/management_portal/execution/contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_terminal_reconciliation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_subgraph.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_effect_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/operation_identity.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/kernel.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/principal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_resident_controls.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
   related:
   - decision_4adcc1ff2f2c
   - decision_fb910c43ab07
@@ -63,7 +63,7 @@ Portal 用 `Principal`（身份）表示一个参与者。一个身份由类型�
 
 ## 一次操作的身份
 
-一次操作的身份记为 `OperationIdentity`（新写入格式 `tfi.operation-identity.v1`，读取仅接受该精确格式），包含三个身份：
+独立序列化的 `OperationIdentity` 使用精确的 `tfi.operation-identity.v1` 格式。Lineage Event 的内嵌 `identity` 按 [事件协议](decision_4adcc1ff2f2c) 精简编码，读取后还原为同一操作身份。操作身份包含三个身份：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -83,6 +83,9 @@ Portal 用 `Principal`（身份）表示一个参与者。一个身份由类型�
 | `sender` | 实际发出者：用户、Resident，或生成系统消息的服务 |
 | `producer` | 保存这条消息的服务 |
 | `initiated_by` | 可选。有可靠的因果信息时，记录促成这条消息的身份，例如 Lineage 中的 Effect 投递消息时记录本次运行的发起者 |
+| `channel` | 可选。消息经外部聊天渠道到达时记录渠道，例如 `{"kind":"weixin"}`、`{"kind":"telegram"}`。只由声明该渠道的受信服务入口（Telepus，decision_e1f177f05e4c）写入，指令参数和正文不能设置；Family 门面转交请求时沿用原请求的渠道。渠道不改变发出者和权限 |
+
+`management_common/principal.py` 校验 `channel` 仅含已知 `kind`。`hatg/contracts.py` 的 `InstructionContext.channel` 经内部客户端与服务间传输交给 `society_service/isa/conversation.py`；Web 与 Harness 入口不从请求参数或正文填入该字段。投递通过 `ResidentDeliveryContext` 写入新消息的 `origin`，已签名的新消息不能改换渠道。历史消息重放保留原有署名，不回填渠道，也不修改热表结构。Family 从已核验的原请求读取渠道，转交不会改换根身份。验证见 `tests/cases/test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
 
 消息的 `author_id` 是发出者的 ID，用于查询和展示；它与 `origin.sender` 不一致时，这条消息被拒绝写入。
 
@@ -111,7 +114,7 @@ Lineage 中很多工作不是由人当场发起的：定时触发的事件源、
 - **Event 分开保存观察对象和身份。** `subject_resident_id` 只说明 Event 观察的是哪个 Resident，例如“这个 Resident 完成了一轮工作”，它不是执行身份。手动触发的 Event 在 `identity` 中保存发起者的操作身份。
 - **Effect 使用经过验证的事件身份调用指令。** 有 User 发起者时以该 User 为调用者，按该 User 自己的权限检查；没有 User 的 Resident 后续事件以实际执行的 Resident 为调用者，按它当前的权限检查。Portal 服务转发完成事件时保留已验证的来源；自主观察使用 Portal 的内部服务身份记录事实，该身份不成为接收工作的 Resident 的权限来源（decision_4adcc1ff2f2c）。
 - **Resident 完成一轮工作引起的 Event 由 Portal 服务分发。** `principal` 为 Portal 服务，`initiated_by` 保留请求该轮工作的 User 或 Resident。Family 的对外投递继续通过门面；Effect 根据 `initiated_by` 检查业务权限。
-- **User 是所有运行入口的可选身份。** Lineage 可设置 `run_as_principal: {kind: user, id: TFI portal}`；未配置时自动事件正常激活，Resident 使用自身身份与自身权限执行。Resident 接收的工作一律按它自己的权限判定，不借用发送方、发起者、创建者、Leader、owner 或服务的权限；需要额外权限时由持有者签发临时凭证（decision_b820faf42218）。通过 `UpdateLineage` 修改可选 User 时沿用管理权限：调用者可以指定自身 User，由管理员按自身权限指定其他有效 User，并保存审计。显式配置的账号失效、配置格式错误或权限不足仍然失败；清除配置后恢复自身身份执行。
+- **User 是所有运行入口的可选身份。** Lineage 可设置 `run_as_principal: {kind: user, id: weihao}`；未配置时自动事件正常激活，Resident 使用自身身份与自身权限执行。Resident 接收的工作一律按它自己的权限判定，不借用发送方、发起者、创建者、Leader、owner 或服务的权限；需要额外权限时由持有者签发临时凭证（decision_b820faf42218）。通过 `UpdateLineage` 修改可选 User 时沿用管理权限：调用者可以指定自身 User，由管理员按自身权限指定其他有效 User，并保存审计。显式配置的账号失效、配置格式错误或权限不足仍然失败；清除配置后恢复自身身份执行。
 - **算子和循环的后续操作由完成判断的 Resident 发出。** Proposal 算子或循环组件请某个 Resident 给出判断后产生的后续操作，发出者是这个 Resident，原来的 Event 继续作为因果来源。
 - **排队的调用在重放前重新校验身份。** 等待投递的调用保存了原来的操作身份。重放时，系统重新确认原操作身份仍有权管理这个 Lineage，并确认实际执行的 Resident 仍是它的成员。缺少可信身份的旧调用不会被重放，需要调用者重新发起；恢复程序不补造身份。
 

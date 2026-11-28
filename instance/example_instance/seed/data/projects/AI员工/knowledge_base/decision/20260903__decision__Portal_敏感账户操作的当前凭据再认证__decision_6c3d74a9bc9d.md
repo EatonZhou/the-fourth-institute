@@ -5,27 +5,27 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 10
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:52:12Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-01T18:11:02Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_24014e2b9bf6"
 importance: 5
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/portal_access_control.py
-  - ${code_root}/management_portal/portal_two_factor.py
-  - ${code_root}/management_portal/portal_passkeys.py
-  - ${code_root}/management_portal/static/settings.js
-  - ${code_root}/tests/cases/test_portal_access_control.py
-  - ${code_root}/tests/cases/test_portal_two_factor.py
-  - ${code_root}/tests/cases/test_portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_passkeys.py
   related:
   - decision_3fe3cca8fd95
   - decision_3bce8b455a3c

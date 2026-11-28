@@ -5,14 +5,14 @@ project: AI员工
 created_at: '2026-09-10'
 version:
   number: 1
-  created_at: '2026-09-10'
+  created_at: "2026-09-10"
   created_by:
-    user: ''
-    agent: resident_72f9ac2db8f0
-  updated_at: '2026-09-09T16:24:58Z'
+    user: ""
+    agent: "resident_72f9ac2db8f0"
+  updated_at: "2026-09-09T16:24:58Z"
   updated_by:
-    user: ''
-    agent: resident_72f9ac2db8f0
+    user: ""
+    agent: "resident_72f9ac2db8f0"
 importance: 5
 ai_generated: false
 links:

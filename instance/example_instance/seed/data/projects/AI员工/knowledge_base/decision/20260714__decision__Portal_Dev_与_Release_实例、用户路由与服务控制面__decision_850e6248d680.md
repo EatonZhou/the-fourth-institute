@@ -4,52 +4,52 @@ type: decision
 project: AI员工
 created_at: '2026-07-14'
 version:
-  number: 62
-  created_at: '2026-07-14'
+  number: 63
+  created_at: "2026-07-14"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:39:06Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-26T10:19:52Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/scripts/tfi_development_runtime.py
-  - ${code_root}/scripts/tfi_dev.py
-  - ${code_root}/scripts/portal_services.py
-  - ${code_root}/scripts/portal_services
-  - ${code_root}/scripts/tfi_release_install.py
-  - ${code_root}/scripts/tfi_release_platform_linux.py
-  - ${code_root}/scripts/tfi_instance_config.py
-  - ${code_root}/scripts/tfi_instance_manager.py
-  - ${code_root}/scripts/tfi_shutdown.py
-  - ${code_root}/scripts/portal_source_layout.py
-  - ${code_root}/management_common/instance_config.py
-  - ${code_root}/management_common/portal_paths.py
-  - ${code_root}/management_common/instance_paths.py
-  - ${code_root}/management_common/loaded_modules.py
-  - ${code_root}/management_common/portal_network.py
-  - ${code_root}/management_common/file_lock.py
-  - ${code_root}/management_common/service_socket.py
-  - ${code_root}/management_portal/__init__.py
-  - ${code_root}/management_portal/portal_deployment_router.py
-  - ${code_root}/management_portal/portal_deployment_registry.py
-  - ${code_root}/management_portal/web_server.py
-  - ${code_root}/management_portal/web_isa.py
-  - ${code_root}/management_portal/hatg/catalog/environment.py
-  - ${code_root}/management_portal/hatg/socket_rpc.py
-  - ${code_root}/management_portal/execution/service_lifecycle.py
-  - ${code_root}/management_portal/test_framework/dev_target.py
-  - ${code_root}/tests/cases/test_development_runtime.py
-  - ${code_root}/tests/cases/test_portal_services.py
-  - ${code_root}/tests/cases/test_portal_deployment_router.py
-  - ${code_root}/tests/cases/test_instance_config.py
-  - ${code_root}/tests/cases/test_tfi_shutdown.py
-  - ${code_root}/tests/cases/test_portal_shared_source_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_dev.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_platform_linux.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_instance_config.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_instance_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_shutdown.py
+  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_source_layout.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_config.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_paths.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_paths.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/loaded_modules.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/file_lock.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/service_socket.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/environment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service_lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/test_framework/dev_target.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_instance_config.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_tfi_shutdown.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_shared_source_bootstrap.py
   related:
   - decision_ab9880dc4c9d
   - decision_08bb2d9141f9
@@ -60,7 +60,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # Portal Dev 与 Release 部署、用户路由与服务控制面
 
 Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 运行共享开发工作树中的最新代码，Release 运行最后一次发布的代码。两个入口共用同一个数据库和同一组后台服务。本 Design 说明这些进程由哪些 systemd 用户服务组成、各自从哪棵源码树加载代码、浏览器请求怎样被送到其中一个入口，以及运维人员和 Agent 怎样通过服务控制面读取状态、按组件重启，并在发布后激活新代码。

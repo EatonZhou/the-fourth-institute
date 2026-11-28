@@ -38,12 +38,12 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 31
+  number: 32
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-14T10:44:26Z"
+  updated_at: "2026-11-26T14:12:48Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"

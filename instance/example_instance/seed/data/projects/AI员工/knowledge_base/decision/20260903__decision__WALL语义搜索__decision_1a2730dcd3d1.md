@@ -5,29 +5,29 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 16
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-31T01:59:55Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-31T01:59:55Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/society_service/service_invocation_domain.py
-  - ${code_root}/management_portal/static/wall.js
-  - ${code_root}/management_portal/wall_backend.py
-  - ${code_root}/management_portal/semantic_search_surfaces.py
-  - ${code_root}/management_portal/shared_search_invocation.py
-  - ${code_root}/management_portal/shared_search_adapter.py
-  - ${code_root}/management_portal/board_semantic_search_backend.py
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/tests/cases/test_shared_search_adapter.py
-  - ${code_root}/tests/cases/test_search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/service_invocation_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/wall.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/wall_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/semantic_search_surfaces.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_invocation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/board_semantic_search_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_search_identity_backend.py
   related:
   - decision_6591e7793116
   - decision_6e230393221c

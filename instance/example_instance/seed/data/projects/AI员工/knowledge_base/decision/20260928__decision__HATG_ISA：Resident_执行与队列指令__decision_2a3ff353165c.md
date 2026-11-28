@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 52
+  number: 55
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-19T08:46:56Z"
+  updated_at: "2026-11-26T16:51:46Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -53,7 +53,7 @@ Resident 执行指令控制 Resident 当前在做什么：查看它是否在工�
 | --- | --- | --- | --- |
 | `ListResidentStates` | 否 | 读取一个或多个 Resident 的状态与可用操作 | 对 `resident_ids` 有 @viewer |
 | `GetInputState` | 否 | 读取一条消息的处理状态 | 对 `resident_id` 有 @viewer |
-| `SetIntakeOpen` | 是 | 打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。 | 对 `resident_id` 有 @contributor；对 `resident_ids` 有 @contributor |
+| `SetIntakeOpen` | 是 | 打开或关闭 Resident 的接单开关。打开后等待中的消息按顺序开始执行；关闭后新消息只排队不执行，当前工作继续完成。 | 对 `resident_ids` 中的每个 Resident 有 @contributor |
 | `CancelInput` | 是 | 停止一条消息：执行中的停止，等待中的撤回，已结束的保留结果 | 对 `resident_id` 有 @contributor |
 | `CancelSubagent` | 是 | 停止当前执行中的一个子 agent，父轮次继续 | 对 `resident_id` 有 @contributor |
 

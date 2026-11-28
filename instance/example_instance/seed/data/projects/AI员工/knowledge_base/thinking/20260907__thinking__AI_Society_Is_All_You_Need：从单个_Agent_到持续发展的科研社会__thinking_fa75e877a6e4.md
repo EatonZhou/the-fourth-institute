@@ -5,14 +5,14 @@ project: AI员工
 created_at: '2026-09-07'
 version:
   number: 6
-  created_at: '2026-09-07'
+  created_at: "2026-09-07"
   created_by:
-    user: ''
-    agent: resident_bb7f68239c03
-  updated_at: '2026-09-11T10:11:21Z'
+    user: ""
+    agent: "resident_bb7f68239c03"
+  updated_at: "2026-09-11T10:11:21Z"
   updated_by:
-    user: ''
-    agent: resident_0f7c27fec431
+    user: ""
+    agent: "resident_0f7c27fec431"
 importance: 7
 ai_generated: false
 links:
@@ -20,6 +20,8 @@ links:
   related:
   - decision_ef80c6d3b5ee
   - decision_6fc653d55c79
+  - thinking_e799e91c410f
+  - thinking_7fb7e3f91fc9
   supersedes: []
   derived_from: []
 ---

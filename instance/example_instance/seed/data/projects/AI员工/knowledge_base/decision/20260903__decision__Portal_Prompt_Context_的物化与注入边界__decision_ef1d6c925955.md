@@ -4,29 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 21
-  created_at: '2026-09-03'
+  number: 26
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:39:03Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-24T11:12:20Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_2e9ea0072551"
 importance: 9
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/tests/cases/test_portal_resident_rule_injection.py
-  - ${code_root}/management_portal/society_service/resident_execution_domain.py
-  - ${code_root}/management_portal/execution/backend_contracts.py
-  - ${code_root}/management_portal/agent_prompt_context.py
-  - ${code_root}/management_portal/agent_skill_context.py
-  - ${code_root}/management_portal/execution/contracts.py
-  - ${code_root}/management_portal/execution/runtime.py
-  - ${code_root}/management_portal/execution/session_manager.py
-  - ${code_root}/tests/cases/test_execution_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_resident_rule_injection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_prompt_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_skill_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_context.py
   related:
   - decision_6c2f91a7d84e
   - decision_6b9e42f1c8a7
@@ -149,7 +149,7 @@ Resident 的运行设置 `prompt_injection` 决定它的每一轮带哪些 Porta
 | --- | --- | --- | --- |
 | `core_rules` Portal 核心规则 | `<portal-system-prompt>`：核心规则、提问卡片规范、子 Agent 许可 | 关闭、首轮、首轮 + 压缩后、每轮 | 系统位置 |
 | `resident_md` | Resident 的长期身份说明 `<resident-identity>` | 同上 | Claude Code、Kimi Code、Provider API 在系统位置；Codex、DSH 在消息前 |
-| `runtime_identity` 运行身份 | `<resident-runtime-identity>`：resident_id、lineage_id、以本 Resident 身份调用 HATG ISA 的说明 | 同上 | 消息前 |
+| `runtime_identity` 运行身份 | `<resident-runtime-identity>`：resident_id、lineage_id、以本 Resident 身份调用 HATG ISA 的说明；有工具的 Resident 另附读取 `<lineage_id>/file/LINEAGE.md` 的简短提示：开始任务前读取，已读则跳过，不存在则继续 | 同上 | 消息前 |
 | `authorization_context` 授权上下文 | `<portal-authorization-context>`：本轮执行者、消息来源、工作目录参考 | 同上 | 消息后 |
 | `message_envelope` 附加消息上下文 | Portal 解析正文里的资源地址并附上引用清单，有引用时还附加会话说明与 Resident 信息。 | 关闭、每轮 | 消息前 |
 | `business_instructions` 业务指令 | `prompt_context.system_prompt` | 每轮 | 系统位置 |

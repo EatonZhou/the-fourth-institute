@@ -18,7 +18,7 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/workbench_projections/sdk.md
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/sdk.md
   related:
   - decision_f67ae5e70793
   - decision_4348ed990621

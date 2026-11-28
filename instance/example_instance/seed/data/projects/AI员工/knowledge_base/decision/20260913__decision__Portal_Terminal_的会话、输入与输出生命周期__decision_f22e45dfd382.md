@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-09-13'
 version:
-  number: 6
-  created_at: '2026-09-13'
+  number: 8
+  created_at: "2026-09-13"
   created_by:
-    user: ''
-    agent: resident_aa1c241df99a
-  updated_at: '2026-10-27T12:58:40Z'
+    user: ""
+    agent: "resident_aa1c241df99a"
+  updated_at: "2026-11-24T09:40:29Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_9edb49ed68fb"
 importance: 7
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/local_terminal_backend.py
-  - ${code_root}/management_portal/static/portal_terminal.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/local_terminal_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_terminal.js
   related:
   - decision_741b04821171
   - decision_538e155e1102
@@ -45,6 +45,7 @@ Portal Terminal 是在网页里使用的命令行终端。用户可以在 Workbe
 
 ## 用户看到的行为
 
+- **恢复保存过的面板时，先确认会话再显示输出。** 保存的会话 ID 是重连线索，不是存活保证。控制器首次启动携带该 ID 调用正式启动入口；服务端按当前身份核验，仍存活的 shell 继续复用，已过期、退出或随服务重启丢失的会话创建新 shell。成功后持久化实际返回的会话 ID。启动失败保留错误，不把权限或网络失败转成另一次新建请求；旧输入不会自动重放。已经连接的面板隐藏再显示只恢复读取；连接后正常退出仍显示结束，由用户决定是否新建。
 - **打开面板后终端启动，显示 shell 输出。** Workspace 终端在宿主给定的工作目录中启动；设备终端连接到宿主给定的设备，连接方式和凭据见 decision_d397f2d99f89。页面不根据当前目录推断用户或 Resident 身份。
 - **终端启动完成前按下的键会保留。** 启动完成后按顺序发送。
 - **长段粘贴会分批发送，顺序不变。** 浏览器每次最多发送 1024 个字符，控制字符的顺序保持原样。服务端拒绝单次超过 8192 个字符的输入并报错，不截断。
@@ -91,7 +92,7 @@ Portal Terminal 是在网页里使用的命令行终端。用户可以在 Workbe
 
 ### 旧结果怎样被丢弃
 
-控制器为每次启动或切换目标记一个递增的请求编号。关闭面板或切换目标时编号加一，旧目标尚未开始的启动被取消；终端依赖的脚本还在加载时关闭，脚本加载完成后也不会再创建会话。旧会话的读写结果晚到时，因编号不符而被忽略。启动完成后才发现面板已关闭的会话，由控制器负责关闭。
+控制器为每次启动或切换目标记一个递增的请求编号。关闭面板或切换目标时编号加一，旧目标尚未开始的启动被取消；终端依赖的脚本还在加载时关闭，脚本加载完成后也不会再创建会话。旧会话的读写结果晚到时，因编号不符而被忽略。启动完成后才发现面板已销毁时，控制器关闭本次新建且未安装的会话。恢复接口复用的既有 shell 在普通导航离开时继续运行；用户明确关闭时才关闭它，避免迟到的重连响应误杀原进程。
 
 尺寸变化通过 Workbench 共享的尺寸适配协议同步；关闭和重启时清除旧会话尚未发出的尺寸变化。终端依赖的静态脚本加载失败可以重试，已成功加载的继续复用，失败的脚本节点被移除，不妨碍下次加载。组件释放时清理计时器、待发送输入和显示实例。
 

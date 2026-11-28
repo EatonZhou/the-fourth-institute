@@ -5,30 +5,30 @@ project: AI员工
 created_at: '2026-09-03'
 version:
   number: 26
-  created_at: '2026-09-03'
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-30T20:43:47Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-10-30T20:43:47Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_73cb83291316"
 importance: 8
 metaness: 1
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/society_service/active_agent_projection.py
-  - ${code_root}/management_portal/index.html
-  - ${code_root}/management_portal/static/home.js
-  - ${code_root}/management_portal/static/home_activity.js
-  - ${code_root}/management_portal/static/portal_home_components.js
-  - ${code_root}/management_portal/static/portal_workbench.js
-  - ${code_root}/tests/cases/test_agent_status_active_agents.py
-  - ${code_root}/tests/cases/test_management_portal_resilience.py
-  - ${code_root}/tests/cases/test_home_frontend_contract.py
-  - ${code_root}/tests/cases/javascript/home_activity_links.cjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/active_agent_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/index.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_activity.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_status_active_agents.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_management_portal_resilience.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_home_frontend_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/javascript/home_activity_links.cjs
   related:
   - decision_4dea0db1f45a
   - decision_3dd52c0692c1

@@ -4,31 +4,20 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 23
-  created_at: '2026-09-01'
+  number: 27
+  created_at: "2026-09-01"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T17:27:06Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-28T15:52:40Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_37dd0dcc31bf"
 importance: 9
 metaness: 4
 ai_generated: false
 links:
-  source:
-  - skills:tfi-agent-rule/portal-development.md
-  - ${code_root}/tests/cases/conftest.py
-  - ${code_root}/tests/cases/postgres_test_database.py
-  - ${code_root}/management_portal/test_framework/catalog_source.py
-  - ${code_root}/management_portal/test_framework/local_runs.py
-  - ${code_root}/management_portal/test_framework/tau.py
-  - ${code_root}/management_portal/test_framework/tau_runtime/package.json
-  - ${code_root}/package.json
-  - ${code_root}/tests/cases/test_local_development.py
-  - ${code_root}/tests/cases/test_development_runtime.py
-  - ${code_root}/tests/cases/test_test_framework.py
+  source: []
   related:
   - decision_08bb2d9141f9
   - decision_ab9880dc4c9d
@@ -61,18 +50,21 @@ Portal 的开发持续并行进行，每次修改之后都运行全部测试既�
 - **验证范围由受影响面决定。** 实施者先确认修改属于哪个模块、改动了哪些共享协议、谁直接调用这些代码、用户会在哪条路径上感受到变化，再选择对应的检查。测试数量和运行时长不代表验证是否充分。
 - **开发迭代中只运行直接相关的检查。** 每完成一小批修改，运行相关的语法检查、单元测试或单个可运行的用例。
 - **已经通过的检查在它覆盖的内容没有变化时直接复用。** 覆盖的源码、测试夹具、配置和依赖的协议都没有改变，同一任务内不再重复运行。
-- **失败后优先重跑失败的用例。** 修复后先重跑失败的用例或受影响的文件；相关修改稳定后，再运行一次对应的聚合门禁。
-- **一个连贯的里程碑最多运行一次与受影响面匹配的后端聚合门禁。** 界面、视觉、性能和 Live 行为按本次改动选择必要的验证，并说明实际使用的方式与前提。当前没有浏览器聚合门禁，不能将已移除的命令列为可执行的验证步骤。
+- **自动化断言失败后优先复验受影响的断言。** 修复后先运行失败的自动化用例或受影响文件，稳定后运行一次对应聚合检查。TAU 根据真实产品问题选择用户行为复验，缺少材料不安排重跑。
+- **一个连贯的里程碑最多运行一次与受影响面匹配的后端聚合门禁。** 界面、视觉、性能和 Live 行为按本次改动选择必要的验证，并说明实际使用的方式与前提。验证只选择目录中实际可运行的入口。
 <!-- wall: {"key": "e8142ca95411d058"} -->
 - **交付时说明验证的实际情况。** 列出运行过的检查、复用的有效结果和有意没有运行的门禁及原因，使验证范围可以复核。跳过的用例、预期失败、环境缺项和并行修改造成的失败分别说明，不合并成“全部通过”。
 
-Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 TAU 仅在人类明确要求或本次改动直接改变对应能力且有必要时执行，不因准备发布或刚发布而自动运行。对应浏览器 spec 仍存在且确需验证时，只运行相关文件一次，使用 `--workers=1`；当前已经删除的套件或命令不能因此恢复为门禁。可复用的既有有效证据直接复用。
+Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 TAU 仅在人类明确要求或本次改动直接改变对应能力且有必要时执行，不因准备发布或刚发布而自动运行。对应浏览器 spec 仍存在且确需验证时，只运行相关文件一次，使用 `--workers=1`；验证范围按实际可运行的入口确定。可复用的既有有效证据直接复用。
+
+### 禁止以源码名称扫描代替测试
+
+严禁通过扫描产品源码中是否出现指定函数名、CSS 类名、某行代码或接口名称来判定测试通过。AST、正则表达式、词法扫描以及固定依赖名称清单也不得用于变相实施这类检查。测试应执行被测功能，验证输入输出、状态变化或用户可观察的行为；正常调用接口、定位页面元素不属于源码扫描。已有混合用例删除这类断言，保留有效的行为验证。不为执行本规则再新增扫描源码或测试文本的检查用例。
 
 ### 当前测试能力与证据边界
 
 <!-- wall: {"key": "29b4e02fc4e15d06"} -->
 - 当前目录发现与执行入口、pytest 与纯 TAU 的选择规则、稳定 ID 及历史读取由 `decision_8273271b67b1` 定义；本 Design 只决定本次改动需要哪些验证及其证据是否仍有效。
-- **浏览器套件、配置和运行命令不再提供。** 当前没有 Playwright 用例总预算或 isolated/live 浏览器配置，也没有 `test:ui`、`test:ui:behavior`、`test:ui:budget` 等 npm 入口。
 <!-- wall: {"key": "1812adb4c067fc7c"} -->
 - TAU 可选运行时、受控账号登录、唯一 Dev、模块身份与账号额度条件由 `decision_c953eab654cd` 定义；条件未满足应记未覆盖或前提不足，不算已验证。
 - **清理测试不产生通过证据。** 同步清理失效的脚本、专用夹具、命令、目录映射和文档引用，保留有效的稳定 Test ID 与历史运行记录；没有实际验证的行为明确列为未验证。证据文件与测试临时目录的删除和保留按《目录与路径协议》（decision_4aa13bc21e8e）。
@@ -103,7 +95,7 @@ Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 
 测试配置 `tests/cases/conftest.py` 在导入任何业务模块之前设置运行环境：
 
 1. 通过 `tests/cases/postgres_test_database.py` 选择测试数据库。pytest 从不使用 Portal 自己的数据库服务器：
-   - 设置了 `PORTAL_POSTGRES_TEST_DSN` 时使用它。它与 Portal 数据库位于同一台服务器时（socket 目录或主机、端口与 Shell 继承的 `PORTAL_DATABASE_URL`，或 `postgres_env_file()` 选中的本站环境文件中的地址相同（依次采用 `PORTAL_POSTGRES_ENV_FILE`、`deployment.postgres_env_file`、默认 `~/.config/tfi/portal-postgres.env`）），拒绝运行。
+   - 设置了 `PORTAL_POSTGRES_TEST_DSN` 时使用它。它与 Portal 数据库位于同一台服务器时（socket 目录或主机、端口与 Shell 继承的 `PORTAL_DATABASE_URL`，或 Shell 选择的实例与本机实例登记中每个实例的 `secrets/postgres.env` 里的地址相同），拒绝运行。
    - 没有设置时，本次会话用 `PORTAL_TEST_POSTGRES_ROOT` 指定目录（默认 `~/.local/postgresql-16`）中的 PostgreSQL 16，在 `/tmp/tfi-portal-pytest-pg-*` 启动一个一次性数据库：只开 Unix socket，编码、排序规则和时区与 Portal 数据库一致，会话结束时停止并删除。被强行终止的会话留下的一次性数据库，由下一次 pytest 启动时清理。
    - 选定的地址写回 `PORTAL_DATABASE_URL` 和 `PORTAL_POSTGRES_TEST_DSN`，测试中启动的子进程使用同一个数据库。
 2. 设置 `PORTAL_DATABASE_NAMESPACE=pytest_<进程号>_<8 位随机十六进制>`。Portal 的数据库层把命名空间加在每个 schema 名前，因此本次测试的所有表都位于独立的 schema 中。
@@ -114,8 +106,8 @@ Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 
 需要使用固定路径作为默认参数的函数，测试时显式传入临时路径；资源相关的测试使用明确的测试用户，不用空用户绕过授权。在开发环境中运行单个测试文件时，使用服务单元所用的同一个解释器（Release 工作树 `dependencies/<依赖哈希>/venv/bin/python`），命令形如：
 
 ```bash
-cd ${code_root} && \
-  ${code_root}/../dependencies/<依赖哈希>/venv/bin/python -m pytest -q tests/cases/test_x.py -p no:cacheprovider
+cd <Dev工作树>/code && \
+  <Release工作树>/dependencies/<依赖哈希>/venv/bin/python -m pytest -q tests/cases/test_x.py -p no:cacheprovider
 ```
 
 不需要另外准备测试数据库，也不需要清除 Shell 继承的 `PORTAL_DATABASE_URL`。
@@ -124,9 +116,9 @@ cd ${code_root} && \
 
 目录发现、显式用例、稳定 ID、计划选择和正式运行记录以 `decision_8273271b67b1` 为权威。核对入口时只使用当前登记的实现，不用已删除的命令或空壳测试代替行为覆盖。
 
-JavaScript 工具安装与可选 TAU 浏览器运行时不是验证通过证据；TAU 的安装、可用条件及平台限制统一见 `decision_c953eab654cd`“可用条件”。
+JavaScript 工具安装与可选 TAU 浏览器运行时不是验证通过证据；TAU 的安装、可用条件及平台限制统一见 `decision_c953eab654cd`“执行身份与准备”。
 
-安装检查、计划预览、实际执行和业务验收必须分别记录：前一阶段成功不能推断后一阶段通过。已有失败、取消、未执行与取证缺口继续保留，不以文档整理替换实际验证。
+安装检查、计划预览、实际执行和业务验收必须分别记录：前一阶段成功不能推断后一阶段通过。自动化断言结果、取消和未执行事实保留；TAU 材料缺项注明未记录，不要求补齐材料才能交付使用报告。
 
 ### 通过测试框架运行
 
@@ -134,5 +126,21 @@ JavaScript 工具安装与可选 TAU 浏览器运行时不是验证通过证据�
 
 ### 实现来源与入口定位
 
-验证责任由实施者承担。`scripts/tfi_dev.py#publish` 负责提交与发布，`scripts/tfi_development_runtime.py#apply_request` 负责激活、健康检查和 receipt，`scripts/portal_services.py#restart` 负责按组件重启；`management_portal/wall_backend.py` 通过 `scripts/portal_release.py#require_released_commit` 核对完整 commit 是否进入 Release 历史。这些是发布阶段及发布回执的实现定位，按 `decision_08bb2d9141f9` 管理，不代表发布工具自动运行测试或把测试结果作为发布门槛。本条实现来源列验证框架，发布实现仍在此保留为关联依据。
+验证责任由实施者承担。`scripts/tfi_dev.py#publish` 负责提交与发布，`scripts/tfi_development_runtime.py#apply_request` 负责激活、健康检查和 receipt，`scripts/portal_services.py#restart` 负责按组件重启；`management_portal/wall_backend.py` 通过 `scripts/portal_release.py#require_released_commit` 核对完整 commit 是否进入 Release 历史。这些是发布阶段及发布回执的实现定位，按 `decision_08bb2d9141f9` 管理，不代表发布工具自动运行测试或把测试结果作为发布门槛。
 
+
+## TAU 使用报告
+
+TAU 让 Agent 像真实用户一样完整使用产品，再报告使用中的问题。每个用例产出一份使用报告，包含三部分：
+
+- **过程**：用户目标、实际操作、流程是否走完；未走完时写明停在哪一步及原因。
+- **问题清单**：每条写现象、发生步骤、截图或原始响应，以及严重程度。问题分为产品问题、用例问题、执行偏差和工具问题；严重程度分为阻断（无法继续）、影响使用和小问题。
+- **性能体验**：关键步骤的耗时，哪里慢、慢多少；优先记录创建、首次加载、关键操作、删除与重启后恢复。
+
+计时、截图、原始响应和因果关系是帮助理解问题的材料。没有记录的写“未记录”，可补充观察并说明取得时间；不伪造原始记录，不以材料完整性给用例判通过或失败。没有录下截图也可以报告实际看到的现象。
+
+用例步骤、等待条件或接口用法与产品设计不符时，修正用例并在报告归入用例问题。模型没有按用例操作归入执行偏差；辅助脚本或观察工具出错归入工具问题并修工具。它们不计为产品问题。
+
+发布和重启是正常使用环境的一部分。短暂报错后等待、刷新或重新连接，能够继续就记录恢复过程和耗时，不列为产品问题。重启后操作仍卡死、数据丢失或必须人工处理才列为产品问题。网络中断本身也不代表产品故障；无法继续时说明环境限制和停留步骤。
+
+报告不要求每步原样一次成功，不要求完整计时或因果链，也不因漏记材料安排重跑。验证修复时按受影响的真实用户行为选择复验范围。

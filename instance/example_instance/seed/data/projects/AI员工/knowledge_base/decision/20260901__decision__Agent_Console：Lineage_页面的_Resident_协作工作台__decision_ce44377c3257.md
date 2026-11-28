@@ -4,28 +4,28 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 40
-  created_at: '2026-09-01'
+  number: 46
+  created_at: "2026-09-01"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T12:57:13Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-26T14:48:14Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - ${code_root}/management_portal/http_agent_workbench.py
-  - ${code_root}/management_portal/static/portal_conversation_store.js
-  - ${code_root}/management_portal/resident_chat_projection.py
-  - ${code_root}/management_portal/portal_chat_workspace_projection.py
-  - ${code_root}/management_portal/static/portal_chat_workspace.js
-  - ${code_root}/management_portal/lineage.html
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/static/portal_navigation.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_workbench.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_conversation_store.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_chat_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_chat_workspace_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/lineage.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_navigation.js
   related:
   - decision_a6bebf4ac283
   - decision_18abbdef3da3
