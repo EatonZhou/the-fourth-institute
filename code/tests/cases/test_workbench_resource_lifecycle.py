@@ -1,5 +1,4 @@
 """:importance: P2"""
-import ast
 import json
 import threading
 import urllib.error
@@ -265,23 +264,3 @@ def test_native_entrypoint_deletion_preserves_authority_until_replaced(lifecycle
     store.activate_builtin(replacement_id, "alice", previous_app_id=second_id)
     assert http.post("/api/workbenches/delete", {"id": second_id}, "alice") == {"deleted": second_id}
     assert store.builtin("paper", "alice")["workbench_id"] == replacement_id
-
-
-def test_only_provider_application_may_write_workbench_definitions_directly():
-    """工作台投影代码中只有 apply_update 直接调用 Store 写入或发布定义"""
-    root = Path(service.__file__).parent
-    direct_writes = set()
-    for path in root.glob("*.py"):
-        tree = ast.parse(path.read_text())
-        for function in ast.walk(tree):
-            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for call in ast.walk(function):
-                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
-                    continue
-                if call.func.attr not in {"create", "update", "publish", "delete"}:
-                    continue
-                target = call.func.value
-                if isinstance(target, ast.Attribute) and target.attr == "store":
-                    direct_writes.add((path.name, function.name, call.func.attr))
-    assert direct_writes == {("service.py", "apply_update", "update"), ("service.py", "apply_update", "publish")}

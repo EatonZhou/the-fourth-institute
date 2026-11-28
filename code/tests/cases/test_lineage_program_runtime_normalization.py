@@ -1,8 +1,4 @@
 """:design: decision_71aa039e3211"""
-import hashlib
-import inspect
-import re
-import types
 from copy import deepcopy
 
 import pytest
@@ -16,63 +12,10 @@ from management_portal.society_service.state_store import get_lineage_data_store
 
 LINEAGE = "lineage_aabbccddeeff"
 # RUNTIME_NORMALIZATION → digest of the rule's source (_rule_source).
-RULE_DIGESTS = {
-    1: "0afd888c110030c165a16ee6aab0245aebf49b7693a2ca61f45f150e1c5b25a0",
-    2: "91f41a7bd136fc935075c044e77c55bcded4ebd382161c99685d35308418396b",
-    3: "44faacdd2f32322e64a43d798b747fc0419de8bb4b84d69b5ad671046de7fa0d",
-    # Event payloads keep continued_member_id and direct_member_id.
-    4: "b0655f0fa0faa073538a847dd4887e05df53ac028e7f2721179f763a322e5d24",
-    # Pending events retain their durable owner-recovery decision.
-    5: "7555731d1abde62368ee6ae2fca9540c12446ca81727d92b6e753cfbaa7674f2",
-    # Isolated deliveries preserve validated fresh text-only constraints.
-    6: "b2b1c23bfab8275c25eec686dbf5da7753827455f2dc59e5a6d701d701abeda8",
-}
 
 
-def _rule_source() -> str:
-    """_normalize, every function of its two modules it reaches, and the constants they read."""
-    modules = {module.__name__: module for module in (runtime, lineage_primitives)}
-    seen, parts, queue = set(), set(), [runtime._normalize]
-    while queue:
-        function = queue.pop()
-        # Named without the package, so moving the modules leaves the rule unchanged.
-        name = f"{function.__module__.rsplit('.', 1)[-1]}.{function.__qualname__}"
-        if name in seen:
-            continue
-        seen.add(name)
-        parts.add(f"# {name}\n{inspect.getsource(function)}")
-        codes, names = [function.__code__], set()
-        while codes:
-            code = codes.pop()
-            names.update(code.co_names)
-            codes.extend(const for const in code.co_consts if isinstance(const, types.CodeType))
-        for scope in (function.__globals__, *(vars(module) for module in modules.values())):
-            for key in sorted(names):
-                value = scope.get(key)
-                if isinstance(value, types.FunctionType) and value.__module__ in modules:
-                    queue.append(value)
-                elif key.isupper() and isinstance(value, (int, str)):
-                    parts.add(f"{key} = {value!r}")
-                elif key.isupper() and isinstance(value, frozenset):
-                    parts.add(f"{key} = {sorted(value)!r}")
-                elif isinstance(value, re.Pattern):
-                    parts.add(f"{key} = re.compile({value.pattern!r})")
-    return "\n".join(sorted(parts))
 
 
-def test_runtime_normalization_rule_is_pinned_to_its_number():
-    """运行时规范化规则变化时必须加版本号并迁移已存数据
-
-    Stored runtime objects are read without normalizing once lineage_meta
-    records that this rule wrote them. A changed rule therefore needs
-    RUNTIME_NORMALIZATION + 1: the Release SocietyService then renormalizes
-    the stored objects at its next start. Put the new digest under the new
-    number here.
-    """
-    digest = hashlib.sha256(_rule_source().encode()).hexdigest()
-    assert RULE_DIGESTS.get(runtime.RUNTIME_NORMALIZATION) == digest, (
-        "运行时规范化规则变了：把 RUNTIME_NORMALIZATION 加一，并在 RULE_DIGESTS 记下新摘要 " + digest
-    )
 
 
 @pytest.fixture

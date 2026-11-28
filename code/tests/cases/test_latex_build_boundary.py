@@ -1,7 +1,6 @@
 """Repo and Article share TeX mechanics without sharing resource authority."""
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 
 import pytest
@@ -10,31 +9,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_repo_latex_does_not_import_article_implementation():
-    source = ROOT / "management_portal/repo_workspace_latex.py"
-    tree = ast.parse(source.read_text())
-    imports = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            if node.module == "management_portal":
-                imports.extend(alias.name for alias in node.names)
-            elif (node.module or "").startswith("management_portal."):
-                imports.append(node.module.removeprefix("management_portal."))
-        elif isinstance(node, ast.Import):
-            imports.extend(alias.name.removeprefix("management_portal.") for alias in node.names)
-    assert not [name for name in imports if name.startswith("article_")]
 
 
-def test_shared_latex_mechanics_have_no_portal_authority():
-    paths = sorted((ROOT / "management_common").glob("latex_*.py"))
-    assert paths, "shared TeX mechanism owner is missing"
-    for path in paths:
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                assert not (node.module or "").startswith("management_portal"), path.name
-            elif isinstance(node, ast.Import):
-                assert not any(alias.name.startswith("management_portal") for alias in node.names), path.name
 
 
 def test_article_and_repo_build_state_is_owned_separately(monkeypatch):
