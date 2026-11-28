@@ -27,7 +27,6 @@ from management_portal.resident_shell_environment import resident_session_enviro
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 import copy
-import os
 from management_portal.execution import resident_runtime_settings
 
 from . import resident_domain_common
@@ -402,13 +401,6 @@ def managed_derived_residents(
     return residents
 
 
-def _default_resident_sandbox(is_owner: bool) -> str:
-    return os.getenv(
-        "RESIDENT_AGENT_OWNER_CODEX_SANDBOX",
-        os.getenv("PORTAL_OWNER_CODEX_SANDBOX", "danger-full-access"),
-    ).strip() or "danger-full-access"
-
-
 def resident_runtime_defaults(record: dict) -> dict[str, Any]:
     backend = resident_backend.execution_backend(record)
     definition = AGENT_PROVIDERS.get(backend)
@@ -433,12 +425,6 @@ def read_resident_runtime_settings(record: dict) -> dict[str, Any]:
             else resident_runtime_defaults(record)
         )
     settings.setdefault("allow_subagents", False)
-    if (
-        resident_execution_provider.provider_for(record).capabilities.native_permissions
-        and not str(settings.get("sandbox") or "").strip()
-        and not str(settings.get("permissions") or "").strip()
-    ):
-        settings["sandbox"] = _default_resident_sandbox(True)
     return settings
 
 
@@ -621,8 +607,6 @@ def derived_resident_runtime_defaults(
             if base_runtime_settings is not None
             else _derived_resident_runtime_base_defaults(record, resident, runtime_settings)
         )
-    if not str(settings.get("sandbox") or "").strip() and not str(settings.get("permissions") or "").strip():
-        settings["sandbox"] = _default_resident_sandbox(True)
     return settings
 
 

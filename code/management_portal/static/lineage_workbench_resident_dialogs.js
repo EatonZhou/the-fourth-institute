@@ -20,20 +20,6 @@
     "state", "syncSelectedResidentSurface", "workspaceMessageByKey", "writeLastSelection",
   ]);
 
-  function runtimePermissionPreset(settings) {
-    const data = settings && typeof settings === "object" ? settings : {};
-    const preset = String(data.permission_preset || "").trim();
-    if (preset) return preset;
-    const profile = String(data.permissions || "").trim();
-    const reviewer = String(data.approvals_reviewer || "").trim().toLowerCase();
-    const policy = String(data.approval_policy || "").trim().toLowerCase();
-    const sandbox = String(data.sandbox || "").trim();
-    if (profile === ":danger-full-access" || sandbox === "danger-full-access") return "full-access";
-    if (profile === ":workspace" && reviewer === "auto_review" && (!policy || policy === "on-request")) return "auto-review";
-    if (profile === ":workspace" && (!reviewer || reviewer === "user") && (!policy || policy === "on-request")) return "ask";
-    return "";
-  }
-
   // The Provider's own presets; an unset preset shows as the actual default, the only one marked default.
   function permissionPresetOptions(capabilities) {
     const labels = capabilities?.permission_labels || {};
@@ -161,7 +147,7 @@
       syncResidentEffortSelect("residentRuntimeModelSelect", "residentRuntimeEffortSelect", settings.reasoning_effort || "", catalog);
       syncResidentTierSelect(catalog, settings.service_tier || "");
       setSelectValue("residentRuntimePermissionSelect",
-        runtimePermissionPreset(settings) || residentRuntimeDefinition().runtime_capabilities?.default_permission_preset);
+        String(settings.permission_preset || "").trim() || residentRuntimeDefinition().runtime_capabilities?.default_permission_preset);
     }
 
     function selectedResidentRuntimeSettings() {
@@ -173,7 +159,7 @@
       if (model) settings.model = model;
       if (effort && residentRuntimeDefinition().runtime_settings?.includes("reasoning_effort")) settings.reasoning_effort = effort;
       if (tier && residentRuntimeDefinition().runtime_settings?.includes("service_tier")) settings.service_tier = tier;
-      if (permissionPreset && residentRuntimeDefinition().runtime_settings?.includes("permissions")) settings.permission_preset = permissionPreset;
+      if (permissionPreset && residentRuntimeDefinition().runtime_capabilities?.permission_presets?.includes(permissionPreset)) settings.permission_preset = permissionPreset;
       return settings;
     }
 
@@ -219,9 +205,11 @@
         replaceSelectOptions(permissionSelect, options,
           options.some(item => item.value === previousPreset) ? previousPreset : capabilities.default_permission_preset);
       }
-      for (const [id, field] of [["residentRuntimeEffortSelect", "reasoning_effort"], ["residentRuntimePermissionSelect", "permissions"]]) {
+      for (const [id, field] of [["residentRuntimeEffortSelect", "reasoning_effort"], ["residentRuntimePermissionSelect", "permission_preset"]]) {
         const row = $id(id)?.closest(".residentFormRow");
-        if (row) { row.hidden = !fields.includes(field); row.style.display = row.hidden ? "none" : ""; }
+        if (row) { row.hidden = field === "permission_preset"
+          ? !(definition.runtime_capabilities?.permission_presets || []).length : !fields.includes(field);
+          row.style.display = row.hidden ? "none" : ""; }
       }
       syncResidentEffortSelect("residentRuntimeModelSelect", "residentRuntimeEffortSelect", $id("residentRuntimeEffortSelect")?.value || "", catalog);
     }

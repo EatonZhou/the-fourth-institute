@@ -45,7 +45,10 @@ def test_derived_settings_do_not_consult_caller_authority(monkeypatch):
     derived = resident_runtime_domain.derived_resident_runtime_defaults(
         {}, {}, actor='unrelated-sender', base_runtime_settings=settings)
     assert derived['permission_preset'] == 'full-access'
-    assert derived['sandbox'] == 'danger-full-access'
+    assert set(derived).isdisjoint(resident_runtime_settings.DERIVED_PERMISSION_FIELDS)
+    native = CodexOptions().prepare(_Invocation(_Request({'runtime_settings': derived}))).request.runtime_options
+    assert native['sandbox'] == 'danger-full-access'
+    assert native['approval_policy'] == 'never'
 
 
 @pytest.mark.parametrize('preset,enabled', [('portal-tools-only', False), ('full-access', True)])

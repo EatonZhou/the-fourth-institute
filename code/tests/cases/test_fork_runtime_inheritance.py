@@ -14,7 +14,7 @@ from tests.cases.resident_execution_test_support import resident_record  # noqa:
 
 INHERITED_KEYS = (
     "model", "reasoning_effort", "service_tier",
-    "permission_preset", "sandbox", "permissions", "approval_policy",
+    "permission_preset",
     "prompt_injection", "allow_subagents", "agent_harness",
 )
 
@@ -30,7 +30,7 @@ def test_fork_inherits_every_runtime_setting_of_the_source(resident_record) -> N
     """
     from tests.cases.fork_context_test_support import record_session_turn
 
-    source_settings = codex_runtime_settings.effective_codex_runtime_settings(
+    source_settings = resident_runtime_settings.effective_settings(
         resident_runtime_settings.mark_portal_manual_authority(
             resident_runtime_settings.merge_settings(
                 resident_runtime_domain.read_resident_runtime_settings(resident_record),
@@ -61,11 +61,13 @@ def test_fork_inherits_every_runtime_setting_of_the_source(resident_record) -> N
 
     for key in INHERITED_KEYS:
         assert persisted.get(key) == source_settings.get(key), key
+    assert set(persisted).isdisjoint(resident_runtime_settings.DERIVED_PERMISSION_FIELDS)
+    assert codex_runtime_settings.codex_cli_overrides(persisted)["sandbox"] == "danger-full-access"
     assert persisted["permission_preset"] == "full-access"
 
 
 def _full_access_settings() -> dict:
-    return codex_runtime_settings.effective_codex_runtime_settings(
+    return resident_runtime_settings.effective_settings(
         resident_runtime_settings.merge_settings({}, {
             "backend": "claude",
             "model": "claude-opus-5-5",
@@ -118,7 +120,10 @@ def test_fork_caller_does_not_change_source_permissions() -> None:
     inherited, _source = _inherit()
 
     assert inherited["model"] == "claude-opus-5-5"
-    assert inherited["sandbox"] == _source["sandbox"]
+    from management_portal.execution.native_options import ClaudeOptions
+
+    assert set(inherited).isdisjoint(resident_runtime_settings.DERIVED_PERMISSION_FIELDS)
+    assert ClaudeOptions().native_permission_mode(inherited) == "bypassPermissions"
     assert inherited["permission_preset"] == "full-access"
 
 

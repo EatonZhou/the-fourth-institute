@@ -59,8 +59,6 @@ class NativeOptions:
             raise ValueError(f"{definition.label} does not let its model start subagents")
         if capabilities["permission_presets"]:
             fields.add("permission_preset")
-        if "permission_preset" in updates and not updates["permission_preset"]:
-            fields.update({"permissions", "approvals_reviewer", "approval_policy", "sandbox", "profile"})
         unsupported = set(updates) - fields
         if unsupported:
             raise ValueError(f"{definition.label} does not support settings: {', '.join(sorted(unsupported))}")
@@ -77,7 +75,7 @@ class NativeOptions:
         from . import resident_runtime_settings
         settings = resident_runtime_settings.now_settings(
             model=str(record.get("model") or ""), reasoning_effort="", service_tier="", permissions="",
-            approvals_reviewer="", approval_policy="", sandbox="danger-full-access", backend=definition.provider,
+            approvals_reviewer="", approval_policy="", backend=definition.provider,
             permission_preset=self.default_permission_preset)
         settings.update(allow_subagents=definition.subagents_by_default)
         return settings
@@ -254,7 +252,7 @@ class CodexOptions(NativeOptions):
 
     # Codex's own handler (``codex_runtime_settings.handle_codex_native_command``) answers every one.
     slash_commands = frozenset(NATIVE_COMMANDS)
-    permission_labels = {"ask": "Ask", "auto-review": "Auto-review", "full-access": "Full Access"}
+    permission_labels = {"read-only": "Read Only", "ask": "Ask", "auto-review": "Auto-review", "full-access": "Full Access"}
     default_permission_preset = "full-access"
 
     def handle_native_command(self, content, settings, **context):
@@ -274,8 +272,10 @@ class CodexOptions(NativeOptions):
         from . import resident_runtime_settings
         names = {"model": "MODEL", "reasoning_effort": "EFFORT", "service_tier": "SERVICE_TIER",
                  "permissions": "PERMISSION_PROFILE", "approvals_reviewer": "APPROVALS_REVIEWER"}
-        settings = resident_runtime_settings.now_settings(**{key: os.getenv("RESIDENT_AGENT_CODEX_" + suffix, "").strip() for key, suffix in names.items()},
-            approval_policy="", sandbox="danger-full-access", backend=definition.provider)
+        defaults = {key: os.getenv("RESIDENT_AGENT_CODEX_" + suffix, "").strip() for key, suffix in names.items()}
+        settings = resident_runtime_settings.now_settings(
+            **defaults, sandbox="" if defaults["permissions"] else "danger-full-access", backend=definition.provider,
+        )
         settings.update(allow_subagents=definition.subagents_by_default)
         return settings
 

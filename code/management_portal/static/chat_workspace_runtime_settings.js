@@ -24,10 +24,10 @@
     if (fields.includes("reasoning_effort") && effort) rows.push(["Effort", effort]);
     const modelTiers = catalog.service_tiers_by_model?.[model] || [];
     if (fields.includes("service_tier") && modelTiers.length) rows.push(["Speed", speedLabel(data.service_tier, modelTiers)]);
-    if (fields.includes("permissions")) {
+    if (catalog.runtime_capabilities?.permission_presets?.length) {
       const capabilities = catalog.runtime_capabilities || {};
       const preset = String(data.permission_preset || "").trim();
-      const label = capabilities.permission_labels?.[preset] || capabilities.default_permission_label;
+      const label = preset ? (capabilities.permission_labels?.[preset] || preset) : capabilities.default_permission_label;
       if (label) rows.push(["执行沙箱与审批", label]);
     }
     if (fields.includes("collaboration_mode")) rows.push(["Mode", data.collaboration_mode === "plan" ? "Plan" : window.PortalI18n.t("Default")]);
@@ -289,10 +289,10 @@
           mode.value = currentSettings.collaboration_mode === "plan" ? "plan" : "default";
           syncModelControls();
           const fields = providerCatalog?.runtime_capabilities?.settings || [];
-          for (const [control, field] of [[mode, "collaboration_mode"], [effort, "reasoning_effort"], [tier, "service_tier"], [permissions, "permissions"]]) {
+          for (const [control, field] of [[mode, "collaboration_mode"], [effort, "reasoning_effort"], [tier, "service_tier"], [permissions, "permission_preset"]]) {
             const modelUnavailable = control === effort && !(providerCatalog?.efforts_by_model?.[model.value || providerCatalog?.default_model] || []).length
               || control === tier && !(providerCatalog?.service_tiers_by_model?.[model.value || providerCatalog?.default_model] || []).length;
-            control.closest(".portalRuntimeSettingsField").hidden = !fields.includes(field) || modelUnavailable;
+            control.closest(".portalRuntimeSettingsField").hidden = (control === permissions ? !permissionPresets.length : !fields.includes(field)) || modelUnavailable;
           }
           element.querySelector("[data-runtime-settings-hint]").textContent = dialogOptions.hint ?? window.PortalI18n.t("设置从下一轮生效。");
         },

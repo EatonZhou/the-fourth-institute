@@ -11,7 +11,7 @@ import time
 from copy import deepcopy
 from typing import Any
 from .provider_catalog import NATIVE_COMMANDS
-from .resident_runtime_settings import PERMISSION_PRESETS, _apply_permission_preset, _clean_effort, _clean_model, _clean_service_tier, _permission_preset, _permission_preset_id, mark_portal_manual_authority, merge_settings, normalize_settings, with_permission_preset
+from .resident_runtime_settings import PERMISSION_PRESETS, _clean_effort, _clean_model, _clean_service_tier, _permission_preset, _permission_preset_id, mark_portal_manual_authority, merge_settings, normalize_settings, with_permission_preset
 from .slash_commands import _result, _split_command, _token_usage_content, parse_goal_command
 
 
@@ -174,7 +174,7 @@ def _resolve_codex_runtime_configuration(
             )
         requested_tier = ""
     resolved["service_tier"] = requested_tier
-    return resolved
+    return normalize_settings(resolved)
 
 
 def resolve_codex_runtime_configuration(
@@ -364,7 +364,7 @@ def _codex_permissions_command(
         return _result(current, "权限模式无效。可选：`ask`、`auto-review`、`full-access`。", title="Invalid permissions")
     next_settings = merge_settings(
         current,
-        _apply_permission_preset({}, preset["id"]),
+        {"permission_preset": preset["id"]},
         actor=actor,
         updated_at=updated_at,
     )

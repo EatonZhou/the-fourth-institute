@@ -12,7 +12,7 @@ w.matchMedia = () => ({matches: false, addEventListener() {}, removeEventListene
 for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) {
   w.eval(fs.readFileSync(path.join(root, name + '.js'), 'utf8'));
 }
-const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'permissions'], permission_presets: ['restricted', 'full-access'],
+const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'permission_preset'], permission_presets: ['restricted', 'full-access'],
   permission_labels: {restricted: 'Restricted', 'full-access': 'Full Access'}, default_permission_preset: 'full-access'}};
 const changes = [], saves = [], errors = [];
 let observe;
@@ -63,6 +63,13 @@ const plain = value => JSON.parse(JSON.stringify(value));
   assert.equal(saves.length, 1); assert.equal(saves[0].model, 'm2'); assert.equal(changes.length, 0);
   assert.equal(saves[0].account_selection, undefined, 'unsupported account selection never reaches the mutation');
   assert.equal(Object.hasOwn(saves[0], 'permission_preset'), false, 'the shown default is not a change');
+  dialog.open({...config, runtime_settings: {model: 'm', permissions: ':workspace', sandbox: 'workspace-write'}},
+    async values => {changes.push(plain(values));}); await flush();
+  select('[data-runtime-editor="current"] [data-runtime-setting="permission_preset"]', 'restricted');
+  click('[data-session-restart-submit]'); await flush();
+  const changedPreset = saves.pop();
+  assert.equal(changedPreset.permission_preset, 'restricted');
+  for (const field of ['permissions', 'sandbox', 'approval_policy', 'approvals_reviewer', 'sandbox_explicit', 'profile']) assert.equal(Object.hasOwn(changedPreset, field), false, field);
   dialog.open(config, async values => {changes.push(plain(values)); return {status: 'accepted', restart_id: 'op1'};}); await flush();
   select('[data-session-backend]', 'claude'); await flush();
   const target = w.document.querySelector('[data-session-target]');

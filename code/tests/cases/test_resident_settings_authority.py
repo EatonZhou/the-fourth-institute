@@ -27,7 +27,7 @@ from management_portal.society_service.state_store import LineageDataStore
 
 def settings(model="current-model"):
     return runtime_settings_from_parts({
-        "backend": "codex", "model": model, "sandbox": "read-only",
+        "backend": "codex", "model": model, "permission_preset": "ask",
         "prompt_injection": {"preset": "minimal"}, "allow_subagents": False,
     }, {"mode": "manual", "features": {}})
 
@@ -501,3 +501,87 @@ def test_api_history_uses_trace_order_and_input_fence(resident_record):
     expected = repository.agent_data.delivery_context_snapshot(rid, message_id='now')["segments"]
     assert [msg['content'][0]['text'] for msg in messages] == [segment['content'] for segment in expected]
     assert messages and 'Which color?' not in str(messages)
+
+
+def test_permission_preset_migration_and_writer_roundtrip(configuration_store):
+    from management_common.json_columns import json_value
+    from management_portal.execution.codex_runtime_settings import codex_cli_overrides
+    from management_portal.society_service import resident_permission_storage_migration as migration
+    from management_portal.society_service.lineage_data_columns import json_column
+    store = configuration_store
+    rid = "resident_aaaaaaaaaaaa"
+    legacy = {"permission_preset": "auto-review", "permissions": ":workspace", "sandbox": "workspace-write",
+              "sandbox_explicit": True, "profile": "permissions:auto-review", "approvals_reviewer": "auto_review",
+              "approval_policy": "on-request", "model": "preserve"}
+    def seed(record):
+        store.database.write(lambda conn: conn.execute(
+            "UPDATE resident_execution_configuration SET execution_settings_json=%s WHERE resident_id=%s",
+            (json_column(record), rid)))
+    def raw():
+        with store.database.read() as conn:
+            return json_value(conn.execute("SELECT execution_settings_json FROM resident_execution_configuration WHERE resident_id=%s",
+                                           (rid,)).fetchone()["execution_settings_json"])
+    def apply_configuration():
+        return store.database.write(lambda conn: migration.inspect_configuration(conn, apply=True)["pending"])
+
+    conflict = {**legacy, "sandbox": "read-only"}
+    seed(conflict)
+    with pytest.raises(ValueError, match="sandbox"):
+        apply_configuration()
+    assert raw() == conflict
+    seed(legacy)
+    assert apply_configuration() == 1
+    assert raw() == {"model": "preserve", "permission_preset": "auto-review"}
+    assert apply_configuration() == 0
+    current = store.read_resident_execution_settings(rid)
+    assert not set(migration.DERIVED).intersection(current)
+    assert codex_cli_overrides(current)["approvals_reviewer"] == "auto_review"
+    current["permission_preset"] = "ask"
+    store.write_resident_execution_settings(rid, current)
+    assert not set(migration.DERIVED).intersection(raw())
+    assert codex_cli_overrides(store.read_resident_execution_settings(rid))["approvals_reviewer"] == "user"
+    seed({"sandbox": "read-only"})
+    assert apply_configuration() == 1
+    assert raw() == {"permission_preset": "read-only"}
+    assert codex_cli_overrides(raw())["sandbox"] == "read-only"
+    with pytest.raises(ValueError, match="conflict"):
+        codex_cli_overrides({"sandbox": "read-only"})
+    with pytest.raises(ValueError, match="conflict"):
+        codex_cli_overrides({"permission_preset": "full-access", "sandbox": "read-only"})
+
+
+def test_permission_cutover_resumes_pending_work(configuration_store, monkeypatch):
+    from management_portal.execution import permission_snapshot_check
+    from management_portal.society_service import resident_permission_storage_migration as owner
+    from management_portal.society_service.lineage_data_columns import json_column
+
+    db = configuration_store.database
+    monkeypatch.setattr(owner, "portal_database", lambda **kwargs: db)
+    monkeypatch.setattr(permission_snapshot_check, "portal_database", lambda **kwargs: db)
+    rid = "resident_aaaaaaaaaaaa"
+    old = {"permission_preset": "ask", "permissions": ":workspace", "model": "preserve"}
+    snapshot = {"record": {"backend": "codex", "execution_settings": old}, "runtime_settings": {"permission_preset": "default", "model": "preserve"}, "other": 17}
+    with db.transaction() as conn:
+        conn.execute("CREATE TABLE society_creation_intents(operation_id TEXT PRIMARY KEY, snapshot JSONB)")
+        conn.execute("CREATE TABLE executions(execution_id TEXT PRIMARY KEY, request_json TEXT, status TEXT)")
+        conn.execute("INSERT INTO society_creation_intents VALUES ('pending', %s),('finished',%s)",
+                     (json_column(snapshot), json_column({**snapshot, "completed": True})))
+        conn.execute("UPDATE resident_execution_configuration SET execution_settings_json=%s WHERE resident_id=%s",
+                     (json_column(old), rid))
+        for eid, status, frozen in (("resuming", "running", old), ("blocked", "queued", {"sandbox": "read-only"}),
+                                    ("past", "failed", {"sandbox": "read-only"})):
+            request = {"metadata": {"resident_id": rid}, "runtime_options": {"runtime_settings": frozen}}
+            conn.execute("INSERT INTO executions VALUES (%s,%s,%s)", (eid, json_column(request), status))
+    report = {"pending": 1, "legacy_default": 0, "legacy_default_creations": 1, "pending_creations": 1, "conflicts": {"blocked": ["sandbox"]}}
+    assert owner.run() == report
+    assert owner.run(apply=True) == report
+    with db.transaction() as conn:
+        conn.execute("UPDATE executions SET status='completed' WHERE execution_id='blocked'")
+    assert owner.run(apply=True) == {**report, "conflicts": {}}
+    assert owner.run() == {"pending": 0, "legacy_default": 0, "legacy_default_creations": 0, "pending_creations": 0, "conflicts": {}}
+    with db.readonly_snapshot() as conn:
+        rows = dict((r["operation_id"], r["snapshot"]) for r in conn.execute("SELECT * FROM society_creation_intents"))
+    canonical = {"permission_preset": "ask", "model": "preserve"}
+    assert rows["pending"] == {"record": {"backend": "codex", "execution_settings": canonical}, "runtime_settings": canonical, "other": 17}
+    assert rows["finished"] == {**snapshot, "completed": True}
+    assert configuration_store.write_resident_execution_settings(rid, rows["pending"]["runtime_settings"])["permission_preset"] == "ask"

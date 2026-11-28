@@ -52,19 +52,6 @@ def runtime_settings_updates_from_payload(
             text = str(data.get(source_key) or "").strip()
             if text or include_blank:
                 updates[target_key] = text
-    if (
-        include_blank
-        and "permission_preset" in data
-        and not updates.get("permission_preset")
-    ):
-        updates.update({
-            "permissions": "",
-            "approvals_reviewer": "",
-            "approval_policy": "",
-            "sandbox": "",
-            "profile": "",
-        })
-
     if "allow_subagents" in data:
         updates["allow_subagents"] = boolean_setting(data["allow_subagents"], default=False)
     if "prompt_injection" in data:

@@ -16,10 +16,15 @@ from .harness_settings import boolean_setting, normalize_agent_harness_settings
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
 
-SANDBOXES = ("read-only", "workspace-write", "danger-full-access")
+DERIVED_PERMISSION_FIELDS = ("permissions", "approvals_reviewer", "approval_policy", "sandbox", "sandbox_explicit", "profile")
 
 
 PERMISSION_PRESETS = (
+    {
+        "id": "read-only", "label": "Read Only", "permission_profile": ":read-only",
+        "sandbox": "read-only", "approval_policy": "on-request", "approvals_reviewer": "",
+        "description": "Explicit read-only Codex execution.",
+    },
     {
         "id": "ask",
         "label": "Ask for permissions",
@@ -87,7 +92,8 @@ def now_settings(
         "permissions": permissions,
         "approvals_reviewer": approvals_reviewer,
         "approval_policy": approval_policy,
-        "permission_preset": permission_preset,
+        "permission_preset": permission_preset or _permission_preset_id({"permissions": permissions, "sandbox": sandbox,
+            "approvals_reviewer": approvals_reviewer, "approval_policy": approval_policy}),
     })
 
 
@@ -95,14 +101,17 @@ def normalize_settings(raw: object) -> dict[str, Any]:
     data = raw if isinstance(raw, dict) else {}
     model = _clean_model(data.get("model") or "")
     effort = _clean_effort(data.get("reasoning_effort") or "")
-    sandbox = _clean_sandbox(data.get("sandbox") or "")
     service_tier = _clean_service_tier(data.get("service_tier") or "")
     collaboration_mode = _clean_collaboration_mode(data.get("collaboration_mode") or "")
-    permissions = _clean_permission_profile(data.get("permissions") or "")
-    approvals_reviewer = _clean_approvals_reviewer(data.get("approvals_reviewer") or "")
-    approval_policy = _clean_approval_policy(data.get("approval_policy") or "")
-    explicit_preset = _permission_preset(data.get("permission_preset") or "")
-    native_preset = _native_permission_preset(data.get("permission_preset") or "")
+    preset = data.get("permission_preset", "")
+    if not isinstance(preset, str) or (preset and preset not in NATIVE_PERMISSION_PRESETS and not any(
+        entry["id"] == preset for entry in PERMISSION_PRESETS
+    )):
+        raise ValueError("Unknown permission preset")
+    if any(data.get(key) for key in DERIVED_PERMISSION_FIELDS):
+        effective = _apply_permission_preset({}, preset)
+        if any(data.get(key) and data[key] != effective.get(key) for key in DERIVED_PERMISSION_FIELDS):
+            raise ValueError("Permission fields conflict with the Resident permission preset")
     # The Resident's backend is its own column; settings name it only when given.
     backend = str(data.get("backend") or "").strip()
     out: dict[str, Any] = {
@@ -111,20 +120,8 @@ def normalize_settings(raw: object) -> dict[str, Any]:
         "reasoning_effort": effort,
         "service_tier": service_tier,
         "collaboration_mode": collaboration_mode,
-        "permissions": permissions,
-        "approvals_reviewer": approvals_reviewer,
-        "approval_policy": approval_policy,
-        "sandbox": sandbox,
-        "sandbox_explicit": bool(data.get("sandbox_explicit")),
-        "profile": str(data.get("profile") or "").strip(),
+        "permission_preset": preset,
     }
-    if explicit_preset:
-        out = _apply_permission_preset(out, explicit_preset["id"])
-    elif native_preset:
-        out = _apply_permission_preset(out, native_preset)
-    if out["sandbox"] == "workspace-write" and not out["sandbox_explicit"]:
-        out["sandbox"] = ""
-    out["permission_preset"] = _permission_preset_id(out)
     updated_at = str(data.get("updated_at") or "").strip()
     if updated_at:
         out["updated_at"] = updated_at
@@ -197,12 +194,6 @@ def merge_settings(base: object, updates: object, *, actor: str = "", updated_at
         "reasoning_effort",
         "service_tier",
         "collaboration_mode",
-        "permissions",
-        "approvals_reviewer",
-        "approval_policy",
-        "sandbox",
-        "sandbox_explicit",
-        "profile",
         "permission_preset",
         "runtime_settings_authority",
         "runtime_settings_authority_at",
@@ -237,12 +228,12 @@ def mark_portal_manual_authority(settings: object, *, actor: str = "", updated_a
 
 
 def effective_settings(settings: object) -> dict[str, Any]:
-    """The settings with their permission preset spelled out; model and effort defaults stay the Provider's."""
-    return with_permission_preset(normalize_settings(settings))
+    """Portable Resident settings for inheritance, before Provider option assembly."""
+    return normalize_settings(settings)
 
 
 def with_permission_preset(data: dict[str, Any]) -> dict[str, Any]:
-    preset_id = str(data.get("permission_preset") or _permission_preset_id(data) or "").strip()
+    preset_id = str(data.get("permission_preset") or "").strip()
     return _apply_permission_preset(data, preset_id) if preset_id else data
 
 
@@ -256,21 +247,6 @@ def _clean_model(value: object) -> str:
 def _clean_effort(value: object) -> str:
     text = str(value or "").strip().lower()
     return text if text in EFFORTS else ""
-
-
-def _clean_sandbox(value: object) -> str:
-    text = str(value or "").strip().lower()
-    aliases = {
-        "readonly": "read-only",
-        "read_only": "read-only",
-        "workspace": "workspace-write",
-        "workspace_write": "workspace-write",
-        "danger": "danger-full-access",
-        "full": "danger-full-access",
-        "full-access": "danger-full-access",
-    }
-    text = aliases.get(text, text)
-    return text if text in SANDBOXES else ""
 
 
 def _clean_service_tier(value: object) -> str:
@@ -292,25 +268,6 @@ def _clean_collaboration_mode(value: object) -> str:
     }
     text = aliases.get(text, text)
     return text if text in {"default", "plan"} else "default"
-
-
-def _clean_permission_profile(value: object) -> str:
-    if isinstance(value, dict):
-        value = value.get("id") or ""
-    text = str(value or "").strip()
-    if not text or len(text) > 120:
-        return ""
-    return text if all(ch.isalnum() or ch in "._:/@+-" for ch in text) else ""
-
-
-def _clean_approvals_reviewer(value: object) -> str:
-    text = str(value or "").strip().lower().replace("-", "_")
-    return text if text in {"user", "auto_review", "guardian_subagent"} else ""
-
-
-def _clean_approval_policy(value: object) -> str:
-    text = str(value or "").strip().lower().replace("_", "-")
-    return text if text in {"untrusted", "on-request", "never"} else ""
 
 
 def _clean_runtime_authority(value: object) -> str:
@@ -393,6 +350,8 @@ def _permission_preset_id(settings: dict[str, Any]) -> str:
         native = _native_permission_preset(explicit.split(":", 1)[1])
         if native:
             return native
+    if profile == ":read-only" or sandbox == "read-only":
+        return "read-only"
     if profile in {":danger-full-access", ":danger-no-sandbox"}:
         return "full-access"
     if sandbox == "danger-full-access":

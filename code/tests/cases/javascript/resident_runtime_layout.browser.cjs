@@ -27,7 +27,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       window.requests = []; window.saves = []; window.backgroundClicks = 0; window.hostSubmits = 0;
       document.getElementById('background').onclick = () => backgroundClicks++;
       document.getElementById('hostForm').addEventListener('submit', event => {event.preventDefault(); hostSubmits++;});
-      const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {m: ['low', 'high'], m2: ['low', 'high']}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'reasoning_effort', 'permissions', 'collaboration_mode'], permission_presets: ['full-access']}};
+      const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {m: ['low', 'high'], m2: ['low', 'high']}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'reasoning_effort', 'permission_preset', 'collaboration_mode'], permission_presets: ['full-access']}};
       const choices = [{id: 'preserve', enabled: true, description: '摘要重组'}];
       window.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtimeCatalog: async () => catalog, observeSessionRestart: () => () => {}, refreshSessionRestart: async () => ({})};
       PortalUI.toast = message => {throw new Error(message);};

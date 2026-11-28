@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 60
+  number: 61
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-28T20:09:09Z"
+  updated_at: "2026-11-28T20:31:41Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -112,12 +112,14 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
   | Provider | 可选预设（显示名称） | 未选择时实际使用 |
   | --- | --- | --- |
-  | Codex | `ask`（Ask）、`auto-review`（Auto-review）、`full-access`（Full Access） | `full-access` |
+  | Codex | `read-only`（Read Only）、`ask`（Ask）、`auto-review`（Auto-review）、`full-access`（Full Access） | `full-access` |
   | Claude Code | `restricted`（Restricted）、`full-access`（Full Access） | `full-access` |
   | Kimi Code | `manual`（Manual）、`full-access`（Full Access） | `full-access` |
   | Antigravity | `portal-tools-only`（Portal tools only）、`full-access`（Full Access） | `full-access` |
 
-  受限档的键表达它的含义，各 Provider 未选择预设时都按 `full-access` 运行（ExecutionService 的 `execution/native_options.py` 与 `execution/antigravity_backend.py` 中各 Provider 的 `default_permission_preset`）。`default` 不是权限预设，设置、`UpdateResidentSettings` 和 `/permissions` 都不接受它；2026-11-27 之前存下的 `default` 已在 SocietyService 启动时按 Provider 一次性改为上表的受限档键。
+  受限档的键表达它的含义，各 Provider 未选择预设时都按 `full-access` 运行。`default` 不是权限预设，设置、`UpdateResidentSettings` 和 `/permissions` 都不接受它。
+
+  Resident 只持久保存 `permission_preset`；原生权限 profile、沙箱、审批策略与审批者由该预设在执行边界生成，不作为另一组可写设置。Codex 的 `read-only` 明确表示只读沙箱与按请求审批，只有显式选择该预设时生效；消息发送者身份不选择或覆盖权限档位。
 
   下拉框只列出 Provider 的预设，没有空值选项：未设置时直接选中实际默认档，并只在这一项后标注 `(default)`，例如 `Full Access (default)`。未改动权限时保存不写入该字段。跨 Provider 分叉时，相同的预设键原样保留；受限档换成目标 Provider 的受限档；目标没有的其他预设被去掉，按目标默认档运行。
 
@@ -152,7 +154,7 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 
 - **PostgreSQL 当前设置 owner 是唯一可写来源。** execution_settings_json 保存执行、capability_config 与 Prompt 配置；harness_config_json 保存 Harness 结构，统一通过 resident_execution_configuration 管理。GetResidentSettings、UpdateResidentSettings、页面、斜杠命令、Fork 和执行使用同一来源。
 - **版本校验覆盖完整配置。** GetResidentSettings 返回 settings_revision；UpdateResidentSettings 接收 expected_revision，过期提交拒绝并要求重新读取合并。旧调用省略该参数仅作兼容，新界面保存必须携带已读版本；不能以普通 Resident 状态保存绕过配置 CAS。
-- **执行与 Harness 字段受约束。** execution_settings 包含模型、推理强度、速度、审批/沙箱、协作模式、子 Agent、业务指令、Prompt 注入策略及 capability_config；harness_config 保存 agent_harness 的模式、功能开关、参数与时机。未知字段和未登记功能在写入时拒绝。
+- **执行与 Harness 字段受约束。** execution_settings 包含模型、推理强度、速度、权限预设、协作模式、子 Agent、业务指令、Prompt 注入策略及 capability_config；harness_config 保存 agent_harness 的模式、功能开关、参数与时机。未知字段和未登记功能在写入时拒绝。
 - **Provider 身份与配置一起提交。** backend 选择 Provider，backend_route_id 指向稳定账号或已登记模型 API；当前配置不保存独立可写的 Provider 副本。换账号走明确的切换操作，包括 Model API 路线切换，不能借参数保存静默替换执行账号。
 - **runtime_settings 是读取投影。** Resident 顶层模型字段、旧副本、Conversation 状态和 runtime/settings.json 都不拥有当前设置。首次注册可暂存完整候选，提交后由数据库接管；执行请求及通知只保存当时的快照或回执。
 - **普通状态保存不覆盖配置。** 即使调用方持有旧内存 record，也必须保留数据库中较新的参数、能力、Prompt 与 Harness 设置。

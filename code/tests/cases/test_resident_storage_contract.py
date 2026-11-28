@@ -80,15 +80,15 @@ def test_configuration_backend_has_one_authority_and_closed_keys():
 
 
 @pytest.mark.usefixtures("directory_owners")
-def test_stored_default_permission_preset_moves_to_each_providers_key_once():
+def test_stored_default_permission_preset_moves_to_each_providers_key_once(monkeypatch):
     """已存的权限预设 default 按 Provider 一次性迁移到新键，再次启动不再改写
 
     Codex 改为 ask、Claude 改为 restricted、Kimi 改为 manual、Antigravity 改为 portal-tools-only，
-    profile 随之改名；没有受限档的 Provider 去掉该预设，其他取值不变。
+    去掉派生字段；没有受限档的 Provider 保存空预设。
 
     :module: execution.providers
     :design: decision_8b2fa224616b"""
-    from management_portal.society_service import permission_preset_migration
+    from management_portal.society_service import resident_permission_storage_migration as maintenance
 
     store = LineageDataStore()
     stored = {
@@ -104,17 +104,31 @@ def test_stored_default_permission_preset_moves_to_each_providers_key_once():
             contract.put_fields(connection, 'residents', contract.IDENTITY_FIELDS, rid, _identity(rid, backend=backend))
             contract.put_fields(connection, 'resident_execution_configuration', contract.CONFIGURATION_FIELDS, rid,
                                 {'execution_settings': {'model': 'm', **settings}, 'harness_config': {}})
-    assert permission_preset_migration.migrate(store.database) == 5
+    report = store.database.write(lambda c: maintenance.inspect_configuration(c, apply=True))
+    assert report["legacy_default"] == 5
     with store.database.read() as connection:
         rows = {row['resident_id']: json_value(row['execution_settings_json']) for row in connection.execute(
             'SELECT resident_id,execution_settings_json FROM resident_execution_configuration WHERE resident_id = ANY(%s)',
             (list(stored),)).fetchall()}
-    assert [(rows[rid].get('permission_preset'), rows[rid].get('profile')) for rid in stored] == [
-        ('ask', 'permissions:ask'), ('restricted', 'permissions:restricted'), ('manual', None),
-        ('portal-tools-only', None), (None, ''), ('full-access', 'permissions:full-access'),
+    assert [rows[rid]["permission_preset"] for rid in stored] == [
+        "ask", "restricted", "manual", "portal-tools-only", "", "full-access",
     ]
-    assert rows['resident_222222222201']['permissions'] == ':workspace'
-    assert permission_preset_migration.migrate(store.database) == 0
+    assert all(set(row).isdisjoint(maintenance.DERIVED) for row in rows.values())
+    # Exercise the normal Society startup twice with transport and background
+    # workers stubbed; either invocation must leave canonical settings intact.
+    from types import SimpleNamespace
+    from management_portal.society_service import instruction_name_migration, server, system_workflow_switches
+
+    service = object.__new__(server.SocietyServiceServer)
+    service.projections_enabled = False
+    service.instruction_maintenance = service.coordinator = SimpleNamespace(start=lambda: None)
+    monkeypatch.setattr(instruction_name_migration, "migrate", lambda: None)
+    monkeypatch.setattr(system_workflow_switches, "restore", lambda: None)
+    monkeypatch.setattr(server.DrainingStreamServer, "serve_forever", lambda *_: None)
+    for _ in range(2):
+        service.serve_forever()
+    with store.database.readonly_snapshot() as connection:
+        assert maintenance.inspect_configuration(connection)["pending"] == 0
 
 
 

@@ -116,13 +116,10 @@ def test_restricted_presets_have_meaningful_names_and_default_is_not_a_preset():
             with pytest.raises(ValueError, match="does not support permission preset"):
                 adapter.validate_requested_fields(definition, {"permission_preset": "default"})
     ask = normalize_settings({"permission_preset": "ask"})
-    assert (ask["permissions"], ask["profile"]) == (":workspace", "permissions:ask")
-    # A stored Codex "default" profile reads as ask through its fields alone.
-    assert normalize_settings({"permission_preset": "default", "profile": "permissions:default", "permissions": ":workspace",
-                               "approvals_reviewer": "user", "approval_policy": "on-request"})["permission_preset"] == "ask"
-    native = normalize_settings({"permission_preset": "restricted", "permissions": ":danger-full-access",
-                                 "sandbox": "danger-full-access", "sandbox_explicit": True})
-    assert (native["permission_preset"], native["permissions"], native["sandbox"]) == ("restricted", "", "")
+    assert ask["permission_preset"] == "ask"
+    assert "profile" not in ask and "permissions" not in ask
+    with pytest.raises(ValueError, match="Unknown permission preset"):
+        normalize_settings({"permission_preset": "default"})
     assert carried_permission_preset("restricted", ["ask", "auto-review", "full-access"]) == "ask"
     assert carried_permission_preset("ask", ["manual", "full-access"]) == "manual"
     assert carried_permission_preset("auto-review", ["restricted", "full-access"]) == ""
@@ -170,8 +167,7 @@ def test_codex_workspace_tier_writes_every_writable_workspace_binding(preset):
     """
     from management_portal.execution.resident_runtime_settings import normalize_settings
 
-    settings = (normalize_settings({"sandbox": "read-only", "permissions": ":read-only", "approval_policy": "on-request"}) if preset == "read-only"
-                else normalize_settings({"permission_preset": preset}))
+    settings = normalize_settings({"permission_preset": preset})
     scope = {"cwd": "/w/own", "paths": [
         {"path": "/w/folder", "access": "write", "source": "resident_folder"},
         {"path": "/w/own", "access": "write", "source": "resident_workspace"},
