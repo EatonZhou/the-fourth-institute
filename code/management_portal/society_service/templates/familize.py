@@ -257,7 +257,11 @@ def _new_role(lineage_id: str, role: str, title: str, actor: str, near: str, set
         payload["backend"] = chosen["provider"]
     from ..creation_intents import operation_identity
     payload["creation_key"] = creation_key or f"familize:{operation_identity()}:{role}"
-    starting = chosen.get("settings", {})
+    starting = dict(chosen.get("settings", {}))
+    if "reporting" in starting:
+        payload["reporting"] = starting.pop("reporting")
+    if "reporting" in chosen:
+        payload["reporting"] = chosen["reporting"]
     if starting:
         payload["runtime_settings"] = starting
     if role == "facade":
@@ -305,11 +309,12 @@ def validate_members(lineage: Mapping[str, Any], resident_ids: Iterable[str], *,
     return ids
 
 
-def join_new_resident(lineage_id: str, resident_id: str, creator: str, family_id: str) -> bool:
+def join_new_resident(lineage_id: str, resident_id: str, creator: str, family_id: str, *, initial_completion=None) -> bool:
     _lineage, block = facts.read_family(lineage_id, family_id, creator)
     if resident_id in facts.member_ids(block):
         return False
-    update_family(lineage_id, family_id, creator, add_member_ids=[resident_id])
+    update_family(lineage_id, family_id, creator, add_member_ids=[resident_id],
+                  _initial_completions={resident_id: initial_completion} if initial_completion is not None else None)
     return True
 
 
@@ -462,7 +467,7 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
 
 def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids=(), remove_member_ids=(),
                   title=None, goal=None, route_threshold=None, review_interval_seconds=None,
-                  add_element_ids=(), remove_element_ids=()) -> dict:
+                  add_element_ids=(), remove_element_ids=(), _initial_completions=None) -> dict:
     _, selected = facts.read_family(lineage_id, family_id, actor)
     family_id = selected["id"]
     def edit(body):
@@ -508,7 +513,8 @@ def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids
         rewired = _rewire(body, actually_added, family["facade"], block)
         return {"family_id": family_id, "rewired_wire_ids": rewired, "added": sorted(actually_added),
                 "removed": sorted(actually_removed)}
-    view, outcome = _lineage_graph_edits().commit_lineage_edit(lineage_id, actor, edit, reason="UpdateFamily：更新 Family")
+    view, outcome = _lineage_graph_edits().commit_lineage_edit(lineage_id, actor, edit, reason="UpdateFamily：更新 Family",
+        initial_completions=_initial_completions)
     block = facts.family_block(view, family_id)
     family = block["family"]
     if title is not None:

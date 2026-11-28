@@ -148,6 +148,7 @@ def commit_lineage_edit(
     dry_run: bool = False,
     expected_revision: Any = None,
     resident_registrations: dict | None = None,
+    initial_completions: dict[str, dict] | None = None,
 ) -> tuple[dict[str, Any], Any]:
     """Apply ``edit(body)`` to a copy of the definition and commit it once.
 
@@ -229,7 +230,8 @@ def commit_lineage_edit(
                 preserve_event_source_fire_budget_ids={str(item) for item in preserve_event_source_ids},
             )
         verified = lineage_state._verified_lineage_view(lineage, actor_id) if full_view else lineage
-    lineage_state._establish_resident_completion_baselines(lineage_id, actor, completion_baselines)
+    lineage_state._establish_resident_completion_baselines(
+        lineage_id, actor, completion_baselines, initial_completions=initial_completions)
     return verified, outcome
 
 

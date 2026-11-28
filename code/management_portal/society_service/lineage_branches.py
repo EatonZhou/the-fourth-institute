@@ -341,6 +341,10 @@ def _attach_lineage_branch(
         candidate.setdefault("edges", []).append(edge)
         lineage = lineage_state._normalize_lineage_payload(candidate, current, actor_id)
         lineage_state._persist_lineage_state(current, lineage, "创建轨迹分支")
+        if payload.get("family_id"):
+            from .templates import familize
+            familize.join_new_resident(previous["lineage_id"], created_resident_id, actor_id, payload["family_id"])
+            lineage = lineage_aggregate.read_lineage_state(previous["lineage_id"])
         return lineage
 
     lineage = lineage_aggregate.lineage_catalog_store().state_store.transaction(commit_branch)

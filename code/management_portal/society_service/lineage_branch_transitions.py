@@ -247,6 +247,7 @@ def create_derived_resident(
             backend_route_id=backend_route_id,
             provider=provider,
             fork_title=fork_title,
+            settings=payload.get("settings"), reporting=payload.get("reporting"),
         )
     if recent_rounds is not None:
         return resident_authority.create_resident_context_fork(
@@ -257,6 +258,7 @@ def create_derived_resident(
             backend_route_id=backend_route_id,
             provider=provider,
             fork_title=fork_title,
+            settings=payload.get("settings"), reporting=payload.get("reporting"),
         )
     if mode == "compacted":
         return resident_authority.create_resident_compacted_context_fork(
@@ -266,6 +268,7 @@ def create_derived_resident(
             backend_route_id=backend_route_id,
             provider=provider,
             fork_title=fork_title,
+            settings=payload.get("settings"), reporting=payload.get("reporting"),
         )
     return resident_authority.create_resident_full_context_fork(
         source_resident_id,
@@ -274,6 +277,7 @@ def create_derived_resident(
         backend_route_id=backend_route_id,
         provider=provider,
         fork_title=fork_title,
+        settings=payload.get("settings"), reporting=payload.get("reporting"),
     )
 
 

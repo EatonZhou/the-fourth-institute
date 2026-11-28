@@ -132,6 +132,7 @@
       $id("nodeFormError").textContent = "";
       $id("nodeTitleInput").value = "";
       $id("nodeServiceTierInput").value = "";
+      window.PortalLineageCatalogs.resetInitialReporting($id("nodeForm"));
       nodeCreationChoice = window.PortalLineageCatalogs.populateCreationBackends($id("nodeBackendSelect"), catalog);
       state.nodeRouteChosen = Boolean(nodeCreationChoice);
       $id("nodeModelSelect").replaceChildren();
@@ -160,6 +161,8 @@
       const button = $id("nodeSubmitBtn");
       $id("nodeFormError").hidden = true;
       $id("nodeFormError").textContent = "";
+      const reporting = window.PortalLineageCatalogs.initialReporting($id("nodeForm"));
+      if (reporting === null) return;
       setBusy(button, true, "创建中…");
       state.nodeSubmitBusy = true;
       $id("nodeForm").setAttribute("aria-busy", "true");
@@ -182,6 +185,7 @@
           ...(provider ? { provider } : {}),
           ...(route ? { account_id: route } : {}),
           ...(settings && Object.keys(settings).length ? { settings } : {}),
+          ...(reporting ? { reporting } : {}),
           near_resident_id: nearResidentId,
           placement: residentPlacementGeometry({}, { title }),
           ...(family ? { family_id: family.instance.id } : {}),
@@ -596,6 +600,8 @@
       $id("branchMessageAnchorText").textContent = anchoredMessage
         ? `${formatDate(anchoredMessage.created_at) || window.PortalI18n.t("当前会话")} · ${compactText(anchoredMessage.content, 240)}`
         : "";
+      window.PortalLineageCatalogs.resetInitialReporting($id("branchForm"));
+      $id("branchModelInput").value = "";
       $id("branchModeChoices").hidden = !!anchoredMessage;
       $id("branchTitleInput").value = anchoredMessage ? `${node.title} · 从此处继续` : `${node.title} · 分支`;
       $id("branchModeChoices").querySelectorAll('input[name="branchMode"]').forEach(input => {
@@ -653,6 +659,8 @@
           placement: residentPlacementGeometry(source, options),
         };
         const family = familyForNewResident(source.id);
+        if (options.settings) payload.settings = options.settings;
+        if (options.reporting) payload.reporting = options.reporting;
         if (options.provider) payload.provider = options.provider;
         if (family) payload.family_id = family.instance.id;
         if (options.backendRouteId) payload.account_id = String(options.backendRouteId);
@@ -667,7 +675,7 @@
           ? await societyService.createNode(payload)
           : await societyService.branchNode(payload);
         if (fresh && response.resident_id) window.PortalLineageCatalogs.rememberCreationChoice(creationOwner, {
-          backend: payload.provider, backend_route_id: payload.account_id,
+          backend: payload.provider, backend_route_id: payload.account_id, model: payload.settings?.model,
         });
         const deferredRefresh = response.refresh;
         const applyResponse = async response => {
@@ -767,12 +775,17 @@
         toast(window.PortalI18n.t("来源节点已不在当前 HATG 中，请重新打开分支对话框"), "error", 6000);
         return;
       }
+      const reporting = window.PortalLineageCatalogs.initialReporting($id("branchForm"));
+      if (reporting === null) return;
       const mode = source.message
         ? "message"
         : ($id("branchModeChoices").querySelector('input[name="branchMode"]:checked')?.value || "full");
       const accountField = $id("branchAccountField");
       const accountInput = $id("branchAccountInput");
+      const model = $id("branchModelInput").value.trim();
       await createAdjacentResident(source.residentId, {
+        settings: model ? {model} : undefined,
+        reporting,
         sourceLineageId: source.lineageId,
         sourceRevision: source.revision,
         mode,

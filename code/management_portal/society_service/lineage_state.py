@@ -574,6 +574,8 @@ def _establish_resident_completion_baselines(
     lineage_id: str,
     actor: str,
     requests: list[dict[str, Any]],
+    *,
+    initial_completions: dict[str, dict] | None = None,
 ) -> list[dict[str, Any]]:
     """Fence historical completions before releasing execution authority."""
 
@@ -581,7 +583,9 @@ def _establish_resident_completion_baselines(
     # A graph edit can rebaseline several subscriptions watching the same
     # Resident. Read its completion once for this edit, then establish each
     # subscription independently against that same observed completion.
-    completions: dict[str, dict[str, Any]] = {}
+    # A creation transaction knows its new identity has no completed inputs.
+    # All existing Residents still use the normal authorized read path.
+    completions: dict[str, dict[str, Any]] = dict(initial_completions or {})
     for request in requests:
         resident_id = str(request.get("resident_id") or "")
         try:

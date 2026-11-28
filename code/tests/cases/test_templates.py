@@ -548,28 +548,15 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
 
 
 
-def test_selection_template_cleans_new_role_when_reporting_update_is_denied(lineage, monkeypatch):
-    """汇报设置保存被拒时保留原错误并清理新角色，不留下半成品。"""
+def test_selection_template_submits_reporting_during_creation(lineage, monkeypatch):
     from management_portal.society_service import resident_reporting, templates
-
     source = resident(lineage, "Original")
-    template = ok('CreateTemplate', {
-        'from_selection': {'lineage_id': lineage, 'element_ids': [source]},
-    })['template']
+    template = ok('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [source]}})['template']
+    monkeypatch.setattr(resident_reporting, 'update', lambda *_: pytest.fail('post-creation reporting update'))
     before = {node['id'] for node in graph(lineage)['nodes']}
-    attempted = []
-
-    def deny(identity, actor, payload):
-        assert actor == ACTOR
-        assert set(payload) == {'initiative', 'quality'}
-        attempted.append(identity)
-        raise PermissionError('reporting settings denied')
-
-    monkeypatch.setattr(resident_reporting, 'update', deny)
-    with pytest.raises(PermissionError, match='reporting settings denied'):
-        templates.apply(lineage, template['template_id'], {'kind': 'canvas'}, ACTOR)
-    assert len(attempted) == 1 and attempted[0] not in before
-    assert {node['id'] for node in graph(lineage)['nodes']} == before
+    templates.apply(lineage, template['template_id'], {'kind': 'canvas'}, ACTOR)
+    after = {node['id'] for node in graph(lineage)['nodes']}
+    assert len(after - before) == 1
 
 
 def test_structure_layout_keeps_only_drawn_keys_and_rejects_bad_points(lineage):
@@ -859,12 +846,9 @@ def test_fork_same_provider_preserves_settings_and_account(
                 "recent_rounds": 5,
                 "child_title": "Copy",
                 "backend_route_id": "same_provider_account",
+                "provider": "claude",
+                "settings": {"model": "chosen", "append_prompt": "Keep this"},
             },
-            ACTOR,
-        ),
-        (
-            "settings",
-            {"runtime_settings": {"model": "chosen", "append_prompt": "Keep this"}},
             ACTOR,
         ),
     ]

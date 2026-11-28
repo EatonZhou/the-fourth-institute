@@ -701,6 +701,7 @@
           ...providerOf(payload),
           ...(payload.backend_route_id ? { account_id: payload.backend_route_id } : {}),
           ...(payload.runtime_settings && Object.keys(payload.runtime_settings).length ? { settings: payload.runtime_settings } : {}),
+          ...(payload.reporting ? { reporting: payload.reporting } : {}),
           ...(workspacePaths(payload).length ? { workspace_paths: workspacePaths(payload) } : {}),
         }, keyed(payload, "resident-attach"));
         return { resident: await residentRecord(String(created?.resident_id || ""), lineageId) };

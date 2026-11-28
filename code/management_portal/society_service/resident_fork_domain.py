@@ -80,6 +80,21 @@ def _freeze_fork_child(child):
         intent.save()
 
 
+def _prepare_fork_configuration(child, source, actor, now, settings, reporting):
+    """Finalize the child's configuration before freezing or publishing it."""
+    from .resident_reporting_policy import normalize, policy_for_record
+    from management_portal.execution.account_selection_contract import initial_quota_policy
+    if settings is not None and not isinstance(settings, dict):
+        raise ValueError("settings must be an object")
+    current = resident_runtime_domain.read_resident_runtime_settings(child)
+    updates = resident_runtime_domain.validate_backend_runtime_updates(child, current, settings or {})
+    effective = resident_runtime_settings.merge_settings(current, updates, actor=actor, updated_at=now)
+    effective.update(initial_quota_policy())
+    stage_runtime_settings(child, effective)
+    policy = policy_for_record(source) if reporting is None else normalize(reporting)
+    child["reporting"] = {key: policy[key] for key in ("initiative", "quality")}
+
+
 def _fork_target_backend(source: Mapping[str, Any], provider: str = "") -> str:
     backend = str(provider or resident_backend.execution_backend(source)).strip()
     if backend not in {*AGENT_PROVIDERS, "provider_api"}:
@@ -299,6 +314,8 @@ def _create_resident_by_full_context_fork(
     provider: str = "",
     defer_backend_start: bool = False,
     fork_title: str = "",
+    settings: dict[str, Any] | None = None,
+    reporting: dict[str, Any] | None = None,
     compact_context: bool = False,
 ) -> dict[str, Any]:
     """Create a full Fork from a frozen PostgreSQL effective-context snapshot."""
@@ -348,6 +365,7 @@ def _create_resident_by_full_context_fork(
         record,
         requested_account_id=backend_route_id,
     )
+    _prepare_fork_configuration(child, record, actor_id, now, settings, reporting)
     complete_derived_resident_identity(
         record,
         child,
@@ -413,6 +431,8 @@ def create_resident_full_context_fork(
     provider: str = "",
     defer_backend_start: bool = False,
     fork_title: str = "",
+    settings: dict[str, Any] | None = None,
+    reporting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     actor_id = canonical_actor_id(actor)
     if not actor_id:
@@ -433,6 +453,7 @@ def create_resident_full_context_fork(
             provider=provider,
             defer_backend_start=defer_backend_start,
             fork_title=fork_title,
+            settings=settings, reporting=reporting,
         )
     return _derived_resident_creation_result(record, child, actor_id)
 
@@ -446,6 +467,8 @@ def create_resident_compacted_context_fork(
     backend_route_id: str = "",
     provider: str = "",
     fork_title: str = "",
+    settings: dict[str, Any] | None = None,
+    reporting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a child whose frozen effective context is compacted before use."""
 
@@ -467,6 +490,7 @@ def create_resident_compacted_context_fork(
             backend_route_id=backend_route_id,
             provider=provider,
             fork_title=fork_title,
+            settings=settings, reporting=reporting,
             compact_context=True,
         )
     return _derived_resident_creation_result(record, child, actor_id)
@@ -502,6 +526,8 @@ def create_resident_fork_from_message(
     backend_route_id: str = "",
     provider: str = "",
     fork_title: str = "",
+    settings: dict[str, Any] | None = None,
+    reporting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from . import resident_access
     actor_id = canonical_actor_id(actor)
@@ -589,6 +615,7 @@ def create_resident_fork_from_message(
             record,
             requested_account_id=backend_route_id,
         )
+        _prepare_fork_configuration(child, record, actor_id, now, settings, reporting)
         complete_derived_resident_identity(
             target_record,
             child,
@@ -615,6 +642,8 @@ def create_resident_context_fork(
     backend_route_id: str = "",
     provider: str = "",
     fork_title: str = "",
+    settings: dict[str, Any] | None = None,
+    reporting: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     actor_id = canonical_actor_id(actor)
     if not actor_id:
@@ -669,6 +698,7 @@ def create_resident_context_fork(
             record,
             requested_account_id=backend_route_id,
         )
+        _prepare_fork_configuration(child, record, actor_id, now, settings, reporting)
         complete_derived_resident_identity(
             record,
             child,

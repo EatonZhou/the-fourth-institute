@@ -26,12 +26,12 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 91
+  number: 93
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T20:43:08Z"
+  updated_at: "2026-11-28T20:57:08Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -102,7 +102,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 **创建一个新的 Resident 身份，并把它作为节点加入指定 Lineage。**
 
-- 参数：`lineage_id`、`title`、`provider`（可选，`codex`、`claude`、`kimi` 或 `dsh`）、`account_id`（可选，账号路线）、`backend_role`（可选，Backend 角色名，见 decision_7956d7cb4bde）、`settings`（可选，初始运行设置）、`workspace_paths`（可选，额外绑定的工作目录）、放置参数。新 Resident 总是从新的模型会话开始。
+- 参数：`lineage_id`、`title`、`provider`（可选，`codex`、`claude`、`kimi` 或 `dsh`）、`account_id`（可选，账号路线）、`backend_role`（可选，Backend 角色名，见 decision_7956d7cb4bde）、`settings`（可选，初始运行设置）、`reporting`（可选，初始汇报策略）、`workspace_paths`（可选，额外绑定的工作目录）、放置参数。新 Resident 总是从新的模型会话开始。
 - 给出 `backend_role` 时，创建时解析一次角色：角色指向的账号决定 Provider 和账号路线，角色的模型与推理强度写入初始设置；显式的 `provider` 优先。角色未映射时回退 `default`，结果的 `backend_role_fallback` 记下请求的角色与实际使用的角色；角色引用的账号已停用或不存在时以参数错误拒绝。之后修改角色映射不影响已创建的 Resident。
 - 结果：新 Resident 的 ID 和所在 Lineage；回退了角色时另有 `backend_role_fallback`。
 
@@ -110,11 +110,11 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 从指定来源创建新 Resident、独立 trace 和记忆交接意图；不投递业务、不调用模型。
 
-参数：`lineage_id`、`source_resident_id`；可选 `fork_mode`（`full`、`compacted`、`recent`、`message`，默认 `full`）、`recent_rounds`（整数，`fork_mode=recent` 时必填，最少 1）、`context_source_resident_id`（上下文来源，默认与来源 Resident 相同）、`message`（`fork_mode=message` 时的历史截止点 `{message_id}`）、`title`、`provider`、`account_id`、`family_id`、`near_resident_id`、`placement`、`x`、`y`。非法值拒绝；`recent_rounds` 只在 `fork_mode=recent` 时接受。
+参数：`lineage_id`、`source_resident_id`；可选 `fork_mode`（`full`、`compacted`、`recent`、`message`，默认 `full`）、`recent_rounds`（整数，`fork_mode=recent` 时必填，最少 1）、`context_source_resident_id`（上下文来源，默认与来源 Resident 相同）、`message`（`fork_mode=message` 时的历史截止点 `{message_id}`）、`title`、`provider`、`account_id`、`settings`（覆盖继承值的初始运行设置）、`reporting`（省略时复制来源的有效汇报策略）、`family_id`、`near_resident_id`、`placement`、`x`、`y`。非法值拒绝；`recent_rounds` 只在 `fork_mode=recent` 时接受。
 
 新 Resident 的上下文取自来源的有效窗口：从来源最近一次压缩起，或按 `fork_mode` 选定的轮次、`message` 给出的历史截止点；上下文由 AgentData 提供，任何能用该上下文打开新会话的 Provider 都支持 Fork，不依赖厂商原生 fork，跨账号或 Provider 同样适用。模型、effort 与账号切换复用校验；Model API 要求登记账号，不使用原生 effort 字段。见 decision_5bf5bfbd52cb。
 
-返回新 Resident 和继承关系 ID。自身工作区、权限与工作区只读降权规则保持；Family 门面不能作为来源，需要具体成员。
+返回新 Resident 和继承关系 ID。新身份的设置与汇报策略在创建时校验并随身份提交；模板与 Family 的构建也使用这一次提交，不在创建成功后另行补写配置。模板角色和使用者选择的 reporting 初值中，使用者选择优先；同一层 reporting 与 settings.reporting 值冲突时拒绝。省略 Provider 仍保留模板运行设置，由注册默认选择确定后端。显式 settings 覆盖目标 Provider 校准后的继承值，reporting 必须同时包含 initiative 和 quality。Workspace 绑定沿既定过滤规则处理，运行权限由新 Resident 自身预设决定；Family 门面不能作为来源，需要具体成员。
 
 ### `PromoteSeed`
 
@@ -372,8 +372,8 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `UpdateResidentWorkSummary` | `resident_id`、`summary`、`message_ids` |
 | `UpdateResidentSummaryConsolidation` | `resident_id`、`consolidation` |
 | `UpdateFacadeSummary` | `resident_id`、`summary`、`source_versions` |
-| `CreateResident` | `lineage_id`、`title`、`provider`、`account_id`、`backend_role`、`settings`、`workspace_paths`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
-| `ForkResident` | `lineage_id`、`source_resident_id`、`fork_mode`、`recent_rounds`、`context_source_resident_id`、`message`、`title`、`provider`、`account_id`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
+| `CreateResident` | `lineage_id`、`title`、`provider`、`account_id`、`backend_role`、`settings`、`reporting`、`workspace_paths`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
+| `ForkResident` | `lineage_id`、`source_resident_id`、`fork_mode`、`recent_rounds`、`context_source_resident_id`、`message`、`title`、`provider`、`account_id`、`settings`、`reporting`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
 | `PromoteSeed` | `lineage_id`、`seed_id`、`title`、`purpose` |
 | `GetResident` | `resident_id` |
 | `SearchResidents` | `q`、`resident_ids`、`can_send`、`limit` |

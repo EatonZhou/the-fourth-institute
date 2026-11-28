@@ -88,14 +88,12 @@ def test_isa_fork_sends_the_selected_window_to_the_lineage_owner(monkeypatch, pr
     from management_portal.society_service.isa import residents
 
     payloads = []
-    joins = []
     def fork_reply(_lineage, payload, _actor, *, include_lineage=True):
         assert include_lineage is False
         payloads.append(payload)
         return {"created_resident": {"id": "resident_bbbbbbbbbbbb"}}
     monkeypatch.setattr(residents, "_family_role", lambda _: "")
     monkeypatch.setattr(residents, "_family_to_join", lambda *_: "fbi_cccccccccccc")
-    monkeypatch.setattr(residents, "_join_family", lambda *args: joins.append(args) or {})
     monkeypatch.setattr(residents, "lineage_of_resident", lambda _: "lineage_aaaaaaaaaaaa")
     monkeypatch.setattr(residents, "placement", lambda *_: {})
     monkeypatch.setattr(residents, "lineage_branches", lambda: SimpleNamespace(
@@ -113,7 +111,7 @@ def test_isa_fork_sends_the_selected_window_to_the_lineage_owner(monkeypatch, pr
         instruction_id="inst_lin_full_mode_default",
     )
     residents.fork_resident(inv)
-    assert joins == [("lineage_aaaaaaaaaaaa", "resident_bbbbbbbbbbbb", "fbi_cccccccccccc", inv)]
+    assert payloads[0]["family_id"] == "fbi_cccccccccccc"
     assert payloads[0]["fork_mode"] == ("recent" if rounds else "full")
     assert payloads[0].get("recent_rounds") == rounds
     if provider:

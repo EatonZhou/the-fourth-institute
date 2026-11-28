@@ -106,6 +106,9 @@
           <button class="portalDetailClose" data-portal-detail-close data-portal-icon="close" id="residentRegisterClose" type="button" aria-label="关闭注册窗口" title="关闭" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;关闭注册窗口&quot;, &quot;title&quot;: &quot;关闭&quot;}"></button>
         </div>
         <form class="portalDetailForm residentForm" id="residentRegisterForm">
+          <label><!--portal-i18n:"汇报主动性"-->汇报主动性<select name="initial_reporting_initiative"><option value=""><!--portal-i18n:"默认"-->默认</option><option value="off"><!--portal-i18n:"不开启"-->不开启</option><option value="low"><!--portal-i18n:"低"-->低</option><option value="medium"><!--portal-i18n:"中"-->中</option><option value="high"><!--portal-i18n:"高"-->高</option></select></label>
+          <label><!--portal-i18n:"汇报质量"-->汇报质量<select name="initial_reporting_quality"><option value=""><!--portal-i18n:"默认"-->默认</option><option value="low"><!--portal-i18n:"低"-->低</option><option value="medium"><!--portal-i18n:"中"-->中</option><option value="high"><!--portal-i18n:"高"-->高</option></select></label>
+          <p class="lineageLoadError" data-initial-reporting-error role="alert" hidden></p>
           <div class="residentFormGrid">
             <div class="residentFormRow">
               <label class="residentLabel" for="residentTitleInput"><!--portal-i18n:"标题 *"-->标题 *</label>

@@ -282,7 +282,7 @@ def _create_lineage_resident(
         **({"creation_key": _text(payload.get("creation_key"), 160)} if payload.get("creation_key") else {}),
         lineage_node={key: payload[key] for key in (
             "x", "y",
-            "near_resident_id", "placement",
+            "near_resident_id", "placement", "family_id",
         ) if key in payload},
     )
     with lineage_aggregate.lineage_scope(lineage_id):

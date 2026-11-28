@@ -194,10 +194,31 @@ def _fork_provider(role, chosen, source_provider):
     return source_provider
 
 
+def _role_reporting(value):
+    """Reporting is independent of provider-specific runtime settings."""
+    from .. import resident_reporting
+    if not isinstance(value, dict) or not isinstance(value.get("settings", {}), dict):
+        raise TemplateError("角色及其 settings 必须是对象")
+    settings = value.get("settings", {})
+    policies = []
+    for owner in (settings, value):
+        if "reporting" in owner:
+            try:
+                policies.append(resident_reporting.normalize(owner["reporting"]))
+            except ValueError as error:
+                raise TemplateError(str(error)) from error
+    if len(policies) == 2 and policies[0] != policies[1]:
+        raise TemplateError("同一角色选择的 reporting 与 settings.reporting 冲突")
+    return policies[-1] if policies else None
+
+
 def _preflight_providers(ctx, targets, leader):
     from .. import resident_protocol
 
     definitions = ctx.template["body"]["roles"]
+    for role in definitions:
+        _role_reporting(role)
+        _role_reporting(ctx.resident_settings.get(role["key"], {}))
     if not any(role["from"] == "fork" for role in definitions):
         return
     residents = {}
@@ -229,26 +250,28 @@ def create_role(ctx, role, roles, near=""):
             role, chosen, resident_protocol.get_resident(source, ctx.actor)["provider"]
         )
     else:
-        provider = chosen.get("provider") or role.get("provider") or "codex"
+        provider = chosen.get("provider") or role.get("provider") or ""
     settings = {
         **(
             role.get("settings", {})
-            if role["from"] == "fork" or provider == role.get("provider", "codex")
+            if role["from"] == "fork" or not provider or provider == (role.get("provider") or "codex")
             else {}
         ),
         **chosen.get("settings", {}),
     }
     account = chosen.get("account") or role.get("account", "")
     title = str(_render(role.get("title") or ctx.title, ctx, roles))
-    from .. import resident_reporting
-
+    role_policy = _role_reporting(_render(role, ctx, roles))
+    chosen_policy = _role_reporting(_render(chosen, ctx, roles))
+    policy = chosen_policy if chosen_policy is not None else role_policy
     runtime_settings = dict(_render(settings, ctx, roles))
-    policy = resident_reporting.normalize(runtime_settings.pop("reporting")) if "reporting" in runtime_settings else None
+    runtime_settings.pop("reporting", None)
     if role["from"] == "new":
         payload = {
             "title": title,
             "backend": provider,
             "runtime_settings": runtime_settings,
+            **({"reporting": policy} if policy is not None else {}),
         }
         if near:
             payload["near_resident_id"] = near
@@ -269,6 +292,9 @@ def create_role(ctx, role, roles, near=""):
             "source": source,
             "fork_mode": role.get("fork_mode", "full"),
             "child_title": title,
+            "provider": provider,
+            "settings": runtime_settings,
+            **({"reporting": policy} if policy is not None else {}),
         }
         if payload["fork_mode"] == "recent":
             payload["recent_rounds"] = role["recent_rounds"]
@@ -276,24 +302,6 @@ def create_role(ctx, role, roles, near=""):
             payload["backend_route_id"] = account
         created = lineage_branches().fork_lineage_resident(ctx.lineage_id, payload, ctx.actor)
         resident_id = created["created_resident"]["id"]
-    follow_up_runtime = runtime_settings if role["from"] != "new" else {}
-    if follow_up_runtime or policy is not None:
-        try:
-            if follow_up_runtime:
-                resident_protocol.update_resident_runtime_settings(
-                    resident_id, ctx.actor, {"runtime_settings": follow_up_runtime},
-                )
-            if policy is not None:
-                resident_reporting.update(resident_id, ctx.actor, policy)
-        except Exception:
-            lineage_graph_edits().commit_lineage_edit(
-                ctx.lineage_id,
-                ctx.actor,
-                lambda body: None,
-                reason="清理设置失败的模板 Resident",
-                resident_ids=[resident_id],
-            )
-            raise
     return {"id": resident_id, "title": title}
 
 
@@ -341,6 +349,7 @@ class StructureKind:
                         raise TemplateError("recent_rounds 只用于 fork_mode=recent")
                     if not isinstance(item.get("settings", {}), dict):
                         raise TemplateError("角色 settings 必须是对象")
+                    _role_reporting(item)
                     role_keys.add(item["key"])
                 elif item.get("kind") not in (
                     PROGRAM_COMPONENT_KINDS

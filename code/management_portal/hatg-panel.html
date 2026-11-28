@@ -383,6 +383,9 @@
           <button class="portalDetailClose" data-portal-detail-close type="button" data-close-modal="nodeModal" aria-label="关闭" data-portal-icon="close" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;关闭&quot;}"></button>
         </div>
         <form id="nodeForm" class="portalDetailForm lineageForm">
+          <label><!--portal-i18n:"汇报主动性"-->汇报主动性<select name="initial_reporting_initiative"><option value=""><!--portal-i18n:"默认"-->默认</option><option value="off"><!--portal-i18n:"不开启"-->不开启</option><option value="low"><!--portal-i18n:"低"-->低</option><option value="medium"><!--portal-i18n:"中"-->中</option><option value="high"><!--portal-i18n:"高"-->高</option></select></label>
+          <label><!--portal-i18n:"汇报质量"-->汇报质量<select name="initial_reporting_quality"><option value=""><!--portal-i18n:"默认"-->默认</option><option value="low"><!--portal-i18n:"低"-->低</option><option value="medium"><!--portal-i18n:"中"-->中</option><option value="high"><!--portal-i18n:"高"-->高</option></select></label>
+          <p class="lineageLoadError" data-initial-reporting-error role="alert" hidden></p>
           <div id="nodeFormError" class="lineageLoadError" role="alert" hidden></div>
           <p id="nodeFormRuntimeStatus" class="paneNote" role="status" hidden></p>
           <div id="newResidentFields">
@@ -409,6 +412,10 @@
           <button class="portalDetailClose" data-portal-detail-close type="button" data-close-modal="branchModal" aria-label="关闭" data-portal-icon="close" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;关闭&quot;}"></button>
         </div>
         <form id="branchForm" class="portalDetailForm lineageForm">
+          <label>Model<input id="branchModelInput" autocomplete="off" /></label>
+          <label><!--portal-i18n:"汇报主动性"-->汇报主动性<select name="initial_reporting_initiative"><option value=""><!--portal-i18n:"默认"-->默认</option><option value="off"><!--portal-i18n:"不开启"-->不开启</option><option value="low"><!--portal-i18n:"低"-->低</option><option value="medium"><!--portal-i18n:"中"-->中</option><option value="high"><!--portal-i18n:"高"-->高</option></select></label>
+          <label><!--portal-i18n:"汇报质量"-->汇报质量<select name="initial_reporting_quality"><option value=""><!--portal-i18n:"默认"-->默认</option><option value="low"><!--portal-i18n:"低"-->低</option><option value="medium"><!--portal-i18n:"中"-->中</option><option value="high"><!--portal-i18n:"高"-->高</option></select></label>
+          <p class="lineageLoadError" data-initial-reporting-error role="alert" hidden></p>
           <div class="sourceNodeSummary" id="branchSourceSummary"></div>
           <div class="modalInfo" id="branchMessageAnchor" hidden><strong><!--portal-i18n:"从这条消息继续"-->从这条消息继续</strong><span id="branchMessageAnchorText"></span></div>
           <fieldset class="choiceCards" id="branchModeChoices">

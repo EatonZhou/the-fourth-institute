@@ -135,6 +135,8 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
         payload, actor_id, project_id,
         lineage_node=lineage_node, project_principal=project_principal, personal_owner=personal_owner,
     )
+    from .resident_reporting_policy import normalize as normalize_reporting
+    reporting = normalize_reporting(payload["reporting"]) if "reporting" in payload else None
     unconfigured = not payload.get("backend")
     # Enrollment provisions an identity and mailbox before a user chooses an account.
     backend = str(payload.get("backend") or "codex").strip() or "codex"
@@ -159,6 +161,8 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
             runtime_settings = resident_runtime_domain.resident_runtime_settings_from_register_payload(
                 record, payload, actor_id, record["created_at"],
             )
+        if reporting is not None:
+            record["reporting"] = reporting
         intent.snapshot.update(record=record, runtime_settings=runtime_settings)
         intent.save()
     return record, payload, workspace_path, runtime_settings
@@ -528,6 +532,11 @@ def _commit_registration(
         workspace_dependencies.require_active_workspaces(late_dependencies, connection=connection)
         apply_binding_projection(record)
         resident_record_domain.save_resident_record(record)
+        if lineage_node and lineage_node.get("family_id"):
+            from .templates import familize
+            familize.join_new_resident(lineage_id, resident_id, actor_id, lineage_node["family_id"], initial_completion={})
+            from . import lineage_aggregate
+            registered_lineage = lineage_aggregate.read_lineage(lineage_id, actor=actor_id)
         if creation_key:
             # Identity, graph membership, publication outbox and request
             # association must become visible in the same domain commit.

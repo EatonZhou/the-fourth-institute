@@ -37,15 +37,6 @@ def _family_to_join(lineage_id: str, inv: Invocation) -> str:
     return str((instance or {}).get("id") or "")
 
 
-def _join_family(lineage_id: str, resident_id: str, instance_id: str, inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service.templates import familize
-
-    if not instance_id or not resident_id:
-        return {}
-    familize.join_new_resident(lineage_id, resident_id, inv.caller, instance_id)
-    return {"family_id": instance_id}
-
-
 def create_resident(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     family = _family_to_join(lineage_id, inv)
@@ -65,6 +56,7 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "title": inv.argument("title"),
         "backend": provider,
+        "family_id": family,
         **placement(inv, lineage_id),
     }
     account = selected_account or (role_account if provider == role_provider else "")
@@ -74,16 +66,17 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
         role_settings["account_selection"] = "fixed"
     if settings or role_settings:
         payload["runtime_settings"] = {**role_settings, **settings}
+    if inv.argument("reporting") is not None:
+        payload["reporting"] = inv.argument("reporting")
     if inv.argument("workspace_paths"):
         payload["workspace_paths"] = inv.argument("workspace_paths")
     result = lineage_resident_nodes().create_lineage_resident(lineage_id, payload, inv.caller)
     resident = result.get("resident") or {}
     resident_id = str(resident.get("resident_id") or (result.get("node") or {}).get("id") or "")
-    membership = _join_family(lineage_id, resident_id, family, inv)
     return {
         "resident_id": resident_id,
         "lineage_id": lineage_id,
-        **membership,
+        **({"family_id": family} if family else {}),
     }
 
 
@@ -126,9 +119,10 @@ def fork_resident(inv: Invocation) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "source": source,
         "fork_mode": fork_mode,
+        "family_id": family,
         **placement(inv, lineage_id),
     }
-    for name in ("context_source_resident_id", "message", "recent_rounds"):
+    for name in ("context_source_resident_id", "message", "recent_rounds", "settings", "reporting"):
         if inv.argument(name) is not None:
             payload[name] = inv.argument(name)
     if inv.argument("title"):
@@ -147,7 +141,7 @@ def fork_resident(inv: Invocation) -> dict[str, Any]:
         "lineage_id": lineage_id,
         "inheritance_edge_id": str((result.get("inheritance_edge") or {}).get("id") or ""),
         "created": bool(result.get("created", True)),
-        **_join_family(lineage_id, resident_id, family, inv),
+        **({"family_id": family} if family else {}),
     }
 
 

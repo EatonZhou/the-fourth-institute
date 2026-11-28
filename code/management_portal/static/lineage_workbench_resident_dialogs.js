@@ -312,6 +312,7 @@
       if (activeLineageId() !== activeAtOpen) return;
       state.agentBackendCatalog = catalog;
       restoreResidentRegisterForm();
+      window.PortalLineageCatalogs.resetInitialReporting($id("residentRegisterForm"));
       const sourceTitle = item?.lineage?.title || item.lineage_title || item.title || item.resident_id || "Lineage";
       state.residentAttachSource = {
         lineageId,
@@ -358,6 +359,8 @@
       const source = state.residentAttachSource || {};
       const sourceLineageId = String(source.lineageId || "").trim();
       if (!sourceLineageId || state.residentRegisterSaving) return;
+      const reporting = window.PortalLineageCatalogs.initialReporting($id("residentRegisterForm"));
+      if (reporting === null) return;
       const backend = $id("residentBackendSelect").value;
       if (!backend) { $id("residentBackendSelect").reportValidity(); return; }
       const creationOwner = window.PortalLineageCatalogs.creationChoiceOwner();
@@ -369,6 +372,7 @@
         backend_route_id: selectedResidentRoute(),
         mode: "new_session",
         runtime_settings: selectedResidentRuntimeSettings(),
+        ...(reporting ? { reporting } : {}),
       };
       state.residentRegisterSaving = true;
       $id("residentRegisterSubmit").disabled = true;

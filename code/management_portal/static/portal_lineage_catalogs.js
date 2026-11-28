@@ -206,6 +206,32 @@
     return selected;
   }
 
+  function initialReporting(form) {
+    const initiative = form.elements.namedItem("initial_reporting_initiative");
+    const quality = form.elements.namedItem("initial_reporting_quality");
+    const error = form.querySelector("[data-initial-reporting-error]");
+    if (Boolean(initiative?.value) !== Boolean(quality?.value)) {
+      const missing = initiative?.value ? quality : initiative;
+      error.textContent = initiative?.value
+        ? window.PortalI18n.t("请选择汇报质量。")
+        : window.PortalI18n.t("请选择汇报主动性。");
+      error.hidden = false;
+      missing?.focus();
+      return null;
+    }
+    if (error) error.hidden = true;
+    return initiative?.value ? { initiative: initiative.value, quality: quality.value } : undefined;
+  }
+
+  function resetInitialReporting(form) {
+    const error = form?.querySelector("[data-initial-reporting-error]");
+    if (error) error.hidden = true;
+    for (const field of ["initiative", "quality"]) {
+      const input = form?.elements?.namedItem(`initial_reporting_${field}`);
+      if (input) input.value = "";
+    }
+  }
+
   function creationChoiceOwner() {
     return String(window.PortalIdentity?.username?.() || "").trim();
   }
@@ -292,7 +318,7 @@
   window.PortalLineageCatalogs = Object.freeze({
     agentBackends,
     populateBackends,
-    populateCreationBackends, creationChoice, creationChoiceOwner, rememberCreationChoice,
+    initialReporting, resetInitialReporting, populateCreationBackends, creationChoice, creationChoiceOwner, rememberCreationChoice,
     populateCreationRoutes,
     populateCreationEfforts,
     populateServiceTiers,
