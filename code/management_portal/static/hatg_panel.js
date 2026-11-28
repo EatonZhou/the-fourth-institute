@@ -405,7 +405,7 @@
   } = hatgModule("PortalHatgGraphView").createGraphView({
     $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
     cancelProgramWireDraft, canvasNodeCanBeSelected, clearCanvasSelection, clearGraphNodeSearch,
-    closeRelationInspector, compactText, createProgramComponentFromDrop, createQuickFork,
+    closeRelationInspector, createProgramComponentFromDrop, createQuickFork,
     currentHatgComponentOptions: () => panelHost.hatgComponentOptions, currentProgram,
     currentTemplateController: () => panelHost.templateController, dismissSeedSelection, displayEdgeById,
     displayGraphItemById, displayNodeById, displaySeedById, effectiveNodeStatus,

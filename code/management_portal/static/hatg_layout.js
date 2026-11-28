@@ -71,22 +71,72 @@
 
     const hatgViewSaveRequests = new Map();
 
-    async function loadHatgViewPreference(lineageId) {
+    let preferenceActor = "";
+    let preferenceActorRevision = 0;
+    let preferenceList = null;
+
+    function currentPreferenceActor() {
+      const actor = String(window.PortalIdentity?.username?.() || "");
+      if (actor !== preferenceActor) {
+        preferenceActor = actor;
+        preferenceActorRevision += 1;
+        preferenceList = null;
+        hatgViewPreferences.clear();
+        for (const timer of hatgViewSaveTimers.values()) window.clearTimeout(timer);
+        hatgViewSaveTimers.clear();
+        hatgViewSaveRequests.clear();
+      }
+      return actor;
+    }
+
+    function readViewPreferences(actor, force) {
+      const load = async () => {
+        const payload = await window.PortalIdentity.listUIAssociations(HATG_VIEW_UI_NAMESPACE);
+        return new Map((payload?.items || []).map(item => [item.key, item.value]));
+      };
+      if (!actor) return load();
+      if (preferenceList && (!preferenceList.loadedAt
+        || (!force && Date.now() - preferenceList.loadedAt < 5000))) return preferenceList.promise;
+      const read = { loadedAt: 0 };
+      read.promise = Promise.resolve().then(load)
+        .then(records => {
+          read.loadedAt = Date.now();
+          return records;
+        }).catch(error => {
+          if (preferenceList === read) preferenceList = null;
+          throw error;
+        });
+      preferenceList = read;
+      return read.promise;
+    }
+
+    async function loadHatgViewPreference(lineageId, { force = false } = {}) {
       const key = String(lineageId || "").trim();
+      const actor = currentPreferenceActor();
+      const revision = preferenceActorRevision;
+      const sameActor = () => currentPreferenceActor() === actor && preferenceActorRevision === revision;
       if (!key) return normalizeHatgViewPreference({});
       try {
         await flushHatgViewPreferenceSave(key);
-        const payload = await window.PortalIdentity.listUIAssociations(HATG_VIEW_UI_NAMESPACE);
-        const association = (payload?.items || []).find(item => item?.key === key);
-        const preference = normalizeHatgViewPreference(association?.value);
+        if (!sameActor()) return normalizeHatgViewPreference({});
+        const before = hatgViewPreferences.get(key);
+        const records = await readViewPreferences(actor, force);
+        if (!sameActor()) return normalizeHatgViewPreference({});
+        const latest = hatgViewPreferences.get(key);
+        if (latest !== before) return latest || normalizeHatgViewPreference({});
+        const preference = normalizeHatgViewPreference(records.get(key));
         hatgViewPreferences.set(key, preference);
         return preference;
       } catch (_error) {
-        return hatgViewPreferences.get(key) || normalizeHatgViewPreference({});
+        return sameActor()
+          ? hatgViewPreferences.get(key) || normalizeHatgViewPreference({})
+          : normalizeHatgViewPreference({});
       }
     }
 
     function scheduleHatgViewPreferenceSave(lineageId, patch = {}) {
+      currentPreferenceActor();
+      preferenceList = null;
       const key = String(lineageId || "").trim();
       if (!key) return;
       const current = hatgViewPreferences.get(key) || normalizeHatgViewPreference({});
@@ -99,6 +149,8 @@
     }
 
     function flushHatgViewPreferenceSave(lineageId) {
+      const actor = currentPreferenceActor();
+      const revision = preferenceActorRevision;
       const key = String(lineageId || "").trim();
       if (!hatgViewSaveTimers.has(key)) return hatgViewSaveRequests.get(key) || Promise.resolve();
       window.clearTimeout(hatgViewSaveTimers.get(key));
@@ -107,13 +159,19 @@
       // Serialize writes, but let a committed structural edit wait for its
       // camera before closing its form or reading preferences again.
       const pending = (hatgViewSaveRequests.get(key) || Promise.resolve()).catch(() => {})
-        .then(() => window.PortalIdentity.putUIAssociation(HATG_VIEW_UI_NAMESPACE, key, preference))
+        .then(() => {
+          if (currentPreferenceActor() !== actor || revision !== preferenceActorRevision) return;
+          return window.PortalIdentity.putUIAssociation(HATG_VIEW_UI_NAMESPACE, key, preference);
+        })
         .catch(error => {
           console.warn("HATG personal view save failed", error);
           toast(window.PortalI18n.t("视图位置保存失败，当前调整仍保留；请再次拖动或整理以重试。"), "error");
           throw error;
         }).finally(() => {
-          if (hatgViewSaveRequests.get(key) === pending) hatgViewSaveRequests.delete(key);
+          if (hatgViewSaveRequests.get(key) === pending) {
+            preferenceList = null;
+            hatgViewSaveRequests.delete(key);
+          }
         });
       hatgViewSaveRequests.set(key, pending);
       return pending;

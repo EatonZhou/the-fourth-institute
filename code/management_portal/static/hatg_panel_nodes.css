@@ -878,6 +878,10 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   white-space: nowrap;
 }
 
+/* Resident cards keep the ID only as data; without a Leader badge the
+   identity slot is empty and the status starts the line. */
+.nodeIdentity:empty { display: none; }
+
 .nodeLeaderBadge {
   display: inline-flex;
   align-items: center;
@@ -1008,15 +1012,6 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
 .nodeContextHeat[data-context-heat-label="hot"] {
   --node-context-heat-color: var(--hatg-context-hot-color);
   box-shadow: 0 0 8px color-mix(in srgb, var(--node-context-heat-color) 16%, transparent);
-}
-
-.nodeFooterState {
-  flex-shrink: 0;
-  min-width: 0;
-  overflow: hidden;
-  margin-left: auto;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .hatgCanvas[data-lod="reduced"] .nodeFooter,

@@ -78,6 +78,13 @@ const report = {checks:[], errors:[], ok:false};
     assert.equal(await page.locator('[data-node-id="resident_facade"] .nodeStatus').textContent(),'等待额度');
     assert.equal(await badge.evaluate(el=>getComputedStyle(el,'::before').animationName),'none','quota wait must not use executing pulse');
     assert.equal(await page.locator('[data-node-id="resident_fixture"] .nodeIntakeStatus').textContent(),'CLOSED');
+    for (const id of ['resident_fixture','resident_facade']) {
+      const card=page.locator(`[data-node-id="${id}"]`);
+      assert.equal(await card.locator('.nodeIdentity').textContent(),'','the card shows no Resident ID line');
+      assert.equal(await card.locator('.nodeIdentity').getAttribute('data-resident-id'),id,'automation keeps the Resident ID');
+      assert.match(await card.locator('.nodeTitle').getAttribute('title'),new RegExp(`\\n${id}$`),'the title tooltip carries the Resident ID');
+      assert.equal(await card.locator('.nodeFooter').getByText('Resident',{exact:true}).count(),0,'no second Resident label');
+    }
     report.checks.push('phase-only live event repaints ordinary and Family cards, manual CLOSED preserved, quota dot static');
     if(process.env.ARTIFACT_DIR) await page.screenshot({path:path.join(process.env.ARTIFACT_DIR,'waiting-quota.png')});
     // A fresh formal read may change phase without advancing the message cursor.

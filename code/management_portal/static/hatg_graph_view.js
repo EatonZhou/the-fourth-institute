@@ -10,7 +10,7 @@
   const DEPENDENCIES = Object.freeze([
     "$id", "absorbNodeIntoTarget", "addCanvasObjectsToSelection", "cancelHandoffMode",
     "cancelProgramWireDraft", "canvasNodeCanBeSelected", "clearCanvasSelection",
-    "clearGraphNodeSearch", "closeRelationInspector", "compactText",
+    "clearGraphNodeSearch", "closeRelationInspector",
     "createProgramComponentFromDrop", "createQuickFork", "currentHatgComponentOptions",
     "currentProgram", "currentTemplateController", "dismissSeedSelection", "displayEdgeById",
     "displayGraphItemById", "displayNodeById", "displaySeedById", "effectiveNodeStatus",
@@ -43,7 +43,7 @@
     const {
       $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
       cancelProgramWireDraft, canvasNodeCanBeSelected, clearCanvasSelection,
-      clearGraphNodeSearch, closeRelationInspector, compactText, createProgramComponentFromDrop,
+      clearGraphNodeSearch, closeRelationInspector, createProgramComponentFromDrop,
       createQuickFork, currentHatgComponentOptions, currentProgram, currentTemplateController,
       dismissSeedSelection, displayEdgeById, displayGraphItemById, displayNodeById,
       displaySeedById, effectiveNodeStatus, effectScriptLabel, emitManualProgramEvent, esc,
@@ -145,8 +145,10 @@
           : explanation ? window.PortalI18n.html`<span class="programNodeExecutionState" data-execution-state="${esc(explanation.state || "idle")}" title="${esc(explanation.next_action || explanation.why || "")}">${esc(explanation.summary || "")}</span>` : ""}`;
       }
       const dragTitle = window.PortalI18n.t("拖动节点");
-      const activity = "Resident";
+      // The card shows no Resident ID line; the ID stays on the identity
+      // element for automation and in the title tooltip for people.
       const residentId = nodeResidentId(node);
+      const titleTooltip = residentId ? `${node.title}\n${residentId}` : node.title;
       const intakeState = nodeIntakeState(node);
       const work = nodeWorkPresentation(node, status);
       const workStatus = `<span class="nodeStatus" data-intake-state="${esc(intakeState)}" data-work-phase="${esc(work.phase)}" title="${esc(work.title)}">${esc(work.label)}</span>`;
@@ -161,20 +163,20 @@
         const members = family
           ? window.PortalI18n.html`<span class="familyFacadeMembers" title="${esc(expanded ? window.PortalI18n.t("成员已展开，点击 − 折叠为门面") : window.PortalI18n.t("点击 + 展开成员"))}">${family.roles.members.length} 位成员</span>`
           : window.PortalI18n.html`<span class="familyFacadeMembers">打开所属 Lineage</span>`;
-        return window.PortalI18n.html`<span class="nodeTopline familyFacadeTopline" data-node-drag-handle title="${esc(dragTitle)}"><span class="nodeIdentity" data-resident-id="${esc(residentId)}" title="${esc(residentId)}">${node._is_leader ? '<em class="nodeLeaderBadge">LEADER</em>' : ""}${esc(compactText(residentId, 18))}</span>${workStatus}${intakeStatus}</span>
-      <span class="familyFacadeHeading"><small>FAMILY</small><strong class="nodeTitle" title="${esc(node.title)}">${esc(node.title)}</strong></span>
+        return window.PortalI18n.html`<span class="nodeTopline familyFacadeTopline" data-node-drag-handle title="${esc(dragTitle)}"><span class="nodeIdentity" data-resident-id="${esc(residentId)}" title="${esc(residentId)}">${node._is_leader ? '<em class="nodeLeaderBadge">LEADER</em>' : ""}</span>${workStatus}${intakeStatus}</span>
+      <span class="familyFacadeHeading"><small>FAMILY</small><strong class="nodeTitle" title="${esc(titleTooltip)}">${esc(node.title)}</strong></span>
       <span class="nodeFooter"><span class="nodeTypePill familyFacadePill">门面</span>${members}<span class="nodeMessageCount" title="该 Family 已接受的外部消息数">${esc(nodeMessageCountText(node))}</span></span>${memberTag}`;
       }
 
-      const heading = window.PortalI18n.html`<strong class="nodeTitle" title="${esc(node.title)}">${esc(node.title)}</strong>`;
+      const heading = window.PortalI18n.html`<strong class="nodeTitle" title="${esc(titleTooltip)}">${esc(node.title)}</strong>`;
       if (node.hierarchy_reference && node._family_reference === undefined) {
-        return window.PortalI18n.html`<span class="nodeTopline" data-node-drag-handle title="${esc(dragTitle)}"><span class="nodeIdentity" data-resident-id="${esc(residentId)}" title="${esc(residentId)}">${esc(compactText(residentId, 18))}</span></span>
+        return window.PortalI18n.html`<span class="nodeTopline" data-node-drag-handle title="${esc(dragTitle)}"><span class="nodeIdentity" data-resident-id="${esc(residentId)}" title="${esc(residentId)}"></span></span>
         ${heading}<span class="nodeFooter"><span class="nodeTypePill">跨 Lineage 引用</span></span>`;
       }
       const typeLabel = nodeIsDerived(node) ? "derived" : "resident";
-      return window.PortalI18n.html`<span class="nodeTopline" data-node-drag-handle title="${esc(dragTitle)}"><span class="nodeIdentity" data-resident-id="${esc(residentId)}" title="${esc(residentId)}">${node._is_leader ? '<em class="nodeLeaderBadge">LEADER</em>' : ""}${esc(compactText(residentId, 18))}</span>${workStatus}${intakeStatus}</span>
+      return window.PortalI18n.html`<span class="nodeTopline" data-node-drag-handle title="${esc(dragTitle)}"><span class="nodeIdentity" data-resident-id="${esc(residentId)}" title="${esc(residentId)}">${node._is_leader ? '<em class="nodeLeaderBadge">LEADER</em>' : ""}</span>${workStatus}${intakeStatus}</span>
       ${heading}
-      <span class="nodeFooter"><span class="nodeTypePill">${typeLabel}</span><span class="nodeMessageCount" title="该 Resident 已接受的用户消息数">${esc(nodeMessageCountText(node))}</span>${nodeContextHeatBadge(node)}<span class="nodeFooterState">${esc(activity)}</span></span>${memberTag}`;
+      <span class="nodeFooter"><span class="nodeTypePill">${typeLabel}</span><span class="nodeMessageCount" title="该 Resident 已接受的用户消息数">${esc(nodeMessageCountText(node))}</span>${nodeContextHeatBadge(node)}</span>${memberTag}`;
     }
 
     async function openGraphWorkspace(node) {
