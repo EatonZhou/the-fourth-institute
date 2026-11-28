@@ -15761,8 +15761,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "f4fbabb892b01792425157a7717988cd0c7230f524c3d652401477fd81a6f859",
-      "size": 52526
+      "sha256": "a2b1fb923c65517664aca48d4dc0452d7dbe257b70ffb3762167d0b054ec545d",
+      "size": 52544
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
@@ -15941,8 +15941,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "bf5538f6b8a5a9a7f2997548852cd01c5e748bace88fd873afd5609bcebd7d32",
-      "size": 11670
+      "sha256": "c0ec331c7d05f66bd6e5703949ebf2c8e9e6c3e42fc6b67e0462f861c94ce709",
+      "size": 11510
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",

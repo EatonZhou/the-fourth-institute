@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 6
+  number: 7
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T17:14:55Z"
+  updated_at: "2026-11-28T17:29:28Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -43,7 +43,7 @@ links:
 - **使用方式（usage）**：怎样使用它的文字：命令、参数约定、调用示例、注意事项。对没有挂载方式的工具，这段文字就是模型使用它的依据。
 - **挂载方式（mount，可选）**：说明 Portal 怎样把这个工具接成模型可直接调用的函数。没有这一项的工具是纯说明性的：模型按使用方式，用自己的 shell 或其他手段使用它，Portal 不介入。挂载方式带一个 `type`，由对应的挂载适配器解释：
   - `portal`：Portal 自己执行的函数，`name` 指明是哪一个，例如 `hatg_instruction`。
-  - `mcp`：一个 MCP 服务器的连接（`tfi.mcp-connection.v1`：`stdio` 命令或 `streamable_http` 地址、超时、凭据引用）。一个 MCP 服务器是一个工具，它提供的各个能力是这个工具的内容，选择时按能力名称勾选。
+  - `mcp`：一个 MCP 服务器的连接（MCP 连接文档：`stdio` 命令或 `streamable_http` 地址、超时、凭据引用）。一个 MCP 服务器是一个工具，它提供的各个能力是这个工具的内容，选择时按能力名称勾选。
   - 以后新增的挂载方式由新增适配器登记，不改变工具资源本身。
 - **工具键（tool_key）**：Portal 自己提供的工具在代码里的稳定名称，例如 `portal:hatg_instruction`。同一个工具键在一个部署中始终对应同一个工具 ID。用户登记的工具没有工具键。
 
@@ -59,7 +59,7 @@ links:
 
 - **所有工具都有：** `title`、`description`、`usage`，可选 `mount`。
 - **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。
-- **`mount` 的校验由对应适配器负责。** `portal` 的 `name` 必须是 Portal 实际提供的函数名；`mcp` 的连接按 `tfi.mcp-connection.v1` 校验：协议版本固定，`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
+- **`mount` 的校验由对应适配器负责。** `portal` 的 `name` 必须是 Portal 实际提供的函数名；`mcp` 的连接按连接文档的格式校验：`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `portal`，其 `name`、说明和使用方式由代码声明，用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
 
 ### 工具与 Skill
@@ -68,14 +68,14 @@ links:
 
 ### Resident 怎样选择工具
 
-- **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；有 `mount` 为 `mcp` 的工具时，还可以带 `capabilities`（选中的能力名称）：省略或 `[]` 表示没有选择任何能力，不解释为全部。原来的 `mcp` 分组并入 `tools` 分组，配置版本随之升级（`tfi.resident-capabilities.v2`），`skills` 分组不变。
+- **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；有 `mount` 为 `mcp` 的工具时，还可以带 `capabilities`（选中的能力名称）：省略或 `[]` 表示没有选择任何能力，不解释为全部。原来的 `mcp` 分组并入 `tools` 分组，`skills` 分组不变。
 - **选中的每个工具，Portal 把它的名称、说明和使用方式放进上下文，**让模型知道它的存在和用法；带 `mount` 的工具额外挂载为模型可调用的函数，`mcp` 只挂载被选中的能力。没有 `mount` 的工具，Portal 不执行它。
 - **上下文的送达沿用 Prompt 注入设置（decision_c616d197abbb）：**工具的名称、说明和使用方式属于“工具定义”一类，在会话开始和内容变化时送达，内容没有变化的不重复送达。单个工具的说明与使用方式合计不超过 16000 字符，超过时登记和修改被拒绝。工具内容修改后，已有会话按“能力变化不自动重建会话”的规则处理：新内容在下一次送达时生效，不强制重建会话。
 - **`mount` 只在 Provider 的 Adapter 具备 `portal_tools` 能力时生效（decision_5c62deb8253a）。**不具备时工具降级为说明性：说明和使用方式照常进入上下文，装配记录注明未能挂载。
 - **Harness 插件自己提供给模型的函数**（搜索与读取资源、读取卸载的结果、Jev 决策、读取会话环境）由 Harness 配置控制，不是 `tool` 资源，也不出现在“工具”分栏里。
 - **`hatg_instruction` 对每个 Resident 始终提供。** 它有自己的工具资源，在 Resident 的“工具”分栏里显示为“始终提供”，不能取消，也不出现在 `capability_config` 中。
 - **登记、选择和使用是三件事。** 登记只是让工具有了身份和说明，任何人都可以登记；选择由有权修改某个 Resident 设置的人在“工具”分栏完成；使用发生在 Resident 的对话里。配置在 Resident 上的工具，Resident 可以任意使用：Portal 不对“使用已选工具”增加任何工具级的权限检查，也没有相关代码。工具运行起来能做什么（例如工具本身可以执行 `sudo`）由工具和它所在的环境决定，不在 Portal 的权限管理范围内，登记、修改和选择也不因此增加额外限制。`mount` 为 `portal` 的函数执行的是 Portal 自己的操作，操作本身的权限按它所属指令或操作的规定，不因它是工具而增加或减少。
-- **旧配置的升级。** 已保存的 `application:<名称>` 引用按工具键换成 Portal 登记的对应工具 ID；`mcp` 分组里指向连接文档的引用，升级时为每个连接文档登记一个 `mount` 为 `mcp` 的工具（连接内容复制进来，原文档不改），再把引用换成新工具 ID，选中的能力名称随之带过去。升级分三步，期间新旧代码都能读到有效配置：先发布同时读取 v1 与 v2、写入只写 v2 的代码，再迁移已保存的设置，最后才让保存时拒绝旧形式的引用。
+- 已保存的 `application:<名称>` 引用按工具键换成 Portal 登记的对应工具 ID；`mcp` 分组里指向连接文档的引用，升级时为每个连接文档登记一个 `mount` 为 `mcp` 的工具（连接内容复制进来，原文档不改），再把引用换成新工具 ID，选中的能力名称随之带过去。**旧配置的改写。** 旧形式的数据一次性改写成现在的形式，代码只认现在的形式，不保留兼容分支，也不按版本判断数据。
 
 ### “工具”页面
 
