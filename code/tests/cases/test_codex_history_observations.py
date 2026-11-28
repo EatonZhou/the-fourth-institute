@@ -94,7 +94,7 @@ def test_same_input_preparation_keeps_identity_and_isolated_delivery_skips_histo
     monkeypatch.setattr(domain, '_initial_context_compaction_completed', lambda _: False)
     monkeypatch.setattr(domain, '_prepare_resident_prompt', lambda _, j: {**j, 'actual_sent_prompt': j['message']})
     monkeypatch.setattr(domain.resident_backend, 'execution_binding_id', lambda _: 'resident:resident-isolated')
-    monkeypatch.setattr(domain.execution_port, 'sessions', lambda: Mock(has_context=Mock(return_value=False)))
+    monkeypatch.setattr(domain.execution_port, 'sessions', lambda: Mock(has_accepted_input=Mock(return_value=False)))
     snapshot = Mock(return_value={'segments': [{'segment_id': 'retained-tool-observation'}]})
     monkeypatch.setattr(domain.execution_port, 'delivery_context_snapshot', snapshot)
     prepared = domain._portable_context_execution(record, job)

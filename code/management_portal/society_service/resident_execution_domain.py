@@ -2078,6 +2078,17 @@ def _portable_context_execution(
     if _lineage_delivery_profile(job).get("isolated"):
         # A fresh-context run does not use (or consume) the session's seed.
         return job
+    resident_id = resident_domain_common.record_resident_id(record)
+    prompt_job = dict(job)
+    prompt_job.pop("fork_context_input", None)
+    prompt_job = _prepare_resident_prompt(record, prompt_job)
+    binding_id = resident_backend.execution_binding_id(record)
+    # Once this Resident has a turn accepted on the current native session,
+    # the provider already owns its conversation. A partial import alone does
+    # not establish a turn and may still need the rest of its frozen window.
+    stateless = resident_backend.execution_backend(record) == "provider_api"
+    if not stateless and execution_port.sessions().has_accepted_input(binding_id, agent_id=resident_id):
+        return prompt_job
     if (
         _requires_initial_context_compaction(record)
         and not _initial_context_compaction_completed(record)
@@ -2085,16 +2096,12 @@ def _portable_context_execution(
         raise RuntimeError(
             "压缩继承上下文尚未准备完成；不能回退为完整上下文投递"
         )
-    resident_id = resident_domain_common.record_resident_id(record)
-    prompt_job = dict(job)
-    prompt_job.pop("fork_context_input", None)
-    prompt_job = _prepare_resident_prompt(record, prompt_job)
-    if resident_backend.execution_backend(record) == "provider_api":
+    if stateless:
         # Stateless requests attach their full snapshot in the API request builder.
         return prompt_job
     snapshot = execution_port.delivery_context_snapshot(
         resident_id, message_id=str(job.get("user_message_id") or ""),
-        binding_id=resident_backend.execution_binding_id(record),
+        binding_id=binding_id,
     )
     if snapshot["segments"]:
         prompt_job["fork_context_input"] = {

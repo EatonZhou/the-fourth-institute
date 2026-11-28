@@ -628,7 +628,7 @@ def test_historical_window_uses_compaction_before_cutoff_not_a_later_summary(fut
     assert [item['segment_id'] for item in snapshot['segments']] == [summary, *target_ids]
     trace_ids = store.sequence_segment_ids(store.trace_sequence_id(source['resident_id']))
     assert snapshot['segments'][-1]['segment_id'] == target_ids[-1]
-    assert snapshot["segments"][0]["content"] == {"replacement_history": ["first-summary"]}
+    assert store.segment(snapshot["segments"][0]["segment_id"])["content"] == {"replacement_history": ["first-summary"]}
 
 
 
@@ -831,14 +831,15 @@ def test_recent_fork_uses_effective_provider_turns_with_tools(future_creation_st
         assert (f'tool-evidence-{index}"' in prompt) == (index >= 12 - count)
 
 
-def test_recent_fork_rejects_a_count_beyond_the_available_window(future_creation_store, monkeypatch):
+def test_recent_fork_inherits_available_rounds_when_fewer_than_requested(future_creation_store, monkeypatch):
     monkeypatch.setattr(project_folders, 'project_root_for_id', lambda _: future_creation_store)
     source = resident_domain.register_resident(_new_session_payload('Bounded source'), 'sample_admin')
     source = _activate_created_resident(source['resident_id'])
     _append_conversation_turn(source['resident_id'], 0)
     _record_provider_turn(get_agent_data_store(), source, 0, answer='first answer')
-    with pytest.raises(ValueError, match=r'recent_rounds.*（1）'):
-        resident_domain.create_resident_context_fork(source['resident_id'], 'sample_admin', 2)
+    child = resident_domain.create_resident_context_fork(source['resident_id'], 'sample_admin', 2)
+    refs = _trace_refs(child)
+    assert 'first answer' in str(get_agent_data_store().fork_context_segments(refs))
 
 
 def _trace_refs(child):

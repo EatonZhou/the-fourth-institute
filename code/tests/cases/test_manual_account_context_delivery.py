@@ -24,7 +24,7 @@ def delivery(monkeypatch):
     monkeypatch.setattr(domain.resident_backend, "session_record", lambda record: observation.binding)
     monkeypatch.setattr(domain.resident_backend, "execution_backend", lambda record: record["backend"])
     monkeypatch.setattr(domain.execution_port, "sessions", lambda: SimpleNamespace(
-        has_context=lambda *args, **kwargs: observation.accepted))
+        has_accepted_input=lambda *args, **kwargs: observation.accepted))
 
     def prepare(record, job):
         observation.prepared += 1
@@ -121,9 +121,9 @@ def test_real_binding_acceptance_stops_injection_but_empty_session_does_not(deli
         agent_id=rid, actor_ref="test",
     )
     store.bind_provider_session(binding_id, session["provider_session_ref"])
-    # Use the actual persisted has_context observer, not a bool fake.
+    # Use the actual persisted acceptance observer, not a bool fake.
     monkeypatch.setattr(domain.execution_port, "sessions", lambda: SimpleNamespace(
-        has_context=lambda binding, **kwargs: store.binding_has_context(binding, **kwargs)))
+        has_accepted_input=lambda binding, **kwargs: store.binding_has_accepted_input(binding, **kwargs)))
     seen.binding = store.provider_binding(binding_id)
     sid = store.put_segment(segment_type="model", content="source material")
     store.append_agent_segments(rid, [sid], actor_ref="test")
@@ -135,7 +135,11 @@ def test_real_binding_acceptance_stops_injection_but_empty_session_does_not(deli
     store.bind_execution_provider_session("execution-pending-context-test", provider_session_ref=session["provider_session_ref"])
     store.record_input_acceptance("execution-pending-context-test", agent_id=rid, provider_turn_id="test-turn")
     store.record_context_received(rid, session["provider_session_ref"], [sid], actor_ref="test")
-    assert "fork_context_input" not in domain._portable_context_execution(record, job)
+    with monkeypatch.context() as established:
+        established.setattr(domain, "_requires_initial_context_compaction", lambda _: True)
+        established.setattr(domain.execution_port, "delivery_context_snapshot",
+                            lambda *a, **kw: pytest.fail("live conversation read historical segments"))
+        assert "fork_context_input" not in domain._portable_context_execution(record, job)
     # Another account's empty session cannot inherit acceptance of this one.
     other = store.ensure_provider_session(
         provider="claude", backend_route_id="claude_one", backend_session_id="another-session",

@@ -255,9 +255,9 @@ def read_agent_context(
         starts = context_turn_starts([
             {**row, "metadata": json_value(row["metadata_json"])} for row in rows
         ])
-        if require_round_count and len(starts) < recent_turns:
-            raise ValueError(f"recent_rounds 超过来源会话有效轮数（{len(starts)}）")
-        if len(starts) > recent_turns or (require_round_count and starts):
+        if require_round_count:
+            rows = rows[starts[max(0, len(starts) - recent_turns)]:] if starts else []
+        elif len(starts) > recent_turns:
             rows = rows[starts[-recent_turns]:]
     if binding_id and rows:
         binding = connection.execute(

@@ -138,6 +138,7 @@ def test_a_restart_right_after_a_clear_only_configures(monkeypatch) -> None:
     from management_portal.society_service import resident_backend
 
     record, operations, _saved = _restart_domain(monkeypatch)
+    record["backend_route_id"] = "one"
     record["context_reset_at"] = "2026-10-05T09:13:38.000Z"
     monkeypatch.setattr(resident_backend, "session_record", lambda *_a, **_kw: {})
     # The newest Provider session ran before the clear.
