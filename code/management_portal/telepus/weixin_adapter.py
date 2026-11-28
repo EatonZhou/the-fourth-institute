@@ -207,12 +207,12 @@ class WeixinAdapter:
                         reference = linked['telegram_message_id']
                         matched_by = 'text'
                 carried = self.quotes.find(chat, reference, excerpt) if not linked else ''
-                at, delta = quote_time(quote), None
+                at, delta, time_source = quote_time(quote), None, ''
                 if not linked and not carried and at:
                     # Some clients identify the quoted message only by its time.
                     hit = self.quotes.by_time(chat, at, exclude=current)
                     if hit:
-                        reference, delta = hit
+                        reference, delta, time_source = hit
                         matched_by = 'time'
                         linked = self.router.store.linked_message(chat, reference)
                         carried = '' if linked else self.quotes.find(chat, reference)
@@ -223,7 +223,7 @@ class WeixinAdapter:
                     quote_block = block(carried or excerpt or UNREADABLE)
                 self.router.store.append_audit('quote_received', chat_id=chat, portal_actor=account['portal_actor'],
                     payload={'has_id': bool(external_id), 'id_valid': bool(external_id), 'matched_by': matched_by,
-                             **({'time_delta_ms': delta} if delta is not None else {}),
+                             **({'time_delta_ms': delta, 'time_source': time_source} if delta is not None else {}),
                              **({'quote_time_ms': at} if at else {}),
                              **({} if linked else {'text_source': source}), 'shape': quote_shape(quote, excerpt)})
             kind = item.get('type')

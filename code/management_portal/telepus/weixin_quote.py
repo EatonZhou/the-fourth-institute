@@ -33,6 +33,23 @@ CREATE INDEX IF NOT EXISTS weixin_messages_created ON weixin_messages(created_at
 """
 
 
+# message_links.created_at minus the quoted time, in ms: links are written in
+# whole seconds after the send completes (11-28: quote 14:25:43, link 14:25:42).
+LINK_WINDOW_MS = (-5000, 3000)
+
+
+def _nearest(candidates, low, high):
+    """(local_id, delta) of the nearest candidate in [low, high]; ties only if one source."""
+    inside = [c for c in candidates if low <= c[1] <= high]
+    if not inside:
+        return None
+    best = min(abs(c[1]) for c in inside)
+    nearest = sorted((c for c in inside if abs(c[1]) == best), key=lambda c: c[0])
+    if len({c[2] for c in nearest}) != 1:
+        return None
+    return nearest[0][0], nearest[0][1]
+
+
 def _valid_id(value):
     if value is None or isinstance(value, bool):
         return ''
@@ -153,17 +170,40 @@ class QuoteRecord:
         return matches.pop() if len(matches) == 1 else ''
 
     def by_time(self, chat, at_ms, *, exclude=0):
-        """The one message closest to ``at_ms`` within tolerance: (local_id, delta_ms) or None."""
+        """The message a time-only quote refers to: (local_id, delta_ms, source) or None.
+
+        ``record`` searches this table (millisecond times). Messages from before
+        it existed are found through ``message_links.created_at`` (``link``):
+        that time is in whole seconds and written after the send completed, so
+        its window is LINK_WINDOW_MS. A client giving whole seconds (``...000``)
+        is compared at second precision. Candidates at the same nearest
+        distance count as one when they are segments of the same Portal message.
+        """
         if not at_ms:
             return None
+        at, exclude = int(at_ms), int(exclude or 0)
+        seconds = at % 1000 == 0
+        tol = self.tolerance_ms
         with self.router.connect() as c:
-            rows = c.execute("SELECT local_id, abs(at_ms - ?) AS delta FROM weixin_messages WHERE chat_id=? "
-                             "AND at_ms BETWEEN ? AND ? AND local_id<>? ORDER BY delta, local_id LIMIT 2",
-                             (int(at_ms), chat, int(at_ms) - self.tolerance_ms, int(at_ms) + self.tolerance_ms,
-                              int(exclude or 0))).fetchall()
-        if not rows or (len(rows) > 1 and rows[0]['delta'] == rows[1]['delta']):
-            return None
-        return int(rows[0]['local_id']), int(rows[0]['delta'])
+            rows = c.execute(
+                "SELECT w.local_id, w.at_ms, l.resident_id, l.message_id FROM weixin_messages w "
+                "LEFT JOIN message_links l ON l.chat_id=w.chat_id AND l.telegram_message_id=w.local_id "
+                "WHERE w.chat_id=? AND w.at_ms BETWEEN ? AND ? AND w.local_id<>?",
+                (chat, at - tol - 999, at + tol + 999, exclude)).fetchall()
+            found = _nearest([(int(r['local_id']), (r['at_ms'] // 1000 * 1000 if seconds else r['at_ms']) - at,
+                               (r['resident_id'], r['message_id']) if r['message_id'] else ('local', r['local_id']))
+                              for r in rows], -tol, tol)
+            if found:
+                return found + ('record',)
+            early, late = LINK_WINDOW_MS
+            links = c.execute(
+                "SELECT telegram_message_id, resident_id, message_id, "
+                "(floor(extract(epoch FROM created_at)) * 1000)::bigint AS ms FROM message_links "
+                "WHERE chat_id=? AND created_at BETWEEN to_timestamp(?) AND to_timestamp(?) AND telegram_message_id<>?",
+                (chat, (at + early - 1000) / 1000, (at + late + 1000) / 1000, exclude)).fetchall()
+        found = _nearest([(int(r['telegram_message_id']), int(r['ms']) - at, (r['resident_id'], r['message_id']))
+                          for r in links], early, late)
+        return found + ('link',) if found else None
 
     def prune(self, *, limit=500):
         """Retire rows older than seven days and beyond the per-chat cap, in bounded batches."""

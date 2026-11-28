@@ -70,7 +70,7 @@ def test_time_matches_portal_linked_reply(bridge, clock):
     assert portal.delivered[-1][2]['quote'] == {'message_id': 'reply'}
     assert last_text(portal) == '这是什么'
     audit = last_quote_audit(adapter)
-    assert audit['matched_by'] == 'time' and audit['time_delta_ms'] == 800 and audit['quote_time_ms'] == T0 + 5_800
+    assert audit['matched_by'] == 'time' and audit['time_delta_ms'] == -800 and audit['time_source'] == 'record' and audit['quote_time_ms'] == T0 + 5_800
 
 
 def test_time_matches_local_command_reply_and_own_text_after_restart(bridge, clock):
@@ -109,3 +109,64 @@ def test_record_is_pruned_after_seven_days(bridge):
     assert adapter.quotes.prune() >= 2
     with adapter.router.store.connect() as c:
         assert c.execute('SELECT count(*) FROM weixin_messages').fetchone()[0] == 0
+
+
+# ET, 2026-11-28 22:46 HKT: the quote gives 14:25:43.000 (whole seconds); the
+# quoted facade reply predates weixin_messages and has only its message link,
+# written at 14:25:42.
+ET_QUOTE_MS = 1794983143000
+ET_LINK_AT = '2026-11-18T14:25:42+08:00'
+
+
+def link(adapter, local_id, message_id, at=ET_LINK_AT, resident=FACADE):
+    with adapter.router.store.connect() as c:
+        c.execute("INSERT INTO message_links(chat_id,telegram_message_id,resident_id,message_id,created_at,excerpt) "
+                  "VALUES(?,?,?,?,?,'')", ('weixin:bot', local_id, resident, message_id, at))
+
+
+def test_old_linked_reply_matches_by_link_time(bridge):
+    adapter, server, portal, _ = bridge
+    link(adapter, 244, 'msg_old_reply')
+    send(adapter, server, '这是什么', 1, ET_QUOTE_MS + 3_600_000 * 24 * 10, time_only(ET_QUOTE_MS))
+    assert portal.delivered[-1][2]['quote'] == {'message_id': 'msg_old_reply'}
+    assert last_text(portal) == '这是什么'
+    audit = last_quote_audit(adapter)
+    assert audit['matched_by'] == 'time' and audit['time_source'] == 'link' and audit['time_delta_ms'] == -1000
+
+
+def test_link_segments_of_one_reply_count_as_one_and_different_replies_tie(bridge):
+    adapter, server, portal, _ = bridge
+    link(adapter, 244, 'msg_old_reply')
+    link(adapter, 245, 'msg_old_reply')  # second segment, same second
+    send(adapter, server, '这是什么', 1, ET_QUOTE_MS + 864_000_000, time_only(ET_QUOTE_MS))
+    assert portal.delivered[-1][2]['quote'] == {'message_id': 'msg_old_reply'}
+    link(adapter, 246, 'msg_other_reply')
+    send(adapter, server, '这是什么', 2, ET_QUOTE_MS + 864_100_000, time_only(ET_QUOTE_MS))
+    assert 'quote' not in portal.delivered[-1][2]
+    assert last_text(portal) == '> ' + UNREADABLE + '\n\n这是什么'
+
+
+def test_link_window_is_five_seconds_before_and_three_after(bridge):
+    adapter, server, portal, _ = bridge
+    link(adapter, 244, 'msg_too_early', at='2026-11-18T14:25:37+08:00')  # -6 s
+    link(adapter, 245, 'msg_too_late', at='2026-11-18T14:25:47+08:00')   # +4 s
+    send(adapter, server, '这是什么', 1, ET_QUOTE_MS + 864_000_000, time_only(ET_QUOTE_MS))
+    assert last_text(portal) == '> ' + UNREADABLE + '\n\n这是什么'
+
+
+def test_record_segments_and_whole_second_quotes(bridge, clock):
+    adapter, server, portal, _ = bridge
+    send(adapter, server, 'hello', 1, T0)
+    # One Portal reply sent in two segments, 400 ms apart, within the same second.
+    portal.answer(FACADE, portal.delivered[0][2]['message_id'], 'reply', 'x' * 5000)
+    clock[0] = T0 + 10_200
+    adapter.refresh(ACTOR)
+    clock[0] = T0 + 10_600
+    adapter.flush(ACTOR, manual=True)
+    with adapter.router.store.connect() as c:
+        assert c.execute("SELECT count(*) FROM weixin_messages w JOIN message_links l ON l.chat_id=w.chat_id "
+                         "AND l.telegram_message_id=w.local_id WHERE l.message_id='reply'").fetchone()[0] == 2
+    send(adapter, server, '这是什么', 2, T0 + 60_000, time_only(T0 + 10_000))
+    assert portal.delivered[-1][2]['quote'] == {'message_id': 'reply'}
+    audit = last_quote_audit(adapter)
+    assert audit['time_source'] == 'record' and audit['time_delta_ms'] == 0
