@@ -13,6 +13,7 @@ import pytest
 from management_portal.society_service import family_activity, family_facade, resident_protocol
 from management_portal.society_service import resident_conversation_stream
 from management_portal.society_service import resident_conversation_records
+from tests.cases.directory_fixture_support import install_directory_owners
 from tests.cases.family_test_support import mock_family_rosters
 from tests.cases.test_family_facade import facade, input_delivery, resident_record  # noqa: F401
 
@@ -27,6 +28,7 @@ INNER = 'resident_555555555555'
 def family(facade, monkeypatch):
     repo = resident_conversation_stream.get_repository()
     store = repo.state_store
+    install_directory_owners()
     source_states = {}
     repo._fixture_activity_states = source_states
     live_states = repo.projection.states
@@ -49,6 +51,15 @@ def family(facade, monkeypatch):
     instance = {'id': 'fbi_family0001', 'family': {'facade': facade['resident_id'], 'router': ROUTER, 'steward': STEWARD,
                 'members': [MEMBER, DELETED]}}
     definition = {'function_blocks': [instance]}
+    def relay_targets(connection, facade_id):
+        for block in definition['function_blocks']:
+            family = block['family']
+            if family['facade'] == facade_id:
+                return family.get('members', [])
+        return []
+    monkeypatch.setattr(family_facade.facade_members, 'read', relay_targets)
+    monkeypatch.setattr(family_facade.facade_members, 'read_many', lambda conn, ids: {
+        item: relay_targets(conn, item) for item in ids})
     mock_family_rosters(monkeypatch, lambda: definition['function_blocks'])
     return facade, repo, instance, definition
 

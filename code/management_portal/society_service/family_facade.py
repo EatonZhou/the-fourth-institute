@@ -81,6 +81,12 @@ def relay_target_ids(facade: Mapping[str, Any]) -> list[str]:
         return facade_members.read(connection, facade_id)
 
 
+def facade_ids(records: Mapping[str, Mapping[str, Any]]) -> set[str]:
+    """Classify a batch from its authoritative relay rosters in one read."""
+    with membership_projection(records):
+        return {rid for rid, record in records.items() if is_facade(record)}
+
+
 def changed_roster_facades(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> list[str]:
     """Chat snapshots subscribe to facade projections, not Lineage graph changes."""
     def rosters(lineage: Mapping[str, Any]) -> dict[str, tuple]:

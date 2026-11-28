@@ -1161,10 +1161,8 @@ def test_scheduler_delays_a_deferred_execution_before_reclaim(
         reason="thread writer busy",
         retry_after_seconds=0.15,
     )
-    blocked = scheduler.claim(
-        worker_id=worker_id,
-        capabilities=capabilities,
-    )
+    with mock.patch.object(scheduler.admission, "admission_snapshot", side_effect=AssertionError("no due work")):
+        blocked = scheduler.claim(worker_id=worker_id, capabilities=capabilities)
     time.sleep(0.18)
     resumed = scheduler.claim(
         worker_id=worker_id,

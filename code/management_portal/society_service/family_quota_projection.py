@@ -22,6 +22,7 @@ def quota_switch(record, actor):
     repository = resident_conversation_stream.get_repository()
     records = {record["resident_id"]: record}
     identities = dict(records)
+    facades = {record["resident_id"]}
     candidates = {}
     seen = set()
 
@@ -32,10 +33,16 @@ def quota_switch(record, actor):
 
     def candidate(rid, roots):
         target = get_record(rid)
-        if target and not target.get("deleted_at") and not family_facade.is_facade(target):
+        if not target or target.get("deleted_at"):
+            return
+        if rid not in identities:
+            identities[rid] = target
+            if family_facade.is_facade(target):
+                facades.add(rid)
+        if rid not in facades:
             candidates.setdefault(rid, set()).update(roots)
 
-    def walk(facade, requests, depth):
+    def walk(facade, requests, depth, links=None):
         if depth >= family_facade.MAX_RELAY_HOPS:
             return
         fid = facade["resident_id"]
@@ -44,7 +51,8 @@ def quota_switch(record, actor):
         seen.update((fid, mid, root) for mid, roots in requests.items() for root in roots)
         if not requests:
             return
-        links = family_facade.relay_links(facade)
+        if links is None:
+            links = family_facade.relay_links(facade)
         source_states = repository.input_statuses_by_id([(fid, mid) for mid in requests])
         linked, unlinked = {}, {}
         for mid, roots in requests.items():
@@ -65,13 +73,13 @@ def quota_switch(record, actor):
         if missing:
             found = {item['resident_id']: item for item in
                      resident_catalog.get_catalog().get_identity_records(missing)}
+            facades.update(family_facade.facade_ids(found))
             identities.update({rid: found.get(rid, {}) for rid in missing})
         pending = [key for key, state in outcomes.items() if _unfinished(state)]
         work = resident_mailbox.InputProjection(pending, repository).states() if pending else {}
         nested = {}
         for (rid, mid), roots in linked.items():
-            target = identities.get(rid, {})
-            if family_facade.is_facade(target):
+            if rid in facades:
                 nested.setdefault(rid, {}).setdefault(mid, set()).update(roots)
             elif _unfinished(work.get((rid, mid), {})):
                 candidate(rid, roots)
@@ -92,8 +100,9 @@ def quota_switch(record, actor):
 
     fid = record['resident_id']
     inputs = repository.input_statuses(fid, states=("queued", "failed"))
-    ids = set(family_facade.relay_links(record)) | {item['message_id'] for item in inputs}
-    walk(record, {mid: {mid} for mid in ids}, 0)
+    links = family_facade.relay_links(record)
+    ids = set(links) | {item['message_id'] for item in inputs}
+    walk(record, {mid: {mid} for mid in ids}, 0, links)
     visible = {rid: records[rid] for rid in candidates
                if resident_access.resident_visible_to_actor(records[rid], actor)}
     snapshots = resident_execution_gate.project_states({

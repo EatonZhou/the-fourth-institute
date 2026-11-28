@@ -340,3 +340,33 @@ def test_lineage_busy_check_reads_only_the_work_state(monkeypatch):
     assert reads == [[rid] for rid in states]
     with pytest.raises(KeyError):
         lineage_domain._node_has_active_execution({"id": "resident_444444444444"}, "CASE-A")
+
+
+def test_nested_activity_batches_facade_checks_and_counts_shared_worker_once(monkeypatch):
+    root, inner, worker = 'root', 'inner', 'worker'
+    members = {root: [inner, worker], inner: [worker]}
+    records = {rid: {'resident_id': rid, 'family': {'role': 'facade', 'family_id': rid}}
+               for rid in members}
+    records[worker] = {'resident_id': worker}
+    reads = []
+
+    def rosters(connection, ids):
+        reads.append(set(ids))
+        return {rid: members.get(rid, []) for rid in ids}
+
+    store = SimpleNamespace(database=SimpleNamespace(read=lambda: nullcontext(None)),
+                            resident_identity_records=lambda ids: [records[rid] for rid in ids])
+    monkeypatch.setattr(family_activity, 'get_lineage_data_store', lambda: store)
+    monkeypatch.setattr(family_facade, 'get_lineage_data_store', lambda: store)
+    monkeypatch.setattr(family_facade.facade_members, 'read_many', rosters)
+    monkeypatch.setattr(family_facade.facade_members, 'read', lambda *_: pytest.fail('per-member query'))
+    monkeypatch.setattr(family_activity.family_storage, 'roles_of', lambda conn, fid: {
+        'member': members[fid], 'router': [], 'steward': []})
+    states = {root: {'state': {'work_state': 'idle'}}, inner: {'state': {'work_state': 'queued'}},
+              worker: {'state': {'work_state': 'running'}}}
+    monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: SimpleNamespace(
+        state_snapshots=lambda ids: {rid: states[rid] for rid in ids}))
+    result = family_activity.project_states({root: states[root]})
+    assert result[root]['state']['family_activity'] == {
+        'work_state': 'running', 'running_count': 1, 'queued_count': 1}
+    assert reads == [{root}, {inner, worker}]

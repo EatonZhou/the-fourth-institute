@@ -117,13 +117,22 @@ class Claims:
                 (instant(now_epoch), execution_timestamp(), worker_id),
             )
             candidates = connection.execute(
-                "\n                SELECT execution_id, capability, actor, priority,\n                       request_json, created_at, checkpoint_json\n                FROM executions\n                WHERE status = 'queued'\n                  AND cancel_requested = '0'\n                  AND available_at <= %s\n                ORDER BY priority DESC, created_at ASC\n                ",
-                (instant(now_epoch),),
+                """
+                SELECT execution_id, capability, actor, priority, request_json, created_at, checkpoint_json
+                FROM executions
+                WHERE status = 'queued' AND cancel_requested = '0'
+                  AND capability = ANY(%s) AND available_at <= %s
+                ORDER BY priority DESC, created_at ASC
+                """,
+                (sorted(supported), instant(now_epoch)),
             ).fetchall()
             deferred_blocked = connection.execute(
                 "\n                SELECT 1\n                FROM executions\n                WHERE status = 'queued'\n                  AND cancel_requested = '0'\n                  AND available_at > %s\n                LIMIT 1\n                ",
                 (instant(now_epoch),),
             ).fetchone() is not None
+            if not candidates:
+                connection.commit()  # Persist the polling worker's heartbeat.
+                return {"claimed": False, "reason": "deferred" if deferred_blocked else "empty"}
             eligible_candidates: list[Any] = []
             # A lost Worker's Provider work waiting to be interrupted makes no
             # model call: it passes quota, capacity and dispatch pacing.
@@ -132,8 +141,6 @@ class Claims:
             admission = self.admission.admission_snapshot(connection, list(requests.values()), now=now_epoch)
             blocked = set()
             for row in candidates:
-                if row["capability"] not in supported:
-                    continue
                 interrupt_only = isinstance(json_object(row["checkpoint_json"]).get("abandoned"), dict)
                 reason = self.admission.admission_reason(requests[row["execution_id"]], 0, interrupt_only, admission)
                 if reason != "ready":

@@ -34,8 +34,16 @@ def view(monkeypatch):
         get_identity_records=lambda ids: [records[rid] for rid in ids if rid in records]))
     monkeypatch.setattr(projection.resident_record_domain, 'resident_intake_state', lambda record: 'open')
     monkeypatch.setattr(projection.family_facade, 'relay_links', lambda record: links.get(record['resident_id'], {}))
-    monkeypatch.setattr(projection.family_task_dispatches, 'request_tasks', lambda record, mids: [task for task in tasks
-                        if task['facade'] == record['resident_id'] and task['facts']['message_id'] in mids])
+    membership_batches = []
+    def roster(rid):
+        return ['worker'] if rid in {'facade', 'inner'} else []
+    def rosters(connection, ids):
+        membership_batches.append(set(ids))
+        return {rid: roster(rid) for rid in ids}
+    monkeypatch.setattr(projection.family_facade.facade_members, 'read_many', rosters)
+    monkeypatch.setattr(projection.family_facade.facade_members, 'read', lambda connection, rid: roster(rid))
+    monkeypatch.setattr(projection.family_task_receipts, 'task_targets', lambda lineage, fid, mids: [task for task in tasks
+                        if task['facade'] == fid and task['facts']['message_id'] in mids])
     monkeypatch.setattr(projection, 'get_lineage_data_store', lambda: SimpleNamespace(family_quota_reviews=SimpleNamespace(by_keys=lambda ids: reviews)))
     monkeypatch.setattr(projection.resident_access, 'resident_visible_to_actor', lambda record, actor: record['resident_id'] not in hidden)
     monkeypatch.setattr(projection.resident_access, 'resident_allows', lambda record, actor: {'RestartSession': record['resident_id'] not in denied})
@@ -91,6 +99,7 @@ def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch
     result = view.read()
     assert result[0]['request_message_ids'] == ['current']
     assert grouped == [('worker', 'unfinished')]
+    assert view.membership_batches == [{'worker'}]
 
 
 def test_finished_targets_use_batch_identity_without_workspace_hydration(view, monkeypatch):
@@ -188,16 +197,14 @@ def test_task_owner_query_is_scoped_to_facade_and_original(input_delivery):
     from management_portal.society_service import resident_record_domain
     record = resident_record_domain.find_resident(input_delivery['resident_id'])
     store = get_lineage_data_store()
-    with store.database.read() as connection:
-        before = connection.execute('SELECT COUNT(*) AS n FROM family_task_dispatches').fetchone()['n']
-    def insert(connection):
-        for i, (fid, original) in enumerate([(record['resident_id'], 'a'), (record['resident_id'], 'b'), ('elsewhere', 'a')]):
-            connection.execute('INSERT INTO family_task_dispatches VALUES (%s,%s,%s)',
-                               (record['lineage_id'], 'test-task-' + str(i), json.dumps({'request': {
-                                   'facade': fid, 'target': 'router', 'facts': {'message_id': original}}})))
-    store.database.write(insert)
-    rows = projection.family_task_dispatches.request_tasks(record, ['a'])
+    fid = record['resident_id']
+    receipts = {}
+    for i, (facade, original) in enumerate([(fid, 'a'), (fid, 'b'), ('elsewhere', 'a')]):
+        mid = f'test-task-{i}'
+        receipts[mid] = dict(message_id=mid, facade_id=facade, source_message_id=original, target_id='router')
+    with store.database.transaction() as connection:
+        connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
+                           (record['lineage_id'], json.dumps({'cells': {'family.test.dispatch_receipts': receipts}})))
+    rows = projection.family_task_receipts.task_targets(record['lineage_id'], fid, ['a'])
     assert [row['message_id'] for row in rows] == ['test-task-0']
-    assert projection.family_task_dispatches.request_tasks(record, []) == []
-    with store.database.read() as connection:
-        assert connection.execute('SELECT COUNT(*) AS n FROM family_task_dispatches').fetchone()['n'] == before + 3
+    assert projection.family_task_receipts.task_targets(record['lineage_id'], fid, []) == []

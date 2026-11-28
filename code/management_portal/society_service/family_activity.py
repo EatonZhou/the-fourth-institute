@@ -15,6 +15,7 @@ class _FamilyRead:
         self.store = get_lineage_data_store()
         self.records: dict[str, dict[str, Any]] = dict(records or {})
         self.rosters: dict[str, list[str]] = {}
+        self.facades = family_facade.facade_ids(self.records)
         self.load_records(resident_ids)
 
     def load_records(self, resident_ids: list[str]) -> None:
@@ -22,9 +23,11 @@ class _FamilyRead:
         # identity records, without resolving every member's Workspace paths.
         missing = [item for item in resident_ids if item not in self.records]
         if missing:
-            self.records.update({item: {} for item in missing})
-            self.records.update({resident_lineage.resident_id(record): record
-                                 for record in self.store.resident_identity_records(missing)})
+            found = {resident_lineage.resident_id(record): record
+                     for record in self.store.resident_identity_records(missing)}
+            self.facades.update(family_facade.facade_ids(found))
+            self.records.update(dict.fromkeys(missing, {}))
+            self.records.update(found)
 
     def members(self, record: Mapping[str, Any]) -> list[str]:
         family_id = family_facade.facade_configuration(record).get("family_id")
@@ -49,7 +52,7 @@ class _FamilyRead:
                 if not record or record.get("deleted_at"):
                     continue
                 found.add(resident_id)
-                if family_facade.is_facade(record):
+                if resident_id in self.facades:
                     next_ids.extend(self.members(record))
             pending = list(set(next_ids) - found)
         return found
@@ -68,7 +71,7 @@ def project_states(
     result = dict(snapshots)
     view = _FamilyRead(list(snapshots), records=resident_records)
     trees = {resident_id: view.tree(resident_id) for resident_id in snapshots
-             if family_facade.is_facade(view.records.get(resident_id))}
+             if resident_id in view.facades}
     if not trees:
         return result
     missing = set().union(*trees.values()) - snapshots.keys()
@@ -78,7 +81,7 @@ def project_states(
         for resident_id in participants:
             state = (states.get(resident_id) or {}).get("state") or {}
             work_state = state.get("work_state")
-            if not family_facade.is_facade(view.records[resident_id]):
+            if resident_id not in view.facades:
                 running += work_state in {"running", "stopping"}
             queued += max(int(state.get("queued_count") or 0), int(work_state == "queued"))
         activity = {"work_state": "running" if running else "queued" if queued else "idle",
