@@ -70,6 +70,8 @@ class CodexHistoryDelivery:
         if not pending:
             return
         items = response_items_from_segments(self.store.fork_context_segments(pending))
+        if not items:
+            return  # No provider append or acknowledgement is needed for display-only history.
         digest = hashlib.sha256(json.dumps(
             items, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
         ).encode()).hexdigest()

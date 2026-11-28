@@ -98,13 +98,17 @@ def _tool_output(value: Any) -> str | list[dict[str, Any]]:
     return _json(value)
 
 
+def _display_only_item(item: Mapping[str, Any]) -> bool:
+    return item.get("type") == "reasoning" and not item.get("encrypted_content")
+
+
 def is_display_only_reasoning(segment: Mapping[str, Any]) -> bool:
     """A display projection stays in the trace but cannot be appended to a live Codex thread."""
     if segment.get("segment_type") != "model":
         return False
     content = segment.get("content")
     if isinstance(content, Mapping) and content.get("type"):
-        return content["type"] == "reasoning" and not content.get("encrypted_content")
+        return _display_only_item(content)
     return (segment.get("metadata") or {}).get("kind") == "reasoning"
 
 
@@ -124,12 +128,13 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
                 raise ValueError("Codex Fork requires PostgreSQL compaction replacement_history items")
             # replacement_history already IS the effective sequence. In
             # particular its image URLs and encrypted compaction are not prose.
-            items.extend(copy.deepcopy(replacement))
+            items.extend(copy.deepcopy(item) for item in replacement if not _display_only_item(item))
             continue
         if kind not in {"input", "model", "tool", "harness"}:
             raise ValueError(f"unsupported Codex history segment: {kind}")
         if isinstance(content, Mapping) and isinstance(content.get("type"), str):
-            items.append(copy.deepcopy(dict(content)))
+            if not _display_only_item(content):
+                items.append(copy.deepcopy(dict(content)))
             continue
         if kind == "tool":
             if not isinstance(content, Mapping):
@@ -163,8 +168,8 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
                 {"type": "function_call_output", "call_id": call_id, "output": _tool_output(output)},
             ])
             continue
-        if metadata.get("kind") == "reasoning":
-            raise ValueError("Cannot preserve reasoning without complete native history")
+        if is_display_only_reasoning(segment):
+            continue
         parts = (metadata.get("message") or {}).get("parts") or []
         if any(part.get("type") != "text" for part in parts):
             raise ValueError("Historical attachment lacks a frozen content block")
@@ -185,7 +190,4 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
         if role == "assistant" and phase in {"commentary", "final_answer"}:
             item["phase"] = phase
         items.append(item)
-    for item in items:
-        if item.get("type") == "reasoning" and not item.get("encrypted_content"):
-            raise ValueError("Cannot preserve native reasoning without encrypted content")
     return items

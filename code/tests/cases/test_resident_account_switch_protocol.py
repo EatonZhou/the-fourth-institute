@@ -259,7 +259,7 @@ def test_source_binding_changes_before_fork_preparation(isolated_portal_case):
         assert sessions.provider_binding('source')['backend_session_id'] == 'after'
 
 
-def test_preservation_fork_refuses_lossy_native_reasoning(tmp_path, isolated_portal_case):
+def test_preservation_fork_restores_source_with_only_display_reasoning(tmp_path, isolated_portal_case):
     from dataclasses import replace
     from unittest import mock
     from management_portal.codex_app_server_protocol import CodexThreadNotFound
@@ -284,9 +284,11 @@ def test_preservation_fork_refuses_lossy_native_reasoning(tmp_path, isolated_por
         backend = CodexBackend(account_registry=registry, client_factory=lambda _: client)
         context = BackendContext(emit_event=lambda *_: None, cancellation_requested=lambda: False,
                                  set_interrupt_target=lambda *_: None)
-        with pytest.raises(ValueError, match='reasoning'):
-            backend.execute(_invocation(request, _runtime_session(request, 'source')), context)
-        client.start_thread.assert_not_called()
+        client.start_thread.return_value = {'thread': {'id': 'restored-thread'}}
+        result = backend.execute(_invocation(request, _runtime_session(request, 'source')), context)
+        assert result.backend_session_id == 'restored-thread'
+        client.start_thread.assert_called_once()
+        assert all(call.args[0] != 'thread/inject_items' for call in client.request.call_args_list)
         client.run_turn.assert_not_called()
 
 
@@ -294,11 +296,10 @@ def test_preservation_fork_refuses_lossy_native_reasoning(tmp_path, isolated_por
     {'encrypted': True, 'summary': []},
     {'type': 'reasoning', 'content': [{'text': 'readable but cannot preserve native type'}]},
 ])
-def test_preserve_rejects_incomplete_reasoning(content):
+def test_preserve_omits_display_only_reasoning(content):
     from management_portal.execution.session_history_import import validate_codex_preservation
-    with pytest.raises(ValueError, match='preserve'):
-        validate_codex_preservation([{'segment_id': 'rs', 'segment_type': 'model',
-                                     'content': content, 'metadata': {'kind': 'reasoning'}}])
+    assert validate_codex_preservation([{'segment_id': 'rs', 'segment_type': 'model',
+                                         'content': content, 'metadata': {'kind': 'reasoning'}}]) == []
 
 
 def test_switch_waits_then_freezes_finished_turn(monkeypatch, isolated_portal_case):

@@ -49,11 +49,12 @@ def test_compacted_multimodal_history_is_not_converted_to_user_text_contracts(su
         assert segments == original
         items[1]['content'][0]['text'] = 'mutated'
         assert segments == original
-    with pytest.raises(ValueError, match="Cannot preserve reasoning"):
-        response_items_from_segments([{
-            'segment_type': 'model', 'metadata': {'kind': 'reasoning'},
-            'content': {'summary': ['first'], 'text': ['body']},
-        }])
+    prompt = {'segment_type': 'input', 'content': 'question'}
+    answer = {'segment_type': 'model', 'content': 'answer'}
+    assert response_items_from_segments([prompt, {
+        'segment_type': 'model', 'metadata': {'kind': 'reasoning'},
+        'content': {'summary': ['first'], 'text': ['body']},
+    }, answer]) == response_items_from_segments([prompt, answer])
     assert [item['role'] for item in response_items_from_segments([
         {'segment_type': 'input', 'metadata': {'role': role}, 'content': role}
         for role in ('developer', 'system', 'user')
@@ -97,7 +98,7 @@ def test_tools_keep_call_identity_arguments_and_multimodal_output(subtests, isol
 
 
 def test_reasoning_replay_never_requires_an_unpersisted_item(subtests, isolated_portal_case):
-    """重放推理时不引用未持久化的条目 ID，无法导入的推理显式报错"""
+    """重放推理时不引用未持久化的条目 ID，仅传递有原生密文的推理"""
     for compacted in [False, True]:
         for encrypted in [False, True]:
             with subtests.test(compacted=compacted, encrypted=encrypted), isolated_portal_case() as case_path:
@@ -113,31 +114,28 @@ def test_reasoning_replay_never_requires_an_unpersisted_item(subtests, isolated_
                 if encrypted:
                     assert response_items_from_segments([segment]) == [original]
                 else:
-                    with pytest.raises(ValueError, match='Cannot preserve native reasoning'):
-                        response_items_from_segments([segment])
+                    assert response_items_from_segments([segment]) == []
                 assert item == original
 
 
-def test_reference_only_or_malformed_reasoning_fails_before_import(subtests, isolated_portal_case):
-    """只有引用或格式错误的推理记录在导入前报错"""
+def test_reasoning_without_ciphertext_stays_out_of_import(subtests, isolated_portal_case):
+    """无密文的推理记录不进入 Provider 重放"""
     for content in [None, [], [{'text': 123}]]:
         with subtests.test(content=content), isolated_portal_case() as case_path:
-            with pytest.raises(ValueError):
-                response_items_from_segments([{
-                    'segment_id': 'invalid', 'segment_type': 'model',
-                    'content': {'type': 'reasoning', 'id': 'rs_unpersisted', 'content': content},
-                }])
+            assert response_items_from_segments([{
+                'segment_id': 'invalid', 'segment_type': 'model',
+                'content': {'type': 'reasoning', 'id': 'rs_unpersisted', 'content': content},
+            }]) == []
 
 
-def test_canonical_reasoning_placeholder_only_replays_readable_summary(subtests, isolated_portal_case):
-    """推理占位记录无法导入时报告错误"""
+def test_canonical_reasoning_placeholder_stays_in_trace(subtests, isolated_portal_case):
+    """有无摘要的推理占位记录均保留在轨迹中"""
     for summary in [[], ['summary']]:
         with subtests.test(summary=summary), isolated_portal_case() as case_path:
-            with pytest.raises(ValueError, match='Cannot preserve reasoning'):
-                response_items_from_segments([{
-                    'segment_type': 'model', 'metadata': {'kind': 'reasoning'},
-                    'content': {'encrypted': True, 'summary': summary},
-                }])
+            assert response_items_from_segments([{
+                'segment_type': 'model', 'metadata': {'kind': 'reasoning'},
+                'content': {'encrypted': True, 'summary': summary},
+            }]) == []
 
 
 def test_unrecoverable_compaction_fails_before_any_provider_call(subtests, isolated_portal_case):

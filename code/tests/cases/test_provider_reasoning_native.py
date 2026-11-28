@@ -82,9 +82,8 @@ def test_summary_only_reasoning_remains_incomplete():
     }}}
     normalized = provider_reasoning(event)
     assert normalized.native_content is None
-    with pytest.raises(ValueError, match="Cannot preserve reasoning"):
-        validate_codex_preservation([{"segment_type": "model", "content": normalized.content,
-                                      "metadata": {"kind": "reasoning"}}])
+    assert validate_codex_preservation([{"segment_type": "model", "content": normalized.content,
+                                         "metadata": {"kind": "reasoning"}}]) == []
 
 
 def test_native_only_reasoning_can_be_captured_without_readable_summary():
