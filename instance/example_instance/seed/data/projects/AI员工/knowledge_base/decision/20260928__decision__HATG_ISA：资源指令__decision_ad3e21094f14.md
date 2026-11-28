@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 70
+  number: 71
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T16:56:38Z"
+  updated_at: "2026-11-28T17:01:26Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -271,7 +271,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 
 ### 工具
 
-`tool` 资源（decision_68ec875f4384）的登记、修改和撤销使用 `RegisterResource`、`UpdateResource`、`UnregisterResource`，`GetResourceType("tool").contracts` 给出登记与修改的字段契约（`title`、`description`、`usage` 和可选的 `mount`）。工具位于公共内容，所有 User 和 Resident 都能登记、修改和撤销；带 `stdio` 挂载的工具，登记和修改要求对“共享”有 `@admin`。Portal 自己提供的工具不可修改和撤销，请求返回资源域拒绝原因。本类型不新增指令。
+`tool` 资源（decision_68ec875f4384）的登记、修改和撤销使用 `RegisterResource`、`UpdateResource`、`UnregisterResource`，`GetResourceType("tool").contracts` 给出登记与修改的字段契约（`title`、`description`、`usage` 和可选的 `mount`）。工具位于公共内容，所有 User 和 Resident 都能登记、修改和撤销。Portal 自己提供的工具不可修改和撤销，请求返回资源域拒绝原因。本类型不新增指令。
 
 ### 工作台保存
 

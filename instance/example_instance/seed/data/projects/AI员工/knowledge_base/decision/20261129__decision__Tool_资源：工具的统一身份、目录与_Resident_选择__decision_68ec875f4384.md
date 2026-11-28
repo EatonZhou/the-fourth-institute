@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 3
+  number: 4
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T16:56:24Z"
+  updated_at: "2026-11-28T17:01:26Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -59,7 +59,7 @@ links:
 
 - **所有工具都有：** `title`、`description`、`usage`，可选 `mount`。
 - **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。
-- **`mount` 的校验由对应适配器负责。** `portal` 的 `name` 必须是 Portal 实际提供的函数名；`mcp` 的连接按 `tfi.mcp-connection.v1` 校验：协议版本固定，`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。`stdio` 连接会在 Portal 主机上启动本机进程，所以登记或修改带 `stdio` 挂载的工具要求对“共享”的 `@admin`；其他工具和挂载方式，所有人都可以登记和修改。
+- **`mount` 的校验由对应适配器负责。** `portal` 的 `name` 必须是 Portal 实际提供的函数名；`mcp` 的连接按 `tfi.mcp-connection.v1` 校验：协议版本固定，`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `portal`，其 `name`、说明和使用方式由代码声明，用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
 
 ### Resident 怎样选择工具
@@ -67,7 +67,7 @@ links:
 - **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；有 `mount` 为 `mcp` 的工具时，还可以带 `capabilities`（选中的能力名称）：省略或 `[]` 表示没有选择任何能力，不解释为全部。原来的 `mcp` 分组并入 `tools` 分组，配置版本随之升级（`tfi.resident-capabilities.v2`），`skills` 分组不变。
 - **选中的每个工具，Portal 把它的名称、说明和使用方式放进这一轮的上下文，**让模型知道它的存在和用法；带 `mount` 的工具额外挂载为模型可调用的函数，`mcp` 只挂载被选中的能力。没有 `mount` 的工具，Portal 不执行它。
 - **`hatg_instruction` 对每个 Resident 始终提供。** 它有自己的工具资源，在 Resident 的“工具”分栏里显示为“始终提供”，不能取消，也不出现在 `capability_config` 中。
-- **选择不授予权限。** 工具被选中只表示这一轮对话知道并能调用它；调用时的授权仍由工具背后的指令、命令或服务决定，凭据的读取权限也不因选中而扩大。
+- **登记、选择和使用是三件事。** 登记只是让工具有了身份和说明，任何人都可以登记；选择由有权修改某个 Resident 设置的人在“工具”分栏完成；使用发生在 Resident 的对话里。工具运行起来能做什么（例如工具本身可以执行 `sudo`）由工具和它所在的环境决定，不在 Portal 的权限管理范围内，Portal 不为此给登记、修改或选择增加额外限制；Portal 只管理工具资源本身的读写，以及工具背后若是 Portal 指令时该指令的权限。
 - **旧配置的升级。** 已保存的 `application:<名称>` 引用按工具键换成 Portal 登记的对应工具 ID；`mcp` 分组里指向连接文档的引用，升级时为每个连接文档登记一个 `mount` 为 `mcp` 的工具（连接内容复制进来，原文档不改），再把引用换成新工具 ID，选中的能力名称随之带过去。升级是一次性的，之后旧形式的引用在保存时被拒绝。
 
 ### “工具”页面
