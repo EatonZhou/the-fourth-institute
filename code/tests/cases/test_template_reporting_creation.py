@@ -46,3 +46,23 @@ def test_conflicting_top_and_nested_policy_is_not_silently_discarded(lineage):
     with pytest.raises(TemplateError, match="冲突"):
         templates.create({"kind": "structure", "title": "Conflict", "body": {"roles": [
             {"key": "worker", "from": "new", "reporting": LOW, "settings": {"reporting": HIGH}}]}}, ACTOR)
+
+@pytest.mark.parametrize("kind", ["new", "fork"])
+def test_apply_template_preserves_application_top_level_reporting(lineage, kind):
+    from tests.cases.fork_context_test_support import record_session_turn
+    source = resident(lineage, "Source")
+    if kind == "fork":
+        record_session_turn(resident_catalog.get_catalog().get(source))
+    role = {"key": "child", "from": kind, "reporting": LOW, "settings": {"permission_preset": "ask"}}
+    if kind == "fork":
+        role["fork_of"] = "source"
+    template = templates.create({"kind": "structure", "title": "Applied", "body": {"roles": [
+        {"key": "source", "from": "target"}, role]}}, ACTOR)
+    before = {node["id"] for node in graph(lineage)["nodes"]}
+    templates.apply(lineage, template["template_id"], {"kind": "selection", "resident_ids": [source]}, ACTOR,
+        resident_settings={"child": {"reporting": HIGH}})
+    added = {node["id"] for node in graph(lineage)["nodes"]} - before
+    assert len(added) == 1
+    record = resident_catalog.get_catalog().get(added.pop())
+    assert record["reporting"] == HIGH
+    assert resident_runtime_domain.read_resident_runtime_settings(record)["permission_preset"] == "ask"
