@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 44
-  created_at: '2026-09-03'
+  number: 49
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: "2026-11-02T19:00:18Z"
+    user: ""
+    agent: ""
+  updated_at: "2026-11-28T18:25:51Z"
   updated_by:
-    user: ''
-    agent: resident_83d75ad3a6c7
+    user: ""
+    agent: "resident_83d75ad3a6c7"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -67,9 +67,9 @@ Project 是 Portal 中最高一层的协作单元。一个 Project 把某项长�
 
 **项目 ID** 是人可读的名称，例如 `AI员工`，同时用作项目名称和目录名。它由 1 到 80 个字母（包括中文）、数字或 `_`、`.`、`@`、`+`、`-` 组成。项目 ID 是统一资源 ID 规则（`<类型>_<12 位十六进制>`）的例外。项目目录固定为 projects 区域的 `<项目 ID>/`，创建请求不能自选位置。项目路径按实例清单解析；登记保存区域引用，消费者使用同一解析入口。
 
-**项目 ID 是 Project 唯一的名称。** 项目登记没有单独的显示名或别名字段；资源标题、项目页、用量统计和 Agent 看到的项目名称都是项目 ID，查找 Project 也只按项目 ID 匹配。一条项目记录只有 Portal 读取的字段：`id`、`status`、`project_type`、`description`、`path`、`ddl` 和 `tags`；写入带其他字段（例如 `name`）的记录会被拒绝，因为没有人读、也没有人维护的字段迟早和真实情况不一致。要换名称时用 `RenameProject` 修改项目 ID，目录和 Portal 中的引用一起改。
+**项目 ID 是 Project 唯一的名称。** 项目登记没有单独的显示名或别名字段；资源标题、项目页、用量统计和 Agent 看到的项目名称都是项目 ID，查找 Project 也只按项目 ID 匹配。一条项目记录只有 Portal 读取的字段：`id`、`status`、`project_type`、`description`、`path`、`ddl` 和 `tags`，以及权限系统读取的创建者事实 `created_by`、`created_for` 和目录所有权 `directory`；写入带其他字段（例如 `name`）的记录会被拒绝，因为没有人读、也没有人维护的字段迟早和真实情况不一致。要换名称时用 `RenameProject` 修改项目 ID，目录和 Portal 中的引用一起改。
 
-**项目登记文档**顶层必须声明 `schema_version: 1`。缺少这个字段或版本不同时，读取登记的服务直接报错，不自动补默认值。登记文档还保存两份词表：`status_vocab`（项目可用的状态）和 `tag_vocab`（知识库标签及其对应目录）。
+**项目登记文档**以 `projects` 数组保存项目记录，每项必须是对象；项目身份与字段由 Project 负责者校验。`status_vocab` 是项目可用的状态词表，`tag_vocab` 是知识库标签及其对应目录的读取投影。顶层 `schema_version` 仅是自述标签，缺失或取值不同不影响读取和修改，也不因此补写或改名。实际结构错误、身份冲突和无法读取的存储必须明确报错，不能当作空登记覆盖；并发修改的版本条件仍按原契约核验。
 
 Project 的创建、读取、修改和删除都通过 HATG ISA 指令完成，权限由权限系统按当前模板判定（decision_b820faf42218）。指令映射的唯一权威是默认模板 decision_600ae27b0538 及正式 ISA schema：`CreateProject` 为 `@free`，`GetProject` 要求对目标 Project 的 `@viewer`，修改与删除按各指令的管理权限要求判定。服务不按 Project 成员角色放行或拒绝。
 
@@ -146,13 +146,16 @@ Portal 的项目页“新建项目”与 Society 项目列表标题旁的“＋�
 - 项目页的页头菜单提供删除：说明将删除的内容，用户输入项目 ID 后才调用 `DeleteProject`；Resident 也可直接调用这条指令。默认模板要求调用者对该 Project 有 admin：创建者、管理员，或经实例中增加的表项、临时凭证取得 admin 的主体（decision_600ae27b0538）。
 - 删除可以处理有内容的项目；其下执行终止、登记注销和后台清理按《目录与路径协议》（decision_4aa13bc21e8e）处理。各服务职责如下：
   1. 先读取项目登记中的原始路径，检查它必须指向 projects 区域内的真实目录，不能是符号链接、区域根本身或区域之外的路径；确认之后再使用解析后的路径。独立或共享 Workspace 的存在不拒绝删除；其清理按《目录与路径协议》（decision_4aa13bc21e8e）处理。ResourceService 注销资源前调用 SocietyService 的路径校验，防止定位到登记范围以外的目录。
-  2. ResourceService 分页列出项目下的全部资源登记，逐个注销（Lineage 和 Resident 的登记由第 3 步处理）。这一步在项目登记仍然存在时进行。注销与文件清理的失败及重试按《目录与路径协议》（decision_4aa13bc21e8e）处理。其他功能共享库中的对象不随项目注销，例如论文属于共享论文库：拥有这类对象的功能在功能登记中声明它们的资源类型和 `project.relations` 接入点（decision_15aab18c0ab3），这一步跳过这些类型；删除项目内容前，各功能经接入点去掉对象与项目的关联，对象本身保留。Paper 从论文 manifest 的 `relations.projects` 中去掉这个项目。结果的 `unlinked` 按功能键列出改动过的对象，例如 `unlinked.paper` 是论文 ID；没有安装的功能不出现。
+  2. SocietyService 从各资源所有者的正式登记读取删除范围，不依赖搜索索引列举。目录所有者在项目登记事务中注销项目目录覆盖的资源、Workspace 与绑定；无目录路径的工作台由 Workbench 所有者按当前修订的 project_ids 判断归属，并在同一事务中删除身份、全部修订、项目与角色绑定、个人偏好及角色创建请求。旧发布修订单独保留的项目引用不决定当前归属。工作台应用构建通过原保留与清理队列释放，讨论 Resident 通过持久资源释放队列处理；收藏和索引按删除回执重试。正在承担权威业务入口的工作台拒绝删除，整个项目登记事务回滚。其他功能共享库中的对象按功能登记的 project.relations 接入点解除项目关联，例如 Paper 从 manifest 的 relations.projects 去掉项目，对象本身保留；结果的 unlinked 按功能键列出改动对象。
   3. 按 `DeleteLineage` 的规则删除属于该项目的全部 Lineage 及其中的 Resident：先删除普通 Lineage，最后删除 Project 层 Lineage。Lineage 与 Resident 的身份删除，目录按《目录与路径协议》（decision_4aa13bc21e8e）处理。
   4. 项目目录内的 Workspace、嵌套登记、手放文件及绑定按《目录与路径协议》（decision_4aa13bc21e8e）处理。
-  5. 从项目登记中移除这条记录，向 features 区域的 `deleted_projects/project_deletions.json` 追加一条审计记录，内容包括项目 ID、路径、说明、删除时间、删除者，以及被删除的 Lineage 和 Resident ID。
+  5. 从项目登记中移除这条记录，向 Resource Registry 的 `project_deletions` 集合写入删除审计与后续效果游标，内容包括项目 ID、路径、说明、删除时间、删除者，以及被删除的 Lineage 和 Resident ID。
   6. 最后撤销项目本身的资源登记，并通知权限系统：项目和随目录删除的 Workspace 离开 P、R 两棵树，以它们为锚的规则表项、指向它们的表项和创建者记录一并删除（decision_b820faf42218）。项目 ID 就是项目名称，以后可以再次用来创建 Project；新建的 Project 是新的实例，按新建规则由新的创建者取得 admin。
+- 同名新实例只能在旧实例的目录清理、删除效果和资源投影释放全部完成后创建。创建与旧删除效果按项目名称互斥；删除墓碑的解除、旧创建账本归档和新创建意图在同一事务提交。旧创建操作 ID 永久指向原实例，重放不能创建或读取同名新实例；删除审计与文件证据保留为历史。
+- 每次项目删除产生独立的目录清理操作，即使名称和路径相同，也不能复用上一次删除的完成状态。目录仍被占用、存在未知文件或符号链接、旧效果尚未完成时，重建拒绝并保留原证据，不接管残留目录。
+- 测试等有界生命周期中的项目重建沿用当前同一开放生命周期的归属；跨生命周期重建必须等待旧生命周期完成且释放该项目。历史归属保留供审计，旧生命周期的延迟释放不能移除新实例的归属。登记失败仍由新创建操作按原意图恢复，不恢复旧权限或旧创建者。
 - 删除后的绑定及文件引用按《目录与路径协议》（decision_4aa13bc21e8e）处理。
-- 中途失败时，指令返回错误，已经删除的内容不恢复；再次调用 `DeleteProject` 会从剩余部分继续：第 2 步失败后重试会注销剩余资源；项目登记已经移除后，发起这次删除的调用者重试会返回原来的删除记录，并完成第 6 步。资源索引已经不再列出该项目时，这次重试同样有效。
+- 身份登记事务提交前失败时，项目、工作台及嵌套登记一起回滚；提交后文件清理或投影失败保留已提交的注销。项目登记移除后，后台按原删除回执继续完成后续效果，不重新取得已删除对象的权限。原删除者通过只读 `GetProjectDeletion(project_id)` 核对 `registration_status=unregistered` 及真实 `effects.status`；只有 `complete` 表示登记后的效果完成，`pending` 仍待恢复。该查询不执行或重试删除，仅在原调用者与 deleted_by 一致、该名称当前没有重新登记时返回；其他主体、缺失回执及同名新项目均返回不可用。目录清理另外用 `GetDirectoryCleanup` 核对。权限随删除移除后，新的 DeleteProject 权限拒绝不能证明删除失败，也不能当作不存在；TAU 等调用方只根据上述 owner 回执确认完成，不能借列表过滤或权限拒绝跳过清理。
 
 ## 组件与流程
 
@@ -209,4 +212,4 @@ ResourceService：最后撤销项目本身，注销对应权限记录与头像
 
 ## 知识条目迁入项目
 
-知识条目迁入 Project 通过资源动作 `knowledge.move` 完成：以目标 Project 为动作对象，提交条目 ID 和版本列表。Project provider 提供目标与权限入口，Knowledge owner 维护主文件、目录登记与版本，ResourceService 批量同步在线索引。接口及失败恢复见 decision_3ece26686464、decision_ad3e21094f14；此动作不搬迁整个 Project 或其运行团队。
+知识条目迁入 Project 通过 `MoveKnowledgeItems` 完成：以目标 Project 为 `project_id`，提交条目 ID 和版本列表。Project provider 提供目标与权限入口，Knowledge owner 维护主文件、目录登记与版本，ResourceService 批量同步在线索引。接口及失败恢复见 decision_3ece26686464、decision_ad3e21094f14；此指令不搬迁整个 Project 或其运行团队。

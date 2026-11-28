@@ -5,7 +5,6 @@ Isolated Portal/iLink fixtures; no real users or Weixin sends.
 import pytest
 
 from management_portal.telepus.notifications import DIGEST_SECONDS, Notifications
-from management_portal.telepus.router_store import SCHEMA_VERSION
 from management_portal.telepus.weixin_store import chat_key
 from tests.cases.test_telepus_bridge import chat  # noqa: F401
 from tests.cases.test_telepus_notifications import reminder, enable, due, question  # noqa: F401
@@ -98,19 +97,3 @@ def test_quoting_a_digest_points_to_portal(reminder):
     deliver(r, {'svr_id': str(r.server.server_id + 1)}, text='1')
     assert '请回 Portal 回答' in sent_text(r)
     assert not r.portal.delivered
-
-
-def test_schema_upgrade_maps_on_to_each(telepus_schema):
-    from management_portal.telepus.router_store import RouterStore
-    store = RouterStore(telepus_schema)
-    store.init_schema()
-    with store.connect() as c:
-        c.execute("INSERT INTO notification_preferences(portal_actor,category,enabled) VALUES('ET','question',TRUE)")
-        c.execute("INSERT INTO notification_preferences(portal_actor,category,enabled) VALUES('BOB','question',FALSE)")
-        c.execute("UPDATE meta SET value='12' WHERE key='schema_version'")
-    upgraded = RouterStore(telepus_schema)
-    upgraded.init_schema()
-    assert upgraded.get_meta('schema_version') == str(SCHEMA_VERSION)
-    notices = Notifications(upgraded)
-    assert notices.settings_view('ET')['question'] == 'each'
-    assert notices.settings_view('BOB')['question'] == 'off'

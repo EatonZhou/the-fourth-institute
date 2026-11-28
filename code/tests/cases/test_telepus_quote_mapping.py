@@ -2,7 +2,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 
-from management_portal.telepus.router_store import SCHEMA_VERSION
 from management_portal.telepus.router_store import RouterStore
 from management_portal.telepus.quote_text import quote_text
 from management_portal.telepus.weixin_quote import quote_excerpt, quote_shape
@@ -197,27 +196,6 @@ def test_weixin_received_audit_has_shape_not_text(bridge):
     assert 'PRIVATE' not in str(rows) and all('text' not in row for row in rows)
     assert rows[-1]['has_reply'] and rows[-1]['quote_text'] and rows[-1]['command'] == ''
     assert rows[-1]['length'] == len('> PRIVATE quoted words\n\nfollow up')
-
-
-def test_schema_8_upgrade_is_locked_additive_and_preserves_input(telepus_schema):
-    store = RouterStore(telepus_schema)
-    store.init_schema()
-    store.record_input('chat', FACADE, 'old-input', 1, excerpt='kept')
-    store.link_message('chat', 2, FACADE, 'old-reply')
-    with store.connect() as c:
-        c.execute('ALTER TABLE message_links DROP COLUMN excerpt')
-        c.execute("UPDATE meta SET value='8' WHERE key='schema_version'")
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(lambda _: RouterStore(telepus_schema).init_schema(), range(3)))
-    upgraded = RouterStore(telepus_schema)
-    assert upgraded.input('old-input')['excerpt'] == 'kept'
-    assert upgraded.linked_message('chat', 2)['message_id'] == 'old-reply'
-    assert upgraded.linked_message_by_text('chat', 'kept')['message_id'] == 'old-input'
-    with upgraded.connect() as c:
-        assert c.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(SCHEMA_VERSION)
-        c.execute("UPDATE meta SET value='6' WHERE key='schema_version'")
-    with pytest.raises(RuntimeError, match='migration'):
-        RouterStore(telepus_schema).init_schema()
 
 
 def test_markdown_matching_retains_code_and_strips_formatting():

@@ -473,7 +473,7 @@ Portal Web 按用户和查询把读取结果缓存 2 秒，并合并同时到达
 | `section` | `conversation` 或 `notification`，由服务端按条目种类决定。 |
 | `pinned` | 当前用户是否置顶此对话；通知始终为 `false`。 |
 
-完成签名的格式为 `actor-completion-v7:` 加一个 JSON 对象，其中 `schema_version` 为 1，并带有 `request_actor`、`completion_id`、`input_message_id` 和 `completed_at`；缺少 `completion_id` 的签名视为无效。列表响应另带 `read_revision`：这次快照读到的这位用户最新一行的修订号。角标汇总中缺席、而浏览器手中修订号更新的条目保留到更新的汇总到来。
+完成签名的格式为 `actor-completion-v7:` 加一个 JSON 对象，其中 `schema_version` 是写入标签，读取签名依据完成记录的内容，并带有 `request_actor`、`completion_id`、`input_message_id` 和 `completed_at`；缺少 `completion_id` 的签名视为无效。列表响应另带 `read_revision`：这次快照读到的这位用户最新一行的修订号。角标汇总中缺席、而浏览器手中修订号更新的条目保留到更新的汇总到来。
 
 ### Mailbox 面板的挂载与接入
 
@@ -559,7 +559,7 @@ Mailbox 栏用只读指令 `GetMailbox`（传 `resident_id`）读取三部分内
 
 相邻 Design 继续负责各自的部分：身份与署名见 decision_ae422b92c6f3，Resident 消息协议与“发给用户”见 decision_c524c775e0be，输入与执行流程见 decision_edc470e09f5a，Segment 见 decision_b1ab45c4b3ec，共享 Chat Workspace 见 decision_f560803947c6，浏览器会话状态层见 decision_18abbdef3da3，聊天室见 decision_a6bebf4ac283，Family 门面的收发见 decision_44cf587c1721，指令定义见 decision_2a3ff353165c 与 decision_2fe6fd5367fb，Leader 的产生与接任见 decision_6fc653d55c79。
 
-格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。
+完成记录按当前字段结构读取，读取修订号用于防止过期状态覆盖较新的状态。
 
 内嵌群聊的隔离浏览器验证：`tests/cases/test_mailbox_chatroom.py`，使用真实 Mailbox、群聊与会话组件和合成 ISA 数据，覆盖桌面/窄屏、鼠标移出收起与内部移动、键盘保持/退出、触屏外点关闭、发送、返回位置、草稿恢复、精确链接、无权、关闭中加载、账号切换与其他对话导航。
 

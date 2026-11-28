@@ -49,10 +49,6 @@ def empty_registry() -> dict[str, Any]:
 def _normalized(document: Any) -> dict[str, Any]:
     if not isinstance(document, dict):
         raise RuntimeError("Project registry must be an object")
-    # A registry without the supported version label is unreadable: it is
-    # reported, never filled with a default (decision_4648f7fa3295).
-    if type(document.get("schema_version")) is not int or document["schema_version"] != SCHEMA_VERSION:
-        raise RuntimeError(f"Unsupported Project registry format: schema_version must be {SCHEMA_VERSION}")
     payload = dict(document)
     for key in ("status_vocab", "tag_vocab", "projects"):
         if key not in payload and key != "projects":
@@ -163,8 +159,6 @@ def projects_readonly() -> list[dict[str, Any]]:
     document = documents.get(DOCUMENT_ID)
     if document is None:
         return []
-    if type(document.get('schema_version')) is not int or document['schema_version'] != SCHEMA_VERSION:
-        raise RuntimeError('Unsupported Project registry format for readonly facts')
     projects = _only_known_fields(_normalized(document))['projects']
     identifiers = set()
     for project in projects:

@@ -147,6 +147,6 @@ Resident 用 `DeliverMessage(user_id=...)` 发给用户 Mailbox 的消息不经�
 
 ## 升级
 
-从旧版本升级时，所有聊天回到个人助手模式，原来保存的 Resident 目标清除，事件游标从门面对话末尾开始，升级前的回复不补发；用户可用 `/history` 查看之前的对话。推荐请求记录和它的表一并删除。桥接 schema 版本加一，运行进程只接受新版本。
+桥接程序首次建库时初始化当前表结构。打开已有库时沿用保存的目标、聊天模式和事件游标。结构迁移由维护操作单独完成。
 
 Breakglass 应急通道随之删除：停用并移除 `telepus-breakglass-worker` 服务，删除 Breakglass 的会话、任务、租约与历史表及其模型配置读取。Telepus 服务开关此后只管理 `telepus-portal-refresh` 与 `telepus-telegram-router` 两个服务（decision_692a484e9bea 同步修改）。

@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.telepus.router_store import SCHEMA_VERSION
 from management_portal.telepus.notifications import Notifications, settings
 from management_portal.telepus.router_store import RouterStore
 from management_portal.telepus.weixin_store import chat_key
@@ -421,20 +420,6 @@ def test_new_question_field_is_discovered_even_without_watch_key(reminder):
     assert not r.notices.pending(ACTOR)
     with r.notices.router.connect() as c:
         assert c.execute("SELECT baseline_ready FROM notification_preferences WHERE category='question'").fetchone()[0]
-
-
-def test_schema_nine_upgrade_preserves_data(telepus_schema):
-    store = RouterStore(telepus_schema)
-    store.init_schema()
-    store.upsert_chat_state('123', telegram_user_id='1', portal_actor=ACTOR)
-    with store.connect() as c:
-        c.execute('DROP TABLE notification_preferences,notification_deliveries')
-        c.execute("UPDATE meta SET value='9' WHERE key='schema_version'")
-    upgraded = RouterStore(telepus_schema)
-    upgraded.init_schema()
-    assert upgraded.get_chat_state('123')['portal_actor'] == ACTOR
-    assert upgraded.get_meta('schema_version') == str(SCHEMA_VERSION)
-    assert Notifications(upgraded).preferences(ACTOR) == {'mention': False, 'question': False}
 
 
 def test_real_kernel_default_account_self_mailbox_permissions(permissions, monkeypatch):

@@ -2,7 +2,6 @@
 import json
 from urllib.parse import parse_qs, urlsplit
 import pytest
-from management_portal.telepus.router_store import SCHEMA_VERSION
 from management_portal.telepus.router_core import RouterCore
 from management_portal.telepus.router_store import RouterStore
 from management_portal.telepus.weixin_adapter import WeixinAdapter
@@ -482,30 +481,6 @@ def test_rebinding_preserves_pending_but_does_not_reuse_external_id_mapping(brid
     incoming(adapter, server, 'new message', 1)
     assert len(portal.delivered) == 2
     assert server.sent[0]['item_list'][0]['text_item']['text'] == 'pending'
-
-
-def test_additive_upgrade_preserves_existing_chat_and_input(telepus_schema):
-    from concurrent.futures import ThreadPoolExecutor
-    store = RouterStore(telepus_schema)
-    store.init_schema()
-    store.upsert_chat_state('123', portal_actor=ACTOR, telegram_user_id='12345')
-    store.record_input('123', FACADE, 'input', 7)
-    with store.connect() as c:
-        c.execute("UPDATE meta SET value='7' WHERE key='schema_version'")
-        for table in ('chat_state', 'telegram_inputs', 'delivered_messages', 'message_links', 'question_sessions',
-                      'callback_tokens', 'attachment_deliveries', 'audit_events', 'processed_updates'):
-            c.execute(f'ALTER TABLE {table} DROP COLUMN channel')
-        c.execute('ALTER TABLE chat_state DROP COLUMN send_count, DROP COLUMN send_blocked')
-        c.execute('DROP TABLE weixin_accounts, weixin_bindings, outbound_queue, platform_message_ids')
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(lambda _: RouterStore(telepus_schema).init_schema(), range(3)))
-    upgraded = RouterStore(telepus_schema)
-    assert upgraded.get_chat_state('123')['portal_actor'] == ACTOR
-    assert upgraded.input('input')['telegram_message_id'] == 7
-    with upgraded.connect() as c:
-        assert c.execute("SELECT channel FROM chat_state WHERE chat_id='123'").fetchone()[0] == 'telegram'
-        assert c.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(SCHEMA_VERSION)
-        assert c.execute('SELECT count(*) FROM weixin_accounts').fetchone()[0] == 0
 
 
 def test_reply_images_are_sent_as_media_and_inbound_media_is_decrypted(bridge, monkeypatch, tmp_path):

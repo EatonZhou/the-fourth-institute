@@ -7,17 +7,16 @@ from management_portal.telepus.router_store import RouterStore
 from tests.cases.telepus_bridge_support import telepus_schema  # noqa: F401
 
 
-def test_old_router_marker_is_rejected_without_silently_upgrading_it(telepus_schema):
-    """Telepus 遇到旧版本标记时拒绝启动，不自行升级"""
+def test_existing_chat_survives_concurrent_open_with_unfamiliar_marker(telepus_schema):
+    from concurrent.futures import ThreadPoolExecutor
+
     store = RouterStore(telepus_schema)
-    with store.connect() as connection:
-        connection.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        connection.execute("INSERT INTO meta VALUES ('schema_version', '6')")
-    with pytest.raises(RuntimeError, match="coordinated schema migration"):
-        store.init_schema()
-    with store.connect() as connection:
-        assert connection.execute("SELECT value FROM meta").fetchone()[0] == "6"
-        assert connection.execute("SELECT to_regclass(current_schema() || '.chat_state')").fetchone()[0] is None
+    store.upsert_chat_state("chat", portal_actor="ET")
+    store.set_meta("schema_version", "unrelated")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        states = list(pool.map(lambda _: RouterStore(telepus_schema).get_chat_state("chat"), range(3)))
+    assert all(state["portal_actor"] == "ET" for state in states)
+    assert store.get_meta("schema_version") == "unrelated"
 
 
 def test_chat_state_inputs_links_and_documents_round_trip(telepus_schema):

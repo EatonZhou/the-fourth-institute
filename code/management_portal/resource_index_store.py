@@ -1104,10 +1104,6 @@ class IndexStore:
         """
         database = portal_database(schema=resource_database_schema())
         with database.readonly_snapshot() as connection:
-            format_row = connection.execute(
-                "SELECT value FROM resource_index_meta WHERE key='schema'").fetchone()
-            if format_row is None or format_row['value'] != RESOURCE_INDEX_STORE_SCHEMA:
-                raise RuntimeError('Unsupported resource index format for readonly facts')
             updated = connection.execute(
                 "SELECT value FROM resource_index_meta WHERE key='index_updated_at'").fetchone()
             records = []

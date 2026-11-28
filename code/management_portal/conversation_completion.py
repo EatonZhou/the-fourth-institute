@@ -11,8 +11,6 @@ READ_SIGNATURE_PREFIX = "actor-completion-v7:"
 def _current_payload(value: object) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
-    if value.get("schema_version") != COMPLETION_SCHEMA_VERSION:
-        return None
     completion_id = str(value.get("completion_id") or "").strip()
     if not completion_id:
         return None

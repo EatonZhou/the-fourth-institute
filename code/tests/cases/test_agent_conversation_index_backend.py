@@ -41,17 +41,15 @@ def _viewer(rows: dict) -> dict:
     return {"rows": full, "pinned_keys": [key for key, row in full.items() if row["pinned"]]}
 
 
-def test_completion_signature_requires_the_current_explicit_schema() -> None:
-    """完成签名只接受显式 schema_version 1，缺少或版本不符时为空"""
+def test_completion_signature_uses_completion_content() -> None:
     payload = {
         "request_actor": "sample_admin",
         "completion_id": "reply_1",
         "input_message_id": "message_1",
         "completed_at": "2026-09-20T00:00:00Z",
     }
-    assert completion_signature(payload) == ""
-    assert completion_signature({**payload, "schema_version": 2}) == ""
     current = completion_signature({**payload, "schema_version": 1})
+    assert completion_signature(payload) == completion_signature({**payload, "schema_version": 2}) == current
     assert current.startswith(READ_SIGNATURE_PREFIX)
     assert marker_order(current) == (
         "2026-09-20T00:00:00Z",
@@ -59,7 +57,7 @@ def test_completion_signature_requires_the_current_explicit_schema() -> None:
         current,
     )
     missing_version = READ_SIGNATURE_PREFIX + json.dumps(payload)
-    assert marker_order(missing_version) == ("", "", "")
+    assert marker_order(missing_version)[:2] == marker_order(current)[:2]
 
 
 def _lineage_definition(lineage_id: str, nodes: list[dict]) -> dict:

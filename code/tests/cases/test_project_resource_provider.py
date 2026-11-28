@@ -69,36 +69,20 @@ def test_resident_project_creation_preserves_accounts(
     assert (tmp_path / "Projects" / "NewProject" / "summary.md").is_file()
 
 
-@pytest.mark.parametrize("metadata", [{}, {"schema_version": 0}, {"schema_version": 999}, {"schema_version": None},
-                                      {"schema_version": True}, {"schema_version": "1"}])
-def test_project_registry_without_supported_version_is_unreadable_and_unchanged(metadata) -> None:
-    """登记缺少 schema_version 或版本不符时，读取与修改都报错，不补默认值、不改动存储。"""
-    raw = {**metadata, "projects": [{"id": "Kept", "status": "active"}],
-           "status_vocab": ["active", "paused"], "tag_vocab": []}
-    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
-    store = project_registry.get_registry_store()
-    before_revision = project_registry.revision()
-    for read in (project.load_projects_payload, project_registry.load, project_registry.projects,
-                 project_registry.knowledge_tags_configuration, project_registry.projects_readonly):
-        with pytest.raises(RuntimeError, match="Unsupported Project registry format"):
-            read()
-    with pytest.raises(RuntimeError, match="Unsupported Project registry format"):
-        with project_registry.mutate():
-            pytest.fail("an unsupported registry must not be exposed for writing")
-    assert store.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID) == raw
-    assert project_registry.revision() == before_revision
-
-
-def test_project_registry_consumes_fields_and_keeps_declared_version() -> None:
-    """已声明受支持版本的登记按字段读取、投影及修改；CAS与回滚保持。"""
+@pytest.mark.parametrize("metadata", [{}, {"schema_version": 0}, {"schema_version": 999},
+                                      {"schema_version": None}, {"schema_version": True},
+                                      {"schema_version": "arbitrary"}, {"schema_version": 1}])
+def test_project_registry_consumes_fields_and_keeps_declared_version(metadata) -> None:
+    """Format labels do not control reads, writes, rollback or CAS."""
     from management_portal.resource_index_registries import ProjectRegistryAdapter
 
-    metadata = {"schema_version": 1}
     raw = {**metadata, "projects": [{"id": "Kept", "status": "active"}],
            "status_vocab": ["active", "paused"], "tag_vocab": []}
     put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
     store = project_registry.get_registry_store()
     before_revision = project_registry.revision()
+    assert project_registry.projects_readonly() == raw["projects"]
+    assert project_registry.revision() == before_revision
     assert project.load_projects_payload() == raw
     stored = {key: value for key, value in raw.items() if key != "tag_vocab"}
     assert store.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID) == stored
@@ -133,8 +117,7 @@ def test_project_registry_consumes_fields_and_keeps_declared_version() -> None:
 
 @pytest.mark.parametrize("document, message", [
     ([], "must be an object"),
-    ({}, "Unsupported Project registry format"),
-    ({"projects": []}, "Unsupported Project registry format"),
+    ({}, "projects must be an array"),
     ({"schema_version": 1}, "projects must be an array"),
     ({"schema_version": 1, "projects": {}}, "projects must be an array"),
     ({"schema_version": 1, "projects": [None]}, "entries must be objects"),

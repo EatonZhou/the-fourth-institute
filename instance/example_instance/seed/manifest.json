@@ -15536,8 +15536,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Project_的创建、Summary_与删除__decision_4648f7fa3295.md",
-      "sha256": "4e42297775ee522a3b67f22a9621d07d8fc474a98d7ddebdf183cbe454831e64",
-      "size": 18323
+      "sha256": "f923fd4a837807f59ecfddc40888e8d8245ecdbfcfd320d7e0e6801945ded795",
+      "size": 20353
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Provider_Adapter_的统一执行、事件与中断契约__decision_425e428410e0.md",
@@ -15796,8 +15796,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261013__decision__Mailbox：Resident_和_User_的收件__decision_15f7df737ed5.md",
-      "sha256": "91999af22115469495f59f6ceb13faa7be4f0ad6bb1702e44f499ffe4999ccbc",
-      "size": 101183
+      "sha256": "adbe581ad1f940e8495b877d08b6e93d890a70e70354556a269e9278ceb3418f",
+      "size": 101165
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261013__decision__Portal_新用户指引与统一入口__decision_3286d4167180.md",
@@ -15921,18 +15921,18 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261107__decision__Telepus个人助手与精准路由__decision_66f5be947b67.md",
-      "sha256": "581f2d73fd29d0a45753e22bee217532d601bf0f11424c49a823ad6d4b62f767",
-      "size": 12994
+      "sha256": "4b8214b2ce747a908f2b97fcf7fa673b35bfca6bfd054ae77385d0550b18c19a",
+      "size": 12832
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261109__decision__Telepus_微信渠道：扫码绑定个人_ClawBot_接入个人助手门面__decision_e1f177f05e4c.md",
-      "sha256": "20e980602bcd82df5718fb4a24d19f3f3bf7022e33e21bf360eed5a1804d8c3c",
-      "size": 27105
+      "sha256": "dddf917ae954c76dc99d5d72661a07a0fea6f4374d69dc12759dea4d0f04cdfa",
+      "size": 26579
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261111__decision__Telepus_微信提醒：把聊天室_@_和待回答问题发到用户的微信__decision_c41e1310c463.md",
-      "sha256": "7fb27e6491a1eac9123c912e1385fa35e845f677bce8fa634d3b948fa069c9a2",
-      "size": 30997
+      "sha256": "aa229dfc2389462075f598c0ae16f444e855d30c90f7920ad156e6fc153ecec5",
+      "size": 30788
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261127__decision__黑板（Blackboard）：Lineage_内_Agent_共用的读写消息板__decision_ed2c1ed5c245.md",

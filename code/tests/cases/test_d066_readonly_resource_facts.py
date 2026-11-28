@@ -176,34 +176,42 @@ def test_old_incompatible_columns_fail_without_upgrade(database, monkeypatch, ta
 
 
 @pytest.mark.parametrize('target', ['registry', 'index', 'project'])
-def test_unsupported_persisted_format_is_explicit_and_unchanged(database, monkeypatch, target):
+@pytest.mark.parametrize('label', ['different-format', None])
+def test_format_labels_do_not_gate_or_rewrite_persisted_facts(database, monkeypatch, target, label):
     store = registry_store.RegistryStore()
     store.database = database
     monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
     monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
     if target == 'project':
-        old = {'schema_version': 0, 'projects': [{'id': 'Alpha'}]}
-        install_registry(database, [(project_registry.COLLECTION, project_registry.DOCUMENT_ID, old)])
+        document = {'projects': [{'id': 'Alpha'}]}
+        if label is not None:
+            document['schema_version'] = label
+        install_registry(database, [(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)])
         read = project_registry.projects_readonly
+        expected = [{'id': 'Alpha'}]
         sql = 'SELECT document_json FROM registry_documents'
     else:
         if target == 'registry':
-            install_registry(database)
+            install_registry(database, [('resident', 'resident_0123456789ab', {'value': 'kept'})])
             table = 'registry_meta'
             read = lambda: store.readonly_snapshot('resident')
+            expected = (7, {'resident_0123456789ab': {'value': 'kept'}})
         else:
             install_index(database)
             table = 'resource_index_meta'
             read = resource_index_store.IndexStore.readonly_authorization_snapshot
+            expected = {'revision': 'stable-revision', 'records': []}
         with database.connect() as conn:
-            conn.execute(f"UPDATE {table} SET value='old-unsupported' WHERE key='schema'")
+            if label is None:
+                conn.execute(f"DELETE FROM {table} WHERE key='schema'")
+            else:
+                conn.execute(f"UPDATE {table} SET value=%s WHERE key='schema'", (label,))
         sql = f"SELECT value FROM {table} WHERE key='schema'"
     with database.readonly_snapshot() as conn:
-        before = conn.execute(sql).fetchone()[0]
-    with pytest.raises(RuntimeError, match='Unsupported'):
-        read()
+        before = conn.execute(sql).fetchall()
+    assert read() == expected
     with database.readonly_snapshot() as conn:
-        assert conn.execute(sql).fetchone()[0] == before
+        assert conn.execute(sql).fetchall() == before
 
 
 def test_registry_preview_ignores_ambient_uncommitted_writer(database):
@@ -215,3 +223,25 @@ def test_registry_preview_ignores_ambient_uncommitted_writer(database):
         conn.execute('UPDATE registry_collections SET revision=8')
         assert store.readonly_snapshot('resident') == (7, {'resident_0123456789ab': {'value': 'committed'}})
     assert store.readonly_snapshot('resident') == (8, {'resident_0123456789ab': {'value': 'pending'}})
+
+
+@pytest.mark.parametrize('corruption', ['registry_object', 'index_identity', 'index_fields'])
+def test_format_label_removal_keeps_content_validation(database, monkeypatch, corruption):
+    store = registry_store.RegistryStore()
+    store.database = database
+    monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
+    if corruption == 'registry_object':
+        install_registry(database, [('resident', 'resident_0123456789ab', [])])
+        with pytest.raises(RuntimeError, match='must be an object'):
+            store.readonly_snapshot('resident')
+    else:
+        record = {'resource_id': 'article_0123456789ab', 'resource_type': 'article', 'title': 'Paper',
+                  'source': {'adapter': 'article'}, 'attributes': {'project_ids': [], 'relations': []}}
+        install_index(database, [record])
+        with database.connect() as conn:
+            if corruption == 'index_identity':
+                conn.execute("UPDATE resource_index_records SET resource_id='article_111111111111'")
+            else:
+                conn.execute("UPDATE resource_index_records SET record_json='[]'")
+        with pytest.raises((ValueError, RuntimeError)):
+            resource_index_store.IndexStore.readonly_authorization_snapshot()

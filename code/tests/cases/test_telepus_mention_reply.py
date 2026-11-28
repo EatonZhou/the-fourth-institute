@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.telepus.router_store import SCHEMA_VERSION
 from management_portal.telepus.mention_reply import enrich
 from management_portal.telepus.router_store import RouterStore
 from management_portal.telepus.weixin_store import chat_key
@@ -233,22 +232,6 @@ def test_source_position_reads_only_original(mentions, ordinal):
     r.portal.call = call
     item = enrich(r.portal, ACTOR, {'chatroom_id': ROOM, 'source_message_id': 'old', 'ordinal': ordinal})
     assert item['excerpt'] == 'original' and pages == [{'chatroom_id': ROOM, 'cursor': str(ordinal + 1), 'limit': 1}]
-
-
-def test_schema_ten_upgrade_adds_only_columns_and_keeps_sent_record(mentions):
-    r = mentions
-    enable(r, mention=True)
-    add(r, 'one')
-    due(r)
-    with r.notices.router.connect() as c:
-        c.execute('ALTER TABLE notification_deliveries DROP COLUMN external_message_id, DROP COLUMN quote_fingerprints, DROP COLUMN is_summary')
-        c.execute("UPDATE meta SET value='10' WHERE key='schema_version'")
-    upgraded = RouterStore(r.notices.router.schema)
-    upgraded.init_schema()
-    with upgraded.connect() as c:
-        row = c.execute("SELECT * FROM notification_deliveries WHERE source_message_id='one'").fetchone()
-        assert row['status'] == 'sent' and row['external_message_id'] == '' and row['quote_fingerprints'] == []
-    assert upgraded.get_meta('schema_version') == str(SCHEMA_VERSION)
 
 
 def test_real_kernel_default_chatroom_member_boundary(permissions, monkeypatch):

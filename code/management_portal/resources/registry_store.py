@@ -346,9 +346,6 @@ class RegistryStore:
         if not names or any(not isinstance(name, str) or not name.strip() for name in names):
             raise ValueError("readonly registry snapshots require collection names")
         with self.database.readonly_snapshot() as connection:
-            format_row = connection.execute("SELECT value FROM registry_meta WHERE key='schema'").fetchone()
-            if format_row is None or format_row['value'] != SCHEMA_VERSION:
-                raise RuntimeError("Unsupported resource registry format for readonly facts")
             revisions = {row['collection']: int(row['revision']) for row in connection.execute(
                 'SELECT collection, revision FROM registry_collections WHERE collection = ANY(%s)',
                 (list(names),)).fetchall()}
