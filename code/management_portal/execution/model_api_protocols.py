@@ -56,8 +56,14 @@ def _chat_message(item):
     kind = item.get("type")
     if kind is None:
         return item
-    if kind == "message" and set(item) <= {"type", "role", "content"}:
-        return {"role": item["role"], "content": _content_blocks(item["content"])}
+    if kind == "message":
+        fields = {"type", "role", "content"}
+        # Codex labels assistant commentary and final answers. Both are
+        # ordered assistant messages on the Chat Completions wire.
+        if item.get("role") == "assistant" and item.get("phase") in ("commentary", "final_answer"):
+            fields.add("phase")
+        if set(item) <= fields:
+            return {"role": item["role"], "content": _content_blocks(item["content"])}
     if kind == "function_call" and set(item) == {"type", "call_id", "name", "arguments"}:
         return {"role": "assistant", "content": None, "tool_calls": [
             {"type": "function", "id": item["call_id"],

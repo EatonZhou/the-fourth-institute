@@ -67,3 +67,34 @@ def test_native_history_keeps_image_and_reasoning_or_fails_explicitly():
     with pytest.raises(ValueError, match="reasoning"):
         protocol_adapter("openai_compatible_chat").execute(*args)
     assert len(sent) == 1
+
+
+def test_chat_replays_phased_assistant_history_in_order():
+    from management_portal.execution.codex_history import response_items_from_segments
+
+    history = response_items_from_segments([
+        {"segment_type": "model", "content": "checking", "metadata": {"phase": "commentary"}},
+        {"segment_type": "model", "content": "done", "metadata": {"phase": "final_answer"}},
+        {"segment_type": "input", "content": "continue"},
+    ])
+    calls = []
+
+    def request(api_id, path, payload, **options):
+        calls.append(payload["messages"])
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+    def execute(messages):
+        return ChatProtocol().execute(SimpleNamespace(request=request), {"id": "api"}, "model",
+                                      messages, {}, 10, 0, lambda: False, lambda _: None, lambda fn: fn())
+
+    assert execute(history).content == "ok"
+    assert calls == [[
+        {"role": "assistant", "content": [{"type": "text", "text": "checking"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
+        {"role": "user", "content": [{"type": "text", "text": "continue"}]},
+    ]]
+    assert [msg["phase"] for msg in history[:2]] == ["commentary", "final_answer"]
+    for invalid in ({"phase": "unknown"}, {"role": "user"}, {"extra": 1}):
+        with pytest.raises(ValueError, match="cannot preserve historical message"):
+            execute([{**history[0], **invalid}])
+    assert len(calls) == 1
