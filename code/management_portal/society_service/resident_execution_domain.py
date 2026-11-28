@@ -1716,10 +1716,14 @@ def _build_resident_execution_request_unrestricted(
         # message. Presets are context, never a replacement for the new input.
         prompt = str(job.get("raw_message") or "") if scope else str(job.get("actual_sent_prompt") or job.get("message") or job.get("raw_message") or "")
         from .resident_api_context import api_history
+        turn_starts = []
         messages = [] if fresh_context else [
             *context.get("messages", []),
-            *api_history(resident_domain_common.record_resident_id(record), str(job.get("user_message_id") or "")),
+            *api_history(resident_domain_common.record_resident_id(record), str(job.get("user_message_id") or ""),
+                         turn_starts=turn_starts),
         ]
+        if turn_starts:
+            options["history_turn_starts"] = turn_starts
         options["messages"] = [*messages, {"role": "user", "content": prompt}]
         from management_portal.execution.input_variant_trace import trace
         trace('request_builder', business_ref=job.get('business_ref', ''), role=resident_domain_common.record_resident_id(record),

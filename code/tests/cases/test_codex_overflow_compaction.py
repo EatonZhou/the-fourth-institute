@@ -35,10 +35,27 @@ def test_compaction_keeps_provider_checkpoint_and_user_media_in_sequence():
     assert carry[0] == user and "identical to compacted message 1" in carry[1]["content"][0]["text"]
     assert carry[2:] == [image, checkpoint, image]
     proof = carry_proof(carry)
-    assert matches_carry(SimpleNamespace(replacement_history=[{}, *carry]), proof)
+    assert matches_carry(SimpleNamespace(replacement_history=[{"type": "additional_tools"}, *carry]), proof)
     assert not matches_carry(SimpleNamespace(replacement_history=carry[1:]), proof)
     with pytest.raises(ValueError, match="new encrypted"):
         _carry_items([checkpoint], [checkpoint])
+
+
+def test_retained_instructions_can_be_interleaved_with_native_header():
+    instruction = {"type": "message", "role": "developer", "content": []}
+    user = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "continue"}]}
+    env = {**user, "content": [{"type": "input_text", "text": "<environment_context>x</environment_context>"}]}
+    checkpoint = {"type": "compaction", "encrypted_content": "verified"}
+    body = [user, user, checkpoint]
+    proof = carry_proof([instruction, *body])
+    header = [{"type": "additional_tools"}, instruction, env]
+    for items, expected in [
+        (header + body, True), ([env, *body], False),
+        (header + [user] + body, False), (header + body[1:], False),
+        (header + [user, env, user, checkpoint], False),
+        (header + [user, user, {**checkpoint, "encrypted_content": "other"}], False),
+    ]:
+        assert matches_carry(SimpleNamespace(replacement_history=items), proof) is expected
 
 
 def test_compaction_windows_keep_order_and_open_tool_exchanges():

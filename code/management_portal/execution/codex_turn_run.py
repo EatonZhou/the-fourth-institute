@@ -688,8 +688,17 @@ class CodexTurnRun:
                     **self.backend._compaction_wait_options(),
                 )
             except CodexRemoteCompactOverflow:
-                from .codex_overflow_compaction import staged_compaction
-                staged_compaction(self)
+                # The compact command on the original definitively failed.
+                # Until a carry is checkpointed only scratch threads are being
+                # written, so a reclaim can safely finish that preparation.
+                self.overflow_attempt["preparing_staged"] = True
+                self.persist_recovery_state(self.provider_recovery_state)
+        if self.overflow_attempt.get("preparing_staged") and not self.overflow_attempt.get("carry"):
+            current = self.backend._latest_compaction(session.route, session.thread_id)
+            if (current.fingerprint if current else "") != baseline:
+                raise RuntimeError("Original Codex checkpoint changed during scratch preparation")
+            from .codex_overflow_compaction import staged_compaction
+            staged_compaction(self)
         replacement = self.backend._record_new_compaction(
             context=self.context, route=session.route, thread_id=session.thread_id,
             previous_fingerprint=baseline, wait_seconds=1.0, required=True,

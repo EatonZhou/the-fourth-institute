@@ -13,6 +13,62 @@ from typing import Any, Callable
 from management_portal.ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 
 from .backend_contracts import BackendContext, BackendInvocation, BackendResult
+from .harness_history import serialized_bytes
+
+
+def _message_cost(message: dict) -> int:
+    # A local estimate for providers without a tokenizer. Count the bytes of
+    # structured blocks as sent, including any inline file or data URL.
+    size = serialized_bytes(message)
+    content = message.get("output") if message.get("type") == "function_call_output" else message.get("content")
+    if isinstance(content, list):
+        media_bytes = sum(serialized_bytes(part) for part in content
+                          if part.get("type") not in {"text", "input_text", "output_text"})
+    else:
+        media_bytes = 0
+    return 4 + media_bytes + (size - media_bytes + 2) // 3
+
+
+def _budget_resident_chat(messages, prefix_count, history_settings, model_entry, parameters, turn_starts):
+    # Keep the live prompt (including Harness additions), system instructions
+    # and presets. The model's output allowance shares its context window.
+    window = int(model_entry.get("context_window") or 32768)
+    output = max(parameters.get("max_completion_tokens") or 0, parameters.get("max_tokens") or 0)
+    fixed = [*messages[:prefix_count], messages[-1]]
+    required = sum(map(_message_cost, fixed)) + output + 3
+    if parameters.get("response_format"):
+        required += _message_cost(parameters["response_format"])
+    if required > window:
+        raise ValueError(f"Model API current input, required context and output allowance "
+                         f"exceed context window (estimated {required}, limit {window})")
+    # Older settings can predate the validated minimum of 256.
+    remaining = min(window - required, max(256, history_settings.get("max_tokens", 8000)))
+    # A captured interaction can have several input/system blocks before the
+    # reply, and commentary, calls and results before the final assistant text.
+    # Cut only at the start of an interaction following a completed answer.
+    starts = [prefix_count]
+    if turn_starts:
+        starts.extend(prefix_count + offset for offset in turn_starts if offset > 0)
+    else:
+        # Native replacement histories and older requests may lack Portal
+        # input positions. Treat ambiguous consecutive inputs as one group.
+        answered = False
+        for index in range(prefix_count, len(messages) - 1):
+            msg = messages[index]
+            if answered and msg.get("role") in {"user", "system", "developer"}:
+                starts.append(index)
+                answered = False
+            if (msg.get("role") == "assistant" and msg.get("phase") != "commentary"
+                    and not msg.get("tool_calls") and msg.get("content") is not None):
+                answered = True
+    keep = len(messages) - 1
+    for start in reversed(starts):
+        cost = sum(_message_cost(msg) for msg in messages[start:keep])
+        if cost > remaining:
+            break
+        remaining -= cost
+        keep = start
+    return [*messages[:prefix_count], *messages[keep:]]
 
 
 def _until_cancelled(call: Callable[[], Any], cancelled: Callable[[], bool]) -> Any:
@@ -121,6 +177,14 @@ class ChatCompletionService:
         model = str(options.get("model") or item.get("default_model") or "").strip()
         if not model:
             raise ValueError(f"LLM provider model is missing: {provider_id}")
+        if adapter.name == "openai_compatible_chat" and request.metadata.get("resident_id"):
+            preset = (options.get("runtime_settings") or {}).get("prompt_context") or {}
+            # Isolated inputs omit the preset and the history together.
+            injected = int(invocation.attach_system_context) + bool(business_system_prompt)
+            prefix_count = min(len(messages) - 1, injected + len(preset.get("messages", [])))
+            messages = _budget_resident_chat(messages, prefix_count, preset.get("history") or {},
+                                             AIProviderRegistry.model_entry(item, model), parameters,
+                                             options.get("history_turn_starts"))
         result = adapter.execute(
             self.provider_registry, {**item, "id": provider_id}, model, messages, parameters,
             float(options.get("timeout_seconds") or 360), max(0, int(options.get("max_retries") or 0)),

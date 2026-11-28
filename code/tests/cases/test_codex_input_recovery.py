@@ -98,7 +98,7 @@ def test_recovery_resends_unrecorded_input_with_attachments_and_persists_choice(
 
 @pytest.mark.parametrize("recorded", [True, False])
 @pytest.mark.parametrize("result", ["committed", "uncommitted", "reclaimed", "unreadable", "second_overflow",
-                                    "late_terminal"])
+                                    "late_terminal", "reclaimed_preparation"])
 def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded, result):
     """远端压缩溢出只在原线程提交了新历史后按投递凭证续办"""
     from management_portal.codex_app_server_protocol import (
@@ -144,7 +144,10 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
             stream.write(json.dumps({**compact, "timestamp": "2026-11-28T12:00:00Z"}) + "\n")
 
     checkpoint = {}
-    if result == "reclaimed":
+    if result == "reclaimed_preparation":
+        checkpoint = {"kind": "terminal_turn", "turn_id": "original", "turn": turn,
+                      "overflow_attempt": {"turn_id": "original", "baseline": baseline, "preparing_staged": True}}
+    elif result == "reclaimed":
         commit()
         checkpoint = {"kind": "terminal_turn", "turn_id": "original", "turn": turn,
                       "overflow_attempt": {"turn_id": "original", "baseline": baseline}}
@@ -177,7 +180,13 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
             backend.execute(invocation, context)
         client.run_turn.assert_called_once()
     else:
-        assert backend.execute(invocation, context).output["message"] == "done"
+        if result == "reclaimed_preparation":
+            with mock.patch("management_portal.execution.codex_overflow_compaction.staged_compaction",
+                            side_effect=commit) as stage:
+                assert backend.execute(invocation, context).output["message"] == "done"
+            stage.assert_called_once()
+        else:
+            assert backend.execute(invocation, context).output["message"] == "done"
         target, prompt = client.run_turn.call_args.args
         assert target == thread
         if recorded:
@@ -189,9 +198,9 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
         if result == "late_terminal":
             client.resume_turn.assert_not_called()
             assert client.run_turn.call_count == 2
-    if result in {"reclaimed", "unreadable"}:
+    if result in {"reclaimed", "reclaimed_preparation", "unreadable"}:
         client.compact_thread.assert_not_called()
-        assert client.unload_for_compaction_config.call_count == int(result == "reclaimed")
+        assert client.unload_for_compaction_config.call_count == int(result != "unreadable")
     else:
         assert client.unload_for_compaction_config.call_count == (1 if result == "uncommitted" else 2)
         client.compact_thread.assert_called_once()

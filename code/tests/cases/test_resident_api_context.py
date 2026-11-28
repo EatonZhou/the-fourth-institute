@@ -117,6 +117,80 @@ def test_cleared_chat_is_not_resent_as_api_history():
     assert context.api_history(RID, 'current') == []
 
 
+def test_chat_delivery_budgets_prepared_input_and_whole_interactions():
+    from management_portal.execution.chat_completion_service import ChatCompletionService
+
+    sent = []
+
+    def request(api_id, path, payload, **kwargs):
+        sent.append(payload["messages"])
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+    model = {"id": "m", "context_window": 1800}
+    service = ChatCompletionService(SimpleNamespace(get=lambda _: {"models": [model]}, request=request))
+    preset = {"role": "user", "content": "preset"}
+    media = {"type": "input_image", "image_url": "data:image/png;base64," + "A" * 1400}
+    old = [{"role": "user", "content": "old"},
+           {"role": "system", "content": "old system context"},
+           {"type": "message", "role": "user", "content": [media]},
+           {"role": "assistant", "content": "old answer"}]
+    recent = [{"role": "user", "content": "recent"},
+              {"role": "assistant", "content": "checking", "type": "message", "phase": "commentary"},
+              {"type": "function_call", "call_id": "c", "name": "read", "arguments": "{}"},
+              {"type": "function_call_output", "call_id": "c", "output": "result"},
+              {"role": "assistant", "content": "recent answer"}]
+    options = {"messages": [preset, *old, *recent, {"role": "user", "content": "placeholder"}],
+               "system_prompt": "business", "model": "m", "max_retries": 3,
+               "parameters": {"max_tokens": 500},
+               "runtime_settings": {"prompt_context": {"messages": [preset], "history": {"max_tokens": 1000}}}}
+    invocation = SimpleNamespace(request=SimpleNamespace(runtime_options=options, provider="api",
+                                                         metadata={"resident_id": RID}),
+                                 system_context="required", attach_system_context=True, user_prompt="actual input")
+    context = SimpleNamespace(is_cancelled=lambda: False, emit=lambda *args: None)
+    service._execute(invocation, context, {})
+    assert [msg["role"] for msg in sent[0]] == [
+        "system", "system", "user", "user", "assistant", "assistant", "tool", "assistant", "user"]
+    assert [msg["content"] for msg in sent[0][:4]] == ["required", "business", "preset", "recent"]
+    assert sent[0][-1]["content"] == "actual input"
+
+    # The image still fits the model if counted as a tiny placeholder. With
+    # a wider model, the history setting independently excludes that turn.
+    model["context_window"] = 8000
+    service._execute(invocation, context, {})
+    assert sent[1] == sent[0]
+    model["context_window"] = 700
+    invocation.user_prompt = "附" * 100
+    service._execute(invocation, context, {})
+    assert sent[2] == [*sent[0][:3], {"role": "user", "content": invocation.user_prompt}]
+    invocation.user_prompt = "附" * 1000
+    with pytest.raises(ValueError, match="current input.*limit 700"):
+        service._execute(invocation, context, {})
+    assert len(sent) == 3
+
+
+def test_unanswered_inputs_keep_recorded_boundaries_and_attached_info(monkeypatch):
+    from management_portal.execution.chat_completion_service import _budget_resident_chat
+
+    def input_segment(text, role="user", **message):
+        return {"segment_type": "input", "content": text, "metadata": {"role": role, "message": message}}
+
+    segments = [input_segment("old", message_id="first"), input_segment("large attachment" * 500),
+                input_segment("old instructions", role="system"),
+                input_segment("new", message_id="second"),
+                input_segment("info", message_id="held", released_with="second"),
+                input_segment("recorded instructions", role="system")]
+    monkeypatch.setattr(context.execution_port, "delivery_context_snapshot",
+                        lambda *args, **kwargs: {"segments": segments})
+    starts = []
+    history = context.api_history(RID, "current", turn_starts=starts)
+    assert starts == [0, 3]
+    fixed = {"role": "system", "content": "required"}
+    current = {"role": "user", "content": "current"}
+    messages = [fixed, *history, current]
+    assert _budget_resident_chat(messages, 1, {"max_tokens": 256}, {}, {}, starts) == [
+        fixed, *history[3:], current]
+
+
 def test_fresh_migration_keeps_chat_but_starts_new_model_api_history():
     """重置 Provider 上下文后 Chat 保留，模型 API 历史只从重置之后开始"""
     store = AgentDataStore()

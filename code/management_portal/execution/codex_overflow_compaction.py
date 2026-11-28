@@ -102,18 +102,59 @@ def _model_item(item):
     return {k: v for k, v in item.items() if k not in {"id", "internal_chat_message_metadata_passthrough"}}
 
 
-def carry_proof(items):
+def _digest(items):
     digest = hashlib.sha256()
     for item in items:
         digest.update(json.dumps(_model_item(item), sort_keys=True, separators=(",", ":")).encode())
         digest.update(b"\n")
-    return {"count": len(items), "sha256": digest.hexdigest()}
+    return digest.hexdigest()
+
+
+def _instruction(item):
+    return item.get("type") == "message" and item.get("role") in {"developer", "system"}
+
+
+def _native_header(item):
+    if _instruction(item) or item.get("type") == "additional_tools":
+        return True
+    content = item.get("content") or []
+    return (item.get("type") == "message" and item.get("role") == "user" and len(content) == 1
+            and content[0].get("type") == "input_text"
+            and content[0].get("text", "").strip().startswith("<environment_context>")
+            and content[0]["text"].strip().endswith("</environment_context>"))
+
+
+def carry_proof(items):
+    header = []
+    for item in items:
+        if not _instruction(item):
+            break
+        header.append(_digest([item]))
+    return {"count": len(items), "sha256": _digest(items), "header": header,
+            "body_sha256": _digest(items[len(header):])}
 
 
 def matches_carry(compaction, proof):
     count = proof["count"]
-    return bool(compaction and count > 0 and len(compaction.replacement_history) >= count
-                and carry_proof(compaction.replacement_history[-count:]) == proof)
+    if not compaction or count <= 0 or len(compaction.replacement_history) < count:
+        return False
+    actual = compaction.replacement_history
+    if "header" not in proof:  # Already checkpointed by an older Worker.
+        return _digest(actual[-count:]) == proof["sha256"]
+    # Native resume rebuilds its header around retained developer messages.
+    # The complete business suffix, including the encrypted checkpoint, must
+    # still be byte-equivalent in model order and multiplicity.
+    body_start = len(actual) - count + len(proof["header"])
+    if _digest(actual[body_start:]) != proof["body_sha256"]:
+        return False
+    expected = iter(proof["header"])
+    pending = next(expected, None)
+    for item in actual[:body_start]:
+        if not _native_header(item):
+            return False
+        if pending is not None and _digest([item]) == pending:
+            pending = next(expected, None)
+    return pending is None
 
 
 def _compaction_windows(items, *, target_bytes=768 * 1024):
