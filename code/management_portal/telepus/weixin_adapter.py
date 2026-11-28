@@ -21,6 +21,22 @@ from .weixin_store import WeixinStore, chat_key
 LOGGER = logging.getLogger(__name__)
 
 
+
+def failure_label(error):
+    """What the binding status shows for a failure, named by where it happened; never a message text."""
+    if isinstance(error, WeixinError):
+        if error.code == -14:
+            return '微信绑定已失效（iLink -14），请重新扫码绑定'
+        return f'微信接口失败（iLink {error.code}）'
+    code = getattr(error, 'code', '')
+    if isinstance(code, str) and code.startswith('instruction.'):
+        instruction = getattr(error, 'telepus_instruction', '')
+        name = instruction + ' ' if isinstance(instruction, str) and instruction.isalnum() else ''
+        return f'Portal {name}调用失败（{code}）'
+    if isinstance(error, OSError):
+        return '网络连接失败'
+    return f'处理失败（{type(error).__name__}）'
+
 class WeixinAdapter:
     def __init__(self, router=None, *, client_factory=WeixinClient):
         self.router = router or RouterCore(presentation=WeixinPresentation())
@@ -40,8 +56,8 @@ class WeixinAdapter:
         return TimedClient(self._client_factory(account), self.quotes, self.store, chat_key(account['ilink_bot_id']))
 
     def _failure(self, actor, error):
-        code = error.code if isinstance(error, WeixinError) else type(error).__name__
-        fields = {'last_error': f'iLink: {code}'}
+        code = error.code if isinstance(error, WeixinError) else None
+        fields = {'last_error': failure_label(error)}
         if code == -14:
             fields['status'] = 'expired'
             self.notifications.clear(actor)
@@ -59,7 +75,9 @@ class WeixinAdapter:
                     return
                 for message in result.get('msgs') or []:
                     self._receive(current, message)
-                self.store.update(actor, get_updates_buf=str(result.get('get_updates_buf') or account['get_updates_buf']))
+                # A successful poll means the binding works again; an earlier error is stale.
+                cleared = {'last_error': ''} if (self.store.account(actor) or {}).get('last_error') else {}
+                self.store.update(actor, get_updates_buf=str(result.get('get_updates_buf') or account['get_updates_buf']), **cleared)
         except Exception as exc:
             # Neither HTTP URLs nor raw responses enter logs/status.
             with self.store.lock(actor):
@@ -425,6 +443,8 @@ class WeixinAdapter:
                 self.store.budget(chat, spent=True)
                 self.notifications.sent(group, result.get('message_id') or result.get('msg_id'))
             self.store.finish(row['id'])
+            if account.get('last_error'):
+                self.store.update(actor, last_error='')
             if self.notifications.pending(actor):
                 self.store.enqueue(chat, {'notification_actor': actor})
         except Exception as exc:

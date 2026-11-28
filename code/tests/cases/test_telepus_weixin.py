@@ -377,6 +377,28 @@ def test_numbered_question_back_and_answer(bridge):
     assert not adapter.router.store.active_question(chat_key('bot'))
 
 
+def test_last_error_names_its_source_and_clears_after_success(bridge):
+    from management_portal.hatg.contracts import InstructionError
+    from management_portal.telepus.weixin_adapter import failure_label
+    adapter, server, _, _ = bridge
+    incoming(adapter, server)
+    server.reject = -2
+    adapter.respond(ACTOR, {'messages': [{'text': 'held'}]})
+    assert adapter.store.account(ACTOR)['last_error'] == '微信接口失败（iLink -2）'
+    server.reject = 0
+    incoming(adapter, server, '/where', 2)  # a successful poll: the binding works again
+    assert adapter.store.account(ACTOR)['last_error'] == ''
+    portal_error = InstructionError('instruction.failed', 'PRIVATE upstream', commit_state='unknown')
+    portal_error.telepus_instruction = 'GetMailbox'
+    adapter._failure(ACTOR, portal_error)
+    assert adapter.store.account(ACTOR)['last_error'] == 'Portal GetMailbox 调用失败（instruction.failed）'
+    assert 'iLink' not in adapter.store.account(ACTOR)['last_error']
+    incoming(adapter, server, '/where', 3)
+    assert adapter.store.account(ACTOR)['last_error'] == ''
+    assert failure_label(ConnectionResetError('PRIVATE')) == '网络连接失败'
+    assert failure_label(RuntimeError('PRIVATE')) == '处理失败（RuntimeError）'
+
+
 def test_expired_stops_delivery_and_media_round_trip(bridge):
     adapter, server, _, _ = bridge
     incoming(adapter, server)
