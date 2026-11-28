@@ -15116,8 +15116,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Agent_Harness_的可组合插件与自适应运行管线__decision_5c62deb8253a.md",
-      "sha256": "b1e555299ecdf14eb12737d3bfa3035754cd4b193aac184ac83f042ed27e3416",
-      "size": 43618
+      "sha256": "561c50475afdbf75fa045ba1e88f21279bb8e593ac5f23c989c5c89f38019f1f",
+      "size": 43652
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Portal采用协议化Panel工作台与跨页面复用架构__decision_538e155e1102.md",
@@ -15416,8 +15416,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Resource_Catalog_的统一分类导航、资源发现与详情入口__decision_2f67ed28db67.md",
-      "sha256": "e3a1837730a3ec7951391090fe5bb32af26adb6ae38dd0cf1e2fc84214a435d0",
-      "size": 14580
+      "sha256": "83739395284c2609a87c355acf2b2cc29f34adfa8298d84e4063990fc0673447",
+      "size": 14607
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Resource_Detail_宿主与历史协议__decision_864d4fe41934.md",
@@ -15556,8 +15556,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Resident_上下文来源与组装__decision_c616d197abbb.md",
-      "sha256": "a48a9cd4315107a0a897ef9e662a160fc998bed15da21d0b8b29a90149e5eaac",
-      "size": 18153
+      "sha256": "7fcd6244cd0f5d616e6b825f8176d101260dab089d68b0216a8cea8dc93838fd",
+      "size": 18275
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Resident_输入、执行与_Conversation_运行架构__decision_edc470e09f5a.md",
@@ -15731,8 +15731,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：资源指令__decision_ad3e21094f14.md",
-      "sha256": "03248c142b2984f323951845407ef9635a56b7cf6427b86d2c054d49b9158449",
-      "size": 44233
+      "sha256": "0173741d1853d9325ef42be847fa32c43b5e33fa180d70a49ecdaf17f787881f",
+      "size": 43865
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：运行环境指令__decision_4527448ad07f.md",
@@ -15761,8 +15761,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "d7774639669068f075b4dac98bc38f265c315bb1db4ba6a48b5b16035f840956",
-      "size": 52518
+      "sha256": "f4fbabb892b01792425157a7717988cd0c7230f524c3d652401477fd81a6f859",
+      "size": 52526
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
@@ -15826,8 +15826,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261016__decision__Portal_权限默认方案：P、A、R_三棵树与表规则__decision_600ae27b0538.md",
-      "sha256": "c6c896687bb29c3270a00fdabe41f29951027a7bc083b881aea66b5389a508c8",
-      "size": 40283
+      "sha256": "b9973bd79c2d079d5dbc2f298efb8022054396c5a471b161af77d2b7df559646",
+      "size": 40225
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261017__decision__Portal_管理页：权限方案编辑器__decision_ea13b85216d0.md",
@@ -15941,8 +15941,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "f888266b909e41c1aed37c3319a925a274ece6c68ea2debba8403bf19eda4c49",
-      "size": 11460
+      "sha256": "6ad4c74dade7ff4e68cfdb09564220bc560b8bd59bc285fb10c217a3cde5e3b4",
+      "size": 9833
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",

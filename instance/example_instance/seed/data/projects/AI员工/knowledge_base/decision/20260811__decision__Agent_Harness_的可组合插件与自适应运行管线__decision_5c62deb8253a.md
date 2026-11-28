@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 41
+  number: 42
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T16:37:59Z"
+  updated_at: "2026-11-28T16:56:25Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -67,6 +67,8 @@ links:
   supersedes: []
   derived_from: []
 ---
+# Agent Harness 的可组合插件与自适应运行管线
+
 Agent Harness 是包在一次模型生成外面的一组可选插件。Portal 把一条消息交给模型处理时，统一执行层先建立一次执行，再由选中的模型运行系统（Provider）完成生成；Harness 在生成前后做一些增强工作：配置原生上下文压缩、把过大的工具结果存到别处、提醒模型别重复读同一个文件、在 Provider 出错时安排一次续跑，并给模型提供调用 Portal 能力的工具。目的是让长会话和工具密集的任务更省上下文、更容易恢复；任何一个插件出错，都尽量不影响模型给出回答。
 
 **一个插件在某个 Provider 上能不能用，只看这个 Provider 的 Adapter 声明了哪些能力，不看它叫什么名字。** 五种 Provider（Codex、Claude Code、Kimi Code、DeepSeek Harness、OpenCode）都使用同一套自动策略；能力满足的插件按同样的信号启用，能力不满足的不启用，并在计划里记下缺的是哪项能力。
@@ -83,7 +85,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 - **插件（feature）** 是 Harness 中职责单一的一项功能，有唯一的插件 ID。每个插件实现 `HarnessFeature` 接口，运行后返回 `HarnessFeatureOutcome`，说明这次是否采取了动作、原因、指标或失败。
 - **调用快照（`BackendInvocation`）** 是执行编排器交给 Adapter 的一份不可变输入，包含请求、会话、提示和恢复信息。插件通过返回新快照来修改它，不改写共享对象。
 - **计划** 是本 turn 实际启用哪些插件及各自的配置。
-- **Harness 工具** 是由 Portal 执行、以工具形式提供给模型的入口，例如读取统一资源、调用 HATG ISA 指令。只有 Adapter 声明了 `portal_tools` 能力的 Provider 才会挂载 Harness 工具。每个 Harness 工具、应用工具和 MCP 连接在资源体系里都有一个 `tool` 资源（decision_68ec875f4384），工具 ID 是 Resident 选择工具时的稳定引用。
+- **Harness 工具** 是由 Portal 执行、以工具形式提供给模型的入口，例如读取统一资源、调用 HATG ISA 指令。只有 Adapter 声明了 `portal_tools` 能力的 Provider 才会挂载 Harness 工具。工具在资源体系里统一为 `tool` 资源（decision_68ec875f4384），`hatg_instruction` 有自己的工具 ID，对每个 Resident 始终提供。
 - **工具批次（`AgentLoopToolBatch`）** 是由 Portal 执行、准备送回模型的一组工具结果。Provider 内部自己执行的原生工具不属于工具批次。
 - **原生工具事件** 是 Provider 在 turn 中自己执行工具时发出的调用和结果。各 Provider 的事件形状不同，Adapter 把它们翻译成一种通用形状再交给 Harness；怎样解释一条 Provider 事件仍由 Adapter 决定。
 

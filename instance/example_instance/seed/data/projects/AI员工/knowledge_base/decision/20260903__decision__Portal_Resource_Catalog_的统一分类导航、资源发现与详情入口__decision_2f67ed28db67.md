@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 21
+  number: 22
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T16:38:12Z"
+  updated_at: "2026-11-28T16:56:37Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -38,6 +38,8 @@ links:
   supersedes: []
   derived_from: []
 ---
+# Portal Resource Catalog 的统一分类导航、资源发现与详情入口
+
 Portal 顶部导航中的 Resource 区按资源类型分成几个页面：Knowledge、Skill、Repo、Article、Experiment、Device、Tool、Report 和 Backup。它们共用同一个资源页头，页头中的类别导航用来在这些页面之间切换。其中 Skill（`/resource/skill`）、Experiment（`/resource/experiment`）、Device（`/resource/device`）、Tool（`/resource/tool`）和 Report（`/resource/report`）五个类别使用同一个 Resource Catalog（资源目录）页面：用户在这里搜索资源、按项目筛选卡片、打开单项资源的详情，并使用语义检索、设备注册和设备终端这些类别自带的入口。Knowledge、Repo、Article 和 Backup 有各自的页面，只共用页头。
 
 本篇说明共享的资源页头、资源目录页面的区域、地址与列表状态、打开详情的方式，以及各类别入口和故障恢复。资源的可查询摘要由资源索引提供（decision_8dc6b3d03ca7）；详情的浏览器历史和宿主见 decision_864d4fe41934。资源目录只把两者组织成一个可以浏览的页面，不保存资源正文。
@@ -131,8 +133,8 @@ Portal 顶部导航中的 Resource 区按资源类型分成几个页面：Knowle
 ### 工具
 
 - **工具目录由 `tool` 类型提供。** `/resource/tool` 使用 Resource Catalog 页面，以 `tool` 类型查询资源索引，保留搜索、重新加载、空列表和查询失败状态；工具不属于某个 Project，不显示项目筛选和语义检索入口。
-- **卡片显示**名称、种类标签（Harness、应用、MCP）、说明摘要和可用状态；MCP 卡片另显示发现的工具数量。点击或按 Enter、空格打开详情，详情由页内宿主显示，内容与操作见 decision_68ec875f4384。
-- **页面工具栏提供“登记 MCP”入口**，提交调用 `RegisterResource`；详情中的“检查连接”调用 `CheckTool`。Harness 与应用工具只读，不显示编辑和删除。
+- **卡片显示**名称、说明摘要和一枚挂载方式小标签（Portal、MCP；没有挂载方式不显示）。点击或按 Enter、空格打开详情，详情由页内宿主显示，内容与操作见 decision_68ec875f4384。
+- **页面工具栏提供“登记工具”入口**，提交调用 `RegisterResource`。Portal 自己提供的工具只读，用户登记的工具可编辑和删除。
 
 ## 组件职责与故障恢复
 

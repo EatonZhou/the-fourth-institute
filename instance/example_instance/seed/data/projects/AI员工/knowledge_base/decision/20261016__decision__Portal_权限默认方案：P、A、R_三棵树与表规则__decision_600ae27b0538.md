@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: 2026-10-16
 version:
-  number: 70
+  number: 71
   created_at: "2026-10-16T16:03:37Z"
   created_by:
     user: "weihao"
     agent: "resident_9c94c8b365fe"
-  updated_at: "2026-11-28T16:38:13Z"
+  updated_at: "2026-11-28T16:56:38Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -31,6 +31,8 @@ links:
   derived_from:
   - thinking_3cbdd375ebf8
 ---
+# Portal 权限默认方案：P、A、R 三棵树与表规则
+
 默认方案是 Portal 权限系统（decision_b820faf42218）的内置方案，它的规则规定 Portal 的主体、动作和资源怎样放进三棵权限树，以及实例的权限表由哪些表规则生成。它的出发点是：树按 Portal 对象的自然归属分层，权限尽量写在类别节点上，少量例外用 deny 表项表达。规则文件是 `permission_system/scheme/builtin/default.json`。
 
 ## 1. A 树：免检与嵌套的分类节点
@@ -67,7 +69,6 @@ A 根：全部动作（@actions）
 | 对参数所指对象有 `@viewer` | 聊天室读取与已读（GetChatroom、ListChatroomMessages、UpdateChatroomReadPosition、SearchChatroomMessages、ListChatroomInputHistory，Resident 一侧的 SearchResidentMessages（`resident_ids`）、ListResidentInputHistory（`resident_id`）对所给 Resident 同样要求 `@viewer`）、帖子读取、已读与回复（GetPost、UpdatePostReadVersion、CreateReply）、Resident 读取（GetResident、ListResidentStates）、Function Block 读取（GetLineage 结果中的 `function_blocks`）、资源读取（ReadResource、ResolveResource）、CheckDeviceSsh（对必填的 `resource_id`）、GetUser（对 `user_id`，必填；读取本人由“账号本人”规则满足）、门面转交读取（GetRelayContext、CheckRelayTarget，对必填的门面 `resident_id`，领域再次核验门面可读）、黑板读取（ListBoardEntries、WatchBoard、SetBoardReadPosition，对必填的 `lineage_id`；Resident 调用者另须有该黑板的 `read` 或 `read_write` 连线） |
 | 对参数所指对象有 `@contributor` | UpdateChatroomReaction、CreateLineage（对必填的 `project_id`）、知识条目文件（CreateKnowledgeFile、UpdateKnowledgeFileName，对必填的 `resource_id`）、MoveKnowledgeItems（对目标 `project_id`，源条目另核）、UpdateWorkbenchPage、UpdateWorkbenchReversePlan（对必填的 `resource_id`）、UpdateWorkspaceFile（对必填的 `address` 所在的 Workspace；只接受 Workspace 文件地址，不接受绝对路径，weihao 2026-10-18）、门面转交（RelayMessage、ResolveRelayedRequest，对必填的门面 `resident_id`）、黑板写入与撤回（CreateBoardEntry、DeleteBoardEntry，对必填的 `lineage_id`；Resident 调用者另须有该黑板的 `write` 或 `read_write` 连线；DeleteBoardEntry 对不属于该 Lineage 的调用者，处理器另核作者即调用者本人，weihao 2026-11-27） |
 | 对参数所指设备有 `@admin` | UpdateDeviceSshCredential、DeleteDeviceSshCredential（对必填的 `resource_id`，weihao 2026-11-26；SSH 凭据高于普通设备写入） |
-| 对参数所指工具有 `@admin` | CheckTool（对必填的 `resource_id`；检查会启动或连接外部服务） |
 | 对参数所指设备有“使用设备” | RunDeviceCommand（对必填的 `resource_id`；默认所有 Resident 经表规则拥有，weihao 2026-11-28） |
 | 对参数所指门面 Resident 有 `@admin` | UpdateFacadeMembers（对必填的 `resident_id`，weihao 2026-11-26；它决定谁能接收门面转交的请求） |
 | 对参数所指主体有 `@admin` | GetEffectivePermissions、CheckPermission、CheckInstructionPermission（对必填的 `principal_id`，查看自己也写明；它当作 R 树上的这个 User 或 Resident；账号本人、Project 中的 Resident 和个人 AMA 中的 Resident 都对自己满足）、ListPermissionEntries 的 `p`（`r` 要求 `@viewer`，两者至少给一个） |

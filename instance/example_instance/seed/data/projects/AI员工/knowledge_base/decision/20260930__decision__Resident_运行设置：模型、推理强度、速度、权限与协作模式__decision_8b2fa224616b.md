@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-28T16:37:58Z"
+  updated_at: "2026-11-28T16:56:24Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -51,6 +51,8 @@ links:
   derived_from:
   - decision_f560803947c6
 ---
+# Resident 统一执行配置：模型、Prompt、后端参数与 Harness
+
 每个 Resident 通过统一设置 owner 保存下一轮使用的模型、推理强度、速度、Provider 权限、协作模式，以及能力与 Prompt 配置。用户从聊天运行摘要或 Resident/Family 设置入口进入同一张运行设置面板，在一页内选择账号和修改运行参数；Agent 通过 GetResidentSettings 与 UpdateResidentSettings 读写同一份有版本的设置（decision_d19b9909a674）。
 
 汇报主动性和质量通过同一设置接口读写，由 Society 拥有独立的 `reporting` 策略，不属于模型或 Harness 参数。
@@ -64,7 +66,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 调用与责任路径为：四视图 → interface.conversation 的 `portal_resident_runtime_controller.js` → interface.shell 的 `portal_resident_service.js` → 既有 Society ISA / 已鉴权目录读取。控制器按 resident_id 共用设置、目录、权限和刷新状态，统一差量保存与弹窗生命周期；Service 是浏览器 ISA/HTTP 与重启 receipt 的唯一责任方。通用 Workspace action、Harness 与 Prompt 保持既有职责。
 
 - 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录，显示同一张单页运行设置面板：上部选择账号，下部编辑运行参数（形式见 decision_ccbb1cac24aa）。Resident Menu 的 Settings 页内嵌该面板，其他入口在弹窗中打开它。保存参数与切换账号独立核验权限；只有编辑权限时面板不显示账号选择，只有切换权限时不显示参数区。
-- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（Harness 工具、应用工具与 MCP 工具，都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools、MCP、Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
+- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（所有工具都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools、MCP、Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
 - 工具分栏按当前用户对该 Resident 的权限显示可编辑或只读状态，修改后显式保存。切换分栏、切换 Resident 或关闭菜单前确认放弃未保存修改；保存期间阻止离开。离开销毁编辑器，过期的异步读取不得覆盖新 Resident 的内容。配置保存不授予资源权限，也不表示旧 Session 已完成工具装配。
 - “保存”只提交相对已读取版本的实际变化，携带 settings_revision 作为 expected_revision；从适用的下一轮生效，不换账号、不创建会话、不发起模型整理。冲突时保留用户编辑并重新读取，由调用方合并，不能覆盖较新设置。
 - 账号选择只更新表单。提交跨 Provider 切换时明确目标模型，由 `RestartSession` 校验完整有效上下文并等待当前执行结束，准备失败时保留原绑定。更换目标重新核验能力，刷新保留未提交编辑。
@@ -138,7 +140,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
 Prompt 注入策略 prompt_injection 决定 Portal 各类上下文的发送时机，prompt_context 保存业务指令与预置内容。capability_config v1 保存 Tools、MCP、Skills 的结构化选择，三者属于 execution_settings，由同一个设置 owner 管理；Harness 继续独立存于 harness_config，额度保留策略仍由调度 owner 管理。
 
-capability_config 的工具、MCP 和 Skill 使用正式引用：`tools` 与 `mcp` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），分组须与工具种类一致；MCP 选择同时指定 `mcp` 种类工具的 ID 及选中的工具名称。平台必备的 Harness 工具（如 `hatg_instruction`）对每个 Resident 始终提供，不出现在 capability_config 中。MCP 的 tools 字段省略或显式 [] 都表示不选择该连接的工具，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。版本化配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
+capability_config 的工具和 Skill 使用正式引用：`tools` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），挂载方式为 MCP 的工具同时给出选中的能力名称；原来的 `mcp` 分组并入 `tools`，配置版本升级为 v2。`hatg_instruction` 对每个 Resident 始终提供，不出现在 capability_config 中。MCP 的 tools 字段省略或显式 [] 都表示不选择该连接的工具，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。版本化配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
 
 hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Markdown 可以强调和说明其使用方式。Prompt 开关不隐含修改 Tools/MCP 选择，Skill 的选择不等于正文已读取，也不安装软件或授予资源权限。
 
