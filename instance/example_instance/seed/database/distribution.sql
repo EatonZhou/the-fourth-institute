@@ -1075,7 +1075,8 @@ CREATE TABLE lineage.resident_derivations (
     context_source_resident_id text,
     forked_from_at timestamp with time zone,
     fork_mode text,
-    source_message_id text
+    source_message_id text,
+    recent_rounds bigint
 );
 
 
@@ -12400,339 +12401,339 @@ INSERT INTO "lineage"."project_lineage_entries" ("project_id","lineage_id") VALU
 
 INSERT INTO "lineage"."project_lineage_entries" ("project_id","lineage_id") VALUES ('元胞自动机研究','lineage_c9e395c47bd9');
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f2fcfeb98f8d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f2fcfeb98f8d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5866098cab30',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5866098cab30',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_01282adb18ed',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_01282adb18ed',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_01ecf4b0605b',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_01ecf4b0605b',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_03eb8a8bda0b',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_03eb8a8bda0b',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_05e113ad5a09',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_05e113ad5a09',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_062b715cfb5d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_062b715cfb5d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_063b9030af00',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_063b9030af00',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_12e4b250aaf8',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_12e4b250aaf8',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1518623ae617',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1518623ae617',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_15d00d10317f',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_15d00d10317f',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1cf487afc088',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1cf487afc088',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1f3ad5646978',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1f3ad5646978',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_21375a1f8858',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_21375a1f8858',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2488ae7ad8be',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2488ae7ad8be',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_24d7629e26b9',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_24d7629e26b9',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_36c06c0cbea6',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_36c06c0cbea6',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_376e0ab0ab2b',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_376e0ab0ab2b',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_26f331af7dde',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_26f331af7dde',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2d3df4590e53',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2d3df4590e53',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2da00a047007',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2da00a047007',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2daaf9069486',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2daaf9069486',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_3982a1ccedd2',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_3982a1ccedd2',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_3f5103a356c3',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_3f5103a356c3',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_45d33867b224',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_45d33867b224',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_45d73114fe56',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_45d73114fe56',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4644b91b877e',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4644b91b877e',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4c95fda779fa','resident_7fdebb465cdf',NULL,'2026-06-25 11:05:02+08:00'::timestamptz,'historical_native',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4c95fda779fa','resident_7fdebb465cdf',NULL,'2026-06-25 11:05:02+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4e092cbef36e','resident_6866a9dd8485',NULL,'2026-08-26 04:26:38+08:00'::timestamptz,'historical_native',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4e092cbef36e','resident_6866a9dd8485',NULL,'2026-08-26 04:26:38+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4f9d5df34224',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4f9d5df34224',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5139bd1bb18e',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5139bd1bb18e',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_54933e5cfaad',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_54933e5cfaad',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_55a47ca7819c',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_55a47ca7819c',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5fa7b56c373b',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5fa7b56c373b',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_60aaf4d047a9',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_60aaf4d047a9',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_626711e6e964',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_626711e6e964',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_64599af43380',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_64599af43380',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_784c8b5dfa5f',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_784c8b5dfa5f',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_793e9b30e2b0',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_793e9b30e2b0',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6866a9dd8485',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6866a9dd8485',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6f9e1b1eeabc',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6f9e1b1eeabc',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_73a501888b1b',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_73a501888b1b',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_76cf4ba057e4',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_76cf4ba057e4',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_76d909c96db2',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_76d909c96db2',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_7fdebb465cdf',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_7fdebb465cdf',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_93de3341e2a7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_93de3341e2a7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_8dba933cf8be','resident_7fdebb465cdf',NULL,'2026-08-27 03:44:46+08:00'::timestamptz,'historical_native',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_8dba933cf8be','resident_7fdebb465cdf',NULL,'2026-08-27 03:44:46+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_8f924a3876a6',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_8f924a3876a6',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_984af72d4eab',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_984af72d4eab',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_9e9bfc1a19ce','resident_4e092cbef36e',NULL,'2026-08-26 20:05:39+08:00'::timestamptz,'historical_native',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_9e9bfc1a19ce','resident_4e092cbef36e',NULL,'2026-08-26 20:05:39+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_9f5530f27e63',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_9f5530f27e63',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a16201b4712d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a16201b4712d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a1c9d53529b1',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a1c9d53529b1',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_ab58e47f04be',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_ab58e47f04be',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_b2ca572fac31',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_b2ca572fac31',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_b4671ffcb8b7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_b4671ffcb8b7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_c6ce56cdbbe8',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_c6ce56cdbbe8',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_d5fc7ed5ce1e',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_d5fc7ed5ce1e',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_d98f893157bc',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_d98f893157bc',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_dacc2a574dba',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_dacc2a574dba',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_e267c94e7252',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_e267c94e7252',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_e91e1c8bffc8',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_e91e1c8bffc8',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_ee26b874f7e8',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_ee26b874f7e8',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f1a5ae617636',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f1a5ae617636',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f4159611f144',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f4159611f144',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f90658b3f927',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f90658b3f927',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_fa414c8ec23a',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_fa414c8ec23a',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_fbaf22f40dc6',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_fbaf22f40dc6',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_fe24707380c7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_fe24707380c7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_71c89420667f','resident_2e9ea0072551','resident_2e9ea0072551','2026-10-19 10:18:15+08:00'::timestamptz,'recent-5',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_71c89420667f','resident_2e9ea0072551','resident_2e9ea0072551','2026-10-19 10:18:15+08:00'::timestamptz,'recent',NULL,5);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_977d1a613d44','resident_667111522609','resident_667111522609','2026-10-19 10:25:41+08:00'::timestamptz,'recent-10',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_977d1a613d44','resident_667111522609','resident_667111522609','2026-10-19 10:25:41+08:00'::timestamptz,'recent',NULL,10);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_786fa6244bb1','resident_2e9ea0072551','resident_2e9ea0072551','2026-10-19 10:50:52+08:00'::timestamptz,'recent-5',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_786fa6244bb1','resident_2e9ea0072551','resident_2e9ea0072551','2026-10-19 10:50:52+08:00'::timestamptz,'recent',NULL,5);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_c98445c0d63f','resident_511e229bc8c3','resident_511e229bc8c3','2026-10-19 14:20:54+08:00'::timestamptz,'recent-5',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_c98445c0d63f','resident_511e229bc8c3','resident_511e229bc8c3','2026-10-19 14:20:54+08:00'::timestamptz,'recent',NULL,5);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_40987d147438',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_40987d147438',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_39ce4bf5a7c1',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_39ce4bf5a7c1',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_db84cf5d9828',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_db84cf5d9828',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_52fdc78d93f8','resident_5e2304eac184','resident_5e2304eac184','2026-10-20 08:32:52+08:00'::timestamptz,'message','msg_a944b25b15274ee1151705cdac99d521');
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_52fdc78d93f8','resident_5e2304eac184','resident_5e2304eac184','2026-10-20 08:32:52+08:00'::timestamptz,'message','msg_a944b25b15274ee1151705cdac99d521',NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_bc2690fdc0a0','resident_977d1a613d44','resident_977d1a613d44','2026-10-19 12:17:55+08:00'::timestamptz,'full',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_bc2690fdc0a0','resident_977d1a613d44','resident_977d1a613d44','2026-10-19 12:17:55+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_e4f55ad12dae',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_e4f55ad12dae',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_e8b66d1ae69d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_e8b66d1ae69d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_dfc7781a9baa',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_dfc7781a9baa',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_32486612a3df',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_32486612a3df',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5681c6313477',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5681c6313477',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_60ae6d0cdf74',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_60ae6d0cdf74',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a72ae5ff152d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a72ae5ff152d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_0741a4fdb06d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_0741a4fdb06d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2546a3558662',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2546a3558662',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6199a7a36480',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6199a7a36480',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_7c2eadd4b668',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_7c2eadd4b668',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_ca8464ad7ebc',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_ca8464ad7ebc',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6b7d6cdae31c',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6b7d6cdae31c',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a1d92a2cda33',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a1d92a2cda33',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_868b3cbbb556',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_868b3cbbb556',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_3ff85f4db77b',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_3ff85f4db77b',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f65fd96154b1',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f65fd96154b1',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2eecc2e71244',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2eecc2e71244',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_63c65efde495',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_63c65efde495',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_94b20c757fe7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_94b20c757fe7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6b4867560621',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6b4867560621',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_806c81a25de6',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_806c81a25de6',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_d82c1c0b6086',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_d82c1c0b6086',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1cacd42bc035',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1cacd42bc035',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_137050fff8ac',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_137050fff8ac',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2e9ea0072551',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2e9ea0072551',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_83d75ad3a6c7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_83d75ad3a6c7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_511e229bc8c3',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_511e229bc8c3',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_ceed0eda3027',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_ceed0eda3027',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1fb56eb1d54a','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:23:08+08:00'::timestamptz,'compacted',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1fb56eb1d54a','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:23:08+08:00'::timestamptz,'compacted',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6fc9dac3aac4','resident_e8b66d1ae69d','resident_e8b66d1ae69d','2026-10-15 20:23:32+08:00'::timestamptz,'full',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6fc9dac3aac4','resident_e8b66d1ae69d','resident_e8b66d1ae69d','2026-10-15 20:23:32+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_9f05362a3106',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_9f05362a3106',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_3b688e15e34c',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_3b688e15e34c',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_01f540e3f536','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:30:18+08:00'::timestamptz,'compacted',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_01f540e3f536','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:30:18+08:00'::timestamptz,'compacted',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_139bb590efdd','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:35:16+08:00'::timestamptz,'full',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_139bb590efdd','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:35:16+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_69ac62ec63a0','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:52:57+08:00'::timestamptz,'full',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_69ac62ec63a0','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:52:57+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_84b50e9a69e6','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:57:54+08:00'::timestamptz,'full',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_84b50e9a69e6','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 20:57:54+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4aa43f762d72',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4aa43f762d72',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a2c5956cdfa5',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a2c5956cdfa5',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2187915c509a','resident_6b7d6cdae31c','resident_6b7d6cdae31c','2026-10-15 21:49:32+08:00'::timestamptz,'compacted',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2187915c509a','resident_6b7d6cdae31c','resident_6b7d6cdae31c','2026-10-15 21:49:32+08:00'::timestamptz,'compacted',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_69a1b2227120',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_69a1b2227120',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5e2304eac184','resident_6fc9dac3aac4','resident_6fc9dac3aac4','2026-10-15 22:08:52+08:00'::timestamptz,'full',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5e2304eac184','resident_6fc9dac3aac4','resident_6fc9dac3aac4','2026-10-15 22:08:52+08:00'::timestamptz,'full',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a06a1b26b1a1','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 22:11:12+08:00'::timestamptz,'compacted',NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a06a1b26b1a1','resident_a1d92a2cda33','resident_a1d92a2cda33','2026-10-15 22:11:12+08:00'::timestamptz,'compacted',NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_d3c6830d5d96',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_d3c6830d5d96',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_eb0232204b32',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_eb0232204b32',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_33af539c4a17',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_33af539c4a17',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_d3ccfa2d95b7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_d3ccfa2d95b7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_ce2a5ab005bc',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_ce2a5ab005bc',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2461a452e3f7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2461a452e3f7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2778eaf4aa86',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2778eaf4aa86',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a388058f90eb',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a388058f90eb',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4b26ea4a30af',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4b26ea4a30af',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_32388f7d2980',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_32388f7d2980',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_112dd56b5808',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_112dd56b5808',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_19a3e5ad7320',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_19a3e5ad7320',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_b417caafec66',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_b417caafec66',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f205aaa77266',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f205aaa77266',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_ee0568fbfd75',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_ee0568fbfd75',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5fe1227e36c0',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5fe1227e36c0',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2787ad7f907a',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2787ad7f907a',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_dfa9c9e9120a',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_dfa9c9e9120a',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4e35778304b2',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4e35778304b2',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_3f269a0456ba',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_3f269a0456ba',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_9b4d0618cbb9',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_9b4d0618cbb9',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_4702ee61167e',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_4702ee61167e',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_caf74353bb1d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_caf74353bb1d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_f5a4863b2cd7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_f5a4863b2cd7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_78225d1bc049',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_78225d1bc049',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2f5c62c70bc3',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2f5c62c70bc3',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_2962c30751fb',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_2962c30751fb',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_a48ab8bd3f81',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_a48ab8bd3f81',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_8802473c3567',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_8802473c3567',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_624c99b9a4f3',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_624c99b9a4f3',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_6b38cf2de6bc',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_6b38cf2de6bc',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_31368f2fd384',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_31368f2fd384',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_407b43cd56d2',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_407b43cd56d2',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_afa3d4d6cf11',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_afa3d4d6cf11',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_0b7dc096e3c9',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_0b7dc096e3c9',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_877ef3f99082',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_877ef3f99082',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_23e54a88ee7d',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_23e54a88ee7d',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1b9016b3c6a6',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1b9016b3c6a6',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_667111522609',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_667111522609',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_5f7d890fc033',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_5f7d890fc033',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_cc76524b21d7',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_cc76524b21d7',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_359a5c716a07',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_359a5c716a07',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_1a7f68704be0',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_1a7f68704be0',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_dc9544f62caf',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_dc9544f62caf',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_23ef55ea8163',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_23ef55ea8163',NULL,NULL,NULL,NULL,NULL,NULL);
 
-INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id") VALUES ('resident_501a4b3a0554',NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "lineage"."resident_derivations" ("resident_id","source_resident_id","context_source_resident_id","forked_from_at","fork_mode","source_message_id","recent_rounds") VALUES ('resident_501a4b3a0554',NULL,NULL,NULL,NULL,NULL,NULL);
 
 INSERT INTO "lineage"."resident_execution_configuration" ("resident_id","backend_route_id","execution_settings_json","harness_config_json","quota_reserve_override_json") VALUES ('resident_d5fc7ed5ce1e','', E'{"allow_subagents":false,"collaboration_mode":"default","model":"gpt-6.1-sol","permission_preset":"full-access","prompt_context":{"messages":[],"system_prompt":"[Portal团队必要消息规则 v6]\\n适用范围：Portal 开发 Family 及其全部子团队，包括开发、测试、投影前端与开源版本团队。\\n依据weihao最新指示，本规则只约束成员主动发送进展、总结或协作知会的时机与必要性：完整工作项完成后，如有实际交付需要，再通知。对方需要最终成果来执行已明确的工作，且已有回复或成果无法完成交付时，才向实际接收方发送一次合并的最终交付。整项完成也不自动产生通知。\\n风险、失败、接口或事实变化均不构成“必要通知”的理由，也不构成中途通知的例外。旧规则、角色说明或历史消息中以风险升级、接口变化、紧急同步、解阻或必须及时知会为由主动同步进展的许可，统一按本条收紧，不换名称恢复同类通知。\\n工作未全部完成时，小进展、准备发布、分片已实现/已发布、单项检查通过、新hash和下一步计划均不触发主动通知，不滚动汇报、不逐片通知、不催收回执。完整工作项以原请求或父任务约定为准，不为获得发送理由把步骤、分片或一次发布临时改称整项完成；事先明确约定的独立交付也须满足完成及实际交付需要。\\n鼓励按可独立完成并直接使用的完整工作项组织任务，避免拆得过细。同一成员职责内可连续完成的设计、实现、自检与交付尽量一并推进，不为内部步骤、文件、检查项或发布分片逐项建任务、分派和交接；确有独立职责或可并行的完整工作才作相应拆分。\\n用户明确要求的具体通知按该项要求执行，不自行扩大时机、理由、收件人或频率。原始业务请求的投递、已授权任务分派、最终成果交付与平台既有业务/失败/恢复事件继续按原业务规则执行；这些通路不扩展为成员中途进度通知许可，也不附带广播或抄送。\\n不因收到消息而确认、感谢、复述或继续回执；不发例行状态、重复版本同步、广播、无行动要求的抄送或催读。已有成果可直接获取时自行获取，独立工作自行推进。最终通知只写最终成果入口与接收方具体消费方式；最终回复已够时不重复发完成通知。\\n不鼓励最终回复后再另行通知，不要求接收方确认收到、确认阅读或回复回执，也不将同一成果分别发送给多方。优先通过原任务的既有回复或约定交付入口完成一次交付，相关成员按需获取；不因参与过工作或可能感兴趣而追加收件人。用户明确指定的通知、收件人或确认要求仍按该项要求执行。\\n沿父任务与团队门面交付；原请求用RelayFamilyMessage保留身份，不重复转述建单，不向owner例行通知。\\n成员自行完成职责内设计判断、实现、自检和交付；日常先审核再实现、逐项评审、批准后继续改为作者自检，不索取同伴签字，不拆分或广播审核任务。设计、体验等成员继续产出可直接使用的设计、问题和证据，其他成员无需等其许可开工；用户明确安排的独立验收和正式测试按原职责执行。\\n获授权时可合并同一Resident的Mailbox内同事项待处理消息，保留原文、作者、时间和未解决要求，按原请求与原发送时间判断有效变化，不以一条完成代表整组完成。\\n不因降噪清队列、取消用户输入或关闭业务/失败/恢复事件。新增或派生成员由本层Steward通过共享目标和下一轮背景补齐本规则，不为宣贯逐一发消息。\\n[/Portal团队必要消息规则]"},"reasoning_effort":"high","runtime_settings_authority":"portal_manual","runtime_settings_authority_at":"2026-10-19T03:28:15Z","runtime_settings_authority_by":"resident_69a1b2227120","service_tier":"","updated_at":"2026-10-19T03:28:15Z","updated_by":"resident_69a1b2227120"}','{"features":{"artifact_search_and_slice":{"enabled":true,"timing":"before_turn"},"early_context_compaction":{"enabled":true},"hash_aware_read_dedup":{"enabled":true,"min_output_tokens":256,"timing":"after_tool_batch"},"inline_media_history":{"enabled":true,"keep_recent_images":1,"max_inline_media_bytes":524288,"timing":"after_tool_batch","trigger_inline_media_bytes":524288},"native_tool_loop_governor":{"checkpoint_interval":80,"duplicate_read_threshold":8,"enabled":true,"large_output_bytes":65536,"max_checkpoints":3,"timing":"before_turn"},"provider_error_continue":{"enabled":true,"timing":"before_turn"},"tool_call_granularity":{"enabled":false,"timing":"before_turn"},"tool_output_offloading":{"enabled":true,"max_outputs_per_turn":8,"offload_trigger_bytes":65536,"preview_chars":2000,"timing":"after_tool_batch"},"unified_resource_recall":{"enabled":true,"max_resource_bytes":4194304,"timing":"before_turn"}},"mode":"auto"}',NULL);
 

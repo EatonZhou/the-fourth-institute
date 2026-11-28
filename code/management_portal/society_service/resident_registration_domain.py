@@ -83,6 +83,8 @@ def register_resident_and_lineage(
     with intent.open(lambda: {}):
         if intent.snapshot.get('completed'):
             record = confirm_resident_registration(intent.snapshot['record']['resident_id'], actor_id)
+            _prepare_registered_context(record, actor_id)
+            record = resident_catalog.get_catalog().get(record["resident_id"])
             return record, lineage_aggregate.read_lineage(record['lineage_id'], actor=actor_id)
         return _register_resident_and_lineage(payload, actor_id, lineage_node=lineage_node,
             project_principal=project_principal, personal_owner=personal_owner,
@@ -118,6 +120,7 @@ def _register_resident_and_lineage(
     _confirm_registered_resident_resources(
         record, committed_revision=int(registered_lineage["revision"]),
     )
+    _prepare_registered_context(record, actor_id)
     with resident_record_domain.state_lock(record["resident_id"]):
         current = resident_lineage.find(record["resident_id"])
         if current is None:
@@ -126,7 +129,19 @@ def _register_resident_and_lineage(
 
 
 
+def _prepare_registered_context(record, actor):
+    # Registration never runs a model turn. Explicit compacted inheritance
+    # prepares the existing initialization work owner, including replay after
+    # publication acknowledgement was lost; the worker performs the work.
+    from .resident_fork_context import requires_initial_context_compaction
+    if requires_initial_context_compaction(record):
+        from .resident_initialization import _prepare_retry
+        _prepare_retry(record["resident_id"], actor)
+
+
 def _prepare_registration_record(payload, actor_id, lineage_node, project_principal, personal_owner, intent):
+    if "source_context_mode" in payload:
+        raise ValueError("使用 fork_mode 与 recent_rounds，不再接受 source_context_mode")
     title = str(payload.get("title") or "").strip()
     if not title:
         raise ValueError("title 为必填")
@@ -449,9 +464,11 @@ def _stage_registration(record, payload, workspace_path, runtime_settings, actor
             resident_fork_domain.initialize_resident_context_from_source(
                 record,
                 source_resident_id,
-                str(payload.get("source_context_mode") or "full"),
+                str(payload.get("fork_mode") or "full"),
                 actor_id,
                 preparation_id=preparation_id,
+                recent_rounds=payload.get("recent_rounds"),
+                message=payload.get("message"),
             )
             intent.snapshot.update(record=copy.deepcopy(record), context_prepared=True)
             intent.save()

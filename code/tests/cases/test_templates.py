@@ -852,3 +852,29 @@ def test_fork_same_provider_preserves_settings_and_account(
             ACTOR,
         ),
     ]
+
+
+def test_message_fork_role_validates_and_forwards_the_selected_message(monkeypatch):
+    from management_portal.society_service import lineage_branches, resident_protocol
+    from management_portal.society_service.templates import kinds
+    from management_portal.society_service.templates.registry import ApplyContext
+    from management_portal.society_service.templates.structure import create_role
+    from management_portal.society_service.templates.registry import TemplateError
+    role = {"key": "child", "from": "fork", "fork_of": "source", "fork_mode": "message",
+            "message": {"message_id": "msg_selected"}}
+    template = {"kind": "structure", "title": "Message fork", "body": {"roles": [
+        {"key": "source", "from": "target"}, role]}}
+    kinds.normalize(template)
+    broken = {**template, "body": {"roles": [template["body"]["roles"][0], {**role, "message": {}}]}}
+    with pytest.raises(TemplateError, match="message.message_id"):
+        kinds.normalize(broken)
+    monkeypatch.setattr(resident_protocol, "get_resident", lambda *_: {"provider": "codex"})
+    calls = []
+    def fork(lineage, payload, actor):
+        calls.append(payload)
+        return {"created_resident": {"id": "resident_child"}}
+    monkeypatch.setattr(lineage_branches, "fork_lineage_resident", fork)
+    ctx = ApplyContext("lineage_test", {}, {}, {}, ACTOR, "Child", {})
+    create_role(ctx, role, {"source": {"id": "resident_source", "title": "Source"}})
+    assert calls[0]["fork_mode"] == "message"
+    assert calls[0]["message"] == {"message_id": "msg_selected"}

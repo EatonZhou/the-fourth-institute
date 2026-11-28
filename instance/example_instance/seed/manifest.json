@@ -4883,7 +4883,7 @@
     "database": {
       "path": "database/distribution.sql",
       "format": "postgresql-sql",
-      "sha256": "63cd4900f6dfca6aa69d0f0651353c39639b298d2f32c81fa041a6a6104e9187"
+      "sha256": "6cec4f013ce0fd81988aeceb32e4b10ab467e401e5626db8fc3aa9e3152773a8"
     },
     "files": {
       "features": "data/features",
@@ -15976,8 +15976,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Resident_构成与配置协议__decision_80631c81d464.md",
-      "sha256": "4941c3f05589852aa4b2b995c709bcb41d6362b52989c88e77b381017a4fcd2d",
-      "size": 10762
+      "sha256": "216a62fbb449ba6de0ffd987aff9633f2d1fa9b29e3b71a9658c720960f94366",
+      "size": 11030
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
@@ -31381,8 +31381,8 @@
     },
     {
       "path": "database/distribution.sql",
-      "sha256": "63cd4900f6dfca6aa69d0f0651353c39639b298d2f32c81fa041a6a6104e9187",
-      "size": 3473497
+      "sha256": "6cec4f013ce0fd81988aeceb32e4b10ab467e401e5626db8fc3aa9e3152773a8",
+      "size": 3476958
     }
   ]
 }

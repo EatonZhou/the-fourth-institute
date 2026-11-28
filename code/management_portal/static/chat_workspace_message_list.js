@@ -477,7 +477,7 @@
       };
       const recentRounds = inheritance.fork_mode === "recent"
         ? Number(inheritance.recent_rounds)
-        : Number(/^recent-(\d+)$/.exec(inheritance.fork_mode || "")?.[1]);
+        : 0;
       const mode = recentRounds > 0 ? window.PortalI18n.text`最近 ${recentRounds} 轮`
         : FORK_MODE_LABELS[inheritance.fork_mode] ? window.PortalI18n.t(FORK_MODE_LABELS[inheritance.fork_mode]) : "";
       const meta = [mode, formatTime(inheritance.forked_from_at)].filter(Boolean).join(" · ");

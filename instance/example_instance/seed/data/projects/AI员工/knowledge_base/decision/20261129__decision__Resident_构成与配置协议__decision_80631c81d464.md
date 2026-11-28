@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 4
+  number: 5
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T18:55:23Z"
+  updated_at: "2026-11-28T21:08:36Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -77,11 +77,11 @@ links:
 | 能力（工具、Skill） | 调用给出的，否则空（`hatg_instruction` 始终提供） | 复制来源 | `new` 角色用角色设置；`fork` 角色复制来源再叠加 |
 | Harness | 调用给出的，否则默认 | 复制来源 | 同上 |
 | 额度切换策略 | 初始策略（不自动切换） | 重置为初始策略，不复制 | 初始策略 |
-| 汇报策略 | 调用给出的，否则默认（个人 AMA 门面有自己的默认） | 复制来源的汇报策略 | 角色设置给出的，否则默认 |
+| 汇报策略 | 调用给出的，否则默认（个人 AMA 门面有自己的默认） | 调用给出的，否则复制来源的汇报策略 | 使用者完整策略 > 角色完整策略；省略时 new 用默认，fork 继承来源；同层顶层 reporting 与 settings.reporting 冲突则拒绝 |
 | 工作目录 | 调用给出的路径加自有 Workspace | 复制来源的 Workspace 绑定（不含与目标 Project 同属者），自有 Workspace 新建 | 随创建，模板角色不含绑定 |
-| `resident.md` | 空文件 | 复制一次 | 空文件 |
+| `resident.md` | 空文件 | 从上下文来源复制一次 | new 空文件；fork 从上下文来源复制一次 |
 | 记忆：工作摘要 | 空 | 空：新 Resident 的摘要从它自己的工作开始 | 空 |
-| 记忆：模型会话与对话 | 空 | 冻结引用来源的有效窗口（`fork_mode`） | `fork` 角色同 Fork，`new` 空 |
+| 记忆：模型会话与对话 | 空 | 冻结引用来源的有效窗口（`full`、`compacted`、`recent` 或 `message`；`recent_rounds` 为独立整数） | `fork` 角色同 Fork，`new` 空 |
 
 模板创建和 Fork 把角色设置作为调用的一部分一次给出，同一次创建里落下，不再“先创建、后补设置”；`ForkResident` 因此接受 `settings` 参数，与 `CreateResident` 一致。汇报策略保持独立的存放和入口（`UpdateResidentReporting`），`CreateResident` 与 `ForkResident` 也接受 `reporting` 参数，创建时一并写入；创建之后再修改，用 `UpdateResidentReporting`。
 

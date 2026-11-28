@@ -30,8 +30,6 @@
     },
     forkCreateAction: {
       native: window.PortalI18n.t("从 PostgreSQL 继承当前有效上下文，创建保留完整历史轨迹的普通 Resident"),
-      "recent-5": window.PortalI18n.t("以最近 5 轮对话为上下文执行 Fork"),
-      "recent-10": window.PortalI18n.t("以最近 10 轮对话为上下文执行 Fork"),
       "compacted": window.PortalI18n.t("继承当前有效上下文，并在新 Session 首次工作前完成压缩"),
     },
   });

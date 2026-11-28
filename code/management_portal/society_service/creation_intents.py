@@ -173,3 +173,105 @@ def record_intent_cancellation(intent, actor, connection):
     intent.snapshot['cancellation'] = {'actor': actor, 'at': utc_now_iso()}
     connection.execute(f'UPDATE {intent.table} SET snapshot=%s::jsonb WHERE operation_id=%s',
                        (json.dumps(intent.snapshot), intent.key))
+
+
+def _canonical_fork_intent(kind, request, snapshot, canonical_record):
+    from copy import deepcopy
+    request, snapshot = deepcopy(request), deepcopy(snapshot)
+    if not isinstance(request, dict) or not isinstance(snapshot, dict):
+        raise ValueError("Malformed creation intent")
+    if kind == "resident":
+        payload = request.get("payload") or {}
+        if "source_context_mode" in payload:
+            mode = str(payload["source_context_mode"] or "full").strip().lower()
+            if mode not in {"full", "5", "10"}:
+                raise ValueError("Unknown legacy registration context mode")
+            normalized = canonical_record({"fork_mode": mode})
+            for key, value in normalized.items():
+                if key in payload and payload[key] != value:
+                    raise ValueError("Conflicting registration Fork selection")
+                payload[key] = value
+            del payload["source_context_mode"]
+    elif kind in WORKSPACE_INTENT_KINDS:
+        # These fields became explicit optional initial values. Preserve every
+        # provided value and the operation identity; only fill omitted defaults.
+        request.setdefault("settings", None)
+        request.setdefault("reporting", None)
+    else:
+        raise ValueError("Unsupported creation intent kind")
+    if snapshot.get("record"):
+        snapshot["record"] = canonical_record(snapshot["record"])
+    return request, snapshot
+
+
+def migrate_fork_intents(connection, canonical_record, *, operation_ids=()):
+    """Convert only explicitly selected pending requests, without resuming them.
+
+    The stable request key, actor, lifecycle, allocation and frozen context stay
+    unchanged. The same advisory lock as CreationIntent.open prevents a live
+    creator from racing the conversion. The caller owns the transaction.
+    """
+    from management_common.portal_database import _database_schema
+    table = f'"{_database_schema("directory_lifecycle")}".society_creation_intents'
+    selected = set(operation_ids)
+    if connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None:
+        if selected:
+            raise ValueError("Selected creation intents do not exist")
+        return 0
+    rows = connection.execute(f"SELECT operation_id,request,snapshot FROM {table} "
+        "WHERE snapshot->'completed' IS DISTINCT FROM 'true'::jsonb "
+        "AND NOT (snapshot ? 'cancellation') ORDER BY operation_id").fetchall()
+    available = {row["operation_id"] for row in rows}
+    if selected - available:
+        raise ValueError("Selected creation intents are absent or closed: " + ", ".join(sorted(selected - available)))
+    changed = 0
+    for observed in rows:
+        key = observed["operation_id"]
+        kind = key.partition(":")[0]
+        if kind not in WORKSPACE_INTENT_KINDS:
+            if key in selected:
+                raise ValueError("Unsupported creation intent kind: " + key)
+            continue
+        row = observed
+        if key in selected:
+            lock = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big", signed=True)
+            connection.execute("SELECT pg_advisory_xact_lock(%s)", (lock,))
+            row = connection.execute(f"SELECT request,snapshot FROM {table} WHERE operation_id=%s FOR UPDATE", (key,)).fetchone()
+            if row is None or row["snapshot"].get("completed") or row["snapshot"].get("cancellation") or row["snapshot"].get("cancellation_requested"):
+                raise ValueError("Selected creation changed state: " + key)
+        try:
+            request, snapshot = _canonical_fork_intent(kind, row["request"], row["snapshot"], canonical_record)
+        except ValueError as error:
+            raise ValueError(f"{key}: {error}") from error
+        if (request, snapshot) == (row["request"], row["snapshot"]):
+            continue
+        if key not in selected:
+            raise ValueError("Explicit owner migration required; use --intent-id " + key)
+        connection.execute(f"UPDATE {table} SET request=%s::jsonb,snapshot=%s::jsonb WHERE operation_id=%s",
+                           (json.dumps(request), json.dumps(snapshot), key))
+        changed += 1
+    return changed
+
+
+def inspect_fork_intents(connection, canonical_record):
+    """List pending migration candidates without exposing request content."""
+    from management_common.portal_database import _database_schema
+    table = f'"{_database_schema("directory_lifecycle")}".society_creation_intents'
+    if connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None:
+        return []
+    result = []
+    for row in connection.execute(f"SELECT operation_id,request,snapshot FROM {table} "
+            "WHERE snapshot->'completed' IS DISTINCT FROM 'true'::jsonb "
+            "AND NOT (snapshot ? 'cancellation') ORDER BY operation_id").fetchall():
+        kind = row["operation_id"].partition(":")[0]
+        if kind not in WORKSPACE_INTENT_KINDS:
+            continue
+        item = {"operation_id": row["operation_id"], "resident_id": (row["snapshot"].get("record") or {}).get("resident_id", "")}
+        try:
+            request, snapshot = _canonical_fork_intent(kind, row["request"], row["snapshot"], canonical_record)
+            item.update(convertible=not bool(row["snapshot"].get("cancellation_requested")),
+                        needs_conversion=(request, snapshot) != (row["request"], row["snapshot"]))
+        except ValueError as error:
+            item.update(convertible=False, reason=str(error))
+        result.append(item)
+    return result

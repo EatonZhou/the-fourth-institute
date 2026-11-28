@@ -32,6 +32,42 @@ def test_fork_commits_explicit_settings_and_reporting(resident_record):
     assert record['reporting'] == policy
     assert resident_runtime_domain.read_resident_runtime_settings(record)['permission_preset'] == 'ask'
 
+
+def test_fork_inherits_reporting_but_starts_with_empty_work_summary(resident_record):
+    from management_portal.society_service import resident_record_domain
+    from management_portal.society_service.resident_context.store import ResidentContextStore
+    from tests.cases.fork_context_test_support import record_session_turn
+    policy = {"initiative": "high", "quality": "high"}
+    record_session_turn(resident_record)
+    from management_portal.society_service import resident_reporting
+    current = resident_reporting.read(resident_record["resident_id"], "CASE-A")
+    resident_reporting.update(resident_record["resident_id"], "CASE-A", policy, expected_revision=current["reporting_revision"])
+    runtime = resident_runtime_domain.read_resident_runtime_settings(resident_record)
+    runtime.update(auto_switch_on_quota=True, emergency_switch_on_quota=True)
+    resident_runtime_domain.write_resident_runtime_settings(resident_record, runtime)
+    resident_record_domain.save_resident_record(resident_record)
+    instructions = resident_record_domain.resident_instructions_path(resident_record)
+    instructions.parent.mkdir(parents=True, exist_ok=True)
+    instructions.write_text("Source instructions", encoding="utf-8")
+    summaries = ResidentContextStore()
+    source_id = resident_record["resident_id"]
+    summaries.write_work_summary(source_id, source_id, {"current_focus": "source-only work"},
+        ["covered-source-input"], {}, temporal=True)
+    before = summaries.work_summary(source_id)
+    result = resident_domain.create_resident_full_context_fork(source_id, 'CASE-A', defer_backend_start=True)
+    child = resident_catalog.get_catalog().get(result['resident_id'])
+    assert child['reporting'] == policy
+    assert summaries.work_summary(child['resident_id'])["summary"] == {}
+    assert summaries.work_summary(source_id) == before
+    from management_portal.execution.account_selection_contract import initial_quota_policy
+    child_settings = resident_runtime_domain.read_resident_runtime_settings(child)
+    assert {key: child_settings[key] for key in initial_quota_policy()} == initial_quota_policy()
+    child_instructions = resident_record_domain.resident_instructions_path(child)
+    assert child_instructions.read_text(encoding="utf-8") == "Source instructions"
+    instructions.write_text("Later source instructions", encoding="utf-8")
+    assert child_instructions.read_text(encoding="utf-8") == "Source instructions"
+
+
 @pytest.mark.parametrize("operation", ["CreateResident", "ForkResident"])
 def test_family_membership_commits_with_creation(lineage, monkeypatch, operation):
     from tests.cases.test_isa_lineage_lifecycle import resident

@@ -270,10 +270,7 @@
       },
       branchNode(payload = {}) {
         const lineageId = requiredLineageId(payload.lineage_id);
-        // Quick actions still present fixed round counts in the view.
-        const recent = /^recent-(\d+)$/.exec(payload.fork_mode);
-        const fork = recent ? { ...payload, fork_mode: "recent", recent_rounds: Number(recent[1]) } : payload;
-        return mutate(lineageId, "ForkResident", pick(fork, [
+        return mutate(lineageId, "ForkResident", pick(payload, [
           "source_resident_id", "fork_mode", "recent_rounds", "context_source_resident_id", "message",
           "title", "provider", "account_id", "settings", "reporting", "family_id", ...PLACEMENT,
         ]), payload, "resident-fork");
