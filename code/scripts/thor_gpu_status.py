@@ -8,10 +8,6 @@ import sys
 from pathlib import Path
 
 
-DEFAULT_SSH_CONFIG = Path.home() / ".config/osforagent/thor_ssh_config"
-DEFAULT_SSH_HOST = "thor"
-
-
 REMOTE_SCRIPT = r"""
 import csv
 import json
@@ -333,19 +329,22 @@ def parse_args() -> argparse.Namespace:
         description="Return current NVIDIA GPU usage as JSON, locally or over SSH.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--ssh-config", default=DEFAULT_SSH_CONFIG)
-    parser.add_argument("--host", default=DEFAULT_SSH_HOST)
+    parser.add_argument("--ssh-config", type=Path, help="Registered device SSH config")
+    parser.add_argument("--host", help="Registered SSH host or alias")
     parser.add_argument("--identity-file", default="")
     parser.add_argument("--local", action="store_true", help="Collect on this host without SSH.")
     parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON output.")
     parser.add_argument("--timeout", type=float, default=45.0)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.local and not args.host:
+        parser.error('--host is required for an SSH observation')
+    return args
 
 
 def main() -> int:
     args = parse_args()
-    ssh_config = Path(args.ssh_config)
-    if not args.local and not ssh_config.exists():
+    ssh_config = Path(args.ssh_config) if args.ssh_config else None
+    if not args.local and ssh_config is not None and not ssh_config.is_file():
         print(json.dumps({
             "status": "error",
             "error": f"ssh config not found: {ssh_config}",
@@ -353,13 +352,13 @@ def main() -> int:
         return 2
     command = [
         "ssh",
-        "-F",
-        str(ssh_config),
         "-o",
         "BatchMode=yes",
         "-o",
         f"ConnectTimeout={max(1, int(args.timeout))}",
     ]
+    if ssh_config is not None:
+        command.extend(["-F", str(ssh_config)])
     if args.identity_file:
         command.extend(["-i", args.identity_file])
     command.extend([args.host, "python3", "-"])

@@ -50,8 +50,10 @@ def tool_environment(home=None):
 def inventory():
     env = tool_environment()
     checks = []
+    bins = os.pathsep.join(map(str, tinytex_bin_dirs()))
     for tool in TOOLS:
-        binary = shutil.which(tool, path=env['PATH'])
+        search = str(texlab_bin()) if tool == 'texlab' else bins
+        binary = shutil.which(tool, path=search) if search else None
         detail = 'missing'
         if binary:
             try:
@@ -64,7 +66,7 @@ def inventory():
         else:
             good = False
         checks.append({'name': 'article: ' + tool, 'ok': good, 'detail': detail})
-    kpsewhich = shutil.which('kpsewhich', path=env['PATH'])
+    kpsewhich = shutil.which('kpsewhich', path=bins) if bins else None
     for filename in TEX_FILES:
         result = run_native_capture([kpsewhich, filename], env=env, timeout=90) if kpsewhich else None
         checks.append({'name': 'article: ' + filename, 'ok': bool(result and result.returncode == 0 and result.stdout.strip()),
@@ -141,12 +143,16 @@ def prepare_tex(home=None):
 
 def smoke_compile():
     env = tool_environment()
+    bins = os.pathsep.join(map(str, tinytex_bin_dirs()))
+    latexmk = shutil.which('latexmk', path=bins) if bins else None
+    if not latexmk:
+        raise RuntimeError('Managed Article latexmk is not installed')
     with tempfile.TemporaryDirectory(prefix='tfi-article-check-') as directory:
         path = Path(directory)
         (path / 'main.tex').write_text('\\documentclass[fontset=fandol]{ctexbook}\n'
             '\\usepackage{amsmath,amssymb,amsthm,mathtools,booktabs,longtable,array,tabularx,graphicx,xcolor,tikz,enumitem,fancyhdr,microtype,natbib,hyperref,caption,float,setspace,placeins}\n'
             '\\begin{document}TFI Portal 中文 $x^2$\\FloatBarrier\\end{document}\n', encoding='utf-8')
-        run_native_capture(['latexmk', '-xelatex', '-interaction=nonstopmode', '-halt-on-error',
+        run_native_capture([latexmk, '-xelatex', '-interaction=nonstopmode', '-halt-on-error',
                             '-no-shell-escape', 'main.tex'], cwd=path, env=env, check=True,
                            timeout=360)
         if not (path / 'main.pdf').is_file():

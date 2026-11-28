@@ -5,6 +5,8 @@ import subprocess
 
 import pytest
 
+from management_common.instance_manifest import absolute_path
+
 from management_portal import agent_status_backend as status
 
 
@@ -29,14 +31,14 @@ def test_configured_disk_targets_used_by_list_and_lookup(monkeypatch):
     target = {"resource_id": "remote_disk", "display_name": "Remote",
               "kind": "ssh", "ssh_host": "test-host", "ssh_config": "/test/ssh",
               "paths": ["/", "/home"]}
-    configuration = {"deployment": {"disk_resources": [target]}}
-    monkeypatch.setattr(status, "read_site_config", lambda: configuration)
+    configuration = {"dependencies": {"disk_resources": [target]}}
+    monkeypatch.setattr(status, "load", lambda: SimpleNamespace(document=configuration, resolve=absolute_path))
     monkeypatch.setattr(status, "_collect_disk_status", lambda resource, **kwargs: {**resource, "status": "ok"})
     assert status.get_disk_resource_status()["resources"][0]["resource_id"] == "remote_disk"
     assert status.get_disk_resource_status(resource_id="remote_disk")["display_name"] == "Remote"
     status._disk_resources()[0]["paths"].append("/tmp")
     assert target["paths"] == ["/", "/home"]
-    configuration["deployment"]["disk_resources"] = []
+    configuration["dependencies"]["disk_resources"] = []
     assert status.get_disk_resource_status()["resources"] == []
 
 
@@ -46,7 +48,8 @@ def test_configured_disk_targets_used_by_list_and_lookup(monkeypatch):
     [{"resource_id": "one", "kind": "local", "paths": ["/"]}] * 2,
 ])
 def test_invalid_disk_targets_rejected(monkeypatch, targets):
-    monkeypatch.setattr(status, "read_site_config", lambda: {"deployment": {"disk_resources": targets}})
+    configuration = {"dependencies": {"disk_resources": targets}}
+    monkeypatch.setattr(status, "load", lambda: SimpleNamespace(document=configuration, resolve=absolute_path))
     with pytest.raises(ValueError):
         status._disk_resources()
 
