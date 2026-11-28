@@ -1484,7 +1484,6 @@ modules:
     layer: "entry"
     code_paths:
       - "management_portal/workbench_projections/*.py"
-      - "scripts/migrate_studio_format_labels.py"
       - "management_portal/workbench_projections/sdk.md"
       - "management_portal/portal_ui_state.py"
       - "management_portal/presentation_store.py"
