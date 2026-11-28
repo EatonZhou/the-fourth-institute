@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Portal's uv entry: install shared Python and hard-link it into the Workspace."""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from management_common.workspace_tooling import run_uv
+if __name__ == '__main__':
+    raise SystemExit(run_uv(sys.argv[1:]))

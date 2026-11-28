@@ -48,8 +48,8 @@ workspace/
 └── HDD/                               存放 HDD 资源软链和对应登记表
 ```
 
-HDD/ 是实体目录。按需在其中建立软链并登记：generated data 和 generated weight 各最多一个，指向共享资源的软链数量不限。
+在 Workspace 内直接执行 `uv venv`、`uv sync`；Portal 的 uv 入口自动从 `features:toolchains/python/` 硬链接解释器到该 Workspace 的 `.python/`。需要版本时照常使用 `--python 3.13` 或 `.python-version`。搬迁后按锁文件重建环境。
 
-管理目录通过对应的 Portal 操作变更；知识条目通过知识接口维护。共享输入按版本引用 HDD 实体。
+跨盘依赖在实体 `HDD/` 目录内建立入口，并在 `HDD/INDEX.md` 登记目标、用途、版本和维护人。
 
-在同一个 Workspace 内复用文件且确需软链时，使用相对路径，并确认解析后的目标仍在该 Workspace 内。迁移后移除旧入口。目录布局巡检核对受管目录的直接子项；软链巡检另行检查 Workspace 内外的链接位置和目标。遇到拒读，报告具体路径和检查范围。
+依赖位置、链接与容量口径见 `/r/decision_4aa13bc21e8e` 的「依赖与链接」。管理目录通过对应的 Portal 操作变更；知识条目通过知识接口维护。

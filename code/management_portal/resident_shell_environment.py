@@ -142,6 +142,12 @@ def write_shared_workspace_environment(value: Mapping[str, str] | None, *, sessi
     if not re.fullmatch(r"resident_[0-9a-f]{12}", resident):
         return
     text = "".join(f"export {key}={shlex.quote(item)}\n" for key, item in sorted(workspace_fields(environment).items()))
+    if environment.get("PORTAL_RESIDENT_WORKSPACE"):
+        from management_common.workspace_tooling import environment as tool_environment
+        tools = tool_environment(Path(environment["PORTAL_RESIDENT_WORKSPACE"]))
+        text += "".join(f"export {key}={shlex.quote(item)}\n" for key, item in tools.items() if key != "PATH")
+        prefixes = tools["PATH"].split(os.pathsep)[:2]
+        text += 'export PATH=' + shlex.quote(os.pathsep.join(prefixes)) + ':"$PATH"\n'
     directory = shared_workspace_environment_dir()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     atomic_write_private_bytes(directory / f"{resident}.sh", text.encode())
@@ -183,6 +189,9 @@ def resident_process_environment(params: Mapping[str, Any]) -> tuple[dict[str, s
     environment = {key: value for key, value in os.environ.items() if key in PROCESS_ENVIRONMENT_KEYS}
     identity = resident_identity_fingerprint(params.get("resident_environment"))
     environment.update(identity)
+    if identity.get("PORTAL_RESIDENT_WORKSPACE"):
+        from management_common.workspace_tooling import environment as tool_environment
+        environment.update(tool_environment(Path(identity["PORTAL_RESIDENT_WORKSPACE"]), path=environment.get("PATH", "")))
     if params.get("inherit_portal_database"):
         if not identity.get("PORTAL_RESIDENT_ID"):
             raise ValueError("Portal database environment requires Resident identity")
