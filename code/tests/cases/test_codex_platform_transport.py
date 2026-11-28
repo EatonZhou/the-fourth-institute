@@ -1,6 +1,5 @@
 """Native-service lifecycle and Codex's authenticated WebSocket wire contract."""
 import json
-import socket
 from pathlib import Path
 import sys
 import threading
@@ -73,14 +72,14 @@ while True:
     return script, processes
 
 
-def start_host(tmp_path, account_home=None):
+def start_host(tmp_path, account_home=None, platform="win32"):
     endpoint = tmp_path / "endpoint.json"
     stop = threading.Event()
     failures = []
     def run():
         try:
             host.run_host(endpoint, Path(sys.executable), account_home or tmp_path, stop,
-                          platform="win32", startup_timeout=2)
+                          platform=platform, startup_timeout=2)
         except BaseException as error:
             failures.append(error)
     thread = threading.Thread(target=run, daemon=True)
@@ -95,13 +94,13 @@ def test_host_readiness_authentication_and_stop_cleanup(tmp_path, fake_codex):
     endpoint, stop, thread, failures = start_host(tmp_path)
     try:
         assert not failures
-        transport = host.connect_transport(endpoint, platform="win32")
+        transport = host.connect_transport(endpoint)
         transport.close()
         record = json.loads(endpoint.read_text())
         record["token"] = "f" * 64
         atomic_write_private_bytes(endpoint, json.dumps(record).encode())
         with pytest.raises(OSError, match="401"):
-            host.connect_transport(endpoint, platform="win32")
+            host.connect_transport(endpoint)
     finally:
         stop.set(); thread.join(5)
     assert not thread.is_alive()
@@ -159,22 +158,45 @@ def test_endpoint_cannot_redirect_credentials_to_network(tmp_path):
     atomic_write_private_bytes(endpoint, json.dumps({"schema":host._SCHEMA, "host":"example.com",
                                "port":80, "token":"a"*64}).encode())
     with pytest.raises(ValueError, match="endpoint"):
-        host.connect_transport(endpoint, platform="win32")
+        host.connect_transport(endpoint)
 
 
-@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX socket ownership')
-def test_posix_startup_does_not_adopt_or_remove_old_socket(tmp_path, fake_codex, monkeypatch):
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX endpoint replacement')
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_posix_uses_loopback_descriptor_and_replaces_previous_socket(tmp_path, fake_codex, monkeypatch, platform):
+    """The endpoint lives at the instance path, never in the CLI's temp sockets."""
+    actual = host.spawn_process
+    commands = []
+    def spawn(command, **kwargs):
+        commands.append(command)
+        return actual(command, **kwargs)
+    monkeypatch.setattr(host, "spawn_process", spawn)
+    endpoint = tmp_path / "endpoint.json"
+    # An earlier Unix-socket service left an alias whose temp target was cleaned.
+    endpoint.symlink_to(tmp_path / "cleaned-temp" / "daemon.sock")
+    _, stop, thread, failures = start_host(tmp_path, platform=platform)
+    try:
+        deadline = time.monotonic() + 4
+        while endpoint.is_symlink() and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert endpoint.is_file() and not endpoint.is_symlink() and not failures
+        host.connect_transport(endpoint).close()
+        listen = commands[0][commands[0].index("--listen") + 1]
+        assert listen == "ws://127.0.0.1:0"
+    finally:
+        stop.set(); thread.join(5)
+    assert not failures and not endpoint.exists()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX endpoint ownership')
+def test_startup_failure_leaves_previous_endpoint(tmp_path, fake_codex):
     fake_codex[0].write_text('import time;time.sleep(60)')
     endpoint = tmp_path / 'previous.sock'
-    with socket.socket(socket.AF_UNIX) as old:
-        old.bind(str(endpoint)); old.listen()
-        def wrong_owner(*args, **kwargs):
-            pytest.fail('Connected to a socket predating this child')
-        monkeypatch.setattr(host, 'connect_transport', wrong_owner)
-        with pytest.raises(TimeoutError):
-            host.run_host(endpoint, Path(sys.executable), tmp_path, threading.Event(),
-                          platform='linux', startup_timeout=.1)
-        assert endpoint.exists()
+    endpoint.symlink_to(tmp_path / 'previous-target')
+    with pytest.raises(TimeoutError):
+        host.run_host(endpoint, Path(sys.executable), tmp_path, threading.Event(),
+                      platform='linux', startup_timeout=.1)
+    assert endpoint.is_symlink()
     assert fake_codex[1][0].poll() is not None
 
 
@@ -188,11 +210,11 @@ def test_two_instance_hosts_share_home_and_stop_independently(tmp_path, fake_cod
             hosts.append(start_host(folder, account_home=home))
         for endpoint, stop, thread, failures in hosts:
             assert endpoint.exists() and not failures
-            host.connect_transport(endpoint, platform='win32').close()
+            host.connect_transport(endpoint).close()
         assert len(fake_codex[1]) == 2 and all(p.poll() is None for p in fake_codex[1])
         hosts[0][1].set(); hosts[0][2].join(5)
         assert not hosts[0][0].exists()
-        host.connect_transport(hosts[1][0], platform='win32').close()
+        host.connect_transport(hosts[1][0]).close()
         assert fake_codex[1][1].poll() is None
     finally:
         for endpoint, stop, thread, failures in hosts:

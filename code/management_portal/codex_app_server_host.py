@@ -1,7 +1,10 @@
 """Native service host and transport for a single Codex account.
 
-POSIX retains Codex's Unix WebSocket. Windows uses its authenticated loopback
-WebSocket; the OS chooses the port and only a private descriptor reveals it.
+Codex's app-server listens on an authenticated loopback WebSocket on every
+platform. The OS chooses the port; a private descriptor at the instance-owned
+endpoint path publishes the port and capability token. The CLI's own Unix
+daemon sockets live under the system temporary directory, which the OS and
+other tools may clean at any time, so they are never part of the endpoint.
 No Portal JSON-RPC or model protocol is translated here.
 """
 from __future__ import annotations
@@ -49,39 +52,35 @@ def _read_endpoint(path):
     return data
 
 
-def unix_socket_path(path, *, platform=None):
-    """Keep macOS AF_UNIX addresses below sun_path's byte limit.
-
-    Long logical endpoints retain instance/account isolation through a digest.
-    The host creates the hashed leaf privately before the CLI binds to it.
-    Do not use TMPDIR: launchd and interactive clients can have different ones.
-    """
-    path = Path(path)
-    if _platform(platform) == "darwin" and len(os.fsencode(path)) >= 104:
-        identity = hashlib.sha256(os.fsencode(path.absolute())).hexdigest()[:32]
-        # macOS /tmp is a system symlink to /private/tmp. Resolve that trusted
-        # root only; the private leaf must still reject symlinks/foreign owners.
-        return Path("/tmp").resolve() / f"tfi-codex-{os.getuid()}-{identity}" / "rpc.sock"
-    return path
-
-
-def connect_transport(path, *, timeout=15.0, platform=None):
+def connect_transport(path, *, timeout=15.0):
     """Return an authenticated WebSocket, closing the socket on every failure."""
-    windows = _platform(platform) == "win32"
-    record = _read_endpoint(path) if windows else None
-    address = None if windows else unix_socket_path(path, platform=platform)
-    if not windows and address != Path(path):
-        ensure_private_directory(address.parent)
-    connection = socket.socket(socket.AF_INET if windows else socket.AF_UNIX, socket.SOCK_STREAM)
+    record = _read_endpoint(path)
+    connection = socket.create_connection(("127.0.0.1", record["port"]), timeout=timeout)
     try:
-        connection.settimeout(timeout)
-        connection.connect(("127.0.0.1", record["port"]) if record else str(address))
-        transport = WebSocketTransport(connection, bearer_token=record["token"] if record else None)
+        transport = WebSocketTransport(connection, bearer_token=record["token"])
         connection.settimeout(None)
         return transport
     except BaseException:
         connection.close()
         raise
+
+
+def _publish(descriptor, record):
+    """Publish the descriptor, replacing an earlier Unix-socket generation.
+
+    Such a service left a socket, or an alias to the CLI's temp daemon socket,
+    at the endpoint. Private-file replacement refuses those types by design, so
+    remove them only when they belong to this user; regular files keep the
+    private-file ownership checks.
+    """
+    try:
+        previous = descriptor.lstat()
+    except FileNotFoundError:
+        previous = None
+    if (previous is not None and (stat.S_ISLNK(previous.st_mode) or stat.S_ISSOCK(previous.st_mode))
+            and (os.name == "nt" or previous.st_uid == os.getuid())):
+        descriptor.unlink()
+    atomic_write_private_bytes(descriptor, json.dumps(record).encode())
 
 
 def _codex_command(binary: Path, *, platform=None) -> list[str]:
@@ -99,35 +98,19 @@ def _codex_command(binary: Path, *, platform=None) -> list[str]:
 
 def run_host(path, binary, account_home, stop_event, *, platform=None, startup_timeout=90.0,
              config_overrides=(), extra_env=None):
-    windows = _platform(platform) == "win32"
     path, binary, account_home = Path(path), Path(binary), Path(account_home)
-    if not windows:
-        path = unix_socket_path(path, platform=platform)
     if not binary.is_absolute() or not binary.is_file():
         raise ValueError("Codex executable must be an existing absolute path")
     ensure_private_directory(account_home)
     from .execution.codex_rollout_index import prepare_account_index
     prepare_account_index(account_home)
-    if not windows:
-        ensure_private_directory(path.parent)
-    previous_identity = None
-    if not windows:
-        try:
-            previous = path.lstat()
-            previous_identity = (previous.st_dev, previous.st_ino)
-        except FileNotFoundError:
-            pass
-    token = secrets.token_hex(32) if windows else None
-    # Do not expose the native socket until fresh SQLite schemas have received
-    # their relative-path writer rules. Existing account processes stay live.
-    startup_path = None if windows else unix_socket_path(path.with_name("." + secrets.token_hex(4)), platform=platform)
-    if startup_path is not None:
-        ensure_private_directory(startup_path.parent)
-    command = _codex_command(binary, platform=platform) + ["app-server", "--listen", "ws://127.0.0.1:0" if windows else f"unix://{startup_path}"]
+    descriptor = rendezvous_path(path)
+    ensure_private_directory(descriptor.parent)
+    token = secrets.token_hex(32)
+    command = _codex_command(binary, platform=platform) + ["app-server", "--listen", "ws://127.0.0.1:0"]
     for override in config_overrides:
         command += ["-c", override]
-    if windows:
-        command += ["--ws-auth", "capability-token", "--ws-token-sha256", hashlib.sha256(token.encode()).hexdigest()]
+    command += ["--ws-auth", "capability-token", "--ws-token-sha256", hashlib.sha256(token.encode()).hexdigest()]
     env = dict(os.environ, CODEX_HOME=str(account_home))
     env.update(extra_env or {})
     from management_common.portal_network import host_routed_environment
@@ -135,7 +118,6 @@ def run_host(path, binary, account_home, stop_event, *, platform=None, startup_t
                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     addresses = queue.Queue(maxsize=1)
     published = False
-    unix_identity = None
 
     def drain():
         for line in iter(lambda: process.stderr.readline(8192), ""):
@@ -155,41 +137,22 @@ def run_host(path, binary, account_home, stop_event, *, platform=None, startup_t
         while not stop_event.is_set():
             if process.poll() is not None:
                 raise RuntimeError(f"Codex app-server exited during startup ({process.returncode})")
-            if windows:
-                try:
-                    port = addresses.get_nowait()
-                except queue.Empty:
-                    port = None
-                if port is not None:
-                    prepare_account_index(account_home)
-                    record = {"schema": _SCHEMA, "host": "127.0.0.1", "port": port, "token": token}
-                    # Verify authentication before advertising readiness. An old
-                    # CLI lacking capability-token support fails closed.
-                    with socket.create_connection(("127.0.0.1", port), timeout=15) as probe:
-                        WebSocketTransport(probe, bearer_token=token).close()
-                    atomic_write_private_bytes(rendezvous_path(path), json.dumps(record).encode())
-                    published = True
-                    break
-            else:
-                try:
-                    st = startup_path.lstat()
-                    identity = (st.st_dev, st.st_ino)
-                    native_alias = (stat.S_ISLNK(st.st_mode)
-                                    and startup_path.is_socket()
-                                    and startup_path.stat().st_uid == os.getuid()
-                                    and startup_path.resolve().parent.stat().st_uid == os.getuid()
-                                    and not startup_path.resolve().parent.stat().st_mode & 0o022)
-                    if (stat.S_ISSOCK(st.st_mode) or native_alias) and identity != previous_identity:
-                        prepare_account_index(account_home)
-                        # Never mistake an earlier service's socket for this
-                        # child's readiness, or remove it on startup failure.
-                        unix_identity = identity
-                        transport = connect_transport(startup_path, platform=platform)
-                        transport.close()
-                        startup_path.replace(path)
-                        break
-                except (FileNotFoundError, ConnectionRefusedError):
-                    pass
+            try:
+                port = addresses.get_nowait()
+            except queue.Empty:
+                port = None
+            if port is not None:
+                # Do not advertise the endpoint until fresh SQLite schemas have
+                # received their relative-path writer rules.
+                prepare_account_index(account_home)
+                record = {"schema": _SCHEMA, "host": "127.0.0.1", "port": port, "token": token}
+                # Verify authentication before advertising readiness. A CLI
+                # lacking capability-token support fails closed.
+                with socket.create_connection(("127.0.0.1", port), timeout=15) as probe:
+                    WebSocketTransport(probe, bearer_token=token).close()
+                _publish(descriptor, record)
+                published = True
+                break
             if time.monotonic() >= deadline:
                 raise TimeoutError("Codex app-server did not become ready")
             stop_event.wait(0.05)
@@ -204,21 +167,13 @@ def run_host(path, binary, account_home, stop_event, *, platform=None, startup_t
         finally:
             reader.join(2)
             process.stderr.close()
-            if windows and published:
+            if published:
+                # A successor may already own the endpoint; remove only ours.
                 try:
                     if _read_endpoint(path)["token"] == token:
-                        rendezvous_path(path).unlink(missing_ok=True)
+                        descriptor.unlink(missing_ok=True)
                 except (OSError, ValueError):
                     pass
-            elif unix_identity is not None:
-                try:
-                    st = path.lstat()
-                    if (st.st_dev, st.st_ino) == unix_identity:
-                        path.unlink()
-                except FileNotFoundError:
-                    pass
-            if startup_path is not None:
-                startup_path.unlink(missing_ok=True)
 
 
 def main():

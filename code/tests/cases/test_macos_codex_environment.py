@@ -13,7 +13,6 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
-import tempfile
 import time
 
 import pytest
@@ -79,35 +78,28 @@ def test_launcher_uses_code_owned_entry_and_registered_account(account):
     assert environment["PATH"].split(os.pathsep)[0].endswith("native node")
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable and socket")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable")
 def test_clean_launchd_environment_can_start_npm_entry_and_connect(account):
     from management_portal.service_runtime import component_command, working_directory
     from management_portal.codex_app_server_host import connect_transport
     command, environment = component_command(account, COMPONENT)
-    with tempfile.TemporaryDirectory(prefix="tfi-codex-", dir="/tmp") as short:
-        # macOS has a short AF_UNIX path limit, independent of the test root.
-        endpoint = Path(short) / "one.sock"
-        command[command.index("--socket") + 1] = str(endpoint)
-        cwd = working_directory(account, COMPONENT)
-        broken = subprocess.run(command, cwd=cwd, env={**environment, "PATH": os.defpath},
-                                capture_output=True, text=True, timeout=20)
-        assert broken.returncode != 0 and not endpoint.exists()
-        process = subprocess.Popen(command, cwd=cwd, env=environment,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            deadline = time.monotonic() + 20
-            while not endpoint.exists() and process.poll() is None and time.monotonic() < deadline:
-                time.sleep(.02)
-            assert endpoint.exists(), process.communicate(timeout=1)[1].decode() if process.poll() is not None else "socket never appeared"
-            connect_transport(endpoint, platform="darwin").close()
-            # The host binds Codex to a hidden startup name and renames it to the
-            # endpoint once ready; the stand-in marks the name it bound.
-            ready = lambda: [path for path in Path(short).iterdir() if path.suffix == ".ready"]
-            while not ready() and time.monotonic() < deadline:
-                time.sleep(.02)
-            assert ready()
-        finally:
-            process.terminate()
-            process.communicate(timeout=10)
-        assert process.returncode == 0
-        assert not endpoint.exists()
+    endpoint = Path(command[command.index("--socket") + 1])
+    cwd = working_directory(account, COMPONENT)
+    broken = subprocess.run(command, cwd=cwd, env={**environment, "PATH": os.defpath},
+                            capture_output=True, text=True, timeout=20)
+    assert broken.returncode != 0 and not endpoint.exists()
+    process = subprocess.Popen(command, cwd=cwd, env=environment,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 20
+        while not endpoint.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert endpoint.is_file(), process.communicate(timeout=1)[1].decode() if process.poll() is not None else "endpoint never appeared"
+        # The endpoint is a private descriptor inside the instance runtime.
+        assert endpoint.is_relative_to(account.directory("runtime"))
+        connect_transport(endpoint).close()
+    finally:
+        process.terminate()
+        process.communicate(timeout=10)
+    assert process.returncode == 0
+    assert not endpoint.exists()
