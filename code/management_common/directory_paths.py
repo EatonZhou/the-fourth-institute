@@ -11,6 +11,9 @@ from management_common.filesystem_paths import filesystem_path
 from .instance_manifest import AREAS, current_instance
 
 
+FIXED_ARTIFACT_SCOPES = ('runtime', 'cache')
+
+
 _ASCII_LETTER = re.compile('[a-zA-Z]')
 _ASCII_SWAPCASE = str.maketrans(
     'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ',
@@ -34,15 +37,22 @@ def cleanup_location(value: str | Path) -> str:
         if path.is_relative_to(root):
             relative = path.relative_to(root).as_posix()
             return area + ':' + ('' if relative == '.' else relative)
+    for fixed in FIXED_ARTIFACT_SCOPES:
+        root = instance.directory(fixed)
+        if path.is_relative_to(root):
+            relative = path.relative_to(root).as_posix()
+            return fixed + ':' + ('' if relative == '.' else relative)
     return path.as_posix()
 
 
 def cleanup_path(location: str, *, instance=None) -> Path:
     area, separator, relative = location.partition(':')
-    if separator and area in AREAS:
+    if separator and area in (*AREAS, *FIXED_ARTIFACT_SCOPES):
         from .secure_paths import relative_parts
         parts = relative_parts(relative) if relative else ()
-        return (current_instance() if instance is None else instance).area(area).joinpath(*parts)
+        instance = current_instance() if instance is None else instance
+        root = instance.area(area) if area in AREAS else instance.directory(area)
+        return root.joinpath(*parts)
     return lexical_path(location)
 
 

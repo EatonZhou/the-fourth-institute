@@ -18,7 +18,7 @@ if __package__ in (None, ''):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from management_portal.media_tools import ROOT, directory
+from management_portal.media_tools import ROOT, directory, host_cjk_font
 
 
 def sha(path):
@@ -26,13 +26,16 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def build(tools, bundle):
+def build(tools, bundle, *, font=None):
+    font = font or host_cjk_font()
+    if not font:
+        raise ValueError("Pass a CJK font via --font or install Noto Sans CJK")
     tools = Path(tools)
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         (root/'bin').mkdir(); (root/'lib').mkdir(); (root/'share').mkdir()
         shutil.copy2(tools/'imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2', root/'bin/ffmpeg')
-        shutil.copy2('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', root/'share/font.ttc')
+        shutil.copy2(font, root/'share/font.ttc')
         files = {str(p.relative_to(root)): sha(p) for p in root.rglob('*') if p.is_file()}
         (root/'manifest.json').write_text(json.dumps({'platform':'linux/x86_64','glibc_min':'2.39', 'versions':{'ffmpeg':'9.0.2 imageio build'},'files':files},indent=2))
         with tarfile.open(bundle,'w:gz') as archive:
@@ -61,6 +64,6 @@ def install(bundle, expected, code=ROOT):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(); parser.add_argument('--build-from');parser.add_argument('--bundle',required=True);parser.add_argument('--sha256');parser.add_argument('--code',default=str(ROOT))
+    parser=argparse.ArgumentParser(); parser.add_argument('--build-from');parser.add_argument('--bundle',required=True);parser.add_argument('--sha256');parser.add_argument('--font',type=Path);parser.add_argument('--code',default=str(ROOT))
     args=parser.parse_args()
-    print(build(args.build_from,args.bundle) if args.build_from else install(args.bundle,args.sha256,args.code))
+    print(build(args.build_from,args.bundle,font=args.font) if args.build_from else install(args.bundle,args.sha256,args.code))

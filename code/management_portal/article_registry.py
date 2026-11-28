@@ -205,3 +205,44 @@ def _article_target_path(
     except ValueError as exc:
         raise ValueError("article path escapes the article root") from exc
     return article_root, target
+
+
+def reconcile_legacy_project_roots(old_projects: Path, project_renames: dict[str, str], *, apply: bool) -> dict[str, Any]:
+    """Retire missing Article aliases when their current registered root proves identity.
+
+    This uses the Article registry's writer, preserving the resource identity and
+    updating its directory dependencies in the same transaction.
+    """
+    import os
+    from management_common.instance_manifest import current_instance
+
+    if not old_projects.is_absolute() or old_projects.exists() or old_projects.is_symlink():
+        raise ValueError('Expected the missing former projects area')
+    projects = current_instance().area('projects')
+    result = {'updated': [], 'unresolved': []}
+    with get_registry_store().writer(ARTICLE_COLLECTION) as writer:
+        for article_id, record in writer.documents(ARTICLE_COLLECTION).items():
+            roots = record.get('roots', [])
+            registered = {Path(entry['path']): entry for entry in roots}
+            obsolete = set()
+            for source, entry in registered.items():
+                if not source.is_relative_to(old_projects):
+                    continue
+                parts = source.relative_to(old_projects).parts
+                if not parts or os.path.lexists(source):
+                    result['unresolved'].append(str(source))
+                    continue
+                target = projects / project_renames.get(parts[0], parts[0]) / Path(*parts[1:])
+                current = registered.get(target)
+                if (not current or current.get('primary_file') != entry.get('primary_file')
+                        or record.get('canonical_root') == str(source)):
+                    result['unresolved'].append(str(source))
+                    continue
+                obsolete.add(source)
+            if obsolete:
+                result['updated'].append({'id': article_id, 'removed_aliases': len(obsolete)})
+                if apply:
+                    writer.put(ARTICLE_COLLECTION, article_id, {**record,
+                               'roots': [entry for entry in roots if Path(entry['path']) not in obsolete]})
+    # The resource index reconciles against the committed collection revision.
+    return result

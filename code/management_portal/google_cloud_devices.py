@@ -20,19 +20,24 @@ def settings() -> dict:
     return read_site_config().get("deployment", {}).get("google_cloud_devices", {})
 
 
-def _executable(config: dict, key: str) -> str:
-    path = Path(config.get(key) or "")
+def _executable(key: str) -> str:
+    from management_common.instance_manifest import load
+    instance = load()
+    value = instance.document["dependencies"].get(key)
+    if not value:
+        raise ValueError("Google device CLI is not configured")
+    path = instance.resolve(value)
     if not path.is_absolute() or not path.is_file():
         raise ValueError("Google device CLI is not configured")
     return str(path)
 
 
-def _colab_command(config: dict) -> list[str]:
+def _colab_command() -> list[str]:
     root = portal_path("secrets") / "colab-cli"
     return [
         "/usr/bin/env", f"XDG_DATA_HOME={root}",
         "PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring",
-        _executable(config, "colab_cli"), "--auth", "oauth2",
+        _executable("colab_cli"), "--auth", "oauth2",
         "--config", str(root / "sessions.json"),
     ]
 
@@ -52,7 +57,7 @@ def colab_ssh_command(device_id: str, *remote_command: str) -> list[str]:
     if not session or not remote_command:
         raise ValueError("Colab SSH requires a configured device and an existing session")
     key = portal_path("secrets") / "colab-cli" / "ssh-ed25519"
-    return [*_colab_command(settings()), "ssh", "-s", session, "-i", str(key), "--", *remote_command]
+    return [*_colab_command(), "ssh", "-s", session, "-i", str(key), "--", *remote_command]
 
 
 def change_colab_session(device_id: str, action: str, payload: dict, *, actor: str) -> dict:
@@ -68,7 +73,7 @@ def change_colab_session(device_id: str, action: str, payload: dict, *, actor: s
     if start and hardware not in ("CPU", "T4", "L4", "G4", "A100", "H100"):
         raise ValueError("Choose a supported Colab accelerator or CPU")
 
-    cli = _colab_command(settings())
+    cli = _colab_command()
     lock = portal_path("secrets") / "colab-cli" / "session-action.lock"
     with lock.open("a+b") as stream, lock_stream(stream):
         status = _read([*cli, "status", "-s", session])
@@ -102,7 +107,7 @@ def _read(command: list[str], *, env: dict | None = None, timeout: int = 12) -> 
 
 def read_status(config: dict, kind: str) -> dict:
     if kind == "google_colab":
-        output = _read([*_colab_command(config), "usage"])
+        output = _read([*_colab_command(), "usage"])
         values = {}
         for field, pattern, cast in (
             ("compute_units", r"Current balance:\s*([\d.]+) compute units", float),
@@ -121,7 +126,7 @@ def read_status(config: dict, kind: str) -> dict:
         "--config", str(portal_path("secrets") / "colab-drive.conf"),
         "--retries", "1", "--low-level-retries", "1", "about", "colab_drive:", "--json",
     ]
-    with drive_transfer(dict(os.environ), route, _executable(config, "rclone")) as (binary, env):
+    with drive_transfer(dict(os.environ), route, _executable("rclone")) as (binary, env):
         data = json.loads(_read([binary, *args], env=env))
     return {
         field: data[key]
@@ -133,7 +138,7 @@ def read_status(config: dict, kind: str) -> dict:
 def active_drive_transfers():
     """Read the scoped gateway summary; None denotes unavailable telemetry."""
     try:
-        result = subprocess.run(["/usr/local/bin/portal-drive-archive", "stats"],
+        result = subprocess.run([_executable("drive_archive"), "stats"],
                                 capture_output=True, timeout=4, check=True)
         rows = json.loads(result.stdout)["transfers"]
         if not isinstance(rows, list):

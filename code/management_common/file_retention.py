@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from functools import wraps
 
-from .directory_retention import RetentionStore, enqueue_directory_cleanup, utc_now
+from .directory_retention import RetentionStore, automatic_cache_owner, enqueue_directory_cleanup, utc_now
 from .directory_paths import cleanup_location
 from .process_observation import process_identity, process_is_alive
 from .lifetime_execution_lease import execution_lease
@@ -34,7 +34,7 @@ def cache_file(path, *, group, owner_id=None):
     location = cleanup_location(path.absolute())
     from .cache_retention_lock import cache_lease
     with cache_lease(path, shared=True):
-        store.declare(path.absolute(), category='cache', owner_id=owner_id or 'cache:' + sha256(location.encode()).hexdigest(),
+        store.declare(path.absolute(), category='cache', owner_id=owner_id or automatic_cache_owner(location),
                       cache_group=group)
         try:
             yield

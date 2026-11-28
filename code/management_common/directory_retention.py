@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import os
 from uuid import uuid4
 
 from .directory_cleanup_store import get_directory_cleanup_store
-from .directory_paths import DirectoryComparison, cleanup_location, cleanup_path, contains, lexical_path
+from .directory_paths import (FIXED_ARTIFACT_SCOPES, DirectoryComparison, cleanup_location,
+                              cleanup_path, contains, lexical_path)
 from .instance_manifest import AREAS, current_instance
 from .portal_database import portal_database
 
@@ -69,6 +71,7 @@ def _tree_location_filter(roots, instance, comparison):
     for root in roots:
         prefix = comparison.case_sensitive_prefix(root)
         exact.add(prefix.as_posix())
+        exact.add(cleanup_location(prefix))
         for area in AREAS:
             area_root = instance.area(area)
             if area_root.is_relative_to(prefix):
@@ -124,7 +127,54 @@ def relocate_artifacts(connection, relocate):
             queue.assert_available(cleanup_path(location), connection=connection)
             connection.execute(f'UPDATE {table} SET location=%s WHERE location=%s',
                                (location, row['location']))
+            refresh_artifact(connection, row['location'])
             refresh_artifact(connection, location)
+
+
+def automatic_cache_owner(location):
+    return 'cache:' + sha256(location.encode()).hexdigest()
+
+
+def _rebase_fixed_artifact(connection, table, old, target):
+    from .directory_dependencies import prepare_write
+    prepare_write(connection)
+    source = connection.execute(f'SELECT * FROM {table} WHERE location=%s FOR UPDATE', (old,)).fetchone()
+    if not source:
+        return
+    owner = source['owner_id']
+    if source['category'] == 'cache' and owner == automatic_cache_owner(old):
+        owner = automatic_cache_owner(target)
+    existing = connection.execute(f'SELECT * FROM {table} WHERE location=%s FOR UPDATE', (target,)).fetchone()
+    if existing:
+        if (source['category'] != 'cache' or existing['category'] != 'cache'
+                or existing['owner_id'] != owner or existing['cache_group'] != source['cache_group']
+                or existing['test_run_id'] != source['test_run_id']):
+            raise ValueError(f'Conflicting artifact declarations for {target}')
+        if source['last_access'] > existing['last_access']:
+            connection.execute(f'UPDATE {table} SET last_access=%s,bytes=%s WHERE location=%s',
+                               (source['last_access'], source['bytes'], target))
+        connection.execute(f'DELETE FROM {table} WHERE location=%s', (old,))
+    else:
+        connection.execute(f'UPDATE {table} SET location=%s, owner_id=%s WHERE location=%s', (target, owner, old))
+    refresh_artifact(connection, target)
+
+
+def migrate_fixed_artifacts(*, apply=False):
+    """Use the retention owner lock and preserve declarations and retention clocks."""
+    store = RetentionStore()
+    instance = current_instance()
+    roots = [instance.directory(scope).as_posix() for scope in FIXED_ARTIFACT_SCOPES]
+    prefixes = [root + '/' for root in roots]
+    with store.database.transaction() as connection:
+        store.queue.lock(connection)
+        rows = connection.execute(f'SELECT location FROM {store.table} WHERE location=ANY(%s::text[]) '
+                                  'OR EXISTS (SELECT 1 FROM unnest(%s::text[]) AS p(prefix) '
+                                  'WHERE starts_with(location,p.prefix)) ORDER BY location', (roots, prefixes)).fetchall()
+        if apply:
+            for row in rows:
+                old = row['location']
+                _rebase_fixed_artifact(connection, store.table, old, cleanup_location(old))
+    return len(rows)
 
 
 class RetentionStore:
@@ -181,6 +231,8 @@ class RetentionStore:
             self.queue.assert_available(path, connection=conn)
             from .directory_dependencies import prepare_write
             prepare_write(conn)
+            if location.partition(':')[0] in FIXED_ARTIFACT_SCOPES:
+                _rebase_fixed_artifact(conn, self.table, lexical_path(path).as_posix(), location)
             prior = conn.execute(f'SELECT owner_id,category FROM {self.table} WHERE location=%s', (location,)).fetchone()
             if prior:
                 if (prior['owner_id'], prior['category']) != (owner_id, category):

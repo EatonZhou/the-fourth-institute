@@ -34,7 +34,14 @@ def resolve_route(requested: str | None = None) -> str:
 
 
 def _settings() -> dict:
-    return read_site_config().get("deployment", {}).get("transfer_network", {})
+    from management_common.instance_manifest import load
+    instance = load()
+    config = dict(read_site_config().get("deployment", {}).get("transfer_network", {}))
+    config.pop("direct_rclone_program", None)
+    reference = instance.document['dependencies'].get('direct_rclone_program')
+    if reference:
+        config['direct_rclone_program'] = str(instance.resolve(reference))
+    return config
 
 
 @contextmanager

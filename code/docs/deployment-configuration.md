@@ -4,7 +4,7 @@
 
 | 文件 | 归属 |
 | --- | --- |
-| `instance.json` | 清单：身份、部署（代码根与网页端口）、网络、服务名前缀与组件、数据绑定的依赖（PostgreSQL、备份程序）、区域位置 |
+| `instance.json` | 清单：身份、部署（代码根与网页端口）、网络、服务名前缀与组件、数据绑定的依赖（PostgreSQL、备份程序）及主机工具和磁盘监控位置、区域位置 |
 | `site.json` | 站点设置：认证、备份、Provider、Pulse、通知等功能设置，不含路径 |
 | `secrets/` | 数据库连接（`postgres.env`）、签名密钥、外部服务凭据、私密代理设置 |
 
@@ -15,6 +15,16 @@
 `load()` 读取并校验核心配置：身份、部署、核心端口、服务清单结构与存储位置。程序定义和附加监听配置按服务归属校验，`service_code()`、`service_environment()`、`service_program()` 与 `listener()` 在使用选定服务时执行对应检查；一个服务的定义错误不阻断无关页面或其他服务启动。配置写入前使用 `validate()` 校验整个候选清单，拒绝未注册的程序或监听、缺失程序的附加组件、不完整定义、非法路径及端口冲突。实例状态返回按组件归属的 `configuration_errors`，保留核心页面和停服入口。
 
 运行时路径读取通过 `instance_manifest.current_instance()` 复用已校验的核心配置，`portal_paths` 与登记位置解析共用此入口。每次读取核对所选实例及清单文件的身份、修改时间、变更时间与大小，修改、替换、删除或切换实例立即使旧版本失效；清单不能是软链接。此复用只保存配置，文件遍历、资源授权、个人空间边界和正文仍按各自领域的当前事实检查。
+
+## 主机工具和磁盘监控
+
+`instance.json` 的 `dependencies` 登记 `rclone`、`direct_rclone_program`、`colab_cli`、`drive_archive` 和可选的 `disk_resources`。工具可使用区域引用或规范绝对路径。磁盘监控的本机路径和 SSH 配置使用相同的规则，远端磁盘路径按远端主机的路径填写。站点功能开关、Colab 会话名和传输网络路由保留在 `site.json`。
+
+升级有旧配置的实例时，先让运行组件加载支持这些字段的清单校验代码，再运行 `scripts/migrate_site_dependencies.py prepare`。可用 `--colab-cli` 和 `--drive-archive` 指定已就绪的程序。切换到读取清单的新版本后，运行同一脚本的 `finish` 清除 `site.json` 中迁移过的字段。两阶段都可重试。
+
+Article 排版依赖属于代码层。运行目标部署的 `scripts/install_article_tooling` 安装 TeX 和 TexLab，安装器把两者分别放在该代码目录的 `dependencies/article/` 下的版本目录中。可用 `scripts/bootstrap_portal doctor article --tools-only` 检查。Dev 与 Release 分别准备其代码目录的依赖。
+
+Portal 移动 Workspace 时处理其 Python 环境中的旧路径。管理员在 Portal 外离线搬迁已有目录后，可运行 `python3 code/scripts/relocate_workspace_venvs.py <旧绝对路径> <新绝对路径>` 修复其中的虚拟环境。
 
 ## 附加服务注册
 

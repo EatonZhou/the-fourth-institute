@@ -105,7 +105,9 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
                          'target_path': target_path, 'previous_target_path': row['target_path']})
     if relocate:
         invocations = f'"{_database_schema("lineage")}".lineage_handoff_invocations'
-        for row in connection.execute(f'SELECT edge_id,cwd FROM {invocations} WHERE cwd IS NOT NULL FOR UPDATE').fetchall():
+        for row in connection.execute(f'SELECT edge_id,cwd FROM {invocations} WHERE cwd IS NOT NULL'
+                + (' AND edge_id=%s' if handoff_id else '') + ' FOR UPDATE',
+                (handoff_id,) if handoff_id else ()).fetchall():
             after = mapped(row['cwd'])
             if after != row['cwd']:
                 connection.execute(f'UPDATE {invocations} SET cwd=%s WHERE edge_id=%s', (after, row['edge_id']))
@@ -129,8 +131,37 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
     return receipts
 
 
-def relocate_references(connection, source, target):
+def relocate_references(connection, source, target, *, workspace_ids=()):
+    """Discover affected edges under the move reservation, then lock just those edges."""
     from management_portal.directory_move_owner import relocated
-    return synchronize(connection, relocate=lambda value: relocated(value, source, target))
+    def mapped(value):
+        return relocated(value, source, target)
 
-
+    items, work, edges = _tables()
+    if connection.execute('SELECT to_regclass(%s)', (items,)).fetchone()[0] is None:
+        return []
+    ids = set(workspace_ids)
+    affected = set()
+    for row in connection.execute(
+        f'SELECT i.edge_id,i.source_workspace_id,i.target_workspace_id,i.source_path,i.target_path,'
+        f'i.transfer_parameters_json FROM {items} i JOIN {edges} e USING(edge_id) WHERE e.deleted_at IS NULL'
+    ):
+        parameters = json_value(row['transfer_parameters_json']) if row['transfer_parameters_json'] else {}
+        if (ids.intersection((row['source_workspace_id'], row['target_workspace_id']))
+                or any(mapped(row[k]) != row[k] for k in ('source_path', 'target_path'))
+                or transform(parameters, mapped) != parameters):
+            affected.add(row['edge_id'])
+    for row in connection.execute(f'SELECT edge_id,progress_json FROM {work}'):
+        for entry in json_value(row['progress_json']).get('items', []):
+            current = entry.get('target') or {}
+            result = entry.get('result') or {}
+            if (ids.intersection((current.get('workspace_id'), result.get('target_workspace_id')))
+                    or mapped(current.get('path')) != current.get('path') or transform(result, mapped) != result):
+                affected.add(row['edge_id'])
+                break
+    invocations = f'"{_database_schema("lineage")}".lineage_handoff_invocations'
+    for row in connection.execute(f'SELECT edge_id,cwd FROM {invocations} WHERE cwd IS NOT NULL'):
+        if mapped(row['cwd']) != row['cwd']:
+            affected.add(row['edge_id'])
+    return [receipt for edge in sorted(affected)
+            for receipt in synchronize(connection, handoff_id=edge, relocate=mapped)]

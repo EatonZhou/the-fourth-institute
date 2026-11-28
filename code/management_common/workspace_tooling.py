@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -106,25 +107,27 @@ def _project_request(project, workspace):
     return requirement, project_root
 
 
-def _relative_python_links(venv, workspace, local):
-    if not (venv / 'pyvenv.cfg').is_file() or not venv.resolve().is_relative_to(workspace):
+def _mark_read_only(version):
+    if os.name == 'nt':
+        return  # NTFS requires special handling to remove a read-only hard link.
+    marker = version / '.portal-readonly'
+    if marker.is_file():
         return
-    for folder in ('bin', 'Scripts'):
-        for entry in sorted((venv / folder).glob('python*')):
-            if not entry.is_symlink() or not os.path.isabs(os.readlink(entry)):
-                continue
-            target = entry.resolve()
-            if not target.is_relative_to(local):
-                continue
-            # Atomically replace only uv's absolute interpreter links.
-            with tempfile.TemporaryDirectory(prefix='.portal-link-', dir=entry.parent) as stage:
-                link = Path(stage) / entry.name
-                link.symlink_to(os.path.relpath(target, entry.parent))
-                link.replace(entry)
+    for directory, _, files in os.walk(version, followlinks=False):
+        for name in files:
+            path = Path(directory) / name
+            mode = path.lstat().st_mode
+            if stat.S_ISREG(mode) and mode & 0o222:
+                path.chmod(mode & ~0o222)
+    marker.touch()
 
 
 def _install_shared(uv, shared, local, env, requests, options, project):
     shared.mkdir(parents=True, exist_ok=True)
+    if shared.resolve() != shared:
+        raise ValueError(f'Redirected instance Python repository: {shared}')
+    if shared.stat().st_dev != local.parent.stat().st_dev:
+        raise ValueError(f'Workspace and instance Python are on different filesystems: {local.parent}; {shared}')
     if local.resolve() != local:
         raise ValueError(f'Redirected Workspace Python directory: {local}')
     shared_env = {**env, 'UV_PYTHON_INSTALL_DIR': str(shared)}
@@ -147,6 +150,7 @@ def _install_shared(uv, shared, local, env, requests, options, project):
             if not interpreter.is_relative_to(shared):
                 raise ValueError(f'Expected a shared managed interpreter: {interpreter}')
             version = shared / interpreter.relative_to(shared).parts[0]
+            _mark_read_only(version)
             _link_tree(version, local / version.name)
             if not os.path.samefile(interpreter, local / interpreter.relative_to(shared)):
                 raise ValueError(f'Workspace interpreter is not linked to the shared version: {version.name}')
@@ -154,6 +158,7 @@ def _install_shared(uv, shared, local, env, requests, options, project):
 
 def run_uv(arguments: list[str]) -> int:
     from management_common.instance_manifest import load
+    from management_common.workspace_venv_relocation import reconcile_environment
     options, words = _options(arguments)
     cwd = Path.cwd().resolve()
     directory = (cwd / (options.get('--directory') or os.environ.get('UV_WORKING_DIR') or '.')).resolve()
@@ -168,9 +173,16 @@ def run_uv(arguments: list[str]) -> int:
     env.pop('UV_NO_MANAGED_PYTHON', None)
     command = words[:1]
     explicit_install = words[:2] == ['python', 'install']
-    prepares_environment = explicit_install or command in (['venv'], ['sync'], ['run'], ['lock'], ['tool'], ['pip'])
+    prepares_environment = explicit_install or command in (['venv'], ['sync'], ['run'], ['lock']) or words[:2] in (['tool', 'install'], ['tool', 'run'])
     if not prepares_environment or any(flag in options for flag in ('--help', '-h', '--version', '-V')):
         return subprocess.call([uv, *arguments], env=env)
+    if workspace == project and os.environ.get('PORTAL_RESIDENT_WORKSPACE'):
+        owned = Path(os.environ['PORTAL_RESIDENT_WORKSPACE']).resolve()
+        if not project.is_relative_to(owned) and not any(
+            project.is_relative_to(Path(value).resolve()) for name, value in os.environ.items()
+            if name.startswith('PORTAL_WORKSPACE_') and Path(value).is_absolute()
+        ):
+            raise ValueError(f'Choose a Workspace bound to this Resident: {project}')
     if any(flag in options for flag in ('--no-managed-python', '--system', '--install-dir', '-i')):
         raise ValueError('Resident uv requires a Workspace-managed Python installation')
     if explicit_install and any(flag in options for flag in ('--reinstall', '-r', '--upgrade', '-U')):
@@ -195,12 +207,19 @@ def run_uv(arguments: list[str]) -> int:
     if command in (['venv'], ['sync'], ['run']):
         env.pop('VIRTUAL_ENV', None)
         env.pop('CONDA_PREFIX', None)
-    result = subprocess.call([uv, *arguments], env=env)
+    effective = list(arguments)
+    if command == ['venv']:
+        env['UV_VENV_RELOCATABLE'] = 'true'
+    if explicit_install and len(words) == 2 and managed_requests:
+        effective.extend(managed_requests)
+    result = subprocess.call([uv, *effective], env=env)
     if result == 0:
         if command == ['venv']:
-            _relative_python_links(directory / (words[1] if len(words) > 1 else '.venv'), workspace, local)
+            venv = (directory / (words[1] if len(words) > 1 else '.venv')).resolve()
+            reconcile_environment(venv, source=workspace, target=workspace)
         elif command in (['sync'], ['run']):
-            _relative_python_links(project_root / env.get('UV_PROJECT_ENVIRONMENT', '.venv'), workspace, local)
+            venv = (project_root / env.get('UV_PROJECT_ENVIRONMENT', '.venv')).resolve()
+            reconcile_environment(venv, source=workspace, target=workspace)
         elif explicit_install:
             _relative_python_links_for_bin(Path(env['UV_PYTHON_BIN_DIR']), workspace, local)
     return result

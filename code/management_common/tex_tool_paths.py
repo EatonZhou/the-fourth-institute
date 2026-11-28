@@ -18,5 +18,5 @@ def tinytex_bin_dirs(home=None):
     return tuple(sorted(path for path in (tinytex_root(home) / 'bin').glob('*') if path.is_dir()))
 
 
-def texlab_bin(home=None):
-    return tool_home(home) / ('texlab-' + TEXLAB_VERSION) / 'bin'
+def texlab_bin(home=None, *, version=TEXLAB_VERSION):
+    return tool_home(home) / ('texlab-' + version) / 'bin'

@@ -9,6 +9,9 @@ def test_quota_and_shared_accounting_use_same_link_contract(tmp_path):
     (left / 'shared').write_bytes(b'12345')
     os.link(left / 'shared', right / 'shared')
     (left / 'escape').symlink_to(right, target_is_directory=True)
+    (left / 'private-alias').symlink_to('private')
+    (left / 'data').mkdir()
+    (left / 'data' / 'second-alias').symlink_to('../private')
     assert workspace_usage(left)['bytes'] == 3
     assert workspace_usage(right)['bytes'] == 0
     report = shared_usage([left, right, tmp_path])

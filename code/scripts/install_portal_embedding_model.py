@@ -19,10 +19,6 @@ REVISION = "faf4aa4225822f3bc6376869cb1164e8e3feedd0"
 REPOSITORY = "Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"
 FILES = ("model_optimized.onnx", "tokenizer.json", "config.json", "tokenizer_config.json", "special_tokens_map.json")
 MODEL_SHA256 = "634d0f66c29dc934c8fa72b8a4fe91dd4d420a22f1d82a241058d4316e659a99"
-LEGACY_CACHE = Path(
-    "/data/weight/fastembed/models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/"
-    f"snapshots/{REVISION}"
-)
 
 
 def valid_file(path: Path, name: str) -> bool:
@@ -37,7 +33,7 @@ def valid_file(path: Path, name: str) -> bool:
     return digest.hexdigest() == MODEL_SHA256
 
 
-def install(destination: Path | None = None) -> Path:
+def install(destination: Path | None = None, *, cache: Path | None = None) -> Path:
     destination = destination or model_directory()
     destination.mkdir(parents=True, exist_ok=True)
     for name in FILES:
@@ -46,8 +42,8 @@ def install(destination: Path | None = None) -> Path:
             continue
         temporary = destination / f".{name}.{os.getpid()}.download"
         try:
-            cached = LEGACY_CACHE / name
-            if cached.is_file():
+            cached = cache / name if cache else None
+            if cached is not None and cached.is_file():
                 shutil.copyfile(cached, temporary)
             else:
                 url = f"https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{name}"
@@ -63,4 +59,8 @@ def install(destination: Path | None = None) -> Path:
 
 
 if __name__ == "__main__":
-    print(f"Resident embedding model ready: {install()}")
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cache', type=Path, help='Optional existing model snapshot')
+    args = parser.parse_args()
+    print(f"Resident embedding model ready: {install(cache=args.cache)}")

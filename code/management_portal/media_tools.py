@@ -23,6 +23,19 @@ def executable(name, setting):
     return str(candidate)
 
 
+def host_cjk_font():
+    matcher = shutil.which('fc-match')
+    if not matcher:
+        return None
+    try:
+        result = subprocess.run([matcher, '-f', '%{family}\t%{file}', 'Noto Sans CJK SC'],
+                                text=True, capture_output=True, check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    family, _, path = result.stdout.partition('\t')
+    return path if family.startswith('Noto Sans CJK') and Path(path).is_file() else None
+
+
 def capabilities():
     missing = []
     result = {}
@@ -32,10 +45,10 @@ def capabilities():
         except RuntimeError:
             missing.append(name)
     managed_font = directory() / 'share/font.ttc'
-    font = os.environ.get("TFI_HOME_REPORT_FONT") or (str(managed_font) if managed_font.is_file() else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
-    if not Path(font).is_file():
+    font = os.environ.get("TFI_HOME_REPORT_FONT") or (str(managed_font) if managed_font.is_file() else host_cjk_font())
+    if not font or not Path(font).is_file():
         missing.append("CJK font / TFI_HOME_REPORT_FONT")
-    return {"available": not missing, "missing": missing, "font": font, **result}
+    return {"available": not missing, "missing": missing, "font": font or "", **result}
 
 
 def run(args, **kwargs):

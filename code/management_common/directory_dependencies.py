@@ -9,6 +9,7 @@ import json
 
 from .directory_paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
 from .portal_database import _database_schema
+from .instance_manifest import current_instance
 
 
 class DirectoryDependenciesMissing(RuntimeError):
@@ -40,7 +41,12 @@ def path_keys(path):
     # A conservative candidate index, independent of changing native case
     # flags. Native DirectoryComparison makes the final membership decision.
     path = lexical_path(path)
-    return path.as_posix().casefold(), [p.as_posix().casefold() for p in (path, *path.parents)]
+    instance = current_instance()
+    from .directory_paths import FIXED_ARTIFACT_SCOPES
+    roots = {instance.directory(scope) for scope in FIXED_ARTIFACT_SCOPES}
+    ancestors = [cleanup_location(p).casefold() if any(p.is_relative_to(root) for root in roots)
+                 else p.as_posix().casefold() for p in (path, *path.parents)]
+    return ancestors[0], ancestors
 
 
 def initialize(connection):
@@ -172,9 +178,14 @@ def _write_entries(connection, kind, object_id, entries):
 
 def overlaps(connection, path, *, comparison, kinds=None):
     key, ancestors = path_keys(path)
+    native = lexical_path(path)
+    legacy_key = native.as_posix().casefold()
+    # Keep in-flight legacy claims discoverable until their owners settle them.
+    if key != legacy_key:
+        ancestors += [item.as_posix().casefold() for item in (native, *native.parents)]
     rows = connection.execute(f'SELECT * FROM {schema()}.directory_dependencies '
-        'WHERE (path_key=ANY(%s::text[]) OR ancestors @> ARRAY[%s]::text[]) '
-        'AND (%s::text[] IS NULL OR kind=ANY(%s::text[]))', (ancestors, key, kinds, kinds)).fetchall()
+        'WHERE (path_key=ANY(%s::text[]) OR ancestors @> ARRAY[%s]::text[] OR ancestors @> ARRAY[%s]::text[]) '
+        'AND (%s::text[] IS NULL OR kind=ANY(%s::text[]))', (ancestors, key, legacy_key, kinds, kinds)).fetchall()
     return [dict(row) for row in rows if comparison.overlaps(path, cleanup_path(row['location']))]
 
 

@@ -627,3 +627,23 @@ def test_active_cache_builder_is_not_evicted_and_does_not_block_other_cleanup(tm
     assert retention.sweep(cache_capacities={'article': 0})['queued'] == 1
     retention.queue.run_pending()
     assert not active.exists()
+
+
+def test_fixed_artifact_uses_relative_scope_for_declaration_and_index(isolated_portal_case):
+    from management_common import directory_dependencies as deps
+    from management_common.directory_retention import RetentionStore
+    from management_common.instance_manifest import current_instance
+    from management_common.portal_database import portal_database
+
+    with isolated_portal_case():
+        path = current_instance().directory('cache') / 'test-render' / 'draft.pdf'
+        store = RetentionStore()
+        with portal_database(schema='directory_lifecycle').transaction() as connection:
+            deps.initialize(connection)
+        store.declare(path, category='cache', owner_id='test-article')
+        with store.database.read() as connection:
+            row = connection.execute(f'SELECT location FROM {store.table} WHERE owner_id=%s', ('test-article',)).fetchone()
+            assert row['location'] == 'cache:test-render/draft.pdf'
+            row = connection.execute(f'SELECT object_id,location,path_key FROM {deps.schema()}.directory_dependencies '
+                                     'WHERE owner_id=%s', ('test-article',)).fetchone()
+            assert {row['object_id'], row['location'], row['path_key']} == {'cache:test-render/draft.pdf'}

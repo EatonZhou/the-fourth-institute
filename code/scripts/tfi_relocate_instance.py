@@ -64,8 +64,14 @@ def migrate_references(old_root, new_root):
     # The installer has stopped every client. Use the same native dependency
     # owner as ordinary moves, including Git's forward and reverse pointers.
     # Any failure leaves the installer's durable relocation record incomplete.
+    from management_common.workspace_venv_relocation import reconcile_moved_workspaces
+    from management_common.instance_manifest import AREAS, current_instance
+    instance = current_instance()
+    moved = Path(new_root)
+    python_paths = sum(reconcile_moved_workspaces(Path(old_root) / root.relative_to(moved), root)
+                       for root in map(instance.area, AREAS) if root.is_relative_to(moved))
     sessions = reconcile_dependencies(Path(old_root), Path(new_root))
-    return {'database': database.report(), 'provider_sessions': sessions}
+    return {'database': database.report(), 'provider_sessions': sessions, 'python_paths': python_paths}
 
 
 def relocate(instance, target):

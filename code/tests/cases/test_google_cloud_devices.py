@@ -1,4 +1,12 @@
 from pathlib import Path
+from types import SimpleNamespace
+import pytest
+
+@pytest.fixture(autouse=True)
+def manifest_programs(monkeypatch):
+    instance = SimpleNamespace(document={"dependencies": {"colab_cli": "/opt/colab", "rclone": "/opt/rclone", "drive_archive": "/opt/archive"}}, resolve=Path, site_settings=lambda: {})
+    monkeypatch.setattr("management_common.instance_manifest.load", lambda: instance)
+
 
 from management_portal import google_cloud_devices
 
@@ -45,7 +53,7 @@ def test_colab_actions_share_session_and_respect_device_permission(monkeypatch, 
     (tmp_path / "colab-cli").mkdir()
     monkeypatch.setattr(google_cloud_devices, "portal_path", lambda _: tmp_path)
     monkeypatch.setattr(google_cloud_devices, "settings", lambda: {"compute_device_id": device})
-    monkeypatch.setattr(google_cloud_devices, "_colab_command", lambda _: ["colab"])
+    monkeypatch.setattr(google_cloud_devices, "_colab_command", lambda: ["colab"])
     monkeypatch.setattr(permission_system, "allows", lambda actor, _, args:
                         actor in ("alice", "bob") and args["resource_id"] == device)
     monkeypatch.setattr(permission_system, "allows_roles", lambda actor, roles:

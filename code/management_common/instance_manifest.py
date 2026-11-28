@@ -307,6 +307,8 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
         raise ValueError("PostgreSQL dependency requires bin, lib and share")
     for value in postgres.values():
         absolute_path(value)
+    if "backup" in dependencies:
+        absolute_path(dependencies["backup"])
     areas = _object(doc.get("areas", {}), "areas")
     if areas.keys() - set(AREAS):
         raise ValueError("Unknown data area")
@@ -314,7 +316,7 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
         absolute_path(value)
     instance = InstanceManifest(root, doc)
     for key, value in dependencies.items():
-        if key not in {"postgres", "disk_resources"}:
+        if key not in {"postgres", "backup", "disk_resources"}:
             instance.resolve(value)
     if "disk_resources" in dependencies:
         if not isinstance(dependencies["disk_resources"], list):

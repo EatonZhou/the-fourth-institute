@@ -14,7 +14,7 @@ from typing import Any
 from pathlib import Path
 from management_common.portal_paths import path as portal_path
 PORTAL_ROOT = Path(__file__).resolve().parents[1]
-from management_common.site_config import read_site_config
+from management_common.instance_manifest import load
 from management_common.clock import utc_now_iso
 
 
@@ -61,44 +61,25 @@ _REFRESHING_KEYS: set[str] = set()
 _REFRESH_DONE: dict[str, threading.Event] = {}
 
 
-def _thor_ssh_config() -> str:
-    for candidate in (
-        Path.home() / ".config/osforagent/thor_ssh_config",
-        Path.home() / ".ssh/thor_robolab_config",
-        Path.home() / ".ssh/config",
-    ):
-        if candidate.is_file():
-            return str(candidate)
-    return str(Path.home() / ".ssh/config")
-
-
 DISK_RESOURCE_POOL: tuple[dict[str, Any], ...] = (
     {
-        "resource_id": "nas_storage",
-        "display_name": "dirty-base",
+        "resource_id": "local_storage",
+        "display_name": "Local",
         "host_label": "local",
         "kind": "local",
-        "paths": ["/", *(str(portal_path(key)) for key in ("projects", "skills", "papers", "lineages", "runtime"))] + (["/data2"] if Path("/data2").exists() else []),
-    },
-    {
-        "resource_id": "thor_storage",
-        "display_name": "Thor",
-        "host_label": "dirtythor0",
-        "kind": "ssh",
-        "ssh_config": _thor_ssh_config(),
-        "ssh_host": "thor",
-        "paths": ["/home", "/srv", "/tmp"],
+        "paths": [str(portal_path(key)) for key in ("projects", "skills", "papers", "lineages", "runtime")],
     },
 )
 
 
 def _disk_resources() -> list[dict[str, Any]]:
     """Monitor targets are owned by this deployment, not the Home renderer."""
-    configured = read_site_config().get("deployment", {}).get("disk_resources")
+    instance = load()
+    configured = instance.document["dependencies"].get("disk_resources")
     if configured is None:
         return deepcopy(list(DISK_RESOURCE_POOL))
     if not isinstance(configured, list):
-        raise ValueError("deployment.disk_resources must be a list")
+        raise ValueError("dependencies.disk_resources must be a list")
     resources = []
     seen = set()
     for raw in configured:
@@ -114,6 +95,9 @@ def _disk_resources() -> list[dict[str, Any]]:
         if resource.get("kind") not in {"local", "ssh"}:
             raise ValueError("Disk resource kind must be local or ssh")
         paths = resource.get("paths")
+        if resource["kind"] == "local" and isinstance(paths, list):
+            paths = [str(instance.resolve(path)) for path in paths]
+            resource["paths"] = paths
         if not isinstance(paths, list) or not paths or any(
             not isinstance(path, str) or not Path(path).is_absolute()
             or any(c in path for c in "\n\r\0") for path in paths
@@ -124,8 +108,9 @@ def _disk_resources() -> list[dict[str, Any]]:
             config = resource.get("ssh_config")
             if not isinstance(host, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.@-]*", host):
                 raise ValueError("Disk resource requires an SSH host")
-            if not isinstance(config, str) or not Path(config).is_absolute():
-                raise ValueError("Disk resource requires an absolute SSH config path")
+            if not isinstance(config, str) or not config:
+                raise ValueError("Disk resource requires an SSH config reference")
+            resource["ssh_config"] = str(instance.resolve(config))
         resources.append(resource)
     return resources
 
@@ -959,65 +944,25 @@ def _disk_triage_docker(resource: dict[str, Any]) -> tuple[dict[str, Any] | None
 def _disk_triage_large_files(resource: dict[str, Any], roots: list[str]) -> tuple[dict[str, Any] | None, str]:
     threshold_bytes = max(1, DISK_TRIAGE_LARGE_DIR_BYTES)
     limit = max(1, min(50, DISK_TRIAGE_MAX_LARGE_DIRS))
-    script = r"""
-threshold="$1"
-limit="$2"
-shift 2
-
-run_diskus() {
-  target="$1"
-  if [ -d "$target" ] && [ ! -L "$target" ]; then
-    if command -v diskus >/dev/null 2>&1; then
-      val=$(diskus "$target" 2>/dev/null | grep -E '^[0-9]+$' | head -n 1)
-      if [ -n "$val" ] && [ "$val" -ge "$threshold" ] 2>/dev/null; then
-        echo "$val\t$target"
-      fi
-    elif [ -x "$HOME/.local/bin/diskus" ]; then
-      val=$("$HOME/.local/bin/diskus" "$target" 2>/dev/null | grep -E '^[0-9]+$' | head -n 1)
-      if [ -n "$val" ] && [ "$val" -ge "$threshold" ] 2>/dev/null; then
-        echo "$val\t$target"
-      fi
-    elif command -v du >/dev/null 2>&1; then
-      val=$(du -s -B1 "$target" 2>/dev/null | awk '{print $1}')
-      if [ -n "$val" ] && [ "$val" -ge "$threshold" ] 2>/dev/null; then
-        echo "$val\t$target"
-      fi
-    fi
-  fi
-}
-
-for base in "$@"; do
-  if [ -d "$base" ]; then
-    for sub in "$base"/*; do
-      if [ "$sub" = "/share/Projects" ] || [ "$sub" = "$HOME/DirtyBaseFiles" ]; then
-        for proj in "$sub"/*; do
-          run_diskus "$proj"
-        done
-      elif [ "$sub" = "/var/tmp" ]; then
-        for vsub in "$sub"/*; do
-          run_diskus "$vsub"
-        done
-      else
-        run_diskus "$sub"
-      fi
-    done
-  fi
-done | sort -nr | head -n "$limit"
-"""
-    stdout, error = _disk_triage_run(resource, script, [str(threshold_bytes), str(limit), *roots])
+    from management_common.disk_accounting import workspace_usage
     items = []
-    for line in stdout.splitlines():
-        parts = line.split("\t", 1)
-        if len(parts) != 2:
+    errors = []
+    for root in map(Path, roots):
+        try:
+            children = list(root.iterdir())
+        except OSError as exc:
+            errors.append(str(exc))
             continue
-        size = _nonnegative_int(parts[0])
-        if size <= 0:
-            continue
-        items.append({
-            "label": parts[1].strip(),
-            "detail": f"{_human_bytes(size)}",
-            "size_bytes": size,
-        })
+        for child in children:
+            if child.is_symlink() or not child.is_dir():
+                continue
+            usage = workspace_usage(child)
+            errors.extend(item['error'] for item in usage['errors'])
+            if usage['bytes'] >= threshold_bytes:
+                items.append({"label": str(child), "detail": _human_bytes(usage['bytes']),
+                              "size_bytes": usage['bytes'], "hdd_dependencies": usage['hdd_dependencies']})
+    items = sorted(items, key=lambda item: item['size_bytes'], reverse=True)[:limit]
+    error = " | ".join(errors)
     if not items:
         return None, error
     largest = items[0]
@@ -1031,10 +976,11 @@ done | sort -nr | head -n "$limit"
 
 
 def _disk_triage_roots(resource: dict[str, Any], filesystems: list[dict[str, Any]]) -> list[str]:
-    kind = str(resource.get("kind") or "local")
-    if kind == "ssh":
-        return ["/home", "/home/RoboLab", "/home/RoboLab/DirtyBaseFiles", "/var/tmp", "/tmp", "/srv"]
-    return ["/share", str(Path.home()), "/var"]
+    if resource.get("kind") == "ssh":
+        return list(resource.get("paths") or [])
+    from management_common.instance_manifest import load, AREAS
+    instance = load()
+    return [str(instance.area(area)) for area in AREAS]
 
 
 def _disk_triage_recommendations(filesystems: list[dict[str, Any]], targets: list[dict[str, Any]], findings: list[dict[str, Any]]) -> list[str]:

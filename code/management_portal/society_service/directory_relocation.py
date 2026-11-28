@@ -11,10 +11,21 @@ from .resident_lifecycle_domain import require_idle_directory
 from .state_store import get_lineage_data_store
 
 
-def relocate_nested(connection, source, target):
+def require_workspace_move_dependencies(workspace_ids, *, connection):
+    """Caller holds the directory queue lock for the complete affected registration set."""
+    from .workspace_dependencies import pending_workspace_dependency
+    ids = sorted(set(workspace_ids))
+    if not ids or not connection.in_transaction:
+        raise ValueError('Workspace move requires registrations and their owner transaction')
+    for workspace_id in ids:
+        if pending_workspace_dependency(workspace_id, connection=connection) != 'independent':
+            raise ValueError('Pending Workspace use or incomplete dependency evidence prevents this move')
+
+
+def relocate_nested(connection, source, target, *, workspace_ids=()):
     """Enlist all current directory references in the caller's transaction."""
     directory_move_owner.relocate_nested(connection, source, target)
-    handoff_location_storage.relocate_references(connection, source, target)
+    handoff_location_storage.relocate_references(connection, source, target, workspace_ids=workspace_ids)
 
 
 def reconcile_dependencies(source, target):
@@ -25,6 +36,8 @@ def reconcile_dependencies(source, target):
 
 def _reconcile_dependencies(source, target):
     require_idle_directory(source, target)
+    from management_common.workspace_venv_relocation import reconcile_moved_workspaces
+    reconcile_moved_workspaces(source, target)
     return directory_move_owner.reconcile_dependencies(source, target)
 
 
@@ -75,4 +88,4 @@ def relocate_area(source, target):
     with directory_execution_admission.authority():
         require_idle_directory(source, target)
         get_lineage_data_store().database.write(lambda c: relocate_nested(c, source, target))
-        return directory_move_owner.reconcile_dependencies(source, target)
+        return _reconcile_dependencies(source, target)

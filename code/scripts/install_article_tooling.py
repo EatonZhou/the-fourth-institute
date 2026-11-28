@@ -86,7 +86,7 @@ def install():
     url, digest, version, name = release_asset()
     from management_common.tex_tool_paths import tool_home as installation_root, texlab_bin
     tool_home = installation_root()
-    bin_dir = texlab_bin()
+    bin_dir = texlab_bin(version=version)
     from scripts.article_dependencies import prepare_tex, smoke_compile
     env = prepare_tex(tool_home)
     from management_common.tex_tool_paths import tinytex_bin_dirs
