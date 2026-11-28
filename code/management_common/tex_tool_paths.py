@@ -1,23 +1,22 @@
-"""Native private TeX locations shared by installation and Article discovery."""
+"""Pinned Article tools in the program's dependencies directory on all platforms."""
 from pathlib import Path
-import os
-import sys
+
+TEX_VERSION = '2026.10'
+TEXLAB_VERSION = '5.26.0'
+DEPENDENCIES_ROOT = Path(__file__).resolve().parents[2] / 'dependencies' / 'article'
 
 
 def tool_home(home=None):
-    return Path(home or os.environ.get('ARTICLE_TOOL_HOME') or Path.home())
+    return Path(home) if home is not None else DEPENDENCIES_ROOT
 
 
 def tinytex_root(home=None):
-    home = tool_home(home)
-    if sys.platform == 'win32':
-        roaming = (Path(os.environ['APPDATA']) if home == Path.home() and os.environ.get('APPDATA')
-                   else home / 'AppData' / 'Roaming')
-        return roaming / 'TinyTeX'
-    if sys.platform == 'darwin':
-        return home / 'Library' / 'TinyTeX'
-    return home / '.TinyTeX'
+    return tool_home(home) / ('tinytex-' + TEX_VERSION)
 
 
 def tinytex_bin_dirs(home=None):
     return tuple(sorted(path for path in (tinytex_root(home) / 'bin').glob('*') if path.is_dir()))
+
+
+def texlab_bin(home=None):
+    return tool_home(home) / ('texlab-' + TEXLAB_VERSION) / 'bin'

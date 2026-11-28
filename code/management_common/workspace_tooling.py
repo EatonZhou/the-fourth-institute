@@ -5,43 +5,55 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from management_common.file_lock import lock_stream
 
 
+ENTRIES = Path(__file__).resolve().parents[1] / 'scripts' / 'resident-tools'
+
+
 def environment(workspace: Path, *, path: str | None = None) -> dict[str, str]:
     workspace = workspace.resolve()
-    bin_dir = workspace / '.local' / 'bin'
+    local = workspace / '.local'
+    bin_dir = local / 'bin'
     return {
         'UV_PYTHON_INSTALL_DIR': str(workspace / '.python'),
-        'UV_PYTHON_BIN_DIR': str(bin_dir), 'UV_PYTHON_PREFERENCE': 'only-managed',
-        'UV_TOOL_DIR': str(workspace / '.local' / 'uv-tools'), 'UV_TOOL_BIN_DIR': str(bin_dir),
-        'PYTHONUSERBASE': str(workspace / '.local'),
-        'NPM_CONFIG_PREFIX': str(workspace / '.local'),
-        'CARGO_INSTALL_ROOT': str(workspace / '.local'),
-        'PIPX_HOME': str(workspace / '.local' / 'pipx'), 'PIPX_BIN_DIR': str(bin_dir),
-        'PATH': os.pathsep.join([str(Path(__file__).resolve().parents[1] / 'scripts' / 'resident-tools'),
-                                str(bin_dir), path if path is not None else os.environ.get('PATH', '')]),
+        'UV_PYTHON_BIN_DIR': str(bin_dir),
+        'UV_PYTHON_PREFERENCE': 'only-managed',
+        'UV_TOOL_DIR': str(local / 'uv-tools'),
+        'UV_TOOL_BIN_DIR': str(bin_dir),
+        'PYTHONUSERBASE': str(local),
+        'NPM_CONFIG_PREFIX': str(local),
+        'CARGO_INSTALL_ROOT': str(local),
+        'PIPX_HOME': str(local / 'pipx'),
+        'PIPX_BIN_DIR': str(bin_dir),
+        'PIPX_MAN_DIR': str(local / 'share' / 'man'),
+        'PORTAL_TOOLING_PYTHON': sys.executable,
+        'PATH': os.pathsep.join(filter(None, (str(ENTRIES), str(bin_dir),
+                                               path if path is not None else os.environ.get('PATH', '')))),
     }
 
 
 def workspace_for(cwd: Path, environ: dict) -> Path:
-    roots = [Path(v).resolve() for k, v in environ.items()
-             if k.startswith('PORTAL_') and (k.startswith('PORTAL_WORKSPACE_') or k.endswith('_WORKSPACE'))]
+    roots = [Path(value).resolve() for key, value in environ.items()
+             if (key.startswith('PORTAL_WORKSPACE_') or key in
+                 ('PORTAL_RESIDENT_WORKSPACE', 'PORTAL_LINEAGE_WORKSPACE', 'PORTAL_PROJECT_WORKSPACE'))
+             and Path(value).is_absolute()]
     matches = [root for root in roots if cwd.is_relative_to(root)]
-    return max(matches, key=lambda p: len(p.parts)) if matches else cwd
+    return max(matches, key=lambda path: len(path.parts)) if matches else cwd
 
 
 def _link_tree(source: Path, destination: Path) -> None:
-    """Publish complete immutable versions atomically; EXDEV is an explicit error."""
-    import tempfile
+    """Publish complete immutable versions atomically. Hard-link failure is fatal."""
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise ValueError(f'Redirected Python installation: {destination}')
     if destination.exists():
         return
     with tempfile.TemporaryDirectory(prefix='.python-link-', dir=destination.parent) as temporary:
         staging = Path(temporary) / source.name
         shutil.copytree(source, staging, copy_function=os.link, symlinks=True)
-        # Upstream distributions contain only internal relative symlinks.
         for directory, dirs, files in os.walk(staging):
             for name in dirs + files:
                 entry = Path(directory) / name
@@ -50,68 +62,157 @@ def _link_tree(source: Path, destination: Path) -> None:
         staging.rename(destination)
 
 
-def run_uv(arguments: list[str], *, workspace: Path | None = None) -> int:
+_VALUE_OPTIONS = {'-p', '--python', '--directory', '--project', '--config-file', '--cache-dir',
+                  '--color', '--python-downloads-json-url', '--allow-insecure-host', '--prompt',
+                  '--install-dir', '-i', '--mirror', '--pypy-mirror'}
+
+
+def _options(arguments):
+    options = {}
+    words = []
+    values = iter(arguments)
+    for arg in values:
+        if arg == '--':
+            break
+        if arg.startswith('-'):
+            name, equal, value = arg.partition('=')
+            if name.startswith('-p') and not name.startswith('--') and len(name) > 2:
+                name, equal, value = '-p', '=', name[2:]
+            options[name] = value if equal else next(values, None) if name in _VALUE_OPTIONS else True
+        else:
+            words.append(arg)
+    return options, words
+
+
+def _project_request(project, workspace):
+    requirement = None
+    project_root = project
+    for parent in (project, *project.parents):
+        pin = parent / '.python-version'
+        if pin.is_file():
+            versions = pin.read_text(encoding='utf-8').split()
+            if versions:
+                return versions[0], project_root
+        config = parent / 'pyproject.toml'
+        if config.is_file():
+            data = tomllib.loads(config.read_text(encoding='utf-8'))
+            if project_root == project:
+                requirement = data.get('project', {}).get('requires-python')
+                project_root = parent
+            if 'workspace' in data.get('tool', {}).get('uv', {}):
+                project_root = parent
+        if parent == workspace:
+            break
+    return requirement, project_root
+
+
+def _relative_python_links(venv, workspace, local):
+    if not (venv / 'pyvenv.cfg').is_file() or not venv.resolve().is_relative_to(workspace):
+        return
+    for folder in ('bin', 'Scripts'):
+        for entry in sorted((venv / folder).glob('python*')):
+            if not entry.is_symlink() or not os.path.isabs(os.readlink(entry)):
+                continue
+            target = entry.resolve()
+            if not target.is_relative_to(local):
+                continue
+            # Atomically replace only uv's absolute interpreter links.
+            with tempfile.TemporaryDirectory(prefix='.portal-link-', dir=entry.parent) as stage:
+                link = Path(stage) / entry.name
+                link.symlink_to(os.path.relpath(target, entry.parent))
+                link.replace(entry)
+
+
+def _install_shared(uv, shared, local, env, requests, options, project):
+    shared.mkdir(parents=True, exist_ok=True)
+    if local.resolve() != local:
+        raise ValueError(f'Redirected Workspace Python directory: {local}')
+    shared_env = {**env, 'UV_PYTHON_INSTALL_DIR': str(shared)}
+    install = [uv, 'python', 'install', '--no-bin']
+    if os.name == 'nt':
+        install.append('--no-registry')
+    for option in ('--offline', '--no-config', '--no-progress', '--system-certs'):
+        if option in options:
+            install.append(option)
+    for option in ('--config-file', '--mirror', '--pypy-mirror', '--python-downloads-json-url'):
+        if options.get(option):
+            install.extend([option, options[option]])
+    with (shared / '.portal.lock').open('a+b') as stream, lock_stream(stream):
+        subprocess.run([*install, *requests], cwd=project, env=shared_env, check=True)
+        for request in requests or [None]:
+            command = [uv, 'python', 'find', '--system', '--no-python-downloads', '--resolve-links']
+            if request:
+                command.append(request)
+            interpreter = Path(subprocess.check_output(command, text=True, cwd=project, env=shared_env).strip())
+            if not interpreter.is_relative_to(shared):
+                raise ValueError(f'Expected a shared managed interpreter: {interpreter}')
+            version = shared / interpreter.relative_to(shared).parts[0]
+            _link_tree(version, local / version.name)
+            if not os.path.samefile(interpreter, local / interpreter.relative_to(shared)):
+                raise ValueError(f'Workspace interpreter is not linked to the shared version: {version.name}')
+
+
+def run_uv(arguments: list[str]) -> int:
     from management_common.instance_manifest import load
+    options, words = _options(arguments)
     cwd = Path.cwd().resolve()
-    # Honor uv's directory/project selection before choosing the owning Workspace.
-    project = cwd
-    for index, arg in enumerate(arguments):
-        if arg in ('--directory', '--project') and index + 1 < len(arguments):
-            project = (cwd / arguments[index + 1]).resolve()
-        elif arg.startswith(('--directory=', '--project=')):
-            project = (cwd / arg.split('=', 1)[1]).resolve()
-    workspace = workspace.resolve() if workspace else workspace_for(project, os.environ)
-    shim = Path(__file__).resolve().parents[1] / 'scripts' / 'resident-tools'
-    native_path = os.pathsep.join(p for p in os.environ.get('PATH', '').split(os.pathsep) if Path(p).resolve() != shim)
-    uv = shutil.which('uv', path=native_path)
+    directory = (cwd / (options.get('--directory') or os.environ.get('UV_WORKING_DIR') or '.')).resolve()
+    project = (directory / (options.get('--project') or os.environ.get('UV_PROJECT') or '.')).resolve()
+    workspace = workspace_for(project, os.environ)
+    native_path = os.pathsep.join(part for part in os.get_exec_path() if part and Path(part).resolve() != ENTRIES)
+    uv = shutil.which('uv.exe' if os.name == 'nt' else 'uv', path=native_path)
     if not uv:
         raise RuntimeError('Native uv is not installed')
     env = {**os.environ, **environment(workspace, path=native_path)}
-    shared = load().area('features') / 'toolchains' / 'python'
-    shared.mkdir(parents=True, exist_ok=True)
+    env.pop('UV_MANAGED_PYTHON', None)
+    env.pop('UV_NO_MANAGED_PYTHON', None)
+    command = words[:1]
+    explicit_install = words[:2] == ['python', 'install']
+    prepares_environment = explicit_install or command in (['venv'], ['sync'], ['run'], ['lock'], ['tool'], ['pip'])
+    if not prepares_environment or any(flag in options for flag in ('--help', '-h', '--version', '-V')):
+        return subprocess.call([uv, *arguments], env=env)
+    if any(flag in options for flag in ('--no-managed-python', '--system', '--install-dir', '-i')):
+        raise ValueError('Resident uv requires a Workspace-managed Python installation')
+    if explicit_install and any(flag in options for flag in ('--reinstall', '-r', '--upgrade', '-U')):
+        raise ValueError('Install the desired Python version explicitly. Shared versions are immutable.')
+
     local = workspace / '.python'
-    local.mkdir(parents=True, exist_ok=True)
-    request = None
-    for index, arg in enumerate(arguments):
-        if arg in ('-p', '--python') and index + 1 < len(arguments):
-            request = arguments[index + 1]
-        elif arg.startswith('--python='):
-            request = arg.split('=', 1)[1]
-    if request is None:
-        for parent in (project, *project.parents):
-            pin = parent / '.python-version'
-            config = parent / 'pyproject.toml'
-            if pin.is_file():
-                request = pin.read_text().strip().splitlines()[0]
-                break
-            if config.is_file():
-                request = tomllib.loads(config.read_text()).get('project', {}).get('requires-python')
-                if request:
-                    break
-            if parent == workspace:
-                break
-    # Path requests must already be within the Workspace; never capture system Python.
-    if request and ('/' in request or '\\' in request):
-        if not (project / request).resolve().is_relative_to(local):
-            raise ValueError('Python path must point into this Workspace .python directory')
-        request = None
-    with (shared / '.portal.lock').open('a+b') as stream, lock_stream(stream):
-        shared_env = {**env, 'UV_PYTHON_INSTALL_DIR': str(shared)}
-        subprocess.run([uv, 'python', 'install', '--no-bin', *([request] if request else [])],
-                       env=shared_env, check=True)
-        for version in shared.iterdir():
-            if version.is_dir() and not version.is_symlink() and not version.name.startswith('.'):
-                _link_tree(version, local / version.name)
-    # Disable downloads here: every interpreter must have passed through the shared store.
-    result = subprocess.run([uv, *arguments], env={**env, 'UV_PYTHON_DOWNLOADS': 'never'})
-    # uv emits absolute interpreter links. Make the tool's internal links relocatable.
-    for directory, dirs, files in os.walk(workspace):
-        dirs[:] = [name for name in dirs if name not in ('.git', '.python', 'HDD', 'node_modules')]
-        if 'pyvenv.cfg' not in files:
-            continue
-        for entry in (Path(directory) / 'bin').glob('*'):
-            if entry.is_symlink() and os.path.isabs(os.readlink(entry)) and entry.resolve().is_relative_to(workspace):
-                target = os.path.relpath(entry.resolve(), entry.parent)
-                entry.unlink()
-                entry.symlink_to(target)
-    return result.returncode
+    shared = load().area('features') / 'toolchains' / 'python'
+    required, project_root = _project_request(project, workspace)
+    request = options.get('--python') or options.get('-p') or env.get('UV_PYTHON') or required
+    requests = words[2:] if explicit_install and len(words) > 2 else ([request] if request else [])
+    managed_requests = []
+    for item in requests:
+        if '/' in item or '\\' in item:
+            if explicit_install or not (directory / item).resolve().is_relative_to(local):
+                raise ValueError('Python path must point into this Workspace .python directory')
+        else:
+            managed_requests.append(item)
+    if managed_requests or not requests:
+        _install_shared(uv, shared, local, env, managed_requests, options, project)
+
+    env['UV_PYTHON_DOWNLOADS'] = 'never'
+    if command in (['venv'], ['sync'], ['run']):
+        env.pop('VIRTUAL_ENV', None)
+        env.pop('CONDA_PREFIX', None)
+    result = subprocess.call([uv, *arguments], env=env)
+    if result == 0:
+        if command == ['venv']:
+            _relative_python_links(directory / (words[1] if len(words) > 1 else '.venv'), workspace, local)
+        elif command in (['sync'], ['run']):
+            _relative_python_links(project_root / env.get('UV_PROJECT_ENVIRONMENT', '.venv'), workspace, local)
+        elif explicit_install:
+            _relative_python_links_for_bin(Path(env['UV_PYTHON_BIN_DIR']), workspace, local)
+    return result
+
+
+def _relative_python_links_for_bin(bin_dir, workspace, local):
+    if not bin_dir.resolve().is_relative_to(workspace):
+        return
+    for entry in sorted(bin_dir.glob('python*')):
+        if entry.is_symlink() and os.path.isabs(os.readlink(entry)) and entry.resolve().is_relative_to(local):
+            target = os.path.relpath(entry.resolve(), entry.parent)
+            with tempfile.TemporaryDirectory(prefix='.portal-link-', dir=entry.parent) as stage:
+                link = Path(stage) / entry.name
+                link.symlink_to(target)
+                link.replace(entry)

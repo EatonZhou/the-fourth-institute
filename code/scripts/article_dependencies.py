@@ -17,9 +17,9 @@ import urllib.request
 
 from management_common.process_runtime import run_process
 from management_common.native_output import run_native_capture
-from management_common.tex_tool_paths import tinytex_root, tinytex_bin_dirs, tool_home
+from management_common.tex_tool_paths import tinytex_root, tinytex_bin_dirs, tool_home, texlab_bin, TEX_VERSION
 
-VERSION = '2026.10'
+VERSION = TEX_VERSION
 ASSETS = {
     ('Linux', 'x86_64'): ('linux-x86_64', '4d519d6236ee6798e3ec0d8e2093d1fda01aeb267aa22c2a5586d76bcfce6566'),
     ('Linux', 'aarch64'): ('linux-arm64', '1bc5465c7a7c6f13e13c1b54a52147577eb3f389033af0444bc097698eb6653f'),
@@ -43,7 +43,7 @@ TEX_FILES = ('ctexbook.cls', 'geometry.sty', 'amsmath.sty', 'amssymb.sty', 'amst
 
 def tool_environment(home=None):
     home = tool_home(home)
-    bins = [home / '.local/bin', *tinytex_bin_dirs(home)]
+    bins = [texlab_bin(home), *tinytex_bin_dirs(home)]
     return {**os.environ, 'PATH': os.pathsep.join([*map(str, bins), os.environ.get('PATH', '')])}
 
 
@@ -72,8 +72,8 @@ def inventory():
     return checks
 
 
-def prepare_tex(home):
-    home = Path(home)
+def prepare_tex(home=None):
+    home = tool_home(home)
     machine = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(platform.machine().lower(), platform.machine().lower())
     asset = ASSETS.get((platform.system(), machine))
     if not asset:

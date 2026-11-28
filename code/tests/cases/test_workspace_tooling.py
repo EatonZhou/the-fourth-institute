@@ -40,3 +40,26 @@ def test_current_bound_workspace_selected_over_resident_home(tmp_path):
     own, other = tmp_path / 'own', tmp_path / 'project'
     env = {'PORTAL_RESIDENT_WORKSPACE': str(own), 'PORTAL_WORKSPACE_AAAAAAAAAAAA': str(other)}
     assert tooling.workspace_for(other / 'subdir', env) == other
+
+
+def test_codex_thread_uses_portal_workspace_tool_environment(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.execution.codex_backend import CodexBackend
+    workspace = str(tmp_path / 'workspace')
+    monkeypatch.setattr(CodexBackend, '_execution_context_path', lambda *_args, **_kwargs: tmp_path / 'context')
+    request = SimpleNamespace(runtime_options={'config_overrides': {'shell_environment_policy.set': {
+        'PORTAL_RESIDENT_WORKSPACE': workspace}}}, metadata={}, permission_profile='read')
+    env = CodexBackend._runtime_thread_config(request)['shell_environment_policy.set']
+    assert env['UV_PYTHON_INSTALL_DIR'] == str(Path(workspace) / '.python')
+    assert Path(env['PATH'].split(os.pathsep)[0]) == tooling.ENTRIES
+
+
+def test_uv_help_uses_native_tool_without_creating_an_installation(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tooling.shutil, 'which', lambda *_args, **_kwargs: '/test/uv')
+    calls = []
+    monkeypatch.setattr(tooling.subprocess, 'call', lambda argv, **_kwargs: calls.append(argv) or 0)
+    assert tooling.run_uv(['--version']) == 0
+    assert calls == [['/test/uv', '--version']]
+    assert not (tmp_path / '.python').exists()
+    assert not (tmp_path / '.local').exists()

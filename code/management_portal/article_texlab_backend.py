@@ -23,15 +23,12 @@ _TEXLAB_MANAGERS: dict[tuple[str, str], "TexLabSession"] = {}
 
 
 def _texlab_command() -> str:
-    for candidate in (
-        "texlab",
-        str(Path.home() / ".local" / "bin" / "texlab"),
-    ):
-        executable = shutil.which(candidate)
-        if executable:
-            return executable
+    from management_common.tex_tool_paths import texlab_bin
+    executable = shutil.which("texlab", path=str(texlab_bin()))
+    if executable:
+        return executable
     raise RuntimeError(
-        "TexLab is not installed; install TexLab for this platform and add its executable to PATH"
+        "TexLab is not installed in the program dependencies; run scripts/install_article_tooling"
     )
 
 

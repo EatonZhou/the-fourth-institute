@@ -168,7 +168,7 @@ class InstanceManifestTests(unittest.TestCase):
     def test_runtime_environment_is_not_an_instance_dependency(self):
         document = copy.deepcopy(self.document)
         document["dependencies"]["python"] = "/usr/bin/python3"
-        with self.assertRaisesRegex(ValueError, "data-bound"):
+        with self.assertRaisesRegex(ValueError, "Unknown instance dependency"):
             validate(self.root, document)
 
     def test_paired_deployments_require_gateway_and_unique_ports(self):

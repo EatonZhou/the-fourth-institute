@@ -90,7 +90,8 @@ def sources(monkeypatch):
 
     monkeypatch.setattr(capacity, "Path", DiskPath)
     # Match the fake filesystem, independently of the invoking site's paths.
-    monkeypatch.setattr(capacity, "DISK_PATHS", ("/", "/share", "/data"))
+    monkeypatch.setattr(capacity, "disk_paths", lambda: ("/", "/share", "/data"))
+    monkeypatch.setattr("management_portal.shared_storage_observation.observe_shared_storage", lambda: {"status": "ok", "devices": [], "errors": []})
     monkeypatch.setattr(capacity.shutil, "disk_usage", disk_usage)
     monkeypatch.setattr(capacity, "get_execution_service", lambda: SimpleNamespace(health=lambda: state.health))
     return state
@@ -106,7 +107,7 @@ def test_complete_snapshot_ordinary_database_slots_disks_and_queue_semantics(sou
         "status": "ok", "connections": 76, "max_connections": 100,
         "reserved_connections": 5, "usable_connections": 95, "used_percent": 80.0,
     }
-    assert result["disks"] == {"status": "ok", "filesystems": [
+    assert result["disks"] == {"status": "ok", "shared_dependencies": {"status": "ok", "devices": [], "errors": []}, "filesystems": [
         {"key": "device:11", "path": "/", "total_bytes": 1000, "free_bytes": 200, "used_percent": 80.0},
         {"key": "device:22", "path": "/data", "total_bytes": 2000, "free_bytes": 1400, "used_percent": 30.0},
     ]}

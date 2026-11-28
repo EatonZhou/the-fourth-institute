@@ -30,11 +30,12 @@ def test_native_artifact_matches_host_and_has_pinned_digest(monkeypatch, system,
 
 
 def test_checksum_failure_leaves_previous_install_and_cleans_staging(tmp_path, monkeypatch):
-    bin_dir = tmp_path / 'bin'
-    bin_dir.mkdir()
+    from management_common import tex_tool_paths
+    monkeypatch.setattr(tex_tool_paths, 'DEPENDENCIES_ROOT', tmp_path)
+    bin_dir = tex_tool_paths.texlab_bin()
+    bin_dir.mkdir(parents=True)
     target = bin_dir / 'texlab'
     target.write_bytes(b'previous executable')
-    monkeypatch.setenv('ARTICLE_TOOL_BIN_DIR', str(bin_dir))
     monkeypatch.setattr(article, 'release_asset', lambda:('https://invalid.test/fixture', '0'*64, '5.26.0', 'texlab'))
     monkeypatch.setattr(article, '_version', lambda _: 'texlab 0.0.0')
     monkeypatch.setattr(article.shutil, 'which', lambda *a,**kw:'/fixture/synctex')
@@ -82,11 +83,12 @@ def test_verified_native_executable_replaces_previous_install(tmp_path, monkeypa
     with zipfile.ZipFile(data, 'w') as bundle:
         bundle.writestr('texlab.exe', b'verified fixture executable')
     payload = data.getvalue()
-    bin_dir = tmp_path / 'bin'
-    bin_dir.mkdir()
+    from management_common import tex_tool_paths
+    monkeypatch.setattr(tex_tool_paths, 'DEPENDENCIES_ROOT', tmp_path)
+    bin_dir = tex_tool_paths.texlab_bin()
+    bin_dir.mkdir(parents=True)
     target = bin_dir / 'texlab.exe'
     target.write_bytes(b'previous')
-    monkeypatch.setenv('ARTICLE_TOOL_BIN_DIR', str(bin_dir))
     monkeypatch.setattr(article, 'release_asset', lambda:('https://fixture.invalid/asset', hashlib.sha256(payload).hexdigest(), '5.26.0', 'texlab.exe'))
     prepared = []
     monkeypatch.setattr(article.platform, 'system', lambda: 'Windows' if windows else 'Linux')
@@ -122,8 +124,7 @@ def test_windows_tex_preparation_uses_native_sfx_and_runtime_discovery_root(tmp_
 
     monkeypatch.setattr(tex.platform, 'system', lambda: 'Windows')
     monkeypatch.setattr(tex.platform, 'machine', lambda: 'AMD64')
-    monkeypatch.setattr(tex_tool_paths.sys, 'platform', 'win32')
-    monkeypatch.setenv('ARTICLE_TOOL_HOME', str(tmp_path))
+    monkeypatch.setattr(tex_tool_paths, 'DEPENDENCIES_ROOT', tmp_path)
     payload = b'MZ pinned native installer fixture'
     flavor, digest = tex.ASSETS[('Windows', 'x86_64')]
     assert flavor == 'windows' and digest == '36c329c644683d981a668419d13c8804696e2816ae4d287ad755788fee231a31'
@@ -149,7 +150,7 @@ def test_windows_tex_preparation_uses_native_sfx_and_runtime_discovery_root(tmp_
     assert tex_tool_paths.tinytex_bin_dirs() == ()
     environment = tex.prepare_tex(tmp_path)
     native = root / 'bin/windows'
-    assert root == tmp_path / 'AppData/Roaming/TinyTeX'
+    assert root == tmp_path / 'tinytex-2026.10'
     assert str(native) in environment['PATH'] and str(native) in article_toolchain._tex_search_path()
     assert (root / 'tfi-dependencies.json').is_file()
     assert len(urls) == 1 and commands[0][-1] == '-y'

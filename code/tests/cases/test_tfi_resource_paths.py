@@ -55,16 +55,16 @@ def test_invalid_network_file_is_rejected_without_rewriting_it(isolated):
     with pytest.raises(ValueError):n.read_settings()
     assert stamp(bad)==before
 
-def test_tool_defaults_follow_user_home(isolated,monkeypatch):
+def test_ssh_defaults_to_user_home_and_article_tools_to_program_dependencies(isolated,monkeypatch):
     home,_=isolated
     from management_portal import resource_identity_backend as rid,repo_workspace_network as repo,article_texlab_backend as texlab
     from management_common import latex_toolchain,tex_tool_paths
     importlib.reload(rid);importlib.reload(repo)
     assert rid.DEFAULT_SSH_KEY_ROOT==repo._SSH_KEY_ROOT==home/'.ssh'
-    assert all(str(p).startswith(str(home)) for p in tex_tool_paths.tinytex_bin_dirs())
-    tiny=home/'.TinyTeX/bin/x86_64-linux';tiny.mkdir(parents=True)
+    monkeypatch.setattr(tex_tool_paths, 'DEPENDENCIES_ROOT', home.parent / 'program/dependencies/article')
+    tiny=tex_tool_paths.tinytex_root()/'bin/x86_64-linux';tiny.mkdir(parents=True)
     assert str(tiny) in latex_toolchain._tex_search_path().split(':')
-    executable=put(home/'.local/bin/texlab','#!/bin/sh\n');executable.chmod(0o700)
+    executable=put(tex_tool_paths.texlab_bin()/'texlab','#!/bin/sh\n');executable.chmod(0o700)
     monkeypatch.setenv('PATH', str(home/'empty-bin'))
     assert texlab._texlab_command()==str(executable)
     executable.chmod(0o600)

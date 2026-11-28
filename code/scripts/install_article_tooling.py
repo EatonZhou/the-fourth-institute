@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from management_common.process_runtime import run_process
 from management_common.native_output import run_native_capture
 
-VERSION = '5.26.0'
+from management_common.tex_tool_paths import TEXLAB_VERSION as VERSION
 ASSETS = {
     ('linux', 'x86_64'): '8697bd5e479d4584b14b7eed5c320c80ec4e1d91ebefbb6801e6bf38e9971300',
     ('linux', 'aarch64'): 'a85cdfcd22454b8d8550f4b0f0620c45ab51760f302fac7a12bc18a890f70f8c',
@@ -84,23 +84,19 @@ def _prepare_runtime(directory):
 
 def install():
     url, digest, version, name = release_asset()
-    tool_home = Path(os.environ.get('ARTICLE_TOOL_HOME') or Path.home())
-    bin_dir = Path(os.environ.get('ARTICLE_TOOL_BIN_DIR') or tool_home / '.local/bin')
+    from management_common.tex_tool_paths import tool_home as installation_root, texlab_bin
+    tool_home = installation_root()
+    bin_dir = texlab_bin()
     from scripts.article_dependencies import prepare_tex, smoke_compile
-    os.environ.update(prepare_tex(tool_home))
-    synctex = shutil.which('synctex')
-    if not synctex and os.environ.get('ARTICLE_TINYTEX_BIN'):
-        synctex = shutil.which('synctex', path=os.environ['ARTICLE_TINYTEX_BIN'])
-    if not synctex:
-        from management_common.tex_tool_paths import tinytex_bin_dirs
-        for directory in tinytex_bin_dirs(tool_home):
-            synctex = shutil.which('synctex', path=str(directory))
-            if synctex:
-                break
-    tlmgr = shutil.which('tlmgr')
+    env = prepare_tex(tool_home)
+    from management_common.tex_tool_paths import tinytex_bin_dirs
+    tex_path = os.pathsep.join(map(str, tinytex_bin_dirs()))
+    synctex = shutil.which('synctex', path=tex_path)
+    tlmgr = shutil.which('tlmgr', path=tex_path)
     if not synctex and not tlmgr:
         raise RuntimeError('Private TeX preparation did not provide SyncTeX or tlmgr')
     target = bin_dir / name
+    bin_dir.mkdir(parents=True, exist_ok=True)
     _prepare_runtime(bin_dir)
     existing = _version(target) if target.is_file() else None
     if existing != f'texlab {version}':
@@ -125,8 +121,8 @@ def install():
                 raise ValueError('TexLab binary version mismatch')
             os.replace(candidate, target)
     if not synctex:
-        run_process([tlmgr, 'install', 'synctex'], check=True, timeout=1800)
-        synctex = shutil.which('synctex', path=str(Path(tlmgr).parent)) or shutil.which('synctex')
+        run_process([tlmgr, 'install', 'synctex'], env=env, check=True, timeout=1800)
+        synctex = shutil.which('synctex', path=str(Path(tlmgr).parent))
         if not synctex:
             raise RuntimeError('SyncTeX is not executable after tlmgr installation')
     run_process([synctex, 'help'], check=True, timeout=60, capture_output=True)

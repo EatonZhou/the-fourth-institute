@@ -267,13 +267,12 @@ def test_project_native_mount_blocks_rename_without_proc(tmp_path, monkeypatch):
     assert project_rename.external_blockers(change, project_rename.Rewriter(change)) == [{"kind": "mount", "path": str(mount)}]
 
 
-@pytest.mark.parametrize("platform,relative", [("linux", ".TinyTeX/bin/aarch64-linux"), ("darwin", "Library/TinyTeX/bin/universal-darwin"), ("win32", "AppData/Roaming/TinyTeX/bin/windows")])
+@pytest.mark.parametrize("platform,relative", [("linux", "tinytex-2026.10/bin/aarch64-linux"), ("darwin", "tinytex-2026.10/bin/universal-darwin"), ("win32", "tinytex-2026.10/bin/windows")])
 def test_tex_lookup_uses_installed_user_platform_directory(tmp_path, monkeypatch, platform, relative):
     from management_common import tex_tool_paths
     tools = tmp_path / relative
     tools.mkdir(parents=True)
-    monkeypatch.setattr(tex_tool_paths.sys, "platform", platform)
-    monkeypatch.setattr(tex_tool_paths.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(tex_tool_paths, "DEPENDENCIES_ROOT", tmp_path)
     monkeypatch.delenv("ARTICLE_TOOL_HOME", raising=False)
     monkeypatch.delenv("APPDATA", raising=False)
     assert tex_tool_paths.tinytex_bin_dirs() == (tools,)

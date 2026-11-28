@@ -6,6 +6,7 @@ this workflow owns only observations, hysteresis and its notification outbox.
 from __future__ import annotations
 
 from management_common.format_tags import schema_matches
+from management_common.disk_accounting import SHARED_WARNING_PERCENT
 
 from copy import deepcopy
 from datetime import datetime
@@ -134,6 +135,20 @@ def _samples(snapshot):
                 "value": _number(count), "unit": " 项",
                 "detail": ("可调度排队" if eligible is not None else "排队总量（包含主动暂停和额度等待）")
                     + f"；运行中 {data['active_count']}，总并发 {data['max_concurrency']}"}
+    shared = snapshot.get('disks', {}).get('shared_dependencies', {})
+    if shared.get('status') in {'ok', 'unavailable'}:
+        errors = len(shared.get('errors', []))
+        samples['availability:shared_dependencies'] = {
+            'kind': 'availability', 'label': '硬链接共享依赖采集',
+            'value': int(shared['status'] == 'unavailable'), 'unit': '',
+            'detail': f'{errors} 个位置无法读取' if errors else '可读取'}
+    for device in shared.get('devices', []):
+        if shared.get('status') == 'ok' or device['warning']:
+            samples['shared:' + str(device['device'])] = {
+                'kind': 'shared', 'label': '硬链接共享依赖 ' + str(device['device']),
+                'value': _number(device['percent']), 'unit': '%',
+                'detail': f"同一 inode 只计一次；占用 {device['bytes']} 字节；主要目录 "
+                          + ', '.join(item['path'] for item in device['directories'][:5])}
     return samples
 
 
@@ -197,7 +212,9 @@ def advance(previous, snapshot, *, lineage_id, recipients, policy, disk_report=N
             samples.pop("disk:" + disk["key"], None)
             state["metrics"].pop("disk:" + disk["key"], None)
     for key, record in state["metrics"].items():
-        if snapshot["disks"]["status"] == "skipped" and (key.startswith("disk:") or key == "availability:disks"):
+        if snapshot["disks"]["status"] == "skipped" and (
+            key.startswith(("disk:", "shared:")) or key in ("availability:disks", "availability:shared_dependencies")
+        ):
             continue
         if key not in samples:
             record["pending"] = None
@@ -206,9 +223,13 @@ def advance(previous, snapshot, *, lineage_id, recipients, policy, disk_report=N
         value, kind = sample["value"], sample["kind"]
         record = state["metrics"].setdefault(key, {"level": "normal", "pending": None})
         level = record["level"]
-        thresholds = {"warning": 1, "critical": 2, "recovery": 0} if kind == "availability" else policy[kind]
-        candidate = ("critical" if value >= thresholds["critical"] else
-                     "warning" if value >= thresholds["warning"] else "normal")
+        if kind == "shared":
+            thresholds = {"warning": SHARED_WARNING_PERCENT, "critical": 100, "recovery": SHARED_WARNING_PERCENT}
+            candidate = "warning" if value > SHARED_WARNING_PERCENT else "normal"
+        else:
+            thresholds = {"warning": 1, "critical": 2, "recovery": 0} if kind == "availability" else policy[kind]
+            candidate = ("critical" if value >= thresholds["critical"] else
+                         "warning" if value >= thresholds["warning"] else "normal")
         # A current alert stays at its highest level until the recovery boundary.
         if LEVELS[candidate] < LEVELS[level] and value > thresholds["recovery"]:
             candidate = level
@@ -222,8 +243,10 @@ def advance(previous, snapshot, *, lineage_id, recipients, policy, disk_report=N
             pending = None
         elif not pending or pending["level"] != candidate:
             pending = {"level": candidate, "since": observed}
-        immediate = candidate == "critical" and kind in {"database", "disk"}
+        immediate = kind == "shared" or key == "availability:shared_dependencies" or (candidate == "critical" and kind in {"database", "disk"})
         duration = policy["queue_confirmation_seconds"] if kind == "queue" and candidate != "normal" else policy["confirmation_seconds"]
+        threshold_detail = (f"（告警线 {SHARED_WARNING_PERCENT:g}%）" if kind == "shared" else
+                            f"（预警 {thresholds['warning']:g}，紧急 {thresholds['critical']:g}，恢复 ≤{thresholds['recovery']:g}）")
         if pending and (immediate or now - _timestamp(pending["since"]) >= duration):
             record["level"] = candidate
             pending = None
@@ -237,7 +260,7 @@ def advance(previous, snapshot, *, lineage_id, recipients, policy, disk_report=N
                 "severity": "success" if recovered else "error" if candidate == "critical" else "warning",
                 "message": (f"{sample['label']}：{value:g}{sample['unit']}。{sample['detail']}。\n"
                     f"{'已回到恢复阈值内' if recovered else '已达到告警阈值'}"
-                    f"（预警 {thresholds['warning']:g}，紧急 {thresholds['critical']:g}，恢复 ≤{thresholds['recovery']:g}）；"
+                    f"{threshold_detail}。"
                     f"观察时间 {observed}。\n"
                     f"Portal System：/lineage?lineage={lineage_id}"),
             })

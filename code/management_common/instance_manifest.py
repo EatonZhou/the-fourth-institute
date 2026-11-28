@@ -300,21 +300,29 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
         raise ValueError("Paired deployments require a managed gateway")
     _object(services.get('programs', {}), 'service programs')
     dependencies = _object(doc["dependencies"], "dependencies")
-    if dependencies.keys() - {"postgres", "backup"} or "postgres" not in dependencies:
-        raise ValueError("Only data-bound dependencies belong in the instance manifest")
+    if dependencies.keys() - {"postgres", "backup", "rclone", "colab_cli", "direct_rclone_program", "drive_archive", "disk_resources"} or "postgres" not in dependencies:
+        raise ValueError("Unknown instance dependency")
     postgres = _object(dependencies["postgres"], "PostgreSQL dependency")
     if set(postgres) != {"bin", "lib", "share"}:
         raise ValueError("PostgreSQL dependency requires bin, lib and share")
     for value in postgres.values():
         absolute_path(value)
-    if "backup" in dependencies:
-        absolute_path(dependencies["backup"])
     areas = _object(doc.get("areas", {}), "areas")
     if areas.keys() - set(AREAS):
         raise ValueError("Unknown data area")
     for value in areas.values():
         absolute_path(value)
     instance = InstanceManifest(root, doc)
+    for key, value in dependencies.items():
+        if key not in {"postgres", "disk_resources"}:
+            instance.resolve(value)
+    if "disk_resources" in dependencies:
+        if not isinstance(dependencies["disk_resources"], list):
+            raise ValueError("Disk resources must be a list")
+        for target in dependencies["disk_resources"]:
+            _object(target, "disk resource")
+            if "ssh_config" in target:
+                instance.resolve(target["ssh_config"])
     for name in FIXED_DIRECTORIES:
         absolute_path(instance.directory(name))
     area_paths = [instance.area(area) for area in AREAS]

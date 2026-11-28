@@ -451,6 +451,8 @@ class CodexBackend:
         config = cls._thread_config(request.runtime_options)
         database = portal_database_environment(may_inherit_portal_database(request))
         environment = {**config.get("shell_environment_policy.set", {}), **database}
+        from management_portal.resident_shell_environment import resident_tool_environment
+        environment.update(resident_tool_environment(environment, path=environment.get("PATH")))
         environment.pop("PORTAL_EXECUTION_ID", None)
         mirror_product_env(environment, "PORTAL_EXECUTION_CONTEXT_FILE", str(cls._execution_context_path(
             request, backend_route_id=backend_route_id, backend_session_id=backend_session_id)))

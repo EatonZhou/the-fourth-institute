@@ -7,7 +7,6 @@ Execution counts are for the connected ExecutionService: queued includes quota,
 dispatch-interval and binding waits; it is not a count of runnable requests.
 """
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
 
 from contextlib import closing
 from datetime import datetime, timezone
@@ -20,7 +19,10 @@ from management_portal.execution import get_execution_service
 
 
 SCHEMA = "tfi.runtime-capacity.v1"
-DISK_PATHS = ("/", str(portal_path("projects")), "/data")
+def disk_paths():
+    from management_common.instance_manifest import load, AREAS
+    instance = load()
+    return (str(instance.root), *(str(instance.area(area)) for area in AREAS))
 
 
 def _count(value: Any) -> int:
@@ -61,7 +63,7 @@ def _database_capacity() -> dict[str, Any]:
 def _disk_capacity() -> dict[str, Any]:
     filesystems = []
     seen = set()
-    for name in DISK_PATHS:
+    for name in disk_paths():
         path = Path(name)
         try:
             device = path.stat().st_dev
@@ -81,7 +83,8 @@ def _disk_capacity() -> dict[str, Any]:
         seen.add(device)
     if not filesystems:
         raise ValueError("no monitored filesystem")
-    return {"status": "ok", "filesystems": filesystems}
+    from .shared_storage_observation import observe_shared_storage
+    return {"status": "ok", "filesystems": filesystems, "shared_dependencies": observe_shared_storage()}
 
 
 def _execution_capacity() -> dict[str, Any]:

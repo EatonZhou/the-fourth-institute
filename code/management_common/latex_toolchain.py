@@ -1,4 +1,4 @@
-"""The TeX tools this host offers a TeX build: TinyTeX or ``PATH``, the supported
+"""The pinned TeX distribution and the supported
 compilers, the engines' versions, kpsewhich and fontconfig lookups, latexmk and SyncTeX.
 """
 from __future__ import annotations
@@ -11,15 +11,16 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
-from management_common.tex_tool_paths import tinytex_bin_dirs
+from management_common.tex_tool_paths import tinytex_bin_dirs, texlab_bin
 
 
 def _tex_search_path() -> str:
-    return os.pathsep.join([*map(str, tinytex_bin_dirs()), os.environ.get("PATH", "")])
+    return os.pathsep.join([str(texlab_bin()), *map(str, tinytex_bin_dirs()), os.environ.get("PATH", "")])
 
 
 def _tex_which(name: str) -> str | None:
-    return shutil.which(name, path=_tex_search_path())
+    bins = tinytex_bin_dirs()
+    return shutil.which(name, path=os.pathsep.join(map(str, bins))) if bins else None
 
 
 SUPPORTED_LATEX_COMPILERS = {
