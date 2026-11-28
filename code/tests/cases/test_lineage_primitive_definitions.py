@@ -271,3 +271,13 @@ def test_program_rejects_authoring_fields_beside_canonical_config_contracts(subt
                 },
                 lineage_nodes=[],
             )
+
+
+def test_definition_label_does_not_select_the_primitive_shapes(monkeypatch, tmp_path):
+    source = lineage_primitive_definitions._DEFINITIONS_PATH
+    payload = json.loads(source.read_text())
+    payload["schema"] = "writer-label"
+    candidate = tmp_path / "definitions.json"
+    candidate.write_text(json.dumps(payload))
+    monkeypatch.setattr(lineage_primitive_definitions, "_DEFINITIONS_PATH", candidate)
+    assert lineage_primitive_definitions._load_and_validate() == payload

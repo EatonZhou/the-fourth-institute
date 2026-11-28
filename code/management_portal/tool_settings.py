@@ -22,9 +22,8 @@ def _can_edit(caller, resident_id):
 
 
 def view(context: InstructionContext, resident_id=None):
-    from .application_tools import list_tools
     from .execution.resident_capability_settings import desired_capability_config
-    result = {'schema': 'tfi.tool-settings.v1', 'applications': list_tools(context.caller)['tools']}
+    result = {}
     if resident_id is None:
         return result
     resident_id = _resident_id(resident_id)
@@ -35,9 +34,10 @@ def view(context: InstructionContext, resident_id=None):
         'runtime_settings_resident_id': runtime_id,
         'runtime_settings_access': stored['runtime_settings_access'],
         'settings_revision': stored['settings_revision'], 'capability_config': config,
+        'always_provided_tools': stored['always_provided_tools'],
         'can_edit': bool(runtime_id) and _can_edit(context.caller, runtime_id),
         'application': stored.get('application', {})}
-    result['connections'] = [dict(item, title=item['ref']) for item in config['mcp']]
+    result['missing_tool_refs'] = stored['missing_tool_refs']
     return result
 
 

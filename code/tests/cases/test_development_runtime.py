@@ -30,6 +30,10 @@ def write_pair(root):
     return root
 
 
+STOPPED_WORKER = ("LoadState=loaded\nActiveState=inactive\nSubState=dead\nResult=success\n"
+                  "MainPID=0\nKillMode=control-group\nControlGroup=")
+
+
 class PairedRuntimeTest(unittest.TestCase):
     def test_health_waits_for_owners_even_when_web_is_ready(self):
         responses = [
@@ -151,6 +155,76 @@ class PairedRuntimeTest(unittest.TestCase):
                                              'tfi-fixture-worker.service'), calls)
             self.assertFalse(any(c.args[0] == 'stop' and any(x in str(c) for x in
                 ('worker.service', 'postgres', 'nats', 'provider-')) for c in calls))
+
+    def test_tool_cutover_checks_before_quiesce_and_before_startup(self):
+        from management_common import loaded_modules
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pair(Path(directory))
+            events = []
+            with patch.object(loaded_modules, 'loaded', return_value={}), \
+                    patch.object(paired, '_tool_preflight', side_effect=lambda _: events.append('check')), \
+                    patch.object(paired, '_migrate_tool_settings', side_effect=lambda _: events.append('migrate') or {'updated_residents': 1, 'mcp_tool_count': 0}), \
+                    patch.object(paired, 'control', side_effect=lambda *a: events.append(a[:2]) or STOPPED_WORKER), \
+                    patch.object(paired, 'health', return_value={'ok': True}):
+                result = paired.activate(root,
+                    ['code/management_portal/society_service/resident_tool_migration.py'], 'tools')
+            checks = [i for i, event in enumerate(events) if event == 'check']
+            self.assertEqual(len(checks), 2)
+            self.assertLess(checks[0], events.index(('stop', 'tfi-fixture-worker.service')))
+            self.assertGreater(checks[1], max(i for i, e in enumerate(events) if e[0] == 'stop'))
+            self.assertLess(checks[1], events.index(('restart', 'tfi-fixture-resource.service')))
+            self.assertLess(events.index(('show', 'tfi-fixture-worker.service')), checks[1])
+            self.assertLess(events.index(('restart', 'tfi-fixture-execution.service')), events.index('migrate'))
+            self.assertLess(events.index('migrate'), events.index(('restart', 'tfi-fixture-society.service')))
+            self.assertEqual(result['tool_migration']['updated_residents'], 1)
+            self.assertLess(events.index(('restart', 'tfi-fixture-society.service')),
+                            events.index(('start', 'tfi-fixture-worker.service')))
+            self.assertIn('worker', result['quiesced'])
+
+    def test_tool_cutover_migration_failure_keeps_submission_writers_stopped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pair(Path(directory))
+            with patch.object(paired, '_tool_preflight'), \
+                    patch.object(paired, '_migrate_tool_settings', side_effect=RuntimeError('migration refused')), \
+                    patch.object(paired, 'control', return_value=STOPPED_WORKER) as control:
+                with self.assertRaisesRegex(RuntimeError, 'migration refused'):
+                    paired.activate(root, ['management_portal/society_service/resident_tool_migration.py'], 'tools')
+            starts = [c.args for c in control.call_args_list if c.args[0] in {'start', 'restart'}]
+            self.assertEqual(starts, [('restart', 'tfi-fixture-resource.service'),
+                                     ('restart', 'tfi-fixture-execution.service')])
+
+    def test_worker_with_surviving_descendants_blocks_cutover(self):
+        with patch.object(paired, 'control', return_value=STOPPED_WORKER + '/fixture.service'), \
+                patch.object(Path, 'read_text', return_value='populated 1\nfrozen 0\n'):
+            with self.assertRaisesRegex(RuntimeError, 'still populated'):
+                paired._confirm_worker_stopped('fixture.service')
+
+    def test_tool_cutover_unconfirmed_worker_blocks_final_check_and_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pair(Path(directory))
+            with patch.object(paired, '_tool_preflight') as check, \
+                    patch.object(paired, 'control', return_value=STOPPED_WORKER.replace(
+                        'Result=success', 'Result=timeout')) as control:
+                with self.assertRaisesRegex(RuntimeError, 'Worker stop is unconfirmed'):
+                    paired.activate(root, ['management_portal/execution/tool_migration_preflight.py'], 'tools')
+            check.assert_called_once_with(root)
+            self.assertFalse(any(c.args[0] in {'start', 'restart', 'kill'} for c in control.call_args_list))
+
+    def test_tool_cutover_preflight_failure_never_restarts_new_consumers(self):
+        from management_common import loaded_modules
+        for fail_after_quiesce in (False, True):
+            with self.subTest(after_quiesce=fail_after_quiesce), tempfile.TemporaryDirectory() as directory:
+                root = write_pair(Path(directory))
+                outcomes = [None, RuntimeError('pending legacy execution')] if fail_after_quiesce else [RuntimeError('pending legacy execution')]
+                with patch.object(loaded_modules, 'loaded', return_value={}), \
+                        patch.object(paired, '_tool_preflight', side_effect=outcomes), \
+                        patch.object(paired, 'control', return_value=STOPPED_WORKER) as control, \
+                        patch.object(paired, 'health') as health:
+                    with self.assertRaisesRegex(RuntimeError, 'pending legacy'):
+                        paired.activate(root, ['management_portal/execution/resident_capability_settings.py'], 'tools')
+                self.assertFalse(any(c.args[0] in {'restart', 'start', 'kill'} for c in control.call_args_list))
+                self.assertEqual(any(c.args[0] == 'stop' for c in control.call_args_list), fail_after_quiesce)
+                health.assert_not_called()
 
     def test_instruction_rename_stop_failure_never_starts_migration_owners(self):
         from management_common import loaded_modules

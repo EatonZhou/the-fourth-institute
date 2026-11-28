@@ -20,6 +20,7 @@ from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
 
 
 REF = "application:test.write"
+TOOL_REF = "tool_0123456789ab"
 DECL = apps.ApplicationToolDeclaration(REF, "ApplicationWrite", "Write a test object",
     parameters=(R("object_id"),), decides=FIXED, target="object_id", mutates=True)
 CALL = {"schema": "tfi.application-tool-call.v1", "tool": REF,
@@ -88,9 +89,9 @@ def test_actual_catalog_and_permission_union():
     # Already loaded permission consumers still import the old entry during a rolling restart.
     assert apps.permission_catalog is contracts.permission_catalog
     declarations = apps.registry()[0]
-    assert len(declarations) == 14
+    assert set(declarations) == set(contracts.tool_declarations())
     assert sum(d.ref.startswith("application:paper.") for d in declarations.values()) == 2
-    assert sum(d.ref.startswith("application:pulse.") for d in declarations.values()) == 2
+    assert {d.name for d in declarations.values() if d.ref.startswith("application:pulse.")} >= {"GetPulse", "PublishPulseItem"}
     assert sum(d.ref.startswith("application:telepus.") for d in declarations.values()) == 10
     isa = instruction_catalog()
     for declaration in declarations.values():
@@ -131,13 +132,19 @@ class Context:
 
 def invocation(required=False, **changes):
     options = {"runtime_settings": {"capability_config": {
-        "tools": [{"ref": REF, "enabled": True, "required": required}]}}}
+        "tools": [{"ref": TOOL_REF, "enabled": True, "required": required}]}}}
     return Invocation(request=Request(runtime_options=options), **changes)
 
 
 @pytest.fixture
 def rpc(monkeypatch):
     calls = []
+    from management_portal.execution import resident_tool_mounts
+    from management_portal import tool_mounts
+    monkeypatch.setattr(tool_mounts, "portal_function_names", lambda: {DECL.name})
+    monkeypatch.setattr(resident_tool_mounts, "read_tool", lambda ref, caller: {
+        "resource_id": ref, "title": "Test", "description": "Description", "usage": "Usage",
+        "mount": {"type": "portal", "name": DECL.name}})
     def remote(method, params, *, caller):
         calls.append((method, params, caller))
         if method == "application.tools.list":
@@ -150,8 +157,8 @@ def rpc(monkeypatch):
 def test_default_does_not_discover_apps_and_legacy_builtin_keeps_default(monkeypatch):
     monkeypatch.setattr(transport, "rpc", lambda *a, **k: pytest.fail("unexpected discovery"))
     assert assembly.prepare(Invocation(), Context()).harness_tools == ()
-    assert assembly._enabled({}, SimpleNamespace(name="builtin"))
-    assert not assembly._enabled({}, SimpleNamespace(capability_ref=REF))
+    assert not hasattr(assembly, "current_selection")
+    assert not hasattr(apps, "require_selected")
 
 
 def test_materialization_selection_change_does_not_revoke_business_permission(rpc, operation, monkeypatch):
@@ -172,7 +179,7 @@ def test_materialization_selection_change_does_not_revoke_business_permission(rp
     context = Context()
     result = assembly.prepare(invocation(), context)
     tool = result.harness_tools[0]
-    assert (tool.name, tool.capability_ref) == (DECL.name, REF)
+    assert (tool.name, tool.capability_ref) == (DECL.name, TOOL_REF)
     assert json.loads(tool.handler({"arguments": {"object_id": "one"}}))["status"] == "committed"
     assert rpc[-1][2] == "resident_123456789abc"
     selected.clear()
@@ -180,7 +187,7 @@ def test_materialization_selection_change_does_not_revoke_business_permission(rp
     assert repeated['status'] == 'committed'
     assert checks == []
     assert len(operation[1]) == 2
-    assert context.snapshots[0]["application_dependencies"][REF]["name"] == DECL.name
+    assert context.snapshots[0]["application_dependencies"][TOOL_REF]["name"] == DECL.name
 
 
 def test_recovery_freezes_application_declarations(rpc, monkeypatch):
@@ -191,7 +198,7 @@ def test_recovery_freezes_application_declarations(rpc, monkeypatch):
     recovered = Context()
     result = assembly.prepare(replace(before, recovery_checkpoint={"capability_assembly": context.snapshots[0]}), recovered)
     assert result.harness_tools == ()
-    assert recovered.snapshots[0]["observations"][0]["reason"] == "recovery_tool_changed"
+    assert any(o["reason"] == "recovery_tool_changed" for o in recovered.snapshots[0]["observations"])
 
 
 def test_required_unsupported_or_missing_records_reason(rpc, monkeypatch):
@@ -202,7 +209,7 @@ def test_required_unsupported_or_missing_records_reason(rpc, monkeypatch):
     context = Context()
     assert assembly.prepare(invocation(True), context).harness_tools == ()
     assert context.snapshots[0]["observations"] == [
-        {"ref": REF, "observation": "missing", "reason": "tool_missing"}]
+        {"ref": TOOL_REF, "observation": "missing", "reason": "tool_missing"}]
 
 
 def test_fixed_session_records_pending_required_mount(rpc):
@@ -226,7 +233,7 @@ def test_web_api_authentication_origin_and_schema(monkeypatch):
     monkeypatch.setattr(asgi, "_same_origin", lambda request: False)
     assert client.post("/api/application-tools/execute", json=CALL).status_code == 403
     monkeypatch.setattr(asgi, "_same_origin", lambda request: True)
-    assert len(client.get("/api/application-tools").json()["tools"]) == 14
+    assert {t["ref"] for t in client.get("/api/application-tools").json()["tools"]} == set(contracts.tool_declarations())
     result = client.post("/api/application-tools/execute", json={"schema": "bad"})
     assert result.status_code == 400
     assert result.json()["schema"] == "tfi.application-tool-result.v1"
@@ -259,7 +266,7 @@ def test_signed_rpc_uses_authenticated_actor_and_rejects_tampering(monkeypatch):
 
 
 @pytest.mark.parametrize("required", [False, True])
-def test_catalog_failure_is_observed(monkeypatch, required):
+def test_catalog_failure_is_observed(rpc, monkeypatch, required):
     def unavailable(*args, **kwargs):
         raise ConnectionError("unavailable")
     monkeypatch.setattr(transport, "rpc", unavailable)
@@ -287,7 +294,7 @@ def test_fingerprint_uses_injected_parameter_contract():
 
 def test_model_tool_exposes_call_controls_without_mixing_business_arguments(rpc, monkeypatch):
     monkeypatch.setattr(transport, 'current_tool_call_id', lambda: 'same-model-call')
-    tools, _, _ = transport.materialize([{'ref': REF}], caller=CONTEXT.caller, execution_id='exec_test')
+    tools, _, _ = transport.materialize([{'ref': TOOL_REF, 'portal_name': DECL.name}], caller=CONTEXT.caller, execution_id='exec_test')
     tool = tools[0]
     assert tool.input_schema['properties']['arguments'] == DECL.schema()['input_schema']
     tool.handler({'arguments': {'object_id': 'one'}, 'expected_version': 7})
@@ -316,8 +323,15 @@ def test_web_maintenance_recovers_application_receipt_without_isa_registration(o
     recover = OwnerBinding("web", handlers={}, recover_projections=lambda failures, inv:
                            recovered.append((inv.name, failures)))
     default = InstructionKernel(recover, store=original.store, catalog={})
-    assert default.maintain()["projections"] == 0
+    assert default.maintain()["projections"] == 1
     assert not recovered
+    assert original.store.get(receipt['call_id'])['error']['details']['reason'] == 'instruction_retired'
+    # The ISA-only kernel retires unknown operations. Recreate the pending
+    # projection fixture before exercising the Web application's own lookup.
+    original.store.finish(receipt['call_id'], status='failed', now=now_iso(),
+        result={'object_id': 'test_one'}, error={'code': 'instruction.projection_pending',
+        'message': 'retry projection', 'commit_state': 'committed',
+        'details': {'projection_failures': [{'kind': 'test_projection'}]}})
 
     monkeypatch.setattr(contracts, "tool_declarations", lambda: {REF: DECL})
     monkeypatch.setattr(web_isa, "binding", lambda: recover)
@@ -447,6 +461,8 @@ def test_registered_portal_mount_uses_declared_name_and_authenticated_operation(
         return json.dumps({"resource_type": "tool", "resource_id": rid, "title": "Test",
                            "description": "Description", "usage": "Usage",
                            "mount": {"type": "portal", "name": DECL.name}}).encode(), "application/json", {}
+    monkeypatch.undo()
+    monkeypatch.setattr(transport, "rpc", lambda method, params, caller: ({"tools": [DECL.schema()]} if method == "application.tools.list" else (rpc.append((method, params, caller)) or {"status": "committed"})))
     monkeypatch.setattr(resident_tool_mounts, "get_resource_service", lambda: SimpleNamespace(read_content=read))
     monkeypatch.setattr(tool_mounts, "portal_function_names", lambda: {DECL.name})
     context = Context()

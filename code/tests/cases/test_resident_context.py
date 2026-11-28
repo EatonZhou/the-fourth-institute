@@ -180,7 +180,7 @@ def test_a_periodic_rebuild_needs_incremental_changes_since_the_last_full_summar
     _summarize(context, A, "PDF 预览")
     with context.store.transaction() as connection:
         connection.execute("DELETE FROM summary_jobs")
-        connection.execute("UPDATE snapshots SET rebuilt_at='2026-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
+        connection.execute("UPDATE snapshots SET prompt_version='another-prompt', rebuilt_at='2026-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
     context.reconcile(limit=10)
     assert context.store.summary_job(A) is None  # Nothing new to rebuild from.
     with context.store.transaction() as connection:
@@ -335,6 +335,8 @@ def test_new_turns_without_completed_work_only_record_pending_requests(context: 
     context.source.converse(A, _turn(1, "PDF 打开慢", "已改为渐进渲染"), cursor=3)
     context.sync_catalog()
     _summarize(context, A, "PDF 预览")
+    with context.store.transaction() as connection:
+        connection.execute("UPDATE snapshots SET prompt_version='another-prompt' WHERE resident_id=%s", (A,))
     # A new request that has not finished: no writer is needed.
     context.source.converse(A, _turn(1, "PDF 打开慢", "已改为渐进渲染") + _turn(2, "再加缩放", "", "running"), cursor=5)
     context.store.enqueue(A, mode="incremental", reason="context_cursor_advanced")

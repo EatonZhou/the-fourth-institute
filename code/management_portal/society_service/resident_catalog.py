@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
 
 import copy
 import threading
@@ -95,8 +94,6 @@ class ResidentCatalog:
 
     def _normalize(self, raw: Mapping[str, Any]) -> dict[str, Any]:
         record = copy.deepcopy(dict(raw))
-        if not schema_matches(record.get("schema"), "tfi.resident.v6"):
-            raise ValueError("Resident record does not match current contract")
         resident_id = str(record.get("resident_id") or "").strip()
         self._identity.validate_id(resident_id, "resident")
         lineage_id = str(record.get("lineage_id") or "").strip()

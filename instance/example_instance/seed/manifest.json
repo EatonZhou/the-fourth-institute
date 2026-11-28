@@ -15181,8 +15181,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__ExecutionService_请求、生命周期与控制协议__decision_6ad0384e020d.md",
-      "sha256": "3766dedd1bc1db597aafae91e6d807e9dc4df5cfa8ecd747dfe0197c2beca9e0",
-      "size": 39088
+      "sha256": "25e536b4d6b11d9da245b61ac0de21ebe95af74a127b9231d987a5807d10f095",
+      "size": 42511
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Home_Notice_Board_的发布与讨论__decision_605810a1292b.md",
@@ -15196,8 +15196,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Lineage集合生命周期与协作图模型__decision_6fc653d55c79.md",
-      "sha256": "e8d1a928d464eae67525b1d527d71e841477dd6a3ed2fdffdb2f1f932e3bf0e1",
-      "size": 24160
+      "sha256": "79ff522b3d892945d29de28e3b5527d71e050616d849472b2ca8729717a7a7ac",
+      "size": 24853
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Paper资源研究产物与AI工作流__decision_528bf9985705.md",
@@ -15241,8 +15241,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__WhichResident可见目录推荐与纠正闭环__decision_8fe87d812a4c.md",
-      "sha256": "ed6497c91556728e306b73158410fd1434a4dfaf88e12544f7d645c110d3bc6f",
-      "size": 33328
+      "sha256": "bf25f5a5a17c3e24c02de7987a0bdc8d3942c519709d52a0023d462199021c0f",
+      "size": 33814
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__定时与自动触发工作的_Resident_运行模型__decision_5ff0cb51ed84.md",
@@ -15561,8 +15561,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Resident_输入、执行与_Conversation_运行架构__decision_edc470e09f5a.md",
-      "sha256": "ad0385a4fdfcda26d984a041f9b0f2d5b10a225489d04e03ef336f0984d3728a",
-      "size": 43648
+      "sha256": "66cefec8dfc98636b33bb8539eb4db802442180a045a0c579ec7b930f96bef26",
+      "size": 43913
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__ResourceService_模块与运行架构__decision_cf27d39e39cd.md",
@@ -15946,8 +15946,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261109__decision__Telepus_微信渠道：扫码绑定个人_ClawBot_接入个人助手门面__decision_e1f177f05e4c.md",
-      "sha256": "dddf917ae954c76dc99d5d72661a07a0fea6f4374d69dc12759dea4d0f04cdfa",
-      "size": 26579
+      "sha256": "d99d765f42d26042009fe1ea885d4efac12202f780cfe99d50cc08e2b829c293",
+      "size": 32724
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261110__decision__Telepus_手机助手：手机渠道消息直连个人_Family_的专用成员__decision_d09c55133f12.md",
@@ -15956,8 +15956,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261111__decision__Telepus_微信提醒：把聊天室_@_和待回答问题发到用户的微信__decision_c41e1310c463.md",
-      "sha256": "aa229dfc2389462075f598c0ae16f444e855d30c90f7920ad156e6fc153ecec5",
-      "size": 30788
+      "sha256": "14e133f403b52547b8bd5472a88b1c97093aaccd446876e297ae1317cd83ab76",
+      "size": 33832
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261120__decision__Device_云资源的容量观测与_Colab_会话连接__decision_2b7707be0587.md",

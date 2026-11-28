@@ -23,7 +23,6 @@ import hashlib
 import os
 import re
 from typing import Callable
-from urllib.parse import quote
 
 import jsonschema
 
@@ -57,18 +56,18 @@ def _read(ref: str, caller: str) -> bytes:
 
 
 def _document(ref, caller):
-    doc = decode(_read(ref, caller))
+    if not isinstance(ref, str) or not re.fullmatch(r"tool_[0-9a-f]{12}", ref):
+        raise MCPError("invalid_tool_reference")
+    record = decode(_read(ref, caller))
     try:
-        if ref.startswith("tool_"):
-            if (not isinstance(doc, dict) or doc.get("resource_id") != ref
-                    or doc.get("resource_type") != "tool"):
-                raise MCPError("tool_identity_mismatch")
-            from management_portal.tool_mounts import validate_mount
-            mount = validate_mount(doc.get("mount"))
-            if not mount or mount["type"] != "mcp":
-                raise MCPError("mcp_mount_missing", status="missing")
-            doc = mount["connection"]
-        return validate_mcp_connection(doc)
+        if (not isinstance(record, dict) or record.get("resource_id") != ref
+                or record.get("resource_type") != "tool"):
+            raise MCPError("tool_identity_mismatch")
+        from management_portal.tool_mounts import validate_mount
+        mount = validate_mount(record.get("mount"))
+        if not mount or mount["type"] != "mcp":
+            raise MCPError("mcp_mount_missing", status="missing")
+        return validate_mcp_connection(mount["connection"])
     except MountValidationError as exc:
         raise MCPError(str(exc)) from None
 
@@ -265,7 +264,7 @@ def materialize_mcp_tools(selections, *, caller: str, execution_id: str,
                 handler = _handler(ref, doc, item, caller, execution_id, is_cancelled)
                 staged_tools.append(HarnessTool(alias, item.get("description", ""),
                     copy.deepcopy(item["inputSchema"]), handler,
-                    capability_ref=ref if ref.startswith("tool_") else f"mcp:{ref}#{quote(name, safe='')}",
+                    capability_ref=ref,
                     connection_ref=ref, local_name=name))
                 staged_observations.append({**base, "local_name": name, "name": alias,
                     "status": "discovered", "observation": "found", "reason": "tools_list_received",

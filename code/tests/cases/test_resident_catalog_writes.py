@@ -101,3 +101,14 @@ def test_metadata_changes_still_write_once_and_trigger_summary_and_embedding():
     stable = physical(store, A)
     store.upsert_catalog([record])
     assert physical(store, A) == stable
+
+
+def test_resident_record_label_keeps_session_ownership(tmp_path):
+    from management_portal.society_service.resident_catalog import ResidentCatalog
+
+    catalog = ResidentCatalog(tmp_path, None)
+    record = dict(schema="writer-label", resident_id=A, lineage_id="lineage_cccccccccccc",
+                  owned_workspace={"status": "deleted"})
+    assert catalog._normalize(record) == record
+    with pytest.raises(ValueError, match="session fields"):
+        catalog._normalize({**record, "session_id": "unowned"})

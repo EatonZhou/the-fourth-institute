@@ -116,6 +116,8 @@ class ChatCompletionService:
     ) -> BackendResult:
         from .resident_capability_assembly import prepare
         invocation = prepare(invocation, context)
+        from . import resident_tool_prompt
+        invocation, tool_prompt_receipt = resident_tool_prompt.attach(invocation)
         from .input_variants import select_input_variant, input_variant_result
         invocation = select_input_variant(invocation, context)
         if invocation.request.metadata.get("input_variants") is not None:
@@ -125,6 +127,7 @@ class ChatCompletionService:
             from .input_variant_trace import trace_invocation
             trace_invocation('adapter_send', invocation, context)
             result = self._execute(invocation, context, transport)
+            resident_tool_prompt.delivered(invocation, result, tool_prompt_receipt)
             return input_variant_result(invocation, context, result)
         except Exception as exc:
             if transport.get("schema"):

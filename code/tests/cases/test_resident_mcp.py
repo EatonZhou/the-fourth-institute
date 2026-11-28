@@ -12,7 +12,8 @@ import pytest
 
 
 ACTOR = "resident_ec82f04e3c1c"
-REF = "file_123456789abc"
+REF = "tool_123456789abc"
+SECOND = "tool_123456789abe"
 SECRET = "file_123456789abd"
 TOOL = {"name": "echo", "description": "Echo a value", "inputSchema": {
     "type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"],
@@ -186,14 +187,20 @@ def connection(tmp_path):
 def resources(monkeypatch, mcp):
     documents, reads = {}, []
     class Service:
-        def read_content(self, ref, *, actor, max_bytes):
+        def read_content(self, ref, *, actor, max_bytes=131072):
             reads.append((ref, actor))
             value = documents[ref]
             if isinstance(value, Exception):
                 raise value
+            if ref.startswith("tool_") and isinstance(value, dict) and "transport" in value:
+                value = {"resource_id": ref, "resource_type": "tool", "title": "Fixture",
+                         "description": "Fixture MCP", "usage": "Use selected capabilities",
+                         "mount": {"type": "mcp", "connection": value}}
             return (value if isinstance(value, bytes) else json.dumps(value).encode(),
                     "application/json", {})
     monkeypatch.setattr(mcp, "get_resource_service", Service)
+    from management_portal.execution import resident_tool_mounts
+    monkeypatch.setattr(resident_tool_mounts, "get_resource_service", Service)
     return documents, reads
 
 
@@ -215,7 +222,7 @@ def test_selected_stdio_tool_real_discovery_then_call(mcp, resources, connection
     tools, observations = build(mcp, [select()])
     assert len(tools) == 1
     assert tools[0].connection_ref == REF and tools[0].local_name == "echo"
-    assert tools[0].capability_ref == f"mcp:{REF}#echo"
+    assert tools[0].capability_ref == REF
     assert not any(msg.get("method") == "tools/call" for msg in messages(log))
     assert "NEVER inject" not in repr(observations)
     assert observations[0]["status"] == "discovered"
@@ -235,9 +242,9 @@ def test_selected_stdio_tool_real_discovery_then_call(mcp, resources, connection
 def test_aliases_isolate_connections_and_are_stable(mcp, resources, connection):
     docs, _ = resources
     docs[REF], _ = connection
-    docs[SECRET] = docs[REF]
-    first, _ = build(mcp, [select(), select(SECRET)])
-    second, _ = build(mcp, [select(SECRET), select()])
+    docs[SECOND] = docs[REF]
+    first, _ = build(mcp, [select(), select(SECOND)])
+    second, _ = build(mcp, [select(SECOND), select()])
     assert len({tool.name for tool in first}) == 2
     assert {t.name for t in first} == {t.name for t in second}
     assert all(len(t.name) <= 64 for t in first)
@@ -493,15 +500,18 @@ def test_two_residents_never_share_http_credentials(mcp, monkeypatch, http_serve
     url, record = http_server
     reads = []
     class Service:
-        def read_content(self, ref, *, actor, max_bytes):
+        def read_content(self, ref, *, actor, max_bytes=131072):
             reads.append((ref, actor))
             if ref == SECRET:
                 return ("Bearer token-for-" + actor).encode(), "text/plain", {}
             doc = {"schema": "tfi.mcp-connection.v1", "protocol_version": "2025-06-18",
                    "transport": {"type": "streamable_http", "url": url,
                    "headers": {"Authorization": {"ref": SECRET}}}}
-            return json.dumps(doc).encode(), "application/json", {}
+            return json.dumps({"resource_id": ref, "resource_type": "tool", "title": "HTTP",
+                "description": "HTTP MCP", "usage": "Echo", "mount": {"type": "mcp", "connection": doc}}).encode(), "application/json", {}
     monkeypatch.setattr(mcp, "get_resource_service", Service)
+    from management_portal.execution import resident_tool_mounts
+    monkeypatch.setattr(resident_tool_mounts, "get_resource_service", Service)
     one, _ = build(mcp, [select()])
     two, _ = mcp.materialize_mcp_tools([select()], caller="resident_other", execution_id="execution_two")
     assert one[0].name == two[0].name  # Stable alias, different captured authority.

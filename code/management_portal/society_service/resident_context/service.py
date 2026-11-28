@@ -165,10 +165,6 @@ class ResidentContext:
         if not generation:
             enqueue(resident_id, mode="full", reason="missing_summary", available_at=utc_now(), revive_failed=revive)
             changed = 1
-        elif str(current.get("prompt_version") or "") != PROMPT_VERSION:
-            enqueue(resident_id, mode="full", reason="summary_projection_changed", available_at=utc_now(),
-                    revive_failed=revive)
-            changed = 1
         elif int(snapshot.get("cursor") or 0) > int(current.get("source_cursor") or 0):
             enqueue(resident_id, mode="incremental", reason="context_cursor_advanced",
                     available_at=after(self.settings.debounce_seconds), revive_failed=revive)
@@ -205,7 +201,6 @@ class ResidentContext:
             "messages": current_fingerprint,
             "metadata": str(current.get("metadata_fingerprint") or ""),
             "summary_revision": int(current.get("summary_revision") or 0),
-            "prompt": PROMPT_VERSION,
         })
 
     # -- evidence preparation ---------------------------------------------------
@@ -231,8 +226,6 @@ class ResidentContext:
                 self.store.discard_summary_job(resident_id)
                 return {"resident_id": resident_id, "result": "family_managed"}
             conversation = self.source.conversation_snapshot(resident_id)
-            if str(current.get("prompt_version") or "") != PROMPT_VERSION:
-                mode = "full"
             messages = list(conversation.get("messages") or [])
             current_fingerprint = message_fingerprint(messages)
             source_key = self._failure_source_key(current, current_fingerprint)

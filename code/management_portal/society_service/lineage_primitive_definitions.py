@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
 
 import json
 from copy import deepcopy
@@ -214,10 +213,6 @@ def _load_and_validate() -> dict[str, Any]:
             f"无法读取 HATG 原语定义：{exc}"
         ) from exc
     payload = _mapping(payload, field="primitive definitions")
-    if not schema_matches(payload.get("schema"), "tfi.hatg-primitive-definitions.v1"):
-        raise PrimitiveDefinitionError(
-            f"HATG 原语定义 schema 必须是 {SCHEMA}"
-        )
     _validate_event_types(payload)
     _validate_component_types(payload)
     default_types = _mapping(payload.get("default_types"), field="default_types")

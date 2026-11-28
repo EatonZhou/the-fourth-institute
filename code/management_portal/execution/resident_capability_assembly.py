@@ -186,7 +186,7 @@ def observe_delivery(invocation: Any, context: Any, *, completed: bool,
                      available_names: Any = None) -> None:
     """Keep adapter transport evidence separate from configuration and business results."""
     assembly = invocation.request.runtime_options.get("resident_assembly") or {}
-    if assembly.get("schema") != "tfi.resident-assembly.v1":
+    if not isinstance(assembly, dict) or not assembly:
         return
     from .provider_catalog import AGENT_PROVIDERS
     provider = AGENT_PROVIDERS.get(invocation.request.provider)

@@ -550,7 +550,10 @@ def validate_backend_runtime_updates(
     updates = dict(updates)
     capability_updates.update(quota_updates({key: updates.pop(key) for key in QUOTA_SETTINGS if key in updates}))
     if "capability_config" in updates:
-        capability_updates["capability_config"] = normalize_capability_config(updates.pop("capability_config"))
+        from management_portal.execution.resident_tool_settings_projection import validate_selected_tools
+        config = normalize_capability_config(updates.pop("capability_config"))
+        validate_selected_tools(config["tools"], (current.get("capability_config") or {}).get("tools", []))
+        capability_updates["capability_config"] = config
     if not updates:
         return capability_updates
     current = dict(current or {})

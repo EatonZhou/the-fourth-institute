@@ -137,3 +137,11 @@ def test_cancelled_operator_batch_consumes_inputs_without_reopening(lineage_id):
             lineage_id, OPERATOR_ID, event=event, expected_wire_ids=["wire_input"],
         )
     assert lineage_operator_runtime.read_operator_runtime(lineage_id, OPERATOR_ID)["inbox"] == {}
+
+
+def test_operator_runtime_label_keeps_component_ownership():
+    runtime = lineage_operator_runtime.empty_operator_runtime(OPERATOR_ID)
+    runtime["schema"] = "writer-label"
+    assert lineage_operator_runtime._normalize_runtime(runtime, OPERATOR_ID)["operator_id"] == OPERATOR_ID
+    with pytest.raises(ValueError, match="another component"):
+        lineage_operator_runtime._normalize_runtime(runtime, "reducer_bbbbbbbbbbbb")

@@ -35,7 +35,7 @@ def materialize(selections, *, caller, execution_id):
     attached, observations, dependencies = [], [], {}
     for selection in selections:
         ref = selection["ref"]
-        declaration = by_name.get(selection["portal_name"]) if "portal_name" in selection else declarations.get(ref)
+        declaration = by_name.get(selection["portal_name"])
         if declaration is None:
             observations.append({"ref": ref, "observation": "missing", "reason": "tool_missing"})
             continue

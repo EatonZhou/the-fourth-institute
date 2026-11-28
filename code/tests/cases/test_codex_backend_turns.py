@@ -889,7 +889,7 @@ def test_codex_backend_maps_execution_input_control_to_native_steer() -> None:
     """codex 后端把执行输入控制作为原生 steer 送入当前轮次并回报结果"""
     client = mock.Mock()
     controls = [{
-        "schema": "tfi.execution-input-control.v1",
+        "schema": "tfi.execution-input-control.v77",
         "control_id": "control-333333333333333333333333",
         "execution_id": "execution-444444444444444444444444",
         "actor": "sample_admin",
@@ -957,7 +957,7 @@ def test_codex_backend_maps_execution_input_control_to_native_steer() -> None:
 
     assert results == [(
         {
-            "schema": "tfi.execution-input-control.v1",
+            "schema": "tfi.execution-input-control.v77",
             "control_id": "control-333333333333333333333333",
             "execution_id": "execution-444444444444444444444444",
             "actor": "sample_admin",

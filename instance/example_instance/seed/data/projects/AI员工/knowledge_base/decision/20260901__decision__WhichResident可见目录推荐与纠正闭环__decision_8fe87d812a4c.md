@@ -4,36 +4,36 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 45
+  number: 47
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-06T01:17:36Z"
+  updated_at: "2026-11-28T18:53:08Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 7
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/society_service/resident_context/service.py
-  - ${code_root}/management_portal/society_service/resident_context/store.py
-  - ${code_root}/management_portal/society_service/resident_context/evidence.py
-  - ${code_root}/management_portal/society_service/resident_context/worker.py
-  - ${code_root}/management_portal/society_service/resident_context/embedder.py
-  - ${code_root}/management_portal/society_service/isa/residents.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/evidence.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/worker.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/embedder.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
   - resident_fbaf22f40dc6/file/workspace/duties/resident-summary.md
-  - ${code_root}/management_portal/static/home.js
-  - ${code_root}/management_portal/resident_recommendation_backend.py
-  - ${code_root}/management_portal/resident_discovery_client.py
-  - ${code_root}/management_portal/static/portal_resident_discovery_service.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/tests/cases/test_resident_recommendation_backend.py
-  - ${code_root}/tests/cases/test_resident_discovery_internal_contract.py
-  - ${code_root}/tests/cases/test_resident_discovery_portal.py
-  - ${code_root}/tests/cases/test_resident_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_recommendation_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_discovery_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_recommendation_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_discovery_internal_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_discovery_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_context.py
   related:
   - decision_f560803947c6
   - decision_725dedbe89b2
@@ -227,7 +227,7 @@ Portal 通过 `ResidentDiscoveryClient` 调用 SocietyService 的 `resident` 领
 
 默认候选只包含独立 Resident 和最外层 Family 门面；Family 成员、Router、Steward 与内层门面不进入外部默认候选。目录保留内部记录，供授权的显式摘要读取使用。候选可见性与全局写作责任分开：所有 Family 成员和门面都不进入全局摘要队列。归属在认领、证据读取、提交及重建请求时重新核对，旧全局认领不能覆盖已归 Family 管理的摘要。
 
-Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏写轮次、用 UpdateResidentWorkSummary 自写累计摘要；Steward 按需写门面摘要并保存成员内容、名单和职责的 source_versions。内容统一保存在 work_summaries，内容版本与输入覆盖记录分开；省略 summary 的无新增确认不增加版本或改变作者。GetResidentSummaries、搜索及路由直接使用该内容，不再按内部/外部选择两份摘要。全局摘要职责只为独立 Resident 运行下述证据与认领流程；它的模型设置不变。Family 工作流见 decision_44cf587c1721。
+Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏写轮次、用 UpdateResidentWorkSummary 自写累计摘要；Steward 用 `UpdateResidentSummaryConsolidation` 归纳阶段与长期层，按需用 `UpdateFacadeSummary` 写门面摘要并保存成员内容、名单和职责的 source_versions。内容统一保存在 work_summaries，内容版本与输入覆盖记录分开；省略 summary 的无新增确认不增加版本或改变作者。GetResidentSummaries、搜索及路由直接使用该内容，不再按内部/外部选择两份摘要。全局摘要职责只为独立 Resident 运行下述证据与认领流程；它的模型设置不变。Family 工作流见 decision_44cf587c1721。
 
 
 独立 Resident 的全局摘要维护分两步完成，机械部分和写作部分由不同的执行者负责。
@@ -275,4 +275,4 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 
 Which Resident 使用 Resident 的累计摘要作为候选资料；内容存储、历史迁移和版本防覆盖规则见 decision_d19b9909a674。本篇继续负责候选可见范围、推荐、纠正和输入预算，不另维护一份发现画像正文。
 
-格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。
+写作提示的标签随摘要记录保存。摘要维护根据对话内容、来源游标、累计增量和显式重建请求排队。提交时核对认领与摘要修订号。

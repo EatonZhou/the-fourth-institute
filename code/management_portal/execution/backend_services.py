@@ -77,6 +77,8 @@ class AgentSessionService:
             from .resident_capability_assembly import prepare, observe_delivery
             prepared = prepare(prepared, backend_context)
             prepared = prepare_backend_context_seed(provider, prepared)
+            from . import resident_tool_prompt
+            prepared, tool_prompt_receipt = resident_tool_prompt.attach(prepared)
             from .input_variants import select_input_variant, input_variant_result
             prepared = select_input_variant(prepared, backend_context)
             if prepared.request.metadata.get("input_variants") is not None:
@@ -99,6 +101,7 @@ class AgentSessionService:
                 observe(completed=False)
                 raise
             observe(completed=True, available_names=result.available_harness_tool_names)
+            resident_tool_prompt.delivered(prepared, result, tool_prompt_receipt)
             return input_variant_result(prepared, backend_context, result)
         if not self.harness.should_run(invocation):
             return execute_with_context_seed(invocation, context)

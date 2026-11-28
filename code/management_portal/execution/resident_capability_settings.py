@@ -1,8 +1,4 @@
-"""Declarative Resident capability selection; no discovery or execution I/O.
-
-References resolve in the existing tool, resource and Skill owners at assembly
-time. Empty selections preserve the platform defaults, rather than clearing them.
-"""
+"""Normalize Resident Tool and Skill selections and project their application timing."""
 from __future__ import annotations
 
 from management_portal.execution.account_selection_contract import QUOTA_SETTINGS
@@ -10,12 +6,12 @@ from management_portal.execution.account_selection_contract import QUOTA_SETTING
 from collections.abc import Mapping
 import hashlib
 import json
+import re
 from typing import Any
 import unicodedata
 
 
-CAPABILITY_SCHEMA = "tfi.resident-capabilities.v1"
-CAPABILITY_GROUPS = ("tools", "mcp", "skills")
+CAPABILITY_GROUPS = ("tools", "skills")
 
 
 def _reference(raw: object, field: str) -> str:
@@ -27,22 +23,24 @@ def _reference(raw: object, field: str) -> str:
 
 
 def normalize_capability_config(raw: object) -> dict[str, Any]:
-    """Validate a complete, versioned reference-only selection document."""
-    if not isinstance(raw, dict) or raw.get("schema") != CAPABILITY_SCHEMA:
-        raise ValueError(f"capability_config.schema must be {CAPABILITY_SCHEMA}")
+    """Normalize stored selections without invoking a tool or reading its credentials."""
+    if not isinstance(raw, dict):
+        raise ValueError("capability_config must be an object")
     if set(raw) - {"schema", *CAPABILITY_GROUPS}:
         raise ValueError("Unsupported capability_config fields")
-    result: dict[str, Any] = {"schema": CAPABILITY_SCHEMA}
+    result: dict[str, Any] = {}
     for group in CAPABILITY_GROUPS:
         entries = raw.get(group, [])
         if not isinstance(entries, list):
             raise ValueError(f"capability_config.{group} must be an array")
         selections, seen = [], set()
-        allowed = {"ref", "enabled", "required"} | ({"tools"} if group == "mcp" else set())
+        allowed = {"ref", "enabled", "required"} | ({"capabilities"} if group == "tools" else set())
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) - allowed:
                 raise ValueError(f"Invalid capability_config.{group} selection")
             ref = _reference(entry.get("ref"), f"capability_config.{group}.ref")
+            if group == "tools" and not re.fullmatch(r"tool_[0-9a-f]{12}", ref):
+                raise ValueError("Tool selection requires a Tool resource ID")
             if ref in seen:
                 raise ValueError(f"Duplicate capability_config.{group} reference: {ref}")
             seen.add(ref)
@@ -52,24 +50,24 @@ def normalize_capability_config(raw: object) -> dict[str, Any]:
             if required and not enabled:
                 raise ValueError("A disabled capability cannot be required")
             item = {"ref": ref, "enabled": enabled, "required": required}
-            if group == "mcp":
-                names = entry.get("tools", [])
+            if group == "tools" and "capabilities" in entry:
+                names = entry["capabilities"]
                 if not isinstance(names, list):
-                    raise ValueError("capability_config.mcp.tools must be an array")
-                names = [_reference(name, "capability_config.mcp.tools") for name in names]
+                    raise ValueError("capability_config.tools.capabilities must be an array")
+                names = [_reference(name, "capability_config.tools.capabilities") for name in names]
                 if len(set(names)) != len(names):
                     raise ValueError("Duplicate MCP tool selection")
-                item["tools"] = sorted(names)
+                item["capabilities"] = sorted(names)
             selections.append(item)
         result[group] = sorted(selections, key=lambda item: item["ref"])
     return result
 
 
 def desired_capability_config(settings: object) -> dict[str, Any]:
-    """Legacy settings inherit defaults without creating a persisted mirror."""
+    """Read canonical selections, including an unconfigured Resident."""
     if isinstance(settings, Mapping) and "capability_config" in settings:
         return normalize_capability_config(settings["capability_config"])
-    return normalize_capability_config({"schema": CAPABILITY_SCHEMA})
+    return normalize_capability_config({})
 
 
 def settings_revision(settings: Mapping[str, Any], *, backend: str = "", backend_route_id: str = "") -> str:
@@ -138,7 +136,7 @@ def settings_application(settings: Mapping[str, Any], *, backend: str, revision:
                 prompt_status["turn_skills"] if group == "skills" else tool_status
             )
             add(f"capability_config.{group}", status,
-                "configured_call_policy_deny" if not item["enabled"] else "assembly_required_without_delivery_observation",
+                "selection_disabled" if not item["enabled"] else "assembly_required_without_delivery_observation",
                 **item)
     for name in ("model", "reasoning_effort", "service_tier", "collaboration_mode", "permission_preset",
                  "allow_subagents", "agent_harness", "prompt_context", "backend_options", "backend_role", "account_selection"):

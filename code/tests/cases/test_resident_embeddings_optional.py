@@ -33,7 +33,6 @@ def test_lexical_search_and_summary_worker_continue_without_embeddings(monkeypat
         recover_running_embeddings=lambda: None,
         recover_expired_leases=lambda: None,
         discard_inactive_jobs=lambda: None,
-        enqueue_summary_backfill=lambda _version: None,
         enqueue_embedding_backfill=unexpected_embedding,
     )
     source = SimpleNamespace(authorized_resident_ids=lambda _actor, ids: set(ids))

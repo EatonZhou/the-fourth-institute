@@ -87,7 +87,7 @@ def test_worker_terminally_fails_a_claimed_nonconforming_request(
                 'SELECT request_json FROM executions WHERE execution_id = %s',
                 (request.execution_id,),
             ).fetchone()[0])
-            stored["schema"] = "invalid"
+            stored["input_media"] = {}
             connection.execute(
                 'UPDATE executions SET request_json = %s WHERE execution_id = %s',
                 (
@@ -103,7 +103,7 @@ def test_worker_terminally_fails_a_claimed_nonconforming_request(
         assert failed["scheduler"]["owner_worker_id"] == ""
         assert failed["scheduler"]["lease_expires_at"] == 0
         assert failed["result"]["status"] == "failed"
-        assert "invalid execution request schema" in failed["error"]
+        assert "execution input media must be an array" in failed["error"]
         assert run_worker_once(worker) is False
     finally:
         _close(server, thread)
@@ -917,3 +917,19 @@ def test_worker_transports_structured_provider_interruption(
         "turn_id": "turn-1",
     }
     assert "unknown error" not in scheduler.finished.error
+
+def test_control_families_remain_distinct_across_format_labels():
+    from management_portal.execution.contracts import ExecutionInputControl, ExecutionTurnSettingsControl
+
+    shared = dict(control_id="control-" + "a" * 24, execution_id="execution-" + "b" * 24, actor="sample_admin")
+    input_payload = {**shared, "input": [{"type": "text", "text": "hello"}]}
+    settings_payload = {**shared, "settings": {"service_tier": "priority"}}
+    input_label = "tfi.execution-input-control.v99"
+    settings_label = "tfi.execution-turn-settings-control.v88"
+    for parser, payload, label, other in [
+        (ExecutionInputControl, input_payload, input_label, settings_label),
+        (ExecutionTurnSettingsControl, settings_payload, settings_label, input_label),
+    ]:
+        assert parser.from_payload(dict(payload, schema=label)).execution_id == shared["execution_id"]
+        with pytest.raises(ValueError, match="schema"):
+            parser.from_payload(dict(payload, schema=other))

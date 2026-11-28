@@ -12,9 +12,9 @@ from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionContext, InstructionError
 
 RID = 'resident_123456789abc'
-CONFIG = {'schema': 'tfi.resident-capabilities.v1',
-    'tools': [{'ref': 'portal:hatg_instruction', 'enabled': True, 'required': False}],
-    'mcp': [], 'skills': [{'ref': 'skill_existing', 'enabled': True, 'required': False}]}
+CONFIG = {
+    'tools': [{'ref': 'tool_111111111111', 'enabled': True, 'required': False}],
+    'skills': [{'ref': 'skill_existing', 'enabled': True, 'required': False}]}
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def setup(monkeypatch):
         assert call.arguments['resident_id'] == RID
         if call.instruction == 'GetResidentSettings':
             result = {'settings': deepcopy(state['settings']), 'settings_revision': state['revision'],
-                      'runtime_settings_resident_id': RID, 'runtime_settings_access': 'available',
+                      'runtime_settings_resident_id': RID, 'always_provided_tools': [], 'missing_tool_refs': [], 'runtime_settings_access': 'available',
                       'application': {'state': 'next_turn'}}
         else:
             assert call.instruction == 'UpdateResidentSettings'
@@ -53,8 +53,7 @@ def test_catalog_is_passive_and_resident_view_never_opens_mcp(setup, monkeypatch
     client, state, calls = setup
     from management_portal.execution import resident_mcp
     monkeypatch.setattr(resident_mcp, 'discover_mcp_directory', lambda *a, **k: pytest.fail('passive view opened MCP'))
-    from management_portal.application_tools import list_tools
-    assert client.get('/api/tool-settings').json()['applications'] == list_tools('alice')['tools']
+    assert client.get('/api/tool-settings').json() == {}
     assert calls == []
     view = client.get('/api/tool-settings', params={'resident_id': RID}).json()
     assert view['resident']['capability_config'] == CONFIG
@@ -65,7 +64,7 @@ def test_catalog_is_passive_and_resident_view_never_opens_mcp(setup, monkeypatch
 def test_save_is_conditioned_on_the_existing_revision_and_preserves_other_settings(setup):
     client, state, calls = setup
     config = deepcopy(CONFIG)
-    config['tools'].append({'ref': 'application:pulse.read', 'enabled': True, 'required': False})
+    config['tools'].append({'ref': 'tool_222222222222', 'enabled': True, 'required': False})
     payload = {'resident_id': RID, 'expected_revision': 'r1', 'capability_config': config}
     saved = client.put('/api/tool-settings', json=payload)
     assert saved.status_code == 200, saved.text
@@ -88,7 +87,7 @@ def test_discovery_requires_edit_authority_and_uses_target_resident_resource_per
     payload = {'resident_id': RID, 'ref': 'file_123456789abc'}
     assert client.post('/api/tool-settings/discover', json=payload).status_code == 200
     assert seen == [(payload['ref'], RID)]
-    assert state['revision'] == 'r1' and state['settings']['capability_config']['mcp'] == []
+    assert state['revision'] == 'r1' and state['settings']['capability_config'] == CONFIG
     monkeypatch.setattr(asgi, '_instruction_principal', lambda request: ('reader', 'web'))
     assert client.get('/api/tool-settings', params={'resident_id': RID}).json()['resident']['can_edit'] is False
     assert client.post('/api/tool-settings/discover', json=payload).status_code == 403
@@ -122,7 +121,7 @@ def test_facade_tool_view_names_runtime_target_and_never_discovers_as_facade(mon
     stored = {'settings': {'capability_config': deepcopy(CONFIG)} if runtime_id else {},
               'settings_revision': 'router-r1' if runtime_id else '',
               'runtime_settings_resident_id': runtime_id,
-              'runtime_settings_access': 'available' if runtime_id else 'unavailable'}
+              'always_provided_tools': [], 'missing_tool_refs': [], 'runtime_settings_access': 'available' if runtime_id else 'unavailable'}
     monkeypatch.setattr(tool_settings, '_call', lambda *a: stored)
     monkeypatch.setattr(tool_settings, '_can_edit',
                         lambda caller, rid: permission_targets.append(rid) or True)

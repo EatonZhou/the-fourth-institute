@@ -102,8 +102,10 @@ def test_concurrent_preparation_returns_one_immutable_receipt(monkeypatch):
 def test_validation_only_reads_source_token_and_receipt_metadata(monkeypatch):
     store = AgentDataStore()
     agent, binding = source(store)
-    prepared = prepare_context_preservation(agent, actor="alice", operation_id="budget", source_binding=binding,
-        store=store)
+    with monkeypatch.context() as writer:
+        writer.setattr("management_portal.execution.context_preservation.SCHEMA", "writer-label")
+        prepared = prepare_context_preservation(agent, actor="alice", operation_id="budget",
+                                                source_binding=binding, store=store)
     monkeypatch.setattr(store, "agent_context_snapshot", lambda *a, **k: pytest.fail("no history read at commit"))
     monkeypatch.setattr(store, "operation_record", lambda *a, **k: pytest.fail("no full receipt read at commit"))
     validate_context_preservation(prepared, store=store)

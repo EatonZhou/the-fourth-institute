@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-11'
 version:
-  number: 24
+  number: 30
   created_at: "2026-11-11"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-14T10:43:24Z"
+  updated_at: "2026-11-28T18:34:29Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: true
 links:
@@ -47,19 +47,28 @@ Telepus 不保存第二份消息、已读或问题状态。它只记录“这条
 
 ## 用户开启提醒
 
-每位用户分别开关两类提醒，默认都关闭：
+每位用户分别设置三项，前两项是提醒，默认关闭；第三项控制平台失败通知是否推送，默认推送：
 
-- **聊天室 @ 我**：别人在用户所在的聊天室 @ 了他。
-- **待我回答**：有 Agent 的问题在等他回答。
+- **聊天室 @ 我**（`mention`，开/关）：别人在用户所在的聊天室 @ 了他。
+- **待我回答**（`question`）：有 Agent 的问题在等他回答。三档：`each` 逐条提醒，`digest` 每 30 分钟最多一条摘要，`off` 关闭。
+- **Lineage 自动执行失败**（`lineage_failure`，开/关）：见“平台失败通知”。
 
 开关有两个入口：
 
-- 微信里的 `/notify` 命令：`/notify` 查看当前设置，`/notify mention on|off`、`/notify question on|off` 修改。
-- Telepus Watchboard 中该用户微信绑定行上的两个开关。
+- 微信里的 `/notify` 命令：`/notify` 查看当前设置，`/notify mention on|off`、`/notify question each|digest|off`、`/notify lineage_failure on|off` 修改。
+- Telepus Watchboard 中该用户微信绑定行上的“聊天室 @ 我”开关、“待我回答”三档选择和“Lineage 自动执行失败”开关。
 
-两处改的是同一份设置。页面通过两项应用工具读写（不属于 ISA，注册与信封见 decision_ccbb1cac24aa）：`GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`（参数 `mention`、`question` 为布尔值）。两项工具都接受可选的 `user_id`，权限规则与绑定指令相同：本人可以操作，操作他人须为 Portal 管理员。
+两处改的是同一份设置。页面通过两项应用工具读写（不属于 ISA，注册与信封见 decision_ccbb1cac24aa）：`GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`（参数 `mention`、`lineage_failure` 为布尔值，`question` 为 `each`、`digest` 或 `off`）。两项工具都接受可选的 `user_id`，权限规则与绑定指令相同：本人可以操作，操作他人须为 Portal 管理员。
 
 开启时已经存在的 @ 和问题不发提醒（见“读取的字段”中“开启之前的旧事”），用户打开开关时不会一下收到一批旧提醒。解除微信绑定时，提醒设置与绑定一起删除；重新绑定后需要重新开启。
+
+### 平台失败通知
+
+Lineage 自动执行失败（包括 Effect 失败）时，Portal 以该 Lineage Leader 的名义给管理员写一条通知，`business_ref` 为 `lineage-failure:<lineage_id>`。这类通知和其他主动消息一样进入用户的对话，Telepus 默认把它作为主动消息推到微信。用户把 `lineage_failure` 关掉后，Telepus 不再推送 `business_ref` 以 `lineage-failure:` 开头的主动消息；通知仍留在 Portal 和 Mailbox 中，不删除、不标已读。其他主动消息照常推送。
+
+### 问题摘要模式
+
+`question` 为 `digest` 时，问题照常发现、复核，但不逐条推送：同一用户最多每 30 分钟发一条摘要，只写待回答的数量和按 Resident 汇总的名称与条数，例如“❓ 3 个问题在等你：Dolty 2、Device 界面 1（回 Portal 回答）”。窗口内新出现的问题合并进下一条；发出前照常复核，已处理的不计入，没有待回答的就不发。摘要不接受引用作答，引用时回“请回 Portal 回答”。Portal 里的待回答记录不变，不代答、不取消。上一条摘要的时间保存在桥接库 `meta`。个人助手门面回复里的问答卡片不属于提醒，照常显示。@ 提醒不受影响。
 
 ## 来源
 
@@ -186,7 +195,7 @@ Telepus 已经会把个人助手门面回复里的问题组作为问答卡片发
    - 原生批准请求：`AnswerResidentRequest`，`action` 为 `accept` 或 `decline`。
    - 消息问题组：`DeliverMessage` 发给提问的 Resident，携带问题组回答（`async_question_answer`）、原问题的 `source_message_id` 和正式的 `answer_message_id`。
    - 含权限请求的问题组：同意就要把用户的权限交给 Resident。微信提醒列不全要交出哪些权限，所以这类问题组不在微信里回答，提醒写“这个问题要授权，请回 Portal 回答”，引用回复只回同样的提示。
-5. **回执。** 正式入口只确认异步受理、尚未确认答案入库时，提示等待确认，不宣称已回答；网络中断造成结果未知时请用户回 Portal 核对，避免重复提交。成功后回 `✅ 已回答 **<Resident 名>**`，附上解析出的答案摘要，便于用户核对；失败时说明原因（问题已处理、无权回答、格式不对、网络错误），不转发到别处。
+5. **回执。** 正式入口只确认异步受理、尚未确认答案入库时，提示等待确认，不宣称已回答；网络中断造成结果未知时请用户回 Portal 核对，避免重复提交。成功后回 `✅ 已回答 **<Resident 名>**`，附上解析出的答案摘要，便于用户核对；失败时说明原因（问题已处理、无权回答、格式不对、网络错误），不转发到别处。格式不对时，回执末尾加一句“如果这段话是想转给对方，引用这条消息回复‘转给他’即可”：用户引用这条回执，或直接引用自己那段原文发消息时，Telepus 把原问题标题和用户原文作为引用块放在消息前面，按普通引用路由交给个人助手门面（decision_e1f177f05e4c“引用”）。原问题和原文保存在桥接库的 `weixin_messages` 表（每个聊天最多 500 条，保存 7 天），按回执和原文的本地消息 ID 与消息时间关联，服务重启后仍能找回；不写进审计或日志。
 
 答案正文只在提交请求里出现，日志、审计和桥接库都不保存。
 
@@ -218,7 +227,7 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 | `notification_deliveries` | 提醒键、用户、类别、来源 ID、状态（开启前已有、待发、已发、已作废）、发现时间、发出时间、作废原因，以及逐条发出的 @ 提醒在微信中的消息 ID |
 | `meta` | 每位用户的 Mailbox 监听游标 |
 
-提醒投递记录包含外部消息 ID、引用指纹与汇总标记。偏好中的 `baseline_ready` 保存每类基线是否已建立，投递记录同时保存确认发出的问答卡片来源。提醒正文和摘录仅在发送时构建，不写入桥接库；引用匹配持久保存可见文本的 SHA-256 指纹，按绑定用户隔离，完整提醒或摘录指纹恰好匹配一个来源时才采用。关闭开关保留已发提醒的引用对应，解绑时清除。基线完成只在首次建立时写入；重复扫描不更新已为真的标志。持久游标和重试恢复字段只在值实际变化时保存，静态状态不会为了表示观察过而重写。三十秒兜底读取的节拍只保存在进程内存，进程重启先完整重读 Mailbox，再沿持久游标监听；不为兜底计时频繁更新数据库。 监听因提醒关闭或绑定失效而退出时，清除该用户的本地读取节拍与即时快照；变更来自另一进程、或在网络读取成功/失败期间发生时，同样回收。其他用户的监听和持久发送记录不受影响。
+提醒偏好记录投递模式，桥接库保存引用所需的消息时间与本地消息原文。提醒投递记录包含外部消息 ID、引用指纹与汇总标记。偏好中的 `baseline_ready` 保存每类基线是否已建立，投递记录同时保存确认发出的问答卡片来源。提醒正文和摘录仅在发送时构建，不写入桥接库；引用匹配持久保存可见文本的 SHA-256 指纹，按绑定用户隔离，完整提醒或摘录指纹恰好匹配一个来源时才采用。关闭开关保留已发提醒的引用对应，解绑时清除。基线完成只在首次建立时写入；重复扫描不更新已为真的标志。持久游标和重试恢复字段只在值实际变化时保存，静态状态不会为了表示观察过而重写。三十秒兜底读取的节拍只保存在进程内存，进程重启先完整重读 Mailbox，再沿持久游标监听；不为兜底计时频繁更新数据库。 监听因提醒关闭或绑定失效而退出时，清除该用户的本地读取节拍与即时快照；变更来自另一进程、或在网络读取成功/失败期间发生时，同样回收。其他用户的监听和持久发送记录不受影响。
 
 ## 代码位置
 
@@ -232,8 +241,8 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 - `weixin_format.notification_text` 生成无链接提醒，保留发言人、聊天室、摘录与问题来源；源摘录中的链接也去除，其可见文本用于引用指纹。提醒不再读取公网地址配置。
 - 扫描与发送耗时属于瞬时诊断，不写入数据库，也不把每次扫描改为文件日志。`notification_scan`、`notification_latency` 不再作为审计事件生产；已有这两类记录可按明确事件类型清理。时效由隔离 Mailbox/iLink 测试直接观察事件到达、实际读取次数及发送完成边界；发送状态、引用对应、去重和业务失败回执保留。异常诊断只按已有退避节拍输出安全错误类别。
 - `question_reminder.py` 以收件 User 身份读取 Mailbox 给出的可见对话与消息，保留稳定来源 ID 用于去重；通过统一问题组解析器读取消息内问题，内容仅在发送内存中使用。`weixin_format.notification_text` 展示问题标题、选项和批准事项。验证入口 `tests/cases/test_telepus_question_reminders.py` 覆盖三类问题、读取失败保留待发、内容不落库和真实 kernel 默认权限。
-- `weixin_http.py` 在线程内复用有界 HTTPS 长连接，逐请求带当前账户请求头；支持 HTTP 代理隧道，HTTPS 代理沿已有传输。失败丢弃连接，由原队列重试，不在传输层自动重放 POST。Web 重启关闭监听连接时，`instruction.owner_unavailable` 短暂退避并保留游标，持续失败后报告；权限错误不静默。
-- `/notify` 命令放在微信呈现层，`/help` 的“命令”分组补上这一项。
+- `weixin_http.py` 在线程内复用有界 HTTPS 长连接，逐请求带当前账户请求头；支持 HTTP 代理隧道，HTTPS 代理沿已有传输。失败丢弃连接，由原队列重试，不在传输层自动重放 POST。Web 重启关闭监听连接时，`instruction.owner_unavailable` 短暂退避并保留游标，持续失败后报告；SocietyService 或 Web 重启时正在进行的 `GetMailbox`、`WatchMailbox` 被切断，返回 500、结果未知（`instruction.failed`、`commit_state=unknown`），这两个读取没有副作用，按同一规则静默退避，连续第 4 次失败才报告；其他指令和权限错误不静默。诊断日志只写失败的指令名、错误码、retryable、commit_state、HTTP 状态和 details 的键名，不写错误消息、参数或正文。
+- `/notify` 命令放在微信呈现层，`/help` 的“命令”分组补上这一项。平台失败通知的推送判断在 `router_core.refresh_chat`，摘要在 `notifications.prepare`。
 - 两项设置工具由 telepus/tools.py 声明并执行，引用 application:telepus.weixin_notifications_read、application:telepus.weixin_notifications_update，与绑定工具共用目标 User 校验。
 - 两个开关加在 Watchboard 应用 `static/watchboard_applications/telepus.js` 的微信绑定行上，新文字加入 `translations/telepus.json`。
 
@@ -248,7 +257,7 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 | 用户本人读不到自己的 Mailbox | 不发提醒，记录脱敏诊断 | 修正权限方案 |
 | 绑定失效（`-14`） | 停止监听与发送 | 重新绑定后需要重新开启提醒 |
 | 回复 @ 时没有发言权限或聊天室已删除 | 不发到聊天室 | 微信里告知原因，不转发到别处 |
-| 回答问题时问题已处理、无权回答或格式不对 | 不提交 | 微信里告知原因和正确格式，不转发到别处 |
+| 回答问题时问题已处理、无权回答或格式不对 | 不提交 | 微信里告知原因和正确格式，不转发到别处；格式不对时引用回执或原文可转给个人助手 |
 
 微信回复聊天室成功或失败都记一条 `chatroom_reply` 审计，只含聊天室 ID、结果和失败原因，不含正文。微信回答问题记一条 `question_answer` 审计，只含 Resident ID、请求消息 ID、结果和失败原因，不含问题和答案。
 

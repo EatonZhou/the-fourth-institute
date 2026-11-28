@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 49
+  number: 54
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-05T13:46:51Z"
+  updated_at: "2026-11-28T18:53:08Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -106,7 +106,7 @@ queued ──claim──> claimed ──start──> running ──finish──>
 
 ## 执行请求（ExecutionRequest）
 
-当前请求生产者写出 `tfi.execution-request.v8`（`schema_version` 为 `8`）。描述性数字标签不选择另一解析分支：读取器按实际字段消费同族 `tfi.execution-request.v<数字>` 标签，结构版本须为非负整数且不得为布尔值；其他格式前缀、非法结构与缺失必需业务字段仍拒绝。原带 `provider_route_constraint` 的独立路线已移除，历史状态见 decision_6c2f91a7d84e；接受同族标签不恢复旧路线能力。`ExecutionRequest.new()` 自动生成 `execution-` 加 24 位小写十六进制的 ID；没有显式给出 `agent_id` 时，依次使用 `binding_id` 和新生成的执行 ID。
+执行请求按实际业务字段读取。请求上的格式名和结构编号仅作自述。 原带 `provider_route_constraint` 的独立路线已移除，历史状态见 decision_6c2f91a7d84e。`ExecutionRequest.new()` 自动生成 `execution-` 加 24 位小写十六进制的 ID；没有显式给出 `agent_id` 时，依次使用 `binding_id` 和新生成的执行 ID。
 
 ### 通用字段
 
@@ -128,7 +128,7 @@ queued ──claim──> claimed ──start──> running ──finish──>
 | `session` | 会话对象，见下文。 |
 | `system_instructions` | 调用方已经生成好的系统指令及附加策略。 |
 | `metadata` | JSON 对象，放业务归因和追踪信息，例如 `resident_id`、`business_type`。 |
-| `schema`、`schema_version` | 生产者的默认格式与结构版本。读取器接受同族数字格式标签和非负整数结构版本，并校验实际消费字段；不以数字标签对齐代替数据合法性。 |
+| `schema`、`schema_version` | 请求生产者的描述性标签。 |
 
 请求在传输中必须携带 `identity` 对象（`tfi.operation-identity.v1`），记录这次执行的执行者、发起者和产生它的服务。它由 `agent_id` 和 `actor` 推导出来；缺少 `identity` 或它与这两个字段不一致时请求被拒绝。归属规则见 decision_ae422b92c6f3。
 
@@ -136,15 +136,7 @@ queued ──claim──> claimed ──start──> running ──finish──>
 
 ### 服务类型、Provider 与操作
 
-每个持续会话 Provider 在 `execution/provider_catalog.py` 中声明它支持的操作：
-
-| 服务类型 | Provider | 可用操作 |
-| --- | --- | --- |
-| `agent_session` | `codex` | `create`、`turn`、`fork`、`compact`、`release` |
-| `agent_session` | `kimi` | `create`、`turn`、`fork`、`compact`、`release` |
-| `agent_session` | `claude` | `turn`、`fork`、`compact`、`release` |
-| `agent_session` | `dsh`（DeepSeek Harness） | `turn`、`compact`、`release` |
-| `chat_completion` | LLM API Registry 中登记的接口 | `generate` |
+持续会话使用 `agent_session`，开始或继续一轮对话使用 `turn`。各 Provider 支持的 `create`、`fork`、`compact`、`release` 由 `execution/provider_catalog.py` 声明，完整对照见 [Provider 统一入口与兼容表](decision_425e428410e0)。一次性模型调用使用 `chat_completion` 和 `generate`。
 
 组合在入队前校验，不支持的组合直接失败。Chat Completion 必须使用无状态会话。ExecutionService 只执行模型调用。
 
@@ -153,7 +145,7 @@ queued ──claim──> claimed ──start──> running ──finish──>
 - `mode` 默认 `stateless`（无状态），也可以是 `persistent`（持续）。持续会话必须提供 `binding_id`；无状态请求不能带 `binding_id` 和 `context_source_binding_id`。
 - `binding_id` 与 `context_source_binding_id` 最长 192 字符，以字母或数字开头，后面可以有字母、数字、点、下划线、冒号和连字符。Resident 的会话地址形如 `resident:<resident_id>`。
 - `create`、`compact`、`release` 必须使用持续会话。`fork` 必须声明一个持续的目标会话和唯一的 `context_source_binding_id`（上下文来源）；其他操作不能声明上下文来源。
-- `backend_route_id` 指定执行账号的路由（decision_d40f59f5508f）。只有声明接受路由的 Provider 可以携带它，目前 Kimi Code 不接受；取值遵循 Provider ID 的字符规则，最长 64 字符。
+- `backend_route_id` 指定执行账号的路由（decision_d40f59f5508f）。只有声明接受路由的 Provider 可以携带它；Kimi Code 支持已登记的执行账号路由；取值遵循 Provider ID 的字符规则，最长 64 字符。
 
 SessionManager 在调用 Provider 前继续检查：会话地址是否存在、是否属于同一个执行者、Provider 是否一致。`fork` 只在目标会话还不存在时使用来源会话；恢复同一次执行时，如果目标已经建立，以目标为准。
 
@@ -188,7 +180,7 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 
 **本轮设置更新**（`tfi.execution-turn-settings-control.v1`）只允许修改 `service_tier`，取值为空字符串或 `priority`。Chat 页面切换 Speed 时用它让当前这一轮立即生效。
 
-两种控制都只接受 `service_type=agent_session`、`operation=turn`、Provider 声明支持运行中输入的执行（Codex、Claude Code、Kimi Code、DSH；本轮设置更新只有 Codex 能投递，其他 Provider 报告失败），并且执行处于 `queued`、`claimed` 或 `running`。调用方给出 `expected_turn_id` 时，它必须等于恢复点记录的当前一轮；没有当前一轮时，控制绑定到空的轮次 ID。相同控制 ID 和相同内容重复提交返回已有记录；同一个 ID 用于不同内容时失败。
+两种控制都只接受 `service_type=agent_session`、`operation=turn`、Provider 声明支持运行中输入的执行（Antigravity 以外的会话型 Provider；本轮设置更新只有 Codex 能投递，其他 Provider 报告失败），并且执行处于 `queued`、`claimed` 或 `running`。调用方给出 `expected_turn_id` 时，它必须等于恢复点记录的当前一轮；没有当前一轮时，控制绑定到空的轮次 ID。相同控制 ID 和相同内容重复提交返回已有记录；同一个 ID 用于不同内容时失败。
 
 控制的状态是 `pending`（已持久排队）、`delivered`（Worker 已交给 Provider）或 `failed`。Scheduler 接受只表示已经排队；Worker 必须明确报告投递结果。追加输入投递成功后，服务同时把它写入 AgentData 的对话记录。持久回执保存控制 ID、执行、提交者、输入、预期轮次、状态、错误和时间。
 
@@ -215,7 +207,7 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 
 ### 运行中的控制
 
-- **`execution.input.append`**：接收完整的追加输入。必须显式携带 `schema=tfi.execution-input-control.v1`，缺少或版本不同直接失败。它为非终态的、支持运行中输入的一轮对话新增一条 `pending` 控制，并唤醒 Worker。权限在对应 ISA 入口由权限系统检查（decision_b820faf42218）；这里校验执行状态、Provider 能力与目标轮次。终态、不支持的 Provider、非 `turn` 操作或当前一轮已经改变都会失败。
+- **`execution.input.append`**：接收完整的追加输入。共享控制队列按输入控制与设置控制两个类型分派，类型名后的数字不参与选择。它为非终态的、支持运行中输入的一轮对话新增一条 `pending` 控制，并唤醒 Worker。权限在对应 ISA 入口由权限系统检查（decision_b820faf42218）；这里校验执行状态、Provider 能力与目标轮次。终态、不支持的 Provider、非 `turn` 操作或当前一轮已经改变都会失败。
 - **`execution.turn_settings.update`**：接收本轮设置更新，规则同上。
 - **`execution.input.get`**：参数为 `control_id` 和 `agent_id`，返回这条控制的持久回执。控制不存在时返回 `null`；控制存在但所属执行缺失或 `agent_id` 不符时以 `KeyError` 拒绝，不返回其他执行者的回执。重复读取不会重复投递。
 - **`execution.cancel`**：参数为 `execution_id`、必填 `actor`、可选 `reason`、可选 `performed_by`（实际执行取消的人，默认等于 `actor`）和可选 `queued_only`。`actor` 必须等于执行所有者，`performed_by` 记录实际操作者。排队中的执行立即变为 `cancelled`；已领取或运行中的执行记下取消请求并通知 Worker。`queued_only=true` 时只取消排队中的执行，其他状态原样返回。重复取消保持已有的终态或标志。
@@ -316,6 +308,22 @@ Execution 的完成状态、请求的操作类型和实际接纳的输入是不�
 
 维护循环清理已确认且超过 24 小时的终态记录，以及超过 7 天的未确认终态。调用方确认与 Worker 提交终态不触发全表清理。
 
+## 按输入授权的只读生命周期诊断
+
+`execution.input_diagnostics`（客户端 `ExecutionService.input_diagnostics`）只接受当前请求者 `actor`、`resident_id`、`message_id`，三项均必填。调用方不能提供 Execution ID、原执行 actor 或已授权标志。SocietyService 的输入关联 owner 在这次读取中重新执行 GetInputState 权限、隔离输入归属和会话可见性检查，解析当前 Family 转交或输入分组后的实际持有者、接纳输入与 Execution。该解析不请求诊断，不形成回调递归；删除 Resident 的发送者终态回执不扩展为运行审计许可。
+
+ExecutionService 再核对长期 Execution 的 agent_id 和 execution_inputs 实际接纳关系，并检查尚存 Scheduler 请求的 agent_id。关联不匹配以 KeyError 隐藏，未授权以 PermissionError 拒绝。没有已知执行关联或目标不可用时返回 available=false 与原因，不据此推断执行不存在。旧 status、record 和控制方法继续使用原有所有者边界。
+
+成功结果为 `tfi.execution-input-diagnostics.v1`，含 available=true、解析后的 resident_id、message_id、execution_id，以及 source、status、owner_worker_id、lease_expires_at、updated_at、cancel_requested、attempts、recovery 和 native_turn_state。Scheduler 用列级白名单投影读取这些事实，不返回请求、事件、结果、错误正文、claim token 或完整恢复点。lease_expires_at 使用 UTC 时间；已知没有持有者或租约时分别保留空字符串和 null。recovery 的 provider_started、provider_completed、resumable、turn_id_recorded 为已记录布尔事实；缺失或类型不符为 unknown。Provider 开始不能从 running、适配器日志或存在原生轮次 ID 推断。
+
+created_at、started_at、finished_at 来自长期 Execution 记录；未记录的时间为 unknown。started_at 表示 Execution 的持久开始时间，不能替代 Provider 已接收输入的证据。owner_worker 只含已登记持有者的 state（standby、active、draining、offline）和 heartbeat_at；未找到对应 Worker 时均为 unknown，不据心跳推断原生轮次此刻是否活动。
+
+recovery 另含 provider_recovery_state.phase，只允许 prompt_sent、completed、ready_to_continue 三个已知枚举，其他或缺失为 unknown；不返回该状态中的 output、会话或轮次正文。abandoned 表示恢复点中记录的放弃标志，abandoned_status 只允许 completed、failed、cancelled，缺失或其他值为 unknown，不返回错误正文。prompt_sent 和 completed 表示已保存的恢复阶段，不能据 queued、未见 provider_started 或没有终态推断 Provider 未发送或仍在运行。
+
+execution_submission 是 Execution owner 的持久提交事实投影，与 Society 的 submission 回执分别保存。recorded 只表示匹配本 Execution 与 Agent 的 execution_submission 长期记录是否存在；submitted_at 为该记录的 UTC 创建时间，service_type 只允许 agent_session、chat_completion，operation 分别只允许 create、turn、fork、compact、release 或 generate，缺失及异常值为 unknown。recorded=false 不证明请求从未发送，也不授权重新提交。provider_link 仅含 session_ref_recorded、turn_id_recorded 两个布尔值，表示该 Execution 自身是否保存 Provider 会话引用和轮次 ID，不返回引用或 ID，也不表示原生轮次此刻仍活动。两组事实由 AgentData owner 在已授权输入关联之后用列级 SQL 投影读取，同一次读取按 agent_id 及 execution_inputs 接纳关系精确匹配；不读取完整 usage、请求、提交摘要、token 或 Provider 会话正文。没有匹配记录或关联不符时仍以 KeyError 隐藏，既有 record/status 方法边界保持不变。
+
+Scheduler 工作已清理时，source=agent_data，保留长期执行状态及创建、开始、结束时间，其余运行、Worker 与恢复点字段为 unknown。native_turn_state 当前为 unknown：本读取不主动访问 Provider，也不将持久恢复点当作原生轮次此刻活动或终结的观察。诊断不续租、不取消、不重投、不改变原 Execution。
+
 ## 权限依据与错误
 
 业务控制和 Worker 写入使用两套依据。`status`、`wait`、`input`、`cancel`、`priority`、`route.reassign`、`acknowledge` 比较请求中的 `actor` 与执行所有者；`performed_by` 记录实际操作者。Worker 方法依据 Worker 状态、Worker ID、领取令牌和租约。`actor` 不能代替领取令牌，领取令牌也不授予业务所有者的权限。
@@ -348,7 +356,7 @@ Execution 的完成状态、请求的操作类型和实际接纳的输入是不�
 
 旧 Worker 已中断的轮次也使用同一份无进展恢复预算。原生快照不能确认工具交付时，不发送继续输入，也不重做工具；每次延后计入持久预算，重新领取队列和回放已有结果不能重置次数。连续三次无新工作后明确报告恢复耗尽，保留原 Execution 与工具证据。
 
-请求本体采用上述同族数字标签与实际字段校验；其他前缀不接受。追加输入、轮次设置等控制封套仍精确匹配其操作格式，身份、权限、轮次、租约、取消 token、CAS 与固定内容摘要校验不变，不能将描述性版本放宽推成控制授权放宽。
+输入与设置控制各自验证负载和控制类型。身份、权限、轮次、租约、取消 token、CAS 与固定内容摘要继续参与各自的检查。
 
 ## 服务关闭时的长轮询
 

@@ -79,8 +79,6 @@ def _trace_seed(store, agent_id):
 
 def validate_context_preservation(prepared, *, store=None):
     """Verify the receipt and unchanged trace revision before accepting its seed."""
-    if prepared.get("schema") != SCHEMA:
-        raise ValueError("Invalid context preservation receipt")
     store = store or get_agent_data_store()
     agent_id = prepared["agent_id"]
     source = _source(store, agent_id, prepared["source_binding"])

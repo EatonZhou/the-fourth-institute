@@ -18,12 +18,22 @@ from management_portal.society_service.errors import LineageConflictError
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
 
 
+PORTAL = "tool_111111111111"
+MCP = "tool_222222222222"
+
+
+@pytest.fixture(autouse=True)
+def tool_catalog(monkeypatch):
+    from management_portal.resources import tool_store
+    records = {PORTAL: {"mount": {"type": "portal"}}, MCP: {"mount": {"type": "mcp"}}}
+    monkeypatch.setattr(tool_store, "get_tool", records.__getitem__)
+    return records
+
+
 def capability_config():
     return {
-        "schema": "tfi.resident-capabilities.v1",
-        "tools": [{"ref": "portal:hatg_instruction", "enabled": False, "required": False}],
-        "mcp": [{"ref": "mcp_111111111111", "enabled": True, "required": True,
-                 "tools": ["lookup"]}],
+        "tools": [{"ref": PORTAL, "enabled": False, "required": False},
+                  {"ref": MCP, "enabled": True, "required": True, "capabilities": ["lookup"]}],
         "skills": [{"ref": "skill_222222222222", "enabled": True, "required": False}],
     }
 
@@ -110,9 +120,9 @@ def test_application_never_claims_provider_acceptance_from_desired_settings(resi
     result = update(rid, {"capability_config": capability_config()})
     items = result["application"]["items"]
     by_ref = {item["ref"]: item for item in items if "ref" in item}
-    assert by_ref["portal:hatg_instruction"]["status"] == "disabled"
-    assert by_ref["mcp_111111111111"]["status"] == "pending_session"
-    assert all(item["delivery"] == "unknown" for item in items)
+    assert by_ref[PORTAL]["status"] == "disabled"
+    assert by_ref[MCP]["status"] == "pending_session"
+    assert all(item["delivery"] == "unknown" for item in by_ref.values())
     prompt = {item["path"]: item for item in items if item["path"].startswith("prompt_injection.")}
     assert prompt["prompt_injection.core_rules"]["status"] == "pending_session"
     assert prompt["prompt_injection.runtime_identity"]["status"] == "next_turn"
@@ -120,7 +130,7 @@ def test_application_never_claims_provider_acceptance_from_desired_settings(resi
 
 
 @pytest.mark.parametrize("raw", [
-    None, [], {}, {"schema": "future"},
+    None, [],
     {"schema": "tfi.resident-capabilities.v1", "mcp": {"ref": "x"}},
     {"schema": "tfi.resident-capabilities.v1", "tools": [{"ref": "x", "enabled": 1}]},
     {"schema": "tfi.resident-capabilities.v1", "tools": [{"ref": "x", "required": "false"}]},
@@ -141,20 +151,38 @@ def test_reference_order_and_object_order_are_semantically_equal():
     from management_portal.execution.resident_capability_settings import (
         desired_capability_config, normalize_capability_config,
     )
-    base = {"schema": "tfi.resident-capabilities.v1", "tools": [{"ref": "b"}, {"ref": "a"}],
-            "mcp": [{"ref": "m", "tools": ["z", "a"]}]}
+    base = {"schema": "ignored", "tools": [{"ref": MCP, "capabilities": ["z", "a"]}, {"ref": PORTAL}]}
     canonical = normalize_capability_config(base)
-    assert [item["ref"] for item in canonical["tools"]] == ["a", "b"]
-    assert canonical["mcp"][0]["tools"] == ["a", "z"]
-    assert canonical["tools"][0] == {"ref": "a", "enabled": True, "required": False}
-    assert desired_capability_config({}) == {"schema": "tfi.resident-capabilities.v1", "tools": [], "mcp": [], "skills": []}
+    assert [item["ref"] for item in canonical["tools"]] == [PORTAL, MCP]
+    assert canonical["tools"][1]["capabilities"] == ["a", "z"]
+    assert canonical["tools"][0] == {"ref": PORTAL, "enabled": True, "required": False}
+    assert desired_capability_config({}) == {"tools": [], "skills": []}
     assert resident_runtime_settings.merge_settings({}, {"capability_config": base})["capability_config"] == canonical
 
 
-def test_mcp_discovery_without_explicit_tool_selection_does_not_enable_tools():
-    from management_portal.execution.resident_capability_settings import normalize_capability_config
-    config = normalize_capability_config({"schema": "tfi.resident-capabilities.v1", "mcp": [{"ref": "mcp_111111111111"}]})
-    assert config["mcp"][0]["tools"] == []
+def test_deleted_ref_can_be_retained_or_removed_but_cannot_be_added_or_changed(resident_record, tool_catalog):
+    rid = resident_record["resident_id"]
+    initial = capability_config()
+    saved = update(rid, {"capability_config": initial})
+    del tool_catalog[MCP]
+    changed = deepcopy(initial)
+    changed["tools"][1]["capabilities"] = []
+    with pytest.raises(ValueError, match="no longer exists"):
+        update(rid, {"capability_config": changed})
+    initial["skills"] = []
+    update(rid, {"expected_revision": saved["settings_revision"], "capability_config": initial})
+    update(rid, {"capability_config": {"tools": []}})
+    with pytest.raises(ValueError, match="no longer exists"):
+        update(rid, {"capability_config": initial})
+
+
+def test_cannot_save_builtin_or_portal_capabilities(resident_record, tool_catalog):
+    rid = resident_record["resident_id"]
+    with pytest.raises(ValueError, match="Only MCP"):
+        update(rid, {"capability_config": {"tools": [{"ref": PORTAL, "capabilities": []}]}})
+    tool_catalog[PORTAL]["tool_key"] = "portal:hatg_instruction"
+    with pytest.raises(ValueError, match="always provided"):
+        update(rid, {"capability_config": {"tools": [{"ref": PORTAL}]}})
 
 
 def test_configuration_write_rolls_back_on_record_failure(resident_record, monkeypatch):
@@ -246,11 +274,11 @@ def test_tool_application_uses_provider_capabilities_without_claiming_delivery(p
     from management_portal.execution.resident_capability_settings import settings_application
     config = capability_config()
     config["tools"][0]["enabled"] = True
-    config["tools"].append({"ref": "portal:disabled", "enabled": False})
-    config["mcp"].append({"ref": "mcp_disabled", "enabled": False})
+    config["tools"].append({"ref": "tool_333333333333", "enabled": False})
+    config["tools"].append({"ref": "tool_444444444444", "enabled": False})
     application = settings_application({"capability_config": config}, backend=provider, revision="test")
     selected = [item for item in application["items"]
-                if item["path"] in {"capability_config.tools", "capability_config.mcp"}]
+                if item["path"] == "capability_config.tools"]
     assert len(selected) == 4
     for item in selected:
         assert item["status"] == (status if item["enabled"] else "disabled")
@@ -270,7 +298,7 @@ def test_tool_application_without_provider_tool_support_is_unsupported(monkeypat
     config["tools"][0]["enabled"] = True
     application = settings_application({"capability_config": config}, backend="claude", revision="test")
     selected = [item for item in application["items"]
-                if item["path"] in {"capability_config.tools", "capability_config.mcp"}]
+                if item["path"] == "capability_config.tools"]
     assert len(selected) == 2
     assert all(item["status"] == "unsupported" and item["delivery"] == "unknown" for item in selected)
 

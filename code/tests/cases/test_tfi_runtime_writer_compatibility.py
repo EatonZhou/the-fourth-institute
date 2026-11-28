@@ -104,18 +104,14 @@ def test_default_request_is_new_but_alias_retry_keeps_legacy_submission_receipt(
         metadata={'fork_context_input': {'schema': 'tfi.provider-context-seed.v1', 'segments': []},
                   'opaque': {'schema': 'archive.user-data.v1'}})
     assert current.schema == 'tfi.execution-request.v8'
-    old_seed = deepcopy(current.metadata)
-    old_seed['fork_context_input']['schema'] = 'archive.provider-context-seed.v1'
-    original = replace(current, schema='archive.execution-request.v8', metadata=old_seed)
-    with pytest.raises(ValueError, match='unsupported execution request schema'):
-        queue.submit(original)
-    assert operation_rows(store, 'execution_submission') == []
+    current = replace(current, schema='another-request-label', schema_version='arbitrary')
+    assert ExecutionRequest.from_payload(current.to_payload()) == current
     queue.submit(current)
     assert json_value(operation_rows(store, 'execution_submission')[0]['data_json'])['schema'] == 'tfi.execution-submission.v1'
     before = operation_rows(store, 'execution_submission')
     def prepare(_):
         pytest.fail('existing execution cannot be prepared again')
-    assert queue.submit(current, prepare=prepare)['execution_id'] == original.execution_id
+    assert queue.submit(current, prepare=prepare)['execution_id'] == current.execution_id
     assert operation_rows(store, 'execution_submission') == before
     assert queue.snapshot(current.execution_id)['request'] == current.to_payload()
     changed = deepcopy(current.metadata)

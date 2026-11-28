@@ -4,43 +4,43 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 57
-  created_at: '2026-09-01'
+  number: 59
+  created_at: "2026-09-01"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-11-01T03:38:23Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-28T18:53:07Z"
   updated_by:
-    user: ''
-    agent: resident_24014e2b9bf6
+    user: ""
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/society_service/resident_execution_domain.py
-  - ${code_root}/management_portal/static/portal_society_service.js
-  - ${code_root}/management_portal/hatg/catalog/organization.py
-  - ${code_root}/management_portal/society_service/isa/organization.py
-  - ${code_root}/management_portal/society_service/lineage_read_cache.py
-  - ${code_root}/management_portal/society_service/templates/builtins.py
-  - ${code_root}/management_portal/society_service/lineage_definition_normalization.py
-  - ${code_root}/management_portal/society_service/lineage_subgraph.py
-  - ${code_root}/management_portal/society_service/lineage_domain.py
-  - ${code_root}/management_portal/society_service/lineage_state.py
-  - ${code_root}/management_portal/society_service/lineage_lifecycle.py
-  - ${code_root}/management_portal/society_service/lineage_graph_edits.py
-  - ${code_root}/management_portal/society_service/lineage_definition_contract.py
-  - ${code_root}/management_portal/society_service/lineage_program.py
-  - ${code_root}/management_portal/society_service/lineage_recurring_schedule.py
-  - ${code_root}/tests/cases/test_lineage_generic_primitives.py
-  - ${code_root}/management_portal/society_service/resident_domain.py
-  - ${code_root}/management_portal/static/hatg_panel.js
-  - ${code_root}/tests/cases/test_lineage_backend.py
-  - ${code_root}/tests/cases/test_lineage_lock_boundaries.py
-  - ${code_root}/tests/cases/test_lineage_state_domains.py
-  - ${code_root}/tests/cases/test_resident_execution_forks.py
-  - ${code_root}/tests/cases/test_resident_folder_creation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_society_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/organization.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/organization.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_read_cache.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/builtins.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_definition_normalization.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_subgraph.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_graph_edits.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_definition_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_recurring_schedule.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_generic_primitives.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_lock_boundaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_state_domains.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_forks.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_folder_creation_contract.py
   related:
   - decision_ae422b92c6f3
   - decision_d19b9909a674
@@ -163,7 +163,7 @@ HATG 页面的画布把 Resident 和 Program 组件都画成卡片。Resident �
 
 ### Lineage 聚合保存什么
 
-持久化结构名为 `lineage-folder-v3`，当前 `schema_version` 为 `1`。
+持久化定义按当前字段读取，校验标识、成员归属、结构和引用。格式标签仅作自述，图与布局各自的修订号继续用于并发控制。
 
 | 部分 | 保存内容 |
 | --- | --- |

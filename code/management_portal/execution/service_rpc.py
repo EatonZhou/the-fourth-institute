@@ -10,7 +10,6 @@ import logging
 from typing import Any, Callable
 
 from management_common.account_concurrency import MAX_ACCOUNT_CONCURRENCY, MIN_ACCOUNT_CONCURRENCY
-from management_common.format_tags import schema_matches
 from management_common import society_rpc_client
 from management_common.operation_errors import OperationError
 
@@ -22,6 +21,7 @@ from .contracts import (
     ExecutionResult,
     ExecutionServiceHealth,
     ExecutionTurnSettingsControl,
+    control_family,
 )
 from management_portal.notifications import business_projection_subject
 
@@ -441,7 +441,7 @@ def complete_input_control(server: Any, params: dict[str, Any]) -> Any:
         error=str(params.get("error") or ""),
     )
     if receipt.get("status") == "delivered":
-        if schema_matches(receipt.get("schema"), "tfi.execution-turn-settings-control.v1"):
+        if control_family(receipt.get("schema")) == "tfi.execution-turn-settings-control":
             # Both controls share receipt storage and this Worker endpoint;
             # a settings acknowledgement carries no input to put in the trace.
             ExecutionTurnSettingsControl.from_payload(receipt)

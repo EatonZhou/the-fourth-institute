@@ -443,7 +443,12 @@ def get_resident_text_input_snapshot(inv: Invocation) -> dict[str, Any]:
 def _runtime_settings_result(result: dict[str, Any]) -> dict[str, Any]:
     settings = result["runtime_settings"]
     revision = result.get("settings_revision", "")
-    return {"settings": settings, "prompt_injection": _prompt_injection_view(settings),
+    from management_portal.execution.resident_tool_settings_projection import desired_capability_config, tool_settings_projection
+    metadata = {"always_provided_tools": [], "missing_tool_refs": []}
+    if result.get("runtime_settings_resident_id"):
+        settings = {**settings, "capability_config": desired_capability_config(settings)}
+        metadata = tool_settings_projection(settings)
+    return {**metadata, "settings": settings, "prompt_injection": _prompt_injection_view(settings),
             "runtime_settings_resident_id": result["runtime_settings_resident_id"],
             "runtime_settings_revision": revision,
             "settings_revision": revision,

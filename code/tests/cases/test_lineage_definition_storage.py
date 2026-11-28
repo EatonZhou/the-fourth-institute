@@ -13,6 +13,17 @@ from tests.cases.isa_test_support import ok
 from tests.cases.test_family_familize import charters, lineage, resident, future_creation_store  # noqa: F401
 
 
+def test_definition_labels_are_descriptive(lineage):
+    from management_portal.society_service.lineage_definition_contract import validate_definition
+
+    definition = get_lineage_data_store().lineage_definition(lineage)
+    definition.update(schema="writer-label", schema_version=456)
+    assert validate_definition(definition) == definition
+    definition["lineage_membership"] = "unknown"
+    with pytest.raises(ValueError, match="membership"):
+        validate_definition(definition)
+
+
 class RollbackTrial(Exception):
     pass
 

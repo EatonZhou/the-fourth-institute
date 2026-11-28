@@ -14,7 +14,7 @@ reminder as not applied.
 """
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
+from .contracts import control_family
 
 import logging
 import threading
@@ -145,7 +145,7 @@ class TurnInputPump:
         turn_id: str,
         accepted: set[str],
     ) -> tuple[bool, str]:
-        if schema_matches(control.get("schema"), "tfi.execution-turn-settings-control.v1"):
+        if control_family(control.get("schema")) == "tfi.execution-turn-settings-control":
             return False, "turn_settings_unsupported"
         action = str(control.get("action") or "steer").strip()
         if action != "steer":
@@ -173,8 +173,8 @@ class TurnInputPump:
         try:
             if (
                 external
-                or schema_matches(control.get("schema"), "tfi.execution-input-control.v1")
-                or schema_matches(control.get("schema"), "tfi.execution-turn-settings-control.v1")
+                or control_family(control.get("schema")) == "tfi.execution-input-control"
+                or control_family(control.get("schema")) == "tfi.execution-turn-settings-control"
             ):
                 self._context.record_turn_control_result(control, taken, error)
             elif self._event_processor is not None:

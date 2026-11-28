@@ -603,29 +603,6 @@ class ResidentContextStore:
             next_status, fresh_budget, fresh_budget, resident_id,
         ))
 
-    def enqueue_summary_backfill(self, prompt_version: str) -> int:
-        """Rebuild summaries written for another evidence contract, once."""
-
-        now = utc_now()
-        queued = 0
-        with self.transaction() as connection:
-            rows = connection.execute("""
-                SELECT r.resident_id, j.mode FROM residents r
-                JOIN snapshots s USING(resident_id)
-                LEFT JOIN summary_jobs j USING(resident_id)
-                WHERE r.active AND r.global_summary_managed AND s.generation>0 AND s.prompt_version<>%s
-            """, (prompt_version,)).fetchall()
-            for row in rows:
-                connection.execute("UPDATE snapshots SET stale=TRUE WHERE resident_id=%s", (row["resident_id"],))
-                if row["mode"] == "full":
-                    continue
-                self._enqueue(
-                    connection, row["resident_id"], mode="full",
-                    reason="summary_projection_changed", available_at=now,
-                )
-                queued += 1
-        return queued
-
     def summary_job(self, resident_id: str) -> dict[str, Any] | None:
         with self.read() as connection:
             row = connection.execute("SELECT * FROM summary_jobs WHERE resident_id=%s", (resident_id,)).fetchone()

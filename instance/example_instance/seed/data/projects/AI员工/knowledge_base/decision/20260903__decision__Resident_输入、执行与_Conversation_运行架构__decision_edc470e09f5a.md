@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 39
+  number: 41
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-14T00:51:09Z"
+  updated_at: "2026-11-28T18:53:09Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -125,9 +125,9 @@ SocietyService 在 Resident 状态锁外读取消息、验证不可变来源和�
 ### 投递方式
 
 - **正常发送（`enqueue_and_trigger`，默认）：** Resident 空闲且接单打开时立即开始；忙时排队，轮到后自动开始，不需要另一条消息唤醒。执行容量与全局节流照常生效，发送本身不增加延迟。
-- **注入（`inject_active_turn`）：** 把消息补充进正在进行的处理，Codex、Claude Code、Kimi Code、DSH 和 OpenCode 支持（各 Provider 的做法见 decision_425e428410e0）。系统在接收消息之前检查目标能力和是否确有正在进行的处理，空闲、正在停止或正在压缩上下文时拒绝。注入使用同一个消息 ID、同一个队列和执行服务的输入控制，没有另一套注入运行器：执行服务的持久回执确认接收后，消息才离开队列；当前处理在接收前结束时，这条输入进入下一轮，并向调用方明确返回“未注入、下一轮处理”。
+- **注入（`InjectMailboxItem`）：** 对已入队的消息调用，`DeliverMessage` 的 `activation_policy` 不接受 `inject_active_turn`。把消息补充进正在进行的处理，Codex、Claude Code、Kimi Code、DSH 和 OpenCode 支持（各 Provider 的做法见 decision_425e428410e0）。系统在接收消息之前检查目标能力和是否确有正在进行的处理，空闲、正在停止或正在压缩上下文时拒绝。注入使用同一个消息 ID、同一个队列和执行服务的输入控制，没有另一套注入运行器：执行服务的持久回执确认接收后，消息才离开队列；当前处理在接收前结束时，这条输入进入下一轮，并向调用方明确返回“未注入、下一轮处理”。
 - **随下一次请求送达（`attach_to_next`）：** 用于 info 消息，只包含消息内容。消息照常进入对话并处于 `queued`，但不开始处理；它作为 Mailbox 中等待随行的 info 保存（每个 Resident 最多 200 条）。下一条请求生成执行请求时，所有等待中的 info 以“背景更新”的形式与请求共同包装、合并为当前内容后送达，携带的 info 身份与最终 prompt 一起保存到持久执行请求，再按该列表消费并记为 `completed`。恢复已有请求时读取原列表，避免同一 info 再次进入下一条请求。授权调用的隔离输入不能作为 info 消息。
-- **几种方式共用身份、不可修改的消息、幂等、队列和状态实现。** 业务调用、`ForwardMessages`、调用 `DeliverMessage` 的 Effect 和页面队列中的“立即注入”都遵守这套规则。接单开关是 Resident 整体的执行门控，投递方式不能替代它。其他取值在接收和 Lineage 组件配置入口直接拒绝；数据中残留的无效取值的未执行输入不会被恢复器自动启动。
+- **几种方式共用身份、不可修改的消息、幂等、队列和状态实现。** 业务调用、`ForwardMessagesToResident`、调用 `DeliverMessage` 的 Effect 和页面队列中的“立即注入”都遵守这套规则。接单开关是 Resident 整体的执行门控，投递方式不能替代它。其他取值在接收和 Lineage 组件配置入口直接拒绝；数据中残留的无效取值的未执行输入不会被恢复器自动启动。
 
 ### 接单开关与运行门控
 
@@ -138,6 +138,8 @@ SocietyService 在 Resident 状态锁外读取消息、验证不可变来源和�
 - **`work_state` 是给人看的摘要。** 取值 `idle`、`queued`、`running` 或 `stopping`；等待中的原因由 `work_phase` 细分为 `starting_session`（启动模型会话）、`waiting_capacity`（等待执行容量）、`waiting_dispatch`（等待账号派发间隔）和 `waiting_quota`（账号额度进入保留线）。这些摘要不代替每条输入各自的状态。
 
 ### 执行请求与模型会话
+
+执行请求按业务字段受理；运行中的追加输入与设置更新使用各自的控制类型和回执，格式编号不改变投递动作。
 
 - **执行请求绑定稳定的 Resident 身份。** 准备阶段在同一事务登记 agent.executions、execution_inputs 和 resident_execution_work。ExecutionService 沿用这个 execution_id 接收 Resident 身份、输入、调用者、路由、设置与上下文。提交重试保留 ID；终态后重新执行分配新 ID。Execution 不保存 Trigger Path 身份。
 - **模型会话优先复用。** SessionManager 优先复用这个 Resident 当前有效、后端匹配的模型会话；重启或绑定失效时创建新会话并更新绑定（decision_91eb3626d323）。对话和输入 ID 不随会话更换而改变。

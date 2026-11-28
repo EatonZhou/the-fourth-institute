@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
 
 import copy
 from contextlib import contextmanager
@@ -191,11 +190,6 @@ def _normalize_runtime(raw: object, operator_id: str) -> dict[str, Any]:
         raise ValueError("operator runtime must be a dict")
     item = dict(raw)
     has_operator_payload = bool(OPERATOR_RUNTIME_FIELDS & set(item))
-    if (
-        has_operator_payload
-        and not schema_matches(item.get("schema"), "tfi.lineage-operator-runtime.v1")
-    ):
-        raise ValueError("operator runtime schema 无效")
     if (
         has_operator_payload
         and _operator_id(item.get("operator_id")) != operator_id

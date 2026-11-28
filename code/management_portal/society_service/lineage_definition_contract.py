@@ -87,17 +87,10 @@ def validate_definition(
         )
     lineage_id = str(definition.get("lineage_id") or "").strip()
     identity_contract.validate_id(lineage_id, "lineage")
-    if str(definition.get("schema") or "") != LINEAGE_DEFINITION_SCHEMA:
-        raise ValueError(
-            "Lineage definition does not match current contract"
-            + (f": {path}" if path is not None else "")
-        )
     if "principal_hierarchy" in definition:
         from .principal_hierarchy import lineage_scope
 
         lineage_scope(definition["principal_hierarchy"], project_id=str(definition.get("project_id") or ""))
-    if definition.get("schema_version") != 1:
-        raise ValueError("Lineage definition schema_version must be 1")
     membership = str(definition.get("lineage_membership") or "").strip()
     if membership not in LINEAGE_MEMBERSHIP_VALUES:
         raise ValueError("Lineage membership is invalid")

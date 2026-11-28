@@ -90,9 +90,6 @@ class ResidentContextWorker:
         store.recover_running_embeddings()
         store.recover_expired_leases()
         store.discard_inactive_jobs()
-        from .evidence import PROMPT_VERSION
-
-        store.enqueue_summary_backfill(PROMPT_VERSION)
         if self.context.embeddings_available:
             store.enqueue_embedding_backfill(self.context.embedder.model_version)
 

@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
-from management_common.format_tags import schema_matches
 from management_portal import codex_subagent_cards
 from management_portal.codex_app_server_client import codex_token_usage_delta
 from management_portal.codex_app_server_protocol import (
@@ -41,7 +40,7 @@ from .codex_history_delivery import CodexHistoryDelivery
 from .context_seed import seed_reached_provider
 from .codex_recovery import CodexRecoveryBudget
 from .codex_rollout_history import CodexCompaction, read_codex_turn_error, read_codex_turn_input_recorded
-from .contracts import ExecutionRecoveryDeferred, ExecutionRequest
+from .contracts import control_family, ExecutionRecoveryDeferred, ExecutionRequest
 from .transport import ExecutionClaimOwnershipLost
 from .control_messages import report_harness_control
 from .provider_continuation import (
@@ -213,8 +212,8 @@ class CodexTurnRun:
         error: str,
     ) -> None:
         if (
-            schema_matches(control.get("schema"), "tfi.execution-input-control.v1")
-            or schema_matches(control.get("schema"), "tfi.execution-turn-settings-control.v1")
+            control_family(control.get("schema")) == "tfi.execution-input-control"
+            or control_family(control.get("schema")) == "tfi.execution-turn-settings-control"
         ):
             self.context.record_turn_control_result(
                 control,

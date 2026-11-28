@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from management_common.format_tags import schema_matches
 
 from datetime import datetime, timezone
 
@@ -111,6 +110,15 @@ class ExecutionRecoveryDeferred(ExecutionControlSignal):
     ) -> None:
         super().__init__(message)
         self.retry_after_seconds = max(0.0, float(retry_after_seconds))
+
+
+def control_family(label: object) -> str:
+    """Return the control type used by shared input and settings queues."""
+    if isinstance(label, str):
+        family, separator, revision = label.rpartition(".v")
+        if separator and revision.isascii() and revision.isdecimal():
+            return family
+    return ""
 
 
 @dataclass(frozen=True)
@@ -349,10 +357,6 @@ class ExecutionRequest:
         ).validate()
 
     def validate(self) -> "ExecutionRequest":
-        if not isinstance(self.schema, str) or not re.fullmatch(r"tfi\.execution-request\.v\d+", self.schema):
-            raise ValueError("unsupported execution request schema")
-        if isinstance(self.schema_version, bool) or not isinstance(self.schema_version, int) or self.schema_version < 0:
-            raise ValueError("execution request schema version must be a non-negative integer")
         if not EXECUTION_ID_RE.fullmatch(self.execution_id):
             raise ValueError("invalid execution id")
         if not self.actor.strip() or len(self.actor) > 120:
@@ -455,12 +459,6 @@ class ExecutionRequest:
     def from_payload(cls, payload: object) -> "ExecutionRequest":
         if not isinstance(payload, dict):
             raise ValueError("execution request must be an object")
-        schema = str(payload.get("schema") or "")
-        if isinstance(payload.get("schema_version"), bool):
-            raise ValueError("execution request schema version must be an integer")
-        schema_version = int(payload.get("schema_version") or 0)
-        if not re.fullmatch(r"tfi\.execution-request\.v\d+", schema):
-            raise ValueError("invalid execution request schema")
         runtime_options = payload.get("runtime_options")
         metadata = payload.get("metadata")
         raw_input_media = payload.get("input_media")
@@ -489,8 +487,8 @@ class ExecutionRequest:
                 payload.get("system_instructions")
             ),
             metadata=dict(metadata) if isinstance(metadata, dict) else {},
-            schema=schema,
-            schema_version=schema_version,
+            schema=payload.get("schema"),
+            schema_version=payload.get("schema_version"),
         )
         if "identity" not in payload:
             raise ValueError("execution identity required")
@@ -535,7 +533,7 @@ class ExecutionInputControl:
 
 
     def validate(self) -> "ExecutionInputControl":
-        if not schema_matches(self.schema, "tfi.execution-input-control.v1"):
+        if control_family(self.schema) != "tfi.execution-input-control":
             raise ValueError("unsupported execution input control schema")
         if not EXECUTION_INPUT_CONTROL_ID_RE.fullmatch(self.control_id):
             raise ValueError("invalid execution input control id")
@@ -645,7 +643,7 @@ class ExecutionTurnSettingsControl:
         ).validate()
 
     def validate(self) -> "ExecutionTurnSettingsControl":
-        if not schema_matches(self.schema, "tfi.execution-turn-settings-control.v1"):
+        if control_family(self.schema) != "tfi.execution-turn-settings-control":
             raise ValueError("unsupported execution turn settings control schema")
         if not EXECUTION_INPUT_CONTROL_ID_RE.fullmatch(self.control_id):
             raise ValueError("invalid execution turn settings control id")
