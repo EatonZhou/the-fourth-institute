@@ -33,7 +33,27 @@
       if (!state) {
         const listeners = new Set();
         let revision = 0, reading = null, unsubscribe = null, refreshPending = false, disposed = false;
+        let readingHistory = false, historyRefreshPending = false;
         const notify = () => listeners.forEach(listener => listener());
+        async function refreshHistory() {
+          historyRefreshPending = true;
+          if (readingHistory) return;
+          readingHistory = true;
+          try {
+            while (historyRefreshPending && !disposed && state.available) {
+              historyRefreshPending = false;
+              try {
+                await window.PortalResidentProtocol.loadSnapshot(residentId, {force: true});
+              } catch (error) {
+                if (!disposed && state.available && !historyRefreshPending && error?.name !== "AbortError") {
+                  window.PortalUI?.toast?.(error.message, "warning");
+                }
+              }
+            }
+          } finally {
+            readingHistory = false;
+          }
+        }
         state = {
           policy: null, busy: false, available: true,
           refresh() {
@@ -65,10 +85,9 @@
               state.policy = saved;
               notify();
               window.PortalResidentProjection?.invalidate?.(residentId);
-              // A committed save still invalidates shared data for other/new
-              // views, but no longer owns a conversation read after unmount.
-              if (disposed) return;
-              await window.PortalResidentProtocol.loadSnapshot(residentId, {force: true});
+              // The receipt unlocks the controls. Rebuilding a deep history
+              // window can take several reads, and a newer save needs its own refresh.
+              if (!disposed) void refreshHistory();
             } finally {
               state.busy = false; notify();
               if (refreshPending) { refreshPending = false; void state.refresh(); }

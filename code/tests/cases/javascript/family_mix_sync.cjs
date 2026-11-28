@@ -10,7 +10,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
 const empty = () => ({muted_member_ids: [], solo_member_id: ''});
 let policy = empty(), save, snapshot, delayedRead;
 const watchers = new Set(), errors = [];
-let writes = 0, reads = 0;
+let writes = 0, reads = 0, snapshotReads = 0;
 w.PortalUI = {toast: error => errors.push(error)};
 w.PortalResidentProjection = {
   subscribe: (_, fn) => { watchers.add(fn); queueMicrotask(() => fn({detail: {}})); return () => watchers.delete(fn); },
@@ -18,7 +18,14 @@ w.PortalResidentProjection = {
 };
 w.PortalInstructionClient = {execute: async (name, args) => {
   if (name === 'GetLineage') return {lineage: {function_blocks: [{id: 'family', family: {facade: 'facade', members: ['member']}}]}};
-  if (name === 'GetFamilyChatPreferences') { reads++; return delayedRead ? delayedRead.promise : structuredClone(policy); }
+  if (name === 'GetFamilyChatPreferences') {
+    reads++;
+    if (delayedRead && !delayedRead.used) {
+      delayedRead.used = true;
+      return delayedRead.promise;
+    }
+    return structuredClone(policy);
+  }
   assert.equal(name, 'UpdateFamilyChatPreferences'); writes++;
   await save.promise;
   if (args.control === 'solo') policy.solo_member_id = args.enabled ? args.member_id : '';
@@ -30,7 +37,7 @@ w.PortalInstructionClient = {execute: async (name, args) => {
   }
   return structuredClone(policy);
 }};
-w.PortalResidentProtocol = {loadSnapshot: () => snapshot.promise};
+w.PortalResidentProtocol = {loadSnapshot: () => { snapshotReads++; return snapshot.promise; }};
 w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/chat_workspace_family_status.js'), 'utf8'));
 const api = w.PortalChatWorkspaceFamilyStatus.createFamilyStatus({escapeHtml: String, footerTime: String, sessionRestartActive: () => false});
 const family = () => ({members: [{resident_id: 'member', title: 'Member'}], chat_preferences: structuredClone(policy)});
@@ -59,17 +66,28 @@ const button = host => host.querySelector('[data-family-mix="solo"]');
   assert.equal(button(root).getAttribute('aria-pressed'), 'true', 'old conversation projection cannot undo the save');
   delayedRead.resolve(empty()); delayedRead = null; await tick();
   assert.equal(button(own).getAttribute('aria-pressed'), 'true', 'pre-save read cannot undo the save');
+  assert.equal(button(root).disabled, false, 'the save receipt unlocks Solo while history is still loading');
+  const firstSnapshot = snapshot;
+  snapshot = deferred();
+  const readsWhileBlocked = snapshotReads;
+  save = deferred();
+  button(root).click();
+  save.resolve(); await tick();
+  assert.equal(button(root).getAttribute('aria-pressed'), 'false', 'a second save succeeds while history is blocked');
+  assert.equal(snapshotReads, readsWhileBlocked, 'history reads stay serialized');
+  firstSnapshot.resolve(); await tick();
+  assert.equal(snapshotReads, readsWhileBlocked + 1, 'the second save gets a fresh history read');
   snapshot.resolve(); await tick();
   assert.equal(button(root).disabled, false);
   assert.equal(button(root), original);
   assert.equal(button(own), ownOriginal);
   // A rejected save keeps the last confirmed selection and allows retry.
   save = deferred(); snapshot = deferred(); original.click(); save.reject(new Error('save failed')); await tick();
-  assert.equal(button(root).getAttribute('aria-pressed'), 'true');
+  assert.equal(button(root).getAttribute('aria-pressed'), 'false');
   assert.equal(button(root).disabled, false);
   assert.deepEqual(errors, ['save failed']);
   save = deferred(); original.click(); save.resolve(); snapshot.resolve(); await tick();
-  assert.equal(button(root).getAttribute('aria-pressed'), 'false');
+  assert.equal(button(root).getAttribute('aria-pressed'), 'true');
   // The server has merged legacy excluded preferences into Mute.
   policy = {...empty(), muted_member_ids: ['member']};
   w.PortalResidentProjection.invalidate(); await tick();
