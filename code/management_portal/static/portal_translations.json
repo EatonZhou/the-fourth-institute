@@ -44778,5 +44778,89 @@
   "正在加载工具目录…": {
     "en": "Loading the tool catalog…",
     "zh-CN": "正在加载工具目录…"
+  },
+  "登记工具": {
+    "en": "Register tool",
+    "zh-CN": "登记工具"
+  },
+  "编辑工具": {
+    "en": "Edit tool",
+    "zh-CN": "编辑工具"
+  },
+  "删除工具？": {
+    "en": "Delete tool?",
+    "zh-CN": "删除工具？"
+  },
+  "正在加载工具…": {
+    "en": "Loading tool…",
+    "zh-CN": "正在加载工具…"
+  },
+  "无法读取工具。": {
+    "en": "Unable to read the tool.",
+    "zh-CN": "无法读取工具。"
+  },
+  "挂载": {
+    "en": "Mount",
+    "zh-CN": "挂载"
+  },
+  "Portal 维护，只读": {
+    "en": "Managed by Portal, read-only",
+    "zh-CN": "Portal 维护，只读"
+  },
+  "凭据引用": {
+    "en": "Credential references",
+    "zh-CN": "凭据引用"
+  },
+  "凭据资源地址": {
+    "en": "Credential resource address",
+    "zh-CN": "凭据资源地址"
+  },
+  "变量或请求头名称": {
+    "en": "Variable or header name",
+    "zh-CN": "变量或请求头名称"
+  },
+  "选择资源引用": {
+    "en": "Select resource reference",
+    "zh-CN": "选择资源引用"
+  },
+  "无法读取该资源引用。": {
+    "en": "Unable to read that resource reference.",
+    "zh-CN": "无法读取该资源引用。"
+  },
+  "仅说明": {
+    "en": "Description only",
+    "zh-CN": "仅说明"
+  },
+  "传输类型": {
+    "en": "Transport type",
+    "zh-CN": "传输类型"
+  },
+  "超时秒数": {
+    "en": "Timeout in seconds",
+    "zh-CN": "超时秒数"
+  },
+  "可执行文件路径": {
+    "en": "Executable path",
+    "zh-CN": "可执行文件路径"
+  },
+  "参数（每行一项）": {
+    "en": "Arguments (one per line)",
+    "zh-CN": "参数（每行一项）"
+  },
+  "允许继承的环境变量（每行一项）": {
+    "en": "Environment variables to inherit (one per line)",
+    "zh-CN": "允许继承的环境变量（每行一项）"
+  },
+  "服务器 URL": {
+    "en": "Server URL",
+    "zh-CN": "服务器 URL"
+  },
+  "请输入工具名称。": {
+    "en": "Enter a tool name.",
+    "zh-CN": "请输入工具名称。"
+  },
+  "说明和使用方式合计不得超过 16000 字符。": {
+    "en": "Description and usage must total at most 16,000 characters.",
+    "zh-CN": "说明和使用方式合计不得超过 16000 字符。"
   }
 }

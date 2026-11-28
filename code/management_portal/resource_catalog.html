@@ -50,6 +50,7 @@
     <script src="/static/portal_semantic_search.js"></script>
     <script src="/static/portal_command_palette.js"></script>
     <script src="/static/resource_tabs.js"></script>
+    <script src="/static/resource_catalog_tools.js" defer></script>
     <script src="/static/resource_catalog.js" defer></script>
   </head>
   <body class="portalBoardShell">
@@ -80,6 +81,7 @@
                   <div class="portalCollectionFilterOptions" id="resourceProjectOptions"></div>
                 </div>
               </div>
+              <button id="toolRegisterOpen" type="button" hidden data-portal-toolbar-item><!--portal-i18n:"登记工具"-->登记工具</button>
               <button data-portal-board-action="refresh" data-portal-toolbar-item data-portal-toolbar-priority="low" id="resourceReload" type="button" aria-label="刷新 Resource" title="刷新" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;刷新 Resource&quot;, &quot;title&quot;: &quot;刷新&quot;}"></button>
               <button class="portalButton is-compact is-primary" data-portal-toolbar-item data-portal-toolbar-priority="critical" id="deviceRegisterOpen" type="button" hidden><!--portal-i18n:"注册新设备"-->注册新设备</button>
             </div>
@@ -99,7 +101,15 @@
           <span class="portalAsyncStateMessage"><!--portal-i18n:"正在加载资源…"-->正在加载资源…</span>
         </div>
       </div>
+      <button id="toolLoadMore" type="button" class="portalButton" hidden><!--portal-i18n:"加载更多"-->加载更多</button>
     </main>
+
+    <div class="portalDetailOverlay" data-portal-detail-overlay id="toolEditor" aria-hidden="true" hidden>
+      <section class="portalDetailSurface" data-portal-detail-surface role="dialog" aria-modal="true" aria-labelledby="toolEditorTitle">
+        <header class="portalDetailHeader" data-portal-detail-header><h2 id="toolEditorTitle"></h2></header>
+        <form class="portalDetailBody" id="toolEditorForm"></form>
+      </section>
+    </div>
 
     <div class="portalDetailOverlay" data-portal-detail-overlay id="resourceDetail" aria-hidden="true" hidden>
       <section

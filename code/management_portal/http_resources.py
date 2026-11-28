@@ -193,6 +193,9 @@ class ResourceHttp:
         return self.auth_document(request, 200, (ROOT / 'resource_catalog.html').read_bytes())
 
     def device_page(self, request, parsed, actor):
+        return self.catalog_page(request, parsed, actor)
+
+    def catalog_page(self, request, parsed, actor):
         return self.auth_document(request, 200, (ROOT / 'resource_catalog.html').read_bytes())
 
     def resource_page(self, request, parsed, actor):
@@ -278,6 +281,8 @@ class ResourceHttp:
             RouteDefinition("GET", "/resource/experiment/", (lambda request, parsed, actor: self.skill_page(request, parsed, actor, resource_category="experiment")), "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource/device", self.device_page, "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource/device/", self.device_page, "portal-pages-get", page=True),
+            RouteDefinition("GET", "/resource/tool", self.catalog_page, "portal-pages-get", page=True),
+            RouteDefinition("GET", "/resource/tool/", self.catalog_page, "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource", self.resource_page, "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource/", self.resource_page, "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource.html", self.resource_page, "portal-pages-get", page=True),

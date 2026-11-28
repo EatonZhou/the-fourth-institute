@@ -2,6 +2,7 @@
   "use strict";
 
   const CATEGORIES = Object.freeze({
+    tool: { label: window.PortalI18n.t("工具"), plural: "Tools", search: "搜索工具" },
     skill: {
       label: window.PortalI18n.t("Skill"),
       plural: "Skills",
@@ -44,6 +45,8 @@
     semanticButton: document.getElementById("resourceSemanticButton"),
     semanticPanel: document.getElementById("resourceSemanticPanel"),
     semanticIdentity: document.getElementById("resourceSemanticIdentity"),
+    toolRegister: document.getElementById("toolRegisterOpen"),
+    toolMore: document.getElementById("toolLoadMore"),
     deviceRegisterOpen: document.getElementById("deviceRegisterOpen"),
     deviceRegisterModal: document.getElementById("deviceRegisterModal"),
     deviceRegisterForm: document.getElementById("deviceRegisterForm"),
@@ -93,6 +96,7 @@
     projects: new Set(),
     requestSequence: 0,
     requestController: null,
+    toolCursor: "",
     detailSequence: 0,
     queryTimer: 0,
     selectedId: "",
@@ -194,6 +198,33 @@
     idempotencyKey: `resource:${name}:${globalThis.PortalUIPrimitives.randomUUID()}`,
   }));
 
+  const isTool = state.category === "tool";
+  const toolCatalog = isTool ? window.PortalCatalogTools.mount({
+    register: elements.toolRegister,
+    modal: document.getElementById("toolEditor"),
+    form: document.getElementById("toolEditorForm"),
+    heading: document.getElementById("toolEditorTitle"),
+    body: elements.detailBody,
+    identity: (title, id) => {
+      elements.detailTitle.textContent = title || id;
+      elements.detailType.textContent = window.PortalI18n.t("工具");
+      elements.detailIdentity.title = id;
+    },
+    get: (name, args, options) => resourceServiceRecovery.guard(() => window.PortalInstructionClient.execute(name, args, options)),
+    reference: address => getJson(`/api/resources/reference?${new URLSearchParams({address})}`),
+    write: (name, args, idempotencyKey = window.PortalUIPrimitives.randomUUID()) =>
+      resourceServiceRecovery.guard(() => window.PortalInstructionClient.execute(name, args, {idempotencyKey})),
+    onSaved: (id, editing) => {
+      if (!editing || state.selectedId === id) void openDetail({resource_id: id});
+      void loadResources({keepDetail: false});
+    },
+    onDeleted: id => {
+      if (state.selectedId === id) closeDetail();
+      void loadResources({keepDetail: false});
+    },
+    onRetry: id => void openDetail({resource_id: id}, {updateLocation: false}),
+  }) : null;
+
   function showToast(message, kind = "") {
     return window.PortalUI.toast(message, kind || "success");
   }
@@ -248,6 +279,12 @@
     elements.query.setAttribute("data-portal-i18n-attrs", JSON.stringify({ placeholder: config.search }));
     elements.query.placeholder = window.PortalI18n.t(config.search);
     elements.deviceRegisterOpen.hidden = state.category !== "device";
+    if (isTool) {
+      elements.filterToggle.closest("[data-portal-board-filter]").hidden = true;
+      elements.filterSummary.hidden = true;
+      elements.toolRegister.hidden = false;
+      elements.toolRegister.disabled = true;
+    }
     elements.semanticButton.hidden = !SEMANTIC_CATEGORIES.has(state.category);
     elements.semanticPanel.hidden = !SEMANTIC_CATEGORIES.has(state.category);
     if (state.category === "device" && new URLSearchParams(window.location.search).has("device_view")) {
@@ -413,7 +450,9 @@
         <h3 class="portalItemTitle">${esc(record.title || id)}</h3>
         <div class="portalCollectionCardMeta">
           <span class="portalCollectionItemMeta">${esc(modified)}</span>
-          <span class="portalCollectionBadges">${renderCardBadges(record)}</span>
+          <span class="portalCollectionBadges">${isTool
+            ? (["portal", "mcp"].includes(record.mount_type) ? esc(record.mount_type === "mcp" ? "MCP" : "Portal") : "")
+            : renderCardBadges(record)}</span>
         </div>
         <p class="portalItemPreview">${esc(record.summary || "")}</p>
         ${semanticResult ? window.PortalI18n.html`<div class="portalCollectionSemanticMatch"><strong>${Number(semanticResult.score || 0)}%</strong><span>${esc(semanticResult.reason || window.PortalI18n.t("语义匹配"))}</span></div>` : ""}
@@ -900,7 +939,7 @@
     state.lastPayload = payload;
     const allRecords = Array.isArray(payload.resources) ? payload.resources : [];
     state.records = allRecords;
-    renderProjectOptions(allRecords);
+    if (!isTool) renderProjectOptions(allRecords);
     const records = state.semanticSearch
       ? state.semanticSearch.filterAndSort(
           allRecords,
@@ -918,6 +957,14 @@
         : total === allRecords.length
           ? window.PortalI18n.text`${total} 项`
           : window.PortalI18n.text`${allRecords.length} / ${total} 项`;
+    if (isTool) {
+      state.toolCursor = payload.next_cursor || "";
+      elements.toolMore.hidden = !state.toolCursor;
+      if (records.length) {
+        elements.results.innerHTML = window.PortalI18n.html`<div class="portalProjectCollection">${records.map(renderCard).join("")}</div>`;
+        return;
+      }
+    }
     if (!records.length) {
       elements.results.innerHTML = resourceStateHtml(
         state.semanticSearch?.activeId()
@@ -937,6 +984,7 @@
     keepDetail = true,
     propagateServiceUnavailable = false,
     refreshGoogle = false,
+    toolCursor = "",
   } = {}) {
     window.clearTimeout(state.queryTimer);
     // A filter, refresh or service recovery can run before input debounce.
@@ -947,6 +995,10 @@
       keepDetail = false;
     }
     cancelResourceQuery();
+    if (isTool) {
+      if (!toolCursor) { state.toolCursor = ""; elements.toolMore.hidden = true; }
+      elements.toolMore.disabled = true;
+    }
     const controller = new AbortController();
     state.requestController = controller;
     const requestSequence = state.requestSequence;
@@ -969,9 +1021,19 @@
     if (current.q) params.set("q", current.q);
     if (current.project) params.set("project", current.project);
     try {
-      const payload = await getJson(`/api/resource-index/query?${params}`, {
-        signal: controller.signal,
-      });
+      let payload;
+      if (isTool) {
+        const result = await window.PortalInstructionClient.execute("SearchResources", {
+          resource_type: "tool", q: current.q, limit: 50, ...(toolCursor ? {cursor: toolCursor} : {}),
+        }, {signal: controller.signal});
+        if (requestSequence !== state.requestSequence) return;
+        const merged = new Map((toolCursor ? state.records : []).map(record => [record.resource_id, record]));
+        for (const record of result.items || []) merged.set(record.resource_id, record);
+        payload = {...result, resources: [...merged.values()]};
+        if (!toolCursor) void toolCatalog.loadType({refresh: true}).catch(error => showToast(error.message, "error"));
+      } else {
+        payload = await getJson(`/api/resource-index/query?${params}`, {signal: controller.signal});
+      }
       if (requestSequence !== state.requestSequence) return;
       renderResults(payload);
       if (state.category === "device" && payload.resources?.some(isGoogleDevice)) {
@@ -987,7 +1049,7 @@
         }
       }
       if (requestSequence !== state.requestSequence) return;
-      if (detailSequence === state.detailSequence) {
+      if (!toolCursor && detailSequence === state.detailSequence) {
         if (keepDetail && current.item) {
           try {
             await openInitialDetail(current.item);
@@ -1004,13 +1066,17 @@
         void resourceServiceRecovery.check();
         return;
       }
+      if (toolCursor) { showToast(error.message || error, "error"); return; }
       elements.count.textContent = window.PortalI18n.t("暂不可用");
       elements.results.innerHTML = resourceStateHtml(error.message || error, {
         state: "error",
         title: state.category === "device" ? window.PortalI18n.t("设备加载失败") : window.PortalI18n.t("Resource 加载失败"),
       });
     } finally {
-      if (requestSequence === state.requestSequence) state.requestController = null;
+      if (requestSequence === state.requestSequence) {
+        state.requestController = null;
+        if (isTool) elements.toolMore.disabled = false;
+      }
     }
   }
 
@@ -1615,9 +1681,21 @@
         state.selectedId = resource.resourceId;
         state.detailSequence += 1;
         setFilterOpen(false);
-        renderDeviceDetailLoading(resource.payload);
+        if (isTool) toolCatalog.loading(resource.payload);
+        else renderDeviceDetailLoading(resource.payload);
       },
-      load: async resource => {
+      load: async (resource, {signal} = {}) => {
+        if (isTool) {
+          const [result] = await Promise.all([
+            window.PortalInstructionClient.execute("ReadResource", {address: resource.resourceId}, {signal}),
+            toolCatalog.loadType().catch(() => null),
+          ]);
+          const document = JSON.parse(result.text);
+          if (document.resource_type !== "tool" || document.resource_id !== resource.resourceId) {
+            throw new Error(window.PortalI18n.t("无法读取工具。"));
+          }
+          return {document};
+        }
         const resolutionResult = await getJson(
           `/api/resources/resolve?address=${encodeURIComponent(resource.resourceId)}`,
         ).catch(error => ({ __error: error }));
@@ -1634,14 +1712,17 @@
         };
       },
       present: payload => {
-        renderDeviceDetail(payload.record, payload.resolution, payload.warning);
+        if (isTool) toolCatalog.renderDetail(payload);
+        else renderDeviceDetail(payload.record, payload.resolution, payload.warning);
       },
       onError: (error, resource) => {
-        renderDeviceDetail(resource.payload, null, error.message || String(error));
+        if (isTool) toolCatalog.error(error, resource.resourceId);
+        else renderDeviceDetail(resource.payload, null, error.message || String(error));
       },
       onChanged: refreshDetailCard,
       onDeleted: removeDetailCard,
       onClose: () => {
+        toolCatalog?.close();
         destroyDetailWorkbench();
         state.selectedId = "";
         state.detailSequence += 1;
@@ -1697,6 +1778,12 @@
   }
 
   async function openInitialDetail(id, options = {}) {
+    if (isTool && /^tool_[0-9a-f]{12}$/.test(id)) {
+      return openDetail(state.records.find(item => item.resource_id === id) || {resource_id: id}, {
+        updateLocation: options.updateLocation === true,
+      });
+    }
+    if (isTool) return;
     const detailSequence = ++state.detailSequence;
     const requestSequence = state.requestSequence;
     const isCurrent = () => detailSequence === state.detailSequence
@@ -2061,6 +2148,9 @@
     loadResources({ keepDetail: false });
   });
   elements.reload.addEventListener("click", () => loadResources({ refreshGoogle: true }));
+  elements.toolMore?.addEventListener("click", () => {
+    if (state.toolCursor) void loadResources({keepDetail: false, toolCursor: state.toolCursor});
+  });
   elements.deviceRegisterOpen.addEventListener("click", openDeviceRegisterModal);
   elements.deviceRegisterClose.addEventListener("click", closeDeviceRegisterModal);
   elements.deviceRegisterCancel.addEventListener("click", closeDeviceRegisterModal);
