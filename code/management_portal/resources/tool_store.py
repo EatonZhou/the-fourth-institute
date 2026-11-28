@@ -17,7 +17,8 @@ def _registry():
     with store.writer(COLLECTION) as writer:
         writer.connection.execute(
             f'CREATE UNIQUE INDEX IF NOT EXISTS tool_key_unique ON "{store.database.schema}".registry_documents '
-            "((document_json->>'tool_key')) WHERE collection='tool' AND document_json ? 'tool_key'"
+            "((document_json::jsonb->>'tool_key')) "
+            "WHERE collection='tool' AND document_json::jsonb ? 'tool_key'"
         )
     return store
 
@@ -35,7 +36,8 @@ def get_tool_by_key(tool_key):
     store._ensure()
     with store.database.read_current() as connection:
         row = connection.execute(
-            "SELECT document_json FROM registry_documents WHERE collection='tool' AND document_json->>'tool_key'=%s",
+            "SELECT document_json FROM registry_documents "
+            "WHERE collection='tool' AND document_json::jsonb->>'tool_key'=%s",
             (tool_key,),
         ).fetchone()
     if row is None:
