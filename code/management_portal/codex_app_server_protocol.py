@@ -197,6 +197,14 @@ class CodexTurnContinuationRequired(CodexAppServerError):
         )
 
 
+class CodexRemoteCompactOverflow(CodexTurnContinuationRequired):
+    """A remote compaction ran out of input space on this turn."""
+
+    def __init__(self, thread_id: str, turn_id: str, detail: str) -> None:
+        super().__init__(thread_id, turn_id, "remote_compact_overflow")
+        self.args = (f"Codex turn failed: {detail}",)
+
+
 def is_active_compaction_conflict(exc: BaseException) -> bool:
     message = str(exc or "").casefold()
     return "activeturnnotsteerable" in message and "compact" in message
@@ -237,6 +245,10 @@ def terminal_turn_error(
         return CodexTurnSafetyBlocked(thread_id, turn_id, reason)
     if error_info == "usageLimitExceeded" or is_usage_limit_failure(reason):
         return CodexTurnUsageLimitExceeded(thread_id, turn_id, reason)
+    if ("error running remote compact task" in normalized_reason
+            and (error_info == "contextWindowExceeded"
+                 or "ran out of room in the model's context window" in normalized_reason)):
+        return CodexRemoteCompactOverflow(thread_id, turn_id, reason)
     if status == "interrupted":
         return CodexTurnInterrupted(thread_id, turn_id, reason)
     if error_info == "serverOverloaded" or "selected model is at capacity" in normalized_reason:

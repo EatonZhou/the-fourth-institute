@@ -38,6 +38,8 @@ def test_delivery_evidence_requires_exact_terminal_turn(tmp_path, subtests):
         ("before_input", [start, end], False),
         ("after_input", [start, _input("original task"), end], True),
         ("other_context", [start, _input("environment context"), end], None),
+        ("tool_without_input", [start, {"type": "response_item", "payload": {
+            "type": "function_call_output", "call_id": "already-executed"}}, end], None),
         ("active", [start, _input("original task")], None),
         ("missing_start", [_input("original task"), end], None),
         ("adjacent", [start, end, _event("task_started", "next"), _input("original task"), _event("task_complete", "next")], False),
@@ -92,3 +94,85 @@ def test_recovery_resends_unrecorded_input_with_attachments_and_persists_choice(
                 assert saved[-1]["original_input_recorded"] is recorded
                 sent = [v for k, v in events if k == "recovery_input_sent"]
                 assert sent[-1]["input_delivery"] == ("continued" if recorded else "resent")
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.parametrize("result", ["committed", "uncommitted", "reclaimed", "unreadable", "second_overflow"])
+def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded, result):
+    """远端压缩溢出只在原线程提交了新历史后按投递凭证续办"""
+    from management_portal.codex_app_server_protocol import terminal_turn_error, CodexRemoteCompactOverflow
+
+    invocation = _invocation()
+    thread = invocation.session.backend_session_id
+    reason = ("Error running remote compact task: Codex ran out of room in the model's context window. "
+              "Start a new thread or clear earlier history before retrying.")
+    turn = {"id": "original", "status": "failed", "error": {"message": reason}}
+    failure = terminal_turn_error(thread, turn)
+    assert isinstance(failure, CodexRemoteCompactOverflow)
+    assert str(failure) == "Codex turn failed: " + reason
+    path = tmp_path / "native.jsonl"
+    rows = [_event("task_started")]
+    if recorded:
+        rows.append(_input(invocation.user_prompt))
+    if result != "unreadable":
+        rows.append(_event("task_complete"))
+    client, registry = mock.Mock(), mock.Mock()
+    registry.find_thread_rollout.return_value = path
+    backend = CodexBackend(account_registry=registry)
+    backend._resolve_client = mock.Mock(return_value=(mock.Mock(account_id="one"), client, thread, False))
+    backend.observe_context_window = mock.Mock(return_value=mock.Mock(tokens=100000))
+    saved = []
+    context = BackendContext(emit_event=lambda *_: None, cancellation_requested=lambda: False,
+                             set_interrupt_target=lambda *_: None,
+                             set_provider_recovery_state=lambda state: saved.append(dict(state)))
+    client.active_turn_id.return_value = ""
+    client.resume_turn.side_effect = failure
+    client.run_turn.return_value = CodexTurnResult(thread, "next", "done", {}, {})
+    if result == "second_overflow":
+        client.run_turn.side_effect = terminal_turn_error(thread, {**turn, "id": "next"})
+    compact = {"type": "compacted", "payload": {"replacement_history": [
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "summary"}]},
+    ]}}
+    _write(path, [compact, *rows])
+    baseline = backend._latest_compaction(mock.Mock(account_id="one"), thread).fingerprint
+
+    def commit(*_args, **_kwargs):
+        with path.open("a") as stream:
+            stream.write(json.dumps({**compact, "timestamp": "2026-11-28T12:00:00Z"}) + "\n")
+
+    checkpoint = {}
+    if result == "reclaimed":
+        commit()
+        checkpoint = {"kind": "terminal_turn", "turn_id": "original", "turn": turn,
+                      "overflow_attempt": {"turn_id": "original", "baseline": baseline}}
+    elif result != "uncommitted":
+        client.compact_thread.side_effect = commit
+    invocation = replace(invocation, recovery_checkpoint={"turn_id": "original", "provider_recovery_state": checkpoint})
+    if result in {"uncommitted", "unreadable"}:
+        expected = ExecutionRecoveryDeferred if result == "unreadable" else RuntimeError
+        with pytest.raises(expected, match="input delivery|without a committed replacement"):
+            backend.execute(invocation, context)
+        client.run_turn.assert_not_called()
+    elif result == "second_overflow":
+        with pytest.raises(CodexRemoteCompactOverflow):
+            backend.execute(invocation, context)
+        client.run_turn.assert_called_once()
+    else:
+        assert backend.execute(invocation, context).output["message"] == "done"
+        target, prompt = client.run_turn.call_args.args
+        assert target == thread
+        if recorded:
+            assert prompt.startswith("Continue the current task from the compacted history.")
+            assert invocation.user_prompt not in prompt
+        else:
+            assert prompt == invocation.user_prompt
+        assert "model_context_window" not in client.run_turn.call_args.kwargs["config"]
+    if result in {"reclaimed", "unreadable"}:
+        client.compact_thread.assert_not_called()
+        assert client.unload_for_compaction_config.call_count == int(result == "reclaimed")
+    else:
+        assert client.unload_for_compaction_config.call_count == (1 if result == "uncommitted" else 2)
+        client.compact_thread.assert_called_once()
+        assert client.compact_thread.call_args.args == (thread,)
+        assert client.compact_thread.call_args.kwargs["config"]["model_context_window"] == 50000
+        assert any(s.get("overflow_attempt") == {"turn_id": "original", "baseline": baseline} for s in saved)

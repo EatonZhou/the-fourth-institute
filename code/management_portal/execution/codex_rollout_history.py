@@ -240,7 +240,7 @@ def read_codex_turn_input_recorded(path: Path | str | None, turn_id: str, *, exp
     """
     if not isinstance(path, (str, Path)) or not turn_id:
         return None
-    recorded = terminal = other_input = False
+    recorded = terminal = other_input = native_work = False
     try:
         for line in _reverse_lines(Path(path), complete_lines_only=True):
             entry = json.loads(line)
@@ -253,10 +253,16 @@ def read_codex_turn_input_recorded(path: Path | str | None, turn_id: str, *, exp
                 kind = payload.get("type")
                 if kind == "task_started":
                     if payload.get("turn_id") == turn_id:
-                        return (True if recorded else None if other_input else False) if terminal else None
-                    recorded = terminal = other_input = False
+                        if not terminal or (not recorded and (other_input or native_work)):
+                            return None
+                        return recorded
+                    recorded = terminal = other_input = native_work = False
                 elif kind in {"task_complete", "turn_aborted"} and payload.get("turn_id") == turn_id:
                     terminal = True
+            elif entry.get("type") == "response_item" and (
+                payload.get("call_id") or payload.get("role") == "assistant"
+            ):
+                native_work = True
             elif entry.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
                 content = payload.get("content") or []
                 text = "\n".join(str(item.get("text") or "") for item in content if isinstance(item, dict))

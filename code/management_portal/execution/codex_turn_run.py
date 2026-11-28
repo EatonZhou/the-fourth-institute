@@ -21,6 +21,7 @@ from management_portal.codex_app_server_protocol import (
     CodexAppServerError,
     CodexAppServerUnavailable,
     CodexCompactionInProgress,
+    CodexRemoteCompactOverflow,
     CodexThreadNotFound,
     CodexThreadWriterBusy,
     CodexTurnConnectionLost,
@@ -150,6 +151,7 @@ class CodexTurnRun:
         self.dynamic_tool_handler = self.turn_options.get("dynamic_tool_handler")
         checkpointed = self.invocation.recovery_checkpoint.get("provider_recovery_state")
         self.provider_recovery_state = dict(checkpointed if isinstance(checkpointed, dict) else {})
+        self.overflow_attempt = self.provider_recovery_state.get("overflow_attempt") or {}
         self.recovery_budget = CodexRecoveryBudget(self.provider_recovery_state)
         self.original_input_recorded = self.provider_recovery_state.get("original_input_recorded") is True
         self.provider_error_continue_count = int(
@@ -340,6 +342,8 @@ class CodexTurnRun:
 
     def persist_recovery_state(self, state: Mapping[str, Any] | None) -> None:
         self.provider_recovery_state = dict(state or {})
+        if self.overflow_attempt:
+            self.provider_recovery_state["overflow_attempt"] = self.overflow_attempt
         self.provider_recovery_state["recovery_budget"] = self.recovery_budget.snapshot()
         self.provider_recovery_state["provider_error_continue_count"] = self.provider_error_continue_count
         self.provider_recovery_state["original_input_recorded"] = self.original_input_recorded
@@ -575,8 +579,12 @@ class CodexTurnRun:
                 "status": "failed",
                 "error": terminal_error,
             })
-            if not isinstance(failure, CodexTurnRetryableFailure):
+            if isinstance(failure, CodexRemoteCompactOverflow):
+                continuation = failure
+            elif not isinstance(failure, CodexTurnRetryableFailure):
                 raise failure from continuation
+        if isinstance(continuation, CodexRemoteCompactOverflow):
+            return self.recover_compact_overflow(continuation)
         provider_error = continuation.reason == "provider_system_error"
         if provider_error:
             self.reserve_recovery_attempt(continuation)
@@ -618,6 +626,64 @@ class CodexTurnRun:
         self.persist_recovery_state(continuation_state)
         self.context.set_turn_start_reason("provider_recovery")
         return continuation_prompt
+
+    def recover_compact_overflow(self, failure: CodexRemoteCompactOverflow) -> str:
+        session = self.session
+        if (not failure.turn_id or failure.thread_id != session.thread_id
+                or self.options.get("review_target") or self.context.is_cancelled()):
+            raise failure
+        if self.overflow_attempt and self.overflow_attempt["turn_id"] != failure.turn_id:
+            raise failure
+        prompt = self.recovery_input(failure.turn_id, (
+            "Continue the current task from the compacted history. Before repeating an action "
+            "that could change external state, verify its outcome from the destination or its "
+            "receipt. If the outcome is unknown, leave that action pending and report it."
+        ))
+        if session.client.active_turn_id(session.thread_id):
+            self.reserve_recovery_attempt(failure)
+            raise ExecutionRecoveryDeferred("Codex compact recovery waiting for an idle thread", retry_after_seconds=5)
+        if self.overflow_attempt:
+            baseline = self.overflow_attempt["baseline"]
+        else:
+            _, window = _live_context_usage(self.latest_token_usage)
+            if not window:
+                window = self.backend.observe_context_window(invocation=self.invocation).tokens
+            if window < 2:
+                raise failure
+            previous = self.backend._latest_compaction(session.route, session.thread_id)
+            baseline = previous.fingerprint if previous else ""
+            session.client.unload_for_compaction_config(session.thread_id, session.provider_cancelled)
+            self.overflow_attempt = {"turn_id": failure.turn_id, "baseline": baseline}
+            # A reclaim observes the committed replacement. It must never
+            # launch a second compactor after an ambiguous transport outcome.
+            self.persist_recovery_state({
+                "kind": "terminal_turn", "turn_id": failure.turn_id,
+                "turn": {"id": failure.turn_id, "status": "failed", "error": {"message": str(failure), "codexErrorInfo": "contextWindowExceeded"}},
+            })
+            # Native compact trims tool history to its configured model window.
+            # Resume the same durable thread with a smaller budget only for
+            # the compact operation. run_turn reloads its normal config.
+            session.client.compact_thread(
+                session.thread_id,
+                config={**self.turn_options["config"], "model_context_window": window // 2,
+                        "thread_unload_delay_secs": 0},
+                cancellation_requested=session.provider_cancelled,
+                **self.backend._compaction_wait_options(),
+            )
+        replacement = self.backend._record_new_compaction(
+            context=self.context, route=session.route, thread_id=session.thread_id,
+            previous_fingerprint=baseline, wait_seconds=1.0, required=True,
+        )
+        if not replacement or not replacement.replacement_history:
+            raise failure
+        self.previous_compaction = replacement
+        session.client.unload_for_compaction_config(session.thread_id, session.provider_cancelled)
+        self.persist_recovery_state(self._continuation_state(
+            turn_id=failure.turn_id, reason=failure.reason, prompt=prompt,
+            input_delivery="continued" if self.original_input_recorded else "resent",
+        ))
+        self.context.set_turn_start_reason("provider_recovery")
+        return prompt
 
     def recover_provider_failure(
         self,
@@ -739,7 +805,7 @@ class CodexTurnRun:
         if state.get("continuation_prompt") == prompt:
             report_recovery_input(
                 self.context, provider="codex", prompt=prompt,
-                reason="provider_error" if state.get("reason") == "provider_system_error" else "missing_final_response",
+                reason="provider_error" if state.get("reason") == "provider_system_error" else str(state.get("reason") or "missing_final_response"),
                 input_delivery=str(state.get("input_delivery") or "continued"),
                 turn_id=str(state.get("original_turn_id") or ""),
                 image_count=len(images or []) + len(image_urls or []),

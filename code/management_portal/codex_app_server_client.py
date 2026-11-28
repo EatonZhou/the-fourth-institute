@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -166,6 +167,24 @@ class CodexAppServerClient:
 
     def unsubscribe_thread(self, thread_id: str) -> None:
         self.threads.unsubscribe(thread_id)
+
+    def unload_for_compaction_config(
+        self, thread_id: str, cancellation_requested: Callable[[], bool],
+    ) -> None:
+        """Wait until the next resume can actually apply a different config."""
+        self.unsubscribe_thread(thread_id)
+        deadline = time.monotonic() + self.timeouts.lifecycle
+        delay = 0.1
+        while True:
+            if cancellation_requested():
+                raise InterruptedError(f"Codex unload cancelled for {thread_id}")
+            if self.reads.read_thread_status(thread_id).get("type") == "notLoaded":
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Codex thread {thread_id} remained loaded after unsubscribe")
+            time.sleep(min(remaining, delay))
+            delay = min(delay * 2, 1.0)
 
     def execute_command(
         self,
