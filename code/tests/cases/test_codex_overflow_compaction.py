@@ -39,3 +39,12 @@ def test_compaction_keeps_provider_checkpoint_and_user_media_in_sequence():
     assert not matches_carry(SimpleNamespace(replacement_history=carry[1:]), proof)
     with pytest.raises(ValueError, match="new encrypted"):
         _carry_items([checkpoint], [checkpoint])
+
+
+def test_compaction_windows_keep_order_and_open_tool_exchanges():
+    from management_portal.execution.codex_overflow_compaction import _compaction_windows
+
+    user = {"type": "message", "role": "user"}
+    exchange = [{"type": "function_call", "call_id": "call"}, user,
+                {"type": "function_call_output", "call_id": "call"}]
+    assert list(_compaction_windows([*exchange, user], target_bytes=1)) == [exchange, [user]]

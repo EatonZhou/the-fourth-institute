@@ -116,6 +116,27 @@ def matches_carry(compaction, proof):
                 and carry_proof(compaction.replacement_history[-count:]) == proof)
 
 
+def _compaction_windows(items, *, target_bytes=768 * 1024):
+    """Feed the native compactor incrementally, splitting only before a user message."""
+    window = []
+    size = 0
+    pending = set()
+    for item in items:
+        kind = item.get("type")
+        if size >= target_bytes and not pending and kind == "message" and item.get("role") == "user":
+            yield window
+            window = []
+            size = 0
+        if kind in {"function_call", "custom_tool_call"}:
+            pending.add(item.get("call_id"))
+        elif kind in {"function_call_output", "custom_tool_call_output"}:
+            pending.discard(item.get("call_id"))
+        window.append(item)
+        size += len(json.dumps(item, ensure_ascii=False).encode())
+    if window:
+        yield window
+
+
 def staged_compaction(run):
     session, backend = run.session, run.backend
     client, cancel = session.client, session.provider_cancelled
@@ -152,10 +173,11 @@ def staged_compaction(run):
             raise RuntimeError("Native window did not retain the complete staged compaction")
 
     try:
-        for offset in range(0, len(source), 16):
-            client.request("thread/inject_items", {"threadId": scratch, "items": source[offset:offset + 16]},
-                           cancellation_requested=cancel)
-        client.compact_thread(scratch, cancellation_requested=cancel, **options)
+        for window in _compaction_windows(source):
+            for offset in range(0, len(window), 16):
+                client.request("thread/inject_items", {"threadId": scratch, "items": window[offset:offset + 16]},
+                               cancellation_requested=cancel)
+            client.compact_thread(scratch, cancellation_requested=cancel, **options)
         client.unload_for_compaction_config(scratch, cancel)
         compact = backend._latest_compaction(route, scratch)
         if not compact:
