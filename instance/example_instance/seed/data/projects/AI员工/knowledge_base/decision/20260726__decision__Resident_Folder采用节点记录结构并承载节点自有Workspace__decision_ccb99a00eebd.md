@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 20
+  number: 23
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-18T03:01:00Z"
+  updated_at: "2026-11-28T18:50:23Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -56,8 +56,6 @@ Resident 是 Portal 中能长期存在、持续工作的 AI 节点。每个 Resi
 ```text
 <Lineage Folder>/residents/<resident_id>/
 ├── resident.md       Resident 的长期说明
-├── diary.md          跨会话的连续性记录
-├── mailbox.md        给其他协作者的文件留言入口
 ├── workspaces.md     工作区绑定的可读清单
 ├── runtime/          运行资料
 └── workspace/        该 Resident 的自有工作区，也是默认启动目录；Watchboard 扩展（decision_0571f3741e23）的脚本与配置在 workspace/watchboard/ 下
@@ -70,8 +68,6 @@ Resident 是 Portal 中能长期存在、持续工作的 AI 节点。每个 Resi
 | 路径 | 内容 | 谁写入 | 能否从数据库重建 |
 | --- | --- | --- | --- |
 | `resident.md` | Resident 是谁、长期职责和希望它持续遵守的说明 | 有管理权限的用户，或得到用户明确要求的 Resident | 不能，保留人工内容 |
-| `diary.md` | 跨会话仍有价值的工作背景和进展 | 同上 | 不能 |
-| `mailbox.md` | 其他协作者用文件留言的约定入口 | 协作约定中的写入方 | 不能 |
 | `workspaces.md` | 自有工作区和引用工作区的清单 | Portal 按自有归属与额外绑定生成 | 能 |
 | `runtime/` | 运行组件的资料，见下文 | 各运行组件 | 取决于组件 |
 | `workspace/` | 自有工作区中的任务文件 | Resident 和用户 | 不能 |
@@ -90,13 +86,13 @@ Resident 是 Portal 中能长期存在、持续工作的 AI 节点。每个 Resi
 ### 每个 Resident 有独立目录
 
 - **Resident 在数据库中创建之后才建立目录。** 两个 Resident 不共享目录；Fork 出的 Resident 也有新目录（decision_5bf5bfbd52cb）。
-- **删除和迁移按 Resident ID 定位目录。** 服务使用准确的 `resident_id` 和已经校验过的权限找到目录，不按标题或相似路径猜测。删除 Resident 时，关联工作区按存活 Resident 引用决定去留：无人引用则清理，有其他使用者则保留目录、稳定 ID 和绑定，并继续完成 Resident 删除。工作区嵌在节点目录内时保留它及必要父目录，其余节点文件清理；具体生命周期见 decision_8838269736d3。迁到另一个 Lineage 时目录随 Resident 搬到新 Lineage Folder 下。
+- **删除和迁移按 Resident ID 定位目录。** 服务使用准确的 `resident_id` 和已经校验过的权限找到目录，不按标题或相似路径猜测。删除 Resident 时，按创建或交接时登记的 owner 取清单：自有 Workspace 随身份注销，使用但不拥有的 Workspace 仅解绑；是否还有使用者不决定删除范围。独立资源及其他 owner 的目录通过已登记保护边界保留，不在删除时遍历全站目录判断。具体生命周期见 decision_8838269736d3 和 decision_4aa13bc21e8e「Resident 删除清单」。迁到另一个 Lineage 时目录随 Resident 搬到新 Lineage Folder 下。
 - **独立登记资源保留自己的生命周期。** 删除 Resident 或 Lineage 身份时，Article、Repo、Paper、知识条目和 Report 保留稳定 ID、历史署名、全部登记根和内容；位于节点目录内时保留必要父目录。身份的撤权和自有 Workspace 注销继续执行，其他主体对保留资源的访问仍按当前权限核验。调用方使用目录 owner 返回的保留路径与清理根，避免旧 owner 保留记录再次删除内容；显式 Project 或资源删除仍按 decision_4aa13bc21e8e 级联。
 
 ### 长期说明与连续性记录
 
 - **`resident.md` 在需要时交给模型。** 它作为 `<resident-identity>` 块出现在输入开头，出现条件见 decision_c616d197abbb。新 Resident 的 `resident.md` 初始为空；Fork 出的 Resident 复制来源的 `resident.md` 一次，之后两份各自变化。
-- **`diary.md` 和 `mailbox.md` 是文件约定。** 它们不会自动进入模型输入，也不代替 Portal 的对话或 Lineage 中的事件；Resident 需要时自己读写。
+- **消息只走数据库中的 Mailbox。** Resident Folder 不设留言文件；协作者给 Resident 的消息通过 Portal 消息接口进入其 Mailbox（decision_15f7df737ed5）。
 - **用户明确要求修改时，Resident 才改写长期说明和连续性记录。** 用户要求修改自己有权管理的 Resident 的这些文件，就是这次写入的授权；没有这种要求时，Resident 不自行改写。
 
 ### 工作区清单
@@ -124,10 +120,10 @@ Society 页面的节点面板提供 Resident 的文件树，页面中的文件�
 
 1. SocietyService 在数据库中创建 Resident 身份和成员关系。
 2. 根据所属 Lineage Folder 和 `resident_id` 计算目录路径，创建缺失的固定文件和子目录。
-3. 登记 Workspace 并设置 Resident 的 owned_workspace_id，自有归属不再重复写入额外绑定表，然后生成 `workspaces.md`。
+3. 在同一事务登记 Workspace、明确 owner 并设置 Resident 的 owned_workspace_id，同时维护目录归属与删除依赖；自有使用关系不再重复写入额外绑定表，然后生成 `workspaces.md`。
 4. Fork 出的 Resident 复制来源的 `resident.md`，并在对新 Resident 可见之前提交其数据库执行配置。
 
-重复执行创建步骤时只补齐缺失项，已经存在的 `resident.md`、`diary.md`、`mailbox.md` 和工作区内容保持原样。数据库身份已创建而目录步骤失败时，服务记录失败，之后按 Resident ID 重新执行缺失的步骤，不把 Resident 报告为完整可用。
+重复执行创建步骤时只补齐缺失项，已经存在的 `resident.md` 和工作区内容保持原样。数据库身份已创建而目录步骤失败时，服务记录失败，之后按 Resident ID 重新执行缺失的步骤，不把 Resident 报告为完整可用。
 
 文件预览与原始下载同时检查请求路径和符号链接解析后的相对路径；指向 `.env` 等敏感文件的别名同样拒绝。
 
