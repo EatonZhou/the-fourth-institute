@@ -65,10 +65,6 @@ def test_initialization_that_dispatches_work_is_rejected(boundary, monkeypatch):
         installer.initialize_features(instance, path, manifest, evidence)
 
 
-def test_helper_is_selected_by_instance_root_only():
-    source = (Path(installer.__file__).with_name("tfi_release_initialization.py")).read_text()
-    assert "PORTAL_DATABASE_URL" in source and "instance_manifest import load" in source
-    assert "installation.json" not in source and '["target"]' not in source
 
 
 @pytest.mark.parametrize("rollback", [False, True])

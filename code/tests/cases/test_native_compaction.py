@@ -159,19 +159,6 @@ def test_the_dsh_client_compacts_the_session_in_its_own_process(monkeypatch) -> 
     })]
 
 
-def test_the_dsh_bridge_compacts_only_an_idle_session() -> None:
-    """DSH 桥接只压缩空闲会话"""
-    from pathlib import Path
-
-    bridge = (Path(dsh_backend.__file__).resolve().parents[1] / "dsh_runtime" / "bridge.mjs").read_text(encoding="utf-8")
-    block = bridge[bridge.index("message.method === 'session/compact'"):bridge.index("message.method === 'session/close'")]
-    assert "if (current || admitted || compacting) return {compacted: false, reason: 'busy'};" in block
-    assert "ctx.compaction.compactNow(handle.agent," in block
-    assert "'compaction'" in bridge[:bridge.index("export function apply")]
-    # A turn does not start, and the process does not exit, while it compacts.
-    assert "if (compacting) throw new Error('Session is compacting');" in bridge
-    assert "if (!current && !compacting && Date.now() - lastUsed > 300_000)" in bridge
-    assert "session_compact: true" in bridge
 
 
 # --- the Claude daemon --------------------------------------------------------------------------

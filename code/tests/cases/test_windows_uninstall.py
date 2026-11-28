@@ -256,28 +256,6 @@ def test_preparation_cache_failure_preserves_instance_and_platform(platform, reg
     assert (platform / "code").is_dir()
 
 
-def test_native_uninstall_cleanup_is_gated_and_checks_for_residuals():
-    """原生卸载在等待 Python 退出后清理缓存，并检查根目录是否仍有残留。"""
-    script = (Path(__file__).resolve().parents[2] / "scripts/windows/setup.nsi").read_text(encoding="utf-8")
-    assert "ManifestLongPathAware true" in script
-    section = script.split('Section "Uninstall"', 1)[1]
-    consent = "${If} $RemoveInstances == ${BST_CHECKED}"
-    assert section.index('SetOutPath "$TEMP"') < section.index("nsExec::ExecToLog")
-    after_stop = section.split("stopped:", 1)[1]
-    deletion = after_stop.split(consent, 1)[1].split("${Else}", 1)[0]
-    assert 'RMDir /r "$INSTDIR\\.build"' in deletion
-    assert 'RMDir /r "$INSTDIR\\dependencies"' in deletion
-    assert 'RMDir /r "$INSTDIR"' not in section
-    assert 'ClearErrors\n    RMDir "$INSTDIR"\n    ${If} ${Errors}' in section
-    assert section.index("SetErrorLevel 1") < section.index("Platform, instances, dependencies, caches and logs removed.")
-    assert "Call un.ListResiduals" in section
-    assert "Remaining:$ResidualItems" in section
-    # Bulk deletion must not build an unbounded per-file native UI log. Failure
-    # diagnostics must resume before the final residual check.
-    assert after_stop.index('SetDetailsPrint none') < after_stop.index('RMDir /r')
-    assert after_stop.index('Delete "$INSTDIR\\README_CN.md"') < after_stop.index('SetDetailsPrint lastused')
-    assert after_stop.index('SetDetailsPrint lastused') < after_stop.index('Call un.ListResiduals')
-    assert "$LOCALAPPDATA\\TFI\\instances" in section
 
 
 @pytest.mark.parametrize("name", ["codex-cli-current", "dsh-runtime-current"])

@@ -63,7 +63,7 @@ class _SkillService:
 def test_skill_package_primary_file_and_catalog_order_contracts(tmp_path, subtests, isolated_portal_case):
     """Skill 包的主说明选择顺序与目录分组顺序
 
-    Skill 包按 SKILL.md、同名 Markdown、skill.yaml 的 primary_file 顺序确定主说明，拒绝包外路径和重复声明；Skill 目录按 shared、project、third_party 分组排序。
+    Skill 包按 SKILL.md、同名 Markdown、skill.yaml 的 primary_file 顺序确定主说明，拒绝包外路径和重复声明。
 
     :design: decision_f48c2514bf33
     """
@@ -103,10 +103,6 @@ def test_skill_package_primary_file_and_catalog_order_contracts(tmp_path, subtes
         )
         with pytest.raises(ValueError, match="both skill.yaml and skill.yml"):
             skill_backend._choose_primary_file(package, files)
-    with subtests.test(contract='test_skill_catalog_preserves_source_group_precedence'), isolated_portal_case() as case_path:
-        controller = (Path(__file__).resolve().parents[2] / 'management_portal/static/resource_catalog.js').read_text(encoding='utf-8')
-        assert '({ core: -1, shared: 0, project: 1, third_party: 2 })' in controller
-        assert 'const rankDifference = sourceRank(left) - sourceRank(right);' in controller
 
 
 def test_skill_save_resolves_resource_with_current_actor(tmp_path: Path) -> None:

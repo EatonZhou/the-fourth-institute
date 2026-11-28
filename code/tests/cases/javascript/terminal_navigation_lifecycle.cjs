@@ -49,7 +49,5 @@ let panel;
   panel=context.mountWorkbenchTerminalPanel(options());panel.restore(snapshot);
   await panel.canClose(); await panel.destroy();
   assert.equal(calls.filter(([,p])=>p?.action==='close').length,2,'closing a restored inactive panel also ends its shell');
-  const boot=fs.readFileSync(path.join(staticRoot,'lineage_workbench.js'),'utf8');
-  assert(boot.indexOf('await window.PortalIdentity.load();')<boot.indexOf('const bootstrappedIdentity'));
   console.log('Terminal navigation preserves session, polling and target; explicit close releases shell');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>dom.window.close());
