@@ -114,6 +114,11 @@ def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], 
             location = resident_execution_work.input_location(resident_id, message_id, job)
             group = resident_mailbox.group_of(record, message_id)
             error_group = (previous.get("error") or {}).get("grouped_into_message_id")
+            if not error_group:
+                # Execution receipts can finish a member without the Mailbox
+                # error marker. Their recorded primary input is the same
+                # authoritative group relationship, not prompt-derived data.
+                error_group = (previous.get("work") or {}).get("primary_message_id")
             if location is not None or (group and group != root_id and error_group != root_id):
                 raise MailboxConflict(f"成员已有执行位置或属于其他群体：{message_id}")
             if previous["state"] != "queued" and not (

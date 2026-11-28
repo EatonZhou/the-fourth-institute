@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 76
+  number: 82
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-11-16T09:11:01Z"
+  updated_at: "2026-11-28T18:48:10Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -93,9 +93,9 @@ Family Mute 是「当前用户 × 门面 × 直属成员」的新提醒设置，
 ## 共同模型
 
 - **一条消息只保存一份。** 消息写在它所在的对话中：Resident 的对话、Family 门面的对话（decision_44cf587c1721）或聊天室（decision_a6bebf4ac283）。收件方的 Mailbox 只指向它，不复制。消息写入后作者、时间、正文和收件人都不再改变。
-- **给 Resident 和给 User 发消息使用同一条指令。** `DeliverMessage` 带 `resident_id` 时，消息作为输入进入这个 Resident 的 Mailbox；带 `user_id` 时，消息以发送方身份写入发送方自己的对话（发送方在 Family 内时写入门面对话），`recipients` 记录这位用户，不开始任何工作（decision_c524c775e0be“发给用户”）。收件用户必须能查看这段对话。
+- **给 Resident 和给 User 发消息使用两条指令。** `DeliverMessage(resident_id)` 把消息作为输入送进这个 Resident 的 Mailbox；`DeliverUserMessage(user_id)` 把消息以发送方身份写入发送方自己的对话（发送方在 Family 内时写入门面对话），`recipients` 记录这位用户，不开始任何工作（decision_c524c775e0be“发给用户”）。收件用户必须能查看这段对话。
 - **用户在消息所在的对话中回复。** 回复是发给这个 Resident 或门面的普通消息，进入它的 Mailbox；回复可以引用原消息，收到的 Resident 在本轮提示中看到引用的作者和摘录。
-- **需要交流的进对话，单向告知的进通知。** 发送方希望用户回复、讨论或决定时，用 `DeliverMessage(user_id)`；只需让用户知道、不需要交流时，用 `CreateNotification`（decision_2fe6fd5367fb）。两者都出现在收件用户 Mailbox 的“消息”栏，分别按对话和通知的方式打开。
+- **需要交流的进对话，单向告知的进通知。** 发送方希望用户回复、讨论或决定时，用 `DeliverUserMessage(user_id)`；只需让用户知道、不需要交流时，用 `CreateNotification`（decision_2fe6fd5367fb）。两者都出现在收件用户 Mailbox 的“消息”栏，分别按对话和通知的方式打开。
 - **平台产生的消息找一个能对话的署名者。** 平台事件需要和用户交流时，消息以相关 Resident 的名义发出，来源 `origin.producer` 记为 Portal 服务，不启动这个 Resident 的工作；用户回复后，消息照常进入它的 Mailbox。找署名者的规则见“平台事件的收件”。
 
 ## 第一部分：Resident Mailbox
@@ -382,7 +382,7 @@ Mailbox 收起期间共享缓存仍接收列表事件并保留已加载 Resident
 ### 已读与未读
 
 - **在 Chat 中看到 Resident 的对话后，条目自动变为已读。** 用户打开这个 Resident 的 Chat、对话内容已经显示出来时，浏览器以这个条目的 `key`（`resident:<Resident ID>`）调用 `UpdateMailboxItem`（`unread: false`），不带 `expected_version`；服务端先核对调用者能看到这个 Resident，再把这位用户这一行的读到位置推进到最新提醒，不查询历史结果。与滚动位置、最后一条消息是否进入视口无关；只是选中节点、在地址中带上 Resident ID 或从详情页返回都不算看到（decision_18abbdef3da3）。
-- **双击卡片切换已读和未读。** 双击取消待打开的单击，任何条目都可以切换。浏览器调用 `SetMailboxItemRead`，以页面看到的修订号作为 `expected_version`：这之后有新提醒或其他变化时服务端拒绝修改，页面重新读取 Mailbox，新结果保持未读。标为已读把读到位置推进到最新提醒；标为未读把读到位置移到最新提醒之前，从未有过提醒的条目先取得一个提醒位置。Resident 条目先通过 Web 已绑定的 Resident 服务检查当前调用者的访问权限，不扫描消息列表。页面可以先更新红点；保存失败时恢复原状态，并明确提示“未读状态保存失败，请重试。”，不能静默吞掉错误。成功保存后，状态刷新与页面重载保持已读，直到真正的新结果或新消息到达。
+- **双击卡片切换已读和未读。** 双击取消待打开的单击，任何条目都可以切换。浏览器调用 `UpdateMailboxItem`，以页面看到的修订号作为 `expected_version`：这之后有新提醒或其他变化时服务端拒绝修改，页面重新读取 Mailbox，新结果保持未读。标为已读把读到位置推进到最新提醒；标为未读把读到位置移到最新提醒之前，从未有过提醒的条目先取得一个提醒位置。Resident 条目先通过 Web 已绑定的 Resident 服务检查当前调用者的访问权限，不扫描消息列表。页面可以先更新红点；保存失败时恢复原状态，并明确提示“未读状态保存失败，请重试。”，不能静默吞掉错误。成功保存后，状态刷新与页面重载保持已读，直到真正的新结果或新消息到达。
 - **提醒在事件发生时写入。** Resident 的可提醒结果或发给用户的消息与对话事件在同一事务中推进收件人的提醒，用户离线时照常更新；清空上下文把所有查看者读到最新提醒。Lineage 通知创建时为每位接收者写入提醒；Notice Board 发帖、编辑新增和回复中的 @ 在提及时为被提及者写入提醒。查询只读这位用户的行，不比较历史结果，不遍历活动分页。Family 成员的转交结果推进原始发送者在门面对话上的提醒，转交副本不产生提醒。
 - **Lineage 通知按当前收件人汇总。** Society 按收件人过滤通知并批量读取有通知的 Lineage；Portal 使用可见通知事实组装列表。通知的收件人按不区分大小写的标识去重，保留先出现的顺序与原有上限。通知汇总与等待回答的问题共享列表读取流程，各用独立读取入口，条目身份、访问检查与已读账本沿用现有契约。
 - **在 Home 读完帖子也就读了其中的 @。** 用户在 Home 把一个帖子读到最新版本时，Mailbox 中这个帖子的 @ 提及一并变为已读；只读到较早版本时保持未读。
@@ -391,7 +391,7 @@ Mailbox 收起期间共享缓存仍接收列表事件并保留已加载 Resident
 
 每个进程首次使用阅读状态表时都会运行建表语句。`CREATE INDEX IF NOT EXISTS` 和 `ADD COLUMN IF NOT EXISTS` 即使无事可做也要锁表：锁要等写过这张表的事务结束，后到的读写又排在它后面。所以建表语句先查索引是否已经存在，新列直接写进 `CREATE TABLE`，表已存在时整段语句不锁表。
 
-`SetMailboxItemRead` 先确认条目在调用者的 Mailbox 中，不拼出 Mailbox 页：Resident 条目由 Resident 服务确认身份，自己记阅读位置的功能条目由该功能确认（Chatroom 检查调用者是否是成员）。通知和 @ 创建时已写入收件人的行，有行就算在 Mailbox 中；只有更早、还没有行的通知才到 Mailbox 页中查找。
+`UpdateMailboxItem` 先确认条目在调用者的 Mailbox 中，不拼出 Mailbox 页：Resident 条目由 Resident 服务确认身份，自己记阅读位置的功能条目由该功能确认（Chatroom 检查调用者是否是成员）。通知和 @ 创建时已写入收件人的行，有行就算在 Mailbox 中；只有更早、还没有行的通知才到 Mailbox 页中查找。
 
 ### 清除
 
@@ -423,7 +423,7 @@ Resident 条目的排序时间始终包含当前用户最近发送消息的时�
 
 服务端在用户自己发出的消息得到结果，或有消息发给用户时为他写入提醒，以结果的 `completion_id` 识别同一事件；条目的完成签名取每个 Resident 最新的一项：
 
-- **发给用户的消息**：对话中 `recipients` 包含这位用户、仍在 Chat 中（在最后一次清空之后）的消息本身就值得提醒，签名取最新的一条，`completion_id` 是这条消息的 ID，`input_message_id` 为空。它和这位用户自己请求的结果比较时间，较新的一项是条目的完成签名；打开 Chat 时的 `SetMailboxItemRead` 照常把它标为已读。服务端从 AgentData 的 Chat 消息投影表 `chat_message_positions`（每条 trace 消息一行，decision_b1ab45c4b3ec）的 `recipient_users` 列查找发给用户的消息，查找使用只覆盖模型消息的 GIN 部分索引 `chat_message_positions_recipient_idx`。只有收件人得到提醒，能看这段对话的其他人不会。
+- **发给用户的消息**：对话中 `recipients` 包含这位用户、仍在 Chat 中（在最后一次清空之后）的消息本身就值得提醒，签名取最新的一条，`completion_id` 是这条消息的 ID，`input_message_id` 为空。它和这位用户自己请求的结果比较时间，较新的一项是条目的完成签名；打开 Chat 时的 `UpdateMailboxItem` 照常把它标为已读。服务端从 AgentData 的 Chat 消息投影表 `chat_message_positions`（每条 trace 消息一行，decision_b1ab45c4b3ec）的 `recipient_users` 列查找发给用户的消息，查找使用只覆盖模型消息的 GIN 部分索引 `chat_message_positions_recipient_idx`。只有收件人得到提醒，能看这段对话的其他人不会。
 - **成功的输入**必须有 Resident 的有效回复：输入状态中的 `reply_message_ids` 指向同一 Resident 对话中的 `agent` 消息，回复有内容，并且是对这条输入的回复。签名取最后一条有效回复。转交给 Family 成员的请求由成员答完时，发送者的门面条目显示未读。
 - **失败和取消的输入**本身就值得提醒；没有回复时，用输入 ID 和终态生成签名。
 - **只确认送达的输入不提醒。** 注入当前正在进行的一轮的消息、`/fast` 这类同步命令的系统回执，以及没有有效回复的成功输入，都不产生新的完成签名，也不覆盖更早的真实结果或清除已有的未读。
@@ -500,9 +500,9 @@ Mailbox 入口角标与标题显示对话和通知的未读之和，To Do 入口
 平台自己检测到的问题按“能不能找到一个可以对话的 Resident”决定怎样告诉用户：
 
 - **事件与某个 Resident 直接相关、但它此刻无法工作时，发通知。** steward 缺少可用后端（`family_quota`）、steward 需要恢复（`resident_work_recovery`）都需要 owner 去修改设置，没有能马上答话的对象，继续用 `CreateNotification` 发给 Lineage 的 owner。
-- **Resident 自己需要 owner 决定或亲自处理的事，用 `DeliverMessage(user_id)`。** 消息对应的对话出现在“消息”栏，owner 打开后可以直接回复它。只告知结果、不需要回复的才用 `CreateNotification`。Family steward 也照此办理：需要 owner 回复、讨论或决定的事以门面身份发进对话，owner 引用这条消息回复时，回复直接交给 steward，不经 Router 转给业务成员（decision_44cf587c1721）。
+- **Resident 自己需要 owner 决定或亲自处理的事，用 `DeliverUserMessage(user_id)`。** 消息对应的对话出现在“消息”栏，owner 打开后可以直接回复它。只告知结果、不需要回复的才用 `CreateNotification`。Family steward 也照此办理：需要 owner 回复、讨论或决定的事以门面身份发进对话，owner 引用这条消息回复时，回复直接交给 steward，不经 Router 转给业务成员（decision_44cf587c1721）。
 - **Effect 失败、RunScript 失败与 Lineage 中自动触发（定时、文件变化）的 Resident 工作失败，先交给失败处理者，没有时由 Leader 署名。** 手动或自动触发的 Effect 与 RunScript 失败都按 Effect 自己的收件人清单投递（`lineage_failure_notifications`）。
-  - 失败处理者是监听这次失败、并有连线把事件交出去的事件源：Resident 失败对应 Watch 了它（或按 `resident_scope` 覆盖它）的 `resident.work_failed`；Effect 失败对应 Watch 了这个 Effect 的 `effect.failed`；脚本失败对应同一 Effect 的 `effect.failed`，或 `outcome` 为 `failed`、`any` 的 `script.finished`。有处理者时平台不再另发消息，由处理者自己检查原因，再用 `DeliverMessage(user_id)` 告诉 owner。
+  - 失败处理者是监听这次失败、并有连线把事件交出去的事件源：Resident 失败对应 Watch 了它（或按 `resident_scope` 覆盖它）的 `resident.work_failed`；Effect 失败对应 Watch 了这个 Effect 的 `effect.failed`；脚本失败对应同一 Effect 的 `effect.failed`，或 `outcome` 为 `failed`、`any` 的 `script.finished`。有处理者时平台不再另发消息，由处理者自己检查原因，再用 `DeliverUserMessage(user_id)` 告诉 owner。
   - 没有失败处理者时，平台以 Lineage Leader 的名义把失败写成一条消息（`outward_messages.post_platform_notice`）：消息写在 Leader 的对话中（Leader 在 Family 内时写在门面对话中，以门面署名），`role` 为 `agent`，`origin.initiated_by` 是 Portal 服务，`recipients` 对 Effect 和 RunScript 取该 Effect 的 `failure_recipients`（最多 20 位 User），只通知这份清单；Resident 自动运行失败仍取 Lineage 管理员；不启动 Leader 的工作。消息 ID 由 Lineage、失败主体和日期推导，同一主体同一天只写一条，之后的同类失败不改动已有消息。Effect 的消息 ID 还包含收件人清单的摘要，修改清单后新失败会按新清单生成消息。owner 引用这条消息回复时，回复进入 Leader 的 Mailbox，Leader 在引用块中看到失败内容，再去查原因或重跑。
   - 有 Resident 的 Lineage 一定有 Leader（decision_6fc653d55c79）。只有两种情况仍发通知：没有 Resident 的 Lineage（例如只有定时 Effect 的 Lineage）没有 Leader；看不到 Leader 对话的指定收件人改收通知。
 - **Effect 调用结果未知、重试也无法确认时，按同一渠道请人处置。** 平台停止重试后（decision_4adcc1ff2f2c），以 Leader 署名写一条“Effect 结果未知，等待处置”，说明 Effect、Trigger Path、激活键和执行方回执，请收件人核对外部结果后标记成功或失败。处置是必须有人做的事：收件人取 Effect 的失败收件人，清单为空或未配置时改为 Lineage 管理员；这次没有失败 Event，失败处理者收不到，平台总是发送。消息 ID 只由 Lineage 和激活键推导，每次激活只写一条，隔天重新询问也写回同一条；没有 Leader 或看不到 Leader 对话的收件人改收 Lineage 通知（ID `effect-resolution:<激活键>`）。
@@ -525,21 +525,17 @@ Mailbox 栏用只读指令 `GetMailbox`（传 `resident_id`）读取三部分内
 - **参数校验严格。** 消息 ID 不能为空或重复；`order` 必须恰好包含当前全部顶层项；参照消息不能是要移动的消息本身。
 - **不带版本条件。** 与 SocietyService 的其他指令一样，整理作用于队列的当前状态（decision_d918ebebc062）；参数中的消息已不在等待队列中或已被领取时，这次操作失败，调用者读取最新状态后再决定。
 - **整理在 Resident 状态锁内完成队列改写。** 合并、拆分和调序都在同一把 Resident 锁中重新读取队列并检查成员状态，“执行领取”和“整理”同一时刻只有一个能成功。群体关系和群体消息写入 Mailbox；重试按 ISA 的幂等键规则返回原结果（decision_898b8911a2ff）。
+- **失败群体恢复核对持久归属。** 成员终态可能先由 Execution 回执形成，尚未带有 Mailbox 的 grouped_into_message_id 错误字段；恢复同时接受该成员持久 work.primary_message_id 指向本群体的证明。仍逐项核对原消息与接收封装、其他执行位置及群体归属，不能从正文推断或把无关终态成员重新入队。
 
 ### User Mailbox
 
 | 指令 | 作用 | 执行位置 |
 | --- | --- | --- |
 | `GetMailbox`（传 `user_id`） | 读取该 User 的 Mailbox（消息栏全部页，含对话与通知），结果为 `items` 与 `unread_count`；`user_id` 为调用者本人时读自己的 Mailbox；可用 `related_resident_id` 只读与某个 Resident 相关的条目。 | Portal Web |
-| `SetMailboxItemRead` | 按 `key` 把一个条目标为已读，或用 `unread: true` 标为未读；可以把条目的 `version`（修订号）作为 `expected_version`，之后有新提醒或其他变化时拒绝修改。 | Portal Web |
+| `UpdateMailboxItem` | 按 `key` 更新调用者自己的条目标记：`unread` 把条目标为未读，`false` 读到最新提醒；`muted` 开启或关闭免打扰；`pinned` 置顶或取消置顶（独立于已读，最多 50 个，通知拒绝置顶）；省略的标记保持原值；可以把条目的 `version`（修订号）作为 `expected_version`，之后有新提醒或其他变化时拒绝修改。 | Portal Web |
 | `ClearMailbox` | 传 `user_id`（调用者自己或有 admin 的 User）清理该 User 的 Mailbox；`mode` 为 `unread` 时清除未读状态，为 `all` 时清除未置顶的条目；`section` 可按对话或通知类型筛选，省略时作用于消息栏的全部对话与通知，不影响 Todo；页面清理不传 `section`；`cleared` 是实际处理的条目数。 | Portal Web |
-| `SetMailboxItemPinned` | 按 `key` 与 `pinned` 置顶或取消置顶，独立于已读；通知拒绝置顶。 | Portal Web |
 | `WatchMailbox` | 以 `after_cursor` 续读页面同源的变化，流式返回 `keys`、`cursor` 与 `snapshot_required`；`timeout_seconds` 控制本次订阅时长。 | Portal Web |
-| `ListMailboxTodos` | 读取 `user_id` 指定 User 的个人待办及未完成数，默认方案要求目标 User 的 `@admin`。 | Portal Web |
-| `CreateMailboxTodo` | 添加 1–100 字待办，User 给自己添加，Resident 指定接收 User。 | Portal Web |
-| `UpdateMailboxTodo` | 必填 `user_id`、`todo_id` 与 `changes`，修改文字、日期、完成状态或缩进；默认方案要求目标 User 的 `@admin`，User 只能修改自己，授权 Resident 可修改指定 User 的待办。 | Portal Web |
-| `DeleteMailboxTodo` | 删除自己的一条待办。 | Portal Web |
-| `MoveMailboxTodo` | 按另一待办的前/后位置移动（可跨日期），或用 `direction=up/down` 同日调序。 | Portal Web |
+| `RegisterResource`、`SearchResources`、`ReadResource`、`UpdateResource`、`UnregisterResource`（资源类型 `mailbox_todo`） | 个人待办的创建、按 `user_id` 查询、读取、修改与删除，见上文“人与 Agent 使用同一资源合同”。 | Portal Web |
 | `CreateNotification` | 向用户发送单向通知，写入接收者 Mailbox 的“消息”栏，以通知条目展示。 | SocietyService |
 
 `GetMailbox` 的 `resident_id` 与 `user_id` 恰好传一个：`GetMailbox(user_id)` 读该 User 的 Mailbox，由 Portal Web 执行；`GetMailbox(resident_id)` 读指定 Resident 的 Mailbox（待处理、处理中与最近已送达），由 SocietyService 执行，两者范围不同。

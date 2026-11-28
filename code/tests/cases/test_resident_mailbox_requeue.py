@@ -415,7 +415,8 @@ def test_a_stopped_group_goes_back_with_its_members(team):
 
 
 @pytest.mark.parametrize('intake_open', [False, True])
-def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intake_open):
+@pytest.mark.parametrize('terminal_source', ['mailbox', 'execution'])
+def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intake_open, terminal_source):
     """空闲时放回的群体，结束时带上成员
 
     已送达又停止的群体在 Resident 空闲时放回，关闭接单则等待，开启后沿原准备继续：成员按原顺序跟随群体；群体再次送达并完成后，成员一起完成并离开 Mailbox。
@@ -439,7 +440,18 @@ def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intak
     resident_execution_work.write(record, {"queue": []})
     repository.set_input_state(resident_id, head, "completed")
     repository.set_input_state(resident_id, group_id, "failed")
-    resident_mailbox.finish_group(record, group_id, "failed")
+    if terminal_source == 'mailbox':
+        resident_mailbox.finish_group(record, group_id, "failed")
+    else:
+        # The durable Execution receipt can finish members before Mailbox
+        # materializes its separate grouped error marker.
+        for member_id in (a, b):
+            repository.set_input_state(resident_id, member_id, 'failed',
+                                       error={'code': 'execution_failed', 'message': 'Resident execution failed'})
+        state = repository.input_state(resident_id, a)
+        assert state['state'] == 'failed'
+        assert state['work']['primary_message_id'] == group_id
+        assert not (state.get('error') or {}).get('grouped_into_message_id')
     record = _record(resident_id)
     record["intake_open"] = intake_open
     resident_record_domain.save_resident_record(record, commit_intake=True)
@@ -452,8 +464,9 @@ def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intak
         job = resident_execution_work.read(_record(resident_id))
         assert resident_execution_work.is_intake_held(job) and not job.get('submitted_at')
         assert store.execution('execution-g')['status'] == 'failed'
-        opened = instruction(team, 'SetIntakeOpen', {'resident_id': resident_id, 'open': True})
+        opened = instruction(team, 'SetIntakeOpen', {'resident_ids': [resident_id], 'open': True})
         assert opened.status == 'committed', opened.error
+        assert opened.result['failed_count'] == 0
         assert resident_record_domain.resident_intake_state(_record(resident_id)) == 'open'
         assert resident_execution_work.read(_record(resident_id))['user_message_id'] == group_id
     assert resident_mailbox.members_of(_record(resident_id), group_id) == [a, b]
