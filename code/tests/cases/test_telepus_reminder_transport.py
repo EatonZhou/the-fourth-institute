@@ -92,6 +92,59 @@ def test_restart_owner_unavailable_is_quiet_but_persistent_and_permission_errors
     assert 'instruction.forbidden' in capsys.readouterr().err
 
 
+def test_mailbox_read_cut_by_restart_is_quiet_and_named_when_persistent(reminder, capsys):
+    """GetMailbox cut off by a SocietyService/Web restart (500, outcome unknown) backs off quietly."""
+    r = reminder
+    enable(r, mention=True)
+    capsys.readouterr()
+    original = r.portal.call
+
+    def call(actor, instruction, arguments, **kwargs):
+        if instruction == 'GetMailbox':
+            error = InstructionError('instruction.failed', 'PRIVATE upstream text', http_status=500,
+                                     details={'reason': 'operation.failed'}, commit_state='unknown')
+            error.telepus_instruction = instruction
+            raise error
+        return original(actor, instruction, arguments)
+
+    r.portal.call = call
+    r.now[0] += 31  # the periodic complete read is due
+    for index in range(4):
+        delay = r.notices.scan(ACTOR)
+        output = capsys.readouterr().err
+        assert bool(output) == (index == 3)
+        assert 'PRIVATE' not in output
+        r.now[0] += delay
+    with r.notices.router.connect() as c:
+        c.execute("DELETE FROM meta WHERE key=?", ('notification-watch:' + ACTOR,))
+    r.now[0] += 31
+    r.notices.scan(ACTOR)
+    capsys.readouterr()
+    # The same code from a call that is not a Mailbox read is reported at once.
+    from management_portal.telepus.notifications import transient_read_failure
+    other = InstructionError('instruction.failed', 'x', commit_state='unknown')
+    other.telepus_instruction = 'GetResidentRequest'
+    assert not transient_read_failure(other)
+
+
+def test_portal_client_names_the_failing_instruction(monkeypatch, capsys):
+    from management_portal import isa_client
+    from management_portal.telepus import portal_client
+    from management_portal.telepus.notifications import Notifications
+    monkeypatch.setattr(portal_client, '_prepare_portal_runtime', lambda: None)
+
+    def fail(*args, **kwargs):
+        raise InstructionError('instruction.failed', 'PRIVATE', http_status=500, details={'reason': 'x'}, commit_state='unknown')
+
+    monkeypatch.setattr(isa_client, 'call', fail)
+    with pytest.raises(InstructionError) as error:
+        portal_client.PortalClient('weixin').call('alice', 'GetMailbox', {'user_id': 'alice'})
+    Notifications.diagnostic('alice', error.value)
+    line = capsys.readouterr().err
+    assert 'instruction=GetMailbox' in line and 'code=instruction.failed' in line and 'http_status=500' in line
+    assert 'PRIVATE' not in line
+
+
 def test_http_keepalive_reuses_connection_without_reusing_auth_or_replaying_posts(monkeypatch):
     from management_portal.telepus import weixin_http
     seen = []

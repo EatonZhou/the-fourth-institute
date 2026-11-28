@@ -71,6 +71,20 @@ def candidates(actor, snapshot):
     return result
 
 
+# Mailbox reads cut off by a SocietyService/Web restart come back as a 500 whose
+# outcome is unknown. Reads have no side effects, so they share the quiet retry
+# of an unavailable owner; a failure that persists is still reported.
+_RESTART_READS = ('GetMailbox', 'WatchMailbox')
+
+
+def transient_read_failure(exc):
+    code = getattr(exc, 'code', '')
+    if code == 'instruction.owner_unavailable':
+        return True
+    return (code == 'instruction.failed' and getattr(exc, 'commit_state', '') == 'unknown'
+            and getattr(exc, 'telepus_instruction', '') in _RESTART_READS)
+
+
 class Notifications:
     """All methods run under the existing per-user Weixin lock unless documented."""
     def __init__(self, router_store, portal=None, *, clock=time.time):
@@ -272,7 +286,7 @@ class Notifications:
                     state['failures'] = min(state.get('failures', 0) + 1, 7)
                     state['retry_at'] = self.clock() + min(300, 2 ** state['failures'])
                     self.router.set_meta(key, json.dumps(state))
-                    transient = getattr(exc, 'code', '') == 'instruction.owner_unavailable'
+                    transient = transient_read_failure(exc)
                     if (not transient and state['failures'] == 1) or (transient and state['failures'] == 4):
                         self.diagnostic(actor, exc)
                     return state['retry_at'] - self.clock()
