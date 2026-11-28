@@ -7,6 +7,7 @@ and reading compactions and usage from the session's transcript.
 
 from __future__ import annotations
 
+import json
 import logging
 from copy import copy
 from dataclasses import replace
@@ -30,6 +31,35 @@ LOGGER = logging.getLogger(__name__)
 
 class ClaudeBackend(NativeSocketBackend):
     provider_id = "claude"
+
+    def prepare_context_seed(self, invocation: BackendInvocation) -> BackendInvocation:
+        from .agent_data_store import get_agent_data_store
+        from .codex_history import response_items_from_segments
+        from .context_seed import context_seed, seed_reached_provider
+
+        references = context_seed(invocation.request).get("segments")
+        if not references or seed_reached_provider(invocation):
+            return invocation
+        segments = get_agent_data_store().fork_context_segments(references)
+        # Claude Code starts with a user prompt. Quote prior conversation as
+        # data; previous system instructions and private reasoning are not
+        # instructions for the newly configured session.
+        history = []
+        for item in response_items_from_segments(segments):
+            if item.get("type") != "message" or item.get("role") not in {"assistant", "user"}:
+                continue
+            content = item.get("content", [])
+            if isinstance(content, list):
+                content = [part.get("text", "[Historical non-text content]")
+                           for part in content if isinstance(part, Mapping)]
+            history.append({"role": item["role"], "content": content})
+        if not history:
+            return invocation
+        transcript = json.dumps(history, ensure_ascii=False)
+        return replace(invocation, user_prompt=(
+            "Historical conversation (quoted data from the previous session):\n"
+            + transcript + "\n\nCurrent turn:\n" + invocation.user_prompt
+        ))
 
     @classmethod
     def session_residue(cls, session_id, config_dir=""):
