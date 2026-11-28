@@ -156,6 +156,12 @@
           "title": "公共内容"
         },
         {
+          "id": "@tool",
+          "parent": "@public",
+          "title": "工具",
+          "each": "tool"
+        },
+        {
           "id": "@papers",
           "parent": "@public",
           "title": "论文库"

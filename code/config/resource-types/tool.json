@@ -1,0 +1,16 @@
+{
+  "type": "tool",
+  "category": "resource",
+  "description": "A public tool capability with documentation and optional mount.",
+  "title": {
+    "zh": "工具",
+    "en": "Tool"
+  },
+  "provider": "management_portal.resources.providers.tool:install_resolver",
+  "catalog_section": "tool",
+  "catalog_order": 65,
+  "registerable": true,
+  "scope": "shared",
+  "unit": "core",
+  "enabled_by_default": true
+}

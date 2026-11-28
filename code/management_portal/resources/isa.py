@@ -84,6 +84,8 @@ def search_resources(inv: Invocation) -> dict[str, Any]:
             if key in item
         }
         attributes = item.get("attributes") or {}
+        if item.get("resource_type") == "tool" and attributes.get("mount_type") in {"portal", "mcp"}:
+            summary["mount_type"] = attributes["mount_type"]
         projects = attributes.get("project_ids") or []
         summary.setdefault("project", projects[0] if len(projects) == 1 else projects)
         if "status" in attributes:
@@ -365,7 +367,7 @@ def update_resource(inv: Invocation) -> dict[str, Any]:
             resource_type = get_resource_type_registry().parse(inv.argument("resource_id")).resource_type
         except ValueError as exc:
             raise invalid(str(exc)) from exc
-        if resource_type not in MUTABLE_RESOURCE_TYPES and resource_type not in {"workspace", "knowledge_tags", "mailbox_todo"}:
+        if resource_type not in MUTABLE_RESOURCE_TYPES and resource_type not in {"workspace", "knowledge_tags", "mailbox_todo", "tool"}:
             raise invalid(f"{resource_type} 的 UpdateResource 不支持 expected_version")
         changes["expected_version"] = token
     with _registry_errors():

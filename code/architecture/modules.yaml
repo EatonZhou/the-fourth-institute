@@ -532,6 +532,7 @@ modules:
       - "management_portal/resources/deliverables.py"
       - "management_portal/deliverable_index.py"
       - "management_portal/resources/providers"
+      - "management_portal/tool_mounts.py"
       - "management_portal/resources/knowledge_move*.py"
       - "knowledge_board_lan/knowledge_backend.py"
       - "knowledge_board_lan/knowledge_mutation_contracts.py"
@@ -569,6 +570,7 @@ modules:
       - "skill_board_lan/skill_backend.py"
     designs:
       - "decision_355ed742bca5"
+      - "decision_68ec875f4384"
       - "decision_6476c69b33da"
       - "decision_956154cd02f6"
       - "decision_3ece26686464"
@@ -1442,6 +1444,7 @@ modules:
     designs:
       - "decision_5c62deb8253a"
       - "decision_fd760e898f9a"
+      - "decision_68ec875f4384"
     instruction_owners: []
     title: "Agent Harness"
     layer: "service"

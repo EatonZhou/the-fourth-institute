@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 7
+  number: 8
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T17:29:28Z"
+  updated_at: "2026-11-28T17:34:45Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -51,14 +51,15 @@ links:
 
 ### 类型与身份
 
-- **`tool` 是一种资源类型。** 声明文件 `config/resource-types/tool.json`：`category` 为 `resource`，`registerable` 为 true，`catalog_section` 为 `tool`，工具位于“公共内容”（不属于任何 Project，所有 User 和 Resident 都能登记、修改和删除，与权限方案对公共内容的规定一致，decision_600ae27b0538）。统一 ID 语法与随机码规则不变。
+- **`tool` 是一种资源类型。** 工具的类型声明规定：`category` 为 `resource`，`registerable` 为 true，`catalog_section` 为 `tool`，工具位于“公共内容”（不属于任何 Project，所有 User 和 Resident 都能登记、修改和删除，与权限方案对公共内容的规定一致，decision_600ae27b0538）。统一 ID 语法与随机码规则不变。
 - **一个工具只有一个 ID，名称和路径不能代替它。** `hatg_instruction` 在 Resident 设置、页面、审计和日志中都以它的工具 ID 出现；名称、说明和使用方式可以改，ID 不变。
-- **工具不记登记人，也不记可用状态。** 谁在何时改了什么由资源的版本审计记录；工具能不能用，在使用它的时候由挂载适配器发现并报告（这一轮装配时记录原因），不保存在资源里。
+- **工具不记登记人，也不记可用状态。** 工具正文与版本审计分别保存；谁在何时改了什么由资源的版本审计记录；工具能不能用，在使用它的时候由挂载适配器发现并报告（这一轮装配时记录原因），不保存在资源里。
 
 ### 工具资源的内容
 
 - **所有工具都有：** `title`、`description`、`usage`，可选 `mount`。
-- **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。
+- **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式共同满足字符预算。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
+- **挂载内容有明确的传递形式。** Portal 挂载为 `{type: "portal", name: "实际函数名"}`；MCP 挂载为 `{type: "mcp", connection: <连接文档>}`。没有挂载时省略 `mount`。
 - **`mount` 的校验由对应适配器负责。** `portal` 的 `name` 必须是 Portal 实际提供的函数名；`mcp` 的连接按连接文档的格式校验：`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `portal`，其 `name`、说明和使用方式由代码声明，用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
 
@@ -98,7 +99,7 @@ links:
 
 | 组件 | 负责 |
 | --- | --- |
-| 工具提供者（`providers/tool`） | 登记（含 Portal 自己提供的工具）、校验字段、修改、撤销、地址解析与读取 |
+| 工具提供者 | 登记（含 Portal 自己提供的工具）、校验字段、修改、撤销、地址解析与读取 |
 | 挂载适配器（`portal`、`mcp` 等） | 校验各自的 `mount`，装配时把工具接成模型可调用的函数并报告失败 |
 | Resident 设置 owner | 保存 `capability_config`，校验引用是已存在的工具 ID |
 | 上下文装配 | 把选中工具的名称、说明和使用方式放进上下文 |

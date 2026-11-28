@@ -53,6 +53,11 @@ def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
             if parsed.resource_type not in enabled_types:
                 return query_records((), query, exact_address=True)
             try:
+                if parsed.resource_type == "tool":
+                    from .providers.tool import ToolRegistryProjection
+                    record = service.get(parsed.root_id, actor=query.actor)
+                    return query_records((ToolRegistryProjection().project(record, adapter="resource_registry"),),
+                                         query, exact_address=True)
                 reference = service.reference(
                     parsed.value,
                     actor=query.actor,
@@ -88,7 +93,7 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
         resource_types = (service._identity.parse(resource_id).resource_type,)
     except ValueError:
         resource_types = service._identity.id_exception_types
-    if resource_types == ("mailbox_todo",):
+    if resource_types in (("mailbox_todo",), ("tool",)):
         # The registered resolver owns fresh records and domain privacy;
         # resolve also applies enabled-type and generic read authorization.
         return service.resolve(resource_id, actor=actor)["record"]

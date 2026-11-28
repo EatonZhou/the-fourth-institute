@@ -332,7 +332,8 @@ class ResourceRegistryAdapter(_PathsAdapter):
 
     def __init__(self) -> None:
         self.roots = ()
-        projections = [_RepoRegistryProjection(), *(
+        from management_portal.resources.providers.tool import ToolRegistryProjection
+        projections = [_RepoRegistryProjection(), ToolRegistryProjection(), *(
             projection for _feature, projection
             in portal_features.contributions("resource.registry_projection")
         )]
