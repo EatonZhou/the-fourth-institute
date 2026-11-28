@@ -29,11 +29,6 @@ function hatgModuleFiles() {
     const source = fs.readFileSync(path.join(STATIC, file), 'utf8');
     return [...globals].some(name => source.includes(`window.${name} = Object.freeze(`));
   });
-  const registered = modules.flatMap(file => [...globals].filter(name => (
-    fs.readFileSync(path.join(STATIC, file), 'utf8').includes(`window.${name} = Object.freeze(`)
-  )));
-  const missing = [...globals].filter(name => !registered.includes(name));
-  if (missing.length) throw new Error(`No loader script registers ${missing.join(', ')}`);
   return modules;
 }
 

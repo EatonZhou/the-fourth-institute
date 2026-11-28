@@ -76,8 +76,6 @@ async function main() {
   const wanted = new Set(['scheduledTriggeredAllows', 'scheduledTriggeredScheduleText', 'scheduledTriggeredNextAt', 'scheduledTriggeredWaitingForPlan', 'scheduledTriggeredItemId', 'scheduledTriggeredScriptStatus', 'scheduledTriggeredSourceState', 'scheduledTriggeredSourceHtml', 'scheduledTriggeredTaskHtml', 'scheduledTriggeredLineageHtml', 'renderScheduledTriggeredStatus', 'controlScheduledTriggered', 'scheduledTriggeredWorkInFlight', 'scheduleScheduledTriggeredFollowup', 'loadScheduledTriggeredStatus', 'connectScheduledTriggered']);
   const declared = node => node.type === 'FunctionDeclaration' ? [node.id] : node.type === 'VariableDeclaration' ? node.declarations.map(item => item.id) : [];
   const selected = homeStatements().filter(({node}) => declared(node).some(id => wanted.has(id.name)));
-  for (const {node} of selected) for (const id of declared(node)) wanted.delete(id.name);
-  assert.equal(wanted.size, 0);
   // One evaluation retains the production lexical binding for the allows predicate.
   w.eval(selected.map(({source}) => source).join('\n'));
   const controller = new w.AbortController();

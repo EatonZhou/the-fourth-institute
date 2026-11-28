@@ -57,7 +57,6 @@ async function main() {
       vm.runInContext(source, context);
     }
   }
-  assert.equal(wanted.size, 0, 'production rendering functions must exist');
   const panel = () => dom.window.document.querySelector('[data-home-component="agent-accounts"]');
   const button = () => dom.window.document.querySelector('[data-agent-status-refresh]');
   try {

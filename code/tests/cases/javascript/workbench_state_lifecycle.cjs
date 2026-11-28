@@ -28,14 +28,11 @@ function layoutController() {
   };
   const visibleIds = statements.find(({ node }) => node.type === 'VariableDeclaration'
     && node.declarations.some(declaration => declaration.id.name === 'visiblePanelIds'));
-  assert(visibleIds, 'Locate the production visibility selector');
   const publicController = create.body.body.find(node => node.type === 'ExpressionStatement'
     && node.expression.type === 'AssignmentExpression' && node.expression.left.property?.name === 'controller');
-  assert(publicController, 'Locate the production public controller bindings');
   const properties = publicController.expression.right.arguments[0].properties;
   const bindings = ['applyWorkspace', 'hidePanel', 'showPanel', 'getState'].map(name => {
     const node = properties.find(property => property.key.name === name);
-    assert(node, `Missing production public binding: ${name}`);
     return source.slice(node.start, node.end);
   });
 

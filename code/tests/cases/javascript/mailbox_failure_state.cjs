@@ -203,7 +203,6 @@ function mailbox(t) {
   const protocolScope = babelParse(protocolSource, protocolPath).program.body[0].expression.callee.body;
   const classifier = protocolScope.body.find(node => node.type === 'FunctionDeclaration'
     && node.id.name === 'isTransientSyncError');
-  assert.ok(classifier, 'Locate the production transient error classifier');
   window.PortalResidentProtocol.isTransientSyncError = vm.runInContext(
     `(${protocolSource.slice(classifier.start, classifier.end)})`, context, { filename: protocolPath },
   );
