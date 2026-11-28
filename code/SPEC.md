@@ -191,5 +191,5 @@
 - [共享代码实例的回归与 TAU 验收](docs/testing.md)
 - [Portal Test 页面：测试总览、用例目录、运行与 TAU](/r/decision_f2a6a5dd4646)
 - [Portal TAU Campaign 与模块 Resident 自动验证机制](/r/decision_c953eab654cd)
-- [Portal 定向验证与发布证据](/r/decision_6febe7bb57f9)
+- [Portal 定向验证与发布证据（含禁止源码名称扫描测试）](/r/decision_6febe7bb57f9)
 - [TFI Portal 开源发行：命名、发布内容、首次部署与发布工作台](/r/decision_15aab18c0ab3)

@@ -1,23 +1,8 @@
 from copy import deepcopy
 
 from management_portal.society_service.family_definition import bind_review_activity, family_elements
-from tests.cases.test_society_service_layers import _imports
 
 
-def test_family_review_dependencies_follow_ownership():
-    imports = _imports()
-    forbidden = {
-        "family_familize": {"family_review_duty"},
-        "family_tasks": {"family_review_duty"},
-        "family_review_duty": {"templates.familize", "templates.builtins", "lineage_state"},
-        "templates.familize": {"family_review_duty"},
-    }
-    violations = [
-        f"{source}:{imports[source][target]} -> {target}"
-        for source, targets in forbidden.items()
-        for target in sorted(targets & imports[source].keys())
-    ]
-    assert not violations, "\n".join(violations)
 
 
 def test_shared_activity_binding_keeps_the_existing_wire_and_checks_the_holder():

@@ -68,16 +68,3 @@ def test_delayed_layout_then_creation_uses_committed_obstacles(browser_owner_ser
     assert proof["moved_position"] != proof["created_position"]
     assert not proof["writes_before_layout_release"]
     assert all(not row["layout_held"] for row in observations if row["path"].endswith("/components/create"))
-
-
-def test_navigation_hooks_invalidate_lineage_edit_intents():
-    """切换、清空或销毁 Lineage 面板时作废未完成的编辑意图，不等待布局保存"""
-    selecting = panel_functions(["selectLineage"])
-    empty = panel_functions(["renderNoLineage"])
-    source = "".join((ROOT / "management_portal/static" / name).read_text() for name in PANEL_SCRIPTS)
-    assert "activateLineageEdits(lineageId)" in selecting
-    assert "await state.layoutSaveInFlight" not in selecting
-    assert "activateLineageEdits()" in empty
-    destroy_body = source.split("destroy() {\n          destroyed = true;", 1)[1].split("\n        },", 1)[0]
-    assert "activateLineageEdits();" in destroy_body
-    assert "programMutationTail" not in source

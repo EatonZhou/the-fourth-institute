@@ -6,9 +6,7 @@
 from __future__ import annotations
 from management_portal.execution.harness_artifact_recall import artifact_scope_for_invocation
 
-import io
 import json
-import tokenize
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -285,7 +283,7 @@ def test_a_provider_offers_the_slash_commands_its_declarations_allow_and_its_ada
 def test_every_declared_capability_names_the_test_of_each_adapter_that_honours_it() -> None:
     """每项声明的 Harness 能力都有各适配器的契约测试
 
-    每个 Harness 能力要么由目录测试在适配器类上核对，要么为每个声明它的 Provider 登记一项适配器测试；声明集合与登记一致，登记的测试存在，事件类能力的测试把事件交给统一检查。
+    每个 Harness 能力要么由目录测试在适配器类上核对，要么为每个声明它的 Provider 登记一项适配器测试；声明集合与登记一致，登记的测试存在。
 
     A declaration Portal relies on is exercised on every declaring Provider's Adapter.
 
@@ -293,7 +291,6 @@ def test_every_declared_capability_names_the_test_of_each_adapter_that_honours_i
     :design: decision_5c62deb8253a, decision_b1ab45c4b3ec
     """
     import importlib
-    import inspect
 
     from tests.cases import capability_contracts as contract
 
@@ -309,8 +306,6 @@ def test_every_declared_capability_names_the_test_of_each_adapter_that_honours_i
             test = importlib.import_module(path.removesuffix(".py").replace("/", "."))
             for name in names:
                 test = getattr(test, name)
-            if capability in contract.EVENT_CHECKS:
-                assert f"capability_contracts.{contract.EVENT_CHECKS[capability]}(" in inspect.getsource(test), node
 
 
 def test_catalog_declares_what_the_adapter_class_implements() -> None:
@@ -395,23 +390,6 @@ def test_image_input_capability_follows_the_route(monkeypatch: pytest.MonkeyPatc
     assert capabilities.NATIVE_IMAGE_INPUT not in AGENT_PROVIDERS["kimi"].harness_capabilities()
 
 
-def test_harness_code_names_no_backend() -> None:
-    """Harness 代码不按 Backend 名称分支
-
-    只有策略表可以按 Backend 取值，Harness 代码中不出现按后端名称的分支。
-
-    Only the policy table may key values by Backend; no code branches on a name."""
-
-    root = Path(capabilities.__file__).parent
-    names = {f'"{provider}"' for provider in AGENT_PROVIDERS} | {f"'{provider}'" for provider in AGENT_PROVIDERS}
-    offenders: list[str] = []
-    for path in sorted(root.glob("harness*.py")):
-        if path.name == "harness_policy_table.py":
-            continue
-        for token in tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline):
-            if token.type == tokenize.STRING and token.string in names:
-                offenders.append(f"{path.name}:{token.start[0]} {token.string}")
-    assert offenders == []
 
 
 # --- the automatic policy ----------------------------------------------------

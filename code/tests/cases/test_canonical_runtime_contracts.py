@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import io
 from email.message import Message
 from pathlib import Path
@@ -184,44 +183,6 @@ def test_paper_image_rejects_pixel_limit_before_decode(
         )
 
 
-def test_hatg_graph_nodes_use_only_id_for_resident_identity() -> None:
-    """HATG 图节点仅以 id 表示 Resident 身份"""
-    root = Path(__file__).resolve().parents[2]
-    sources = (
-        "management_portal/society_service/lineage_branches.py",
-        "management_portal/society_service/lineage_domain.py",
-        "management_portal/society_service/lineage_graph_edits.py",
-        "management_portal/society_service/lineage_handoffs.py",
-        "management_portal/society_service/lineage_lifecycle.py",
-        "management_portal/society_service/lineage_moves.py",
-        "management_portal/society_service/lineage_program_edits.py",
-        "management_portal/society_service/lineage_reads.py",
-        "management_portal/society_service/lineage_resident_controls.py",
-        "management_portal/society_service/lineage_resident_nodes.py",
-        "management_portal/society_service/lineage_resident_workspaces.py",
-        "management_portal/society_service/lineage_state.py",
-        "management_portal/society_service/lineage_member_projection.py",
-        "management_portal/society_service/state_store.py",
-        "management_portal/workbench_projections/studio.py",
-    )
-    duplicate_identity_literals: list[str] = []
-    for relative_path in sources:
-        tree = ast.parse((root / relative_path).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Dict):
-                continue
-            values = {
-                key.value: value
-                for key, value in zip(node.keys, node.values)
-                if isinstance(key, ast.Constant) and isinstance(key.value, str)
-            }
-            if (
-                "id" in values
-                and "resident_id" in values
-                and ast.dump(values["id"]) == ast.dump(values["resident_id"])
-            ):
-                duplicate_identity_literals.append(f"{relative_path}:{node.lineno}")
-    assert duplicate_identity_literals == []
 
 
 @pytest.mark.parametrize('schema_tag', [None, 1, 99, 'legacy'])
@@ -255,43 +216,3 @@ def test_project_list_consumes_fields_without_schema_tag_gate(monkeypatch, schem
             scoped.setattr(service, 'state', {**service.state, key: 'broken'})
             with pytest.raises(RuntimeError, match=f'{key} must be an array'):
                 resource_isa.list_projects(invocation)
-
-
-def test_lineage_reads_require_an_explicit_actor() -> None:
-    """Lineage 读取要求显式传入调用者身份"""
-    root = Path(__file__).resolve().parents[2]
-    source = (
-        root / "management_portal/society_service/lineage_aggregate.py"
-    ).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    definition = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-        and node.name == "read_lineage"
-    )
-    actor_index = [
-        argument.arg for argument in definition.args.kwonlyargs
-    ].index("actor")
-    assert definition.args.kw_defaults[actor_index] is None
-
-    missing_actor: list[str] = []
-    for path in (root / "management_portal").rglob("*.py"):
-        module = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(module):
-            if not isinstance(node, ast.Call):
-                continue
-            function_name = (
-                node.func.id
-                if isinstance(node.func, ast.Name)
-                else node.func.attr
-                if isinstance(node.func, ast.Attribute)
-                else ""
-            )
-            if function_name == "read_lineage" and not any(
-                keyword.arg == "actor" for keyword in node.keywords
-            ):
-                missing_actor.append(
-                    f"{path.relative_to(root)}:{node.lineno}"
-                )
-    assert missing_actor == []

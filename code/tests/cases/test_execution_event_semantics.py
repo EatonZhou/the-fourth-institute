@@ -95,24 +95,7 @@ def test_activity_round_trip_preserves_complete_semantic_output(tmp_path, monkey
 
 
 def test_technical_event_owners_do_not_depend_on_presentation_contracts(subtests, isolated_portal_case):
-    """执行事件与 Lineage 代码不依赖展示层投影，工具参数和文件、搜索列表不按显示条数截断"""
-    with subtests.test(contract='test_technical_event_owners_do_not_depend_on_presentation'), isolated_portal_case() as case_path:
-        root = Path(__file__).resolve().parents[2] / "management_portal"
-        for relative in (
-            "execution/event_projection.py", "execution/service.py",
-            "society_service/resident_domain.py", "society_service/server.py",
-        ):
-            source = (root / relative).read_text()
-            assert "portal_chat_workspace_projection" not in source, relative
-            assert "runtime_event_projection" not in source, relative
-        assert "society_service" not in (root / "execution/event_projection.py").read_text()
-    with subtests.test(contract='test_lineage_does_not_interpret_harness_recovery'), isolated_portal_case() as case_path:
-        root = Path(__file__).resolve().parents[2] / "management_portal" / "society_service"
-        for path in root.glob("*.py"):
-            source = path.read_text()
-            assert "harness_failure_continue" not in source, path
-            assert "PROVIDER_ERROR_CONTINUE_FEATURE_ID" not in source, path
-            assert "DEFAULT_ENABLED_AGENT_HARNESS_FEATURE_IDS" not in source, path
+    """工具参数和文件、搜索列表不按显示条数截断"""
     with subtests.test(contract='test_tool_arguments_semantics_preserve_content_and_prompt'), isolated_portal_case() as case_path:
         arguments = {"cmd": "show", "content": "complete content", "prompt": "complete prompt"}
         event = {"type": "response_item", "payload": {

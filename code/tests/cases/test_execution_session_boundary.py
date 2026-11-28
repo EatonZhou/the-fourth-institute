@@ -2,7 +2,6 @@
 from __future__ import annotations
 from tests.cases.agent_data_test_support import register_session
 
-import ast
 from tests.cases.database_test_support import OperationalError
 from pathlib import Path
 
@@ -174,18 +173,3 @@ def test_lineage_session_operations_do_not_wait_for_service_contracts(monkeypatc
             # Reset commits before the asynchronous release. Open Chat headers
             # must discard the previous binding after that release completes.
             assert notifications == [("resident", record["resident_id"], "identity", {"kind": "changed"})]
-
-
-def test_lineage_uses_execution_session_and_acceptance_authorities():
-    """Lineage 代码不直接调用 Provider 会话绑定的底层写入接口"""
-    source_root = Path(__file__).resolve().parents[2] / "management_portal" / "society_service"
-    forbidden = {
-        "ensure_provider_session", "bind_provider_session", "delete_provider_binding",
-        "replace_provider_binding", "restore_provider_binding",
-    }
-    for path in source_root.glob("*.py"):
-        tree = ast.parse(path.read_text())
-        assert not [
-            node.attr for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute) and node.attr in forbidden
-        ], str(path)
