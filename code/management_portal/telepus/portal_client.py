@@ -76,6 +76,14 @@ def is_terminal(state: str) -> bool:
     return str(state or "") in TERMINAL_INPUT_STATES
 
 
+
+def _tag(exc: BaseException, instruction: str) -> None:
+    """Remember which instruction failed, for diagnostics that never carry content."""
+    try:
+        exc.telepus_instruction = instruction
+    except Exception:  # noqa: BLE001 - some exception types refuse attributes
+        pass
+
 class PortalClient:
     """HATG ISA calls as the contact's Portal User."""
 
@@ -90,7 +98,11 @@ class PortalClient:
         _prepare_portal_runtime()
         from management_portal import isa_client
 
-        return isa_client.call(actor, instruction, arguments, entry="web", key=key, channel=self.channel)
+        try:
+            return isa_client.call(actor, instruction, arguments, entry="web", key=key, channel=self.channel)
+        except Exception as exc:
+            _tag(exc, instruction)
+            raise
 
     def first_batch(self, actor: str, instruction: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
         """The first batch of a streaming instruction; the subscription is closed after it."""
@@ -98,10 +110,17 @@ class PortalClient:
         from management_portal.hatg import routing
         from management_portal.hatg.contracts import InstructionContext
 
-        stream = routing.stream({"instruction": instruction, "arguments": arguments},
-                                InstructionContext(caller=actor, entry="web", channel=self.channel))
+        try:
+            stream = routing.stream({"instruction": instruction, "arguments": arguments},
+                                    InstructionContext(caller=actor, entry="web", channel=self.channel))
+        except Exception as exc:
+            _tag(exc, instruction)
+            raise
         try:
             batch = next(iter(stream), [])
+        except Exception as exc:
+            _tag(exc, instruction)
+            raise
         finally:
             close = getattr(stream, "close", None)
             if close:

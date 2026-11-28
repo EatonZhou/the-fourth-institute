@@ -283,7 +283,17 @@ class Notifications:
         import sys
         code = getattr(error, 'code', '')
         safe_code = code if isinstance(code, str) and code.startswith('instruction.') and code.replace('.', '').replace('_', '').isalnum() else ''
-        print(f'Telepus notification actor={actor} error_type={type(error).__name__} code={safe_code}', file=sys.stderr, flush=True)
+        instruction = getattr(error, 'telepus_instruction', '')
+        instruction = instruction if isinstance(instruction, str) and instruction.isalnum() else ''
+        # Structured fields only: error messages may echo upstream or user text.
+        details = getattr(error, 'details', None)
+        keys = ','.join(sorted(str(k) for k in details if str(k).replace('_', '').isalnum())[:8]) if isinstance(details, dict) else ''
+        status = getattr(error, 'http_status', None)
+        commit = getattr(error, 'commit_state', '')
+        print(f'Telepus notification actor={actor} instruction={instruction} error_type={type(error).__name__} '
+              f'code={safe_code} retryable={bool(getattr(error, "retryable", False))} '
+              f'commit_state={commit if isinstance(commit, str) and commit.replace("_", "").isalnum() else ""} '
+              f'http_status={status if isinstance(status, int) else ""} detail_keys={keys}', file=sys.stderr, flush=True)
 
     def has_ready(self, actor):
         """Revalidate pending reminders without reading their sources (pause notice)."""
