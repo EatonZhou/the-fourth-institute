@@ -70,3 +70,54 @@ test('a committed Function Block is not resubmitted when saving its view fails',
   assert.equal((await pending).function_block_id, 'resident_outer');
   assert.equal(h.counts().requests, 1);
 });
+
+test('HATG navigation shares preference reads and respects identity, refresh and local edits', async () => {
+  let actor = 'alice', reads = 0, pending = null, fail = false;
+  const identity = name => 'resident_' + ({alicea: '1', aliceb: '2', boba: '3', bobb: '4', local: '5'}[name] || '6').repeat(12);
+  const ids = id => ({expanded_family_facade_ids: [identity(id)]});
+  const payload = (value = actor) => ({items: ['a', 'b'].map(key => ({key, value: ids(value + key)}))});
+  const window = {clearTimeout() {}, setTimeout: () => 1, PortalI18n: {t: x => x}, PortalIdentity: {
+    username: () => actor,
+    async listUIAssociations() {
+      reads++;
+      if (fail) { fail = false; throw Error('offline'); }
+      return pending || payload();
+    },
+    async putUIAssociation() {},
+  }};
+  const context = vm.createContext({window, console});
+  vm.runInContext(readHatgModule('hatg_layout.js'), context);
+  const view = createHatgModule(window.PortalHatgLayout, 'createLayout', {});
+  const names = async (id, options) => Array.from((await view.loadHatgViewPreference(id, options)).expanded_family_facade_ids);
+  assert.deepEqual((await Promise.all([names('a'), names('b')])).flat(), [identity('alicea'), identity('aliceb')]);
+  await names('a');
+  await names('b');
+  assert.equal(reads, 1, 'four same-account switches issue one namespace request');
+  await names('b', {force: true});
+  assert.equal(reads, 2, 'an explicit refresh obtains current preferences');
+
+  let release;
+  pending = new Promise(resolve => { release = resolve; });
+  const stale = names('a', {force: true});
+  await tick();
+  actor = 'bob';
+  pending = null;
+  assert.deepEqual(await names('a'), [identity('boba')]);
+  release(payload('alice'));
+  assert.deepEqual(await stale, [], 'late responses from a previous account cannot reappear');
+  fail = true;
+  assert.deepEqual(await names('b', {force: true}), []);
+  assert.deepEqual(await names('b'), [identity('bobb')], 'a failed read is retried');
+
+  pending = new Promise(resolve => { release = resolve; });
+  const beforeEdit = names('a', {force: true});
+  await tick();
+  view.scheduleHatgViewPreferenceSave('a', ids('local'));
+  release(payload('stale'));
+  assert.deepEqual(await beforeEdit, [identity('local')], 'a pending read cannot overwrite an adjustment');
+  pending = null;
+  await view.flushHatgViewPreferenceSave('a');
+  const beforeSaveRead = reads;
+  await names('b');
+  assert.equal(reads, beforeSaveRead + 1, 'a write invalidates the namespace response');
+});

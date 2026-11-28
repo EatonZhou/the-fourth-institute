@@ -5,6 +5,7 @@ import copy
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import islice
 from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
@@ -709,23 +710,24 @@ def search_residents(
                   if (rank := _search_rank(record, term)) is not None]
         candidates = [record for _rank, _index, record in sorted(ranked, key=lambda item: item[:2])]
     found: list[dict[str, Any]] = []
-    for record in candidates:
-        if not resident_access.resident_visible_to_actor(dict(record), actor_id):
-            continue
-        allowed, problem = _send_problem(record, actor_id)
-        sendable = allowed and not problem
-        if can_send and not sendable:
-            continue
-        found.append({
-            "resident_id": str(record["resident_id"]),
-            "title": str(record.get("title") or record["resident_id"]),
-            "lineage_id": resident_lineage.lineage_id(dict(record)),
-            "lineage_title": str(record.get("lineage_title") or ""),
-            "can_send": sendable,
-            "disabled_reason": "" if sendable else problem or "没有给这个 Resident 发消息的权限。",
-        })
-        if len(found) >= limit:
-            break
+    from management_portal import workflow_delivery_policy
+
+    visible = (record for record in candidates if resident_access.resident_visible_to_actor(dict(record), actor_id))
+    while batch := list(islice(visible, limit - len(found))):
+        with workflow_delivery_policy.projection_scope(record["resident_id"] for record in batch):
+            for record in batch:
+                allowed, problem = _send_problem(record, actor_id)
+                sendable = allowed and not problem
+                if can_send and not sendable:
+                    continue
+                found.append({
+                    "resident_id": str(record["resident_id"]),
+                    "title": str(record.get("title") or record["resident_id"]),
+                    "lineage_id": resident_lineage.lineage_id(dict(record)),
+                    "lineage_title": str(record.get("lineage_title") or ""),
+                    "can_send": sendable,
+                    "disabled_reason": "" if sendable else problem or "没有给这个 Resident 发消息的权限。",
+                })
     return {"residents": found}
 
 

@@ -1082,6 +1082,34 @@ def test_search_residents_lists_visible_residents_and_whether_the_caller_can_sen
     assert "SearchResidents" in HANDLERS
 
 
+def test_search_residents_batches_workflow_reads_per_request(monkeypatch):
+    from management_portal import workflow_delivery_policy
+    from management_portal.society_service import resident_access, resident_catalog, resident_protocol
+
+    ids = [f"resident_{i:012x}" for i in range(51)]
+    records = [{"resident_id": rid, "lineage_id": "lineage_000000000001",
+                "registration_state": "ready"} for rid in ids]
+    monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(get_many=lambda _: records))
+    hidden = {ids[0]}
+    monkeypatch.setattr(resident_access, "can_manage_resident",
+                        lambda record, actor, operation="manage": record["resident_id"] not in hidden)
+    reads = []
+    def read(ids):
+        reads.append(list(ids))
+        return []
+    monkeypatch.setattr(workflow_delivery_policy, "_read", read)
+
+    for omitted in (ids[0], ids[-1]):
+        hidden.clear()
+        hidden.add(omitted)
+        expected = [rid for rid in ids if rid != omitted]
+        reads.clear()
+        rows = resident_protocol.search_residents(ALICE, resident_ids=ids, limit=50)["residents"]
+        assert [row["resident_id"] for row in rows] == expected
+        assert len(reads) == 1, f"binding query count={len(reads)}"
+        assert reads[0] == expected
+
+
 def test_mailbox_mute_uses_chatroom_owner_and_preserves_mentions(lineage, monkeypatch):
     """Mailbox and Chatroom settings share member mute, read positions, and the @ exception."""
     from management_portal import web_isa, agent_conversation_index_backend as index, conversation_read_state

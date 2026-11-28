@@ -26,15 +26,15 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 89
+  number: 90
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-27T15:39:08Z"
+  updated_at: "2026-11-28T15:39:16Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_2e9ea0072551"
 metaness: 2
 ---
 # HATG ISA：Resident 指令
@@ -134,6 +134,8 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 - 结果：名称、所属 Lineage、Provider、头像、自有工作区与其他绑定的摘要。结果字段为 `resident_id`、`title`、`lineage_id`、`project_id`、`provider`、`account` 与 `workspaces`。
 
 ### `SearchResidents`
+
+按结果剩余名额分批读取可见候选的工作流投递规则。每次搜索重新检查调用者权限和当前注册；批次仅供本次请求使用。
 
 **按关键词查找调用者可以看到的 Resident，并说明调用者现在能否给它发消息。**
 

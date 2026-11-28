@@ -4,36 +4,82 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
-  created_at: '2026-09-03'
+  number: 21
+  created_at: "2026-09-03"
   created_by:
-    user: ''
-    agent: ''
-  updated_at: '2026-10-27T13:08:41Z'
+    user: ""
+    agent: ""
+  updated_at: "2026-11-28T15:37:24Z"
   updated_by:
-    user: ''
-    agent: resident_73cb83291316
+    user: ""
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/page_bootstrap.py
-  - ${code_root}/management_portal/static/portal_page_boot.js
-  - ${code_root}/tests/cases/test_portal_page_bootstrap.py
-  - ${code_root}/management_portal/static/portal_component_recovery.js
-  - ${code_root}/management_portal/static/portal_theme.js
-  - ${code_root}/management_portal/static/portal_identity.js
-  - ${code_root}/management_portal/static/portal_events.js
-  - ${code_root}/management_portal/static/portal_refresh_coordinator.js
-  - ${code_root}/management_portal/static/repo_workspace.js
-  - ${code_root}/management_portal/static/resource_catalog.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/serve_management_portal.py
-  - ${code_root}/management_portal/asgi.py
-  - ${code_root}/management_portal/http_media_range.py
-  - ${code_root}/management_portal/portal_deployment_router.py
-  - ${code_root}/tests/cases/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_page_boot.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/repo_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_media_range.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
+  related:
+  - decision_08bb2d9141f9
+  - decision_daba6706a788
+  - decision_741b04821171
+  - decision_6e230393221c
+  - decision_9f6135cbbb22
+  - decision_850e6248d680
+  supersedes: []
+  derived_from: []
+---
+---
+kb_id: decision_f25266e5a0e7
+type: decision
+project: AI员工
+created_at: '2026-09-03'
+version:
+  number: 17
+  created_at: "2026-09-03"
+  created_by:
+    user: ""
+    agent: ""
+  updated_at: "2026-11-03T16:59:25Z"
+  updated_by:
+    user: ""
+    agent: "resident_6199a7a36480"
+importance: 8
+metaness: 2
+ai_generated: false
+links:
+  source:
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_page_boot.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/repo_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_media_range.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
   related:
   - decision_08bb2d9141f9
   - decision_daba6706a788
@@ -95,9 +141,11 @@ Web 健康接口只证明进程已经上线，不证明浏览器加载了完整�
 
 服务器从当前文档提取首屏 `/static/` 脚本、样式清单，保留实际的文件内容摘要参数。检查器在文档上监听资源加载成功或失败，在窗口上监听首屏脚本执行错误；文档解析结束后，还必须收到导航和已声明主工作台的就绪信号，才判定启动成功。Society、Paper、Article 声明主工作台就绪；延迟打开的面板不作为首屏前置条件。工作台完成初始布局后报告就绪，后台领域数据暂不可用仍交给原来的局部恢复层，不把正常的加载状态当作整页初始化失败。
 
-资源明确失败或启动脚本抛错时进入恢复；资源始终未完成、初始化静默中断或文档解析卡住时，30 秒启动期限结束后进入恢复。首次自动重载等待 1 秒，第二次等待 2 秒，最多自动重载两次。重试次数保存在当前标签页的 sessionStorage 中，并按完整页面地址隔离；嵌入页面成功不能清除父页面的预算。当前页面全部检查通过才清除自身记录。重新加载保留初始路径、查询参数和锚点，使用真正的文档重载，不能把同地址的锚点导航当作恢复。
+资源明确失败或启动脚本抛错时进入恢复；资源始终未完成、初始化静默中断或文档解析卡住时，90 秒启动期限结束后进入恢复。首次自动重载等待 1 秒，第二次等待 2 秒，最多自动重载两次。重试次数保存在当前标签页的 sessionStorage 中，并按完整页面地址隔离；嵌入页面成功不能清除父页面的预算。当前页面全部检查通过才清除自身记录。重新加载保留初始路径、查询参数和锚点，使用真正的文档重载，不能把同地址的锚点导航当作恢复。
 
-预算用完、浏览器不能保存重试次数，或用户已经在当前文档操作时，停止自动重载并显示错误。提示列出失败资源或未完成的初始化检查，提供“重新加载”按钮；用户应先保留未保存内容，再主动开始新一轮有限恢复。错误提示只依赖原生 DOM 和内联样式，即使脚本卡在 `<head>`、`<body>` 尚未解析出来也可显示。不重放发送消息、写入资源等业务操作。
+页面加载超过 800 毫秒时显示轻量的加载状态；快速成功不闪提示，成功后移除提示。自动恢复期间沿用同一加载状态，不展示错误弹框、重试次数、脚本路径或行号。浏览器明确离线时显示等待连接，暂停自动重载且不消耗预算；连接恢复后继续原有有限恢复。恢复过程不遮盖整个页面、不抢焦点，使用礼貌的状态播报。
+
+预算用完、浏览器不能保存重试次数，或用户已经在当前文档操作时，停止自动重载，显示“页面暂时未能打开”和“重新加载”入口。用户已操作时明确提醒先保留未保存内容；等待网络期间发生操作同样停止自动恢复，重新联网不会触发刷新。失败资源、初始化检查和停止原因放入默认折叠的“查看技术详情”，保持可诊断性。提示只依赖原生 DOM 和内联样式，即使脚本卡在 `<head>`、`<body>` 尚未解析出来也可显示，并随可用的主题和语言更新。不重放发送消息、写入资源等业务操作。
 
 页面离开时取消检查和重载计时器。从 BFCache 返回时，尚未结束的启动检查继续；已经停止或准备重载的恢复不自动重复。启动成功后的业务异常、图片加载失败和延迟资源错误不触发整页重载。
 
@@ -124,13 +172,15 @@ Web 健康接口只证明进程已经上线，不证明浏览器加载了完整�
   | Dev 的静态资源；Release 中未带内容摘要或使用旧构建标签的静态资源 | `public, max-age=0, must-revalidate` | 每次使用前按内容 ETag 验证，进程启动标识不承担静态文件身份 |
   | Release 中 `portal_v=sha256-<摘要>` 与响应文件原始字节匹配的静态资源 | `public, max-age=31536000, immutable` | 文件内容摘要绑定 URL 与字节；gzip 与原始响应共用内容身份，ETag 区分编码 |
 
+- **同一静态内容的不同编码共享原始读取与摘要。** 页面生成摘要地址后，后续原始或压缩响应复用同一内容版本；并发请求合并相同版本的构建，文件变化仍立即重新识别。先完成请求版本校验和条件请求判断，仅在需要发送正文时生成压缩内容，304 或版本不可用响应不做无用压缩。编码结果采用有界缓存，旧版本命中编码缓存也必须先确认其保留内容仍有效，不绕过过期、损坏和路径校验。
+
 - **静态资源的 200 和 304 响应使用相同的缓存策略。** 公共 HTTP 静态文件 owner 在页面发出时读取每个文件的内容摘要，替换该 URL 的 `portal_v`，保留其他查询参数及片段。摘要和压缩载荷按文件元数据有界复用，文件变更立即失效；无需重启发布同样得到新 URL。健康接口的进程 `build_id` 不参与静态缓存身份。
 
 - **HATG 延迟资产绑定到当前 HTML。** 公共静态文件服务按该文档使用的加载器声明，为脚本、样式及 D3 写入各自的内容摘要 URL。该文档的预加载与随后按需加载使用同一资产 URL。Release 在签发这些地址前保留对应原始字节，适用短期旧版本保留、容量上限与缺失处理；Dev 继续重新验证。
 
-- **已发出页面引用的静态版本短期保留。** 静态文件服务签发摘要 URL 前将原始字节保存至实例缓存，之后可按原路径与摘要读取。Dev 与 Release 分开，旧字节保留受时间和容量限制，读取仍应用静态路由的访问与路径检查。新页面使用当前字节的摘要。
+- **已发出页面引用的静态版本短期保留。** 公共静态文件 owner 在为 HTML 写入摘要 URL 前，将对应原始字节保存到实例缓存目录；缓存以原文件绝对路径与内容摘要共同定位，Dev/Release 不混用，跨 Web 进程替换仍可读取。最近发出的页面引用保留一小时，实例缓存上限 128 MiB / 2048 个文件，按最近引用时间清理；此缓存不是历史归档。页面加载途中遇到发布，旧摘要请求可读取校验匹配的保留字节，原始/gzip 与 200/304 继续使用同一内容身份；新页面引用当前摘要。已有路由鉴权和静态路径检查照常执行，缓存不另建无鉴权入口。
 
-- **缺少可用保留版本的摘要请求返回 409 与 `no-store`。** 服务器不把当前字节填入旧摘要 URL，也不对未知摘要返回 304。此时启动检查器按原预算重新加载最新 HTML；已缓存的匹配字节仍可复用。发布兼容单元继续保证源码一起交付。
+- **没有可用保留版本的摘要请求仍返回 409 与 `no-store`。** 缓存缺失、过期、损坏、写入不可用或被容量清理时，服务器不把当前字节填入旧摘要 URL，也不对未知摘要返回 304。此时继续由既有启动检查器在原预算内重新加载最新 HTML；不关闭错误提示、不重放业务操作。发布兼容单元继续保证源码一起交付。
 
 - **旧长期缓存通过新文档地址恢复。** 已打开的旧页面重新加载后获得逐文件摘要 URL，从而避开历史 `portal_v=development` 或进程构建标签下的缓存，无需用户清空缓存。服务端无法撤回浏览器已经缓存并执行的脚本；未重新导航且没有触发既有启动恢复的页面保持原生命周期。部署只更新静态文件时不强制重载正在使用的页面。
 

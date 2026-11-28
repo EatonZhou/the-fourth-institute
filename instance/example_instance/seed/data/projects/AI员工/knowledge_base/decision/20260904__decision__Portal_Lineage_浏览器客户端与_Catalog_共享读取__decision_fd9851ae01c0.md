@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 38
+  number: 41
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-03T20:57:40Z"
+  updated_at: "2026-11-28T15:43:50Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - ${code_root}/management_portal/static/portal_society_service.js
-  - ${code_root}/management_portal/static/portal_resident_service.js
-  - ${code_root}/management_portal/static/portal_lineage_catalogs.js
-  - ${code_root}/management_portal/static/lineage_workbench.js
-  - ${code_root}/management_portal/static/lineage_workbench_location.js
-  - ${code_root}/management_portal/static/lineage_workbench_chat_targets.js
-  - ${code_root}/management_portal/static/lineage_workbench_layout.js
-  - ${code_root}/management_portal/static/hatg_panel.js
-  - ${code_root}/management_portal/static/portal_chat_workspace.js
-  - ${code_root}/management_portal/http_lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_society_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_lineage_catalogs.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_location.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_chat_targets.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_layout.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_lineage.py
   related:
   - decision_0820081083f5
   - decision_71aa039e3211
@@ -111,6 +111,7 @@ Catalog 只保存在当前页面的内存中，不写入浏览器存储，也不
 
 HATG 面板显示的 Lineage 是服务端数据在页面中的一份副本。副本有三类来源：面板自己修改后返回的 Lineage；后台刷新读到的 Lineage（由变化通知触发，或每 30 秒轮询一次）；其他 Panel 修改后交给面板的 Lineage，例如在 Chat 中 Fork 后的结果。三类来源都经面板内同一个写入入口（`commitLineage`）进入页面状态。打开另一个 Lineage 时，由加载流程整体替换副本，不经过这个入口。
 
+- **视图偏好按登录身份复用。** 同一 HATG 面板的多次导航可共享进行中的个人视图偏好列表请求，成功结果在内存中复用至多五秒。强制读取、写入视图偏好或切换身份后重新读取，失败结果可重试。图定义与权限继续由 SocietyService 独立核验。
 - **按状态领域合并。** 定义（`revision` 与 `refresh_signature`）、布局（`layout_revision`）和运行（`runtime_revision`）分别取较新的一方；`refresh_signature` 只随它所属的定义一起采用。Resident 最近一次执行、连线待投递计数等易变投影总以最新读取为准。
 - **派生状态随写入一起更新。** 每次写入都换成一个新的 Lineage 对象并推进本地版本。画布把节点投影缓存在这个对象上，只复用由同一对象算出的结果，因此同一版本中只有执行结果变化时，画布也显示新结果。已删除成员的运行标记、消息计数和上下文压力记录随写入清除；显示的成员集合变化时，重新订阅这些 Resident 的状态。这些步骤对所有来源相同，调用方不各自补做。
 - **坐标在副本内原处修改。** 拖动、展开或改名后的自动错开、自动整理会在保存返回前直接修改副本中对象的坐标，不换新对象。这些修改同时推进本地版本，画布据此重新计算投影；错开多个对象时，下一个对象按前一个的新位置测量。

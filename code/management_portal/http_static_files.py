@@ -118,10 +118,30 @@ def _cached_static_payload(
     *,
     gzip_variant: bool,
 ) -> tuple[bytes, str, str]:
-    """Read and encode one immutable file version once across HTTP workers."""
+    """Read one source version, shared by document hashes and all encodings."""
 
     stat = path.stat()
-    key = (str(path), stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size, bool(gzip_variant))
+    key = (str(path), stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
+
+    def read():
+        data = path.read_bytes()
+        return data, "", "sha256-" + hashlib.sha256(data).hexdigest()
+
+    payload = _static_payload_once(key, read)
+    return _gzip_static_payload(path, payload[0], payload[2]) if gzip_variant else payload
+
+
+def _gzip_static_payload(path: Path, data: bytes, version: str) -> tuple[bytes, str, str]:
+    # Use the selected bytes' identity: the file may change after a document or
+    # response captured them. Retained versions are verified before reaching here.
+    return _static_payload_once(
+        (str(path), version, "gzip"),
+        lambda: (gzip.compress(data, compresslevel=4, mtime=0), "gzip", version),
+    )
+
+
+def _static_payload_once(key: tuple, build) -> tuple[bytes, str, str]:
+    """Bound both source and encoded payloads; coalesce concurrent builders."""
     with _STATIC_PAYLOAD_CACHE_LOCK:
         cached = _STATIC_PAYLOAD_CACHE.get(key)
         if cached is not None:
@@ -136,13 +156,7 @@ def _cached_static_payload(
                 if cached is not None:
                     _STATIC_PAYLOAD_CACHE.move_to_end(key)
                     return cached
-            data = path.read_bytes()
-            version = "sha256-" + hashlib.sha256(data).hexdigest()
-            payload = (
-                gzip.compress(data, compresslevel=4, mtime=0),
-                "gzip",
-                version,
-            ) if gzip_variant else (data, "", version)
+            payload = build()
             with _STATIC_PAYLOAD_CACHE_LOCK:
                 _STATIC_PAYLOAD_CACHE[key] = payload
                 _STATIC_PAYLOAD_CACHE.move_to_end(key)
@@ -187,7 +201,7 @@ def _serve_static_file(
         and http_responses._accepts_gzip(handler)
     )
     try:
-        data, content_encoding, version = _cached_static_payload(path, gzip_variant=gzip_variant)
+        data, content_encoding, version = _cached_static_payload(path, gzip_variant=False)
     except OSError:
         return http_responses._send_empty(handler, 404)
     requested = (parse_qs(urlparse(handler.path).query).get("portal_v") or [""])[0]
@@ -197,8 +211,7 @@ def _serve_static_file(
         previous = http_static_versions.recall(path, requested)
         if previous is None:
             return http_responses._serve_payload(handler, 409, b"Static asset version changed; reload the document", "text/plain", cache_control="no-store")
-        data = gzip.compress(previous, compresslevel=4, mtime=0) if gzip_variant else previous
-        content_encoding = "gzip" if gzip_variant else ""
+        data = previous
         version = requested
     variant = "-gzip" if gzip_variant else ""
     etag = f'"{version}{variant}"'
@@ -211,6 +224,8 @@ def _serve_static_file(
             handler.send_header("Vary", "Accept-Encoding")
         handler.end_headers()
         return
+    if gzip_variant:
+        data, content_encoding, version = _gzip_static_payload(path, data, version)
     return http_responses._serve_encoded_payload(
         handler,
         200,
