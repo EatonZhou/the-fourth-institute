@@ -509,8 +509,7 @@ def test_fork_5_history_reaches_the_created_residents_next_work(
         "message": "perform the next task",
     })
 
-    assert created["fork_mode"] == "recent"
-    assert created["recent_rounds"] == 5
+    assert created["fork_mode"] == "recent-5"
     assert "<resident_trace_context>" not in prompt
     assert "question 0" not in prompt
     assert "answer 0" not in prompt

@@ -654,7 +654,6 @@
           lineage_id: state.lineage.lineage_id,
           ...(!fresh ? { expected_version: sourceRevision } : {}),
           ...(!fresh ? { source_resident_id: source.id, fork_mode: mode } : {}),
-          ...(mode === "recent" ? {recent_rounds: options.recentRounds} : {}),
           title: String(options.title || "").trim() || `${source.title || source.id} · ${fresh ? window.PortalI18n.t("new session") : window.PortalI18n.t("分支")}`,
           near_resident_id: source.id,
           placement: residentPlacementGeometry(source, options),
@@ -778,8 +777,9 @@
       }
       const reporting = window.PortalLineageCatalogs.initialReporting($id("branchForm"));
       if (reporting === null) return;
-      const selectedMode = $id("branchModeChoices").querySelector('input[name="branchMode"]:checked');
-      const mode = source.message ? "message" : selectedMode?.value || "full";
+      const mode = source.message
+        ? "message"
+        : ($id("branchModeChoices").querySelector('input[name="branchMode"]:checked')?.value || "full");
       const accountField = $id("branchAccountField");
       const accountInput = $id("branchAccountInput");
       const model = $id("branchModelInput").value.trim();
@@ -789,7 +789,6 @@
         sourceLineageId: source.lineageId,
         sourceRevision: source.revision,
         mode,
-        recentRounds: mode === "recent" ? Number(selectedMode.dataset.recentRounds) : undefined,
         title: $id("branchTitleInput").value.trim(),
         provider: $id("branchProviderInput").value,
         backendRouteId: !accountField.hidden && accountInput.value ? accountInput.value : "",

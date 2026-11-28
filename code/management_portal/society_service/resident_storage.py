@@ -72,7 +72,6 @@ PROVENANCE_FIELDS = {
         "source_resident_id", "context_source_resident_id", "forked_from_at", "fork_mode", "source_message_id",
     )
 }
-PROVENANCE_FIELDS["recent_rounds"] = ("recent_rounds", "integer")
 DOMAIN_TABLES = {
     "residents": IDENTITY_FIELDS,
     "resident_execution_configuration": CONFIGURATION_FIELDS,
@@ -142,11 +141,6 @@ def validate_record_fields(record: Mapping[str, Any]) -> None:
         for field, (_column, kind) in fields.items():
             if field in record:
                 encode(field, record[field], kind)
-    if record.get("fork_mode"):
-        from .resident_fork_modes import selection
-        selection(record["fork_mode"], record.get("recent_rounds"))
-    elif record.get("recent_rounds") is not None:
-        raise ValueError("recent_rounds requires fork_mode=recent")
     if "principal_hierarchy" in record:
         from .principal_hierarchy import resident_assignment
         resident_assignment(record["principal_hierarchy"])

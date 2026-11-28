@@ -296,8 +296,6 @@ def create_role(ctx, role, roles, near=""):
             "settings": runtime_settings,
             **({"reporting": policy} if policy is not None else {}),
         }
-        if payload["fork_mode"] == "message":
-            payload["message"] = _render(role["message"], ctx, roles)
         if payload["fork_mode"] == "recent":
             payload["recent_rounds"] = role["recent_rounds"]
         if account:
@@ -341,17 +339,14 @@ class StructureKind:
                         raise TemplateError("未知角色来源")
                     if item["from"] == "fork" and item.get("fork_of") not in role_keys:
                         raise TemplateError("Fork 来源必须是前面已定义的角色")
-                    from ..resident_fork_modes import selection
-                    try:
-                        mode, _ = selection(item.get("fork_mode", "full"), item.get("recent_rounds"))
-                    except ValueError as error:
-                        raise TemplateError(str(error)) from error
-                    if mode == "message":
-                        message = item.get("message")
-                        if not isinstance(message, dict) or set(message) != {"message_id"} or not isinstance(message["message_id"], str) or not message["message_id"].strip():
-                            raise TemplateError("fork_mode=message 需要 message.message_id")
-                    elif "message" in item:
-                        raise TemplateError("message 只用于 fork_mode=message")
+                    if item.get("fork_mode", "full") not in {"full", "compacted", "recent"}:
+                        raise TemplateError("模板 Fork 模式须为 full、compacted 或 recent")
+                    if item.get("fork_mode") == "recent":
+                        rounds = item.get("recent_rounds")
+                        if type(rounds) is not int or rounds < 1:
+                            raise TemplateError("fork_mode=recent 需要正整数 recent_rounds")
+                    elif "recent_rounds" in item:
+                        raise TemplateError("recent_rounds 只用于 fork_mode=recent")
                     if not isinstance(item.get("settings", {}), dict):
                         raise TemplateError("角色 settings 必须是对象")
                     _role_reporting(item)

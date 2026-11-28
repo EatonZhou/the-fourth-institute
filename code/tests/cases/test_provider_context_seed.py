@@ -123,7 +123,7 @@ def test_context_seed_schema_and_segment_references_are_validated():
     ("context_mode", "fork_mode"),
     (
         ("full", "full"),
-        ("recent", "recent"),
+        ("5", "recent-5"),
     ),
 )
 def test_registered_resident_derivation_uses_one_provider_neutral_seed(
@@ -183,7 +183,6 @@ def test_registered_resident_derivation_uses_one_provider_neutral_seed(
         context_mode,
         "sample_admin",
         preparation_id="preparation-source-registration",
-        recent_rounds=5 if fork_mode == "recent" else None,
     )
 
     assert target["source_resident_id"] == source["resident_id"]

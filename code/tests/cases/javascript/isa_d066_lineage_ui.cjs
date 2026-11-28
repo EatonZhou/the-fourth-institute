@@ -62,8 +62,7 @@ test('Fork, Move, Handoff and Familize send only the active contract fields', as
   });
   const settings = {model: 'fixture'}, reporting = {initiative: 'off', quality: 'medium'};
   await client.createNode({lineage_id: lineageId, title: 'Initial', settings, reporting});
-  await client.branchNode({ lineage_id: lineageId, source_resident_id: residentId, fork_mode: 'recent', recent_rounds: 5, settings, reporting });
-  await client.branchNode({lineage_id: lineageId, source_resident_id: residentId, fork_mode: 'message', message: {message_id: 'msg_fixture'}});
+  await client.branchNode({ lineage_id: lineageId, source_resident_id: residentId, fork_mode: 'recent-5', settings, reporting });
   await client.moveObjects({ lineage_id: lineageId, object_ids: [residentId], allow_empty_source: true });
   await client.executeHandoff({ lineage_id: lineageId, handoff_id: 'handoff_example', source_resident_id: residentId });
   const created = await client.createLineage({ title: 'Project team', description: 'Goal', project_id: 'Research', familize: true });
@@ -71,7 +70,6 @@ test('Fork, Move, Handoff and Familize send only the active contract fields', as
   assert.deepEqual(calls, [
     ['CreateResident', {lineage_id: lineageId, title: 'Initial', settings, reporting}],
     ['ForkResident', { lineage_id: lineageId, source_resident_id: residentId, fork_mode: 'recent', recent_rounds: 5, settings, reporting }],
-    ['ForkResident', {lineage_id: lineageId, source_resident_id: residentId, fork_mode: 'message', message: {message_id: 'msg_fixture'}}],
     ['MoveLineageObjects', { lineage_id: lineageId, object_ids: [residentId], allow_empty_source: true }],
     ['RunWorkspaceHandoff', { lineage_id: lineageId, handoff_id: 'handoff_example' }],
     ['CreateLineage', { title: 'Project team', description: 'Goal', project_id: 'Research' }],

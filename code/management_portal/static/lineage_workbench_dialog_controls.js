@@ -37,7 +37,7 @@
       const target = event.target instanceof Element ? event.target : null;
       const forkCreateBtn = target?.closest("[data-fork-create-action]");
       if (forkCreateBtn) {
-        await handleForkCreateAction(forkCreateBtn.dataset.forkCreateAction || "", forkCreateBtn.dataset.recentRounds);
+        await handleForkCreateAction(forkCreateBtn.dataset.forkCreateAction || "");
       }
     });
     $id("residentAttachNewButton").addEventListener("click", () => {
@@ -100,7 +100,7 @@
       const target = event.target instanceof Element ? event.target : null;
       const actionBtn = target?.closest("[data-fork-create-action]");
       if (!actionBtn) return;
-      await handleForkCreateAction(actionBtn.dataset.forkCreateAction || "", actionBtn.dataset.recentRounds);
+      await handleForkCreateAction(actionBtn.dataset.forkCreateAction || "");
     });
     $id("residentForkCreateClose").addEventListener("click", closeResidentForkCreateModal);
     $id("residentForkCreateCancel").addEventListener("click", closeResidentForkCreateModal);

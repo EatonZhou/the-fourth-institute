@@ -495,20 +495,16 @@ def test_fork_preserves_full_trace_and_starts_its_own_session_instructions(
 
 
 def test_historical_native_fork_provenance_does_not_require_old_provider_session(future_creation_store, monkeypatch):
-    """旧 historical_native 记录由 owner 迁移后，以 full 形式恢复且不依赖旧 Provider 会话"""
+    """historical_native 模式的 fork 没有旧 Provider 会话也能构建执行请求"""
     monkeypatch.setattr(project_folders, 'project_root_for_id', lambda _: future_creation_store)
     source = resident_domain.register_resident(_new_session_payload('Historical native source'), 'sample_admin')
     source = _activate_created_resident(source['resident_id'])
     child_id = resident_domain.create_resident_full_context_fork(
         source['resident_id'], 'sample_admin', defer_backend_start=True,
     )['resident_id']
-    from management_portal.society_service import resident_catalog
-    from scripts.migrate_resident_fork_modes import migrate
-    database = resident_catalog.get_catalog().state_store.database
-    database.write(lambda connection: connection.execute(
-        "UPDATE resident_derivations SET fork_mode='historical_native' WHERE resident_id=%s", (child_id,)))
-    assert migrate(database, apply=True)["records_changed"] == 1
     child = resident_record_domain.find_resident(child_id)
+    child['fork_mode'] = 'historical_native'
+    resident_record_domain.save_resident_record(child)
     assert not resident_backend.record_session_id(child)
     trace = get_agent_data_store().read_sequence(
         get_agent_data_store().trace_sequence_id(child_id), limit=100,
@@ -518,7 +514,7 @@ def test_historical_native_fork_provenance_does_not_require_old_provider_session
         child, {'actor': 'sample_admin', 'message': 'new question'},
     )
     assert request.agent_id == child_id
-    assert resident_record_domain.find_resident(child_id)['fork_mode'] == 'full'
+    assert resident_record_domain.find_resident(child_id)['fork_mode'] == 'historical_native'
 
 
 def test_fork_inherits_trace_messages_without_execution_records(future_creation_store, monkeypatch):

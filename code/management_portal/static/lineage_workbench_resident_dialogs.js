@@ -585,7 +585,7 @@
       }
     }
 
-    async function handleForkCreateAction(action, rounds) {
+    async function handleForkCreateAction(action) {
       const residentId = String(forkCreateState().residentId || "").trim();
       if (!residentId) return;
       const lineageId = String(forkCreateState().lineageId || "").trim();
@@ -598,7 +598,6 @@
       closeResidentForkCreateModal();
       await createResidentForkFromMenu(residentId, {
         mode,
-        recentRounds: mode === "recent" ? Number(rounds) : undefined,
         backendRouteId,
         provider,
         lineageId,
@@ -656,7 +655,6 @@
           lineage_id: lineageId,
           source_resident_id: id,
           fork_mode: options.mode || "full",
-          ...(options.mode === "recent" ? {recent_rounds: options.recentRounds} : {}),
           defer_refresh: true,
           ...(options.provider ? { provider: options.provider } : {}),
           ...(options.backendRouteId ? { account_id: options.backendRouteId } : {}),

@@ -477,8 +477,7 @@ def test_send_now_into_a_forks_first_turn_does_not_repeat_its_inherited_context(
     store.append_agent_segments(resident_record["resident_id"], [sid], actor_ref="CASE-A")
     resident_id = str(resident_record["resident_id"])
     resident_record.update({
-        "fork_mode": "recent",
-        "recent_rounds": 5,
+        "fork_mode": "recent-5",
         "source_resident_id": "resident_bbbbbbbbbbbb",
     })
     _save_resident_record(resident_record)
