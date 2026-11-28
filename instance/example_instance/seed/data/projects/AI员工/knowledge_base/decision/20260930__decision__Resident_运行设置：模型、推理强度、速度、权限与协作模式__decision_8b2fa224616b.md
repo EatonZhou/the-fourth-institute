@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 57
+  number: 59
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-28T17:29:28Z"
+  updated_at: "2026-11-28T18:43:02Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -66,7 +66,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 调用与责任路径为：四视图 → interface.conversation 的 `portal_resident_runtime_controller.js` → interface.shell 的 `portal_resident_service.js` → 既有 Society ISA / 已鉴权目录读取。控制器按 resident_id 共用设置、目录、权限和刷新状态，统一差量保存与弹窗生命周期；Service 是浏览器 ISA/HTTP 与重启 receipt 的唯一责任方。通用 Workspace action、Harness 与 Prompt 保持既有职责。
 
 - 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录，显示同一张单页运行设置面板：上部选择账号，下部编辑运行参数（形式见 decision_ccbb1cac24aa）。Resident Menu 的 Settings 页内嵌该面板，其他入口在弹窗中打开它。保存参数与切换账号独立核验权限；只有编辑权限时面板不显示账号选择，只有切换权限时不显示参数区。
-- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（所有工具都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools、MCP、Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
+- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（所有工具都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools（含 MCP 能力选择）与 Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
 - 工具分栏按当前用户对该 Resident 的权限显示可编辑或只读状态，修改后显式保存。切换分栏、切换 Resident 或关闭菜单前确认放弃未保存修改；保存期间阻止离开。离开销毁编辑器，过期的异步读取不得覆盖新 Resident 的内容。配置保存不授予资源权限，也不表示旧 Session 已完成工具装配。
 - “保存”只提交相对已读取版本的实际变化，携带 settings_revision 作为 expected_revision；从适用的下一轮生效，不换账号、不创建会话、不发起模型整理。冲突时保留用户编辑并重新读取，由调用方合并，不能覆盖较新设置。
 - 账号选择只更新表单。提交跨 Provider 切换时明确目标模型，由 `RestartSession` 校验完整有效上下文并等待当前执行结束，准备失败时保留原绑定。更换目标重新核验能力，刷新保留未提交编辑。
@@ -138,9 +138,9 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 - `prompt_context`：system_prompt 是业务指令，经统一物化成为每轮的 business_instructions；messages 是直接 API 的预置文本上下文，最多 200 条，只接受 system/user/assistant 和文本 content。原生 Agent 不接受该预置 messages 字段；其既有历史由会话与 Fork 上下文 owner 管理。注册或保存这些内容不会执行初始化模型轮次。
 - `backend_options`：按后端校验的专用参数。直接 API 支持 `parameters`、`timeout_seconds`（1–86400 秒）、`max_retries`（0–10）。parameters 只接受已声明的采样、输出长度、停止条件、种子、响应格式和 thinking 参数；不得覆盖模型、路由、消息或认证。原生后端目前没有在该结构中登记额外参数，非空未知参数拒绝。
 
-Prompt 注入策略 prompt_injection 决定 Portal 各类上下文的发送时机，prompt_context 保存业务指令与预置内容。capability_config v1 保存 Tools、MCP、Skills 的结构化选择，三者属于 execution_settings，由同一个设置 owner 管理；Harness 继续独立存于 harness_config，额度保留策略仍由调度 owner 管理。
+Prompt 注入策略 prompt_injection 决定 Portal 各类上下文的发送时机，prompt_context 保存业务指令与预置内容。capability_config 只保存 tools 与 skills 两组结构化选择，二者属于 execution_settings，由同一个设置 owner 管理；Harness 继续独立存于 harness_config，额度保留策略仍由调度 owner 管理。
 
-capability_config 的工具和 Skill 使用正式引用：`tools` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），挂载方式为 MCP 的工具同时给出选中的能力名称；原来的 `mcp` 分组并入 `tools`，旧配置一次性改写成现在的形式。`hatg_instruction` 对每个 Resident 始终提供，不出现在 capability_config 中。MCP 的 tools 字段省略或显式 [] 都表示不选择该连接的工具，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。版本化配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
+capability_config 的工具和 Skill 使用正式引用：`tools` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），挂载方式为 MCP 的工具同时给出选中的能力名称；原来的 `mcp` 分组并入 `tools`，旧配置一次性改写成现在的形式。`hatg_instruction` 对每个 Resident 始终提供，不出现在 capability_config 中。MCP 工具条目的 capabilities 字段省略或显式 [] 都表示不选择该工具的任何能力，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。配置不带 schema 版本标记；迁移与新消费者同批发布，运行时不保留旧形式兼容分支。设置修订号仍用于 CAS，配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
 
 hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Markdown 可以强调和说明其使用方式。Prompt 开关不隐含修改 Tools/MCP 选择，Skill 的选择不等于正文已读取，也不安装软件或授予资源权限。
 
@@ -152,7 +152,7 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 
 - **PostgreSQL 当前设置 owner 是唯一可写来源。** execution_settings_json 保存执行、capability_config 与 Prompt 配置；harness_config_json 保存 Harness 结构，统一通过 resident_execution_configuration 管理。GetResidentSettings、UpdateResidentSettings、页面、斜杠命令、Fork 和执行使用同一来源。
 - **版本校验覆盖完整配置。** GetResidentSettings 返回 settings_revision；UpdateResidentSettings 接收 expected_revision，过期提交拒绝并要求重新读取合并。旧调用省略该参数仅作兼容，新界面保存必须携带已读版本；不能以普通 Resident 状态保存绕过配置 CAS。
-- **执行与 Harness 字段受约束。** execution_settings 包含模型、推理强度、速度、审批/沙箱、协作模式、子 Agent、业务指令、Prompt 注入策略及 capability_config v1；harness_config 保存 agent_harness 的模式、功能开关、参数与时机。未知字段和未登记功能在写入时拒绝。
+- **执行与 Harness 字段受约束。** execution_settings 包含模型、推理强度、速度、审批/沙箱、协作模式、子 Agent、业务指令、Prompt 注入策略及 capability_config；harness_config 保存 agent_harness 的模式、功能开关、参数与时机。未知字段和未登记功能在写入时拒绝。
 - **Provider 身份与配置一起提交。** backend 选择 Provider，backend_route_id 指向稳定账号或已登记模型 API；当前配置不保存独立可写的 Provider 副本。换账号走明确的切换操作，包括 Model API 路线切换，不能借参数保存静默替换执行账号。
 - **runtime_settings 是读取投影。** Resident 顶层模型字段、旧副本、Conversation 状态和 runtime/settings.json 都不拥有当前设置。首次注册可暂存完整候选，提交后由数据库接管；执行请求及通知只保存当时的快照或回执。
 - **普通状态保存不覆盖配置。** 即使调用方持有旧内存 record，也必须保留数据库中较新的参数、能力、Prompt 与 Harness 设置。
@@ -207,7 +207,7 @@ SocietyService Resident 设置 owner：鉴权、能力校验与归一
         │
         ▼
 PostgreSQL resident_execution_configuration
-        ├─ execution_settings_json：模型、调用策略、Prompt 与 capability_config v1
+        ├─ execution_settings_json：模型、调用策略、Prompt 与 capability_config
         ├─ harness_config_json：Harness 结构
         └─ reporting_json：Society 汇报策略，独立于 Execution 参数
         │  settings_revision / expected_revision 条件提交
@@ -242,7 +242,9 @@ Portal Web 通过已鉴权 SocietyService 接口读取当前 Provider、稳定�
 
 ### 设置怎样进入下一轮
 
-构造执行请求时从唯一设置 owner 读取完整配置，校验 capability_config 引用并形成当轮工具/MCP/Skill 与 Prompt 装配计划；Harness 结构进入 runtime_options.agent_harness。记录配置版本、实际发送位置及接受证据。该请求只是一轮快照，不能替代之后的权威设置读取，也不能把 Provider 未确认的能力标记为已生效。
+构造执行请求时从唯一设置 owner 读取完整配置，校验 capability_config 引用并形成当轮 Tool（含 MCP 能力）/Skill 与 Prompt 装配计划；Harness 结构进入 runtime_options.agent_harness。记录设置修订号、实际发送位置及接受证据。该请求只是一轮快照，不能替代之后的权威设置读取，也不能把 Provider 未确认的能力标记为已生效。
+
+Execution 的 capability_assembly 是可更新的运行检查点，不设写入后不可变保护。后续尝试可替换当前装配信息、会话元数据、工具声明与观察；相同内容不重复写检查点，变化通过原执行锁与持久检查点入口保存。恢复时记录本次实际装配，不为避免更新而保留整份旧快照。原执行身份、请求配置一致性、远端依赖校验、权限和已结束执行边界分别沿各自合同核验；历史执行事件保留。
 
 Codex 开始新一轮时，Provider 适配器把协作模式、模型和推理强度写入 `turn/start` 请求的 `collaborationMode`，并把 `settings.developer_instructions` 设为 `null`，让 Codex 使用自己内置的模式说明。从 Plan 切回 Default 时同样显式传 `default`，不依赖 Codex 线程沿用上一轮的模式。Resident 不需要调用任何 Portal 接口来切换模式。
 

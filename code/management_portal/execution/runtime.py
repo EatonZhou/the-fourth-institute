@@ -689,8 +689,6 @@ class _ExecutionAttempt:
         def change(active: _ActiveExecution) -> bool:
             if active.capability_assembly == normalized:
                 return False
-            if active.capability_assembly is not None:
-                raise ValueError("Execution capability assembly is immutable")
             active.capability_assembly = normalized
             return True
 

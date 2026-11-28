@@ -22,26 +22,7 @@ def digest(value: Any) -> str:
                                     separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-def _enabled(config: dict, tool: Any) -> bool:
-    connection = str(getattr(tool, "connection_ref", "") or "")
-    if connection:
-        if connection.startswith("tool_"):
-            return any(item["ref"] == connection and item.get("enabled", True)
-                       and tool.local_name in item.get("capabilities", [])
-                       for item in config.get("tools", []))
-        for item in config.get("mcp", []):
-            if item["ref"] == connection:
-                return item.get("enabled", True) and getattr(tool, "local_name", "") in item.get("tools", [])
-        # Removing a selected connection revokes access immediately.
-        return False
-    ref = str(getattr(tool, "capability_ref", "") or f"portal:{tool.name}")
-    for item in config.get("tools", []):
-        if item["ref"] == ref:
-            return item.get("enabled", True)
-    return not ref.startswith(("application:", "tool_"))  # Legacy built-ins retain their default.
-
-
-def _guard(tool: Any, resident_id: str, execution_id: str, selected: bool, context: Any):
+def _guard(tool: Any, context: Any):
     def handler(arguments: dict) -> str:
         if context.is_cancelled():
             raise InterruptedError("Resident tool call cancelled")
@@ -55,7 +36,7 @@ def _guard(tool: Any, resident_id: str, execution_id: str, selected: bool, conte
         # Returned JSON may itself contain a business rejection or unknown result.
         context.emit("resident_capability_call", {"ref": reference, "result": "returned"})
         return result
-    return replace(tool, handler=handler, expose_schema=bool(selected and tool.expose_schema))
+    return replace(tool, handler=handler)
 
 
 def _contract_changes(saved: list[dict], current: list[dict]) -> list[dict]:
@@ -83,13 +64,8 @@ def prepare(invocation: Any, context: Any) -> Any:
     tools = list(invocation.harness_tools)
     observations: list[dict] = []
     application_dependencies = {}
-    selected_applications = [item for item in config.get("tools", [])
-                             if item["ref"].startswith("application:") and item.get("enabled", True)]
-    selected_connections = [item for item in config.get("mcp", [])
-                            if item.get("enabled", True) and item.get("tools")]
     supports_tools = "portal_tools" in capabilities_of(invocation)
-    resource_selections = [item for item in config.get("tools", [])
-                           if item["ref"].startswith("tool_") and item.get("enabled", True)]
+    resource_selections = [item for item in config.get("tools", []) if item.get("enabled", True)]
     definitions = []
     if resource_selections:
         from .resident_tool_mounts import mount_record, read_tool
@@ -114,42 +90,26 @@ def prepare(invocation: Any, context: Any) -> Any:
             for tool in mounted.tools:
                 if tool.name != "hatg_instruction":
                     tools.append(tool)
-    if supports_tools:
-        if selected_applications:
-            from .resident_application_tools import materialize
-            attached, observed, dependencies = materialize(
-                selected_applications, caller=resident_id, execution_id=request.execution_id)
-            application_dependencies.update(dependencies)
-            tools.extend(attached)
-            observations.extend(observed)
-        if saved is not None:
-            accepted = saved.get("application_dependencies", {})
-            changed = {ref for ref, declaration in application_dependencies.items()
-                       if declaration != accepted.get(ref)}
-            tools = [tool for tool in tools if tool.capability_ref not in changed]
-            observations.extend({"ref": ref, "observation": "unknown", "reason": "recovery_tool_changed"}
-                                for ref in sorted(changed))
-        if selected_connections:
-            from .resident_mcp import MCPError, materialize_mcp_tools
-            for selection in selected_connections:
-                try:
-                    attached, observed = materialize_mcp_tools(
-                        [selection], caller=resident_id, execution_id=request.execution_id,
-                        is_cancelled=context.is_cancelled,
-                        expected_dependencies=saved.get("mcp_dependencies", {}) if saved is not None else None)
-                except MCPError as exc:
-                    observations.append({"ref": selection["ref"], "observation": "unknown",
-                                         "reason": exc.reason, "delivery": "not_sent"})
-                    continue
-                tools.extend(attached)
-                observations.extend(observed)
-    else:
-        selections = [item for item in config.get("tools", [])
-                      if item.get("enabled", True) and item not in resource_selections]
-        observations.extend({"ref": item["ref"], "observation": "unknown",
-                             "reason": "provider_tools_unsupported"}
-                            for item in [*selections, *selected_connections])
+    if saved is not None:
+        accepted = saved.get("application_dependencies", {})
+        changed = {ref for ref, declaration in application_dependencies.items()
+                   if declaration != accepted.get(ref)}
+        tools = [tool for tool in tools if tool.capability_ref not in changed]
+        observations.extend({"ref": ref, "observation": "unknown", "reason": "recovery_tool_changed"}
+                            for ref in sorted(changed))
+    if not supports_tools:
         tools = []
+    else:
+        # The always-provided HATG function has the same resource identity in
+        # assembly, settings and the directory. Harness-native functions remain
+        # governed by Harness, not by Resident Tool selections.
+        from management_portal.resources.tool_store import get_tool_by_key
+        for position, tool in enumerate(tools):
+            if tool.name == "hatg_instruction":
+                record = get_tool_by_key("portal:hatg_instruction")
+                tools[position] = replace(tool, capability_ref=record["resource_id"])
+                definitions.append({key: record[key] for key in
+                                    ("resource_id", "title", "description", "usage")})
     counts = Counter(tool.name for tool in tools)
     observations.extend({"ref": tool.capability_ref or f"portal:{tool.name}", "observation": "unknown",
                          "reason": "alias_collision"} for tool in tools if counts[tool.name] > 1)
@@ -162,11 +122,9 @@ def prepare(invocation: Any, context: Any) -> Any:
     declarations = []
     guarded = []
     for tool in tools:
-        enabled = _enabled(config, tool)
+        enabled = True
         selection = next((item for item in config.get("tools", [])
                           if item["ref"] == (tool.capability_ref or f"portal:{tool.name}")), None)
-        if tool.connection_ref and not tool.connection_ref.startswith("tool_"):
-            selection = next((item for item in config.get("mcp", []) if item["ref"] == tool.connection_ref), None)
         pending = fixed_session and tool.name not in invocation.available_harness_tool_names
         application = ("disabled" if not enabled else "pending_session" if pending and selection
                        else "unknown" if pending else "this_turn")
@@ -175,7 +133,7 @@ def prepare(invocation: Any, context: Any) -> Any:
                              "contract_digest": digest(schema), "selected": enabled,
                              "expose_schema": bool(enabled and tool.expose_schema),
                              "observation": "found", "delivery": "not_sent", "application": application})
-        guarded.append(_guard(tool, resident_id, request.execution_id, enabled, context))
+        guarded.append(_guard(tool, context))
     dependencies = {}
     for observation in observations:
         if observation.get("connection_digest") and observation.get("tool_digest"):
@@ -197,21 +155,21 @@ def prepare(invocation: Any, context: Any) -> Any:
     if saved is not None:
         # Only a changed Resident configuration fails recovery. A release that
         # restarts the Worker mid-turn may change Portal tool definitions (the
-        # HATG tool lists every instruction); the turn continues on them and
-        # the frozen snapshot stays the record of what was accepted.
+        # HATG tool lists every instruction); the turn continues on them.
         if (saved.get("execution_id") != request.execution_id or
                 saved.get("selection_digest") != snapshot["selection_digest"]):
             raise ValueError("Resident capability configuration changed during execution recovery")
         changes = _contract_changes(saved.get("tools", []), declarations)
         if changes:
             context.emit("resident_capability_contract_changed", {"reason": "execution_recovery", "changes": changes})
-        # Preserve the accepted definitions for the next recovery and retain this
-        # attempt's evidence about the tools actually mounted.
+        # Preserve remote recovery dependency checks, while the assembly itself
+        # records this attempt's current declarations and observations.
         snapshot["mcp_dependencies"] = deepcopy(saved.get("mcp_dependencies", {}))
         snapshot["application_dependencies"] = deepcopy(saved.get("application_dependencies", {}))
-        snapshot["tools"] = deepcopy(saved.get("tools", []))
     # Unlike best-effort telemetry, this checkpoint must survive acceptance.
-    context.record_capability_assembly(deepcopy(snapshot))
+    # Persist this attempt's current assembly, including recovery observations
+    # and session metadata. Later attempts may replace this checkpoint.
+    context.record_capability_assembly(snapshot)
     options["resident_assembly"] = {**dict(options.get("resident_assembly") or {}), **snapshot}
     context.emit("resident_capability_assembly", snapshot)
     return replace(invocation, request=replace(request, runtime_options=options),
