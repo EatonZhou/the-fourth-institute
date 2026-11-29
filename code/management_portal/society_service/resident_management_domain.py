@@ -235,7 +235,8 @@ def _commit_context_clear(record: dict, actor: str, job: dict, *, deferred: dict
 def rename_resident_title(
     resident_id: str,
     actor: str,
-    title: str,
+    title: str | None,
+    *, description: str | None = None,
 ) -> dict[str, Any]:
     target = resident_record_domain.resolve_resident_runtime_target(
         resident_id,
@@ -244,12 +245,9 @@ def rename_resident_title(
     )
 
     def commit() -> dict[str, Any]:
-        result = _rename_resident_title_record(target.resident_id, actor, title)
-        resident_lineage_host_port.commit_resident_title_projection(
-            target.resident_id,
-            str(result.get("title") or ""),
-            actor,
-        )
+        result = _rename_resident_title_record(target.resident_id, actor, title, description=description)
+        if title is not None:
+            resident_lineage_host_port.commit_resident_title_projection(target.resident_id, str(result.get("title") or ""), actor)
         return dict(result)
 
     with invariant_locks.lineage_scope(
@@ -306,34 +304,36 @@ def adopt_generated_resident_title(
     return True
 
 
-def _rename_resident_title_record(resident_id: str, actor: str, title: str) -> dict:
+def _rename_resident_title_record(resident_id: str, actor: str, title: str | None, *, description: str | None = None) -> dict:
     """Rename a Resident without changing its owners, workspace, or lineage."""
     actor_id = canonical_actor_id(actor)
     next_title = str(title or "").strip()
     if not actor_id:
         raise ValueError("需要登录后重命名 Resident")
-    if not next_title:
+    if title is not None and not next_title:
         raise ValueError("title required")
     with resident_record_domain.state_lock(resident_id):
         record = resident_record_domain.find_resident(resident_id)
         if not record:
             raise KeyError("resident not found")
-        if (
-            str(record.get("title") or "") == next_title
-            and str(record.get("title_origin") or "") == "custom"
-        ):
+        previous_title = str(record.get("title") or "")
+        origin = str(record.get("title_origin") or "")
+        title_changed = title is not None and (next_title != previous_title or origin != "custom")
+        description_changed = description is not None and str(record.get("description") or "") != description
+        if not title_changed and not description_changed:
             return record
-        if (record.get("family") or {}).get("role") == "facade":
+        if title_changed and (record.get("family") or {}).get("role") == "facade":
             from . import family_storage
             retitled = resident_catalog.get_catalog().state_store.database.write(
                 lambda connection: family_storage.rename_facade(connection, resident_id, next_title)
             )
             _publish_family_retitle(retitled)
-        previous_title = str(record.get("title") or "")
+        if description_changed:
+            record["description"] = description
         renamed = _set_resident_title_locked(
             record,
-            next_title,
-            origin="custom",
+            next_title if title_changed else previous_title,
+            origin="custom" if title_changed else origin,
         )
         _announce_family_retitle(resident_id, previous_title, str(renamed.get("title") or ""), actor_id)
         return renamed

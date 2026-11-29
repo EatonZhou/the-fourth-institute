@@ -38,7 +38,7 @@
         ? window.PortalI18n.t("当前工作不会中断；新消息只进入 queue，切回 OPEN 后恢复执行。")
         : window.PortalI18n.t("空闲时会立即执行新消息；设为 CLOSED 后，新消息只进入 queue。");
       const button = $id("nodeSettingsIntakeToggle");
-      button.disabled = busy;
+      button.disabled = busy || menuState.nodeMenuContext?.canSetIntake !== true;
       button.setAttribute("role", "switch");
       button.setAttribute("aria-checked", String(intakeState === "open"));
       button.title = $id("nodeSettingsIntakeHint").textContent;
@@ -72,7 +72,12 @@
       extensions.dataset.residentId = nodeResidentId(node);
       menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
       $id("nodeMenuName").textContent = node.title || nodeResidentId(node);
-      $id("nodeMenuRenameFields").hidden = true;
+      $id("nodeSettingsDescription").value = node.description || "";
+      $id("nodeIdentitySaveStatus").hidden = true;
+      $id("nodeSettingsName").readOnly = true;
+      $id("nodeSettingsDescription").readOnly = true;
+      $id("nodeIdentitySave").disabled = true;
+      $id("nodeMenuRename").disabled = true;
       $id("nodeMenuStatus").hidden = true;
       $id("nodeMenuPortrait").textContent = (node.title || "R").slice(0, 1);
       $id("nodeJournalRows").replaceChildren();
@@ -93,7 +98,9 @@
       $id("transferNodeBtn").disabled = Boolean(transferBlocked);
       $id("transferNodeBtn").title = transferBlocked || window.PortalI18n.t("迁移 Resident 身份、成员关系及自有 Workspace");
       $id("transferNodeBtn").setAttribute("aria-expanded", "false");
-      removeButton.disabled = false;
+      $id("nodeBasicMove").disabled = Boolean(transferBlocked);
+      removeButton.hidden = Boolean(menuState.nodeMenuContext.family);
+      removeButton.disabled = true;
       removeButton.textContent = window.PortalI18n.t("删除节点");
       removeButton.title = window.PortalI18n.t("Resident 将标记为已删除，并移除 Session 和图引用；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话与运行轨迹保留。");
       dialog.open();
@@ -117,13 +124,25 @@
 
     async function leaveNodeMenu() {
       if (!await leaveNodeEditor()) return false;
-      const context = menuState.nodeMenuContext;
-      const node = nodeSettingsNode();
-      if (node && !$id("nodeMenuRenameFields").hidden && $id("nodeSettingsName").value.trim() !== node.title) {
-        const approved = await window.PortalUI.confirm({title: window.PortalI18n.t("放弃未保存的名称？"), message: window.PortalI18n.t("关闭 Menu 会丢失尚未保存的名称。"), confirmLabel: window.PortalI18n.t("放弃修改")});
-        if (!approved || context !== menuState.nodeMenuContext) return false;
-      }
+      if (!await confirmIdentityLeave()) return false;
       return !menuState.nodeMenuContext?.busy && !menuState.nodeMenuContext?.saving && !menuState.nodeMenuContext?.avatarEditor?.isBusy();
+    }
+
+    async function confirmIdentityLeave() {
+      const context = menuState.nodeMenuContext;
+      const node = context?.node;
+      if (!node || !context.canEditIdentity) return true;
+      if ($id("nodeSettingsName").value.trim() === node.title &&
+          $id("nodeSettingsDescription").value === (node.description || "")) return true;
+      const approved = await window.PortalUI.confirm({
+        title: window.PortalI18n.t("放弃未保存的基本信息？"),
+        confirmLabel: window.PortalI18n.t("放弃修改"),
+      });
+      if (!approved || context !== menuState.nodeMenuContext) return false;
+      $id("nodeSettingsName").value = node.title || "";
+      $id("nodeSettingsDescription").value = node.description || "";
+      $id("nodeIdentitySaveStatus").hidden = true;
+      return true;
     }
 
     function nodeMenuNotice(message, retry = null) {
@@ -145,6 +164,7 @@
         menuState.lineage?.title,
         menuState.lineage?.lineage_id,
       ].filter(Boolean).join(" · ");
+      $id("nodeBasicLineage").textContent = $id("nodeLineageIdentityReadout").textContent;
       $id("nodeResidentIdentityReadout").textContent = nodeResidentId(node);
     }
 
@@ -153,32 +173,40 @@
       if (menuState.nodeTransferInFlight || menuState.nodeMenuContext?.saving) return;
       const node = nodeSettingsNode();
       if (!node) return;
-      const nextTitle = $id("nodeSettingsName").value.trim() || node.title;
-      const titleChanged = nextTitle !== node.title;
       const context = menuState.nodeMenuContext;
-      if (context) context.saving = true;
+      if (!context?.canEditIdentity) return;
+      const status = $id("nodeIdentitySaveStatus");
+      const title = $id("nodeSettingsName").value.trim();
+      const description = $id("nodeSettingsDescription").value;
+      const changes = {...(title !== node.title ? {title} : {}),
+        ...(description !== (node.description || "") ? {description} : {})};
+      if (!Object.keys(changes).length) return;
+      context.saving = true;
+      $id("nodeIdentitySave").disabled = true;
+      status.hidden = false;
+      status.textContent = window.PortalI18n.t("保存中");
       try {
-        if (titleChanged) {
-          const response = await window.PortalResidentService.update({
-            resident_id: nodeResidentId(node),
-            title: nextTitle,
-          });
-          context.node = {...context.node, title: nextTitle};
-          await changed({type: "rename", residentId: context.residentId, lineageId: context.lineageId, result: response});
-        }
+        const response = await window.PortalInstructionClient.execute("UpdateResident", {
+          resident_id: context.residentId, lineage_id: context.lineageId, ...changes,
+        }, {idempotencyKey: `resident-identity:${window.PortalUIPrimitives.randomUUID()}`});
         if (menuState.nodeMenuContext !== context) return;
-        $id("nodeMenuName").textContent = nextTitle;
-        $id("nodeSettingsName").value = nextTitle;
-        $id("nodeMenuRenameFields").hidden = true;
-        nodeMenuNotice("");
-        toast(titleChanged ? window.PortalI18n.t("Resident 名称已保存。") : window.PortalI18n.t("名称未改变。"));
-      } catch (error) { if (menuState.nodeMenuContext === context) nodeMenuNotice(window.PortalI18n.text`名称保存失败：${error.message}`); }
-      finally { if (context) context.saving = false; }
+        context.node = {...context.node, ...changes, ...response.resident};
+        $id("nodeMenuName").textContent = context.node.title;
+        $id("nodeSettingsName").value = context.node.title;
+        $id("nodeSettingsDescription").value = context.node.description || "";
+        status.textContent = window.PortalI18n.t("已保存");
+        await changed({type: "rename", residentId: context.residentId, lineageId: context.lineageId, result: response});
+      } catch (error) {
+        if (menuState.nodeMenuContext === context) status.textContent = error.message || String(error);
+      } finally {
+        context.saving = false;
+        if (menuState.nodeMenuContext === context) $id("nodeIdentitySave").disabled = false;
+      }
     }
 
     async function updateIntake(node) {
       const context = menuState.nodeMenuContext;
-      if (!context || context.intakeBusy) return;
+      if (!context?.canSetIntake || context.intakeBusy) return;
       context.intakeBusy = true;
       renderNodeSettingsIntake(node);
       try {
@@ -218,7 +246,7 @@
     }
 
     return {
-      disposeNodeMenu, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
+      disposeNodeMenu, confirmIdentityLeave, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
       removeDeletedResidents, submitNodeSettings, updateIntake,
     };
   }

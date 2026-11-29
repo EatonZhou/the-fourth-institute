@@ -44,7 +44,12 @@
       if (button) void switchNodeSettingsTab(button.dataset.residentTab).catch(error => toast(error.message, "error"));
     });
     residentTabs.addEventListener("keydown", moveNodeSettingsTab);
-    $id("transferNodeBtn").addEventListener("click", openNodeTransfer);
+    const move = async () => {
+      await switchNodeSettingsTab("identity");
+      if (!$id("nodeIdentityPanel").hidden) await openNodeTransfer();
+    };
+    $id("transferNodeBtn").addEventListener("click", move);
+    $id("nodeBasicMove").addEventListener("click", move);
     $id("nodeTransferConfirmBtn").addEventListener("click", submitNodeTransfer);
     $id("nodeTransferTarget").addEventListener("change", () => {
       $id("nodeTransferConfirmBtn").disabled = !menuState.nodeTransferContext || menuState.nodeTransferContext.busy || !$id("nodeTransferTarget").value;
@@ -59,13 +64,14 @@
         void window.PortalUI.copyText(menuState.nodeMenuContext.sessionId, window.PortalI18n.t("Session ID")).catch(error => nodeMenuNotice(error.message));
       }
     });
-    $id("nodeMenuRename").addEventListener("click", () => {
-      $id("nodeMenuRenameFields").hidden = false;
-      $id("nodeSettingsName").focus();
+    $id("nodeMenuRename").addEventListener("click", async () => {
+      await switchNodeSettingsTab("identity");
+      if (!$id("nodeIdentityPanel").hidden) $id("nodeSettingsName").focus();
     });
     $id("nodeMenuRenameCancel").addEventListener("click", () => {
       $id("nodeSettingsName").value = nodeSettingsNode()?.title || "";
-      $id("nodeMenuRenameFields").hidden = true;
+      $id("nodeSettingsDescription").value = nodeSettingsNode()?.description || "";
+      $id("nodeIdentitySaveStatus").hidden = true;
     });
     $id("removeNodeBtn").addEventListener("click", () => {
       const node = nodeSettingsNode();

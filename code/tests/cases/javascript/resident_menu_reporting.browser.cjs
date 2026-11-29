@@ -41,7 +41,6 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       if (residentTabs.querySelector('[aria-selected=true]').id !== 'nodeIdentityTab') throw Error('Incorrect initial tab');
       document.getElementById('nodeMenuGroupPanel').hidden = true;
       document.getElementById('nodeReportingPanel').hidden = false;
-      document.getElementById('nodeSettingsForm').hidden = true;
       // Keep the real Menu layout and real reporting renderer. Only service data is local.
       window.calls = []; window.reject = false; window.readOnly = false; window.failRead = false;
       let reporting = { initiative: 'medium', quality: 'high' }, revision = 7;
@@ -184,6 +183,29 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     for (const radio of await page.locator('.residentMenuReportingForm input').all()) assert.ok(await radio.isDisabled());
     await page.getByRole('button', { name: '汇报质量说明' }).click();
     assert.ok(await page.locator('#resident-reporting-quality-note').isVisible(), 'read-only viewers can still read help');
+    await page.evaluate(async () => {
+      const node = {id: 'resident_identity', title: 'Initial title', lineage_id: 'lineage_fixture'};
+      window.PortalAvatarEditor = {mount: () => ({destroy() {}, close() {}, isBusy: () => false})};
+      PortalResidentService.projection = async () => ({allows: {UpdateResident: true, ApplyLineageChanges: true, SetIntakeOpen: true}});
+      const originalExecute = PortalInstructionClient.execute;
+      PortalInstructionClient.execute = async (name, args) => {
+        if (name === 'GetResident') return {resident: {...node, description: 'Initial description'}};
+        if (name === 'UpdateResident') { window.identityWrite = args; return {resident: {...node, ...args}}; }
+        return originalExecute(name, args);
+      };
+      window.PortalUI.confirm = async () => false;
+      await PortalResidentMenu.open({node, lineage: {lineage_id: node.lineage_id, nodes: [node]}});
+    });
+    await page.locator('#nodeIdentityPanel').waitFor({state: 'visible'});
+    await page.waitForFunction(() => !document.getElementById('nodeIdentitySave').disabled);
+    assert.equal(await page.locator('#nodeSettingsDescription').inputValue(), 'Initial description');
+    await page.locator('#nodeSettingsDescription').fill('Revised description');
+    await page.locator('#nodeReportingTab').click();
+    assert.equal(await page.locator('#nodeIdentityTab').getAttribute('aria-selected'), 'true');
+    await page.locator('#nodeIdentitySave').click();
+    await page.waitForFunction(() => window.identityWrite?.description === 'Revised description');
+    assert.equal(await page.evaluate(() => Object.hasOwn(window.identityWrite, 'title')), false);
+    assert.ok(await page.locator('#removeNodeBtn').isVisible());
     assert.deepEqual(errors, []);
     if (evidence) fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({ status: 'passed', observations, errors,
       behavior: ['borderless right-aligned options', 'automatic save on radio change', 'two compact rows', 'narrow layout', 'expandable help without writes', 'English labels', 'native radio keys', 'CAS save/readback', 'failed save retry', 'readback retry without rewrite', 'read-only'],

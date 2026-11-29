@@ -204,17 +204,21 @@ def update_resident(inv: Invocation) -> dict[str, Any]:
     resident_id = inv.argument("resident_id")
     lineage_id = inv.argument("lineage_id")
     avatar = inv.argument("avatar")
-    if inv.argument("title") is None and avatar is None:
-        raise invalid("title 与 avatar 至少提供一项")
-    if inv.argument("title") is not None:
-        title = str(inv.argument("title") or "").strip()
+    description = inv.argument("description")
+    if inv.argument("title") is None and avatar is None and description is None:
+        raise invalid("名称、说明或头像至少提供一项")
+    if description is not None and len(description) > 8000:
+        raise invalid("Resident 说明最多 8000 字符")
+    title = inv.argument("title")
+    if title is not None:
+        title = str(title).strip()
         if not title:
             raise invalid("title 不能为空")
-        lineage_resident_nodes().rename_lineage_resident(
-            lineage_id,
-            {"resident_id": resident_id, "title": title},
-            inv.caller,
-        )
+    if title is not None or description is not None:
+        payload = {"resident_id": resident_id, "title": title}
+        if description is not None:
+            payload["description"] = description
+        lineage_resident_nodes().rename_lineage_resident(lineage_id, payload, inv.caller)
     saved = None
     if avatar is not None:
         # The source scope guard has already checked the Resident is in lineage_id.

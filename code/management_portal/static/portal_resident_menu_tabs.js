@@ -6,7 +6,7 @@
   // Resident tab navigation and selected-panel lifecycle.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "changed", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
+    "$id", "changed", "confirmIdentityLeave", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
     "loadNodeMenuReporting", "loadNodeMenuRuntime", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
   ]);
 
@@ -14,7 +14,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuTabs is missing: ${missing.join(", ")}`);
     const {
-      $id, changed, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, renderFamilySettings, menuState,
+      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, renderFamilySettings, menuState,
       nodeResidentId, nodeSettingsNode, toast,
     } = dependencies;
 
@@ -123,6 +123,7 @@
       if (!tabs.has(tab) || selectedTab() === tab) return;
       if (menuState.nodeMenuContext?.avatarEditor?.isBusy()) { toast(window.PortalI18n.t("头像正在保存，请稍后再试。"), "info"); return; }
       if (!await leaveNodeEditor()) return;
+      if (selectedTab() === "identity" && !await confirmIdentityLeave()) return;
       // Leaving Settings drops an unsaved avatar choice, and the portrait shows the saved one again.
       menuState.nodeMenuContext?.avatarEditor?.close();
       disposeNodeEditor();

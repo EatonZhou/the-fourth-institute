@@ -144,8 +144,9 @@ DECLARATIONS = (
     ), (
         R("residents", "array", "每项给出 resident_id、名称、所在 Lineage、can_send，以及不能发送时的原因 disabled_reason"),
     )),
-    _d("UpdateResident", ON_LINEAGE, "修改 Resident 名称或头像；改名同步它在 Lineage 中节点的显示名称。title 与 avatar 至少提供一项。", (R("lineage_id", description="对象当前所属的源 Lineage"),
+    _d("UpdateResident", ON_LINEAGE, "修改 Resident 名称、说明或头像；改名同步它在 Lineage 中节点的显示名称。", (R("lineage_id", description="对象当前所属的源 Lineage"),
         R("resident_id", description="要修改的 Resident"), P("title", description="新名称"),
+        P("description", description="Resident 说明，最多 8000 字符，空字符串清除"),
         P("avatar", "object", "{sprite_index: 0–41} 选择海洋头像，或 {upload_id} 使用 CreateUpload purpose=avatar 的已完成上传"),
     ), (
         R("resident", "object", "修改后的 Resident 基本信息，与 GetResident 的 resident 相同"),

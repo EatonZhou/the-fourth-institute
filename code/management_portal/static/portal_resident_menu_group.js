@@ -30,7 +30,7 @@
       strip.hidden = tabs.length === 0;
       strip.innerHTML = tabs.map(tab => {
         const active = tab.key === menuState.options.group.active;
-        return window.PortalI18n.html`<button class="residentMenuGroupTab${active ? " active" : ""}" type="button" role="tab" data-group-tab="${esc(tab.key)}" title="${esc(tab.label)}" aria-selected="${active}" aria-controls="${tab.residentId ? "nodeDisplayPanel" : "nodeMenuGroupPanel"}" tabindex="${active ? 0 : -1}">${esc(tab.label)}</button>`;
+        return window.PortalI18n.html`<button class="residentMenuGroupTab${active ? " active" : ""}" type="button" role="tab" data-group-tab="${esc(tab.key)}" title="${esc(tab.label)}" aria-selected="${active}" aria-controls="${tab.residentId ? "nodeIdentityPanel" : "nodeMenuGroupPanel"}" tabindex="${active ? 0 : -1}">${esc(tab.label)}</button>`;
       }).join("");
     }
 

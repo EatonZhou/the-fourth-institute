@@ -692,3 +692,9 @@
 .residentMenuSectionHeading h3 { margin: 0; }
 .residentMenuSaveStatus { color: var(--muted); font-size: 12px; }
 .residentMenuSaveStatus .portalButton { margin-inline-start: 8px; }
+#nodeMenuRenameFields:not([hidden]) { display: grid; justify-items: start; grid-template-columns: auto auto 1fr; }
+#nodeMenuRenameFields label, #nodeIdentitySaveStatus { grid-column: 1 / -1; width: 100%; }
+#nodeSettingsDescription { width: 100%; min-height: 72px; resize: vertical; }
+.residentMenuBasicLineage { display: flex; align-items: center; gap: 8px; margin-block: 16px; }
+.residentMenuDanger { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 16px; }
+#nodeSettingsIntake { align-items: center; gap: 7px; }

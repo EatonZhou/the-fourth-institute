@@ -104,6 +104,8 @@ def test_update_resident_changes_only_the_avatar_when_no_title_is_given(monkeypa
     assert resident_avatar.get_avatar(RESIDENT) == saved
     residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, "title": "新名字"}))
     assert rename.call_args.args[1] == {"resident_id": RESIDENT, "title": "新名字"}
+    residents.update_resident(invoke("UpdateResident", {"lineage_id": LINEAGE, "resident_id": RESIDENT, "description": ""}))
+    assert rename.call_args.args[1] == {"resident_id": RESIDENT, "title": None, "description": ""}
 
 
 def test_lineage_and_project_avatars_are_set_and_cleared_through_their_updates(monkeypatch):

@@ -306,5 +306,5 @@ def rename_lineage_resident(
         if identity["lineage_id"] != lineage_id:
             raise ValueError("Resident does not belong to the target Lineage")
         return resident_domain.rename_resident_title(
-            _node_resident_id(node), actor, payload.get("title"),
+            _node_resident_id(node), actor, payload.get("title"), description=payload.get("description"),
         )

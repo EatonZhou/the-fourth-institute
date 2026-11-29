@@ -17,13 +17,41 @@
     } = dependencies;
 
     async function loadNodeMenuIdentity(context) {
-      await mountNodeMenuAvatar(context);
+      try {
+        const [projection, identity] = await Promise.all([
+          window.PortalResidentService.projection({residentId: context.residentId}),
+          window.PortalInstructionClient.execute("GetResident", {resident_id: context.residentId}),
+        ]);
+        if (menuState.nodeMenuContext !== context) return;
+        context.node = {...context.node, ...identity.resident};
+        context.canEditIdentity = projection.allows?.UpdateResident === true;
+        $id("nodeMenuName").textContent = context.node.title || context.residentId;
+        $id("nodeSettingsName").value = context.node.title || "";
+        $id("nodeSettingsDescription").value = context.node.description || "";
+        $id("nodeSettingsName").readOnly = !context.canEditIdentity;
+        $id("nodeSettingsDescription").readOnly = !context.canEditIdentity;
+        $id("nodeIdentitySave").disabled = !context.canEditIdentity;
+        $id("nodeMenuRename").disabled = !context.canEditIdentity;
+        $id("removeNodeBtn").disabled = projection.allows?.ApplyLineageChanges !== true;
+        $id("nodeSettingsIntakeToggle").disabled = projection.allows?.SetIntakeOpen !== true;
+        context.canSetIntake = projection.allows?.SetIntakeOpen === true;
+        await mountNodeMenuAvatar(context);
+      } catch (error) {
+        if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message, () => loadNodeMenuIdentity(context));
+      }
     }
 
     // The portrait shows the saved avatar; 编辑头像 in Settings changes it through UpdateResident.
     async function mountNodeMenuAvatar(context) {
       await window.PortalUIPrimitives.loadAsset("/static/portal_avatar_editor.js", {ready: () => window.PortalAvatarEditor});
       if (menuState.nodeMenuContext !== context) return;
+      if (!context.canEditIdentity) {
+        const avatar = await window.PortalAvatarEditor.read("resident", context.residentId, {fresh: true});
+        if (menuState.nodeMenuContext === context) {
+          window.PortalAvatarEditor.paint($id("nodeMenuPortrait"), avatar, {label: context.node.title});
+        }
+        return;
+      }
       context.avatarEditor = window.PortalAvatarEditor.mount($id("nodeMenuAvatar"), {
         portrait: $id("nodeMenuPortrait"), label: context.node.title || context.residentId,
         load: () => window.PortalAvatarEditor.read("resident", context.residentId, {fresh: true}),

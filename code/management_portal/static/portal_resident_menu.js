@@ -99,12 +99,11 @@
             <div class="residentMenuPortrait" id="nodeMenuPortrait"></div>
             <div class="residentMenuIdentityCopy">
               <div class="residentMenuName"><strong id="nodeMenuName"></strong><button class="portalButton is-icon is-quiet" id="nodeMenuRename" type="button" aria-label="重命名" data-portal-icon="edit"></button></div>
-              <div id="nodeMenuRenameFields" hidden><label><span id="nodeSettingsNameLabel">Resident 名称</span><input id="nodeSettingsName" form="nodeSettingsForm" maxlength="120" autocomplete="off" /></label><button class="portalButton" type="submit" form="nodeSettingsForm">保存名称</button><button class="portalButton" type="button" id="nodeMenuRenameCancel">取消</button></div>
               <div class="residentMenuMeta">
-                <div class="residentMenuIdRow"><code id="nodeResidentIdentityReadout"></code><section id="nodeSettingsIntake"><button class="portalButton is-compact residentMenuToggle" id="nodeSettingsIntakeToggle" type="button" aria-label="切换接单状态"><span id="nodeSettingsIntakeState">OPEN</span></button><span id="nodeSettingsIntakeHint" class="residentMenuIntakeHint"></span></section></div>
-                <div class="residentMenuLineage"><span id="nodeLineageIdentityReadout"></span><button class="portalButton is-compact" id="transferNodeBtn" type="button" aria-expanded="false" aria-controls="nodeTransferFields">Move</button></div>
+                <div class="residentMenuIdRow"><code id="nodeResidentIdentityReadout"></code><section id="nodeSettingsIntake"><span>接单状态</span><button class="portalButton is-compact residentMenuToggle" id="nodeSettingsIntakeToggle" type="button" aria-label="切换接单状态"><span id="nodeSettingsIntakeState">OPEN</span></button><span id="nodeSettingsIntakeHint" class="residentMenuIntakeHint"></span></section></div>
+                <div class="residentMenuLineage"><span id="nodeLineageIdentityReadout"></span><button class="portalButton is-compact" id="transferNodeBtn" type="button" aria-expanded="false" aria-controls="nodeTransferFields">移动</button></div>
               </div>
-              <div id="nodeTransferFields" hidden><p>转移保留 Resident 身份与会话，并迁移自有 Workspace。未保存的名称不会提交。</p><p id="nodeTransferFamily" hidden></p><label class="portalField"><span>目标 Lineage</span><select id="nodeTransferTarget" disabled><option value="">加载中…</option></select></label><p id="nodeTransferStatus" role="status"></p><button class="portalButton is-primary" id="nodeTransferConfirmBtn" type="button" disabled>确认转移</button></div>
+
             </div>
           </div>
         </div>
@@ -141,6 +140,18 @@
         <section id="nodeIdentityPanel" role="tabpanel" aria-labelledby="nodeIdentityTab">
           <div id="nodeMenuFamilySettings" hidden></div>
           <section id="nodeMenuAvatar" aria-label="Resident avatar"></section>
+          <form id="nodeSettingsForm" class="nodeSettingsForm">
+            <div id="nodeMenuRenameFields">
+              <label><span id="nodeSettingsNameLabel">Resident 名称</span><input id="nodeSettingsName" maxlength="120" required autocomplete="off" /></label>
+              <label><span>说明</span><textarea id="nodeSettingsDescription" rows="4" maxlength="8000" readonly></textarea></label>
+              <p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
+              <button id="nodeIdentitySave" class="portalButton is-primary" type="submit">保存</button>
+              <button class="portalButton" type="button" id="nodeMenuRenameCancel">取消</button>
+            </div>
+          </form>
+          <div class="residentMenuBasicLineage"><span id="nodeBasicLineage"></span><button class="portalButton is-compact" id="nodeBasicMove" type="button">移动</button></div>
+          <div id="nodeTransferFields" hidden><p>转移保留 Resident 身份与会话，并迁移自有 Workspace。未保存的名称不会提交。</p><p id="nodeTransferFamily" hidden></p><label class="portalField"><span>目标 Lineage</span><select id="nodeTransferTarget" disabled><option value="">加载中…</option></select></label><p id="nodeTransferStatus" role="status"></p><button class="portalButton is-primary" id="nodeTransferConfirmBtn" type="button" disabled>确认转移</button></div>
+          <section class="residentMenuDanger"><h3>危险区</h3><button class="portalButton is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
         </section>
         <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab" hidden>
           <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
@@ -149,10 +160,8 @@
         <section id="nodeReportingPanel" role="tabpanel" aria-labelledby="nodeReportingTab" hidden>
           <section id="nodeMenuReporting" aria-label="汇报设置"></section>
         </section>
-        <form id="nodeSettingsForm" hidden></form>
         </div>
         </div>
-        <div class="portalDetailFooter nodeSettingsFooter residentMenuFooter" data-portal-detail-footer><button class="portalButton is-danger" id="removeNodeBtn" type="button">删除节点</button></div>
       </section>
     </div>`;
     const modal = host.firstElementChild;
@@ -192,6 +201,7 @@
       loadNodeDuties: (...args) => loadNodeDuties(...args),
       loadNodeJournal: (...args) => loadNodeJournal(...args),
       loadNodeMemory: (...args) => loadNodeMemory(...args),
+      confirmIdentityLeave: (...args) => confirmIdentityLeave(...args),
       loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args),
       loadNodeMenuReporting: (...args) => loadNodeMenuReporting(...args),
       renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeResidentId,
@@ -199,7 +209,7 @@
     });
 
     const {
-      disposeNodeMenu, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
+      disposeNodeMenu, confirmIdentityLeave, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
       removeDeletedResidents, submitNodeSettings, updateIntake,
     } = menuPart("PortalResidentMenuResident").createResident({
       $id, changed, dialog, disposeFamilySettings: (...args) => disposeFamilySettings(...args), disposeNodeEditor,
