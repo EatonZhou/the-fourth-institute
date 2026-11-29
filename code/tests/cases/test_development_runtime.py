@@ -33,6 +33,9 @@ def write_pair(root):
 class PairedRuntimeTest(unittest.TestCase):
     def setUp(self):
         # Unit activation tests never run host maintenance or service control.
+        check_patch = patch.object(paired, 'check_isa_name_migration')
+        check_patch.start()
+        self.addCleanup(check_patch.stop)
         self.apply_patch = patch.object(paired, 'apply_isa_name_migration')
         self.apply = self.apply_patch.start()
         self.addCleanup(self.apply_patch.stop)
@@ -350,6 +353,26 @@ if __name__ == "__main__":
 
 
 class ExplicitCutoverTest(unittest.TestCase):
+    def test_preflight_failure_preserves_services_and_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pair(Path(directory))
+            manifest = paired.load(root)
+            generation = manifest.deployment_runtime('release') / 'generation.env'
+            generation.parent.mkdir(parents=True, exist_ok=True)
+            generation.write_text('PORTAL_BUILD_ID=existing\n')
+            with patch.object(paired, 'runtime_python', return_value=Path('/owner/python')), \
+                 patch.object(paired, 'management_env', return_value={}), \
+                 patch.object(paired.subprocess, 'run', side_effect=subprocess.CalledProcessError(2, 'check')) as run, \
+                 patch.object(paired, 'control') as control:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    paired.activate(root, ['code/management_portal/society_service/server.py'], 'incoming')
+            control.assert_not_called()
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0][-1], '--check-isa-name-migration')
+            self.assertEqual(run.call_args.kwargs['cwd'], manifest.service_code('society'))
+            self.assertTrue(run.call_args.kwargs['check'])
+            self.assertEqual(generation.read_text(), 'PORTAL_BUILD_ID=existing\n')
+
     def test_stop_apply_restart_order_and_failure(self):
         for failure in (None, 'resource', 'apply', 'worker'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
@@ -370,7 +393,8 @@ class ExplicitCutoverTest(unittest.TestCase):
                     calls.append(('apply',))
                     if failure == 'apply':
                         raise RuntimeError('blocked Effect')
-                with patch.object(paired, 'control', side_effect=control), \
+                with patch.object(paired, 'check_isa_name_migration', side_effect=lambda _: calls.append(('check',))), \
+                     patch.object(paired, 'control', side_effect=control), \
                      patch.object(paired, 'apply_isa_name_migration', side_effect=apply), \
                      patch.object(paired, 'health', return_value={'ok': True}) as health:
                     if failure:
@@ -382,6 +406,7 @@ class ExplicitCutoverTest(unittest.TestCase):
                     else:
                         paired.activate(root, ['code/scripts/tfi_development_runtime.py'], 'cutover')
                         apply_at = calls.index(('apply',))
+                        self.assertLess(calls.index(('check',)), min(i for i,c in enumerate(calls) if c[0]=='stop'))
                         self.assertLess(max(i for i,c in enumerate(calls) if c[0]=='stop'), apply_at)
                         self.assertLess(calls.index(('restart','tfi-fixture-resource.service')), apply_at)
                         self.assertLess(apply_at, min(i for i,c in enumerate(calls) if c[0]=='restart' and c[1]!='tfi-fixture-resource.service'))
@@ -393,6 +418,7 @@ class ExplicitCutoverTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
             with patch.object(paired, 'control', return_value='process') as control, \
+                 patch.object(paired, 'check_isa_name_migration'), \
                  patch.object(paired, 'apply_isa_name_migration') as apply:
                 with self.assertRaisesRegex(RuntimeError, 'KillMode'):
                     paired.activate(root, [], 'initial', initial=True)
@@ -419,10 +445,12 @@ class ExplicitCutoverTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
             with patch.object(paired, 'affected', return_value=['worker']), \
+                 patch.object(paired, 'check_isa_name_migration') as check, \
                  patch.object(paired, 'control', return_value='') as control, \
                  patch.object(paired, 'apply_isa_name_migration') as apply, \
                  patch.object(paired, 'health', return_value={'ok': True}):
                 result = paired.activate(root, ['code/management_portal/execution/worker_manager.py'], 'ordinary')
+            check.assert_not_called()
             apply.assert_not_called()
             self.assertEqual(result['quiesced'], [])
             self.assertIn(unittest.mock.call('kill','--kill-whom=main','--signal=HUP','tfi-fixture-worker.service'), control.call_args_list)

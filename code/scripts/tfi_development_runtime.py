@@ -302,14 +302,22 @@ def require_stopped(unit):
         raise RuntimeError('Persistent cutover writer has not fully exited: ' + unit)
 
 
-def apply_isa_name_migration(manifest):
-    """Explicit owner maintenance, only after the activation stop barrier."""
+def _run_isa_maintenance(manifest, option):
     code = manifest.service_code('society')
     env = {**management_env(), **manifest.service_environment('society')}
     env['PYTHONPATH'] = str(code)
     subprocess.run([str(runtime_python(code)), '-m',
-                    'management_portal.society_service.server', '--apply-isa-name-migration'],
+                    'management_portal.society_service.server', option],
                    cwd=code, env=env, check=True)
+
+
+def check_isa_name_migration(manifest):
+    _run_isa_maintenance(manifest, '--check-isa-name-migration')
+
+
+def apply_isa_name_migration(manifest):
+    """Explicit owner maintenance, only after the activation stop barrier."""
+    _run_isa_maintenance(manifest, '--apply-isa-name-migration')
 
 
 def activate(root, paths, commit, *, initial=False):
@@ -321,6 +329,10 @@ def activate(root, paths, commit, *, initial=False):
                              for path in paths)
     components = (list((*managed, "web", "dev-web", "gateway")) if cutover
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
+    # Run the incoming Society code against a read-only snapshot while ingress is live.
+    # The migration owner checks again after quiescing to catch intervening changes.
+    if cutover:
+        check_isa_name_migration(manifest)
     # Code activation never stops PostgreSQL, NATS or provider account services.
     if components:
         manifest.deployment_runtime('release').mkdir(parents=True, exist_ok=True)
