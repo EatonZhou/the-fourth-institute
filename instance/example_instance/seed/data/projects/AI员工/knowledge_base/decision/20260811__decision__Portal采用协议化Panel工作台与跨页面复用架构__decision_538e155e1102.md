@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 21
+  number: 22
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-14T09:00:42Z"
+  updated_at: "2026-11-29T05:06:56Z"
   updated_by:
     user: ""
-    agent: "resident_84b50e9a69e6"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -45,7 +45,7 @@ Portal 的复杂页面用 **Workbench（工作台）** 把聊天、导航、预�
 - **面板实例**：某种面板在某个 Workbench 中的一次具名使用。实例有自己的 ID、自己的 DOM 根节点和可选的资源绑定。
 - **面板运行对象（runtime）**：创建函数为一个实例返回的对象。它接收生命周期通知，维护面板内部的交互，并在结束时释放资源。
 
-Workbench 交给面板的 **运行上下文（runtime context）** 是面板读写共享选择、查找同一工作台中其他面板和执行命令的入口。保存面板状态时，Workbench 把状态装进一个 **持久化封套**，记录它来自哪种面板、按哪个格式版本编码。
+Workbench 交给面板的 **运行上下文（runtime context）** 是面板读写共享选择、查找同一工作台中其他面板和执行命令的入口。保存面板状态时，Workbench 把状态装进一个 **持久化封套**，记录来源面板类型、可选的格式说明和局部状态值。
 
 ## 登记 Panel Package
 
@@ -54,7 +54,7 @@ Workbench 交给面板的 **运行上下文（runtime context）** 是面板读�
 | 字段 | 含义与约束 |
 |---|---|
 | `type` | 必填，稳定、全局唯一的面板类型（也可以写作 `id`） |
-| `version` | 正整数，面板包实现的版本 |
+| `version` | 可选的实现标记，不参与登记准入、能力或局部状态恢复判定 |
 | `presentation.title`、`presentation.icon` | 用户看到的标题和图标，都必填 |
 | `sizing.minWidth`、`sizing.minHeight` | 正数；登记后最小宽度至少 120，最小高度至少 100 |
 | `instances` | `single`（一个工作台中只有一个）或 `multiple` |
@@ -62,13 +62,13 @@ Workbench 交给面板的 **运行上下文（runtime context）** 是面板读�
 | `behavior` | 必填对象，声明能否隐藏、折叠、移动、关闭和是否锁定位置 |
 | `context.channels` | 字符串数组，声明面板关心的共享选择通道；`*` 表示全部 |
 | `commands` | 可选命令数组；每项必须有非空 `id` 和可调用的 `execute` |
-| `persistence.schemaVersion` | 正整数，局部状态的编码版本 |
+| `persistence.schemaVersion` | 可选的格式说明，不代替实际结构验证，也不是恢复条件 |
 | `create` | 为每个实例创建运行对象的函数 |
 | `component` | 可选，面板对应的组件名称 |
 
 规则：
 
-- `persistence` 只能包含 `schemaVersion`、`serialize` 和 `restore`，出现其他字段时整个包登记失败。
+- `persistence` 是可选对象，只能包含可选的 `schemaVersion`、`serialize` 和 `restore`；声明的回调须为函数，出现未知字段或非法回调时整个包登记失败。`version` 与 `persistence.schemaVersion` 的存在、值和格式不参与登记或恢复判定。
 - 能力和通道去掉重复项。任一命令无效时整个包登记失败；命令可以声明 `capability`，它必须出现在包的 `capabilities` 中。
 - `behavior` 中 `canHide`、`canCollapse`、`canMove` 默认开启，只有显式写 `false` 才关闭；`closable` 和 `locked` 只有显式写 `true` 才开启。Workbench 按这份合同生成操作入口并限制布局修改；实例描述只能在此基础上进一步收紧，不能放宽。
 - 登记成功后返回冻结的合同对象，外观、尺寸、能力、通道、命令和保存设置都变为只读。
@@ -132,7 +132,7 @@ connect → restore（有可恢复状态时）→ setContext → show
 | 方法 | 何时调用、做什么 |
 |---|---|
 | `connect(context)` | 实例启动时调用一次；建立共享选择、命令和外部适配器的关系 |
-| `restore(value, context)` | 包声明了 `restore` 能力、且存在格式版本完全一致的保存状态时调用；只收到包已经检查过的值 |
+| `restore(value, context)` | 包声明了 `restore` 能力，保存状态属于同一面板类型且当前读取函数接受其实际字段时调用 |
 | `setContext(values, context, change)` | 启动时调用一次；之后在面板关心的通道真正变化时调用。`values` 只包含面板关心的通道 |
 | `show(context)` | 实例进入可见集合时调用 |
 | `hide(context)` | 实例离开可见集合时调用 |
@@ -206,14 +206,14 @@ Workbench 在页面离开（`pagehide`）和布局变化时保存状态。对每
 {
   packageType,     // 面板包类型
   packageVersion,  // 保存时的面板包实现版本
-  schemaVersion,   // value 的编码版本
+  schemaVersion,   // 可选的格式说明，不参与恢复判定
   value            // 经过可选的 persistence.serialize 处理后的状态
 }
 ```
 
 封套不授予任何资源的读取或写入权限。
 
-恢复时，Workbench 依次检查：面板包声明了 `restore` 能力 → 封套的 `packageType` 与当前实例的面板包一致 → `schemaVersion` 与当前面板包完全相等 → 可选的 `persistence.restore(value, meta)` 返回了值 → 调用运行对象的 `restore`。任何一步不满足时只放弃这个实例的局部状态，其他面板和布局照常恢复。Workbench 不做格式迁移；需要保留旧状态时，由独立工具在加载前转换。
+恢复时，Workbench 按自有面板 ID 读取局部状态，依次检查：面板包声明了 `restore` 能力 → 封套的 `packageType` 与当前实例的面板包一致 → 可选的 `persistence.restore(value, meta)` 按当前实际结构读取并返回值 → 调用运行对象的 `restore`。宿主和封套的格式标签缺失或改变，不影响恢复；面板包实现标记也不作为恢复条件。面板仍负责验证业务身份、字段和资源范围，源码草稿恢复还须保留原文与内容指纹的冲突检查。实际结构不满足时只放弃该实例无法解释的局部值，其他面板和布局照常恢复；不以旧标签猜测数据，也不改变其他实例的状态。真实旧结构的转换由独立维护工具完成，不在普通加载中执行旧结构的兼容分支。
 
 动态实例描述和局部状态是两层数据。只有 `restoreOnReload` 的实例会记下类型、ID、标题、图标、资源绑定和锁定状态（位置另存）；重新载入时 Workbench 先重建这些实例，再恢复它们的局部状态。缺了其中一层时，不从另一层推测内容。
 
@@ -226,7 +226,7 @@ Workbench 在页面离开（`pagehide`）和布局变化时保存状态。对每
 5. 运行对象用 `snapshot` 只保存可以恢复的局部状态；正文和权限通过领域接口重新读取。
 6. 运行对象在 `disconnect` 和 `destroy` 中释放订阅、进行中的请求、临时 URL 和 DOM。
 
-新增一种面板就新增一个面板包；改布局改 Workbench；改变局部状态的编码就提高该面板包的 `schemaVersion` 并更新保存和恢复函数；改变聊天、预览或导航的行为就修改对应的运行对象。这样一处机制的变化不会牵动无关的面板。
+新增一种面板就新增一个面板包；改布局改 Workbench；改变局部状态结构就更新保存和恢复函数及其字段校验；改变聊天、预览或导航的行为就修改对应的运行对象。这样一处机制的变化不会牵动无关的面板。
 
 ## 样式边界
 

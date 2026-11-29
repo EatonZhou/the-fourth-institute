@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 20
+  number: 21
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-14T08:28:08Z"
+  updated_at: "2026-11-29T05:06:56Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -96,7 +96,7 @@ Notice Board 的帖子详情和发帖表单以对话框的形式覆盖在页面�
 Home 的布局使用 Portal 共享的工作台组件 Workbench（decision_538e155e1102）。Workbench 把页面分成可以拖动、分栏、组成标签组、折叠和隐藏的面板，并按用户保存布局。Home 有两层 Workbench：外层排列三个一级区域，每个一级区域内部再用一个 Workbench 排列自己的子面板。
 
 - **用户可以自由调整两层布局。** 拖动面板标签可以改变分栏或组成标签组，拖动分隔条可以改变大小；面板可以折叠或隐藏，隐藏的面板可以从布局菜单恢复。隐藏只影响显示，不删除任何数据。
-- **首次进入且当前用户没有保存布局时使用“账号与用量”布局。** 外层只显示 Agent Status；内部 AI Activity & Accounts 在上、Usage Attribution 在下，GPU / Disk Resources 和 Scheduled & Triggered 隐藏。Get Me Aligned 和 My Pulse / Publish 两个一级区域隐藏，可从布局菜单恢复。已保存的两层布局继续优先恢复，不因默认预设调整而重置。
+- **首次进入且当前用户没有保存布局时使用“账号与用量”布局。** 外层只显示 Agent Status；内部 AI Activity & Accounts 在上、Usage Attribution 在下，GPU / Disk Resources 和 Scheduled & Triggered 隐藏。Get Me Aligned 和 My Pulse / Publish 两个一级区域隐藏，可从布局菜单恢复。已保存的两层布局继续优先恢复，不因默认预设调整而重置。未加入已有布局的可选面板按默认可见性处理；保存布局中的可选面板、折叠项及显式隐藏选择，以实际布局字段为准。
 - **外层布局菜单提供五个预设布局。** “每日概览”和“账号与用量”同时设置外层和相关一级区域的内部布局，其余三个只改变外层排列，一级区域内部保持原样：
 
   | 预设 | 外层排列 | 同时设置的内部布局 |
@@ -116,7 +116,7 @@ Home 的布局使用 Portal 共享的工作台组件 Workbench（decision_538e15
 
 “对话与展示”按 Home 现有组件机制提供，遵循 decision_b12782e7f490。它不进入首次访问的默认布局，不重置已有保存布局；用户从组件入口或明确的深链接打开。组件可展开，再返回原有 Home 布局，个人门面与右侧当前文档、汇报和地图保持连续。
 
-右侧切换历史、固定及异步结果归该组件所有；Preview 与 Document Session 管理阅读和草稿，地图与线头沿用各自领域模型和原生操作。Home 不复制这些领域的状态、权限和保存规则。组件首次可见才初始化，隐藏时保留实例并按各自刷新合同暂停可见性工作。
+右侧切换历史、固定及异步结果归该组件所有；Preview 与 Document Session 管理阅读和草稿，地图与线头沿用各自领域模型和原生操作。Home 不复制这些领域的状态、权限和保存规则。组件首次可见才初始化，隐藏时保留实例并按各自刷新合同暂停可见性工作。刷新后，展示区按当前账户和页面状态事务恢复结构合法的导航描述及固定状态，格式说明不参与判定。历史条目在用户选中后才读取目标内容，草稿和冲突处理继续由资源编辑会话负责。
 
 ## 加载与刷新
 
