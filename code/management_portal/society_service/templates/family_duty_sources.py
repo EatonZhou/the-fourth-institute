@@ -16,6 +16,20 @@ ORGANIZATION_TITLES = {
     'summary_registration': '成员做完一轮而没有登记工作摘要时，提醒该成员补登记',
     'role_intake_assurance': '门面开放期间 Router 或 Steward 关闭接单时，自动重新打开，保证门面请求始终有人承接',
 }
+DUTY_NAMES = {
+    'route': '路由',
+    'queue': '队列整理',
+    'summary': '摘要归纳',
+    'review': '周期回顾',
+    'organization': '组织变化',
+    'info_forward': '背景转达',
+    'recruit': '招募承接',
+    'route_review': '路由复核',
+    'recovery': '故障恢复',
+    'quota': '额度调度',
+    'summary_registration': '摘要登记提醒',
+    'role_intake_assurance': '角色接单保障',
+}
 RESIDENTS = ('facade', 'router', 'steward')
 TOKEN = re.compile(r'\{\{organization\.([A-Za-z_][A-Za-z0-9_]*)\}\}')
 WIRE_KINDS = {'route', 'watch', 'target', 'attach'}
@@ -183,7 +197,7 @@ def definitions():
             if task=='queue':
                 draft['components'][0]['config']['queue_length_threshold']='{{param.queue_length_threshold}}'
             yield {'template_id':template_id(key), 'builtin_key':key, 'kind':'structure','category':'structure',
-                   'title':'周期组织回顾' if task=='review' else title,'description':title,
+                   'title':DUTY_NAMES[task],'description':title,
                    'targets':['resident'],'parameters':specs,'body':draft}
 
 

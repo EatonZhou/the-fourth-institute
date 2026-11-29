@@ -100,13 +100,19 @@
         inspector.hidden = false;
         select.value = key;
         const row = rows().find(row => row.key === key);
-        const binding = node?._template_binding || window.LineageTemplateGraph.bindings(projection.body)[key];
-        if(binding){inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(row?.title || binding.key)}</h3><dl class="templateBindingInfo">${[['绑定 key',binding.key],['类型',binding.type],['方向',binding.direction],['数量',binding.cardinality],['必需',binding.required?t('是'):t('否')]].map(([label,value])=>`<dt>${esc(t(label))}</dt><dd>${esc(value)}</dd>`).join('')}</dl>`;return;}
-        const resident=projection.body.presentation?.residents?.[key];
         const duty=activeDuty();
+        const interactions=projection.body.presentation?.interactions || [];
+        const selectedHandoff=interactions.find(edge=>edge.key===key && edge.duty);
+        const handoffs=interactions.filter(edge=>edge.duty && (!duty || duty.key==='route' || duty.key===edge.duty) &&
+          (edge.source===key || edge.target===key || (selectedHandoff && edge.source===selectedHandoff.source && edge.target===selectedHandoff.target)));
+        const handoffList=handoffs.length?`<h4>${esc(t('职责交接'))}</h4><ul data-duty-handoffs>${handoffs.map(edge=>
+          `<li>${esc(edge.label)}</li>`).join('')}</ul>`:'';
+        const binding = node?._template_binding || window.LineageTemplateGraph.bindings(projection.body)[key];
+        if(binding){inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(row?.title || binding.key)}</h3><dl class="templateBindingInfo">${[['绑定 key',binding.key],['类型',binding.type],['方向',binding.direction],['数量',binding.cardinality],['必需',binding.required?t('是'):t('否')]].map(([label,value])=>`<dt>${esc(t(label))}</dt><dd>${esc(value)}</dd>`).join('')}</dl>${handoffList}`;return;}
+        const resident=projection.body.presentation?.residents?.[key];
         if(resident){
           const instructions=(duty?.instructions || []).map(name=>`<li><code>${esc(name)}</code></li>`).join('');
-          inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(resident.title)}</h3><button type="button" class="portalButton" data-open-template-menu="${esc(key)}">${esc(t('打开模板 Resident 菜单'))}</button>${instructions?`<h4>${esc(t('指南中的指令'))}</h4><ul>${instructions}</ul>`:''}`;return;
+          inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(resident.title)}</h3><button type="button" class="portalButton" data-open-template-menu="${esc(key)}">${esc(t('打开模板 Resident 菜单'))}</button>${instructions?`<h4>${esc(t('指南中的指令'))}</h4><ul>${instructions}</ul>`:''}${handoffList}`;return;
         }
         const controls = key ? projection.controls[key] || [] : duty
           ? Object.values(projection.controls).flat().filter(control=>control.parameter_duty===duty.key)
@@ -122,7 +128,7 @@
           }
           const schema = schemas.find(schema => schema.name === control.field);
           return schema ? field(schema, draft.body[schema.name], `data-body-field="${esc(schema.name)}" data-field-type="${esc(schema.type)}"`) : '';
-        }).join('') + (row ? `<p class="templateHelp">${esc(t('连线与运行脚本由 Family 维护；这里的配置随模板保存，施加时生成对应运行图。'))}</p><details><summary>${esc(t('实际配置'))}</summary><pre>${esc(JSON.stringify(row.config || row, null, 2))}</pre></details>` : '');
+        }).join('') + handoffList + (row ? `<p class="templateHelp">${esc(t('连线与运行脚本由 Family 维护；这里的配置随模板保存，施加时生成对应运行图。'))}</p><details><summary>${esc(t('实际配置'))}</summary><pre>${esc(JSON.stringify(row.config || row, null, 2))}</pre></details>` : '');
       }
       inspector.addEventListener('input', event => {
         const parameter=event.target.closest('[data-duty-parameter]');
@@ -168,14 +174,14 @@
         viewState.selectedDuty=selectedDuty;
         inspector.hidden=true;inspector.innerHTML='';
         const index=duty?dutyRows(owner).indexOf(duty):-1;
-        breadcrumb.textContent=duty?`${metadata(owner).title} › ${duty.title}`:'';
+        breadcrumb.textContent=duty?`${metadata(owner).title} › ${duty.short_title || duty.title}`:'';
         back.hidden=previous.hidden=next.hidden=!duty;
         previous.disabled=index<=0;next.disabled=!duty||index===dutyRows(owner).length-1;
         editDuty.hidden=!duty?.template_id || draft.builtin_key==='store_preview';
         select.hidden=!!duty;
         const byDuty=viewState.duties ||= {};
         const camera=duty?(byDuty[JSON.stringify([owner,duty.key])] ||= {}):viewState;
-        const local=duty?[...(owner==='@organization'?[]:[owner]),...(duty.members || []),...(duty.incoming || [])]:null;
+        const local=duty?window.LineageTemplateGraph.dutyScope(owner,duty):null;
         editorState.graph=window.LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),body:()=>projection.body,
           workshop:true,readOnly:true,viewState:camera,scope:()=>local,onSelect:inspect,onOpenResident:openMenu,
           onOpenDuty:openDuty,residentInfo:metadata});

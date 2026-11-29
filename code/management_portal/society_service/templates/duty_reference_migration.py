@@ -7,6 +7,23 @@ from .registry import now, template_id
 MARKER = 'family_duty_references_v30'
 
 
+def refresh_titles(rows, definitions):
+    """Rename the old builtin defaults without resetting edited template fields."""
+    for definition in definitions:
+        if definition['kind'] != 'structure' or 'organization' not in definition['body']:
+            continue
+        previous = rows.get(definition['template_id'])
+        if not previous or previous.get('builtin_key') != definition['builtin_key']:
+            continue
+        old_title = '周期组织回顾' if definition['builtin_key'] == 'family_review' else definition['description']
+        if previous['title'] != old_title:
+            continue
+        stock = previous.get('builtin_source') == persistence.content_hash(previous)
+        previous.update(title=definition['title'], version=previous['version'] + 1, updated_at=now(), updated_by='portal')
+        if stock:
+            previous['builtin_source'] = persistence.content_hash(previous)
+
+
 def migrate(connection, rows, installed, definitions):
     if MARKER in installed:
         return

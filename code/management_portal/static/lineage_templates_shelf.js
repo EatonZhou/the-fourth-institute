@@ -14,6 +14,8 @@
   };
   const storeGroupFor = item => ({duties:'duty',roles:'role',organizations:'organization',errands:'task'})[groupFor(item)];
   const RECIPE_KINDS = new Set(['familize','role']);
+  const familyDuty = item => item.kind==='structure' && item.body?.organization;
+  const familyBuiltin = item => !!(item.builtin_key && familyDuty(item));
   const ERRAND_SKETCHES = Object.freeze({
     plan: '<rect class="templateThumbnailNode" x="24" y="22" width="52" height="42" rx="3"/><path class="templateThumbnailWire" d="m32 35 3 3 5-7m-8 20 3 3 5-7m7-11h20m-20 15h16"/>',
     prompt: '<path class="templateThumbnailNode" d="M24 22h52v30H49L34 64V52H24z"/><path class="templateThumbnailWire" d="M34 33h32m-32 9h22"/>',
@@ -26,7 +28,18 @@
   ]);
   const OPTIONAL = Object.freeze(['canvas', 'getContext', 'request', 'resolveTarget', 'shelf', 'toast']);
   function thumbnail(item, body) {
-    if(item.kind==='structure')return window.LineageTemplateGraph.thumbnail(item.body || {});
+    if(item.kind==='structure'){
+      if(body?.presentation && familyDuty(item)){
+        const {holder,task}=item.body.organization;
+        const resident=Object.values(body.presentation.residents || {}).find(row=>row.role_key===holder);
+        const duty=resident?.duties?.find(row=>row.key===task);
+        if(duty?.incoming?.length){
+          const graph=window.LineageTemplateGraph;
+          return graph.thumbnail(body,graph.dutyScope(resident.key,duty));
+        }
+      }
+      return window.LineageTemplateGraph.thumbnail(item.body || {});
+    }
     if(RECIPE_KINDS.has(item.kind)){
       const projection=body || item.editor?.graph?.body;
       if(projection)return window.LineageTemplateGraph.thumbnail(projection);
@@ -41,6 +54,11 @@
   let catalog = {templates:[], kinds:[]}, pending = null, epoch = 0, catalogAbort = null;
   const catalogUser = () => window.PortalIdentity?.username() || '';
   const bodyOf = item => item.kind==='structure' ? item.body : projections.get(item.template_id)?.body;
+  function thumbnailSource(item) {
+    if(RECIPE_KINDS.has(item.kind))return item;
+    if(!familyDuty(item) || item.body.components?.length || item.body.wires?.length)return null;
+    return catalog.templates.find(role=>role.builtin_key && role.kind==='role' && role.body.role_key===item.body.organization.holder);
+  }
   function readProjection(item,request) {
     const id=item.template_id;
     if(projections.has(id))return projections.get(id).promise;
@@ -150,24 +168,27 @@
       shelf.classList.toggle('templateShelfIcons', !!config.iconOnly);
       shelf.innerHTML = GROUPS.map(group => {
         const rows = visible.filter(item => (item.toolbox_group || groupFor(item)) === group.key);
+        if(group.key==='duties')rows.sort((a,b)=>Number(familyBuiltin(b))-Number(familyBuiltin(a)));
         const cards = rows.map(item => `<div class="templateTileWrap"><button type="button" class="templateTile" draggable="true"
           data-template-id="${esc(item.template_id)}" aria-label="${esc(t(item.title))}"
           data-portal-tooltip-placement="right"
           aria-current="${item.template_id === config.selectedTemplate?.()}"
-          data-portal-tooltip="${esc([t(item.title),t(item.description)].filter(Boolean).join(' — '))}">
-          ${thumbnail(item,bodyOf(item))}<span class="templateTileTitle">${esc(t(item.title))}</span></button>${item.store_status?.has_update ? `<button type="button" class="templateUpdateBadge portalButton is-compact" data-store-update="${esc(item.template_id)}" aria-label="${esc(t('有更新'))}">${esc(config.iconOnly ? '↑' : t('有更新'))}</button>` : ''}</div>`).join('');
+          data-portal-tooltip="${esc(familyDuty(item)?t(item.title):[t(item.title),t(item.description)].filter(Boolean).join(' — '))}">
+          ${thumbnail(item,bodyOf(thumbnailSource(item) || item))}<span class="templateTileTitle">${esc(t(item.title))}</span></button>${item.store_status?.has_update ? `<button type="button" class="templateUpdateBadge portalButton is-compact" data-store-update="${esc(item.template_id)}" aria-label="${esc(t('有更新'))}">${esc(config.iconOnly ? '↑' : t('有更新'))}</button>` : ''}</div>`).join('');
         return `<section class="templateToolboxGroup" data-toolbox-group="${group.key}"><h4>${config.collapsible ? `<button type="button" class="portalButton is-quiet is-compact" data-toolbox-collapse="${group.key}" aria-expanded="${!collapsed.has(group.key)}"><span data-portal-icon="chevron-${collapsed.has(group.key) ? 'right' : 'down'}" aria-hidden="true"></span>${esc(t(group.label))}</button>` : esc(t(group.label))}</h4>${
           rows.length ? `<div class="templateToolboxCards" ${collapsed.has(group.key) ? 'hidden' : ''}>${cards}</div>`
             : config.iconOnly ? '' : `<p class="templateEmpty">${esc(t(group.key === 'roles' ? '还没有角色模板' : '暂无模板'))}</p>`}</section>`;
       }).join('');
-      for(const item of visible.filter(item=>RECIPE_KINDS.has(item.kind))){
+      for(const item of visible){
+        const source=thumbnailSource(item);
+        if(!source)continue;
         const tile=shelf.querySelector(`[data-template-id="${CSS.escape(item.template_id)}"]`);
         const placeholder=tile?.querySelector('.templateThumbnail');
-        const existing=bodyOf(item);
+        const existing=bodyOf(source);
         if(existing){if(item.kind==='role')bindRoleDuties(item,tile,existing);continue;}
         const owner=epoch;
         // Replace only the picture: card focus, selection and drag targets stay put.
-        void readProjection(item,request).then(body=>{
+        void readProjection(source,request).then(body=>{
           if(body && owner===epoch && placeholder?.isConnected){
             placeholder.outerHTML=thumbnail(item,body);
             if(item.kind==='role')bindRoleDuties(item,tile,body);

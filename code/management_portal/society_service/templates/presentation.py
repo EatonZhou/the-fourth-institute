@@ -6,6 +6,7 @@ the hierarchy only declares which owned nodes a Resident menu can unfold.
 import re
 
 from . import structure_layout
+from .family_duty_sources import DUTY_NAMES
 
 
 def trigger_label(key):
@@ -48,6 +49,20 @@ def task_entries(body, block):
 
 
 def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role_key='', duty=False):
+    from .persistence import get_persisted
+
+    snapshots = (source or {}).get('body', {}).get('duty_snapshots', {})
+    template_titles = {}
+
+    def name_duty(item):
+        identity = item.get('template_id')
+        if identity and identity not in template_titles:
+            try:
+                template_titles[identity] = (snapshots.get(identity) or get_persisted(identity))['title']
+            except KeyError:
+                template_titles[identity] = ''
+        item['short_title'] = template_titles.get(identity) or DUTY_NAMES.get(item['key'], item['title'])
+
     graph = projection['body']
     visible = {r['key'] for section in ('roles', 'components') for r in graph[section]}
     residents, bindings, owners = {}, {}, {}
@@ -160,6 +175,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
             used.setdefault('binding_family',[]).append({'component':'steward_resident','path':'DispatchFamilyTask.summary','purpose':'交接自摘要登记提醒'})
     for resident in residents.values():
         for item in resident['duties']:
+            name_duty(item)
             item['trigger'] = trigger_label(item['key'])
             if item['key'] in {'recruit','route_review','quota','info_forward'}:
                 from management_portal.hatg.catalog import instruction_catalog
@@ -184,6 +200,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
             if record:
                 item.update(title=record['title'],template_id=record['template_id'],
                             members=[keys[e['id']] for e in record['elements'] if e['id'] in keys])
+            name_duty(item)
             prefixes=('watch_member_done:',) if item['key']=='summary_registration' else ('watch_role_intake:',)
             item['members'] = [k for k in all_keys if k in item['members'] or k.startswith(prefixes)]
             for key in item['members']:
@@ -237,7 +254,8 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
         if effect not in bound_effects or effect not in visible or target not in visible:
             continue
         edge='action:'+effect+':'+task
-        interactions.append({'key':edge,'source':effect,'target':target,'label':link['label'],'kind':'target'})
+        task_name = DUTY_NAMES[task]
+        interactions.append({'key':edge,'source':effect,'target':target,'label':task_name,'kind':'target','duty':task})
         for record in residents.get(target,{}).get('duties',[]):
             if record['key']==task:
                 record.setdefault('incoming',[]).append(edge)
@@ -250,7 +268,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
             bindings['facade_resident']={'key':'facade','type':'resident','direction':'out','cardinality':'one','required':True}
         edge='action:facade:info_forward'
         interactions.append({'key':edge,'source':'facade_resident','target':'steward_resident',
-                             'label':'告知分发','kind':'target'})
+                             'label':DUTY_NAMES['info_forward'],'kind':'target','duty':'info_forward'})
         forward['incoming']=[edge]
     if role_key:
         from .. import family_roles

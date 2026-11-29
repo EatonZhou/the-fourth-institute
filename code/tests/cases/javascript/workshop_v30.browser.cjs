@@ -31,16 +31,30 @@ fs.mkdirSync(folder,{recursive:true});
     await screenshot('blank-draft');
     const resolve=key=>page.evaluate(key=>catalog.find(row=>row.builtin_key===key).template_id,key);
     const open=async key=>page.evaluate(id=>workshop.openTemplate(id),await resolve(key));
+    const library=root.locator('[data-workshop-library]');
+    const dutyIds=await page.evaluate(()=>catalog.filter(row=>row.builtin_key && row.body?.organization?.task).map(row=>row.template_id));
+    const sortedTiles=await library.locator('[data-toolbox-group="duties"] [data-template-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.templateId));
+    assert.deepEqual(sortedTiles.slice(0,dutyIds.length).sort(),dutyIds.sort());
+    const routeCard=library.locator(`[data-template-id="${await resolve('family_duty_route')}"]`);
+    assert.equal(await routeCard.getAttribute('data-portal-tooltip'),'路由');
+    for(const task of ['recruit','route_review','quota','info_forward']){
+      const id=await resolve('family_duty_'+task);
+      const preview=library.locator(`[data-template-id="${id}"] .templateThumbnail`);
+      await preview.locator('.templateThumbnailWire').first().waitFor({state:'attached'});
+      assert.ok(await preview.locator('.templateThumbnailNode circle').count());
+      if(task!=='info_forward')assert.ok(await preview.locator('.templateThumbnailNode rect').count());
+    }
     const router=await resolve('family_role_router');
     const tile=root.locator(`[data-workshop-library] [data-template-id="${router}"]`);
     await tile.locator('.templateThumbnailNode').first().waitFor({state:'attached'});
     await tile.hover();
     const hover=page.locator('.templateDutySummary:visible').filter({has:page.locator('[data-shelf-duty="route"]')});
     await hover.waitFor();
+    assert.equal(await hover.locator('[data-shelf-duty="route"]').innerText(),'门面收到消息后，将消息路由到最合适的成员处');
     await page.screenshot({path:path.join(folder,'router-shelf-duties.png')});
     await hover.locator('[data-shelf-duty="route"]').click();
     await pathText.waitFor();
-    assert.match(await pathText.innerText(),/Router ›/);
+    assert.equal(await pathText.innerText(),'Router › 路由');
     assert.equal(await root.locator('[data-recipe-expand]').count(),0);
     const result={};
     async function capture(key){
@@ -54,12 +68,34 @@ fs.mkdirSync(folder,{recursive:true});
         await page.waitForTimeout(250);
         assert.ok(Number(await root.locator('.templateGraphCanvas').getAttribute('data-zoom'))>=.6);
         await screenshot(`${key}-${theme}-${width}`);
+        if(key==='router-route'){
+          await library.screenshot({path:path.join(folder,`library-${theme}-${width}.png`)});
+          const positions=await root.locator('.hatgNode[data-node-id]').evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>{
+            const box=node.getBoundingClientRect();
+            return [node.dataset.nodeId,{x:box.x+box.width/2,top:box.top,bottom:box.bottom}];
+          })));
+          const peer=positions.steward_resident,chain=Object.values(positions).filter(point=>point!==peer);
+          assert.ok(peer.top>Math.max(...chain.map(point=>point.bottom)));
+          const panel=await root.locator('.templateGraphCanvas').boundingBox();
+          assert.ok(Object.values(positions).every(point=>point.x>panel.x && point.x<panel.x+panel.width));
+          const links=root.locator('button.edgeLabelBtn[data-edge-id^="action:"][data-target-id="steward_resident"]');
+          const [left,right]=await Promise.all([links.nth(0).boundingBox(),links.nth(1).boundingBox()]);
+          assert.ok(left.x+left.width<=right.x || right.x+right.width<=left.x ||
+            left.y+left.height<=right.y || right.y+right.height<=left.y,'handoff labels must not overlap');
+        }
       }
       await page.setViewportSize({width:1440,height:960});
       await page.evaluate(()=>PortalTheme.setMode('auto'));
       await root.locator('[data-graph-fit]').click();
       assert.equal(await page.evaluate(()=>workshop.dirty()),false);
     }
+    const handoffs=root.locator('.hatgEdge[data-edge-id^="action:"][data-target-id="steward_resident"]');
+    assert.equal(await handoffs.count(),2);
+    const relayLabel=root.locator('button[data-edge-id^="action:route_relay:"][data-target-id="steward_resident"]');
+    assert.equal(await relayLabel.innerText(),'招募承接 · 额度调度 · 路由复核');
+    await relayLabel.click();
+    assert.deepEqual(await root.locator('[data-duty-handoffs] li').allTextContents(),['招募承接','额度调度','路由复核']);
+    await root.locator('[data-close-recipe-inspector]').click();
     await capture('router-route');
     for(const id of ['facade_inbox','router','router_resident','route_relay','member_resident']){
       assert.equal(await root.locator(`.hatgNode[data-node-id="${id}"]`).count(),1,id);

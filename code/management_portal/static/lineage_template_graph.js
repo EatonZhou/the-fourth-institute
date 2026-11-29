@@ -130,8 +130,8 @@
 
   // Toolbox/store previews use the editor's collections and topology layout,
   // without creating an interactive graph controller for every small card.
-  function thumbnail(source) {
-    if(source.presentation || source.organization)return recipeThumbnail(source);
+  function thumbnail(source, scope = null) {
+    if(source.presentation || source.organization)return recipeThumbnail(source,scope);
     const body = collections(JSON.parse(JSON.stringify(source)));
     const slots = [...body.roles.filter(item => !['new', 'fork'].includes(item.from)), ...foundNodes(body)];
     const slotKeys = new Set(slots.map(item => item.key));
@@ -175,9 +175,9 @@
     return `<svg class="templateThumbnail" viewBox="${viewBox}" aria-hidden="true">${lines}${marks}</svg>`;
   }
 
-  function recipeThumbnail(body) {
-    const graph=project(body);
-    const folded=['role','organization'].includes(body.presentation?.level);
+  function recipeThumbnail(body, scope) {
+    const graph=project(body,{scope});
+    const folded=!scope && ['role','organization'].includes(body.presentation?.level);
     const layout=arrangeGraph(graph,body.presentation,folded);
     const points=[...layout.values()].map(toPixels);
     if(!points.length)return thumbnailSvg([],[],new Map(),'0 0 100 84');
@@ -194,7 +194,7 @@
       wires.set(pair,edge);
     }
     return thumbnailSvg(graph.nodes.map(node=>({id:node.id,title:node.title,kind:node.kind,
-      resident:node.kind==='agent',slot:!!node._template_binding})),[...wires.values()],positions,'0 0 100 84');
+      resident:node.kind==='agent',slot:!!node._template_binding || !!node._template_external})),[...wires.values()],positions,'0 0 100 84');
   }
 
   function componentDetail(component) {
@@ -333,6 +333,10 @@
 
   const residentDuties = meta => meta?.duties || [];
 
+  function dutyScope(owner, duty) {
+    return [...(owner==='@organization'?[]:[owner]),...(duty.members || []),...(duty.incoming || [])];
+  }
+
   function project(body, {workshop = false, groups = [], scope = null} = {}) {
     const program = window.PortalLineageProgram;
     const source = collections(JSON.parse(JSON.stringify(body)));
@@ -379,6 +383,7 @@
     });
     graph.edges.push(...(source.presentation?.interactions || []).map(row=>({
       id:row.key,source:row.source,target:row.target,type:row.kind,label:row.label,_template_interaction:true,
+      _template_handoff:row.duty,
     })));
     const representative = new Map(), grouped = [];
     if (source.presentation && !scope) for (const [key,owner] of Object.entries(source.presentation.owners)) {
@@ -434,12 +439,28 @@
     }
     const visibleIds=new Set(nodes.map(node=>node.id));
     visibleEdges=visibleEdges.filter(edge=>visibleIds.has(edge.source) && visibleIds.has(edge.target));
+    const routeScope=!!scope && ['facade_inbox','router','router_resident','route_relay'].every(id=>visibleIds.has(id));
+    if(routeScope){
+      const bundles=new Map();
+      visibleEdges=visibleEdges.flatMap(edge=>{
+        if(!edge._template_handoff || edge.target!=='steward_resident')return [edge];
+        const key=edge.source;
+        const existing=bundles.get(key);
+        if(existing){
+          existing.label+=' · '+edge.label;
+          return [];
+        }
+        const bundle={...edge,_template_handoff_below:true};
+        bundles.set(key,bundle);
+        return [bundle];
+      });
+    }
     if(source.presentation){
       const connected=new Set(visibleEdges.flatMap(edge=>[edge.source,edge.target]));
       nodes=nodes.filter(node=>!node._template_binding || connected.has(node.id));
     }
     if(workshop)visibleEdges.forEach(edge=>{edge._template_inner_route=true;});
-    return { nodes, edges:visibleEdges, wires: program.normalizeProgram(authored).wires };
+    return { nodes, edges:visibleEdges, routeScope, wires: program.normalizeProgram(authored).wires };
   }
 
   const graphWorld = {width:1280,height:900};
@@ -471,6 +492,21 @@
   }
 
   function arrangeGraph(graph,presentation,folded) {
+    if(graph.routeScope){
+      // Keep both emitting Effects at the bottom of the main chain so their
+      // handoffs reach Steward without passing through a card or the chain.
+      const positions={
+        facade_resident:[305,260],facade_inbox:[500,260],router:[500,435],
+        router_resident:[695,260],route_relay:[695,435],member_resident:[890,435],
+        steward_resident:[598,700],
+      };
+      if(graph.nodes.every(node=>positions[node.id])){
+        return new Map(graph.nodes.map(node=>{
+          const [x,y]=positions[node.id];
+          return [node.id,toWorld({x,y})];
+        }));
+      }
+    }
     const compact=folded && collapsedRolePositions(graph,presentation);
     if(compact)return compact;
     const result=window.PortalHatgGraph.computeBranchAwareLayout(graph.nodes,graph.edges,{
@@ -483,6 +519,18 @@
       graph.nodes.filter(node=>!chain.includes(node.id)).forEach((node,index)=>result.set(node.id,{x:36+index*25,y:82}));
     }
     return result;
+  }
+
+  function routeHandoff(edge,source,target,sourceHalf,targetHalf) {
+    if(!edge._template_handoff_below)return null;
+    const from={x:source.x,y:source.y+sourceHalf.y+.55};
+    const side=Math.sign(source.x-target.x);
+    const to={x:target.x+side*targetHalf.x*.33,y:target.y-targetHalf.y-.55};
+    const gap=to.y-from.y;
+    if(gap<=2)return null;
+    const turn=from.y+gap*(side<0?.34:.60);
+    return {points:[from,{x:from.x,y:turn},{x:to.x,y:turn+gap*.18},to],
+      label:{x:from.x,y:turn}};
   }
 
   function placement(body) {
@@ -802,6 +850,7 @@
 
     const controller = factory({
       root: canvas,
+      routeEdge: routeHandoff,
       world: canvas.querySelector('.hatgWorld'),
       edgeLayer: canvas.querySelector('[data-layer="edges"]'),
       effectLayer: canvas.querySelector('[data-layer="effects"]'),
@@ -875,8 +924,11 @@
     const camera=viewState.camera;
     // Refit cameras saved for the old default coordinates, while keeping
     // deliberately arranged positions and their saved camera.
-    const oldFoldedCamera=isFoldedRecipe()&&!viewState.foldedCamera&&!Object.keys(viewState.positions || {}).length;
-    if(readOnly&&camera?.k>=scaleExtent[0]&&!oldFoldedCamera){
+    const defaultPositions=!Object.keys(viewState.positions || {}).length;
+    const oldFoldedCamera=isFoldedRecipe()&&!viewState.foldedCamera&&defaultPositions;
+    const oldRouteCamera=current.routeScope&&!viewState.routeLayout&&defaultPositions;
+    if(current.routeScope)viewState.routeLayout=true;
+    if(readOnly&&camera?.k>=scaleExtent[0]&&!oldFoldedCamera&&!oldRouteCamera){
       controller.setTransform(camera,{duration:0});
     }else fit();
     return Object.freeze({
@@ -918,5 +970,5 @@
     },{signal:abort.signal});
     return {setEnabled(enabled) {root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){abort.abort();root.replaceChildren();}};
   }
-  window.LineageTemplateGraph = Object.freeze({ mount, project, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools });
+  window.LineageTemplateGraph = Object.freeze({ mount, project, dutyScope, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools });
 })();

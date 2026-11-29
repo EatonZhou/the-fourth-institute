@@ -23,8 +23,9 @@ def ensure_builtins():
             row["builtin_key"] for row in read_rows(connection, "installed_builtins")
         }
         builtins = definitions()
-        from .duty_reference_migration import migrate
+        from .duty_reference_migration import migrate, refresh_titles
         migrate(connection, rows, installed, builtins)
+        refresh_titles(rows, builtins)
         for raw in builtins:
             template = normalize(raw)
             key = raw["builtin_key"]
