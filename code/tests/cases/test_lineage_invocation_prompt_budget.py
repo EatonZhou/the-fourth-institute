@@ -1,4 +1,7 @@
-"""Long runtime input reaches the Resident whole; over-budget input is refused, never truncated."""
+"""Long runtime input reaches the Resident whole; over-budget input is refused, never truncated.
+
+:module: lineage.service
+"""
 
 from copy import deepcopy
 import json
@@ -190,10 +193,10 @@ def test_input_survives_emit_event_and_second_effect_composition(isolated_instru
     })
     # The emitting Effect names its own Lineage; the Event Source that continues
     # the chain is a graph target, bound through its "next" endpoint.
-    ok("UpdateComponent", {"lineage_id": lineage_id, "component_id": "effect_emit", "changes": effect_config("TriggerEvent", {
+    ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [{"op": "update", "kind": "component", "id": "effect_emit", "changes": {"config": effect_config("TriggerEvent", {
         "lineage_id": {"value": lineage_id}, "event_source_id": {"from": "endpoint.next"},
         "prompt": {"concat": [{"value": "FIRST"}, {"from": "event.payload.prompt"}], "separator": "\n\n"},
-    }, ["next"])}, key="emit-arguments")
+    }, ["next"])}}]}, key="emit-arguments")
     result = run("TriggerEvent", {"lineage_id": lineage_id, "event_source_id": "event_source_start", "prompt": TRIGGER_PROMPT},
                  key="long-chain")
     assert result.status == "committed", result

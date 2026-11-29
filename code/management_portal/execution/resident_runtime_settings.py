@@ -84,7 +84,6 @@ def now_settings(
     permission_preset: str = "",
 ) -> dict[str, Any]:
     return normalize_settings({
-        "backend": backend,
         "model": model,
         "reasoning_effort": reasoning_effort,
         "sandbox": sandbox,
@@ -94,10 +93,10 @@ def now_settings(
         "approval_policy": approval_policy,
         "permission_preset": permission_preset or _permission_preset_id({"permissions": permissions, "sandbox": sandbox,
             "approvals_reviewer": approvals_reviewer, "approval_policy": approval_policy}),
-    })
+    }, backend=backend)
 
 
-def normalize_settings(raw: object) -> dict[str, Any]:
+def normalize_settings(raw: object, *, backend: str = "") -> dict[str, Any]:
     data = raw if isinstance(raw, dict) else {}
     model = _clean_model(data.get("model") or "")
     effort = _clean_effort(data.get("reasoning_effort") or "")
@@ -112,10 +111,7 @@ def normalize_settings(raw: object) -> dict[str, Any]:
         effective = _apply_permission_preset({}, preset)
         if any(data.get(key) and data[key] != effective.get(key) for key in DERIVED_PERMISSION_FIELDS):
             raise ValueError("Permission fields conflict with the Resident permission preset")
-    # The Resident's backend is its own column; settings name it only when given.
-    backend = str(data.get("backend") or "").strip()
     out: dict[str, Any] = {
-        **({"backend": backend} if backend else {}),
         "model": model,
         "reasoning_effort": effort,
         "service_tier": service_tier,
@@ -158,8 +154,8 @@ def normalize_settings(raw: object) -> dict[str, Any]:
     return out
 
 
-def merge_settings(base: object, updates: object, *, actor: str = "", updated_at: str = "") -> dict[str, Any]:
-    merged = normalize_settings(base)
+def merge_settings(base: object, updates: object, *, actor: str = "", updated_at: str = "", backend: str = "") -> dict[str, Any]:
+    merged = normalize_settings(base, backend=backend)
     raw_updates = updates if isinstance(updates, dict) else {}
     combined = {**merged, **raw_updates}
     raw_harness_key = "agent_harness" if "agent_harness" in raw_updates else ""
@@ -188,7 +184,7 @@ def merge_settings(base: object, updates: object, *, actor: str = "", updated_at
             **harness_updates,
             "features": merged_features,
         }
-    clean_updates = normalize_settings(combined)
+    clean_updates = normalize_settings(combined, backend=backend)
     for key in (
         "model",
         "reasoning_effort",
@@ -217,8 +213,8 @@ def merge_settings(base: object, updates: object, *, actor: str = "", updated_at
     return merged
 
 
-def mark_portal_manual_authority(settings: object, *, actor: str = "", updated_at: str = "") -> dict[str, Any]:
-    data = normalize_settings(settings)
+def mark_portal_manual_authority(settings: object, *, actor: str = "", updated_at: str = "", backend: str = "") -> dict[str, Any]:
+    data = normalize_settings(settings, backend=backend)
     data["runtime_settings_authority"] = "portal_manual"
     if actor:
         data["runtime_settings_authority_by"] = str(actor)
@@ -227,9 +223,9 @@ def mark_portal_manual_authority(settings: object, *, actor: str = "", updated_a
     return data
 
 
-def effective_settings(settings: object) -> dict[str, Any]:
+def effective_settings(settings: object, *, backend: str = "") -> dict[str, Any]:
     """Portable Resident settings for inheritance, before Provider option assembly."""
-    return normalize_settings(settings)
+    return normalize_settings(settings, backend=backend)
 
 
 def with_permission_preset(data: dict[str, Any]) -> dict[str, Any]:

@@ -51,7 +51,7 @@ def assess_local_file_read(
         return result("blocked", "service_has_no_native_file_tools")
     if request.operation != "turn":
         return result("blocked", "operation_is_not_turn")
-    definition = AGENT_PROVIDERS.get(request.provider)
+    definition = AGENT_PROVIDERS.declaration(request.provider)
     if definition is None:
         return result("unknown", "provider_not_registered")
     if "runtime_settings" in request.runtime_options:

@@ -29,9 +29,9 @@ def lexical_path(value: str | Path) -> Path:
     return Path(os.path.abspath(path))
 
 
-def cleanup_location(value: str | Path) -> str:
+def cleanup_location(value: str | Path, *, instance=None) -> str:
     path = lexical_path(value)
-    instance = current_instance()
+    instance = current_instance() if instance is None else instance
     for area in AREAS:
         root = instance.area(area)
         if path.is_relative_to(root):

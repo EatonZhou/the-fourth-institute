@@ -1,4 +1,7 @@
-"""Terminal follow-up must not block independent durable admission in the same Lineage."""
+"""Terminal follow-up must not block independent durable admission in the same Lineage.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from threading import Event, get_ident
@@ -107,6 +110,11 @@ def test_real_recovery_releases_authority_before_follow_up(runtime_store, monkey
     }, ACTOR)
     lid = graph["lineage_id"]
     lineage_domain.emit_program_manual_event(lid, {"event_source_id": "event_source_manual"}, ACTOR)
+    from management_portal.society_service import resident_conversation_stream
+    repo = resident_conversation_stream.get_repository()
+    repo.accept_user_message(WORK_A, {"message_id": "job_terminal_recovery", "role": "user",
+                                      "author_id": ACTOR, "content_parts": [{"type": "text", "text": "recover"}]})
+    repo.set_input_state(WORK_A, "job_terminal_recovery", "completed")
     support.record_terminal_execution(WORK_A, "job_terminal_recovery", status="completed")
     monkeypatch.setattr(support, "RESIDENT_INPUT_STATE_RESOLVER", lambda *a: {"status": "completed"})
     blocked, release, entered = Event(), Event(), Event()

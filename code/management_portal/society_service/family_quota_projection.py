@@ -6,7 +6,6 @@ Reading never chooses a member, captures routing preferences or starts work.
 from . import (family_facade, family_quota, family_task_receipts, resident_access,
                resident_conversation_stream, resident_execution_gate, resident_mailbox,
                resident_record_domain, resident_catalog)
-from .state_store import get_lineage_data_store
 
 
 def _unfinished(state):
@@ -90,11 +89,6 @@ def quota_switch(record, actor):
         for task in tasks:
             if _unfinished(task_states.get((task['target'], task['message_id']), {})):
                 candidate(task['target'], unlinked[task['facts']['message_id']])
-        if unlinked:
-            held = get_lineage_data_store().family_quota_reviews.by_keys([fid]).get(fid, {})
-            for mid, review in (held.get("requests") or {}).items():
-                if mid in unlinked and review.get("status") in {"waiting", "delivering"}:
-                    candidate(review.get("member_id", ""), unlinked[mid])
         for rid, messages in nested.items():
             walk(identities[rid], messages, depth + 1)
 

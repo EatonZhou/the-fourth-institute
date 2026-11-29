@@ -1,4 +1,7 @@
-"""Code-owned Tool identities through startup, installation and public APIs."""
+"""Code-owned Tool identities through startup, installation and public APIs.
+
+:module: platform.core
+"""
 import json
 import os
 from pathlib import Path
@@ -16,18 +19,22 @@ from tests.cases.permission_test_support import permissions, Fact
 def test_startup_and_key_lookup_support_existing_text_storage():
     registry = tool_store.get_registry_store()
     registry._ensure()
-    registry.database.write(lambda connection: connection.execute(
-        "ALTER TABLE registry_documents ALTER COLUMN document_json TYPE TEXT USING document_json::text"))
-    first = ensure_portal_tools()
-    assert first and ensure_portal_tools() == first
-    for key, record in first.items():
-        assert tool_store.get_tool_by_key(key) == record
-    # This is still a unique key constraint, including on historical TEXT rows.
-    from psycopg.errors import UniqueViolation
-    record = next(iter(first.values()))
-    with pytest.raises(UniqueViolation):
-        with registry.writer('tool') as writer:
-            writer.put('tool', 'tool_ffffffffffff', {**record, 'resource_id': 'tool_ffffffffffff'})
+    from tests.cases.registry_history_support import retained_registry_column
+    with retained_registry_column(registry, 'text'):
+        try:
+            first = ensure_portal_tools()
+            assert first and ensure_portal_tools() == first
+            for key, record in first.items():
+                assert tool_store.get_tool_by_key(key) == record
+            # This is still a unique key constraint, including on historical TEXT rows.
+            from psycopg.errors import UniqueViolation
+            record = next(iter(first.values()))
+            with pytest.raises(UniqueViolation):
+                with registry.writer('tool') as writer:
+                    writer.put('tool', 'tool_ffffffffffff', {**record, 'resource_id': 'tool_ffffffffffff'})
+        finally:
+            with registry.database.transaction() as connection:
+                connection.execute('DROP INDEX IF EXISTS tool_key_unique')
 
 
 def test_all_declarations_idempotent_refresh_and_retired_identity(monkeypatch):

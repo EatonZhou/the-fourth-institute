@@ -1,4 +1,7 @@
-"""Society's executable definitions at the no-alias ISA cutover."""
+"""Society's executable definitions at the no-alias ISA cutover.
+
+:module: platform.core
+"""
 
 from copy import deepcopy
 from hashlib import sha256
@@ -207,7 +210,8 @@ def test_pending_hold_diagnostics_exposes_status_and_ids_only():
 
 @pytest.mark.parametrize(("trigger", "historical", "current_name"), [
     ("queue", "_PRE_UNIFIED_QUEUE_GUIDE", "MoveMailboxItems"),
-    ("recovery", "_PRE_DIRECT_RECOVERY_GUIDE", "SetIntakeOpen"),
+    pytest.param("recovery", "_PRE_DIRECT_RECOVERY_GUIDE", "RequeueMessage",
+                 id="recovery-_PRE_DIRECT_RECOVERY_GUIDE-SetIntakeOpen"),
     ("route_review", "_PRE_DIRECT_RECOVERY_ROUTE_REVIEW_GUIDE", "ResolveRelayedRequest"),
 ])
 def test_family_default_guides_upgrade_in_original_and_normalized_templates(trigger, historical, current_name):

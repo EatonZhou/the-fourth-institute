@@ -1,4 +1,7 @@
-"""Opt-in CLI test. Supply a logged-in CLI profile via AGY_TEST_PROFILE."""
+"""Opt-in CLI test. Supply a logged-in CLI profile via AGY_TEST_PROFILE.
+
+:module: platform.core
+"""
 import os
 from pathlib import Path
 import secrets
@@ -23,6 +26,11 @@ def cli_directory():
 
 @pytest.mark.skipif(not os.getenv("AGY_TEST_PROFILE"), reason="requires a designated Antigravity test account")
 def test_real_cli_conversations(monkeypatch, cli_directory):
+    """真实 Antigravity CLI 验证对话、压缩和所有权边界
+
+    :profiles: provider.native-opt-in
+    :risk: external-side-effects
+    """
     home = cli_directory / "profile"
     app = home / "antigravity-acp"
     app.mkdir(parents=True)

@@ -26,6 +26,12 @@ from .process_observation import process_identity, process_is_alive
 
 _LOCKED = ContextVar('directory_move_locks', default={})
 _WRITER_PREFIX = 'directory-move-writer-v1:'
+_PARTICIPANTS = {}
+
+
+def register_move_participant(kind, participant):
+    """An installed directory owner supplies select/prepare/verify/finish hooks."""
+    _PARTICIPANTS[kind] = participant
 
 
 class MoveWriterUnavailable(OperationError):
@@ -103,6 +109,8 @@ def initialize_move_schema(connection, schema):
         (schema, 'moves')).fetchall()}
     if not {'staging', 'file_identity', 'staging_identity'} <= columns:
         raise RuntimeError('Directory move safety requires the offline maintenance migration')
+    if 'participants' not in columns:
+        connection.execute(f'ALTER TABLE "{schema}".moves ADD COLUMN participants jsonb')
     connection.execute(f'CREATE INDEX IF NOT EXISTS moves_owner_phase_idx ON "{schema}".moves(owner_id,phase)')
 
 
@@ -150,6 +158,56 @@ class DirectoryMoveStore:
 
     def _execution_key(self, operation_id):
         return self.database.dsn, self.database.schema, operation_id
+
+    def _participant_selection(self, row, connection):
+        from . import directory_dependencies as deps
+        from .directory_paths import DirectoryComparison
+        roots = (cleanup_path(row['source']), cleanup_path(row['target']))
+        # Workspace relationships require a durable participant, even for a
+        # direct prepare caller without application-level callbacks.
+        if 'workspace' not in _PARTICIPANTS:
+            # Without the authority reader, only a complete dependency index
+            # can prove that this move does not need that participant.
+            deps.require_ready(connection)
+            comparison = DirectoryComparison()
+            if any(deps.overlaps(connection, root, comparison=comparison, kinds=['workspace']) for root in roots):
+                raise ValueError('Workspace move participant is not installed')
+        return {kind: tuple(owner.select(row, connection=connection))
+                for kind, owner in _PARTICIPANTS.items()}
+
+    def _prepare_participants(self, operation_id, connection):
+        row = self.get(operation_id, connection=connection)
+        selected = self._participant_selection(row, connection)
+        for kind, ids in selected.items():
+            if ids:
+                _PARTICIPANTS[kind].prepare(operation_id, ids, connection=connection)
+        connection.execute(f'UPDATE {self.table} SET participants=%s::jsonb WHERE operation_id=%s',
+                           (json.dumps(selected), operation_id))
+
+    def _verify_participants(self, row, connection):
+        current = self._participant_selection(row, connection)
+        frozen = row['participants']
+        if frozen is None:
+            if any(current.values()):
+                raise ValueError('Legacy move has no durable participant proof')
+            return
+        for kind in frozen.keys() | current.keys():
+            if kind not in _PARTICIPANTS or tuple(frozen.get(kind, ())) != current.get(kind, ()):
+                raise ValueError('Directory move participant scope changed')
+            if frozen.get(kind):
+                _PARTICIPANTS[kind].verify(row['operation_id'], connection=connection,
+                                          identities=current[kind])
+
+    def _finish_participants(self, row, connection):
+        # Cancelled moves deliberately retain their scope until the deletion
+        # owner supplies a separately verified safe-terminal contract.
+        if row['phase'] not in {'completed', 'aborted'} or row['last_error']:
+            return
+        for kind, ids in (row['participants'] or {}).items():
+            if ids:
+                if kind not in _PARTICIPANTS:
+                    raise ValueError('Directory move participant is not installed')
+                _PARTICIPANTS[kind].finish(row['operation_id'], connection=connection, read_journal=self.get)
 
     def _writer(self, operation_id):
         writer = _LOCKED.get().get(self._execution_key(operation_id))
@@ -234,9 +292,23 @@ class DirectoryMoveStore:
                         # Losing the end write leaves a conservative live receipt.
                         logging.getLogger(__name__).exception('Could not persist directory move writer end')
             finally:
-                writer.active = False
-                writer.context.reset(writer.context_token)
-                _LOCKED.reset(token)
+                try:
+                    # Closing the client does not synchronously end its backend.
+                    # Release after callbacks/end attestation, before a caller
+                    # can immediately resume the same operation on a new session.
+                    if not session.closed:
+                        try:
+                            writer.check_execution()
+                            session.execute('SELECT pg_advisory_unlock(%s)', (lock_key,))
+                        except (MoveWriterUnavailable, psycopg.Error):
+                            # A lost session still fences effects. Preserve the
+                            # original outcome; close and the end receipt retain
+                            # the existing conservative recovery protocol.
+                            logging.getLogger(__name__).exception('Could not release directory move writer lock')
+                finally:
+                    writer.active = False
+                    writer.context.reset(writer.context_token)
+                    _LOCKED.reset(token)
 
     def _reserve_writer(self, source, operation_id, connection):
         writer = self._writer(operation_id)
@@ -317,6 +389,7 @@ class DirectoryMoveStore:
                                    (operation_id, owner_id, actor, cleanup_location(source), cleanup_location(target), mode,
                                     cleanup_location(staging) if mode == 'copy' else '',
                                     _directory_identity(source) if mode == 'rename' else ''))
+                self._prepare_participants(operation_id, connection)
             try:
                 self._check_writer(operation_id)
                 if mode == 'copy':
@@ -363,6 +436,7 @@ class DirectoryMoveStore:
         row = self.get(operation_id, connection=connection)
         if row['phase'] != 'files_ready':
             raise ValueError('Directory files are not ready for registration commit')
+        self._verify_participants(row, connection)
         source, target = cleanup_path(row['source']), cleanup_path(row['target'])
         if row['mode'] != 'external' and _directory_identity(target) != row['file_identity']:
             raise FileExistsError('Move destination was replaced before registration commit')
@@ -373,6 +447,7 @@ class DirectoryMoveStore:
                            (operation_id, writer.location))
         self._assert_writer(operation_id, connection)
         result = update(connection, source, target)
+        self._verify_participants(row, connection)
         self._assert_writer(operation_id, connection)
         self._phase(operation_id, 'committed', connection=connection)
         return result
@@ -404,6 +479,7 @@ class DirectoryMoveStore:
                 connection.execute(f'INSERT INTO {self.table}(operation_id,owner_id,actor,source,target,mode,phase) '
                     "VALUES (%s,%s,%s,%s,%s,'external','files_ready')",
                     (operation_id, owner_id, actor, cleanup_location(source), cleanup_location(target)))
+                self._prepare_participants(operation_id, connection)
             try:
                 result = database.write(lambda c: self.commit(operation_id, connection=c, update=update))
             except BaseException:
@@ -416,11 +492,17 @@ class DirectoryMoveStore:
         with self.operation_lock(operation_id):
             row = self.get(operation_id)
             if row['phase'] == 'completed':
+                with self.database.transaction() as connection:
+                    self.cleanup.lock(connection)
+                    self._finish_participants(self.get(operation_id, connection=connection), connection)
                 return row
             if row['phase'] != 'committed':
                 raise ValueError('Directory registration has not committed')
             try:
                 self._check_writer(operation_id)
+                with self.database.transaction() as connection:
+                    self.cleanup.lock(connection)
+                    self._verify_participants(self.get(operation_id, connection=connection), connection)
                 dependencies(cleanup_path(row['source']), cleanup_path(row['target']))
             except MoveWriterUnavailable:
                 raise
@@ -434,12 +516,14 @@ class DirectoryMoveStore:
                 # Owner deletion can cancel while dependency I/O is running.
                 if self.get(operation_id, connection=connection)['phase'] != 'committed':
                     return self.get(operation_id, connection=connection)
+                self._verify_participants(self.get(operation_id, connection=connection), connection)
                 if row['mode'] != 'external':
                     enqueue_directory_cleanup(cleanup_path(row['source']), owner_id=row['owner_id'],
                         operation_id=operation_id, actor=row['actor'], connection=connection)
                 self._assert_writer(operation_id, connection)
                 connection.execute(f"UPDATE {self.table} SET phase='completed',last_error='',updated_at=clock_timestamp() "
                                    "WHERE operation_id=%s AND phase='committed'", (operation_id,))
+                self._finish_participants(self.get(operation_id, connection=connection), connection)
             return self.get(operation_id)
 
     def _remove_staging(self, row):
@@ -464,8 +548,17 @@ class DirectoryMoveStore:
 
     def _abort(self, operation_id):
         row = self.get(operation_id)
+        if row['phase'] == 'aborted':
+            with self.database.transaction() as connection:
+                self.cleanup.lock(connection)
+                self._finish_participants(self.get(operation_id, connection=connection), connection)
+            return
         if row['phase'] not in {'prepared', 'files_ready'}:
             return
+        if row['participants'] is not None:
+            with self.database.transaction() as connection:
+                self.cleanup.lock(connection)
+                self._verify_participants(self.get(operation_id, connection=connection), connection)
         self._check_writer(operation_id)
         source, target = cleanup_path(row['source']), cleanup_path(row['target'])
         owned_target = bool(row['file_identity']) and _directory_identity(target) == row['file_identity']
@@ -497,6 +590,7 @@ class DirectoryMoveStore:
                                    'WHERE operation_id=%s AND location=%s',
                                    ('move-unproven-staging', operation_id, row['staging']))
             self._phase(operation_id, 'aborted', connection=connection, error=error)
+            self._finish_participants(self.get(operation_id, connection=connection), connection)
 
     def recover(self, *, dependencies):
         with self.database.read() as connection:
@@ -515,6 +609,10 @@ class DirectoryMoveStore:
                             self.abort(operation_id)
                         elif row['phase'] == 'committed':
                             self.finish(operation_id, dependencies=dependencies)
+                        elif row['phase'] in {'completed', 'aborted'}:
+                            with self.database.transaction() as connection:
+                                self.cleanup.lock(connection)
+                                self._finish_participants(self.get(operation_id, connection=connection), connection)
                     except MoveWriterUnavailable:
                         raise
                     except Exception as exc:

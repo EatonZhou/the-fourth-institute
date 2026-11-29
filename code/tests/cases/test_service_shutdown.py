@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import os
@@ -114,7 +117,7 @@ class Owner(LocalServiceSocketMixin, DrainingStreamServer):
         reported.wait(2)
         super().server_close()
 module = lineage if sys.argv[1] == "lineage" else resource
-module.parser = lambda: SimpleNamespace(parse_args=lambda: SimpleNamespace(socket=sys.argv[2], housekeeping_seconds=300, read_workers=0))
+module.parser = lambda: SimpleNamespace(parse_args=lambda: SimpleNamespace(socket=sys.argv[2], housekeeping_seconds=300, read_workers=0, check_isa_name_migration=False, apply_isa_name_migration=False))
 module.SocietyServiceServer = module.ResourceServiceServer = Owner
 module.get_lineage_data_store = module.get_resident_conversation_stream = lambda: None
 module.main()

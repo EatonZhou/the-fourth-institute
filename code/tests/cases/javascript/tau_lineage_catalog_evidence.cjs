@@ -1,4 +1,5 @@
 'use strict';
+const http=require('node:http');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..'),portal=path.join(code,'management_portal');
 const {readLineageCatalogSurface:read}=require(path.join(portal,'test_framework/tau_lineage_catalog_evidence'));
@@ -6,24 +7,40 @@ const {chromium}=require(path.join(portal,'test_framework/tau_runtime/node_modul
 const python=s=>execFileSync('python3',['-c',s],{cwd:code,encoding:'utf8'});
 const html=python('from management_portal import script_groups; print(script_groups.expand_document(open("management_portal/lineage.html").read()))');
 const routes=python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
-(async()=>{const b=await chromium.launch({headless:true,args:['--no-sandbox']});try{
+(async()=>{
+ // Keep the fixture's real SSE connection open. Closing an empty stream
+ // makes the browser reconnect and the workbench refresh independently.
+ const stream=http.createServer((req,res)=>{
+  if(new URL(req.url,'http://127.0.0.1').pathname!=='/api/events'){res.writeHead(404).end();return;}
+  res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});
+  res.write('event: portal-ready\ndata: {"snapshot_required":false}\n\n');
+ });
+ await new Promise((resolve,reject)=>{
+  stream.once('error',reject);
+  stream.listen(0,'127.0.0.1',resolve);
+ });
+ const origin=`http://127.0.0.1:${stream.address().port}`;
+ let b;
+ try{
+ b=await chromium.launch({headless:true,args:['--no-sandbox']});
  const p=await b.newPage({viewport:{width:1440,height:1000}}),errors=[],requests=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(()=>{window.PortalSite={apply(){}};});
  await p.route('**/*',async route=>{
-  const req=route.request(),u=new URL(req.url());assert.equal(u.origin,'http://tau-fixture.local');requests.push({path:u.pathname,method:req.method(),body:req.postDataJSON()});
+  const req=route.request(),u=new URL(req.url());assert.equal(u.origin,origin);requests.push({path:u.pathname,method:req.method(),body:req.postDataJSON()});
   if(u.pathname==='/lineage')return route.fulfill({contentType:'text/html',body:html});
   if(u.pathname==='/static/portal_resource_routes.js')return route.fulfill({contentType:'text/javascript',body:routes});
   if(u.pathname==='/static/portal_translations.js')return route.fulfill({contentType:'text/javascript',body:'window.__PORTAL_TRANSLATIONS__='+fs.readFileSync(path.join(portal,'static/portal_translations.json'),'utf8')+';'});
   const f=path.join(portal,u.pathname);if(fs.existsSync(f)&&fs.statSync(f).isFile())return route.fulfill({path:f});
-  if(u.pathname==='/api/events')return route.fulfill({contentType:'text/event-stream',body:''});
+  if(u.pathname==='/api/events')return route.continue();
   let payload={};
   if(u.pathname==='/api/me')payload={username:'fixture',display_name:'Fixture'};
   if(u.pathname==='/api/agent-workbench/residents')payload={ready:true,residents:[],lineages:[],recommendation_resident:{resident_id:'resident_cccccccccccc',title:'Recommender',lineage_id:'lineage_dddddddddddd'},recommendation_status:'available',principal_hierarchy:{projects:[{project_id:'project_aaaaaaaaaaaa',lineage_id:'lineage_bbbbbbbbbbbb',title:'Loading records',accessible:true,resident_id:'resident_aaaaaaaaaaaa',lineages:[]}],user_residents:[]}};
   if(u.pathname==='/api/instructions/execute')payload={status:'committed',result:{}};
   return route.fulfill({contentType:'application/json',body:JSON.stringify(payload)});
  });
- await p.goto('http://tau-fixture.local/lineage');
+ await p.goto(origin+'/lineage');
+ await p.waitForFunction(()=>window.PortalEvents?.isConnected());
  await p.locator('[data-activity-view="agents"]').hover();
  const pin=p.locator('[data-activity-pin]');
  if(await pin.getAttribute('aria-pressed')==='false')await pin.click();
@@ -78,11 +95,17 @@ const routes=python('from management_portal.resources.portal import portal_route
  assert.equal((await read(root)).surface_ready,false);
  await root.locator('#filterToggleBtn').evaluate(n=>n.disabled=false);
  assert.equal((await read(root)).surface_ready,true);
- assert.equal(requests.length,beforeRequests);assert.deepEqual(errors,[]);
+ assert.deepEqual(requests.slice(beforeRequests),[],'passive samples cause no request');assert.deepEqual(errors,[]);
  assert.ok(requests.filter(r=>r.path==='/api/instructions/execute').every(r=>/^(List|Get|Search)/.test(r.body.instruction)));
  console.log(JSON.stringify({status:'passed',original_new_node_predicate:originalPredicate,hatg_mounted:false,
   native_surface:first,requests:requests.filter(r=>!r.path.startsWith('/static/')),errors,
   fixture:'Full native lineage.html and script groups/PortalWorkbench/PortalNavigation/sidebar/CSS; local read-response fixtures, no live mutation',
   formal_acceptance:false,production_requests:0}));
 
-}finally{await b.close();}})().catch(e=>{console.error(e.stack);process.exitCode=1;});
+ }finally{
+  try{await b?.close();}finally{
+   stream.closeAllConnections();
+   await new Promise(resolve=>stream.close(resolve));
+  }
+ }
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

@@ -44,7 +44,11 @@ def test_socket_failure_distinguishes_unsent_requests(monkeypatch, tmp_path, soc
     connection = MagicMock()
     stream = connection.makefile.return_value
     getattr(stream if stage == "readline" else connection, stage).side_effect = error
-    monkeypatch.setattr(transport.socket, "socket", lambda *args: connection)
+    from management_common import society_rpc_client
+    def connect(endpoint, **kwargs):
+        connection.connect(endpoint)
+        return connection, endpoint
+    monkeypatch.setattr(society_rpc_client, "connect_service", connect)
     expected = SocietyServiceUnavailable if stage == "connect" else SocietyServiceBusy
     with pytest.raises(expected) as caught:
         transport.SocietyServiceClient(path).health()
@@ -66,13 +70,15 @@ def test_withdrawal_during_delivery_keeps_request_cancelled(quota_family, monkey
         return deliver(*args, **kwargs)
 
     monkeypatch.setattr(outward_messages, "deliver_to_resident", withdraw_then_deliver)
-    result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
-    assert result["status"] == "withdrawn"
+    with pytest.raises(PermissionError, match="来源已撤回"):
+        family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
     assert f.message not in family_facade.relay_links(_record(f.facade))
     repo = resident_conversation_stream.get_repository()
     assert repo.input_state(f.facade, f.message)["state"] == "cancelled"
     delivered = family_quota.resident_message_contract.derived_message_identity("family-relay", f.facade, f.message, f.member)
-    assert repo.input_state(f.member, delivered)["state"] == "cancelled"
+    assert repo.message(f.member, delivered) is None
+    with pytest.raises(KeyError):
+        repo.input_state(f.member, delivered)
 
 
 def test_scope_notice_retries_after_external_failure_without_open_transaction(quota_family, monkeypatch):

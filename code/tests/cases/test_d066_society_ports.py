@@ -1,4 +1,7 @@
-"""Lineage owner adapters retain operation and event provenance at the new ports."""
+"""Lineage owner adapters retain operation and event provenance at the new ports.
+
+:module: platform.core
+"""
 
 from types import SimpleNamespace
 
@@ -161,16 +164,15 @@ def test_role_availability_balances_own_roles_and_respects_facade_pause():
     from management_portal.society_service.family_definition import FAMILY_ROLE_AVAILABILITY_SCRIPT
     from management_portal.society_service.lineage_effect_script import CallResult, Interpreter, parse
 
-    for intake_state in ("closed", "open"):
+    for facade, router, member in (("closed", "open", "open"), ("open", "closed", "open"),
+                                   ("open", "open", "closed"), ("open", "open", "open")):
         calls = []
 
         def execute(request):
             target, = request.arguments["resident_ids"]
             calls.append((request.instruction, target))
-            if request.instruction == "SetIntakeOpen":
-                assert request.arguments["open"] is True
-                return CallResult(True, {})
-            result = intake_state if target == FACADE else ("closed" if target == ROUTER else "open")
+            assert request.instruction == "ListResidentStates"
+            result = {FACADE: facade, ROUTER: router, MEMBER: member}[target]
             return CallResult(True, {"states": [{"state": {"intake_state": result}}]})
 
         outcome = Interpreter(parse(FAMILY_ROLE_AVAILABILITY_SCRIPT), {
@@ -178,8 +180,15 @@ def test_role_availability_balances_own_roles_and_respects_facade_pause():
         }, execute).run()
         assert outcome.status == "succeeded", outcome.error
         expected = [("ListResidentStates", FACADE)]
-        if intake_state == "open":
-            expected += [("ListResidentStates", ROUTER), ("SetIntakeOpen", ROUTER), ("ListResidentStates", MEMBER)]
+        outputs = {"status": "paused"}
+        if facade == "open":
+            expected.append(("ListResidentStates", ROUTER))
+            if router == "closed":
+                outputs["role"] = ROUTER
+            else:
+                expected.append(("ListResidentStates", MEMBER))
+                outputs = {"status": "paused", "role": MEMBER} if member == "closed" else {"status": "checked"}
+        assert outcome.outputs == outputs
         assert calls == expected
 
 

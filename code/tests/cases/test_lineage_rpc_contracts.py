@@ -1,3 +1,6 @@
+"""
+:module: lineage.service
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -43,7 +46,10 @@ DOMAIN_RPC_WRITES = {
     # ResourceService's RenameProject instruction delegates Society-owned
     # membership and execution coordination to this domain operation.
     "project": {"delete_project", "rename_project"},
-    "lineage": {"create_lineage_resident", "ensure_personal_ama", "delete_personal_ama", "ensure_personal_assistant",
+    # Execution registers its candidate check, reports progress and closes it.
+    # Registering the deadline wakes observers inside the Society owner.
+    "lineage": {"register_provider_validation", "set_validation_stage", "finish_validation",
+                "create_lineage_resident", "ensure_personal_ama", "delete_personal_ama", "ensure_personal_assistant",
                 "provision_project_principal", "retry_lineage_projections"},
     "service_invocation": {
         "prepare_batches", "submit_batch", "get_batch", "get_invocation", "cancel_invocation", "fail_invocation",

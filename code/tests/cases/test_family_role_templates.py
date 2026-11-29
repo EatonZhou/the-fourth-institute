@@ -98,8 +98,8 @@ def test_installed_guide_and_authored_structure_survive_sync_and_sources_stay_fr
     duty = next(d for d in family_roles.duties(body, role) if d['duty']['parameters']['family_task'] == 'route')
     source = deepcopy(role['role']['source'])
     effect = next(e['id'] for e in duty['elements'] if e.get('key') == 'router')
-    ok('UpdateDuty', {'lineage_id': lineage, 'function_block_id': duty['id'], 'prompt': 'Custom routing guide',
-        'task_prompt': 'Custom routing task ${facts} ${guide_path} ${guide_version}'})
+    ok('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': duty['id'], 'operations': [], 'duty_changes': {'prompt': 'Custom routing guide',
+        'task_prompt': 'Custom routing task ${facts} ${guide_path} ${guide_version}'}}, version=body['revision'])
     body = graph(lineage)
     ok('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': duty['id'],
         'operations': [{'op': 'update', 'kind': 'component', 'id': effect, 'changes': {'title': 'Authored Router Effect'}}]}, version=body['revision'])
@@ -107,7 +107,7 @@ def test_installed_guide_and_authored_structure_survive_sync_and_sources_stay_fr
     body, parent = current(lineage, f['family_id'])
     assert family_tasks.configured(body, parent)['route']['guide'] == 'Custom routing guide'
     assert family_tasks.configured(body, parent)['route']['prompt'].startswith('Custom routing task')
-    assert run('UpdateDuty', {'lineage_id': lineage, 'function_block_id': duty['id'], 'task_prompt': 'No request facts'}).error
+    assert run('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': duty['id'], 'operations': [], 'duty_changes': {'task_prompt': 'No request facts'}}, version=body['revision']).error
     assert next(c for c in body['program']['components'] if c['id'] == effect)['title'] == 'Authored Router Effect'
     role = next(r for r in family_roles.role_blocks(body, parent) if r['role']['key'] == 'router')
     assert role['role']['source'] == source
@@ -152,7 +152,7 @@ def test_role_task_prompt_preview_and_invalid_save_are_atomic(lineage, charters)
     duty = next(d for d in family_roles.duties(body, role) if d['duty']['parameters']['family_task'] == 'route')
     request = {'lineage_id': lineage, 'function_block_id': duty['id'], 'operations': [],
         'duty_changes': {'task_prompt': 'Atomic task ${facts} ${guide_path}'}}
-    ok('ApplyLineageChanges', {**request, 'dry_run': True}, version=body['revision'])
+    ok('GetLineageChangesPreview', request, version=body['revision'])
     assert graph(lineage) == body
     invalid = {**request, 'duty_changes': {'task_prompt': 'Missing original facts', 'description': 'Must roll back'}}
     assert run('ApplyLineageChanges', invalid, version=body['revision']).error
@@ -170,7 +170,8 @@ def test_personal_assistant_keeps_its_original_recipe_and_configuration(monkeypa
         assert identity == familize.TEMPLATE_ID
         return deepcopy(source)
     def assemble(*args, **kwargs):
-        return {'template_id': kwargs['template_id'], 'body': kwargs['load_body']()}
+        assert kwargs['personal_ama_id'] == 'resident_000000000001'
+        return kwargs['load_template']()
     monkeypatch.setattr(store, 'get', get)
     monkeypatch.setattr(familize, 'familize', assemble)
     result = templates.create_family('lineage_000000000001', [], 'actor', personal_ama_id='resident_000000000001')

@@ -640,8 +640,13 @@ def test_delivery_instructions_share_the_two_activation_modes():
         for parameter in declaration.parameters
         if parameter.name == "activation_policy"
     }
-    assert set(declared) == {"DeliverMessage", "ForwardMessages"}
-    assert set(declared.values()) == {resident_message_contract.ACTIVATION_POLICIES}
+    modes = ("enqueue_and_trigger", "attach_to_next")
+    assert declared == {
+        "DeliverMessage": modes,
+        "ForwardMessagesToResident": modes,
+        "PrepareResidentInput": ("enqueue_and_trigger",),
+    }
+    assert all(resident_message_contract.delivery_activation_policy(mode) == mode for mode in modes)
 
 
 def test_normal_delivery_starts_idle_and_advances_busy_queue(input_delivery, monkeypatch):

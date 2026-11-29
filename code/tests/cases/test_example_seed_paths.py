@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
@@ -32,10 +33,11 @@ class ExamplePaths(unittest.TestCase):
                          ':lifecycle: retired'):
             self.assertFalse(obsolete in text, f'Seed Design still names removed interface: {obsolete}')
 
+    @patch.dict(os.environ, PORTAL_DATABASE_NAMESPACE="")
     def test_public_seed_bootstraps_current_lineage_schema(self):
         """Both installer choices must satisfy the domain startup contracts."""
         import psycopg
-        from psycopg.rows import dict_row
+        from management_common.postgres_database import _portal_row_factory
         from tests.cases.postgres_test_database import start_disposable_cluster
         from management_portal.society_service.state_store import (
             LineageDataStore, lineage_data_schema_matches,
@@ -60,11 +62,11 @@ class ExamplePaths(unittest.TestCase):
                     for entry in original['directory_mappings']
                 }
                 sql = map_directories(sql, replacements)
-                with psycopg.connect(dsn, row_factory=dict_row) as connection:
+                with psycopg.connect(dsn, row_factory=_portal_row_factory) as connection:
                     connection.execute(sql, prepare=False)
                     connection.execute('SET search_path TO lineage')
-                    # Imported installations run the domain's additive startup
-                    # migrations. The dump's metadata tag is not a startup gate.
+                    # Current seed data supports ordinary initialization without
+                    # schema migration. Its metadata tag is not a startup gate.
                     identities = connection.execute(
                         'SELECT resident_id FROM residents ORDER BY resident_id').fetchall()
                     LineageDataStore._initialize(connection)

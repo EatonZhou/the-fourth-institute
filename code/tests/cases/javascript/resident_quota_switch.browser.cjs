@@ -34,7 +34,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       window.saves = []; window.switches = []; window.toasts = []; window.canEdit = true; window.canSwitch = true; window.optionTargets = []; window.currentResident = "fixture";
       PortalUI.toast = message => toasts.push(message);
       const detail = () => ({resident: {backend: 'codex'}, family_facade: {}, execution_account: {account_id: 'one'}, chat_workspace: {actions: {runtime_settings: {}}}, allows: {UpdateResidentSettings: canEdit, UpdateResidentReporting: true, RestartSession: canSwitch}});
-      window.PortalResidentProjection = {load: async () => detail(), invalidate() {}};
+      window.PortalResidentProjection = {load: async () => detail(), invalidate() {}, subscribe: () => () => {}};
       const read = id => ({settings: {...settings}, reporting, reporting_revision: reportingRevision,
         runtime_settings_access: 'available',
         runtime_settings_resident_id: id, runtime_settings_revision: revision, quota_switch: {auto_switch_on_quota: settings.auto_switch_on_quota ?? false}});
@@ -62,6 +62,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const context = window.menuContext = {residentId: 'fixture', node: {backend: 'codex'}};
       const menu = PortalResidentMenuRuntime.createRuntime({changed: async () => {},$id: id => document.getElementById(id), esc: PortalUIPrimitives.escapeHtml, menuState: {nodeMenuContext: context}, nodeMenuNotice: text => toasts.push(text), renderFamilySettings() {}});
       window.reloadMenu = () => menu.loadNodeMenuRuntime();
+      window.loadReporting = () => menu.loadNodeMenuReporting(context);
       window.state = {contract: {actions: {session_restart: {instruction: 'RestartSession'}}, composer: {}}};
       window.controls = PortalChatWorkspaceRuntimeControls.createRuntimeControls({contractResidentId: () => currentResident, createSessionRestartProgress: api.createSessionRestartProgress,
         currentController: () => null, els: {composer: document.getElementById('composer'), status: document.getElementById('status'), refresh: document.getElementById('refresh')},
@@ -104,16 +105,13 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await emergency.click();
     await order.waitFor({state:'detached'});
     const runtimeModel = page.locator('#nodeMenuRuntime [data-runtime-setting="model"]:visible');
-    await runtimeModel.selectOption('m2');
     await page.evaluate(() => { failRuntime = true; });
-    await page.locator('#nodeMenuReporting [name=quality][value=high]').check();
-    await page.waitForFunction(() => document.querySelector('[data-reporting-status]').textContent.includes('已保存')).catch(async error => {
-      error.message += ' / reporting: ' + await page.locator('[data-reporting-status]').textContent();
-      throw error;
-    });
-    await page.locator('#nodeMenuRuntime [data-session-restart-submit]').click();
-    await page.waitForFunction(() => toasts.some(text => /runtime fixture conflict/.test(text)));
+    await runtimeModel.selectOption('m2');
+    await page.locator('#nodeMenuRuntime .residentMenuSaveStatus', {hasText: 'runtime fixture conflict'}).waitFor();
     assert.equal(await runtimeModel.inputValue(), 'm2', 'the failed runtime draft remains editable');
+    await page.evaluate(() => loadReporting());
+    await page.locator('#nodeMenuReporting [name=quality][value=high]').check();
+    await page.waitForFunction(() => document.querySelector('[data-reporting-status]').textContent.includes('已保存'));
     assert.match(await page.locator('[data-reporting-status]').textContent(), /汇报设置已保存/);
     assert.deepEqual(await page.evaluate(() => reportingWrites), [
       {id: 'fixture', changes: {initiative: 'off', quality: 'high'}, expected: 'report-0'},

@@ -1,6 +1,8 @@
 """WALL source ownership across real Resident/Workspace deletion.
 
 :design: decision_06defc47e960, decision_8838269736d3
+
+:module: workflow.wall
 """
 from pathlib import Path
 
@@ -81,18 +83,21 @@ def test_wall_release_preserves_source_after_last_real_resident_deletion(
             return result
         if name == 'ApplyLineageChanges':
             assert all(op['kind'] == 'resident' for op in arguments['operations'])
-            assert kwargs['version'] == lineage_reads.get_lineage(lid, actor)['revision']
+            if ':finalize:' in kwargs['key']:
+                assert len(arguments['operations']) == 1
+                target = arguments['operations'][0]['id']
+                if resident_catalog.get_catalog().get_historical(target).get('deleted_at'):
+                    for operation in resident_domain.ready_resident_lifecycle_operations():
+                        resident_domain.resume_resident_lifecycle_operation(operation)
+                    return {}
+            else:
+                assert kwargs['version'] == lineage_reads.get_lineage(lid, actor)['revision']
             result = lineage_graph_edits.apply_lineage_changes(lid, {
                 'resident_ids': [op['id'] for op in arguments['operations']]}, actor)
             if lost_reply == 'after_delete' and not interrupted:
                 interrupted.append(True)
                 raise RuntimeError('lost reply')
             return result
-        if name == 'DeleteResident':
-            assert resident_catalog.get_catalog().get_historical(rid)['deleted_at']
-            for operation in resident_domain.ready_resident_lifecycle_operations():
-                resident_domain.resume_resident_lifecycle_operation(operation)
-            return {}
         pytest.fail(name)
 
     monkeypatch.setattr(service, 'isa', invoke)

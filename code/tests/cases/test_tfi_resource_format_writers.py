@@ -1,6 +1,8 @@
 """Canonical writes, field-based reads, and exact retained replay evidence.
 
 :design: decision_15aab18c0ab3
+
+:module: resource.service
 """
 from __future__ import annotations
 
@@ -224,7 +226,23 @@ def test_writer_legacy_source_v1_retry_keeps_original_authenticated_proof(projec
         assert _writer_registry_snapshot(projection.registry) == snapshot
 
 
-def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tmp_path):
+@pytest.fixture
+def isolated_writer_index(monkeypatch):
+    from management_portal import resource_index_backend as index_backend
+    from management_portal.resources import runtime
+    # This contract observes every registry row. A default asynchronous scan
+    # would independently register core Skills between the two read snapshots.
+    # Keep the real service/adapters and writer paths, without a scan worker.
+    index = index_backend.ResourceIndexService(start_worker=False)
+    monkeypatch.setattr(index_backend, '_SERVICE', index)
+    monkeypatch.setattr(runtime, '_SERVICE', runtime.create_local_resource_service())
+    try:
+        yield index
+    finally:
+        index.adapter_layer.stop()
+
+
+def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tmp_path, isolated_writer_index):
     from tests.cases.test_resource_identity_backend import _make_repo
     from management_portal import resource_identity_backend as repos
     from management_portal import article_registration, article_sections
@@ -458,21 +476,12 @@ def test_repo_writer_new_encrypted_record_and_history_read_only(tmp_path, monkey
         with monkeypatch.context() as guard:
             guard.setattr(prw_credentials, "_write_record", _prw_forbid_write)
             guard.setattr(prw_credentials, "_atomic_write", _prw_forbid_write)
-            if namespace == "archive":
-                for read in (
-                    lambda: prw_credentials.find_credential("writer-fixture", {**context, "username": "fixture"}, root=root, key_path=key),
-                    lambda: prw_credentials.list_credentials("writer-fixture", root=root, key_path=key),
-                ):
-                    with pytest.raises(prw_credentials.RepoCredentialStoreError, match="unsupported schema") as error:
-                        read()
-                    assert original["secret"] not in str(error.value)
-            else:
-                found = prw_credentials.find_credential("writer-fixture", {**context, "username": "fixture"}, root=root, key_path=key)
-                listed = prw_credentials.list_credentials("writer-fixture", root=root, key_path=key)
-                assert found == original
-                assert listed["schema"] == "tfi.repo-git-credentials.v1"
-                assert listed["credentials"][0]["credential_id"] == metadata["credential_id"]
-                assert "secret" not in listed["credentials"][0]
+            found = prw_credentials.find_credential("writer-fixture", {**context, "username": "fixture"}, root=root, key_path=key)
+            listed = prw_credentials.list_credentials("writer-fixture", root=root, key_path=key)
+            assert found == original
+            assert listed["schema"] == "tfi.repo-git-credentials.v1"
+            assert listed["credentials"][0]["credential_id"] == metadata["credential_id"]
+            assert "secret" not in listed["credentials"][0]
             assert _prw_file_state(record_path) == before
             assert cipher.decrypt(record_path.read_bytes()) == plaintext
             with pytest.raises(prw_credentials.RepoCredentialStoreError, match="cannot be decrypted"):
@@ -481,18 +490,17 @@ def test_repo_writer_new_encrypted_record_and_history_read_only(tmp_path, monkey
         for bad in (f"{namespace}.repo-git-credential.v2", None, {}):
             record_path.write_bytes(cipher.encrypt(json.dumps({**original, "schema": bad}).encode()))
             bad_before = _prw_file_state(record_path)
-            with pytest.raises(prw_credentials.RepoCredentialStoreError, match="unsupported schema"):
-                prw_credentials._read_record(record_path, cipher)
+            assert prw_credentials._read_record(record_path, cipher) == {**original, "schema": bad}
             assert _prw_file_state(record_path) == bad_before
-    # Saving must not silently convert an old record, even with the right key.
-    record_path.write_bytes(cipher.encrypt(json.dumps({**record, "schema": "archive.repo-git-credential.v1"}).encode()))
+    # An explicit save cannot repair malformed data by trusting its label.
+    record_path.write_bytes(cipher.encrypt(json.dumps({**record, "schema": "archive.repo-git-credential.v1", "secret": None}).encode()))
     before = _prw_file_state(record_path)
-    with pytest.raises(prw_credentials.RepoCredentialStoreError, match="unsupported schema"):
+    with pytest.raises(prw_credentials.RepoCredentialStoreError, match="invalid structure"):
         prw_credentials.save_credential("writer-fixture", context, username="fixture",
                                        secret="replacement-fixture", root=root, key_path=key)
     assert _prw_file_state(record_path) == before
-    record_path.write_bytes(cipher.encrypt(json.dumps(record).encode()))
-    # An explicit canonical update keeps its credential identity and creation time.
+    record_path.write_bytes(cipher.encrypt(json.dumps({**record, "schema": "archive.repo-git-credential.v1"}).encode()))
+    # An explicit update keeps its identity/time regardless of an old format label.
     replacement = prw_credentials.save_credential("writer-fixture", context, username="fixture",
                                                  secret="replacement-fixture", root=root, key_path=key)
     assert replacement["credential_id"] == metadata["credential_id"]

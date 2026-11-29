@@ -1,4 +1,7 @@
-"""The template domain keeps previews and independent store mutations separate."""
+"""The template domain keeps previews and independent store mutations separate.
+
+:module: platform.core
+"""
 
 import pytest
 
@@ -156,25 +159,11 @@ def test_template_fork_migration_preserves_store_versions_and_installation(linea
     installed = marketplace.install(store_id, installer)["template"]
     installed_id = installed["template_id"]
 
-    with store.database().transaction("templates") as connection:
-        rows = store.read_rows(connection, "templates")
-        snapshots = marketplace.items(connection)
-        for row in [*rows, *snapshots]:
-            if row.get("template_id") not in {source["template_id"], installed_id} and row.get("store_id") != store_id:
-                continue
-            role = row["body"]["roles"][1]
-            role["fork_mode"] = "recent-10"
-            del role["recent_rounds"]
-            if row.get("store_id") == store_id:
-                row["content_hash"] = store.content_hash(row)
-                row["versions"][0]["content_hash"] = row["content_hash"]
-            elif row["template_id"] == installed_id:
-                row["installed_store_hash"] = store.content_hash(row)
-        history = snapshots[0]["versions"]
-        store._write(connection, rows)
-        marketplace._write(connection, snapshots)
-
-    store.migrate_instruction_names()
+    history = item["versions"]
+    invalid = {"roles": [*source["body"]["roles"][:1],
+                         {**source["body"]["roles"][1], "fork_mode": "recent-10"}]}
+    with pytest.raises(ValueError):
+        templates.update(source["template_id"], {"body": invalid}, ACTOR)
     saved = store.get_persisted(source["template_id"])
     copy = templates.get(installed_id)
     active = marketplace.get_item(store_id, installer)

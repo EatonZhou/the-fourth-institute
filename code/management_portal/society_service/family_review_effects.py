@@ -9,6 +9,11 @@ if [ -z "$member" ] || [ -z "$mid" ]; then
   output status="skipped"
   exit
 fi
+input=$(GetInputState resident_id="$member" message_id="$mid")
+if [ "${input.input_state.state}" != "completed" ]; then
+  output status="skipped"
+  exit
+fi
 input=$(GetInputState resident_id="$member" message_id="$mid" include_input_facts:=true)
 cursor="${input.input_state.input_facts.completed_cursor}"
 if [ "${input.input_state.state}" != "completed" ] || [ "${input.input_state.input_facts.role}" != "user" ] || [ "${input.input_state.input_facts.is_info}" = "true" ] || [ "${input.input_state.input_facts.business_ref:0:5}" = "duty/" ] || [ -z "$cursor" ]; then
@@ -54,12 +59,18 @@ if [ -z "${pending.message_id}" ]; then
     exit
   fi
   mid="msg_d066000000000007${event.id:6}"
-  brief="Family 门面 ${arguments.facade} 的周期回顾。活动位置：${ledger.value.activity}。${arguments.family_tasks.review.prompt}\n${arguments.family_tasks.review.guide}"
-  pending:={"message_id":${mid},"steward":${steward},"activity":${ledger.value.activity},"envelope":{"message_id":${mid},"content_parts":[{"type":"text","text":${brief}}]}}
+  instruction_text="${arguments.family_tasks.review.prompt}\n${arguments.family_tasks.review.guide}"
+  brief="Family 门面 ${arguments.facade} 的周期回顾。活动位置：${ledger.value.activity}。${instruction_text}"
+  pending:={"message_id":${mid},"steward":${steward},"activity":${ledger.value.activity},"instruction_text":${instruction_text},"envelope":{"message_id":${mid},"content_parts":[{"type":"text","text":${brief}}]}}
   reserved="false"
   for retry in 1 2; do
     if [ "$reserved" != "true" ]; then
-      next=$(json_set value:=${ledger.value} path:=["pending"] item:=${pending})
+      base:=${ledger.value}
+      if [ -z "${base.reviewed}" ]; then
+        initialized=$(json_set value:=${base} path:=["reviewed"] item:={})
+        base:=${initialized.value}
+      fi
+      next=$(json_set value:=${base} path:=["pending"] item:=${pending})
       committed=$(UpdateSharedState lineage_id="$lineage" key="$key" value:=${next.value} expected_value:=${ledger.value})
       reserved="${committed.matched}"
       if [ "$reserved" != "true" ]; then
@@ -81,9 +92,37 @@ if [ "${pending.steward}" != "$steward" ]; then
   output status="target_changed"
   exit
 fi
+checkpoint:=${pending.activity}
+historical:=${ledger.value.pending_checkpoint}
+if [ -n "${historical.intent.message_id}" ]; then
+  if [ "${historical.intent}" != "${pending}" ]; then
+    fail "历史回顾事实与冻结请求不符"
+  fi
+  checkpoint:=${historical.positions}
+fi
 if [ -n "${pending.envelope.message_id}" ]; then
+  instructions="${pending.instruction_text}"
+  if [ -z "$instructions" ]; then
+    instructions="${arguments.family_tasks.review.prompt}\n${arguments.family_tasks.review.guide}"
+  fi
+  expected="Family 门面 ${arguments.facade} 的周期回顾。活动位置：${checkpoint}。${instructions}"
+  original="Family 门面 ${arguments.facade} 的周期回顾。活动位置：${pending.activity}。${instructions}"
+  if [ "${pending.envelope.message_id}" != "$mid" ]; then
+    fail "回顾投递 ID 与冻结请求不符"
+  fi
+  if [ "${pending.envelope.content_parts.0.text}" != "$expected" ] && [ "${pending.envelope.content_parts.0.text}" != "$original" ]; then
+    fail "回顾活动与冻结投递内容不符"
+  fi
+  facade_state=$(ListResidentStates resident_ids:=[${arguments.facade}] include_viewer_state:=false)
+  if [ "${facade_state.states.0.state.intake_state}" != "open" ]; then
+    output status="paused"
+    exit
+  fi
   DeliverMessage resident_id="$steward" business_ref="duty/family-review" message:=${pending.envelope}
 else
+  if [ -z "${historical.intent.message_id}" ]; then
+    fail "历史回顾缺少已核对的活动快照"
+  fi
   GetInputState resident_id="$steward" message_id="$mid"
 fi
 for attempt in 1 2 3 4; do
@@ -92,7 +131,11 @@ for attempt in 1 2 3 4; do
     output status="requested" message_id="$mid"
     exit
   fi
-  consumed=$(json_set value:=${ledger.value} path:=["reviewed"] item:=${pending.activity})
+  if [ "${ledger.value.pending}" != "${pending}" ] || [ "${ledger.value.pending_checkpoint}" != "${historical}" ]; then
+    fail "投递后的回顾快照已改变"
+  fi
+  cleaned=$(json_set value:=${ledger.value} path:=["pending_checkpoint"] item:=null)
+  consumed=$(json_set value:=${cleaned.value} path:=["reviewed"] item:=${checkpoint})
   next=$(json_set value:=${consumed.value} path:=["pending"] item:=null)
   committed=$(UpdateSharedState lineage_id="$lineage" key="$key" value:=${next.value} expected_value:=${ledger.value})
   if [ "${committed.matched}" = "true" ]; then

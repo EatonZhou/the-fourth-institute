@@ -29,8 +29,6 @@
       if(open){interactions.add(source);show();}
       else {interactions.delete(source);setTimeout(()=>{if(!disposed&&!interactions.size&&!within(document.activeElement)&&!dock.matches(':hover'))hide();},0);}
     });
-    listen(dock,'focusin',show);
-    listen(icon,'click',show);
     listen(root,'click',event=>{if(event.target.closest('[data-workshop-chat]')){hide();icon.focus({preventScroll:true});hide();}});
     listen(dock,'keydown',event=>{
       if(event.key==='Escape'){event.stopPropagation();hide();icon.focus({preventScroll:true});hide();}

@@ -1,17 +1,10 @@
-"""Family admission reviews and automatic account availability.
-
-The facade retains a request for its steward when the Router finds a gap
-in member duties. Execution owns the account quota policy. Platform supervision restores Router/Steward intake and
-migrates Family executors' accounts before admitting the next turn.
-"""
+"""Family routing, recorded intake and legacy quota review receipts."""
 from __future__ import annotations
 
 from .domain_ports import resident_domain_port
 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 
-import hashlib
 import logging
-import time
 from typing import Any, Mapping
 
 from management_portal.execution.account_selection import available
@@ -19,10 +12,7 @@ from management_portal.execution.account_selection import available
 from . import family_facade, family_role_quota_questions, family_storage, resident_execution_work, resident_message_contract
 from .resident_session_credits import override_enabled
 from .domain_ports import execution_port
-from .resident_account_policy import (
-    MIGRATION_RESERVE_PERCENT, fallback_account, resident_account, migration_target_options,
-    reserve_remaining,
-)
+from .resident_account_policy import resident_account, reserve_remaining
 from .state_store import get_lineage_data_store
 from management_common.clock import utc_now_iso
 
@@ -31,8 +21,6 @@ MIGRATION_FIELDS = frozenset({
     "status", "reason", "account_wait", "question_facade_id", "question_message_id",
     "request_id", "switch_reason", "source_account",
 })
-RECHECK_SECONDS = 60
-MAX_MIGRATIONS = 2
 NO_DEFAULT_BACKEND = "暂无符合此 Resident 换号条件的账号，等待可用账号或手动选择。"
 QUOTA_REASONS = frozenset({"quota_used_up", "quota_reserved"})
 
@@ -109,16 +97,9 @@ def _validate_migration(state: dict[str, Any]) -> None:
 
 def role_availability(record: dict[str, Any], *, execution_gate: dict[str, Any] | None = None) -> dict[str, Any]:
     from . import resident_record_domain
-    state = role_migration(record)
-    if execution_gate and not _migration_applies_to_account(state, execution_gate.get("account_id") or ""):
-        state = {key: value for key, value in state.items() if key not in {"status", "reason"}}
-        # The old incident does not block this binding; account_wait still
-        # describes a missing current account, independently of that incident.
     intake = resident_record_domain.resident_intake_state(record)
     if intake != "open":
-        return {"status": "paused", "reason": "接单已关闭；门面开放时平台将恢复，关闭门面可暂停 Family", "intake": intake}
-    if state.get("account_wait"):
-        return {"status": "unavailable", "reason": state["account_wait"], "intake": intake}
+        return {"status": "paused", "reason": "接单已关闭", "intake": intake}
     from .resident_default_backend import awaits_account_choice, has_session_binding
     if awaits_account_choice(record) and not (execution_gate or {}).get("account_id"):
         from . import resident_backend
@@ -131,12 +112,7 @@ def role_availability(record: dict[str, Any], *, execution_gate: dict[str, Any] 
         if not recovery.get("disabled") and (recovery.get("owner_notified") or recovery.get("attempts", 0) >= 2):
             reason = "自动恢复未成功" + ("，已通知 Family 创建人" if recovery.get("owner_notified") else "，等待恢复")
             return {"status": "unavailable", "reason": reason, "intake": intake}
-    status, reason = state.get("status"), state.get("reason") or ""
-    if not status and execution_gate and execution_gate.get("state") != "open":
-        from .resident_execution_gate import HINTS
-        status = "unavailable" if execution_gate.get("state") == "closed" else "unknown"
-        reason = HINTS.get(execution_gate.get("reason"), "后端执行状态尚未确认")
-    return {"status": status or "available", "reason": reason, "intake": intake}
+    return {"status": "available", "reason": "", "intake": intake}
 
 
 def relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
@@ -336,6 +312,7 @@ def _relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
     from management_common.principal import OperationIdentity
 
     pending_notices = []
+
     def prepare(reviews):
         state = repository.input_state(facade_id, message_id).get("state")
         if state == "cancelled":
@@ -514,16 +491,12 @@ def _restore_role_intake(record: dict[str, Any]) -> dict[str, Any] | None:
     if resident_record_domain.resident_intake_state(facade) != "open":
         return None
     if resident_record_domain.resident_intake_state(record) != "open":
-        if resident_record_domain.lifecycle_operations().pending(record["resident_id"]):
-            return record  # The migration owns its temporary intake hold.
-        resident_domain_port.transition_resident_state(record["resident_id"], record["resident_id"],
-            transition="open", allow_quota_override=False)
-        record = resident_record_domain.find_resident(record["resident_id"])
+        return None
     return record
 
 
 def reserve_candidate(record: dict[str, Any]) -> dict[str, Any] | None:
-    """All Family executors share admission; only internal roles auto-open intake."""
+    """Use the recorded Resident and Family intake for recovery."""
     from . import resident_record_domain
     from .resident_work_recovery import _intake_allows_recovery
     if not record.get("family") and quota_switch_policy(record):
@@ -547,12 +520,7 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
               "auto_switch_on_quota": enabled}
     if not gate:
         return result
-    # A current Scheduler-confirmed manual release permits the original
-    # binding to keep working. Retain failed migration receipts for audit,
-    # but do not present them as a required action after that release.
-    # Open alone is insufficient: the Family preventive reserve can still
-    # require intervention above the Scheduler's own quota threshold.
-    if gate.get("state") == "open" and gate.get("override_enabled") is True:
+    if gate.get("state") == "open":
         return result
     migration = role_migration(record) if enabled else {}
     same_source = _migration_applies_to_account(migration, gate.get("account_id") or "")
@@ -627,177 +595,6 @@ def definitive_migration_failure(error: Exception) -> bool:
             else isinstance(error, (KeyError, ValueError, PermissionError)))
 
 
-def _notify_unsatisfied_family_quota(record, account, remaining, epoch, quota_window):
-    from . import lineage_human_notifications, outward_messages, resident_record_domain
-    from .family_owners import recipients
-
-    lineage_id, rid = record["lineage_id"], record["resident_id"]
-    owners = recipients(record, creator_only=True)
-    title = record.get("title") or rid
-    identity = f"steward-reserve:{rid}:{quota_window}"
-    reason = f"当前账号额度剩余 {remaining:g}%，{NO_DEFAULT_BACKEND}"
-    if owners:
-        lineage_human_notifications.create_notification(
-            lineage_id, title=f"Resident 需要可用后端：{title}", message=reason,
-            recipients=owners, severity="warning", created_by="portal", notification_id=identity,
-        )
-    facade = _facade_of(record) if family_facade.is_operating_role(record) else None
-    if facade:
-        asked = family_role_quota_questions.ask(record, facade, account, remaining, quota_window)
-    else:
-        outward_messages.message_creator(record, identity=identity, text=f"Resident {title} 暂不可用。{reason}")
-        asked = ""
-    with resident_record_domain.state_lock(rid), get_lineage_data_store().family_quota_migrations.transaction(lineage_id, rid) as state:
-        if state.get("epoch") == epoch:
-            state["owner_notified"] = True
-            if asked:
-                state.update(question_facade_id=facade["resident_id"], question_message_id=asked)
-
-
-def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] | None) -> bool:
-    """Explicit quota fallback, with the Scheduler and RestartSession as owners.
-
-    A submitted but unclaimed input is handed off by the existing deferred
-    restart advance/withdraw_unstarted protocol. No input is re-delivered here.
-    """
-    from . import resident_record_domain
-    from .resident_work_recovery import _intake_allows_recovery
-    rid = record["resident_id"]
-    if resident_record_domain.lifecycle_operations().pending(rid):
-        return True
-    job = resident_execution_work.read(record)
-    if job.get("stop_requested_at") or not _quota_switch_can_prepare(job):
-        return False
-    service = execution_port.service()
-    if accounts is None:
-        accounts = list(service.accounts().get("accounts") or [])
-    account = resident_account(record, accounts)
-    if not account:
-        return True
-    binding = "resident:" + rid
-    gate = service.binding_quota_states({binding: account["account_id"]}).get(binding) or {}
-    previous = quota_switch_state(record, execution_gate=gate)
-    if gate.get("state") == "open":
-        if role_migration(record):
-            with get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:
-                question = (state.get("question_facade_id"), state.get("question_message_id"))
-                state.clear()
-            family_role_quota_questions.close(*question)
-            _publish_quota_switch(record, gate, previous)
-        return False
-    if gate.get("state") != "closed" or gate.get("reason") not in QUOTA_REASONS:
-        return True  # Unknown/stale/disabled is not permission to migrate.
-    submitted = resident_execution_work.submitted_execution_id(job)
-    if submitted and resident_execution_work.execution_snapshot(job).get("status") != "queued":
-        return False  # A running/claimed turn is never a quota-waiting input.
-    priority = auto_migration_priority(record)
-    explicit_switch = (record.get("execution_settings") or {}).get("auto_switch_on_quota") is True
-    windows = [(w.get("window"), w.get("resets_at")) for w in (account.get("quota_reserve") or {}).get("windows") or []]
-    quota_window = f"{account['account_id']}:{windows}"
-    epoch = f"{quota_window}:{explicit_switch}:{priority}:resident-quota-v2"
-    now = time.time()
-    payload = None
-    expired_question = None
-    should_notify = False
-    with resident_record_domain.state_lock(rid), get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:
-        current = resident_record_domain.find_resident(rid)
-        if (not current or current["lineage_id"] != record["lineage_id"] or not _intake_allows_recovery(current)
-                or quota_switch_policy(current) is not True
-                or resident_account(current, accounts).get("account_id") != account["account_id"]
-                or ((current.get("execution_settings") or {}).get("auto_switch_on_quota") is True) != explicit_switch
-                or auto_migration_priority(current) != priority):
-            return False
-        current_job = resident_execution_work.read(current)
-        if (current_job.get("stop_requested_at") or current_job.get("status") == "running"
-                or resident_execution_work.submitted_execution_id(current_job) != submitted):
-            return False
-        if state.get("epoch") != epoch:
-            if str(state.get("epoch") or "").startswith(quota_window + ":"):
-                notice = {key: state[key] for key in ("owner_notified", "question_facade_id", "question_message_id")
-                          if key in state}
-            else:
-                notice = {}
-                expired_question = (state.get("question_facade_id"), state.get("question_message_id"))
-            state.clear()
-            state.update(notice, epoch=epoch, attempts=0, tried_accounts=[], source_account=account["account_id"])
-        restart = current.get("session_restart") or {}
-        if state.get("request_id") and state["request_id"] == restart.get("request_id"):
-            if restart.get("status") in {"failed", "cancelled"}:
-                state.update(status="unavailable", switch_reason="migration_failed", pending_restart=None)
-            else:
-                return True
-        elif now - float(state.get("checked_at") or 0) >= RECHECK_SECONDS:
-            state["checked_at"] = now
-            payload = state.get("pending_restart")
-            if not payload and state.get("switch_reason") != "migration_failed":
-                target = fallback_account(accounts, str(account["provider"]), str(account.get("backend_route_id") or ""),
-                                          state["tried_accounts"], priority=priority,
-                                          same_type=explicit_switch,
-                                          model=(current.get("execution_settings") or {}).get("model", ""),
-                                          effort=(current.get("execution_settings") or {}).get("reasoning_effort", ""))
-                if target:
-                    state["attempts"] += 1
-                    state["tried_accounts"].append(target["account_id"])
-                    try:
-                        options = migration_target_options(target, str(account["provider"]),
-                                                           source_settings=current.get("execution_settings"), source_account=account)
-                    except (KeyError, ValueError):
-                        state.update(status="unavailable", switch_reason="migration_failed")
-                    else:
-                        operation_epoch = hashlib.sha256(epoch.encode("utf-8")).hexdigest()
-                        payload = {**options, "active_execution_policy": "wait", "resume_failed_input": False,
-                                   "idempotency_key": f"quota-switch:{rid}:{operation_epoch}:{state['attempts']}"}
-                        state.update(pending_restart=payload, request_id=payload["idempotency_key"],
-                                     status="migrating", switch_reason="")
-                else:
-                    state.update(status="unavailable", switch_reason="default_backends_unavailable")
-                    should_notify = bool(current.get("family")) and not state.get("owner_notified")
-    if expired_question:
-        family_role_quota_questions.close(*expired_question)
-    remaining = reserve_remaining(account) if should_notify else None
-    if remaining is not None:
-        _notify_unsatisfied_family_quota(current, account, remaining, epoch, quota_window)
-    previous = _publish_quota_switch(current, gate, previous)
-    if not payload:
-        return True
-    try:
-        resident_domain_port.restart_resident_session(rid, rid, payload, portal_reason="quota_switch")
-    except Exception as error:
-        # Transport/service interruptions retry the same durable operation.
-        # A definitive validation/permission rejection requires manual choice,
-        # never an unbounded retry or a replacement of the original input.
-        if not definitive_migration_failure(error):
-            raise
-        with resident_record_domain.state_lock(rid), get_lineage_data_store().family_quota_migrations.transaction(
-            record["lineage_id"], rid,
-        ) as state:
-            current = resident_record_domain.find_resident(rid) or {}
-            restart = current.get("session_restart") or {}
-            admitted = (restart.get("request_id") == payload["idempotency_key"]
-                        and restart.get("status") in {"accepted", "cancelling", "completed"})
-            if not admitted and state.get("pending_restart") == payload:
-                state.update(pending_restart=None, status="unavailable", switch_reason="migration_failed")
-    else:
-        with get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:
-            if state.get("pending_restart") == payload:
-                state["pending_restart"] = None
-    _publish_quota_switch(resident_record_domain.find_resident(rid) or current, gate, previous)
-    return True
-
-
-def ensure_role_reserve(record: dict[str, Any], accounts: list[dict[str, Any]] | None = None) -> bool:
-    """Return whether the next turn must wait for a safe account migration."""
-    from . import resident_record_domain
-    from .resident_work_recovery import _intake_allows_recovery
-
-    if not auto_migration_enabled(record):
-        return False
-    record = reserve_candidate(record)
-    if not record or not auto_migration_enabled(record):
-        return False
-    return _ensure_quota_switch(record, accounts)
-
-
 def answer_role_quota_question(facade_id: str, message_id: str, actor: str) -> None:
     """Carry out a delivered answer to a facade's role quota question, then say what happened.
 
@@ -829,8 +626,8 @@ def answer_role_quota_question(facade_id: str, message_id: str, actor: str) -> N
     elif choice == questions.WAIT:
         text = "好的，保持等待。额度重置或补上可用账号后，Family 会自动继续，排队的工作不会丢。"
     elif choice == questions.ADD_ACCOUNT:
-        text = (f"请在[首页](/)的 AI 账号中新增或启用一个剩余额度超过 {MIGRATION_RESERVE_PERCENT:g}% 的订阅账号；"
-                "补好后 Family 会自动换过去继续。")
+        text = ("请在[首页](/)的 AI 账号中新增或启用兼容的账号；"
+                "原请求会保留。")
     else:
         text = f"未识别的选择：{choice or '（空）'}，没有做任何改动。"
     questions.post_result(facade_id, message_id, actor, text)
@@ -847,45 +644,3 @@ def restore_role_intakes(residents: list[dict[str, Any]]) -> list[dict[str, Any]
         except Exception:
             logging.getLogger(__name__).exception("Family role intake recovery failed for %s", (record or {}).get("resident_id"))
     return roles
-
-
-def _quota_switch_can_prepare(job: Mapping[str, Any]) -> bool:
-    """Submitted execution status belongs to Execution, never the job snapshot."""
-    if not resident_execution_work.submitted_execution_id(job):
-        return True
-    snapshot = resident_execution_work.execution_snapshot(job)
-    return snapshot.get("status") == "queued"
-
-
-def reconcile_role_reserves(residents: list[dict[str, Any]] | None = None) -> int:
-    """Retry quota admission for durable pending inputs, never for idle roles."""
-    if residents is None:
-        residents = resident_execution_work.pending_records()
-    roles = []
-    for snapshot in residents:
-        if not auto_migration_enabled(snapshot):
-            continue
-        record = reserve_candidate(snapshot)
-        if not record or not auto_migration_enabled(record):
-            continue
-        job = resident_execution_work.read(record)
-        if (resident_execution_work.is_active(job)
-                and (resident_execution_work.can_preserve_for_session_restart(job) or
-                     (quota_switch_policy(record) is True
-                      and _quota_switch_can_prepare(job)))
-                and not job.get("stop_requested_at")):
-            roles.append(record)
-    if not roles:
-        return 0
-    try:
-        accounts = list(execution_port.service().accounts().get("accounts") or [])
-    except Exception:
-        logging.getLogger(__name__).exception("Family role reserve scan deferred: account service unavailable")
-        return 0
-    waiting = 0
-    for record in roles:
-        try:
-            waiting += int(ensure_role_reserve(record, accounts))
-        except Exception:
-            logging.getLogger(__name__).exception("Family role reserve check deferred for %s", record.get("resident_id"))
-    return waiting

@@ -1,9 +1,13 @@
-"""Exercise the real Worker/host socket and native stdio across 12 sessions."""
+"""Exercise the real Worker/host socket and native stdio across 12 sessions.
+
+:module: platform.core
+"""
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import os
+import socket
 import sys
 import threading
 
@@ -185,6 +189,19 @@ def test_steering_targets_only_the_owning_workers_active_prompt(tmp_path):
                     owner.notify("session/cancel", {"sessionId": sid})
                 assert prompt.result()["stopReason"] == "cancelled"
     asyncio.run(with_host(tmp_path, exercise))
+
+
+def test_worker_detaches_after_socket_write_failure():
+    # Force the write failure before the reader observes EOF, as can happen
+    # during account host teardown. The peer keeps its write side open.
+    worker, peer = socket.socketpair()
+    with peer, AccountAcpClient(worker) as client:
+        worker.shutdown(socket.SHUT_WR)
+        with pytest.raises(AcpTransportError, match="delivery unknown"):
+            client.call("initialize", {}, timeout=4)
+    assert not client._reader.is_alive()
+    assert worker.fileno() == -1
+    client.close()
 
 
 def test_native_failure_detaches_workers_and_new_work_gets_fresh_process(tmp_path):

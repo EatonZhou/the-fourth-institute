@@ -309,6 +309,10 @@ class ProviderCatalog(UserDict):
         self.previous["kimi"] = replace(self.previous["kimi"], native_questions=False)
         self.original = definitions
 
+    def declaration(self, name: str) -> AgentProvider | None:
+        """Read the registered adapter declaration without inspecting the active runtime."""
+        return self.data.get(name)
+
     def __getitem__(self, name):
         definition = self.data[name]
         if self.original.get(name) is definition and not session_features_enabled(name):

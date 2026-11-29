@@ -1,4 +1,7 @@
-"""Existing storage is consumed by each feature, not gated as one schema."""
+"""Existing storage is consumed by each feature, not gated as one schema.
+
+:module: platform.data
+"""
 import pytest
 from psycopg.errors import UndefinedColumn, UndefinedTable
 
@@ -83,7 +86,7 @@ def test_runtime_ready_without_descriptive_agent_metadata(team):
         status = portal_runtime_status()
         assert status["ready"] is True and status["ok"] is True
         assert status["agent_data"]["actual_schema"] == ""
-        assert status["agent_data"]["compatible"] is False
+        assert "compatible" not in status["agent_data"]
     finally:
         db.write(lambda c:c.execute("ALTER TABLE startup_saved_agent_meta RENAME TO agent_store_meta"))
 

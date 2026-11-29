@@ -1,4 +1,7 @@
-"""Recovery observes owned trees, never substitutes a dead root for completion."""
+"""Recovery observes owned trees, never substitutes a dead root for completion.
+
+:module: operations.runtime
+"""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -21,6 +24,7 @@ def recovery(monkeypatch, tmp_path):
     monkeypatch.setattr(service, 'revoke', lambda _: None)
     monkeypatch.setattr(events, 'publish', lambda _: None)
     monkeypatch.setattr(service.portal_background_jobs, 'job_alive', lambda *args: False)
+    monkeypatch.setattr(service.portal_background_jobs, 'job_state', lambda *args: 'stopped')
     def create(*, unit='portal-script-run', payload=None, runner=True, **values):
         identifier = 'run'
         root = tmp_path / identifier
@@ -42,6 +46,9 @@ def recovery(monkeypatch, tmp_path):
 def test_recovery_does_not_finish_when_descendants_outlive_runner(recovery, monkeypatch, platform):
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform=platform))
     owner, row, _ = recovery(payload={'state': 'running', 'pid': 702})
+    # On Linux the unit owns all descendants, including detached groups.
+    if platform == 'linux':
+        monkeypatch.setattr(service.portal_background_jobs, 'job_state', lambda *args: 'running')
     monkeypatch.setattr(process_runtime, 'process_tree_alive',
         lambda pid=None, tree_id=None: tree_id == 'portal-script-run-payload' if platform == 'win32' else pid == 702)
     owner.reconcile('run', row)
@@ -65,6 +72,7 @@ def test_unavailable_native_status_never_becomes_terminal(recovery, monkeypatch,
     def unavailable(*args):
         raise failure
     monkeypatch.setattr(service.portal_background_jobs, 'job_alive', unavailable)
+    monkeypatch.setattr(service.portal_background_jobs, 'job_state', unavailable)
     owner.reconcile('run', row)
     assert store.get('run')['status'] == 'running'
 

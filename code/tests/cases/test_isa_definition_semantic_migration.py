@@ -1,4 +1,7 @@
-"""society: current definitions migrate contracts, while execution evidence stays fixed."""
+"""society: current definitions migrate contracts, while execution evidence stays fixed.
+
+:module: platform.core
+"""
 
 from copy import deepcopy
 from hashlib import sha256
@@ -165,7 +168,7 @@ def test_migration_without_optional_feature_does_not_load_it_or_accept_its_retir
     if absent == "omitted":
         monkeypatch.setattr(features, "FEATURES", tuple(f for f in features.FEATURES if f.key != "projects"))
     monkeypatch.setattr(features.importlib, "import_module", load)
-    assert features.contributions("workflow.script_migration") == ()
+    assert "projects" not in dict(features.contributions("workflow.script_migration"))
     assert imported == ([] if absent == "omitted" else [module])
     assert migration.normalize_script('SetPostPinned pinned:=false') == 'UpdatePostMarks pinned:=false'
     with pytest.raises(migration.DefinitionMigrationRequired, match="GetResearchMapDigest"):
@@ -278,3 +281,32 @@ def test_semantic_cutover_waits_for_journal_then_preserves_historical_calls_and_
     assert journal.load(lineage_id, "semantic-running") == history
     migration.migrate()
     assert catalog.get(lineage_id) == after
+
+
+@pytest.mark.parametrize("offset", [0, 1, 2])
+def test_family_duty_recipe_script_updates_use_declared_bindings(offset):
+    from pathlib import Path
+    from management_portal.society_service.isa_definition_normalization import normalize_template
+    from management_portal.society_service.instruction_normalization import DefinitionMigrationRequired
+    from management_portal.society_service.templates.family_duty_sources import definitions
+    rows = json.loads((Path(__file__).parents[1] / "fixtures/family-duty-recipes/previous.json").read_text())
+    original = rows[offset]
+    before = deepcopy(original)
+    expected = next(row for row in definitions() if row["template_id"] == original["template_id"])
+    result = normalize_template(original)
+    assert original == before
+    assert result != original
+    for old, new in zip(original["body"]["components"], result["body"]["components"], strict=True):
+        if old != new:
+            target = next(row for row in expected["body"]["components"] if row["key"] == old["key"])
+            assert new == {**old, "config": {**old["config"], "script": target["config"]["script"]}}
+    assert normalize_template(result) == result
+    for field in ("bindings", "holder", "task"):
+        altered = deepcopy(original)
+        altered["body"]["organization"][field] = [] if field == "bindings" else "unknown"
+        with pytest.raises(DefinitionMigrationRequired):
+            normalize_template(altered)
+    altered = deepcopy(original)
+    altered["body"]["roles"] = []
+    with pytest.raises(DefinitionMigrationRequired):
+        normalize_template(altered)

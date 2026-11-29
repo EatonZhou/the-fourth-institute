@@ -1,8 +1,8 @@
 """Resident-selected MCP tools backed by authenticated ResourceService documents.
 
-The only supported connection schema is tfi.mcp-connection.v1. Required fields:
-schema, protocol_version=2025-06-18, transport. timeout_seconds defaults to 30
-(0.05..120), for one entire discovery or invocation including negotiation.
+Connections require transport. Optional schema and protocol_version labels are
+self-descriptions; transport owns the external MCP handshake. timeout_seconds
+defaults to 30 (0.05..120), for one entire discovery or invocation including negotiation.
 
 transport is one of:
   {type: stdio, command: absolute executable, args: [str],

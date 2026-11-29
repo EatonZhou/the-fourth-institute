@@ -243,16 +243,21 @@ def test_via_slots_on_records_that_may_be_unowned_have_a_fixed_slot_beside_them(
 
 
 def test_each_object_has_one_parameter_name():
-    """同一对象在所有指令中使用同一个参数名，版本前提只写在调用信封中
+    """同一对象在所有指令中使用同一个参数名，知识文件写入声明必填的根版本
 
-    User 写 user_id，执行账号写 account_id，Project 写 project_id，资源类型写 resource_type，Backend 角色写 backend_role；业务参数不重复调用信封的 expected_version。
+    User 写 user_id，执行账号写 account_id，Project 写 project_id，资源类型写 resource_type，Backend 角色写 backend_role；知识附件创建和主文件重命名按资源合同携带必填的知识根版本。
     """
     catalog = instruction_catalog()
     aliases = sorted((name, parameter.name) for name, declaration in catalog.items()
                      for parameter in declaration.parameters if parameter.name in OBJECT_NAMES)
     assert aliases == []
     repeated = {name for name, declaration in catalog.items() if "expected_version" in declaration.parameter_map}
-    assert repeated == set()
+    assert repeated == {"CreateKnowledgeFile", "UpdateKnowledgeFileName"}
+    for name in repeated:
+        declaration = catalog[name]
+        version = declaration.parameter_map["expected_version"]
+        assert declaration.target == "resource_id"
+        assert version.required and version.type == "integer" and version.minimum == 1
 
 
 # Changes with no single object to name: a work queue, a Portal instance,
@@ -298,7 +303,7 @@ def test_watch_instructions_resume_after_the_returned_cursor():
 
 # Reads that address positions inside one object, so a caller may start anywhere (the end of a
 # trace, a byte in a log, one offset shared by a Trigger Path's four lists): offset/next_offset.
-READ_BY_POSITION = {"GetSubagentRun", "GetTriggerPath", "ReadScriptRunOutput"}
+READ_BY_POSITION = {"GetSubagentRun", "GetTriggerPath", "ReadScriptRunOutput", "ReadScriptRunArtifact"}
 OTHER_PAGING_NAMES = {"offset", "page_token", "before", "next_offset", "next_page_token", "next_before"}
 
 

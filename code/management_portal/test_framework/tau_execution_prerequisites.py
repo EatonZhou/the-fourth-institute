@@ -15,7 +15,7 @@ def _execution_account(instruction, account_id, *, refresh=False):
 
 
 def read_execution_prerequisite(instruction, resident_id: str, *, new_context: bool = False,
-                                require_native_quota: bool = False):
+                                require_native_quota: bool = False, require_api_availability: bool = False):
     if not re.fullmatch(r'resident_[0-9a-f]{12}', resident_id):
         raise ValueError('Expected an exact Resident ID')
     resident = instruction('GetResident', {'resident_id': resident_id})['resident']
@@ -49,7 +49,7 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
     account, quota = {}, {}
     native_unavailable = False
     api_unavailable = False
-    if resident.get('provider') == 'provider_api':
+    if require_api_availability:
         account = _execution_account(instruction, account_id, refresh=True)
         quota = account.get('quota_reserve') or {}
         balance = account.get('balance') or {}
@@ -61,7 +61,7 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
             and not isinstance(amount, bool) and isinstance(amount, (int, float))
             and math.isfinite(amount) and amount > 0)
         available = balance.get('metric_kind') == 'availability' and balance.get('is_available') is True
-        api_unavailable = (not account or account.get('enabled') is False
+        api_unavailable = (resident.get('provider') != 'provider_api' or not account or account.get('enabled') is False
             or (account.get('registration') or {}).get('enabled') is False
             or quota.get('fresh') is not True or balance.get('status') != 'ok'
             or balance.get('is_available') is False or not (funded or available))
@@ -79,7 +79,11 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
             or quota.get('exhausted') is True or isinstance(remaining, bool)
             or not isinstance(remaining, (int, float))
             or not math.isfinite(remaining) or remaining <= 0)
-    if api_unavailable:
+    if state.get('intake_state') != 'open':
+        reason = 'intake_closed'
+    elif gate.get('reason') in {'account_disabled', 'account_login_required'}:
+        reason = gate['reason']
+    elif api_unavailable:
         reason = 'api_balance_unavailable'
     elif native_unavailable:
         reason = 'native_quota_unavailable'
@@ -89,18 +93,6 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
                     'arguments': {'resident_id': resident_id,
                                   'expected_initialization_id': initialization.get('initialization_id', '')},
                     'account_id': account_id, 'scope': 'initialization_and_target_session'}
-    elif state.get('intake_state') != 'open':
-        reason = 'intake_closed'
-    else:
-        if new_context:
-            if not require_native_quota:
-                account = _execution_account(instruction, account_id)
-                quota = account.get('quota_reserve') or {}
-            if (not account or (account.get('registration') or {}).get('enabled') is False
-                    or not (account.get('quota_protection_enabled') is False or quota.get('automatic_paused') is False)):
-                reason = 'independent_context_quota_unavailable'
-        if not reason and not new_context and (gate.get('account_id') != account_id or gate.get('state') != 'open'):
-            reason = gate.get('reason') or 'execution_gate_unavailable'
     result = {'resident_id': resident_id, 'account_id': account_id,
             'scope': 'independent_context' if new_context else 'current_session',
             'ready': not reason, 'reason': reason, 'initialization': initialization,
@@ -113,7 +105,7 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
 
 
 def prepare_execution_prerequisite(instruction, resident_id: str, *, new_context=False,
-                                   require_native_quota=False, interact=None):
+                                   require_native_quota=False, require_api_availability=False, interact=None):
     """An optional authenticated interaction owns any human decision.
 
     No confirmed flag, alternate account or inferred human identity is emitted
@@ -121,13 +113,14 @@ def prepare_execution_prerequisite(instruction, resident_id: str, *, new_context
     not evidence of success. Always re-read the authoritative state afterwards.
     """
     before = read_execution_prerequisite(instruction, resident_id, new_context=new_context,
-                                        require_native_quota=require_native_quota)
+                                        require_native_quota=require_native_quota, require_api_availability=require_api_availability)
     if before['ready'] or interact is None or before['reason'] in {
+            'intake_closed', 'account_disabled', 'account_login_required',
             'native_quota_unavailable', 'api_balance_unavailable', 'family_facade_not_executing'}:
         return before
     interact(before)
     after = read_execution_prerequisite(instruction, resident_id, new_context=new_context,
-                                       require_native_quota=require_native_quota)
+                                       require_native_quota=require_native_quota, require_api_availability=require_api_availability)
     if after['account_id'] != before['account_id']:
         return {**after, 'ready': False, 'reason': 'execution_account_changed'}
     return after

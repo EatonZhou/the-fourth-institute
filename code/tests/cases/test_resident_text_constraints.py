@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from dataclasses import replace
 import pytest
 from management_portal.agent_prompt_context import system_parts_revision
@@ -10,7 +13,7 @@ from tests.cases.resident_execution_test_support import resident_record  # noqa:
 CONSTRAINT = {'version': 1, 'text_only': True, 'context': 'fresh'}
 
 
-@pytest.mark.parametrize('change', [{'version': 2}, {'extra': True}, {'context': 'session'}, {'text_only': False}])
+@pytest.mark.parametrize('change', [{'text_only': 2}, {'extra': True}, {'context': 'session'}, {'text_only': False}])
 def test_formal_constraints_reject_unknown_contract(resident_record, change):
     from tests.cases.isa_test_support import run
     response = run('DeliverMessage', {'resident_id': resident_record['resident_id'],

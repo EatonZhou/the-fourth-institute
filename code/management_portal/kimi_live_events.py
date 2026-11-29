@@ -108,9 +108,10 @@ class KimiLiveStream:
         transport.send_text(json.dumps({"type": "client_hello", "id": "portal-subscribe", "payload": hello}))
 
     def _accept(self, frame, payload):
-        if 'accepted_subscriptions' not in payload:
+        accepted = payload.get("accepted_subscriptions") if isinstance(payload, dict) else None
+        if not isinstance(accepted, list):
             raise UnsupportedKimiProtocol("Native server does not acknowledge raw-event subscriptions")
-        if frame.get("code", 0) != 0 or self.session_id not in payload.get("accepted_subscriptions", []):
+        if frame.get("code", 0) != 0 or self.session_id not in accepted:
             raise ConnectionError("Kimi session subscription was rejected")
 
     def _enqueue(self, frame):
@@ -137,11 +138,7 @@ class KimiLiveStream:
                         continue
                     typ = frame.get("type")
                     if typ == "server_hello":
-                        # 2.4 advertises version 2 while retaining raw-event
-                        # subscriptions. The acknowledgement below proves the
-                        # actual contract; a transcript-only empty ACK cannot.
-                        if (frame.get("payload") or {}).get("protocol_version", 1) not in {1, 2}:
-                            raise UnsupportedKimiProtocol("Unsupported Kimi live protocol version")
+                        # Subscription readiness comes from the matching ACK.
                         continue
                     if typ == "ping":
                         transport.send_text(json.dumps({"type": "pong", "id": frame.get("id")}))

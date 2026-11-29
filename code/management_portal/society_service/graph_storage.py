@@ -267,6 +267,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
         result[lid]["program"]["components"].extend(boards["components"])
         result[lid]["program"]["wires"].extend(boards["wires"])
     for value in result.values():
+        value["function_blocks"].sort(key=lambda block: block["id"])
         value["nodes"].sort(key=lambda n: n["id"])
         for name in ("components",):
             value["program"][name].sort(key=lambda n: n["id"])

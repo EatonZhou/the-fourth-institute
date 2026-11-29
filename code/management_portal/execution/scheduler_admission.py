@@ -14,15 +14,11 @@ from .scheduler_capacity import (
     capacity_settings,
     record_dispatch_row,
 )
-from .scheduler_quota import SchedulerQuota
 from .scheduler_rows import json_object
 from .provider_activation import admitting_providers
-from .recovery_checkpoint import checkpoint_resumable
 
 
-def _queue_reason(*, paused, deferred, capacity, dispatch_wait, binding_busy):
-    if paused:
-        return 'quota_reserve'
+def _queue_reason(*, deferred, capacity, dispatch_wait, binding_busy):
     if deferred:
         return 'deferred'
     if not capacity:
@@ -50,11 +46,10 @@ def record_actor_dispatch(
 class Admission:
     """Admission inputs, reasons and the fair order of queued work."""
 
-    def __init__(self, accounts: Any, *, capacity: SchedulerCapacity, quota: SchedulerQuota,
+    def __init__(self, accounts: Any, *, capacity: SchedulerCapacity,
                  active_requests: ActiveRequests) -> None:
         self.accounts = accounts
         self.capacity = capacity
-        self.quota = quota
         self.active_requests = active_requests
 
     def admission_snapshot(self, connection, requests, *, now=None):
@@ -87,18 +82,15 @@ class Admission:
             if binding:
                 active_bindings.add(binding)
         capacities = {self.capacity.capacity_key(request) for request in requests}
-        bindings = {str((request.get("session") or {}).get("binding_id") or "") for request in requests}
         settings = capacity_settings(connection)
         defaults = self.capacity.default_capacity_limits
         limits = {key: int(settings[key]["limit_value"]) if key in settings else defaults.get(key, self.capacity.max_concurrency) for key in capacities}
         dispatch = {row["capacity_key"]: {name: float(row[name]) if name == "interval_seconds" else epoch_seconds(row[name]) for name in ("last_dispatched_at", "next_dispatch_at", "interval_seconds")} for row in connection.execute(
             "SELECT * FROM capacity_dispatch_state WHERE capacity_key=ANY(%s)", (list(capacities),),
         ).fetchall()}
-        quota_keys = capacities & self.quota.quota_capacity_keys if self.quota.quota_reserve_enabled else set()
-        quotas, overrides = self.quota.quota_states(connection, quota_keys, bindings, now=now)
         disabled = {row["account_id"] for row in rows if not row["enabled"]}
         return {"now": now, "active_counts": active_counts, "active_bindings": active_bindings,
-                "limits": limits, "dispatch": dispatch, "quotas": quotas, "overrides": overrides,
+                "limits": limits, "dispatch": dispatch,
                 "disabled_accounts": disabled, "updating_providers": updating,
                 "updating_routes": {key for key, locks in request_locks.items() if updating.intersection(locks)}}
 
@@ -113,24 +105,12 @@ class Admission:
             return "account_disabled"
         capacity = self.capacity.capacity_key(request)
         binding = str((request.get("session") or {}).get("binding_id") or "")
-        paused = admission["quotas"].get(capacity, {}).get("automatic_paused", False)
-        continuing = (
-            paused and bool(checkpoint.get("provider_completed") or checkpoint.get("turn_id"))
-            and checkpoint_resumable(checkpoint, request)
-        )
         return _queue_reason(
-            paused=paused and not (interrupt_only or continuing or self.quota_override_allows(request, account, binding, admission)),
             deferred=float(available_at) > admission["now"],
             capacity=interrupt_only or admission["limits"][capacity] > admission["active_counts"][capacity],
             dispatch_wait=not interrupt_only and admission["dispatch"].get(capacity, {}).get("next_dispatch_at", 0) > admission["now"],
             binding_busy=binding in admission["active_bindings"],
         )
-
-    @staticmethod
-    def quota_override_allows(request, account, binding, admission):
-        from .account_session_credits import override_allows
-        return override_allows(admission["overrides"], binding, account.account_id if account else "",
-                               request.get("execution_id", ""))
 
     @staticmethod
     def fair_queue_order(
@@ -246,7 +226,6 @@ class Admission:
 
         return {
             "queue_reason": reason,
-            "quota_reserve": admission["quotas"].get(capacity_key, {}),
             "queue_position": queue_position,
             "capacity_key": capacity_key,
             "capacity_limit": capacity_limit,

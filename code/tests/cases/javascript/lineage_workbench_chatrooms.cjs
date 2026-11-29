@@ -93,6 +93,8 @@ test('Chatroom cold links and in-page Mailbox navigation preserve the exact mess
 
 test('image and file messages have quote actions, attachment excerpts and original-message links', async t => {
   const page = startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
+  page.window.performance.getEntriesByType = () => [];
+  await page.parts.PortalLineageWorkbenchEditors.dependencies.waitForInitialLineageReady();
   const root = page.document.createElement('div');
   page.document.body.append(root);
   const view = page.window.PortalChatroomView.mount({ root, me: 'fixture' });
@@ -121,7 +123,10 @@ test('image and file messages have quote actions, attachment excerpts and origin
     const jump = root.querySelector(`[data-message-quote="${source.message_id}"]`);
     assert.ok(jump);
     jump.click();
-    await page.until(() => root.querySelector('.messageQuoteTarget')?.dataset.messageKey === source.message_id);
+    // The source is already rendered; clicking marks its row synchronously.
+    // An earlier quote may still have its own transient highlight.
+    assert.ok(root.querySelector(`[data-message-key="${source.message_id}"].messageQuoteTarget`),
+      'clicking the quote highlights its exact original message');
     assert.ok(!view.messageMenuHtml({ ...source, retracted_at: 'now' }).includes('action="quote"'));
     assert.ok(!view.messageMenuHtml({ ...source, pending: true }).includes('action="quote"'));
   }

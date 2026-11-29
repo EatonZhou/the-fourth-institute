@@ -1,4 +1,7 @@
-"""Claim-scoped transport faults must not replay an already running Provider."""
+"""Claim-scoped transport faults must not replay an already running Provider.
+
+:module: platform.core
+"""
 
 from copy import deepcopy
 from collections import defaultdict
@@ -237,7 +240,7 @@ def test_ownership_loss_fences_without_failed_receipt_or_provider_replay(loss_so
     assert probe.run()["status"] == "claim_lost"
     probe.assert_identity(invocations=0 if loss_source == "start" else 1)
     assert not probe.scheduler.calls["finish"]
-    assert probe.interrupted.is_set()
+    assert not probe.interrupted.is_set()
 
 
 def test_checkpoint_nontransport_error_remains_business_failed_once():

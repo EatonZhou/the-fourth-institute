@@ -1,18 +1,4 @@
-"""A TAU executor on an account at its quota reserve neither hangs nor is orphaned.
-
-In a full TAU run account five reached its quota reserve, which closes
-intake on every Resident of the account.  Preparing a module saw its closed
-executor, restarted it to no effect and replaced it; the case then failed
-with "账号配置尚未就绪" because the successor was never created, and the old
-executor was orphaned.  Other modules created fresh executors whose case
-messages queued behind the closed intake for hours with no output.
-
-Preparation now stops at once with the reason when the account's quota is
-reserved, and a module executor that was replaced for another reason gets its
-successor created and prepared before the case is sent.
-
-:module: operations.test-workbench
-"""
+"""TAU preserves closed executors and can replace deleted executors."""
 from __future__ import annotations
 
 from unittest import mock
@@ -24,19 +10,12 @@ from management_portal.test_framework import tau_runtime
 from management_portal.test_framework.tau_residents import TAU_ACTOR
 
 
-def test_an_account_at_its_quota_reserve_stops_preparation_with_the_reason(configured, monkeypatch):  # noqa: F811
-    """TAU 执行账号到达额度保留线时立即说明原因停止，不重启也不替换模块 Resident
-
-    账号额度为 reserved 时准备阶段直接报错，模块执行 Resident 保持不变。
-    """
-    configured.state.options["source"]["account_id"] = "five"
+def test_closed_executor_stops_preparation(configured):
     configured.state.conversation["intake_state"] = "closed"
-    monkeypatch.setattr(tau_runtime, "reserved_account_quota",
-                        lambda route, **_: {"status": "reserved", "remaining_percent": 0.0} if route == "five" else None)
     replace = mock.Mock(side_effect=AssertionError("replaced an executor the quota reserve closed"))
     configured.restart.side_effect = AssertionError("restarted an executor the quota reserve closed")
 
-    with pytest.raises(tau_runtime.CaseNotSent, match="额度已到保留线（剩余 0%）"):
+    with pytest.raises(tau_runtime.CaseNotSent, match="未开放接单"):
         tau_runtime.prepare_configuration(
             configured.assignment, cancelled=lambda: False, emit=lambda _message: None, poll_interval=0,
             refresh_assignment=lambda: configured.assignments.assignment("workbench.panels"),
@@ -49,7 +28,7 @@ def test_an_account_at_its_quota_reserve_stops_preparation_with_the_reason(confi
 
 
 def test_a_replaced_executor_gets_its_successor_before_the_case_is_sent(configured, monkeypatch):  # noqa: F811
-    """关闭且无法重启的 TAU 执行 Resident 被替换后先创建并准备继任者再发送用例
+    """已删除的 TAU 执行 Resident 被替换后先创建并准备继任者再发送用例
 
     首次准备替换了执行 Resident 时，再次解析模块身份并准备新的 Resident，用例发给继任者。
     """

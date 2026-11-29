@@ -29,7 +29,12 @@ def activation_guard(lineage_id: str, activation_key: str):
     ).digest()[:8], "big", signed=True)
     with psycopg.connect(database.dsn, autocommit=True, connect_timeout=30) as connection:
         acquired = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]
-        yield acquired
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                # The next claimant need not wait for PostgreSQL to process disconnect.
+                connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
 
 
 def has_unknown_calls(record: dict) -> bool:

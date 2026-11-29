@@ -26,7 +26,7 @@ const {chromium}=require(path.join(code,'management_portal/test_framework/tau_ru
     const forbidden=()=>{throw new Error('Unexpected mutation');};
     const service={
      projection:async({residentId:id})=>{record('projection',id);return {resident:{resident_id:id,backend:'provider_api'},execution_account:{account_id:'account_fixture'},allows:{RestartSession:restart,UpdateResidentSettings:true},chat_workspace:{actions:{runtime_settings:{instruction:'UpdateResidentSettings'}}}};},
-     runtimeSettings:async id=>{record('runtimeSettings',id);return {settings};},
+     runtimeSettings:async id=>{record('runtimeSettings',id);return {settings,runtime_settings_access:'available',runtime_settings_resident_id:id,runtime_settings_revision:'fixture-runtime-1'};},
      runtimeCatalog:async({residentId:id})=>{record('runtimeCatalog',id);return catalog;},
      runtimeAccounts:async()=>({accounts:[{account_id:'account_fixture',enabled:true}]}),
      observeSessionRestart:(id,fn)=>{record('observeSessionRestart',id);return ()=>{};},

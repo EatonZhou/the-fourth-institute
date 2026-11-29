@@ -30,10 +30,10 @@ class UploadRelocationTests(unittest.TestCase):
         self.environment.start()
         self.addCleanup(self.environment.stop)
 
-    def relocate(self, *, ready=True, filename="picture.png", storage_name=None):
+    def relocate(self, *, ready=True, filename="picture.png", storage_name=None, purpose="attachment"):
         meta = {
-            "upload_id": self.upload_id, "created_by": "user:alice",
-            "purpose": "attachment", "file_name": filename,
+            "upload_id": self.upload_id, "created_by": "alice",
+            "purpose": purpose, "file_name": filename,
             "path": str(self.directory / filename), "ready": ready,
             "size": 4, "media_type": "application/octet-stream",
         }
@@ -75,8 +75,19 @@ class UploadRelocationTests(unittest.TestCase):
         self.assertEqual(Path(read_upload(self.upload_id)["path"]), current / "picture.png")
 
     def test_pending_upload_finishes_in_new_instance_without_persisting_path(self):
-        current = self.relocate(ready=False)
-        complete_upload(self.upload_id, b"data", actor="user:alice")
+        current = self.relocate(ready=False, purpose="conversation_attachment")
+        before = (current / "meta.json").read_bytes()
+        with self.assertRaises(InstructionError) as denied:
+            complete_upload(self.upload_id, b"data", actor="bob")
+        self.assertEqual(denied.exception.code, "instruction.forbidden")
+        self.assertEqual((current / "meta.json").read_bytes(), before)
+        self.assertFalse((current / "picture.png").exists())
+        with self.assertRaises(InstructionError) as wrong_size:
+            complete_upload(self.upload_id, b"bad-size", actor="alice")
+        self.assertEqual(wrong_size.exception.code, "instruction.invalid_arguments")
+        self.assertEqual((current / "meta.json").read_bytes(), before)
+        self.assertFalse((current / "picture.png").exists())
+        complete_upload(self.upload_id, b"data", actor="alice")
         self.assertFalse(self.old.exists())
         self.assertEqual((current / "picture.png").read_bytes(), b"data")
         self.assertNotIn("path", json.loads((current / "meta.json").read_text()))

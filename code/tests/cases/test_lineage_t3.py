@@ -1,7 +1,11 @@
 """Human Effect disposition and Effect literal diagnostics.
 
 :importance: P2
+
+
+:module: lineage.service
 """
+from contextlib import nullcontext
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 import threading
@@ -73,6 +77,25 @@ def test_disposition_ends_unknown_activation_and_releases_only_its_occurrence(ad
     assert disposition.resolve(lid, key, status, "admin-subject") == result
     with pytest.raises(InstructionError, match="不能改写"):
         disposition.resolve(lid, key, "failed" if status == "succeeded" else "succeeded", "admin-subject")
+
+
+def test_activation_guard_releases_before_session_disconnect(monkeypatch):
+    """The next owner can enter as soon as the previous guarded operation has finished."""
+    database = get_lineage_data_store().database
+    connect = disposition.psycopg.connect
+    lineage_id, key = "lineage_a6ae685f2ec0", "effect:handoff"
+    with connect(database.dsn, autocommit=True) as first, connect(database.dsn, autocommit=True) as next_owner:
+        # Keep both PostgreSQL sessions alive to separate guard exit from backend teardown.
+        sessions = iter((first, next_owner, next_owner))
+        monkeypatch.setattr(disposition, "psycopg", SimpleNamespace(
+            connect=lambda *args, **kwargs: nullcontext(next(sessions)),
+        ))
+        with disposition.activation_guard(lineage_id, key) as acquired:
+            assert acquired
+            with disposition.activation_guard(lineage_id, key) as concurrent:
+                assert not concurrent
+        with disposition.activation_guard(lineage_id, key) as subsequent:
+            assert subsequent
 
 
 def test_disposition_rejects_missing_or_confirmed_calls(admin):

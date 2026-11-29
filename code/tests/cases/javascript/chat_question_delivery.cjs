@@ -50,7 +50,7 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
         window.calls = []; window.mode = 'delayed';
         window.PortalAPI = { get: async () => ({ config: {}, restart: null }) };
         window.PortalInstructionClient = { execute: async (instruction, args) => {
-          if (instruction === 'ListInputHistory') return { entries: [] };
+          if (instruction === 'ListResidentInputHistory') return { entries: [] };
           if (instruction !== 'DeliverMessage') throw new Error('Unexpected instruction: ' + instruction);
           calls.push(structuredClone(args));
           if (mode === 'fail') throw Object.assign(new Error('发送失败：测试拒绝受理'), { status: 403 });

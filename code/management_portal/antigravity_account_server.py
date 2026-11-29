@@ -5,7 +5,7 @@ import argparse
 import asyncio
 import json
 from functools import partial
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 import subprocess
 
@@ -158,7 +158,8 @@ class NativeAccount:
         await self.stop()
         await asyncio.gather(self.reader, self.writer, self.stderr, *self.handshake.values(), return_exceptions=True)
         for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
-            stream.close()
+            with suppress(BrokenPipeError):
+                stream.close()
 
 
 class WorkerConnection:

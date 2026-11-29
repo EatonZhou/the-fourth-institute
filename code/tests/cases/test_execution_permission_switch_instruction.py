@@ -38,14 +38,26 @@ def test_legacy_permission_field_is_rejected_before_execution():
 
 
 def test_switch_permission_is_checked_before_any_state_change(monkeypatch):
+    from management_common.portal_database import portal_database
+    from management_portal.hatg.catalog.permission import DECLARATIONS
+    from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
+    from management_portal.hatg.store import ExecutionStore
+
+    declaration = next(d for d in DECLARATIONS if d.name == "SetPermissionSystemEnabled")
     observed = []
-    monkeypatch.setattr(permission_system, "allows", lambda actor, name, args:
-                        observed.append((actor, name, args)) or False)
+    def deny(declaration, arguments, context, **kwargs):
+        observed.append((context.caller, declaration.name, arguments))
+        raise PermissionError("denied")
+    monkeypatch.setattr(permission_system, "authorize_instruction", deny)
     monkeypatch.setattr(system_workflows, "_switch_permission_system", lambda *args:
                         pytest.fail("unauthorized switch reached storage"))
-    with pytest.raises(InstructionError, match="无权"):
-        system_workflows.set_permission_system_enabled(invocation({"enabled": False}))
-    assert observed == [("alice", "SetPermissionSystemEnabled", {"enabled": False})]
+    kernel = InstructionKernel(OwnerBinding(owner="lineage", handlers={
+        declaration.name: system_workflows.set_permission_system_enabled}),
+        store=ExecutionStore(portal_database(schema="settings_switch_test")),
+        catalog={declaration.name: declaration})
+    result = kernel.execute(InstructionCall(declaration.name, {"enabled": False}),
+                            InstructionContext(caller="alice", entry="web"))
+    assert result.error and observed == [("alice", declaration.name, {"enabled": False})]
 
 
 @pytest.mark.parametrize("enabled", [None, 0, "false"])

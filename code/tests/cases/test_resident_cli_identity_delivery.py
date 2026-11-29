@@ -279,7 +279,7 @@ def test_native_turn_keeps_resident_cli_environments_request_local(
         (resident_record["resident_id"], resident_record["lineage_id"]),
         ("resident_bbbbbbbbbbbb", "lineage_000000000002"),
     ):
-        record = {**resident_record, "resident_id": resident_id, "lineage_id": lineage_id}
+        record = {**resident_record, "resident_id": resident_id, "lineage_id": lineage_id, "backend_route_id": "one"}
         request = resident_execution_domain._build_resident_execution_request(record, {
             "actor": "test-actor", "job_id": "job-" + resident_id, "message": "query",
         })
@@ -309,6 +309,8 @@ def test_native_turn_keeps_resident_cli_environments_request_local(
     assert requests[0].runtime_options["config_overrides"]["shell_environment_policy.set"] == {
         "PORTAL_RESIDENT_ID": resident_record["resident_id"],
         "PORTAL_LINEAGE_ID": resident_record["lineage_id"],
+        "PORTAL_RESIDENT_WORKSPACE": resident_record["owned_workspace"]["path"],
+        "PORTAL_" + resident_record["owned_workspace_id"].upper(): resident_record["owned_workspace"]["path"],
     }
     assert client.run_turn.call_count == 2
     client.start_thread.assert_not_called()

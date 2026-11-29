@@ -203,6 +203,23 @@ def _write_project_seed_files(
 
     create_workspace_folder(project_root / "workspace", "Project", description=description, language=language)
 
+    # Summary is Project content, separate from the owned Workspace's README.
+    # Write it only in Creation's staging directory; completed retries do not
+    # seed again and therefore cannot overwrite a maintainer's later edits.
+    english = language == "en"
+    goals, structure, current = (
+        ("Project goals", "Directory structure", "Current status") if english
+        else ("项目目标", "目录结构", "当前状态")
+    )
+    summary = (
+        f"# {project_id}\n\n## 1. {goals}\n"
+        f"{description or ('[To be completed]' if english else '[待补充]')}\n\n"
+        f"## 2. {structure}\n"
+        "- `workspace/`\n- `agents/`\n- `knowledge_base/`\n\n"
+        f"## 3. {current}\nactive\n"
+    )
+    (project_root / "summary.md").write_text(summary, encoding="utf-8")
+
 
 def _project_record(project_id: str) -> dict[str, Any]:
     target = str(project_id or "").strip()

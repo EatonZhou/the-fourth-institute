@@ -1,6 +1,6 @@
-""":module: platform.core
+"""Portal access and proxy settings use isolated configuration files.
 
-Portal access and proxy settings use isolated configuration files.
+:module: platform.core
 """
 import importlib
 import json
@@ -206,15 +206,18 @@ def test_native_and_login_use_explicit_proxy_or_direct_without_leaking_credentia
     from management_portal.execution import account_login
     monkeypatch.setattr(account_login, "account_home", lambda *a: tmp_path / "account")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "do-not-inherit")
-    assert account_login.login_environment("codex", "test")["HTTPS_PROXY"] == "http://host-egress.invalid:3128"
+    monkeypatch.setenv("HTTPS_PROXY", "http://untrusted.invalid")
+    for fields in (None, {"all": "http://new.invalid:8080"}, {}):
+        if fields is not None:
+            configure_proxy(network, **fields)
+        env = account_login.login_environment("codex", "test")
+        assert env["CODEX_HOME"] == str(tmp_path / "account")
+        assert not network.PROXY_KEYS.intersection(env)
+        assert "ANTHROPIC_API_KEY" not in env
+
     configure_proxy(network, all="http://new.invalid:8080")
-    env = account_login.login_environment("codex", "test")
-    assert env["ALL_PROXY"] == "http://new.invalid:8080"
-    assert env["HTTPS_PROXY"] == env["HTTP_PROXY"] == "http://new.invalid:8080"
+    assert network.saved_proxy_environment()["HTTPS_PROXY"] == "http://new.invalid:8080"
     assert network.read_settings()["proxy"]["https"] == "", "the ALL_PROXY fallback is not shown as the HTTPS field"
-    assert "ANTHROPIC_API_KEY" not in env
-    configure_proxy(network)
-    assert account_login.login_environment("codex", "test")["HTTPS_PROXY"] == ""
 
 
 def test_new_resident_process_uses_saved_proxy_without_changing_identity(network, monkeypatch):
@@ -223,11 +226,12 @@ def test_new_resident_process_uses_saved_proxy_without_changing_identity(network
     identity = {"PORTAL_RESIDENT_ID": "resident_123456789abc", "PORTAL_LINEAGE_ID": "lineage_123456789abc"}
     configure_proxy(network, https="http://new.invalid")
     env, actual_identity = resident_process_environment({"resident_environment": identity})
-    assert env["HTTPS_PROXY"] == env["https_proxy"] == "http://new.invalid"
+    assert network.saved_proxy_environment()["HTTPS_PROXY"] == "http://new.invalid"
+    assert not network.PROXY_KEYS.intersection(env)
     assert actual_identity == identity
     assert all(env[key] == value for key, value in identity.items())
     configure_proxy(network)
-    assert resident_process_environment({})[0]["HTTPS_PROXY"] == ""
+    assert not network.PROXY_KEYS.intersection(resident_process_environment({})[0])
 
 
 def test_management_page_edits_proxy_settings():

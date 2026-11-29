@@ -43,7 +43,7 @@ function chat(t, handlers = {}, options = {}) {
   } };
   w.PortalInstructionClient = { execute: async (instruction, args) => {
     requests.push({ instruction, args: plain(args) });
-    if (instruction === "ListInputHistory") return { messages: [], next_page_token: "" };
+    if (instruction === "ListResidentInputHistory") return { messages: [], next_page_token: "" };
     assert.ok(handlers[instruction], `Unexpected instruction ${instruction}`);
     return handlers[instruction](args);
   } };
@@ -76,7 +76,7 @@ for (const unavailable of [{status:404}, {status:403}, {code:'resident.deleted'}
       cursor:1,state:{work_state:'idle'},controls:{can_send:true},queue:{items:[]}}) });
     await app.load(); await drain(); await drain();
     assert.match(app.root.textContent,/original input/);
-    const history = () => app.requests.filter(r => r.instruction === 'ListInputHistory');
+    const history = () => app.requests.filter(r => r.instruction === 'ListResidentInputHistory');
     const before = history().length; assert.ok(before > 0, 'native Chat loaded history');
     assert.equal(app.panel.rejectUnavailableTarget(Object.assign(Error('target unavailable'), unavailable)),true);
     await drain(); await drain();

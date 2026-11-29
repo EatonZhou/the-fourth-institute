@@ -3867,7 +3867,7 @@
               },
               {
                 "size": 2837,
-                "sha256": "1fb67965f6f7300edeb9d53a2eb80ccbc32d96cf46184589cbbb9e346ef7f3c0",
+                "sha256": "9f7e0044e94d0cb548a04cded6d575e543b2fbf58f193a20c42db48d6624f4b5",
                 "address": "workspace_04ad72d24263/file/architecture/manifest.json"
               },
               {
@@ -3877,37 +3877,37 @@
               },
               {
                 "size": 7366,
-                "sha256": "af7a3032dc57364a2a9bd8df7868ba71015dc995951134afb7344cdf3df158c2",
+                "sha256": "ecd36aee4e0748d4933c43d27dda05b045cc08aa85662d2945b77379e9f5a28c",
                 "address": "workspace_04ad72d24263/file/architecture/explore/catalog-manifest.json"
               },
               {
-                "size": 522182,
-                "sha256": "1181d873c2d32a57eca153266be4484832d9c26b69921df657f6955cc04c000e",
+                "size": 522157,
+                "sha256": "1413db648475d1ce7f7ad147e64596223b22aee80a27895b8f766048e6783e7c",
                 "address": "workspace_04ad72d24263/file/architecture/explore/catalog.json"
               },
               {
                 "size": 54169,
-                "sha256": "3d725561884f569ee5c19c9e709cf5143b2c63c31d216e56dd9f9ab02af103bb",
+                "sha256": "f12b4a27fc4375b6a36a1379e6e50f07089477c1acb1bc2035a98b343ac45b2a",
                 "address": "workspace_04ad72d24263/file/architecture/explore/exploration-manifest.json"
               },
               {
                 "size": 5851008,
-                "sha256": "4b7dd60e0eb10460b829a24b02b4c48ef3de2837bb55932f8f3b62b871e3deda",
+                "sha256": "932828cbbcd38ccf09df72e89c9aa3bf18ea01e9ee6c631f2067bc57e7b7f020",
                 "address": "workspace_04ad72d24263/file/architecture/explore/exploration-model.json"
               },
               {
                 "size": 5458,
-                "sha256": "8ca0973127378e6f02a8cbbae7e880784e5f58f3ca49774dc41ebed2c86fb46f",
+                "sha256": "30a46b186f3ca15ebc72f7813f4c831ddeff6d7e390e422c5a7af6496c3cde97",
                 "address": "workspace_04ad72d24263/file/architecture/explore/lesson-manifest.json"
               },
               {
                 "size": 78444,
-                "sha256": "8a0049f5f505c05cbfe080dcedd9e6163aa50bbeba8b8aaf52e7c01bf97e954f",
+                "sha256": "8d0a23d1c36b25ce6c17281fa606ae35776db2bb10e9a2b5f5b1f49167d05158",
                 "address": "workspace_04ad72d24263/file/architecture/explore/lesson-sources.json"
               },
               {
                 "size": 521,
-                "sha256": "a62f29ad73da35f88bfd632054ef2fea384e2dd6ef66c3952ed6632329767e43",
+                "sha256": "76f3b6d6fd07077ef9150f3d9c998085f764ad3683e187aabb7595d6cc50ce23",
                 "address": "workspace_04ad72d24263/file/architecture/catalog/isa.json"
               }
             ],
@@ -4883,7 +4883,7 @@
     "database": {
       "path": "database/distribution.sql",
       "format": "postgresql-sql",
-      "sha256": "63cd4900f6dfca6aa69d0f0651353c39639b298d2f32c81fa041a6a6104e9187"
+      "sha256": "8099cefdfaf3d797bd0777f1f9054d575b13c9b714d1e0f7cf5f4ff51421820b"
     },
     "files": {
       "features": "data/features",
@@ -8259,7 +8259,7 @@
             },
             {
               "size": 2837,
-              "sha256": "1fb67965f6f7300edeb9d53a2eb80ccbc32d96cf46184589cbbb9e346ef7f3c0",
+              "sha256": "9f7e0044e94d0cb548a04cded6d575e543b2fbf58f193a20c42db48d6624f4b5",
               "address": "workspace_04ad72d24263/file/architecture/manifest.json"
             },
             {
@@ -8269,37 +8269,37 @@
             },
             {
               "size": 7366,
-              "sha256": "af7a3032dc57364a2a9bd8df7868ba71015dc995951134afb7344cdf3df158c2",
+              "sha256": "ecd36aee4e0748d4933c43d27dda05b045cc08aa85662d2945b77379e9f5a28c",
               "address": "workspace_04ad72d24263/file/architecture/explore/catalog-manifest.json"
             },
             {
-              "size": 522182,
-              "sha256": "1181d873c2d32a57eca153266be4484832d9c26b69921df657f6955cc04c000e",
+              "size": 522157,
+              "sha256": "1413db648475d1ce7f7ad147e64596223b22aee80a27895b8f766048e6783e7c",
               "address": "workspace_04ad72d24263/file/architecture/explore/catalog.json"
             },
             {
               "size": 54169,
-              "sha256": "3d725561884f569ee5c19c9e709cf5143b2c63c31d216e56dd9f9ab02af103bb",
+              "sha256": "f12b4a27fc4375b6a36a1379e6e50f07089477c1acb1bc2035a98b343ac45b2a",
               "address": "workspace_04ad72d24263/file/architecture/explore/exploration-manifest.json"
             },
             {
               "size": 5851008,
-              "sha256": "4b7dd60e0eb10460b829a24b02b4c48ef3de2837bb55932f8f3b62b871e3deda",
+              "sha256": "932828cbbcd38ccf09df72e89c9aa3bf18ea01e9ee6c631f2067bc57e7b7f020",
               "address": "workspace_04ad72d24263/file/architecture/explore/exploration-model.json"
             },
             {
               "size": 5458,
-              "sha256": "8ca0973127378e6f02a8cbbae7e880784e5f58f3ca49774dc41ebed2c86fb46f",
+              "sha256": "30a46b186f3ca15ebc72f7813f4c831ddeff6d7e390e422c5a7af6496c3cde97",
               "address": "workspace_04ad72d24263/file/architecture/explore/lesson-manifest.json"
             },
             {
               "size": 78444,
-              "sha256": "8a0049f5f505c05cbfe080dcedd9e6163aa50bbeba8b8aaf52e7c01bf97e954f",
+              "sha256": "8d0a23d1c36b25ce6c17281fa606ae35776db2bb10e9a2b5f5b1f49167d05158",
               "address": "workspace_04ad72d24263/file/architecture/explore/lesson-sources.json"
             },
             {
               "size": 521,
-              "sha256": "a62f29ad73da35f88bfd632054ef2fea384e2dd6ef66c3952ed6632329767e43",
+              "sha256": "76f3b6d6fd07077ef9150f3d9c998085f764ad3683e187aabb7595d6cc50ce23",
               "address": "workspace_04ad72d24263/file/architecture/catalog/isa.json"
             }
           ],
@@ -11961,7 +11961,7 @@
     },
     {
       "path": "data/projects/AI员工/agents/lineage_8794980b1bb7/residents/resident_2546a3558662/workspace/architecture/catalog/isa.json",
-      "sha256": "947b78da9fdbafc7bcd8b4303519fec380b0b71c310f445216015714d3297a22",
+      "sha256": "76f3b6d6fd07077ef9150f3d9c998085f764ad3683e187aabb7595d6cc50ce23",
       "size": 521
     },
     {
@@ -12001,7 +12001,7 @@
     },
     {
       "path": "data/projects/AI员工/agents/lineage_8794980b1bb7/residents/resident_2546a3558662/workspace/architecture/manifest.json",
-      "sha256": "c1f51bafe177bce0b018f2241f88511376c1113eafec1fbe25ee3ab9cb311b9e",
+      "sha256": "9f7e0044e94d0cb548a04cded6d575e543b2fbf58f193a20c42db48d6624f4b5",
       "size": 2837
     },
     {
@@ -15066,8 +15066,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260726__decision__Lineage采用统一工作区注册表与显式绑定__decision_8838269736d3.md",
-      "sha256": "217aa630a7e30aae4d3d2e8e335212e043e06173950cf097120342b565c56b25",
-      "size": 25905
+      "sha256": "dfe99d6b95a5279fc07c3d3a04d751d63afaad53e2798bcf1b3469581d59e989",
+      "size": 26402
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260726__decision__Portal_Agent_Status采用Usage_Attribution统计口径__decision_fc26f883773d.md",
@@ -15101,8 +15101,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
-      "sha256": "7b99046892deb65350f1aef50288853407dfe6413eeee9ec0912866b10967f30",
-      "size": 67760
+      "sha256": "301be2eb62a98d7b24aa187a91c3c7e3243d00c05df2c00665e368eaff1d4aaf",
+      "size": 69007
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260803__decision__Portal_Core_NATS变化通知与浏览器实时刷新__decision_abaedeefca6f.md",
@@ -15111,8 +15111,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260805__decision__Resident_稳定身份与_Lineage_成员归属__decision_0f57656a2acd.md",
-      "sha256": "773d24b6efb3a0a2462682182cedab012a887c09e91cabab713d9f6ad9b712e5",
-      "size": 29568
+      "sha256": "b19f9bbee6bbf2efe245ecdffd0cbb87a092e55043d4e2b0b6c07fbafd19940f",
+      "size": 29699
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Agent_Harness_的可组合插件与自适应运行管线__decision_5c62deb8253a.md",
@@ -15161,8 +15161,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260827__decision__Resident消息与状态协议__decision_c524c775e0be.md",
-      "sha256": "8fefd12743cce49be874cccd97f618a8802450ddae9148fc55f600c8c7d9f514",
-      "size": 53373
+      "sha256": "3bfa06ffbfeb9a1d0d7929e15be89a7a226885be46b4fbe24a9f29c00bce6d63",
+      "size": 52223
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Agent_Console：Lineage_页面的_Resident_协作工作台__decision_ce44377c3257.md",
@@ -15181,8 +15181,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__ExecutionService_请求、生命周期与控制协议__decision_6ad0384e020d.md",
-      "sha256": "c60788dabd8c12f109458c4f50dc2271f96009364bdc1667a22934896e2cd89a",
-      "size": 42614
+      "sha256": "9194917a8c9c5575c6edf89501f650c373a094e3ed55239998459f2307432902",
+      "size": 42521
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Home_Notice_Board_的发布与讨论__decision_605810a1292b.md",
@@ -15216,8 +15216,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Portal文件上传附件预览与链接解析__decision_61e50306cc79.md",
-      "sha256": "ee5e74fffcdeee40f573cd83f42839bda19f2c27960cf6f2de12c3676d54ae00",
-      "size": 38247
+      "sha256": "4181034715ff95c6e1508fe8a34c119528b70e6e42aad11c3c98c6589f7ccbbb",
+      "size": 38825
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Portal用户UIState与工作台恢复__decision_9f6135cbbb22.md",
@@ -15261,8 +15261,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260902__decision__Portal_Test_Case、Catalog_与运行证据协议__decision_8273271b67b1.md",
-      "sha256": "fff13210dfcdbdbb49a7b0aee2c0439389fc8a396ef08516650f3f09abd0a549",
-      "size": 36652
+      "sha256": "651a761581958d8ed7ab9dfb59f53fd4fa715773609a56847354a1d3dc44dd85",
+      "size": 37906
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260902__decision__Portal_Test_Workbench_的测试浏览、运行与审查界面__decision_f2a6a5dd4646.md",
@@ -15291,8 +15291,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__ExecutionService_模块与运行架构__decision_25eb93d803a4.md",
-      "sha256": "8cc80278cdc7a589f180b80eddb5be4280be0592fc9e73e5c4d2122b863dce2d",
-      "size": 33607
+      "sha256": "91aac8e2cdfcf0063fd6b43b600552517b168b1c3dde054374add761f4dc5fb8",
+      "size": 33611
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__ExecutionWorker_Generation_与滚动交接__decision_075f66430606.md",
@@ -15301,8 +15301,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Execution_Scheduler_的容量分区、公平准入与租约恢复__decision_8ac0b5a6c0e5.md",
-      "sha256": "19650b26eef6d2ddb015327fde3503763539ce2b08786db464e1952c526f3ff2",
-      "size": 23452
+      "sha256": "08bcd0b68adac78af5a7311dbfbd26da823dd5c9a34f7451015034e0d2c686c7",
+      "size": 23284
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Execution_usage_的增量记账与归因边界__decision_f1331d57be89.md",
@@ -15366,13 +15366,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Chat_Workspace__decision_f560803947c6.md",
-      "sha256": "4e16983e94cc95034eb83ff02512c61e340b5f576f2ec012ce2feed7591d5c5e",
-      "size": 92186
+      "sha256": "0fc10b6dbc4ade86f6d3f449eda8e3efa8bc3f4e1fa1e55e066037a5a93446e8",
+      "size": 92111
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Conversation_Store：浏览器共享的对话列表、Resident_状态与操作回执__decision_18abbdef3da3.md",
-      "sha256": "84d15e59913a23eef49d412b94b4fa5ca293a1564ea413a032fe2e32525f7b4d",
-      "size": 33859
+      "sha256": "62d89947195fa5584bc1597e5ca61dfc582d767a8f1d45701e15a95589461774",
+      "size": 33049
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_LAN_AI_Socket_Relay_的请求与安全协议__decision_c604274e21dd.md",
@@ -15536,8 +15536,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Project_的创建、Summary_与删除__decision_4648f7fa3295.md",
-      "sha256": "978267af24b965e995b983ca7d3e75b81a98bba208d7bc01aea04a5fcaba9e2a",
-      "size": 20744
+      "sha256": "f5fee8df4c9d906f5787a43b9ab1f13412f12b574054fa26e293883a96ec2c77",
+      "size": 21153
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Provider_Adapter_的统一执行、事件与中断契约__decision_425e428410e0.md",
@@ -15561,8 +15561,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Resident_输入、执行与_Conversation_运行架构__decision_edc470e09f5a.md",
-      "sha256": "66cefec8dfc98636b33bb8539eb4db802442180a045a0c579ec7b930f96bef26",
-      "size": 43913
+      "sha256": "9c1432f9fc9a30cc0875d7f881f4f354867a4d50cc635111ebf34359182b0069",
+      "size": 43855
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__ResourceService_模块与运行架构__decision_cf27d39e39cd.md",
@@ -15596,8 +15596,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260904__decision__Portal_Lineage_浏览器客户端与_Catalog_共享读取__decision_fd9851ae01c0.md",
-      "sha256": "22757c904977c50b43bcf293f702bd15acdda906de83623f42a4e58ab8a79a19",
-      "size": 46011
+      "sha256": "733c5b07d6781ee3bc4753befa189616d1877bdf6debdf58e217d3bb0be40de0",
+      "size": 46173
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260904__decision__Portal_Resident_Invocation_的共享业务调用与结果收敛__decision_725dedbe89b2.md",
@@ -15611,8 +15611,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260904__decision__Portal_TAU_Campaign与模块Resident自动验证机制__decision_c953eab654cd.md",
-      "sha256": "b9aba3a00669d75d6760a96f48bc591c8cdea1c2d7feb05cb29c42aab4bf34fb",
-      "size": 19590
+      "sha256": "592f430fde539adcd4aa4b6387d75bbd666949f646001631aa5dadb5247b81ef",
+      "size": 19639
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260904__decision__Portal_本地文件变化观察与投影失效机制__decision_f55bac7fc199.md",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：Lineage_定义指令__decision_4637ca4a69e2.md",
-      "sha256": "401e60c58622610dda62b124f27001160a2bcc22799a2215caa850aac8c28dad",
-      "size": 26550
+      "sha256": "75d5d7ea7d3b4d82accd2e76d596f9a997a0b22f300749f976021dc94a9fcaba",
+      "size": 26688
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：Lineage_运行指令__decision_68215b3a825b.md",
@@ -15691,13 +15691,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：Resident_执行与队列指令__decision_2a3ff353165c.md",
-      "sha256": "60783200493d2c82fcb0e5abd546b58558808e2161cf413ac7a70aaa61f91bd6",
-      "size": 19227
+      "sha256": "776a6628268a3a1d36369477de5ee23c113a2d88f46144c5640bcad75790183a",
+      "size": 18931
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：Resident_指令__decision_d19b9909a674.md",
-      "sha256": "543578d7dd4561e55db3461b615c658edd964bb04550167f3fbd4a9d192a4307",
-      "size": 45303
+      "sha256": "bb497039ea8d1e84c6020c50eb6dff91bd883bfb04deb9ee2c7ba1288cf0d2a2",
+      "size": 46688
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：公共讨论指令__decision_3e063aac15b3.md",
@@ -15731,13 +15731,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：资源指令__decision_ad3e21094f14.md",
-      "sha256": "a42c55ea4cba0c836b9600f845a894f2a54ff776045ec7142516dccdaf3b5b73",
-      "size": 44291
+      "sha256": "691b33fcb28cde331a6db1a8485b1c7f1f9bf0202c9dbbda74c832575379f43c",
+      "size": 45418
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：运行环境指令__decision_4527448ad07f.md",
-      "sha256": "8608972a2b8e22da29fed1c07563577b2bd7de5ea0c510e37096f34a782a5275",
-      "size": 41003
+      "sha256": "70c657d02f005f9c58f563263b6c317c73fe6bc40cdba0d8628c42c2d524d92a",
+      "size": 41721
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__DeepSeek_Harness_Provider_的会话接入__decision_276105b5d67b.md",
@@ -15761,13 +15761,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "6d94908cdcffd5520050f2b36c58db769bcd75df53e72d28ebc594254ecec9e4",
-      "size": 53633
+      "sha256": "96859d00df209281cc7c6f54c9f1d0f02c0edd1f5b217a05fbc7a76c24fc16e3",
+      "size": 53763
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
-      "sha256": "3d42fc77c0f6628ba5e721668a2c074d7ccc678b2bda8dd15cf55a3c21d1fdf5",
-      "size": 22632
+      "sha256": "716e1445a8f436bf0671a47da0bef5e2787da7b9505369e5fce1e25aa3617ea4",
+      "size": 22546
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261002__decision__Chatroom：用户聊天室与_@_Resident_投递__decision_a6bebf4ac283.md",
@@ -15826,8 +15826,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261016__decision__Portal_权限默认方案：P、A、R_三棵树与表规则__decision_600ae27b0538.md",
-      "sha256": "205529de701c55f3ecb6f914ff40dfbd1409c7a6e86a2c4767ed07970b51cd77",
-      "size": 40240
+      "sha256": "8f13f34cf060870f7ff7e291585fd17d665b58a924d4a2ec8139aab51f451c9a",
+      "size": 40506
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261017__decision__Portal_管理页：权限方案编辑器__decision_ea13b85216d0.md",
@@ -15841,13 +15841,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261018__decision__HATG_ISA：Family_内部机制指令__decision_b77fde81e7a0.md",
-      "sha256": "b2ec520d9e1ab0e71bab4aa1924a05bd9ff4e892f6f087d2a2e7aa1bb7e0233d",
-      "size": 13146
+      "sha256": "bb2d4c7cb880367c5156fe89d92ebd649face037171a36a8200cd5198b255253",
+      "size": 12797
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261018__decision__HATG_ISA：Mailbox_指令__decision_c54e68a82d7a.md",
-      "sha256": "438f832888d8bf6505f4a7ecbbbcbc97ed921c2c8da2370adbcde90b2dd0b55f",
-      "size": 24959
+      "sha256": "695e06e42d0fbddaabe3e333bdf1c5c0992c8e5ca13a2559d5d7ae2c24ae361f",
+      "size": 26640
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261018__decision__HATG_ISA：Pulse_指令__decision_cc96fce57ab6.md",
@@ -15866,18 +15866,18 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261019__decision__Family_Router_与_Steward：Event、Effect_与_Prompt__decision_89b9df038a95.md",
-      "sha256": "aea7ca62c5e526c02185c04cf057f7f3b7d3193cbe32d5005269f38bcd1c3de6",
-      "size": 49111
+      "sha256": "68e996e91a2f92db3d857ab8cc99df92d96204aa78cce15f4184e2f06b50f72b",
+      "size": 43674
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261019__decision__Family_消息路由与对外对话__decision_9ad68dd077d4.md",
-      "sha256": "4a5431ad034aa58816c9d258e0aa7d7dc2add149734c824cd125a4aabdfafdfa",
-      "size": 34257
+      "sha256": "3467cf5aaa65bdf64489c3a24a9f26acf15316916b84af005fe830d4a5389802",
+      "size": 34475
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261019__decision__Family_运行维护：记忆、队列与故障恢复__decision_a64b3ea2c3c5.md",
-      "sha256": "ecbb82f7a532aa5eb507c2338d6ecc6d405340d95616b79a9a5e1372fb37f33f",
-      "size": 29927
+      "sha256": "b05d2f76297d0234a475ea8036d3b74caeb4d8e96fc3e13e5c4512b462b6c8d8",
+      "size": 23911
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261019__decision__Portal_运行维护：安装、检查、发布与恢复__decision_ab9880dc4c9d.md",
@@ -15896,8 +15896,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261027__decision__Resident_能力配置、会话装配与账号切换协议__decision_ccbb1cac24aa.md",
-      "sha256": "06499bf3d7c05c8763981e85dc0dc824a319df494ff7527218bf0838502843c0",
-      "size": 46797
+      "sha256": "e9b77133e013401c2e65d58f674ef112638abb79a46cf7d4e067f14c8efde878",
+      "size": 1350
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261029__decision__研究地图：项目研发方向的地图、修订与指令__decision_9d15ae2053c4.md",
@@ -15911,8 +15911,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261102__decision__目录与路径协议__decision_4aa13bc21e8e.md",
-      "sha256": "8703c6866fc7bcc41a1cde4496e2e1dea0a5e1d3307d595fe815710a1a2a95c4",
-      "size": 61099
+      "sha256": "0564dea2ec6cae82a026e85c1beb50df8b8d07b440fca396726b64ced9b8fa10",
+      "size": 62166
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261103__decision__探索前沿：Lineage_线头、介入与执行回执__decision_82deabe891a5.md",
@@ -15986,8 +15986,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_运行时：函数名、统一调用入口、结果格式、MCP_连接与发现快照、按需载入__decision_21c09c81ae3e.md",
-      "sha256": "d7ab37ab767e7f67b15dffaa90d7372836096cbee9cf0343a38213dc432d0903",
-      "size": 16460
+      "sha256": "8f2c8bf5e8dab0ceea3663f62ba4a6cb7563bfbb53f56c8425fc7e67b3aa2947",
+      "size": 16944
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",
@@ -31386,8 +31386,8 @@
     },
     {
       "path": "database/distribution.sql",
-      "sha256": "63cd4900f6dfca6aa69d0f0651353c39639b298d2f32c81fa041a6a6104e9187",
-      "size": 3473497
+      "sha256": "8099cefdfaf3d797bd0777f1f9054d575b13c9b714d1e0f7cf5f4ff51421820b",
+      "size": 3490070
     }
   ]
 }

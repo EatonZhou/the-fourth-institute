@@ -1,4 +1,7 @@
-"""Recovery supervision follows current task outcomes, not stale failure events."""
+"""Recovery supervision follows current task outcomes, not stale failure events.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 import uuid
 
@@ -192,15 +195,15 @@ def test_closed_cancelled_or_admitted_running_input_is_not_revived(team):
     assert not team.sent
 
 
-def test_closed_steward_is_reopened_before_repair_delivery(team):
+def test_closed_steward_keeps_intake_closed_during_repair(team):
     team.intake(team.steward, "close")
     team.intake(team.member, "close")
     mid = team.message(status="queued", enqueue=True)
     result = team.check(mid, event_type="resident.message_received")
     from management_portal.society_service.resident_record_domain import find_resident as _find_resident
-    assert _find_resident(team.steward)["intake_open"] is True
-    assert result["incidents"][0]["status"] == "open" and len(team.sent) == 1
-    assert not team.alerts
+    assert _find_resident(team.steward)["intake_open"] is False
+    assert result["incidents"][0]["status"] == "escalated"
+    assert team.alerts and not team.sent
 
 
 def test_cancelled_facade_request_does_not_revive_its_closed_member_copy(team):
@@ -222,6 +225,7 @@ def test_family_pause_suppresses_repairs_until_facade_reopens(team):
     from management_portal.society_service.resident_record_domain import find_resident as _find_resident
     assert _find_resident(team.steward)["intake_open"] is False
     team.intake(team.facade, "open")
+    team.intake(team.steward, "open")
     assert team.check()["incidents"][0]["status"] == "open"
     assert len(team.sent) == 1
 
@@ -249,6 +253,9 @@ def test_session_migration_intake_hold_is_not_overridden_or_escalated(team, monk
     assert _find_resident(team.steward)["intake_open"] is False
     assert not team.sent and not team.alerts
     pending.clear()
+    # Migration releases its hold. A separate owner transition opens intake.
+    assert _find_resident(team.steward)["intake_open"] is False
+    team.intake(team.steward, "open")
     team.check()
     assert _find_resident(team.steward)["intake_open"] is True
     assert len(team.sent) == 1
@@ -271,16 +278,18 @@ def test_unsent_notice_is_durable_but_withdrawn_after_task_recovers(team):
 
 
 def test_generated_supervision_graph_compiles_and_uses_own_family_context(team):
-    """Family 监督图可编译且内部通知使用本 Family 门面"""
-    diagnostics = ok("GetLineageDiagnostics", {"lineage_id": team.lineage})["diagnostics"]
-    assert not [d for d in diagnostics if d["level"] == "error"]
-    view = graph(team.lineage)
-    check = next(c for c in view["program"]["components"] if c["kind"] == "effect" and c["config"]["script"].startswith("MaintainFamilyRecovery"))
+    """现行恢复 Effect 可编译，SharedState 作用域只绑定本 Family。"""
+    from management_portal.society_service import family_recovery_effects
     from management_portal.society_service.lineage_program_effect_execution import _family_note_context
     from management_portal.hatg.contracts import InstructionContext
-    context = InstructionContext(caller=team.member, entry="lineage")
-    args = {"lineage_id": team.lineage, "family_id": team.family["family_id"]}
-    assert _family_note_context(view, check["id"], "MaintainFamilyRecovery", args, context, lineage_id=team.lineage).caller == team.facade
+    diagnostics = ok('GetLineageDiagnostics', {'lineage_id': team.lineage})['diagnostics']
+    assert not [d for d in diagnostics if d['level'] == 'error']
+    view = graph(team.lineage)
+    check = next(c for c in view['program']['components'] if c['kind'] == 'effect' and c['config']['script'] == family_recovery_effects.RECOVERY)
+    context = InstructionContext(caller=team.member, entry='lineage')
+    args = {'lineage_id': team.lineage, 'key': f"family.{team.family['family_id']}.recovery"}
+    assert _family_note_context(view, check['id'], 'GetSharedState', args, context, lineage_id=team.lineage).caller == team.facade
+    assert _family_note_context(view, check['id'], 'GetSharedState', {**args, 'key': 'family.fbi_ffffffffffff.recovery'}, context, lineage_id=team.lineage).caller == team.member
 
 
 def test_trigger_failure_resolves_original_event_and_ignores_delayed_completed_input(team):
@@ -324,47 +333,53 @@ def test_steward_failure_event_escalates_without_sending_to_failed_steward(team)
 
 
 def test_role_availability_has_independent_effect_and_respects_family_pause(team, monkeypatch):
-    """接单 Effect 不查询额度或迁移，门面暂停仍优先。"""
-    from management_portal.society_service import family_quota
-    checked = []
-    restore = family_quota.restore_role_intakes
-    service = family_quota.execution_port.service
-    monkeypatch.setattr(family_quota, "restore_role_intakes", lambda records: checked.extend(r["resident_id"] for r in records) or restore(records))
-    monkeypatch.setattr(family_quota.execution_port, "service", lambda: pytest.fail("intake effect must not query accounts"))
-    args = {"lineage_id": team.lineage, "family_id": team.family["family_id"]}
-    result = ok("MaintainFamilyRoleAvailability", args, actor=team.steward)
-    assert result["family_id"] == team.family["family_id"]
-    assert set(checked) == {team.family["router_resident_id"], team.steward}
-    checked.clear()
-    team.check()
-    checked.clear()  # Recovery may restore its recipient's intake, without quota IO.
-    team.intake(team.facade, "close")
-    assert ok("MaintainFamilyRoleAvailability", args, actor=team.steward)["paused"]
-    assert not checked
-    monkeypatch.setattr(family_quota.execution_port, "service", service)
+    from management_portal.society_service import family_quota, family_definition
+    from management_portal.society_service.lineage_effect_script import CallResult, Interpreter, parse
+    from tests.cases.isa_test_support import run
     view = graph(team.lineage)
-    block = next(b for b in view["function_blocks"] if b["id"] == team.family["family_id"])
-    keys = {e["key"]: e["id"] for e in block["elements"]}
-    components = {c["id"]: c for c in view["program"]["components"]}
-    assert "role_account_quota" not in keys and "check_role_quota" not in keys
-    targets = {w["target"] for w in view["program"]["wires"] if w["kind"] == "watch" and w["source"] == keys["role_intake"]}
-    assert targets == {team.family["router_resident_id"], team.steward}
-    routes = {w["source"] for w in view["program"]["wires"] if w["kind"] == "route" and w["target"] == keys["role_availability"]}
-    assert routes == {keys[k] for k in ("role_intake", "recovery_timer")}
+    block = next(b for b in view['function_blocks'] if b['id'] == team.family['family_id'])
+    keys = {e['key']: e['id'] for e in family_definition.family_elements(view, block)}
+    effect = next(c for c in view['program']['components'] if c['id'] == keys['role_availability'])
+    assert effect['config']['script'] == family_definition.FAMILY_ROLE_AVAILABILITY_SCRIPT
+    wire = next(w for w in view['program']['wires'] if w.get('target') == effect['id'] and w['kind']=='route')
+    args = {k:v['value'] for k,v in wire['config']['invoke_profiles']['effect']['arguments'].items()}
+    calls = []
+    def execute(request):
+        calls.append((request.instruction, request.arguments))
+        result = run(request.instruction, request.arguments, actor=team.facade, entry='lineage').raise_for_error()
+        return CallResult(True, result)
+    def check():
+        result = Interpreter(parse(effect['config']['script']), {'arguments': args, 'event': {}}, execute).run()
+        assert result.status == 'succeeded', result.error
+        return result.outputs
+    for rid in (team.family['router_resident_id'], team.steward):
+        team.intake(rid, 'close')
+    # No account/provisioning operation belongs in this intake-only Effect.
+    assert check()['status'] == 'paused'
+    assert all(n == 'ListResidentStates' for n, _ in calls)
+    team.intake(team.facade, 'close')
+    calls.clear()
+    assert check()['status'] == 'paused'
+    assert [n for n,a in calls] == ['ListResidentStates']
+    assert 'role_account_quota' not in keys and 'check_role_quota' not in keys
+    targets = {w['target'] for w in view['program']['wires'] if w['kind']=='watch' and w['source']==keys['role_intake']}
+    assert targets == {team.family['router_resident_id'], team.steward}
+    routes = {w['source'] for w in view['program']['wires'] if w['kind']=='route' and w['target']==keys['role_availability']}
+    assert routes == {keys[k] for k in ('role_intake','recovery_timer')}
 
 
 def test_supervision_isa_checks_management_for_non_role_callers(team, monkeypatch):
-    """监督 ISA 对非内部角色调用者检查管理权限"""
+    """普通 SharedState 写入口继续检查管理权，生成 Effect 才绑定本门面。"""
     from tests.cases.isa_test_support import run
-    result = ok("MaintainFamilyRecovery", {"lineage_id": team.lineage, "family_id": team.family["family_id"]}, actor=team.steward)
-    assert result["family_id"] == team.family["family_id"]
-    outsider = resident(team.lineage, "Outsider")
+    args = {'lineage_id': team.lineage, 'key': f"family.{team.family['family_id']}.recovery", 'value': {}}
+    assert run('UpdateSharedState', args, actor=team.steward).status == 'committed'
+    outsider = resident(team.lineage, 'Outsider')
     checked = []
     def require_owner(lineage, actor):
         checked.append(actor)
-        raise PermissionError("no management permission")
-    monkeypatch.setattr(lineage_aggregate, "ensure_manager", require_owner)
-    denied = run("MaintainFamilyRecovery", {"lineage_id": team.lineage, "family_id": team.family["family_id"]}, actor=outsider)
+        raise PermissionError('no management permission')
+    monkeypatch.setattr(lineage_aggregate, 'ensure_manager', require_owner)
+    denied = run('UpdateSharedState', args, actor=outsider)
     assert denied.error and checked == [outsider]
 
 

@@ -168,7 +168,7 @@ async function checkNarrow(page, checks) {
 }
 (async()=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
-  const browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1100,height:800},hasTouch:homeNarrow});
+  const browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1100,height:800},hasTouch:homeNarrow,locale:'zh-CN'});
   const errors=[],checks=[];page.on('pageerror',e=>errors.push(e.message));
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -208,7 +208,7 @@ async function checkNarrow(page, checks) {
     assert.ok(calls.some((c,i)=>c.name==='ApplyResearchMapChanges' && calls.slice(i+1).some(n=>n.name==='GetResearchMap')));
     checks.push('native project focus, selection, camera/draft restoration, conflict and save/readback');
     await page.locator('[data-map-frontier]').click();await page.locator('.graphNode[data-kind="seed"]').waitFor();
-    await page.getByRole('button',{name:'适应',exact:true}).click();
+    await page.locator('#fit').click();
     await page.locator('.graphNode[data-kind="seed"]').click();
     assert.equal(await page.evaluate(()=>events.at(-1).item_id),'seed');
     checks.push('project native exploration layer selection');

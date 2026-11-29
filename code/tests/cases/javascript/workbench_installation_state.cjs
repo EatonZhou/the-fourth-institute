@@ -201,7 +201,7 @@ test('HATG quarantines only current GetLineage 404, not other reads or stale req
   for (const [status, fromPreference, stale] of [[404,false,false],[403,false,false],[500,false,false],[404,true,false],[404,false,true]]) {
     const events = []; const state = {detailSeq:0, graphViewRequestSeq:0, workspaceGraphLoadSeq:0};
     const ctx = vm.createContext({state, $id: () => null, panelHost: {hatgComponentOptions: {emit:e => events.push(e)}},
-      societyService: {loadLineage: async () => {if(stale) state.detailSeq++; if(!fromPreference) throw {status}; return {}; }},
+      societyService: {loadLineageProjection: async () => {if(stale) state.detailSeq++; if(!fromPreference) throw {status}; return {lineage: {}, references: []}; }},
       loadHatgViewPreference: async () => {if(fromPreference) throw {status}; return {};},
       setWorkspaceViewLoading:noop, activateLineageEdits:noop, setSyncStatus:noop, renderNoLineage:noop, toast:noop,
       window: {PortalI18n: {text: (ss,...vs) => ss.reduce((a,s,i) => a+s+(vs[i]||''),'')}}});

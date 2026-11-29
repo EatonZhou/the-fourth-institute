@@ -1,4 +1,7 @@
-"""Account changes reuse full Fork context, without shortening canonical history."""
+"""Account changes reuse full Fork context, without shortening canonical history.
+
+:module: resident.identity
+"""
 import copy
 import pytest
 from management_portal.society_service import (
@@ -47,7 +50,7 @@ def test_switch_reuses_complete_fork_seed_until_accepted(monkeypatch, strategy):
     store.begin_execution(execution_id=eid, agent_id=rid, actor_ref='alice', provider='codex', started_at='2026-11-25T00:00:00Z')
     store.bind_execution_provider_session(eid, provider_session_ref=resident_backend.session_record(current)['provider_session_ref'])
     store.record_input_acceptance(eid, agent_id=rid, provider_turn_id='accepted-turn')
-    assert execution._portable_context_execution(current, job)['fork_context_input'] == seed
+    assert 'fork_context_input' not in execution._portable_context_execution(current, job)
     store.record_context_received(rid, resident_backend.session_record(current)['provider_session_ref'],
                                   [s['segment_id'] for s in seed['segments']], actor_ref='alice')
     assert 'fork_context_input' not in execution._portable_context_execution(current, job)

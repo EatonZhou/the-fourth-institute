@@ -29,7 +29,7 @@ DOCUMENT_COLUMNS = """
     r.resident_id, r.lineage_id, r.lineage_title, r.project_id, r.title,
     r.lineage_description, r.status, r.metadata_fingerprint,
     r.active, r.discovery_visible, r.global_summary_managed, r.discovered_at, r.updated_at, r.last_checked_at,
-    w.summary_json, w.revision AS summary_revision, w.writer_id, s.source_cursor, s.source_fingerprint,
+    l.layers, l.maintenance, w.revision AS summary_revision, w.writer_id, s.source_cursor, s.source_fingerprint,
     s.message_fingerprint, s.message_ids_json, s.generation, s.incremental_generations,
     s.model_version, s.account_id, s.prompt_version,
     CASE WHEN r.global_summary_managed THEN COALESCE(s.stale, TRUE)
@@ -39,12 +39,13 @@ DOCUMENT_COLUMNS = """
     s.last_error, s.rebuilt_at, w.updated_at AS summary_updated_at
 """
 DOCUMENT_FROM = """residents r LEFT JOIN snapshots s USING(resident_id)
-    LEFT JOIN work_summaries w USING(resident_id)"""
+    LEFT JOIN work_summaries w USING(resident_id)
+    LEFT JOIN work_summary_layers l USING(resident_id)"""
 SCHEMA_SQL = (
     """CREATE TABLE IF NOT EXISTS work_summary_layers (
         resident_id TEXT PRIMARY KEY, layers JSONB NOT NULL, maintenance JSONB NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS work_summaries (
-        resident_id TEXT PRIMARY KEY, summary_json JSONB NOT NULL DEFAULT '{}',
+        resident_id TEXT PRIMARY KEY,
         revision BIGINT NOT NULL DEFAULT 0, source_versions JSONB NOT NULL DEFAULT '{}',
         updated_at TIMESTAMPTZ, writer_id TEXT NOT NULL DEFAULT '')""",
     """CREATE TABLE IF NOT EXISTS work_summary_rounds (
@@ -162,7 +163,7 @@ def _document(value: Any) -> str:
 
 def _decode(row: Any) -> dict[str, Any]:
     item = decode_times(row, ('created_at', 'updated_at', 'discovered_at', 'last_checked_at', 'rebuilt_at', 'available_at', 'lease_until', 'summary_updated_at'))
-    for key, default in (("summary_json", {}), ("message_ids_json", [])):
+    for key, default in (("message_ids_json", []),):
         if key in item:
             raw = item.pop(key)
             try:
@@ -172,9 +173,28 @@ def _decode(row: Any) -> dict[str, Any]:
     for key in ("active", "stale"):
         if key in item and item[key] is not None:
             item[key] = bool(item[key])
+    if "layers" in item:
+        from . import summary_layers
+        layers, state = _layers(item)
+        item["summary"] = summary_layers.project(layers, state.get("resolved_threads", [])) if any(layers.values()) else {}
     if "summary_revision" in item:
+        item.pop("layers", None)
+        item.pop("maintenance", None)
         item["summary_text"] = summary_text(item["summary"])
     return item
+
+
+def _layers(row: Any) -> tuple[dict, dict]:
+    from . import summary_layers
+    if row.get("layers") is None:
+        if row.get("revision") or row.get("summary_revision"):
+            raise ValueError("Summary layers are missing; run owner maintenance")
+        return summary_layers.initial({})
+    layers, state = json_value(row["layers"]), json_value(row["maintenance"])
+    if not isinstance(layers, dict) or set(layers) != {"recent", "phase", "long_term"} or any(not isinstance(v, dict) for v in layers.values()):
+        raise ValueError("Invalid summary layers")
+    summary_layers.pending_rounds(state)
+    return layers, state
 
 
 class ResidentContextStore:
@@ -206,6 +226,9 @@ class ResidentContextStore:
                     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))")
                     for statement in SCHEMA_SQL:
                         connection.execute(statement)
+                if connection.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                                      "AND table_name='work_summaries' AND column_name='summary_json'").fetchone():
+                    raise ValueError("Legacy summary storage requires explicit owner maintenance")
             self._ready = True
 
     def transaction(self):
@@ -330,6 +353,7 @@ class ResidentContextStore:
                 (sorted(resident_ids),),
             )]
             if gone:
+                connection.execute("DELETE FROM work_summary_layers WHERE resident_id = ANY(%s)", (gone,))
                 connection.execute("DELETE FROM work_summary_rounds WHERE resident_id = ANY(%s)", (gone,))
                 connection.execute("DELETE FROM work_summaries WHERE resident_id = ANY(%s)", (gone,))
                 # Snapshots, jobs and vectors follow by ON DELETE CASCADE.
@@ -401,28 +425,16 @@ class ResidentContextStore:
                 row = rows.get(resident_id)
                 item = _decode(row) if row else {"resident_id": resident_id, "revision": 0, "updated_at": "", "writer_id": ""}
                 item.setdefault("summary", {})
-                layers, state = summary_layers.initial(item["summary"], item.get("updated_at"))
-                if row and row["layers"] is not None:
-                    layers, state = json_value(row["layers"]), json_value(row["maintenance"])
-                pending = self._pending_work_rounds(connection, resident_id, state)
+                layers, state = _layers(dict(row)) if row else summary_layers.initial({})
+                pending = summary_layers.pending_rounds(state)
                 item["source_versions"] = json_value(item.get("source_versions", "{}"))
                 item["missing_message_ids"] = missing.get(resident_id, [])
                 due = summary_layers.due(layers, state)
                 item["pending_message_ids"] = sorted(pending[due["level"]])
-                maintenance = {key: state[key] for key in ("phase_at", "phase_rounds", "long_term_at", "long_term_rounds")}
+                maintenance = {**{key: state[key] for key in ("phase_at", "long_term_at")}, **summary_layers.counters(state)}
                 item.update(layers=layers, maintenance=maintenance, consolidation=due)
                 items[resident_id] = item
         return items
-
-    @staticmethod
-    def _pending_work_rounds(connection: Any, resident_id: str, state: dict) -> dict:
-        from . import summary_layers
-        if "pending_rounds" in state or not (state.get("phase_rounds") or state.get("long_term_rounds")):
-            return summary_layers.pending_rounds(state)
-        rows = connection.execute(
-            "SELECT message_id FROM work_summary_rounds WHERE resident_id=%s AND covered ORDER BY message_id",
-            (resident_id,)).fetchall()
-        return summary_layers.pending_rounds(state, [row["message_id"] for row in rows])
 
     def write_work_summary(self, resident_id: str, writer: str, summary: dict | None,
                            message_ids: list[str], source_versions: dict,
@@ -432,12 +444,9 @@ class ResidentContextStore:
             row = self._lock_work_summary(connection, resident_id)
             if temporal:
                 from . import summary_layers
-                saved = connection.execute("SELECT * FROM work_summary_layers WHERE resident_id=%s", (resident_id,)).fetchone()
-                layers, state = summary_layers.initial(json_value(row["summary_json"]), iso_time(row["updated_at"]) if row["updated_at"] else "")
-                if saved:
-                    layers, state = json_value(saved["layers"]), json_value(saved["maintenance"])
+                layers, state = _layers(row)
                 previous_layers = _document(layers)
-                pending = self._pending_work_rounds(connection, resident_id, state)
+                pending = summary_layers.pending_rounds(state)
                 state = summary_layers.with_pending_rounds(state, pending)
                 if consolidation is not None:
                     layers, state = summary_layers.consolidate(layers, state, consolidation)
@@ -476,7 +485,10 @@ class ResidentContextStore:
     @staticmethod
     def _lock_work_summary(connection: Any, resident_id: str):
         connection.execute("INSERT INTO work_summaries(resident_id) VALUES (%s) ON CONFLICT DO NOTHING", (resident_id,))
-        return connection.execute("SELECT * FROM work_summaries WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone()
+        row = dict(connection.execute("SELECT * FROM work_summaries WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone())
+        saved = connection.execute("SELECT layers,maintenance FROM work_summary_layers WHERE resident_id=%s", (resident_id,)).fetchone()
+        row.update(dict(saved) if saved else {"layers": None, "maintenance": None})
+        return row
 
     @staticmethod
     def _write_summary(connection: Any, row: Any, writer: str | None, summary: dict | None,
@@ -486,16 +498,21 @@ class ResidentContextStore:
         resident_id = row["resident_id"]
         if summary is None and not row["revision"]:
             raise ValueError("首次提交必须提供摘要，不能声明无新增")
-        stored = _document(json_value(row["summary_json"]))
-        content = _document(summary) if summary is not None else stored
+        from . import summary_layers
+        layers, state = _layers(row)
+        stored = _document(summary_layers.project(layers, state.get("resolved_threads", [])) if any(layers.values()) else {})
+        content = _document(summary_layers.project({"recent": summary})) if summary is not None else stored
         revision = int(row["revision"]) + int(content != stored or not row["revision"] or force_revision)
         changed = revision != int(row["revision"])
         changed_at = utc_now() if changed else row["updated_at"]
         author = writer if writer is not None and summary is not None else row["writer_id"]
-        connection.execute("UPDATE work_summaries SET summary_json=%s,revision=%s,source_versions=%s,updated_at=%s,writer_id=%s WHERE resident_id=%s",
-                           (content, revision, _document(source_versions), changed_at, author, resident_id))
+        connection.execute("UPDATE work_summaries SET revision=%s,source_versions=%s,updated_at=%s,writer_id=%s WHERE resident_id=%s",
+                           (revision, _document(source_versions), changed_at, author, resident_id))
         if summary is not None and not preserve_layers:
-            connection.execute("DELETE FROM work_summary_layers WHERE resident_id=%s", (resident_id,))
+            layers, state = summary_layers.initial(summary, iso_time(instant(changed_at)) if changed_at else "")
+            connection.execute("INSERT INTO work_summary_layers VALUES (%s,%s,%s) ON CONFLICT(resident_id) "
+                               "DO UPDATE SET layers=EXCLUDED.layers,maintenance=EXCLUDED.maintenance",
+                               (resident_id, _document(layers), _document(state)))
         if changed and connection.execute("SELECT 1 FROM residents WHERE resident_id=%s", (resident_id,)).fetchone():
             # Lexical search reads the new text immediately; don't rank with the old vector meanwhile.
             connection.execute("DELETE FROM resident_embeddings WHERE resident_id=%s", (resident_id,))

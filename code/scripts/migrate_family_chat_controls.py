@@ -19,6 +19,37 @@ from management_common.portal_database import portal_database
 from management_portal.society_service import state_store
 
 
+def _install_reporting_column(connection) -> dict:
+    """Explicit additive owner migration; called by the authorized integrator."""
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':schema-init', 0))")
+    relation = connection.execute(
+        "SELECT relkind FROM pg_class WHERE oid=to_regclass("
+        "quote_ident(current_schema()) || '.resident_execution_configuration')").fetchone()
+    if not relation or relation["relkind"] not in {"r", "p"}:
+        raise ValueError("Reporting upgrade requires a Resident configuration table")
+    columns = {r["column_name"]:r for r in connection.execute(
+        "SELECT column_name,data_type,is_nullable FROM information_schema.columns "
+        "WHERE table_schema=current_schema() AND table_name='resident_execution_configuration'").fetchall()}
+    expected = {"resident_id": {"text"}, "execution_settings_json": {"text", "jsonb", "json"},
+                "harness_config_json": {"text", "jsonb", "json"}}
+    for name, types in expected.items():
+        if name not in columns or columns[name]["data_type"] not in types:
+            raise ValueError(f"Unexpected Resident configuration column: {name}")
+    # Fresh owner schemas store objects as JSONB; the additive legacy upgrade
+    # uses TEXT. Both are readable/writable by the same configuration owner.
+    if "reporting_json" in columns and (columns["reporting_json"]["data_type"] not in {"text", "jsonb"}
+                                       or columns["reporting_json"]["is_nullable"] != "YES"):
+        raise ValueError("Reporting column must be nullable TEXT or JSONB")
+    version = None
+    if connection.execute("SELECT to_regclass(quote_ident(current_schema()) || '.lineage_meta') AS name").fetchone()["name"]:
+        version = connection.execute(
+            "SELECT to_jsonb(meta)->>'value' AS value FROM lineage_meta meta "
+            "WHERE to_jsonb(meta)->>'key'='schema'").fetchone()
+    if "reporting_json" not in columns:
+        connection.execute("ALTER TABLE resident_execution_configuration ADD COLUMN reporting_json TEXT")
+    return {"schema":str(version["value"] or "") if version else "", "changed":"reporting_json" not in columns,
+            "default":{"initiative":"off","quality":"medium"}}
+
 def convert(connection):
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':schema-init', 0))")
     connection.execute('LOCK TABLE family_chat_preferences, family_chat_inputs IN ACCESS EXCLUSIVE MODE')
@@ -30,8 +61,7 @@ def convert(connection):
     current = {table: {'facade_id', key, 'excluded_member_ids', 'solo_member_id'} for table, key in tables}
     current['family_chat_preferences'].add('muted_member_ids')
     if columns == current:
-        from management_portal.society_service.resident_reporting import install_schema
-        install_schema(connection)
+        _install_reporting_column(connection)
         if not state_store.lineage_data_schema_matches(connection):
             raise ValueError('Current LineageData has an unexpected structure')
         return {'schema': state_store.LINEAGE_DATA_SCHEMA, 'changed': False}
@@ -49,8 +79,7 @@ def convert(connection):
         if before[table] != after:
             raise ValueError('Family control identity or routing snapshot changed')
     connection.execute("UPDATE lineage_meta SET value=%s WHERE key='schema'", (state_store.LINEAGE_DATA_SCHEMA,))
-    from management_portal.society_service.resident_reporting import install_schema
-    install_schema(connection)
+    _install_reporting_column(connection)
     if not state_store.lineage_data_schema_matches(connection):
         raise ValueError('Converted LineageData does not match the current structure')
     return {'schema': state_store.LINEAGE_DATA_SCHEMA, 'changed': True,

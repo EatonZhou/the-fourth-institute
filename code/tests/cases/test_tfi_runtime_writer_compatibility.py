@@ -2,6 +2,8 @@
 
 :design: decision_15aab18c0ab3
 :importance: P1
+
+:module: operations.runtime
 """
 from copy import deepcopy
 from dataclasses import replace
@@ -58,7 +60,7 @@ def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, s
 @pytest.mark.parametrize('prefix', ['archive.', 'tfi.'])
 @pytest.mark.parametrize('version', ['v18', 'v17'])
 def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, version):
-    """状态页仅认可规范前缀与当前版本，保留不兼容标记原文。"""
+    """状态页报告数据库可读性，同时保留标记原文。"""
     store = AgentDataStore()
     marker = prefix + 'agent-data.' + version
     store.database.write(lambda connection: connection.execute(
@@ -72,9 +74,8 @@ def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, versi
         result = runtime_status.portal_runtime_status()
         assert result['schema'] == 'tfi.portal-runtime-status.v1'
         assert result['agent_data'] == dict(
-            compatible=prefix == 'tfi.' and version == 'v18', expected_schema='tfi.agent-data.v18',
-            actual_schema=marker, expected_version='v18',
-            actual_version=version if prefix == 'tfi.' else marker)
+            expected_schema='tfi.agent-data.v18', actual_schema=marker)
+        assert result['ready'] and result['ok']
         assert row() == before
     finally:
         store.database.write(lambda connection: connection.execute(
@@ -121,7 +122,7 @@ def test_default_request_is_new_but_alias_retry_keeps_legacy_submission_receipt(
 
 
 def test_context_seed_default_changes_without_rewriting_explicit_legacy_seed():
-    """缺省上下文采用规范格式，旧显式格式被拒绝且输入不被重写。"""
+    """缺省上下文采用规范格式，显式标签被保留且输入不被重写。"""
     seed = {'segments': [], 'prompt': 'frozen', 'opaque': {'schema': 'archive.user.v1'}}
     request = ExecutionRequest.new(actor='test', prompt='fixture', service_type='agent_session',
         provider='codex', operation='turn', metadata={'fork_context_input': seed})
@@ -129,8 +130,7 @@ def test_context_seed_default_changes_without_rewriting_explicit_legacy_seed():
     assert request.metadata['fork_context_input'] == seed
     old = {**seed, 'schema': 'archive.provider-context-seed.v1', 'portable_prompt': ''}
     request = replace(request, metadata={'fork_context_input': old})
-    with pytest.raises(ValueError, match='Unsupported Provider context seed schema'):
-        context_seed(request)
+    assert context_seed(request)['schema'] == old['schema']
     assert request.metadata['fork_context_input'] == old
 
 

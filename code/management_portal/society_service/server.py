@@ -590,7 +590,10 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                     "Personal AMA cleanup failed: " + json.dumps(orphaned["failed"], ensure_ascii=False, sort_keys=True)
                 )
 
+        from .resident_quota_intake import QuotaIntakeObserver
+
         self.coordinator = LineageCoordinator(
+            observe_quota_intake=QuotaIntakeObserver(),
             resume_residents=lambda: _domain_module(
                 "resident"
             ).resume_pending_resident_executions(),

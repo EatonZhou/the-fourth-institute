@@ -75,7 +75,7 @@ def test_model_command_still_requires_the_selected_native_account(api_only, monk
     from management_portal.execution import account_selection
     from management_portal.execution.accounts import DefaultAccountUnavailable
     monkeypatch.setattr(account_selection, "observations", lambda: [])
-    with pytest.raises(DefaultAccountUnavailable, match="No compatible account"):
+    with pytest.raises(DefaultAccountUnavailable, match="尚未选择执行账号"):
         commands.handle_resident_native_command(
             {"backend": "codex", "backend_route_id": ""}, "/model", {},
             session_id="", cwd="/tmp", actor="test", can_update_runtime=True,

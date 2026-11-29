@@ -1,4 +1,7 @@
-"""New Paper inputs run fresh; canonical inputs and their recovery remain stable."""
+"""New Paper inputs run fresh; canonical inputs and their recovery remain stable.
+
+:module: workflow.paper
+"""
 from copy import deepcopy
 
 import pytest
@@ -23,9 +26,10 @@ def test_fresh_effect_persists_real_input_before_delivery_and_replays_once(isola
                         lambda *a, **k: (False, "resident_running") if busy["value"] else availability(*a, **k))
     monkeypatch.setattr(lineage_domain, "_node_has_active_execution", lambda *a, **k: False)
     lid = _graph()
-    route = next(w for w in lineage_reads.get_lineage(lid, ACTOR)["program"]["wires"] if w["id"] == "wire_input")
-    ok("UpdateWire", {"lineage_id": lid, "wire_id": "wire_input", "changes": {
-        "config": {**route["config"], "context_policy": "fresh"}}})
+    ok("ApplyLineageChanges", {"lineage_id": lid, "operations": [{
+        "op": "update", "kind": "wire", "id": "wire_input",
+        "changes": {"config": {"include_envelope": False, "unavailable_policy": "queue",
+                                 "queue_limit": 5, "context_policy": "fresh"}}}]})
 
     def receive(payload, actor, *, delivery_context):
         mid = payload["message"]["message_id"]
@@ -57,7 +61,9 @@ def test_fresh_cannot_join_an_existing_turn(isolated_instruction_store, monkeypa
     monkeypatch.setattr(resident_protocol, "deliver_resident_input", lambda *a, **k: pytest.fail("must not deliver"))
     result = run("DeliverMessage", {"resident_id": WORK_A, "message": {"content_parts": [{"type": "text", "text": "new"}]},
                                     "context_policy": "fresh", "activation_policy": policy})
-    assert result.status == "failed" and "fresh" in result.error["message"]
+    assert result.status == "failed"
+    assert result.error["code"] == "instruction.invalid_arguments"
+    assert ("activation_policy" if policy == "inject_active_turn" else "fresh") in result.error["message"]
 
 
 def test_profile_read_failure_never_falls_back_to_shared_history(monkeypatch):
@@ -90,10 +96,12 @@ def test_native_fresh_inputs_do_not_use_session_or_portable_history(resident_rec
     from management_portal.society_service import resident_backend, resident_execution_engine_domain
     from management_portal.society_service.domain_ports import execution_port
     record = resident_record
+    # The fixture registers this real binding and its account. Keep it while
+    # asserting that fresh requests omit it and session requests retain it.
+    binding_id = resident_backend.execution_binding_id(record)
     monkeypatch.setattr(resident_execution_domain, "_lineage_delivery_profile", lambda job: {"isolated": True})
     monkeypatch.setattr(resident_execution_engine_domain, "resident_execution_runtime_options",
                         lambda *a, **k: {"session_key": "shared-session"})
-    monkeypatch.setattr(resident_backend, "execution_binding_id", lambda record: "binding-shared")
     monkeypatch.setattr(execution_port, "agent_context_snapshot", lambda *a, **k: pytest.fail("must not read previous tasks"))
     for i in (1, 2):
         job = {"actor": "CASE-A", "user_message_id": f"msg_fresh_{i}", "raw_message": f"paper {i}",
@@ -105,7 +113,7 @@ def test_native_fresh_inputs_do_not_use_session_or_portable_history(resident_rec
         assert request.prompt == f"paper {i}"
     monkeypatch.setattr(resident_execution_domain, "_lineage_delivery_profile", lambda job: {})
     request = resident_execution_domain._build_resident_execution_request(record, job)
-    assert request.session.binding_id == "binding-shared" and request.runtime_options["session_key"] == "shared-session"
+    assert request.session.binding_id == binding_id and request.runtime_options["session_key"] == "shared-session"
 
 
 def test_fresh_task_does_not_consume_shared_mailbox_infos(resident_record, monkeypatch):

@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 
 import pytest
+from tests.cases.family_test_support import create_graph_object
 
 from management_portal.society_service import family_facade, resident_intake_domain
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
@@ -33,13 +34,10 @@ def charters(monkeypatch):
 
 
 def _wire(lineage_id: str, target: str, key: str, *, shared_with: str) -> str:
-    source = ok("CreateComponent", {"lineage_id": lineage_id, "kind": "event_source", "title": "Start",
-                                    "config": {"event_type": "manual.triggered"}}, key=f"{key}-source")["component_id"]
+    source = create_graph_object(lineage_id, 'component', {'kind': 'event_source', 'title': 'Start', 'config': {'event_type': 'manual.triggered'}}, key=f'{key}-source')
     # A shared source remains outside the Family and exercises its public entry.
-    ok("CreateWire", {"lineage_id": lineage_id, "kind": "route", "source": source,
-                      "target": shared_with}, key=f"{key}-shared")
-    return ok("CreateWire", {'lineage_id': lineage_id, 'kind': 'route', 'source': source, 'target': target},
-              key=key)["wire_id"]
+    create_graph_object(lineage_id, 'wire', {'kind': 'route', 'source': source, 'target': shared_with}, key=f'{key}-shared')
+    return create_graph_object(lineage_id, 'wire', {'kind': 'route', 'source': source, 'target': target}, key=key)
 
 
 def _target_of(lineage_id: str, wire_id: str) -> str:
@@ -127,7 +125,7 @@ def test_an_untitled_family_is_named_after_a_member_and_a_lineage_family_after_i
     template = next(t for t in ok("ListTemplates", {})["templates"] if t.get("builtin_key") == "family")
     applied = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": template["template_id"],
                                    "target": {"kind": "resident", "resident_ids": [third]}})
-    blocks = {block["id"]: block["family"] for block in graph(lineage)["function_blocks"]}
+    blocks = {block["id"]: block["family"] for block in graph(lineage)["function_blocks"] if "family" in block}
     assert blocks[named["family_id"]]["title"] in {"Auth-family", "Pages-family"}
     assert _find_resident(named["facade_resident_id"])["title"] == blocks[named["family_id"]]["title"]
     assert blocks[applied["family_id"]]["title"] == "Menu-family"
@@ -139,7 +137,7 @@ def test_an_untitled_family_is_named_after_a_member_and_a_lineage_family_after_i
                 if block["id"] == family["family_id"]) == "Whole team"
 
 
-def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_returns_them(lineage, charters):
+def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_returns_them(lineage, charters, registered_portal_tools):
     """Familize 把 leader 与外部连线交给门面，Unfamilize 交还
 
     Familize 创建门面与 steward、转移 leader 与自动运行身份、改接顶层连线，并由门面向 steward 投递章程（info 只写内容，性质由投递方式表达）；周期回顾的结果只写入记忆库，只有需要 owner 决定或处理的事项才通知 owner（章程与周期回顾事件一致）；门面的 Chat 按顺序列出 Family 名称与成员；Unfamilize 原样交还。
@@ -166,14 +164,18 @@ def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_return
     assert family_facade.facade_configuration(_find_resident(facade))["previous_leader_id"] == first
     assert family_facade.is_steward(_find_resident(steward))
     assert family_facade.family_member_ids(_find_resident(facade)) == {first, second}
-    internal = [item for item in view["program"]["wires"] if item["id"] in _elements(lineage, family["family_id"])]
+    from management_portal.society_service.family_definition import family_elements
+    block = next(item for item in view["function_blocks"] if item["id"] == family["family_id"])
+    elements = family_elements(view, block)
+    owned_ids = {item["id"] for item in elements}
+    internal = [item for item in view["program"]["wires"] if item["id"] in owned_ids]
     # Generated structure evolves with summary/recovery duties. Check its
     # endpoints and roles rather than a historical aggregate wire count.
     element_ids = {item["id"] for item in view["nodes"] + view["program"]["components"] + view["program"]["wires"]}
     assert len({item["id"] for item in internal}) == len(internal)
     assert all(item["source"] in element_ids and item["target"] in element_ids for item in internal)
     sources = [item for item in view["program"]["components"]
-               if item["id"] in _elements(lineage, family["family_id"]) and item["kind"] == "event_source"]
+               if item["id"] in owned_ids and item["kind"] == "event_source"]
     assert sorted(item["config"]["event_type"] for item in sources) == sorted([
         "resident.work_finished", "resident.queue_pressure_exceeded", "resident.work_failed",
         "time.reached", "time.reached", "resident.message_received", "time.reached",
@@ -181,10 +183,11 @@ def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_return
         "resident.message_received", "resident.state_changed",
     ])
     watched = {(item["source"], item["target"]) for item in internal if item["kind"] == "watch"}
-    summary_check = next(item for item in view["program"]["components"]
-                         if item["kind"] == "effect" and "MaintainResidentWorkSummary" in item["config"].get("script", ""))
+    summary_check_id, = [item["id"] for item in elements if item.get("key") == "summary_check"]
+    assert any(item["id"] == summary_check_id and item["kind"] == "effect" for item in view["program"]["components"])
     summary_source = next(item["source"] for item in internal
-                          if item["kind"] == "route" and item["target"] == summary_check["id"])
+                          if item["kind"] == "route" and item["target"] == summary_check_id)
+    assert any(item["id"] == summary_source and item["config"]["event_type"] == "resident.work_finished" for item in sources)
     assert {target for source, target in watched if source == summary_source} == {first, second}
     assert sum(1 for item in sources if {(item["id"], first), (item["id"], second)} <= watched) == 5
     assert {item["target"] for item in internal if item["kind"] == "watch" and item["target"].startswith("resident_")} == {first, second, facade, steward, router}
@@ -192,7 +195,8 @@ def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_return
     from management_portal.society_service.family_tasks import guide
     path, _, content = guide(_find_resident(steward))
     assert path in charters[0][1] and "维护 Portal 登录" in content
-    assert "UpdateResidentWorkSummary" in content and "GetResidentSummaries" in content
+    assert "GetResidentSummaries" in content and "UpdateResidentSummaryConsolidation" in content
+    assert "UpdateFacadeSummary" in content
     assert "不是自动删除指令" in content
     # The facade's Chat names the Family and its members, in their order.
     presentation = family_facade.chat_presentation(_find_resident(facade))
@@ -204,7 +208,7 @@ def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_return
     assert [node["role"] for node in presentation["nodes"]] == ["router", "steward", "member", "member"]
     assert family_facade.chat_presentation(_find_resident(first)) == {}
 
-    refused = run("DeleteResident", {"lineage_id": lineage, "resident_id": facade})
+    refused = run('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': facade}]})
     assert refused.error["code"] == "instruction.conflict"
     again = run("Familize", {"lineage_id": lineage, "resident_ids": [second, outsider]})
     assert again.error["code"] == "instruction.invalid_arguments" and "同一个直属 Family" in again.error["message"]
@@ -230,7 +234,7 @@ def test_familize_hands_leadership_and_wires_to_the_facade_and_unfamilize_return
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": family["family_id"],
                                        "route_threshold": 70}, key="threshold")
     assert ok("GetResidentSettings", {"resident_id": router})["settings"]["model"] == "gpt-5.6-sol"
-    for refused in (run("DeleteResident", {"lineage_id": lineage, "resident_id": router}),):
+    for refused in (run('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': router}]}),):
         assert refused.error["code"] == "instruction.conflict" and "Router" in refused.error["message"]
 
     undone = ok("Unfamilize", {"lineage_id": lineage, "family_id": family["family_id"]}, key="unfamilize")
@@ -312,13 +316,18 @@ def test_familize_needs_one_member_and_updates_the_live_roster(lineage, charters
             queue_route = next(w for w in view["program"]["wires"]
                                if w["kind"] == "route" and w["source"] == source)
             queue_effect = next(c for c in view["program"]["components"] if c["id"] == queue_route["target"])
-            assert "DispatchFamilyTask" in queue_effect["config"]["script"]
-            assert queue_route["config"]["invoke_profiles"]["effect"]["arguments"]["trigger"] == {"value": "queue"}
+            from management_portal.society_service.family_definition import FAMILY_QUEUE_NOTICE_SCRIPT
+            assert queue_effect["config"]["script"] == FAMILY_QUEUE_NOTICE_SCRIPT
+            queue_arguments = queue_route['config']['invoke_profiles']['effect']['arguments']
+            assert queue_arguments['facade'] == {'value': family['facade_resident_id']}
+            assert queue_arguments['steward'] == {'value': family['steward_resident_id']}
         else:
             # The same reconciliation used by upgrades must keep an empty Family valid.
             ok("UpdateFamily", {"lineage_id": lineage, "family_id": family["family_id"]}, key="refresh-empty")
-            keys = {e.get("key") for b in graph(lineage)["function_blocks"]
-                    if b["id"] == family["family_id"] for e in b["elements"]}
+            from management_portal.society_service.family_definition import family_elements
+            empty_body = graph(lineage)
+            empty_family = next(b for b in empty_body['function_blocks'] if b['id'] == family['family_id'])
+            keys = {e.get('key') for e in family_elements(empty_body, empty_family)}
             assert not {"member_queue", "notify_member_queue"} & keys
             assert {"member_failed", "recovery_finished", "recovery_timer"} <= keys
             # The timer is a fallback behind the arrival and failure Events.
@@ -334,7 +343,7 @@ def test_familize_needs_one_member_and_updates_the_live_roster(lineage, charters
 
 
 @pytest.mark.parametrize("entry", ["selection", "lineage", "template", "override"])
-def test_all_family_entries_use_saved_role_defaults(lineage, charters, entry):
+def test_all_family_entries_use_saved_role_defaults(lineage, charters, entry, registered_portal_tools):
     from management_portal.society_service import templates
     from management_portal.society_service.templates.familize import TEMPLATE_ID
     template = templates.get(TEMPLATE_ID)
@@ -378,7 +387,7 @@ def test_existing_lineage_family_does_not_reload_a_deleted_recipe(lineage, chart
 
 @pytest.mark.empty_execution_registrations
 @pytest.mark.parametrize("entry", ["lineage", "selection", "template"])
-def test_family_creation_with_only_kimi_keeps_unspecified_roles_unassigned(lineage, charters, tmp_path, monkeypatch, entry):
+def test_family_creation_with_only_kimi_keeps_unspecified_roles_unassigned(lineage, charters, tmp_path, monkeypatch, entry, registered_portal_tools):
     """Kimi-only installations create every Family role without probing Codex."""
     from management_portal.execution import account_registrations as accounts
     from management_portal import kimi_provider_catalog
@@ -405,7 +414,7 @@ def test_family_creation_with_only_kimi_keeps_unspecified_roles_unassigned(linea
         assert not settings.get("reasoning_effort")
 
 
-def test_the_router_and_steward_start_with_what_was_chosen_when_placing_the_family(lineage, charters):
+def test_the_router_and_steward_start_with_what_was_chosen_when_placing_the_family(lineage, charters, registered_portal_tools):
     """放入 Family 时为 Router 与 steward 选的后端和设置用于新建它们
 
     未配置角色保留待选状态。显式角色设置选择 Provider、模型与推理强度，门面、绑定槽或字段不对的设置被拒绝。
@@ -446,7 +455,10 @@ def _family(lineage_id: str, family_id: str) -> dict:
 
 
 def _elements(lineage_id: str, family_id: str) -> set:
-    return {e["id"] for item in graph(lineage_id)["function_blocks"] if item["id"] == family_id for e in item["elements"]}
+    from management_portal.society_service.family_definition import family_elements
+    body = graph(lineage_id)
+    parent = next(item for item in body['function_blocks'] if item['id'] == family_id)
+    return {e['id'] for e in family_elements(body, parent)}
 
 
 @pytest.mark.parametrize("role", ["facade", "steward", "router"])
@@ -476,16 +488,19 @@ def test_deleted_members_leave_the_family_and_keep_identity(lineage, charters):
     other = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "Other")]}, key="other-family")
     from management_portal.society_service.changes import collect_changes
     with collect_changes() as changes:
-        ok("DeleteResident", {"lineage_id": lineage, "resident_id": third}, key="delete-third")
+        receipt = ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': third}]}, key='delete-third')
+    assert third in receipt['deleted_ids']
     assert _family(lineage, family["family_id"])["members"] == sorted([first, second])
     assert ("resident", family["facade_resident_id"], "projection") in [change[:3] for change in changes]
     assert ("resident", other["facade_resident_id"], "projection") not in [change[:3] for change in changes]
     assert get_catalog().get_historical(third)["deleted_at"]
     assert not any(node["id"] == third for node in graph(lineage)["nodes"])
     with collect_changes() as changes:
-        assert ok("DeleteResident", {"lineage_id": lineage, "resident_id": third}, key="delete-third-again")["resident_id"] == third
+        replay = ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': third}]}, key='delete-third')
+        assert {key: replay[key] for key in ('revision', 'created_ids', 'updated_ids', 'deleted_ids')} == {
+            key: receipt[key] for key in ('revision', 'created_ids', 'updated_ids', 'deleted_ids')}
     assert not any(change[2] == "projection" for change in changes)
-    steward = run("DeleteResident", {"lineage_id": lineage, "resident_id": family["steward_resident_id"]})
+    steward = run('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': family['steward_resident_id']}]})
     assert steward.error["code"] == "instruction.conflict"
 
 
@@ -507,8 +522,8 @@ def test_a_member_moved_to_another_lineage_leaves_the_family(lineage, charters):
     target = ok("CreateLineage", {"title": "Elsewhere", "project_id": "project_test"}, key="move-target")["lineage_id"]
 
     notes = len(charters)
-    moved = ok("MoveResident", {"lineage_id": lineage, "resident_id": third, "target_lineage_id": target}, key="move-member")
-    assert moved["family_id"] == family["family_id"]
+    moved = ok('MoveLineageObjects', {'lineage_id': lineage, 'object_ids': [third], 'target_lineage_id': target, 'allow_empty_source': True}, key='move-member')
+    assert moved["source_lineage_id"] == lineage and moved["target_lineage_id"] == target
     assert [item["id"] for item in moved["detached"]] == ["edge_000000000001"]
 
     source = graph(lineage)
@@ -536,8 +551,7 @@ def test_a_member_moved_to_another_lineage_leaves_the_family(lineage, charters):
 
     before = graph(lineage)
     for role in ("facade", "router", "steward"):
-        refused = run("MoveResident", {"lineage_id": lineage, "resident_id": family[f"{role}_resident_id"],
-                                       "target_lineage_id": target})
+        refused = run('MoveLineageObjects', {'lineage_id': lineage, 'object_ids': [family[f'{role}_resident_id']], 'target_lineage_id': target, 'allow_empty_source': True})
         assert refused.status == "failed" and "Family" in refused.error["message"], refused.error
     assert graph(lineage)["revision"] == before["revision"]
 
@@ -750,7 +764,7 @@ def test_family_chat_lists_only_active_router_steward_and_members(lineage, chart
     presentation = family_facade.chat_presentation(facade)
     assert [(n["resident_id"], n["role"]) for n in presentation["nodes"]] == [
         (family["router_resident_id"], "router"), (family["steward_resident_id"], "steward"), *[(rid, "member") for rid in sorted([first, second])]]
-    ok("DeleteResident", {"lineage_id": lineage, "resident_id": second}, key="status-delete")
+    ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': second}]}, key='status-delete')
     presentation = family_facade.chat_presentation(facade)
     assert second not in {n["resident_id"] for n in presentation["nodes"]}
 
@@ -763,18 +777,27 @@ def test_a_deleted_member_leaves_the_routers_choices(lineage, charters, instruct
     router = family["router_resident_id"]
 
     def choices() -> list[list[str]]:
+        from management_portal.society_service.family_definition import family_elements
+        body = graph(lineage)
+        block = next(b for b in body['function_blocks'] if b['id'] == family['family_id'])
+        router_wires = {e['id'] for e in family_elements(body, block) if e.get('key') in {'route', 'relay'}}
         return [
             wire["config"]["invoke_profiles"]["effect"]["arguments"]["members"]["value"]
-            for wire in graph(lineage)["program"]["wires"]
-            if wire["id"] in _elements(lineage, family["family_id"])
+            for wire in body["program"]["wires"]
+            if wire["id"] in router_wires
             and "members" in ((wire.get("config") or {}).get("invoke_profiles") or {}).get("effect", {}).get("arguments", {})
         ]
 
     assert choices() and all(third in members for members in choices())
-    arguments = {"lineage_id": lineage, "resident_id": third} if instruction == "DeleteResident" else {
+    if instruction == "DeleteResident":
+        before = graph(lineage)
+        retired = run(instruction, {"lineage_id": lineage, "resident_id": third})
+        assert retired.error['code'] == 'instruction.unknown'
+        assert graph(lineage) == before
+    arguments = {
         "lineage_id": lineage, "operations": [{"op": "delete", "kind": "resident", "id": third}],
     }
-    ok(instruction, arguments, key="delete-leaving-member")
+    ok('ApplyLineageChanges', arguments, key="delete-leaving-member")
 
     assert choices() and all(members == sorted([first, second]) for members in choices())
     # The Router is the same Resident as before.
@@ -847,3 +870,22 @@ def test_unfamilize_drains_a_completion_queued_after_roles_stop(lineage, monkeyp
     assert steward in undone["deleted_resident_ids"]
     assert deliveries == ["msg_11111111111111111111111111111111"]
     assert {node["id"] for node in graph(lineage)["nodes"]} >= {member}
+
+
+def test_subgraph_move_of_member_keeps_enclosing_family_intact(lineage, charters):
+    """A normal selection expands to the enclosing Family, including its generated wires."""
+    outsider = resident(lineage, "Outside")
+    member = resident(lineage, "Inside")
+    family = ok("Familize", {"lineage_id": lineage, "resident_ids": [member]})
+    before = graph(lineage)
+    wires = {w["id"] for w in before["program"]["wires"]}
+    assert wires
+    target = ok("CreateLineage", {"title": "Target", "project_id": "project_test"})["lineage_id"]
+    moved = ok("MoveLineageObjects", {
+        "lineage_id": lineage, "target_lineage_id": target, "object_ids": [member],
+    })
+    assert family["family_id"] in moved["moved_ids"]
+    assert {node["id"] for node in graph(lineage)["nodes"]} == {outsider}
+    after = graph(target)
+    assert next(b["family"]["members"] for b in after["function_blocks"] if b["id"] == family["family_id"]) == [member]
+    assert {w["id"] for w in after["program"]["wires"]} == wires

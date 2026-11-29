@@ -434,6 +434,11 @@ class Creation:
         from .registration import ResourceRegistrationStore
         self.registrations = ResourceRegistrationStore()
         self.registrations._prepare_schema()
+        # Identity checks use Registry inside the directory transaction. Prepare
+        # that dependency before taking cleanup:paths: a cold registry may need
+        # the same lock on its own initialization connection.
+        from .registry_store import get_registry_store
+        get_registry_store()._ensure()
         self.lifecycle = LifecycleStore() if current_lifecycle() else None
         self._active = False
         self.db.write(lambda conn: initialize_creation_schema(conn, self.db.schema))

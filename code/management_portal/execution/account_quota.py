@@ -70,14 +70,14 @@ def supports_credits(account) -> bool:
     return bool(account and account.provider == "codex" and account.kind == "subscription_login")
 
 
-def credits_available(quota, *, now=None):
+def credits_available(quota, *, now=None, max_age=MAX_SAMPLE_AGE_SECONDS):
     """One authenticated, fresh credit reading for account and Session consent."""
     reading = quota.get("credits") or {}
     observed = reading.get("observed_at")
     now = time.time() if now is None else now
     return bool(
         reading.get("authenticated") is True and reading.get("stale") is not True
-        and finite_number(observed) and 0 <= now - observed <= 60
+        and finite_number(observed) and 0 <= now - observed <= max_age
         and reading.get("has_credits") is True
         and (reading.get("unlimited") is True
              or (finite_number(reading.get("balance")) and reading["balance"] > 0))
@@ -89,7 +89,8 @@ def quota_state(sample: dict[str, Any], *, now: float, threshold=None,
     threshold = threshold or {"metric": "percent", "unit": "%", "value": RESERVE_PERCENT, "supported": True}
     metric = threshold["metric"]
     remaining = sample.get("remaining_percent" if metric == "percent" else "remaining_balance")
-    fresh = (now - float(sample.get("observed_at") or 0) <= float(sample.get("max_age_seconds") or MAX_SAMPLE_AGE_SECONDS)
+    max_age = float(sample.get("max_age_seconds") or MAX_SAMPLE_AGE_SECONDS)
+    fresh = (0 <= now - float(sample.get("observed_at") or 0) <= max_age
              and (sample.get("valid_until") is None or now < float(sample["valid_until"])))
     status = sample.get("status", "unknown")
     threshold_enabled = threshold["value"] != 0
@@ -105,11 +106,13 @@ def quota_state(sample: dict[str, Any], *, now: float, threshold=None,
         status = "reserved" if remaining <= threshold["value"] else "available" if sample.get("complete", status != "unknown") else "unknown"
     elif not fresh and status != "reserved":
         status = "unknown"
-    credits_active = bool(credits_supported and allow_credits and not threshold_enabled
-                          and used_up and status == "reserved" and credits_available(sample, now=now))
-    return {**sample, "status": status, "remaining": remaining, "fresh": fresh, "close_threshold": threshold,
+    credits_active = bool(credits_supported and allow_credits and fresh and used_up and status == "reserved"
+                          and credits_available(sample, now=now, max_age=max_age))
+    # Older persisted samples also carry a retired dispatch decision.
+    observation = sample.copy()
+    observation.pop("automatic_paused", None)
+    return {**observation, "status": status, "remaining": remaining, "fresh": fresh, "close_threshold": threshold,
             "allow_credits": bool(allow_credits), "credits_supported": bool(credits_supported),
             "credits_active": credits_active,
             "threshold_enabled": threshold_enabled, "used_up": used_up and status == "reserved",
-            "reserve_percent": threshold["value"] if metric == "percent" else None,
-            "automatic_paused": not credits_active and status == "reserved"}
+            "reserve_percent": threshold["value"] if metric == "percent" else None}

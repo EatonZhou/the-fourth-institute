@@ -1,4 +1,7 @@
-"""Codex selection leaves live processes alone; terminal recovery survives handover."""
+"""Codex selection leaves live processes alone; terminal recovery survives handover.
+
+:module: platform.core
+"""
 from dataclasses import replace
 from unittest.mock import Mock, patch
 
@@ -26,8 +29,9 @@ def test_codex_selects_new_binary_without_touching_live_or_stopped_accounts(monk
     monkeypatch.setattr(updates.CodexRuntime, 'services', property(lambda _: pytest.fail('service discovery')))
     monkeypatch.setattr(runtime, 'account_processes', lambda: pytest.fail('account discovery'))
     monkeypatch.setattr(runtime, 'ensure_ready', lambda: pytest.fail('live health check'))
-    monkeypatch.setattr(updates, '_prepare_execution_recovery', lambda _: pytest.fail('recovery intent'))
-    assert updates._activate('codex', runtime, tmp_path, prepare=True)
+    assert not updates._activate('codex', runtime, tmp_path, prepare=True)
+    assert link.resolve() == old
+    assert updates._switch_runtime('codex', runtime, tmp_path, prepare=True)
     assert link.resolve() == new
     assert old.read_text() == 'old immutable program'
 

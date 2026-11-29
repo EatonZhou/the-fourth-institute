@@ -160,17 +160,18 @@ def test_runtime_activation_uses_only_the_signed_maintenance_write(tmp_path, mon
         client = SocietyServiceClient(path, timeout=1)
         with pytest.raises(ValueError, match="resident_id"):
             client.resident.prepare_provider_runtime_update(provider=provider, update_id="collision", resident_id="other")
-        if mode in {"owner_error", "invalid_receipt"}:
-            with pytest.raises(provider_updates.PreparationError) as error:
-                provider_updates._activate(provider, runtime, tmp_path)
-            assert error.value.phase == "service_activation"
-            assert isinstance(error.value.__cause__, OperationError)
-        else:
-            assert provider_updates._activate(provider, runtime, tmp_path) == (mode != "window_closed")
-
-    if mode in {"window_closed", "codex"}:
+        if mode == "owner_error":
+            with pytest.raises(OperationError):
+                client.resident.prepare_provider_runtime_update(provider=provider, update_id="maintenance")
+        elif mode != "invalid_receipt":
+            receipt = client.resident.prepare_provider_runtime_update(provider=provider, update_id="maintenance")
+            assert receipt == {"prepared": 1}
+        assert events == ([] if mode == "invalid_receipt" else [("prepare", provider, "maintenance")])
+        events.clear()
+        # A busy provider cannot switch and activation does not start recovery.
+        assert not provider_updates._activate_verified(provider, runtime, tmp_path)
+        assert not events
+        monkeypatch.setattr(provider_updates, "_active_executions", lambda _: 0)
+        activated = provider_updates._activate_verified(provider, runtime, tmp_path)
+        assert activated is (mode != "window_closed")
         assert events == ([] if mode == "window_closed" else [("switch",)])
-    else:
-        assert events[0][:2] == ("prepare", provider)
-        assert events[0][2]
-        assert events[1:] == ([("switch",)] if mode == "success" else [])

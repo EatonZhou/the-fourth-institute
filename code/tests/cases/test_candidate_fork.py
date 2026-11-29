@@ -30,8 +30,9 @@ from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - lineage is 
 
 
 def _seed(lineage_id: str, title: str, **config) -> str:
-    return ok("CreateComponent", {"lineage_id": lineage_id, "kind": "seed", "title": title,
-                                  "config": {"seed_type": "idea", **config}}, key=f"seed-{title}")["component_id"]
+    return ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+        {"op": "create", "kind": "component", "value": {"kind": "seed", "title": title,
+                                  "config": {"seed_type": "idea", **config}}}]}, key=f"seed-{title}")["created_ids"][0]
 
 
 def _forks(lineage_id: str, seed_id: str) -> list[dict]:
@@ -79,12 +80,12 @@ def test_the_candidate_fork_goes_with_its_seed_and_its_resident_but_not_with_dis
     deleted = _seed(lineage, "Deleted", source_resident_id=keeper)
     orphaned = _seed(lineage, "Orphaned", source_resident_id=leaving)
 
-    ok("UpdateComponent", {"lineage_id": lineage, "component_id": dismissed,
-                           "changes": {"config": {"seed_type": "idea", "status": "dismissed"}}}, key="dismiss")
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [{"op": "update", "kind": "component", "id": dismissed,
+                           "changes": {"config": {"seed_type": "idea", "status": "dismissed"}}}]}, key="dismiss")
     assert [item["source"] for item in _forks(lineage, dismissed)] == [keeper]
-    ok("DeleteComponent", {"lineage_id": lineage, "component_id": deleted}, key="delete-seed")
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [{"op": "delete", "kind": "component", "id": deleted}]}, key="delete-seed")
     assert _forks(lineage, deleted) == []
-    ok("DeleteResident", {"lineage_id": lineage, "resident_id": leaving}, key="delete-source")
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [{"op": "delete", "kind": "resident", "id": leaving}]}, key="delete-source")
     assert _forks(lineage, orphaned) == []
     assert orphaned in {item["id"] for item in graph(lineage)["program"]["components"]}
     # Deleting another Resident must also persist the surviving candidate fork.

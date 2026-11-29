@@ -1,4 +1,7 @@
-"""Current Fork protocol uses full; historical native provenance is independent."""
+"""Current Fork protocol uses full; historical native provenance is independent.
+
+:module: resident.fork-handoff
+"""
 from unittest import mock
 
 import pytest
@@ -68,7 +71,7 @@ def test_structure_templates_use_the_current_full_mode(mode):
         "body": {"roles": [{"key": "source", "from": "target"}, role], "components": [], "wires": []},
     }
     if mode in {"native", "visible"}:
-        with pytest.raises(TemplateError, match="Fork 模式"):
+        with pytest.raises(TemplateError, match="fork_mode"):
             kinds.normalize(template)
     else:
         assert kinds.normalize(template)["body"]["roles"][-1].get("fork_mode", "full") == "full"
@@ -153,14 +156,14 @@ def test_recent_fork_requires_an_explicit_positive_integer_only_in_recent_mode(f
 
 
 def test_restart_provider_native_strategy_keeps_its_distinct_protocol():
-    """RestartSession 复用完整 Fork 上下文，以 preserve 请求
+    """RestartSession 复用完整 Fork 上下文，由重启协议保留上下文
 
     :design: decision_5bf5bfbd52cb, decision_d19b9909a674
     :design-point:
     """
-    args = {"resident_id": "resident_aaaaaaaaaaaa", "context_strategy": "preserve"}
+    args = {"resident_id": "resident_aaaaaaaaaaaa"}
     catalog.declaration("RestartSession").validate_arguments(args)
-    args["context_strategy"] = "full"
+    args["context_strategy"] = "preserve"
     with pytest.raises(InstructionError) as failed:
         catalog.declaration("RestartSession").validate_arguments(args)
     assert failed.value.code == "instruction.invalid_arguments"

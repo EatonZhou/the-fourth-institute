@@ -450,16 +450,16 @@
       }));
     }
 
-    async function saveAccountThreshold(form) {
+    async function saveAccountThreshold(form, creditsOnly = false) {
       const id = form.dataset.accountThreshold;
-      if (!currentCanSetScheduler() || accountSettingsPending(id) || form.elements.close_threshold.disabled || !form.reportValidity()) return;
+      if (!currentCanSetScheduler() || accountSettingsPending(id) || form.elements.close_threshold.disabled || (!creditsOnly && !form.reportValidity())) return;
       const value = Number(form.elements.close_threshold.value);
       const {thresholdMetric: metric, thresholdUnit: unit} = form.dataset;
-      if (!Number.isFinite(value) || value < 0 || (metric === "percent" && value > 100)) return;
+      if (!creditsOnly && (!Number.isFinite(value) || value < 0 || (metric === "percent" && value > 100))) return;
       const previous = accountThresholdEdits.get(id);
-      if (previous?.value !== undefined && (previous.metric !== metric || previous.unit !== unit)) return;
-      const allowCredits = form.elements.allow_credits?.checked;
-      const edit = {value, metric, unit, allowCredits, pending: true};
+      if (!creditsOnly && previous?.value !== undefined && (previous.metric !== metric || previous.unit !== unit)) return;
+      const allowCredits = creditsOnly ? form.elements.allow_credits.checked : undefined;
+      const edit = {...(creditsOnly ? previous : {value, metric, unit}), allowCredits, pending: true, error: false};
       accountThresholdEdits.set(id, edit);
       const state = accountDetails?.thresholds?.get(id);
       renderAccountDetails();
@@ -474,7 +474,7 @@
           account_id: id,
           dispatch_interval_min_seconds: route.dispatch_interval_min_seconds,
           dispatch_interval_max_seconds: route.dispatch_interval_max_seconds,
-          [metric === "percent" ? "close_threshold_percent" : "close_threshold_amount"]: value,
+          ...(creditsOnly ? {} : {[metric === "percent" ? "close_threshold_percent" : "close_threshold_amount"]: value}),
           ...(allowCredits === undefined ? {} : {allow_credits: allowCredits}),
         }, {idempotencyKey: `account-threshold:${id}:${globalThis.PortalUIPrimitives.randomUUID()}`});
         if (state) state.route = {...route, ...result.settings};
@@ -483,12 +483,13 @@
             if (row.account_id === id) Object.assign(row, result.settings);
           }
         }
-        edit.value = undefined;
+        if (!creditsOnly) edit.value = undefined;
         edit.allowCredits = undefined;
         edit.feedback = window.PortalI18n.t("已保存");
       } catch (error) {
         edit.error = true;
-        edit.feedback = window.PortalUI.errorMessage(window.PortalI18n.t("保存 Close 阈值"), error);
+        edit.allowCredits = undefined;
+        edit.feedback = window.PortalUI.errorMessage(window.PortalI18n.t(creditsOnly ? "保存 Credits 设置" : "保存 Close 阈值"), error);
       } finally {
         edit.pending = false;
         renderAccountDetails();
@@ -695,7 +696,9 @@
         if (form.dataset.accountInterval === focusedInterval) form.querySelector(`${focusedName ? `[name="${focusedName}"]` : focusedControl}:not(:disabled)`)?.focus({preventScroll: true});
       });
       details.panel.querySelectorAll('[data-account-threshold]').forEach(form => {
-        form.addEventListener("input", () => {
+        form.elements.allow_credits?.addEventListener("change", () => void saveAccountThreshold(form, true));
+        form.addEventListener("input", event => {
+          if (event.target === form.elements.allow_credits) return;
           accountThresholdEdits.set(form.dataset.accountThreshold, {value: form.elements.close_threshold.value, allowCredits: form.elements.allow_credits?.checked, metric: form.dataset.thresholdMetric, unit: form.dataset.thresholdUnit});
           form.querySelector('button')?.removeAttribute("disabled");
         });

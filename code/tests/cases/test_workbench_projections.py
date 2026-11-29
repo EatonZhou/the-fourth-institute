@@ -1,6 +1,8 @@
 """
 :importance: P2
 :design: decision_f67ae5e70793
+
+:module: workbench.panels
 """
 from urllib.parse import urlsplit
 from contextlib import contextmanager
@@ -13,6 +15,9 @@ import pytest
 from management_portal.workbench_projections import service
 from management_portal.workbench_projections.store import ProjectionError, Store
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
+from tests.cases.test_projection_studio_credentials_d066 import prepared_runtime  # noqa: F401
+from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
+from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
 from tests.cases.workbench_support import bind_resource_service
 
 
@@ -321,39 +326,43 @@ def test_directory_stars_are_personal_and_leave_with_the_workbench(store, permis
     assert runtime.set_favorite(paper, False, "bob") == {"favorites": []}
 
 
-def test_designer_saves_only_with_its_own_task_credentials(store, resources, permissions, monkeypatch):
+def test_designer_saves_only_with_its_own_task_credentials(store, resources, prepared_runtime):
     """设计师以自己的随任务凭证保存指定草稿，不能借发起人身份，输入结束后凭证失效。
 
     :importance: P1
     :aspects: functional, behavior
     :design-point:
     """
-    place_workbenches(permissions)
-    permissions.place(Fact("lineage", "lineage_222222222222"),
-                      Fact("resident", RESIDENT, {"lineage": "lineage_222222222222"}))
-    from management_portal import permission_system
-    from management_portal.permission_system import management
-    monkeypatch.setattr(management, "input_open", lambda resident, message: (resident, message) == (RESIDENT, "msg_owner"))
+    from tests.cases.isa_test_support import run
+    task = prepared_runtime
+    designer = task.recipient
+    mid = "msg_0123456789abcdef0123456789abcdef"
+    message = {"resident_id": designer, "message": {"message_id": mid, "role": "user",
+               "content_parts": [{"type": "text", "text": "保存工作台草稿"}]}}
+    grant = {"principal_id": designer, "a": "@contributor", "resource_id": APP, "message_id": mid}
     runtime = service.ProjectionService(store)
-    page = {"title": "新界面", "html": "<button>刷新</button>"}
-    store.job("by_owner", "alice", {"id": "by_owner", "status": "running", "workbench_id": APP, "base_revision": 1,
-                                    "lineage_id": LINEAGE, "resident_id": RESIDENT, "message_id": "msg_owner"})
+    page = {"job_id": "by_owner", "base_revision": 1, "title": "新界面", "html": "<button>刷新</button>"}
+    store.job("by_owner", task.owner, {"id": "by_owner", "status": "running", "workbench_id": APP,
+              "base_revision": 1, "lineage_id": task.lineage_id, "resident_id": designer, "message_id": mid})
     with pytest.raises(PermissionError, match="无权修改"):
-        runtime.save_generation_result(APP, {"job_id": "by_owner", "base_revision": 1, **page}, RESIDENT)
-    assert store.get(APP, "alice")["revision"] == 1
-    grant = {"principal_id": RESIDENT, "a": "@contributor", "resource_id": APP, "message_id": "msg_owner"}
-    with pytest.raises(PermissionError):
-        permission_system.manage("CreateTemporaryCredential", grant, actor="bob")
-    permission_system.manage("CreateTemporaryCredential", grant, actor="alice")
-    assert permissions.holds(RESIDENT, "@contributor", APP)
-    assert not permissions.holds(RESIDENT, "@contributor", LINEAGE)
-    assert runtime.save_generation_result(APP, {"job_id": "by_owner", "base_revision": 1, **page}, RESIDENT)["revision"] == 2
-    assert store.get(APP, "alice")["published_revision"] is None
-    with permissions.store.transaction() as connection:
-        assert permission_system.end_task_credentials(connection, RESIDENT, "msg_owner") == 1
+        runtime.save_generation_result(APP, page, designer)
+    assert store.get(APP, task.owner)["revision"] == 1
+    run("PrepareResidentInput", message, actor=task.owner, key="prepare-page").raise_for_error()
+    refused = run("CreateTemporaryCredential", grant, actor="bob", key="foreign-page-grant")
+    assert refused.status == "failed" and refused.error["code"] == "instruction.forbidden"
+    receipt = run("CreateTemporaryCredential", grant, actor=task.owner, key="page-grant").raise_for_error()
+    assert receipt["state"] == "pending" and receipt["lifetime"] == "task"
+    assert not task.permissions.holds(designer, "@contributor", APP)
+    run("DeliverMessage", message, actor=task.owner, key="deliver-page").raise_for_error()
+    assert task.permissions.holds(designer, "@contributor", APP)
+    assert not task.permissions.holds(designer, "@contributor", LINEAGE)
+    assert runtime.save_generation_result(APP, page, designer)["revision"] == 2
+    assert store.get(APP, task.owner)["published_revision"] is None
+    task.repository.set_input_state(designer, mid, "completed")
+    assert not task.permissions.holds(designer, "@contributor", APP)
     with pytest.raises(PermissionError, match="无权修改"):
-        runtime.save_generation_result(APP, {"job_id": "by_owner", "base_revision": 1, **page}, RESIDENT)
-    assert store.get(APP, "alice")["revision"] == 2
+        runtime.save_generation_result(APP, page, designer)
+    assert store.get(APP, task.owner)["revision"] == 2
 
 
 def test_reverse_plan_save_uses_the_designers_current_permission(store, permissions):
@@ -735,7 +744,7 @@ def test_generation_persists_the_current_workflow_receipt(store, resources, monk
         assert pending["receipt"]["idempotency_key"] == kwargs["key"]
         return {"event_id": "event-generation", "trigger_path_id": "trigger_path-generation",
                 "delivery": {"results": [{"target_id": binding["effect_id"], "status": "executed",
-                    "typed_outputs": {"resident_id": RESIDENT, "message_id": "msg_generation"}}]}}
+                    "typed_outputs": {"resident_id": RESIDENT, "message_id": arguments["payload"]["studio_request"]["message_id"]}}]}}
 
     monkeypatch.setattr(lineage_workflows.isa_client, "call", trigger)
     request = {"request_id": "generation-request-current", "lineage_id": LINEAGE,
@@ -743,7 +752,9 @@ def test_generation_persists_the_current_workflow_receipt(store, resources, monk
     result = runtime.start_generation(request, "alice")
     assert result["status"] == "running"
     assert result["trigger_path_id"] == "trigger_path-generation"
-    assert result["message_id"] == "msg_generation"
+    from management_common.message_identity import derived_message_identity
+    message_id = derived_message_identity("studio-task", "alice", result["id"], RESIDENT, APP)
+    assert result["message_id"] == message_id
     assert result["receipt"]["submission_state"] == "submitted"
     assert result["receipt"]["request_id"] == result["id"]
     assert result["receipt"]["instruction"] == "TriggerEvent"
@@ -751,7 +762,10 @@ def test_generation_persists_the_current_workflow_receipt(store, resources, monk
     assert store.job(result["id"], "alice") == result
     assert runtime.start_generation(request, "alice") == result
     assert len(calls) == 1 and calls[0][1] == "TriggerEvent"
-    assert calls[0][2]["payload"] == {"temporary_credentials": [{"a": "@contributor", "resource_id": APP}]}
+    assert calls[0][2]["payload"] == {"studio_request": {
+        "schema": "tfi.projection-studio-request.v1", "job_id": result["id"],
+        "workbench_id": APP, "resident_id": RESIDENT, "message_id": message_id,
+    }}
     assert not {"run_id", "invocation_id"}.intersection(result)
 
 
@@ -991,7 +1005,7 @@ def test_reverse_plan_uses_resource_receipt_and_natural_reply(store, monkeypatch
 
 
 def test_generation_prompt_assigns_resource_action_not_json_reply(store):
-    """页面生成提示要求经 generation.save 资源动作保存并用自然语言回复，不要求返回 JSON
+    """页面生成提示要求经 UpdateWorkbenchPage 保存并用自然语言回复，不要求返回 JSON
 
     :design-point:"""
     app = store.get(APP, "alice")
@@ -1002,7 +1016,8 @@ def test_generation_prompt_assigns_resource_action_not_json_reply(store):
         "nodes": [{"id": RESIDENT, "title": "Coordinator", "status": "idle"}],
     }
     prompt = service.ProjectionService(store).generation_prompt(app, graph, "实现交互", "job_contract")
-    assert "generation.save" in prompt
+    assert "UpdateWorkbenchPage" in prompt and "generation.save" not in prompt
+    assert f'"resource_id":"{APP}","job_id":"job_contract","base_revision":1' in prompt
     assert "最终只返回 JSON" not in prompt
     assert "自然语言" in prompt
     assert f'"id": "{RESIDENT}"' in prompt
@@ -1400,13 +1415,13 @@ def test_release_business_role_retries_delete_and_cleans_owned_workflow(store, r
     assert runtime.release_roles(store.get(APP, 'alice'), 'alice', {'coordinator': RESIDENT}) == {RESIDENT}
     assert not store.get(APP, 'alice', published=True)['bindings']['main']['residents']
     assert not components
-    deletes = [key for name, _, key in calls if name == 'ApplyLineageChanges']
-    assert len(deletes) == 2 and len(set(deletes)) == 2
-    # Explicit recovery gets a fresh attempt key so a definitive failure is
-    # not replayed forever. Both attempts still target the same graph edit.
-    edits = [args for name, args, _ in calls if name == 'ApplyLineageChanges']
-    assert edits[0] == edits[1]
-    assert deletes[0].rsplit(':', 1)[0] == deletes[1].rsplit(':', 1)[0]
+    first, retry, finalize = [(args, key) for name, args, key in calls if name == 'ApplyLineageChanges']
+    assert first[0] == retry[0]
+    assert first[1] != retry[1]
+    assert first[1].rsplit(':', 1)[0] == retry[1].rsplit(':', 1)[0]
+    assert {op['id'] for op in retry[0]['operations']} == {'event-one', 'effect-one', RESIDENT}
+    assert finalize == ({'lineage_id': LINEAGE, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': RESIDENT}]},
+                        f"release:{RESIDENT}:finalize:{retry[1].rsplit(':', 1)[1]}")
 
 
 @pytest.mark.parametrize('state', [{'work_state': 'running'}, {'work_state': 'idle', 'queued_count': 1}])

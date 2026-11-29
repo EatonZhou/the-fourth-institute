@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -260,3 +263,58 @@ def test_a_project_record_holds_only_the_fields_portal_reads():
         document["projects"].append({"id": "Full", **{field: "" for field in project_registry.PROJECT_FIELDS - {"id", "directory"}},
                                      'directory': {'owner_id': 'Full'}})
     assert project_registry.project("FlowTango") == {"id": "FlowTango", "status": "active"}
+
+
+@pytest.mark.parametrize("language, heading, placeholder", [
+    ("zh-CN", "项目目标", "[待补充]"),
+    ("en", "Project goals", "[To be completed]"),
+])
+def test_project_summary_seed_uses_current_layout_and_preserves_edits(
+    monkeypatch, tmp_path, language, heading, placeholder,
+):
+    """新建摘要使用当前目录布局；幂等创建不覆盖人工编辑。
+
+    :module: workflow.project
+    :design: decision_4648f7fa3295
+    """
+    write_projects({"projects": [], "status_vocab": ["active"]})
+    monkeypatch.setattr(project, "PROJECTS_ROOT", tmp_path / "Projects")
+    payload = {"id": "摘要项目", "project_type": "company", "language": language}
+    project.create_project(payload, actor="alice", operation_id="summary-seed")
+    root = tmp_path / "Projects" / "摘要项目"
+    summary = project.project_summary("摘要项目")
+    assert summary["exists"] and summary["text"].startswith("# 摘要项目\n")
+    assert heading in summary["text"] and placeholder in summary["text"]
+    assert {p.name for p in root.iterdir()} == {"summary.md", "workspace", "agents", "knowledge_base"}
+    for directory in ("workspace", "agents", "knowledge_base"):
+        assert f"`{directory}/`" in summary["text"] and (root / directory).is_dir()
+    assert (root / "workspace" / "README.md").is_file()
+    assert (root / "workspace" / "HDD").is_dir()
+    assert "language" not in project_registry.project("摘要项目")
+    project.save_project_summary("摘要项目", "# Maintainer text\n")
+    project.create_project(payload, actor="alice", operation_id="summary-seed")
+    assert project.project_summary("摘要项目")["text"] == "# Maintainer text\n"
+
+
+def test_project_summary_seed_failure_does_not_register_and_same_operation_recovers(monkeypatch, tmp_path):
+    """摘要写失败不登记半成品，原创建操作可恢复。
+
+    :module: workflow.project
+    :design: decision_4648f7fa3295
+    """
+    write_projects({"projects": [], "status_vocab": ["active"]})
+    monkeypatch.setattr(project, "PROJECTS_ROOT", tmp_path / "Projects")
+    payload = {"id": "SeedRetry", "description": "保留 /原始/路径 与 project ID"}
+    original = Path.write_text
+    def fail_summary(path, *args, **kwargs):
+        if path.name == "summary.md":
+            raise OSError("summary storage unavailable")
+        return original(path, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_text", fail_summary)
+        with pytest.raises(OSError, match="summary storage unavailable"):
+            project.create_project(payload, actor="alice", operation_id="seed-retry")
+    assert project_registry.project("SeedRetry") is None
+    project.create_project(payload, actor="alice", operation_id="seed-retry")
+    assert payload["description"] in project.project_summary("SeedRetry")["text"]
+    assert project_registry.project("SeedRetry")["created_by"] == "alice"

@@ -1,4 +1,7 @@
-"""Delivered turn inputs keep work on their exact Execution, on both public reads."""
+"""Delivered turn inputs keep work on their exact Execution, on both public reads.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import pytest
@@ -251,6 +254,7 @@ def test_family_preserves_worker_work_on_both_read_surfaces(team, delivered_work
     facade = team.source["resident_id"]
     set_role(facade, family_id="fbi_work_projection", actor=ACTOR)
     set_role(rid, family_id="fbi_work_projection", role="member", actor=ACTOR)
+    instruction(team, "UpdateFacadeMembers", {"resident_id": facade, "member_ids": [rid]}).raise_for_error()
     root = "msg_facade_work"
     repo.append_message(facade, _message(root))
     repo.set_input_state(facade, root, "queued")

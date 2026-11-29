@@ -134,11 +134,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.equal(await inlinePanel.locator('[data-runtime-panel-reset]').isDisabled(), true, 'nothing to revert');
     if (process.env.RUNTIME_SETTINGS_INLINE_SCREENSHOT) await inlinePanel.screenshot({path: process.env.RUNTIME_SETTINGS_INLINE_SCREENSHOT});
     await inlinePanel.locator('[data-runtime-editor="current"] [data-runtime-setting="model"]').selectOption('m2');
-    await inlinePanel.locator('[data-runtime-panel-reset]').click();
-    assert.equal(await inlinePanel.locator('[data-runtime-editor="current"] [data-runtime-setting="model"]').inputValue(), 'm', 'revert restores the values in effect');
-    await inlinePanel.locator('[data-runtime-editor="current"] [data-runtime-setting="model"]').selectOption('m2');
-    await inlinePanel.locator('[data-session-restart-submit]').click();
-    await page.waitForFunction(() => saves.length === 2 && inlineDone === 1);
+    await page.waitForFunction(() => saves.length === 2);
+    assert.equal(await inlinePanel.locator('[data-runtime-editor="current"] [data-runtime-setting="model"]').inputValue(), 'm2');
+    assert.equal(await inlinePanel.locator('[data-runtime-panel-reset]').isDisabled(), true, 'saved changes are the new baseline');
+    assert.equal(await page.evaluate(() => inlineDone), 0, 'autosave keeps the panel open');
     assert.equal(await page.evaluate(() => hostSubmits), 0, 'the panel does not submit the host form');
     // Backend is the catalog owner even before an account is selected.
     await page.evaluate(() => {

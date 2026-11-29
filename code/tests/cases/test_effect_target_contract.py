@@ -109,6 +109,11 @@ def test_connected_endpoint_and_its_aliases_remain_valid(prefix, reference):
     assert result.diagnostics == []
 
 
+def test_deliver_message_requires_a_resident_recipient():
+    result = _analyze(f'DeliverMessage user_id="huanyu" {MESSAGE}')
+    assert "effect.unknown_argument" in {code for code, _, _ in result.diagnostics}
+
+
 def test_ordinary_body_containing_resident_id_is_not_a_target():
     result = _analyze(
         'DeliverMessage resident_id="${endpoint.facade}" '
@@ -119,7 +124,7 @@ def test_ordinary_body_containing_resident_id_is_not_a_target():
 
 
 @pytest.mark.parametrize("script", [
-    f'DeliverMessage user_id="huanyu" {MESSAGE}',
+
     'GetLineage lineage_id="lineage_aaaaaaaaaaaa"',
 ])
 def test_targets_not_bindable_by_target_wire_keep_their_contract(script):

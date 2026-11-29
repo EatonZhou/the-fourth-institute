@@ -1,4 +1,7 @@
-"""One isolated native-writer probe; product death/cleanup functions are real."""
+"""One isolated native-writer probe; product death/cleanup functions are real.
+
+:module: platform.core
+"""
 import ctypes
 import json
 import multiprocessing
@@ -627,7 +630,7 @@ def test_failed_windows_launch_reclaims_only_confirmed_rollback(monkeypatch, unc
         raise FileExistsError('existing Job identity')
     backend = SimpleNamespace(
         spawn_process=spawn, lifetime_alive=lambda _: True,
-        lifetime_receipt=lambda name: dict(version=1, platform='win32', tree_id=name))
+        lifetime_receipt=lambda name: dict(version=1, platform='win32', tree_id=name, session=1))
     monkeypatch.setattr(runtime, '_backend', lambda: backend)
     shard, _ = _registry('job-failure', 'native')
     with execution_lease('native', namespace='job-failure'):

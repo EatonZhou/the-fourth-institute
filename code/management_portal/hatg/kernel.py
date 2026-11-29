@@ -351,10 +351,18 @@ class InstructionKernel:
             instruction_id = new_instruction_id(self.owner)
         try:
             declaration = self._resolve(call, streaming=False)
-            self._authorize_call(declaration, call, context, instruction_id=instruction_id)
-        except Exception as exc:  # noqa: BLE001 - every failure becomes a result
+        except Exception as exc:
             return failed_result(instruction_id, call.instruction, normalize_error(exc))
         invocation = Invocation(declaration, call, context, instruction_id)
+        try:
+            self._authorize_call(declaration, call, context, instruction_id=instruction_id)
+        except Exception as exc:
+            error = normalize_error(exc)
+            if error.code in {"instruction.forbidden", "instruction.not_found"}:
+                recovered = self._retry_committed_projection(invocation)
+                if recovered is not None:
+                    return recovered
+            return failed_result(instruction_id, call.instruction, error)
         if not declaration.mutates or (self.binding.reads_only is not None and self.binding.reads_only(invocation)):
             try:
                 with self._identity_scope(context):
@@ -365,6 +373,27 @@ class InstructionKernel:
         else:
             completed = self._execute_mutation(invocation)
         return completed
+
+    def _retry_committed_projection(self, invocation: Invocation) -> InstructionResult | None:
+        """A committed deletion can remove the very target of its original authorization."""
+        if (not invocation.declaration.mutates or not invocation.idempotency_key
+                or self.store is None or self.binding.recover_projections is None):
+            return None
+        try:
+            record = self.store.committed_projection_for_retry(
+                invocation.caller, invocation.call, invocation.declaration, invocation.context.recovery_key,
+            )
+        except Exception:
+            LOGGER.exception("Could not verify pending projection for %s", invocation.instruction_id)
+            return None
+        if record is None:
+            return None
+        original = Invocation(invocation.declaration, invocation.call, invocation.context, record["instruction_id"])
+        try:
+            record = self._recover_projection(original, record, now=now_iso())
+        except Exception:
+            LOGGER.exception("Projection recovery unavailable for %s", original.instruction_id)
+        return self._replayed_result(original, record)
 
     def _execute_mutation(self, invocation: Invocation) -> InstructionResult:
         call = invocation.call
@@ -481,13 +510,17 @@ class InstructionKernel:
         )
 
     def _replay(self, invocation: Invocation, record: dict[str, Any]) -> InstructionResult:
-        instruction_id = str(record.get("instruction_id") or invocation.instruction_id)
         if (record.get("error") or {}).get("details", {}).get("reason") in {
             "interrupted", "interrupted_recovery_pending",
         } and invocation.name in self.binding.recover_interrupted:
             record = self._recover_interrupted(invocation, record)
         if (record.get("error") or {}).get("code") == "instruction.projection_pending":
             record = self._recover_projection(invocation, record, now=now_iso())
+        return self._replayed_result(invocation, record)
+
+    @staticmethod
+    def _replayed_result(invocation: Invocation, record: dict[str, Any]) -> InstructionResult:
+        instruction_id = str(record.get("instruction_id") or invocation.instruction_id)
         error = record.get("error") if isinstance(record.get("error"), Mapping) else None
         if record.get("status") == "failed" or error:
             failure = InstructionError(

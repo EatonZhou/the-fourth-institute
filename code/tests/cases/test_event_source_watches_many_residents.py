@@ -48,7 +48,8 @@ def _watched_by_two(event_type: str, config: dict | None = None) -> dict:
                 "wires": [
                     {"id": "wire_watch_a", "kind": "watch", "source": "event_source_members", "target": WORK_A},
                     {"id": "wire_watch_b", "kind": "watch", "source": "event_source_members", "target": WORK_B},
-                    {'id': 'wire_tell_c', 'kind': 'route', 'source': 'event_source_members', 'target': WORK_C},
+                    {'id': 'wire_tell_c', 'kind': 'route', 'source': 'event_source_members', 'target': WORK_C,
+                     'config': {'invoke_profiles': {'agent': {'arguments': {'prompt': {'from': 'event.subject_resident_id'}}}}}},
                 ],
             },
         },

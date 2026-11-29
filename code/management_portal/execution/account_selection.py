@@ -5,48 +5,19 @@ never refreshes credentials, spends credits, or changes a session binding.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Mapping
 
 
 from .account_selection_contract import mode  # public policy surface
 
 
-def finite(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
-
-
-def headroom(account: Mapping[str, Any]) -> float | None:
-    quota = account.get("quota_reserve") or {}
-    if quota.get("fresh") is not True or quota.get("status") != "available":
-        return None
-    remaining = quota.get("remaining")
-    if not finite(remaining):
-        return None
-    windows = quota.get("windows") or []
-    if any(not finite(w.get("remaining_percent")) or w.get("stale") for w in windows):
-        return None
-    return min([float(remaining), *(float(w["remaining_percent"]) for w in windows)])
-
-
-def available(account: Mapping[str, Any], *, reserve: float = 0) -> bool:
+def available(account: Mapping[str, Any]) -> bool:
     """Separate permission to use an account from measurable quota headroom."""
     if account.get("enabled") is False:
         return False
     if account.get("kind") == "subscription_login" and account.get("login_state") in {"logged_out", "login_expired"}:
         return False
-    quota = account.get("quota_reserve") or {}
-    if quota.get("automatic_paused") or (
-            (quota.get("status") == "reserved" or quota.get("used_up")) and not quota.get("credits_active")):
-        return False
-    # Monitoring is advisory at startup. The Scheduler owns actual protection;
-    # only preventative migration needs proof of positive headroom.
-    if reserve == 0:
-        return True
-    remaining = headroom(account)
-    if remaining is not None:
-        return remaining > reserve
-    return False
+    return True
 
 
 def compatible(account: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
@@ -62,12 +33,12 @@ def compatible(account: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
 
 
 def candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str = "",
-               effort: str = "", current: str = "", excluded=(), reserve: float = 0) -> list[dict]:
+               effort: str = "", current: str = "", excluded=()) -> list[dict]:
     eligible = []
     for account in accounts:
         if not compatible(account, source) or account.get("account_id") in excluded:
             continue
-        if not available(account, reserve=reserve):
+        if not available(account):
             continue
         catalog = account.get("selection_catalog") or {}
         if catalog.get("fresh") is True:
@@ -75,17 +46,9 @@ def candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str = 
                 continue
             if effort and effort not in (catalog.get("efforts_by_model") or {}).get(model, []):
                 continue
-        elif reserve > 0:
-            continue
         eligible.append(account)
     def rank(account):
-        limit = max(1, account.get("max_concurrency") or 1)
-        load = (account.get("active_count", 0) + account.get("queued_count", 0)) / limit
-        # Existing sessions remain sticky. New sessions prefer spare capacity,
-        # then headroom, with a stable tie-break; the scheduler owns final admission.
-        remaining = headroom(account)
-        return (account.get("account_id") != current, load >= 1, remaining is None,
-                -remaining if remaining is not None else 0, load, account["account_id"])
+        return (account.get("account_id") != current, account_load(account), account["account_id"])
     return sorted(eligible, key=rank)
 
 
@@ -94,25 +57,18 @@ def account_load(account):
     return occupied / max(1, account.get("max_concurrency") or 1)
 
 
-def quota_rank(account: Mapping[str, Any]) -> tuple[int, float, float] | None:
-    """Rank accounts with a free slot and observed positive quota."""
+def _available_load(account: Mapping[str, Any]) -> float | None:
     if (not available(account) or
             (account.get("kind") == "subscription_login" and account.get("login_state") != "logged_in")):
         return None
-    remaining = headroom(account)
     load = account_load(account)
-    if remaining is None or remaining <= 0 or load >= 1:
-        return None
-    threshold = (account.get("quota_reserve") or {}).get("close_threshold") or {}
-    if remaining > 20 and threshold.get("metric") != "balance":
-        return (0, load, -remaining)
-    return (1, -remaining, load)
+    return load if load < 1 else None
 
 
 def recommend_backend_routes(backends: list[dict], accounts: list[dict]) -> None:
     """Annotate each offered backend without removing manually selectable routes."""
     ranks = {account["account_id"]: rank for account in accounts
-             if (rank := quota_rank(account)) is not None}
+             if (rank := _available_load(account)) is not None}
     for backend in backends:
         choices = [route for route in backend["routes"] if route["account_id"] in ranks]
         selected = min(choices, key=lambda r: (ranks[r["account_id"]], r["account_id"]), default=None)
@@ -121,7 +77,7 @@ def recommend_backend_routes(backends: list[dict], accounts: list[dict]) -> None
 
 def same_model_candidates(accounts: list[dict], source: Mapping[str, Any], *, model: str,
                           effort: str = "", excluded=()) -> list[dict]:
-    """Prefer idle capacity above 20%; below that line conserve the fullest account."""
+    """Choose a compatible peer with spare capacity."""
     ranked = []
     for account in accounts:
         catalog = account.get("selection_catalog") or {}
@@ -129,11 +85,11 @@ def same_model_candidates(accounts: list[dict], source: Mapping[str, Any], *, mo
                 or catalog.get("fresh") is not True
                 or not model or model not in catalog.get("models", [])):
             continue
-        rank = quota_rank(account)
+        rank = _available_load(account)
         if rank is None:
             continue
         other_effort = bool(effort and effort not in (catalog.get("efforts_by_model") or {}).get(model, []))
-        ranked.append(((*rank, other_effort, account["account_id"]), account))
+        ranked.append(((rank, other_effort, account["account_id"]), account))
     return [account for _, account in sorted(ranked, key=lambda item: item[0])]
 
 
@@ -158,11 +114,11 @@ def select(provider: str, *, anchor: str = "", model: str = "", effort: str = ""
                if sample.get("account_id") in registered]
     selected = candidates(samples, source, model=model, effort=effort)
     if not selected:
-        raise DefaultAccountUnavailable("No compatible account is available under the current quota policy; waiting for account readiness or quota reset")
+        raise DefaultAccountUnavailable("No compatible account is available")
     return next(row for row in rows if row["account_id"] == selected[0]["account_id"])
 
 
-def priority_candidates(accounts: list[dict], priority: list[str], *, source=None, model="", effort="", excluded=(), reserve=0) -> list[dict]:
+def priority_candidates(accounts: list[dict], priority: list[str], *, source=None, model="", effort="", excluded=()) -> list[dict]:
     """Order explicitly allowed kinds; each target must advertise a usable model."""
     from .account_migration_types import migration_type
     from .provider_catalog import AGENT_PROVIDERS
@@ -184,11 +140,9 @@ def priority_candidates(accounts: list[dict], priority: list[str], *, source=Non
                 target_model, target_effort = selected["model"], selected["reasoning_effort"]
             else:
                 target_model, target_effort = (model, effort) if same else ("", "")
-            if reserve > 0 and (not target_model or catalog.get("fresh") is not True):
-                continue
             if candidates([account], account, model=target_model, effort=target_effort,
-                          excluded=excluded, reserve=reserve):
+                          excluded=excluded):
                 group.append(account)
         if group:
-            ordered.extend(candidates(group, group[0], excluded=excluded, reserve=reserve))
+            ordered.extend(candidates(group, group[0], excluded=excluded))
     return ordered

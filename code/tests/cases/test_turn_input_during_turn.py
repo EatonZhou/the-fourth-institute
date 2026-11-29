@@ -173,13 +173,16 @@ def test_a_failing_provider_call_counts_as_not_delivered() -> None:
 
 
 @pytest.mark.parametrize("provider", sorted(AGENT_PROVIDERS))
-def test_every_backend_takes_input_during_a_turn(provider: str) -> None:
+def test_every_backend_takes_input_during_a_turn(provider: str, monkeypatch) -> None:
     """每个 Backend 都能在轮内接收输入
 
-    所有 Backend 都声明并实现了轮内输入，Design 说明不声明的除外（capability_contracts.WITHHELD）。
+    新运行时均支持轮内输入；旧版 Antigravity 保留原有能力边界。
     """
-    declared = ACTIVE_TURN_INPUT in AGENT_PROVIDERS[provider].harness_capabilities()
-    assert declared != capability_contracts.withheld(provider, ACTIVE_TURN_INPUT)
+    from management_portal.execution import provider_catalog
+    for current in (False, True):
+        monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: current)
+        declared = ACTIVE_TURN_INPUT in AGENT_PROVIDERS[provider].harness_capabilities()
+        assert declared == (current or provider != "antigravity")
 
 
 @pytest.mark.parametrize("provider", ["claude", "dsh", "kimi"])

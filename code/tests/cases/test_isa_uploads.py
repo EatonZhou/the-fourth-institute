@@ -55,17 +55,65 @@ def create(purpose: str, data: bytes, *, caller: str = "alice", target: str = ""
     return created["upload_id"]
 
 
-def test_bytes_complete_an_upload_once_and_only_by_its_creator():
-    """上传完成校验字节长度且完成后拒绝重复写入"""
+@pytest.mark.parametrize('creator', ['alice', 'resident_123456789abc'])
+def test_bytes_complete_an_upload_once_and_only_by_its_creator(creator, monkeypatch):
+    """创建者身份锁内核验，拒绝不写；中断后同身份同字节可续办，完成后冲突。"""
     data = png_bytes()
-    upload_id = create("conversation_attachment", data)
+    upload_id = create("conversation_attachment", data, caller=creator)
+    meta_path = resource_isa.upload_root() / upload_id / "meta.json"
+    original_meta = meta_path.read_bytes()
+    meta = resource_isa.read_upload(upload_id)
+    assert meta["created_by"] == creator
+    payload = Path(meta["path"])
+    for actor in ("bob", "", "user:" + creator):
+        with pytest.raises(InstructionError) as denied:
+            resource_isa.complete_upload(upload_id, data, actor=actor)
+        assert denied.value.code == "instruction.forbidden"
+        assert meta_path.read_bytes() == original_meta
+        assert not payload.exists()
+    # Invalid stored ownership cannot grant the caller a write.
+    for bad_creator in (None, "", {"id": creator}):
+        stored = json.loads(original_meta)
+        stored['created_by'] = bad_creator
+        bad_meta = json.dumps(stored).encode()
+        meta_path.write_bytes(bad_meta)
+        with pytest.raises(InstructionError) as denied:
+            resource_isa.complete_upload(upload_id, data, actor=creator)
+        assert denied.value.code == "instruction.forbidden"
+        assert meta_path.read_bytes() == bad_meta
+        assert not payload.exists()
+    meta_path.write_bytes(original_meta)
     with pytest.raises(InstructionError) as short:
-        resource_isa.complete_upload(upload_id, data[:-1], actor="alice")
+        resource_isa.complete_upload(upload_id, data[:-1], actor=creator)
     assert short.value.code == "instruction.invalid_arguments"
-    assert resource_isa.complete_upload(upload_id, data, actor="bob")["ready"] is True
-    with pytest.raises(InstructionError) as again:
-        resource_isa.complete_upload(upload_id, data, actor="alice")
-    assert again.value.code == "instruction.conflict"
+    assert meta_path.read_bytes() == original_meta
+    assert not payload.exists()
+
+    def interrupted(_meta):
+        raise OSError("injected metadata interruption")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(resource_isa, '_write_meta', interrupted)
+        with pytest.raises(OSError, match='injected metadata interruption'):
+            resource_isa.complete_upload(upload_id, data, actor=creator)
+    assert payload.read_bytes() == data
+    assert meta_path.read_bytes() == original_meta
+    with pytest.raises(InstructionError) as denied_retry:
+        resource_isa.complete_upload(upload_id, data, actor="bob")
+    assert denied_retry.value.code == "instruction.forbidden"
+    assert payload.read_bytes() == data and meta_path.read_bytes() == original_meta
+    with pytest.raises(InstructionError) as changed_retry:
+        resource_isa.complete_upload(upload_id, b'x' * len(data), actor=creator)
+    assert changed_retry.value.code == "instruction.conflict"
+    assert payload.read_bytes() == data and meta_path.read_bytes() == original_meta
+    assert resource_isa.complete_upload(upload_id, data, actor=creator)["ready"] is True
+    completed_meta = meta_path.read_bytes()
+    for actor, code in (("bob", "instruction.forbidden"), (creator, "instruction.conflict")):
+        with pytest.raises(InstructionError) as again:
+            resource_isa.complete_upload(upload_id, data, actor=actor)
+        assert again.value.code == code
+        assert meta_path.read_bytes() == completed_meta
+        assert payload.read_bytes() == data
     assert resource_isa.read_upload(upload_id)["ready"] is True
 
 

@@ -102,8 +102,8 @@ def _started_claude_catalog(row, *, timeout=30.0):
     while True:
         try:
             health = client.health()
-            if health.get("backend") != "claude" or health.get("protocol_version") != 1:
-                raise ClaudeCodeUnavailable("Unexpected Claude daemon protocol")
+            if health.get("backend") != "claude":
+                raise ClaudeCodeUnavailable("Unexpected Claude daemon backend")
             # health's default profile may not be registered on a fresh site.
             # Validate this account's catalog; the durable check tests its login.
             return catalog(row)
@@ -120,7 +120,14 @@ def check(inv):
         raise invalid("请先启用执行账号")
     if not provider_updates.runtime_available(row["provider"]):
         raise InstructionError("instruction.conflict", "请先准备运行环境", details={"reason": "account.runtime_missing"})
-    if row["provider"] == "codex":
+    from management_portal import permission_system
+    can_configure = permission_system.allows(inv.caller, "UpdateProviderAccountConfiguration",
+                                             {"account_id": row["account_id"]})
+    if not can_configure:
+        # Ordinary use never starts services or refreshes native configuration.
+        # Model discovery below still uses the selected account's normal catalog.
+        info = None
+    elif row["provider"] == "codex":
         from . import account_hosting
         if row["kind"] == "api_profile":
             # The home may predate the runtime or the Model API's current key;

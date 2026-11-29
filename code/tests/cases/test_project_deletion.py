@@ -1,4 +1,7 @@
-"""DeleteProject: a project and everything in it (decision_6591e7793116, plan decision 9)."""
+"""DeleteProject: a project and everything in it (decision_6591e7793116, plan decision 9).
+
+:module: workflow.project
+"""
 
 from __future__ import annotations
 
@@ -11,6 +14,9 @@ import yaml
 from management_portal.society_service import project_domain
 from management_portal.project_seeds import project_seed_documents
 from tests.cases.registry_support import ProjectRegistryYaml, write_projects
+from tests.cases.test_resident_folder_creation_contract import (
+    future_creation_store, _new_session_payload, resident_domain,
+)
 
 
 def _configure_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *,
@@ -79,33 +85,40 @@ def test_unknown_projects_and_anonymous_callers_are_refused(monkeypatch, tmp_pat
         project_domain.delete_project("Example", "")
 
 
-def test_created_project_deletion_cascades_external_bindings_before_file_cleanup(monkeypatch, tmp_path):
+def test_created_project_deletion_cascades_external_bindings_before_file_cleanup(monkeypatch, tmp_path, future_creation_store):
     """A surviving reader cannot retain an owner's deleted directory or registration."""
     from management_common.directory_cleanup_store import get_directory_cleanup_store
     from management_portal.resources.workspace_store import get_workspace_store
-    from management_portal.society_service.state_store import LineageDataStore
+    from management_portal.society_service import resident_catalog
     root, _, _, _ = _configure_project(monkeypatch, tmp_path)
     workspaces = get_workspace_store()
     workspaces.ensure('workspace_cccccccccccc', str(root))
-    reader = tmp_path / 'reader'
-    reader.mkdir()
-    workspaces.ensure('workspace_bbbbbbbbbbbb', str(reader))
-    store = LineageDataStore()
-    with store.database.transaction() as connection:
-        connection.execute('INSERT INTO residents(resident_id,title,description,owned_workspace_id) VALUES (%s,%s,%s,%s)',
-                           ('resident_cccccccccccc', 'Reader', 'Reads the project', 'workspace_bbbbbbbbbbbb'))
-        connection.execute('INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)',
-                           ('resident_cccccccccccc', 'workspace_cccccccccccc', 'project files'))
+    # Use the identity owner so the reader and its directory dependencies are
+    # valid with installed writer fences, irrespective of earlier test order.
+    resident = resident_domain.register_resident(_new_session_payload('Reader'), 'sample_admin')
+    reader_id = resident['resident_id']
+    reader_workspace = resident['owned_workspace_id']
+    reader = Path(resident['owned_workspace']['path'])
+    store = resident_catalog.get_catalog().state_store
+    query = ('SELECT workspace_id,purpose FROM resident_workspace_bindings '
+             'WHERE resident_id=%s ORDER BY workspace_id')
+    with store.database.read() as connection:
+        original_bindings = connection.execute(query, (reader_id,)).fetchall()
+    resident_domain.add_resident_reference_workspace(reader_id, str(root), 'sample_admin')
 
     project_domain.delete_project('Example', 'alice')
 
     assert root.exists()
     assert not workspaces.rows(['workspace_cccccccccccc'])
-    assert workspaces.rows(['workspace_bbbbbbbbbbbb'])
+    assert workspaces.rows([reader_workspace])
     with store.database.read() as connection:
-        assert not connection.execute('SELECT 1 FROM resident_workspace_bindings').fetchone()
+        assert not connection.execute(
+            'SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s',
+            ('workspace_cccccccccccc',),
+        ).fetchone()
+        assert connection.execute(query, (reader_id,)).fetchall() == original_bindings
         assert connection.execute('SELECT deleted_at FROM residents WHERE resident_id=%s',
-                                  ('resident_cccccccccccc',)).fetchone()['deleted_at'] is None
+                                  (reader_id,)).fetchone()['deleted_at'] is None
     get_directory_cleanup_store().run_pending()
     assert not root.exists()
     assert reader.is_dir()

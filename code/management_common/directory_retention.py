@@ -71,7 +71,7 @@ def _tree_location_filter(roots, instance, comparison):
     for root in roots:
         prefix = comparison.case_sensitive_prefix(root)
         exact.add(prefix.as_posix())
-        exact.add(cleanup_location(prefix))
+        exact.add(cleanup_location(prefix, instance=instance))
         for area in AREAS:
             area_root = instance.area(area)
             if area_root.is_relative_to(prefix):

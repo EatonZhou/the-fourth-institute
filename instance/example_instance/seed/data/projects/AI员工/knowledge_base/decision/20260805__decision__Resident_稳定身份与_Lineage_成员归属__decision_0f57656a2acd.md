@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 64
+  number: 65
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:57:17Z"
+  updated_at: "2026-11-29T17:45:17Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -155,7 +155,7 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 | `workspace_bindings` | `resident_workspace_bindings`；Workspace 领域。关系只保存 `resident_id`、`workspace_id`、`purpose`；路径由 Workspace 资源解析。自有归属单独保存在 `residents.owned_workspace_id`，默认 cwd 从自有 Workspace 推导。 |
 | Watchboard 页面投影 | 安装事实来自所属 Lineage 的面板标识组件，清单、配置和状态读取 Resident 自有工作区；Watchboard 领域按需投影，不写入 Resident 记录。Fork 复制独立文件，目标显式安装自己的组件。 |
 | `family` | `families` 与 `family_residents` 的只读角色投影；Family 仍由 Function Block 领域创建、调整和解散。内部角色与作为外层成员的归属可同时存在。 |
-| `project_id`、`lineage_project_id`、`lineage_title` | 从所属 Lineage 读取；Project / Lineage 领域负责归属与名称。HATG `UpdateResident` 用 `lineage_id` 和 `resident_id` 定位身份，接受 `title` 或 `avatar`，至少提供一项；Project 归属通过 `UpdateLineage` 更新。 |
+| `project_id`、`lineage_project_id`、`lineage_title` | 从所属 Lineage 读取；Project / Lineage 领域负责归属与名称。HATG `UpdateResident` 用 `lineage_id` 和 `resident_id` 定位身份，接受 `title`、`description` 或 `avatar`，至少提供一项；Project 归属通过 `UpdateLineage` 更新。 |
 | `workspace_path`、`workspace_root`、`owned_workspace`、`default_cwd`、`workspace_paths`、`workspace_roots` | 从 Lineage 目录、自有引用、额外绑定与 Workspace 资源派生。读取投影不会创建绑定；绑定写入走显式接口并检查目录存在。 |
 | Provider Session、Binding、Execution、Agent、trace 与消息 Segment | 执行领域与 AgentData；按 Resident ID 关联。Provider Session 可以替换，执行历史和轨迹独立于 Resident 配置。 |
 
@@ -258,7 +258,7 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 - 创建 Resident 与 Project 时只使用 snake_case 字段：`project_id`、`project_mode`、`new_project`（其中新 Project 只使用 `id`、`type` 等字段）。
 - 直接派生来源使用 `source_resident_id`，上下文材料来源使用 `context_source_resident_id`；来源 Codex 轮次使用 `source_codex_last_turn_id`。工作区关系使用 `workspace_bindings`，路径由关系与资源派生。
 - 对话消息只用 `message_id` 标识。camelCase 字段、`forked_from_resident_id`、旧的轮次与工作区字段、消息的 `id` 字段都不被接受。
-- 修改名称只接受 `resident_id` 与 `title`。
+- `UpdateResident` 用 `lineage_id` 与 `resident_id` 定位目标，接受 `title`、`description`、`avatar`，至少提供一项；未提供的字段保持原值。
 
 ## 删除后的资源投影
 

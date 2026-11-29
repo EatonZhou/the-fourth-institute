@@ -1,3 +1,6 @@
+"""
+:module: lineage.service
+"""
 from __future__ import annotations
 from tests.cases.directory_fixture_support import install_directory_owners
 from management_portal.society_service import business_fact_views
@@ -444,15 +447,14 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
 
 
 def test_resident_catalog_rejects_noncanonical_records(tmp_path: Path) -> None:
-    """Resident 目录拒绝旧 schema、持久化的 Agent 会话字段和经符号链接的默认 Workspace"""
-    catalog = ResidentCatalog(
-        tmp_path,
-        LineageDataStore(),
-    )
-    invalid_schema = _record("resident_111111111111")
-    invalid_schema["schema"] = "invalid"
-    with pytest.raises(ValueError, match="current contract"):
-        catalog.upsert(invalid_schema)
+    """格式标签不影响登记；拒绝持久化会话和非规范 Workspace 路径。"""
+    store = LineageDataStore()
+    LineageCatalog(store).upsert(_lineage_definition())
+    catalog = ResidentCatalog(tmp_path, store)
+    record = _record("resident_111111111111")
+    record["schema"] = "unrelated"
+    catalog.upsert(record)
+    assert catalog.get(record["resident_id"])["lineage_id"] == record["lineage_id"]
 
     bound_session = _record("resident_222222222222")
     bound_session["backend"] = "codex"

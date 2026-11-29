@@ -52,6 +52,7 @@ function pageScript() {
     const displayNodeById = () => null;
     const blocks = create(window.PortalHatgFamilyBlocks, 'createFamilyBlocks', {
       state, esc, displayNodeById, nodeById: () => null,
+      lineageObjectsOf: (collection, ids) => (state.lineage.program[collection] || []).filter(row => ids.has(row.id)),
       programComponentById: id => state.lineage.program.components.find(component => component.id === id),
       functionBlockInstanceById: id => (id === block.id ? block : null),
     });

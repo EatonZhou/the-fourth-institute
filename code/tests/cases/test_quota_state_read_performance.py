@@ -1,6 +1,9 @@
 """Quota projections bound reads to this call without retaining stale policy.
 
 :design: decision_d40f59f5508f, decision_8ac0b5a6c0e5
+
+
+:module: platform.core
 """
 from contextlib import contextmanager
 from dataclasses import replace
@@ -40,7 +43,7 @@ def test_projection_reads_one_catalog_and_only_selected_disable_flags(scheduler,
     bindings = {f"resident:resident_{n:012x}": "codex_one" for n in range(count)}
     result = scheduler.binding_quota_states(bindings)
     assert len(result) == count
-    assert {row["reason"] for row in result.values()} == {"quota_used_up"}
+    assert {(row["state"], row["reason"], row["used_up"]) for row in result.values()} == {("open", "", True)}
     assert accounts.call_count == 1
     [(sql, params, rows)] = reads
     assert "SELECT account_id" in sql and "ANY(%s)" in sql and "NOT enabled" in sql
@@ -52,7 +55,7 @@ def test_projection_reloads_quota_override_disable_and_catalog_between_calls(sch
     binding = "resident:resident_000000000001"
     bindings = {binding: "codex_one"}
     scheduler.update_account_quota("one", sample(100))
-    assert scheduler.binding_quota_states(bindings)[binding]["reason"] == "quota_used_up"
+    assert scheduler.binding_quota_states(bindings)[binding]["used_up"]
     scheduler.configure_binding_quota_overrides([{"binding_id": binding, "revision": 1, "enabled": True}])
     assert scheduler.binding_quota_states(bindings)[binding]["override_enabled"] is True
     account_registrations.update_registration("codex_one", {"enabled": False}, 1, "alice")
@@ -73,4 +76,16 @@ def test_capacity_key_sharing_preserves_quota_policy(scheduler, monkeypatch):
     alias = replace(account, account_id="pool_alias", quota_policy="none", billing_account_id="")
     monkeypatch.setattr(scheduler.accounts, "accounts", lambda: (alias, *accounts))
     result = scheduler.binding_quota_states({"resident:alias": "pool_alias"})
-    assert result["resident:alias"]["reason"] == "quota_used_up"
+    assert result["resident:alias"]["state"] == "open"
+    assert result["resident:alias"]["used_up"]
+
+
+def test_unknown_quota_keeps_registered_binding_open(scheduler):
+    scheduler.configure_capacity("codex:one", 8, 0, 0, actor="alice", close_threshold={"value": 2, "unit": "%"})
+    scheduler.update_account_quota("one", {"status": "unknown", "complete": False})
+    binding = "resident:resident_000000000001"
+    state = scheduler.binding_quota_states({binding: "codex_one"})[binding]
+    assert state["quota_status"] == "unknown"
+    assert not state["sample_fresh"]
+    assert not state["override_enabled"]
+    assert (state["state"], state["reason"]) == ("open", "")

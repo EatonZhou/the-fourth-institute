@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 172
+  number: 174
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-26T14:47:24Z"
+  updated_at: "2026-11-29T10:37:24Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -109,7 +109,7 @@ CreateResident/ForkResident 优先遵循显式 family_id；否则成员或 Stewa
 | 指令 | 改变状态 | 责任 | 默认方案要求 |
 | --- | --- | --- | --- |
 | `Familize` | 是 | 建立组合、角色、内部运行图与入口，完成必要的 leader 交接 | 对 `lineage_id` 有 @contributor |
-| `UpdateFamily` | 是 | 修改成员、名称、目标、route_threshold、review_interval_seconds、自动转组开关 auto_migrate、账号种类优先级 auto_migrate_priority 和普通元素归属 | 对 `lineage_id` 有 @contributor |
+| `UpdateFamily` | 是 | 修改成员、名称、目标、route_threshold、review_interval_seconds 和普通元素归属 | 对 `lineage_id` 有 @contributor |
 | `Unfamilize` | 是 | 解除组合，保留业务成员、子 Family 与普通工作流 | 对 `lineage_id` 有 @contributor |
 | `DeleteFamily` | 是 | 删除整个 Family 及内部业务对象 | 对 `lineage_id` 有 @admin |
 
@@ -123,7 +123,7 @@ UpdateFamily.add_element_ids/remove_element_ids 处理当前 Lineage 的普通�
 
 收纳不改变 Event、Effect、连线 ID、业务配置、游标、暂停状态和执行目标。外部入口与内部工作流的界线按结构范围确定：范围外指向新增成员的入口改接门面，范围内显式执行目标保留；即使连线存放在别的块也依语义判断。不得为 Familize 重建缺失工作流或把业务 Effect 的执行者换成门面。
 
-auto_migrate 与 auto_migrate_priority 只决定额度不足时是否自动更换成员、Router、Steward 的账号及备用账号种类的顺序，不改变名册和结构；判定与恢复规则见 [记忆、队列与故障恢复](/resource/knowledge?item=decision_a64b3ea2c3c5)。
+auto_migrate 与 auto_migrate_priority 保留在 Family 的版本化配置中，不改变成员关系或结构。转交与开始执行读取持久 intake。实际 Provider 用量失败的处理依据执行者设置及原失败回执，见[记忆、队列与故障恢复](/resource/knowledge?item=decision_a64b3ea2c3c5)。
 
 ## 个人聊天偏好
 
@@ -195,7 +195,7 @@ Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project�
 | `Familize` | `lineage_id`、`resident_ids`、`scope`、`title`、`goal`、`parameters`、`resident_settings`、`near_resident_id`、`placement`、`x`、`y` |
 | `Unfamilize` | `lineage_id`、`family_id`、`successor_resident_id`、`rewire_to_resident_id` |
 | `DeleteFamily` | `lineage_id`、`family_id` |
-| `UpdateFamily` | `lineage_id`、`family_id`、`add_member_ids`、`remove_member_ids`、`add_element_ids`、`remove_element_ids`、`title`、`goal`、`route_threshold`、`review_interval_seconds`、`auto_migrate`、`auto_migrate_priority` |
+| `UpdateFamily` | `lineage_id`、`family_id`、`add_member_ids`、`remove_member_ids`、`add_element_ids`、`remove_element_ids`、`title`、`goal`、`route_threshold`、`review_interval_seconds` |
 | `GetFamilyChatPreferences` | `resident_id` |
 | `UpdateFamilyChatPreferences` | `resident_id`、`member_id`、`control`、`enabled` |
 

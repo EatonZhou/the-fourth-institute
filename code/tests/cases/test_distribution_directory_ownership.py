@@ -42,9 +42,14 @@ def _directories(collection, document):
 
 @pytest.mark.parametrize('legacy', [False, True], ids=['fresh-install', 'legacy-upgrade'])
 def test_public_seed_ownership_installs_and_upgrades_without_changing_records(
-        distribution_target_dsn, monkeypatch, legacy):
+        distribution_target_dsn, monkeypatch, legacy, tmp_path):
+    from scripts.tfi_release_install import map_directories, directory_replacements
+    materialized_seed = tmp_path / 'distribution.sql'
+    materialized_seed.write_text(map_directories(SEED.read_text(), directory_replacements(
+        {'directory_mappings': [{'placeholder': '${code_root}', 'root': 'code_root', 'path': '.'}]},
+        Path(__file__).resolve().parents[2])), encoding='utf-8')
     imported = subprocess.run(
-        [str(_binary('psql')), distribution_target_dsn, '-X', '-v', 'ON_ERROR_STOP=1', '-f', str(SEED)],
+        [str(_binary('psql')), distribution_target_dsn, '-X', '-v', 'ON_ERROR_STOP=1', '-f', str(materialized_seed)],
         env=_postgres_environment(), capture_output=True, text=True)
     assert imported.returncode == 0, imported.stderr[-1500:]
     monkeypatch.delenv('PORTAL_DATABASE_NAMESPACE', raising=False)

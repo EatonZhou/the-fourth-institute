@@ -1,4 +1,7 @@
-"""Tool resource ownership, write contracts, index and public permission behavior."""
+"""Tool resource ownership, write contracts, index and public permission behavior.
+
+:module: resource.service
+"""
 import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -269,3 +272,27 @@ def test_tool_unregister_version_precheck_and_builtin_json_at_real_entry(service
         assert '内置工具' in rejected.error['message']
         assert rejected.error['commit_state'] == 'unknown'
         assert tool_store.get_tool(builtin['resource_id']) == builtin
+
+
+@pytest.mark.parametrize('label', ['missing', '2025-06-18', 'opaque-label', None, {'note': 'self-description'}])
+def test_mcp_protocol_label_is_optional_description_without_rewriting(service, label):
+    document = copy.deepcopy(MCP)
+    if label == 'missing':
+        document.pop('protocol_version')
+    else:
+        document['protocol_version'] = label
+    original = copy.deepcopy(document)
+    expected = {**original, 'timeout_seconds': 30}
+    assert validate_mcp_connection(document) == expected
+    assert document == original
+    fields = FIELDS | {'mount': {'type': 'mcp', 'connection': document}}
+    registered = service.register('tool', fields, actor='alice', operation_id='label-registration')
+    assert registered['mount']['connection'] == expected
+    assert service.register('tool', fields, actor='alice', operation_id='label-registration') == registered
+    assert service.get(registered['resource_id'], actor='alice') == registered
+    audit = tool_store.get_registry_store().documents(tool_store.AUDIT_COLLECTION)
+    records = [v for v in audit.values() if v['resource_id'] == registered['resource_id']]
+    assert len(records) == 1 and records[0]['actor'] == 'alice' and records[0]['operation'] == 'register'
+    assert registered['version'] == 1  # Reading the label never creates a migration/version.
+    with pytest.raises(ValueError, match='invalid_connection'):
+        validate_mcp_connection(document | {'unknown_business_option': True})

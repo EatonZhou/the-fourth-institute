@@ -13,6 +13,7 @@ from management_portal import conversation_read_state as read_state
 from management_portal import mailbox_sources
 from management_portal import web_isa
 from management_portal.hatg.contracts import InstructionError
+from tests.cases.permission_test_support import permissions  # noqa: F401
 
 
 def item(key, kind="resident", at="2026-10-13T00:00:00Z"):
@@ -27,173 +28,186 @@ def invocation(**arguments):
     return SimpleNamespace(caller="CASE-A", argument=arguments.get)
 
 
-def test_personal_todos_validate_text_and_date_and_stay_private(isolated_portal_case):
-    """个人待办校验文本日期且仅允许所属用户操作
+@pytest.fixture
+def todo_users(monkeypatch):
+    from management_portal import portal_access_control
+    active = {"CASE-A", "CASE-B", "sample_admin"}
+    monkeypatch.setattr(portal_access_control, "get_portal_access_store", lambda: SimpleNamespace(
+        user=lambda name: {"configured": name in active, "status": "active"}))
+    monkeypatch.setattr(portal_access_control.PortalCredentialStore, "load", lambda self: {})
 
-    :design-point:"""
+
+def owner_items(actor):
+    from management_portal import mailbox_todos
+    return [entry["attributes"] for entry in mailbox_todos.search_resources(actor, user_id=actor)["items"]]
+
+
+def test_personal_todos_validate_text_and_date_and_stay_private(todo_users):
+    """个人待办校验文本日期且仅允许所属用户操作。"""
     from management_portal import mailbox_todos as todos
 
-    with isolated_portal_case():
-        created = todos.create("CASE-A", "😀" * 100, date="2026-10-13")["item"]
-        identifier = created["todo_id"]
-        assert todos.list_items("CASE-A")["pending_count"] == 1
-        assert todos.list_items("sample_admin")["items"] == []
-        for text in ("", "  ", "中" * 101, "😀" * 101):
-            with pytest.raises(InstructionError, match="1–100"):
-                todos.create("CASE-A", text)
-        with pytest.raises(InstructionError, match="YYYY-MM-DD"):
-            todos.create("CASE-A", "无效日期", date="2026-02-30")
-        for operation in (lambda: todos.update("sample_admin", identifier, {"text": "改写"}),
-                          lambda: todos.delete("sample_admin", identifier),
-                          lambda: todos.move("sample_admin", identifier, "up")):
-            with pytest.raises(InstructionError, match="待办不存在"):
-                operation()
-        todos.update("CASE-A", identifier, {"text": "更新过的待办", "date": "2026-10-12", "completed": True})
-        assert todos.list_items("CASE-A")["pending_count"] == 0
-        saved = todos.list_items("CASE-A")["items"][0]
-        assert (saved["text"], saved["date"], saved["completed"]) == ("更新过的待办", "2026-10-12", True)
-        with pytest.raises(InstructionError):
-            todos.update("CASE-A", identifier, {"created_by": "sample_admin"})
-        todos.delete("CASE-A", identifier)
-        assert todos.list_items("CASE-A")["items"] == []
+    user = "CASE-A"
+    created = todos.create(user, "😀" * 100, user_id=user, date="2026-10-13")
+    identifier = created["resource_id"]
+    assert todos.search_resources(user, user_id=user)["pending_count"] == 1
+    assert owner_items("sample_admin") == []
+    for text in ("", "  ", "中" * 101, "😀" * 101):
+        with pytest.raises(ValueError, match="1–100"):
+            todos.create(user, text, user_id=user)
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        todos.create(user, "无效日期", user_id=user, date="2026-02-30")
+    for operation in (lambda: todos.update("sample_admin", identifier, {"text": "改写"}, expected_version=1),
+                      lambda: todos.delete("sample_admin", identifier),
+                      lambda: todos.update("sample_admin", identifier, {"order": {"direction": "up"}}, expected_version=1)):
+        with pytest.raises(KeyError) as missing:
+            operation()
+        assert missing.value.args == (identifier,)
+    todos.update(user, identifier, {"text": "更新过的待办", "date": "2026-10-12", "completed": True}, expected_version=1)
+    assert todos.search_resources(user, user_id=user)["pending_count"] == 0
+    saved, = owner_items(user)
+    assert (saved["text"], saved["date"], saved["completed"]) == ("更新过的待办", "2026-10-12", True)
+    with pytest.raises(ValueError, match="只支持"):
+        todos.update(user, identifier, {"created_by": "sample_admin"}, expected_version=saved["version"])
+    todos.delete(user, identifier)
+    assert owner_items(user) == []
 
 
-def test_personal_todos_preserve_concurrent_additions_and_manual_order(isolated_portal_case):
-    """个人待办并发新增不丢失且保留手工排序
-
-    :design-point:"""
+def test_personal_todos_preserve_concurrent_additions_and_manual_order(todo_users):
+    """个人待办并发新增不丢失且保留手工排序。"""
     from concurrent.futures import ThreadPoolExecutor
     from management_portal import mailbox_todos as todos
 
-    with isolated_portal_case():
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            created = list(pool.map(lambda n: todos.create("CASE-A", f"待办 {n}", date="2026-10-13")["item"], range(8)))
-        items = todos.list_items("CASE-A")["items"]
-        assert len(items) == len({item["position"] for item in items}) == 8
-        first, second = items[:2]
-        todos.move("CASE-A", second["todo_id"], "up")
-        assert todos.list_items("CASE-A")["items"][0]["todo_id"] == second["todo_id"]
-        todos.update("CASE-A", second["todo_id"], {"completed": True})
-        assert todos.list_items("CASE-A")["items"][0]["todo_id"] == second["todo_id"]
-        todos.move("CASE-A", second["todo_id"], "up")
-        assert todos.list_items("CASE-A")["items"][0]["completed"]
-        todos.create("CASE-A", "更早的日期", date="2026-10-12")
-        todos.create("CASE-A", "未来日期", date="2026-10-14")
-        ordered = todos.list_items("CASE-A")["items"]
-        assert ordered[0]["date"] == "2026-10-14" and ordered[-1]["date"] == "2026-10-12"
+    user = "CASE-A"
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        created = list(pool.map(lambda n: todos.create(user, f"待办 {n}", user_id=user, date="2026-10-13"), range(8)))
+    items = owner_items(user)
+    assert {row["resource_id"] for row in created} == {row["resource_id"] for row in items}
+    assert len(items) == len({item["position"] for item in items}) == 8
+    second = items[1]
+    identifier = second["resource_id"]
+    moved = todos.update(user, identifier, {"order": {"direction": "up"}}, expected_version=second["version"])
+    assert owner_items(user)[0]["resource_id"] == identifier
+    completed = todos.update(user, identifier, {"completed": True}, expected_version=moved["version"])
+    assert owner_items(user)[0]["resource_id"] == identifier
+    assert todos.update(user, identifier, {"order": {"direction": "up"}}, expected_version=completed["version"]) == completed
+    assert owner_items(user)[0]["completed"]
+    todos.create(user, "更早的日期", user_id=user, date="2026-10-12")
+    todos.create(user, "未来日期", user_id=user, date="2026-10-14")
+    ordered = owner_items(user)
+    assert ordered[0]["date"] == "2026-10-14" and ordered[-1]["date"] == "2026-10-12"
 
 
-def test_personal_todos_drag_placement_and_indent_are_atomic_and_user_scoped(isolated_portal_case):
-    """个人待办拖放与缩进原子更新并按用户隔离
-
-    :design-point:"""
+def test_personal_todos_drag_placement_and_indent_are_atomic_and_user_scoped(todo_users):
+    """个人待办拖放与缩进原子更新并按用户隔离。"""
     from management_portal import mailbox_todos as todos
 
-    with isolated_portal_case():
-        a, b, c = [todos.create("CASE-A", text, date="2026-10-13")["item"] for text in ("父项", "子项", "另一项")]
-        yesterday = todos.create("CASE-A", "昨天", date="2026-10-12")["item"]
-        foreign = todos.create("sample_admin", "私有目标")["item"]
-        assert a["indent"] == 0
-        todos.update("CASE-A", b["todo_id"], {"indent": 2, "completed": True})
-        todos.move("CASE-A", c["todo_id"], before_todo_id=a["todo_id"])
-        assert [item["text"] for item in todos.list_items("CASE-A")["items"]] == ["另一项", "父项", "子项", "昨天"]
-        moved = todos.move("CASE-A", b["todo_id"], after_todo_id=yesterday["todo_id"])["item"]
-        assert (moved["date"], moved["indent"], moved["completed"]) == ("2026-10-12", 2, True)
-        assert [item["text"] for item in todos.list_items("CASE-A")["items"]][-2:] == ["昨天", "子项"]
-        for indent in (-1, 5, True, "1"):
-            with pytest.raises(InstructionError):
-                todos.update("CASE-A", b["todo_id"], {"indent": indent})
-        before = todos.list_items("CASE-A")
-        for placement in ({}, {"before_todo_id": a["todo_id"], "direction": "up"},
-                          {"before_todo_id": c["todo_id"]}, {"before_todo_id": "missing"},
-                          {"after_todo_id": foreign["todo_id"]}):
-            with pytest.raises(InstructionError):
-                todos.move("CASE-A", c["todo_id"], **placement)
-        assert todos.list_items("CASE-A") == before
+    user = "CASE-A"
+    a, b, c = [todos.create(user, text, user_id=user, date="2026-10-13") for text in ("父项", "子项", "另一项")]
+    yesterday = todos.create(user, "昨天", user_id=user, date="2026-10-12")
+    foreign = todos.create("sample_admin", "私有目标", user_id="sample_admin")
+    assert a["indent"] == 0
+    def change(record, changes):
+        identifier = record["resource_id"]
+        return todos.update(user, identifier, changes, expected_version=todos.get(user, identifier)["version"])
+    change(b, {"indent": 2, "completed": True})
+    change(c, {"order": {"before_id": a["resource_id"]}})
+    assert [item["text"] for item in owner_items(user)] == ["另一项", "父项", "子项", "昨天"]
+    moved = change(b, {"order": {"after_id": yesterday["resource_id"]}})
+    assert (moved["date"], moved["indent"], moved["completed"]) == ("2026-10-12", 2, True)
+    assert [item["text"] for item in owner_items(user)][-2:] == ["昨天", "子项"]
+    for indent in (-1, 5, True, "1"):
+        with pytest.raises(ValueError, match="indent"):
+            change(b, {"indent": indent})
+    before = owner_items(user)
+    for placement, error in (({}, ValueError), ({"before_id": a["resource_id"], "direction": "up"}, ValueError),
+                             ({"before_id": c["resource_id"]}, ValueError), ({"before_id": "mailbox_todo_000000000000"}, KeyError),
+                             ({"after_id": foreign["resource_id"]}, KeyError)):
+        with pytest.raises(error):
+            change(c, {"order": placement})
+    assert owner_items(user) == before
 
 
-def test_resident_can_add_user_todo_via_isa_with_idempotency(monkeypatch, isolated_portal_case):
-    """Resident 可幂等调用 CreateMailboxTodo 添加用户待办
-
-    :design-point:"""
-    from management_portal import mailbox_todos as todos
+@pytest.fixture
+def todo_isa(todo_users, monkeypatch):
+    from management_common.portal_database import portal_database
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
     from management_portal.hatg.store import ExecutionStore
-    from management_common.portal_database import portal_database
-
-    resident = "resident_111111111111"
-    with isolated_portal_case():
-        monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(
-            _PORTAL_ACCESS=SimpleNamespace(user=lambda name: {"configured": name == "CASE-A", "status": "active"}),
-            _load_users=lambda: {"CASE-A": {}},
-        ))
-        kernel = InstructionKernel(web_isa.binding(), store=ExecutionStore(portal_database(schema="todo_isa_test")), authorize=lambda *args: None)
-        context = InstructionContext(caller=resident, entry="web")
-        call = InstructionCall.from_payload({"instruction": "CreateMailboxTodo", "arguments": {"user_id": "CASE-A", "text": "请检查新版本"}, "idempotency_key": "resident-todo"})
-        first, replay = kernel.execute(call, context), kernel.execute(call, context)
-        assert first.status == replay.status == "committed", first.error
-        assert replay.replayed
-        assert replay.result["item"]["todo_id"] == first.result["item"]["todo_id"]
-        assert todos.list_items("CASE-A")["items"][0]["created_by"] == resident
-        assert len(todos.list_items("CASE-A")["items"]) == 1
-        for arguments in ({"text": "未指定 User"}, {"user_id": "missing", "text": "未知 User"}, {"user_id": "CASE-A", "text": "长" * 101}):
-            result = kernel.execute(InstructionCall.from_payload({"instruction": "CreateMailboxTodo", "arguments": arguments}), context)
-            assert result.status == "failed"
-        with pytest.raises(InstructionError):
-            todos.list_items(resident)
-        with pytest.raises(InstructionError):
-            todos.create("sample_admin", "不能替他人添加", user_id="CASE-A")
+    from management_portal.resources import isa
+    from management_portal.resources.runtime import create_local_resource_service
+    service = create_local_resource_service()
+    monkeypatch.setattr(isa, "_service", lambda: service)
+    kernel = InstructionKernel(isa.binding(), store=ExecutionStore(portal_database(schema="todo_isa_test")))
+    def execute(caller, name, arguments, **envelope):
+        call = InstructionCall.from_payload({"instruction": name, "arguments": arguments, **envelope})
+        return kernel.execute(call, InstructionContext(caller=caller, entry="web"))
+    return execute
 
 
-def test_resident_updates_todo_only_with_target_user_permission(monkeypatch, isolated_portal_case):
-    """授权 Resident 可更新目标用户待办；权限、User 自管理和 Todo ID 隔离均由正式路径核验。"""
+def test_resident_can_add_user_todo_via_isa_with_idempotency(todo_isa, permissions):
+    """Resident 通过通用资源登记幂等地为有效用户添加待办。"""
     from management_portal import mailbox_todos as todos
-    from management_portal.hatg.contracts import InstructionCall, InstructionContext
-    from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.hatg.store import ExecutionStore
-    from management_common.portal_database import portal_database
-    from tests.cases.permission_test_support import enable, Fact
 
     resident = "resident_111111111111"
-    with isolated_portal_case():
-        permissions = enable(monkeypatch)
-        permissions.users("CASE-A", "CASE-B")
-        permissions.place(Fact("resident", resident))
-        monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(
-            _PORTAL_ACCESS=SimpleNamespace(user=lambda name: {"configured": name in {"CASE-A", "CASE-B"}, "status": "active"}),
-            _load_users=lambda: {"CASE-A": {}, "CASE-B": {}},
-        ))
-        kernel = InstructionKernel(web_isa.binding(), store=ExecutionStore(portal_database(schema="todo_update_isa_test")))
-        own = todos.create("CASE-A", "验证授权完成状态")["item"]
-        foreign = todos.create("CASE-B", "其他用户的待办")["item"]
+    from tests.cases.permission_test_support import Fact
+    permissions.users("CASE-A", "sample_admin", category="intern")
+    permissions.place(Fact("resident", resident))
+    def create(fields, **options):
+        return todo_isa(resident, "RegisterResource", {"resource_type": "mailbox_todo", "fields": fields}, **options)
+    fields = {"user_id": "CASE-A", "text": "请检查新版本"}
+    first = create(fields, idempotency_key="resident-todo")
+    replay = create(fields, idempotency_key="resident-todo")
+    assert first.status == replay.status == "committed", first.error
+    assert replay.replayed and replay.instruction_id == first.instruction_id
+    assert replay.result["resource_id"] == first.result["resource_id"]
+    item, = owner_items("CASE-A")
+    assert item["resource_id"] == first.result["resource_id"] and item["created_by"] == resident
+    for bad in ({"text": "未指定 User"}, {"user_id": "missing", "text": "未知 User"}, {"user_id": "CASE-A", "text": "长" * 101}):
+        assert create(bad).status == "failed"
+    assert owner_items("CASE-A") == [item]
+    with pytest.raises(PermissionError):
+        todos.search_resources(resident, user_id="CASE-A")
+    with pytest.raises(PermissionError):
+        todos.create("sample_admin", "不能替他人添加", user_id="CASE-A")
 
-        def update(caller, target, identifier, key=""):
-            args = {"todo_id": identifier, "changes": {"completed": True}}
-            if target is not None:
-                args["user_id"] = target
-            return kernel.execute(InstructionCall.from_payload({"instruction": "UpdateMailboxTodo", "arguments": args,
-                                  "idempotency_key": key}), InstructionContext(caller=caller, entry="web"))
 
-        denied = update(resident, "CASE-A", own["todo_id"])
-        assert denied.status == "failed" and denied.error["code"] == "instruction.forbidden"
-        assert not todos.list_items("CASE-A")["items"][0]["completed"]
-        permissions.grant(resident, "CASE-A", "@admin")
-        first = update(resident, "CASE-A", own["todo_id"], "complete-authorized-todo")
-        replay = update(resident, "CASE-A", own["todo_id"], "complete-authorized-todo")
-        assert first.status == replay.status == "committed", first.error
-        assert replay.replayed and replay.result["item"]["todo_id"] == own["todo_id"]
-        assert replay.result["item"]["completed"] is True
-        assert first.result["item"]["completed"] and first.result["item"]["created_by"] == "CASE-A"
-        assert first.result["item"]["position"] == own["position"]
-        for identifier in (foreign["todo_id"], "missing"):
-            result = update(resident, "CASE-A", identifier)
-            assert result.status == "failed" and result.error["code"] == "instruction.not_found"
-        assert update(resident, "CASE-B", foreign["todo_id"]).error["code"] == "instruction.forbidden"
-        assert update(resident, None, own["todo_id"]).status == "failed"
-        assert update("CASE-B", "CASE-B", foreign["todo_id"]).status == "committed"
-        permissions.grant("CASE-B", "CASE-A", "@admin")
-        assert update("CASE-B", "CASE-A", own["todo_id"]).error["code"] == "instruction.forbidden"
+def test_resident_updates_todo_only_with_target_user_permission(todo_isa, permissions):
+    """资源 ID 决定待办归属；用户授权只允许 Resident 修改其本人的待办。"""
+    from management_portal import mailbox_todos as todos
+    from tests.cases.permission_test_support import Fact
+
+    resident = "resident_111111111111"
+    permissions.users("CASE-A", "CASE-B", category="intern")
+    permissions.place(Fact("resident", resident))
+    own = todos.create("CASE-A", "验证授权完成状态", user_id="CASE-A")
+    foreign = todos.create("CASE-B", "其他用户的待办", user_id="CASE-B")
+    def update(actor, identifier, **envelope):
+        return todo_isa(actor, "UpdateResource", {"resource_id": identifier, "changes": {"completed": True}}, **envelope)
+    identifier = own["resource_id"]
+    assert update(resident, identifier, expected_version=1).error["code"] == "instruction.forbidden"
+    assert not todos.get("CASE-A", identifier)["completed"]
+    permissions.grant(resident, "CASE-A", "@admin")
+    opts = {"idempotency_key": "complete-authorized-todo", "expected_version": 1}
+    assert permissions.holds(resident, "@admin", "CASE-A")
+    assert todos.get(resident, identifier) == own
+    first, replay = update(resident, identifier, **opts), update(resident, identifier, **opts)
+    assert first.status == replay.status == "committed", first.error
+    assert replay.replayed and replay.instruction_id == first.instruction_id
+    replayed = replay.result["resource"]["attributes"]
+    assert replayed["resource_id"] == identifier and replayed["completed"] is True
+    changed = first.result["resource"]["attributes"]
+    assert changed["resource_id"] == identifier and changed["completed"] is True
+    assert changed["created_by"] == "CASE-A" and changed["position"] == own["position"]
+    assert update(resident, "mailbox_todo_000000000000", expected_version=1).error["code"] == "instruction.not_found"
+    assert update(resident, foreign["resource_id"], expected_version=1).error["code"] == "instruction.forbidden"
+    spoof = todo_isa(resident, "UpdateResource", {"user_id": "CASE-A", "resource_id": foreign["resource_id"],
+                    "changes": {"completed": True}}, expected_version=1)
+    assert spoof.status == "failed" and not todos.get("CASE-B", foreign["resource_id"])["completed"]
+    assert update(resident, identifier).status == "failed"
+    assert update("CASE-B", foreign["resource_id"], expected_version=1).status == "committed"
+    permissions.grant("CASE-B", "CASE-A", "@admin")
+    assert update("CASE-B", identifier, expected_version=2).error["code"] == "instruction.forbidden"
+    assert todos.get("CASE-A", identifier) == changed
 
 
 @pytest.mark.parametrize("new_name,mutates,streaming", [

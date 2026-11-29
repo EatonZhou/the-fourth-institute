@@ -121,7 +121,7 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
   };
   const snapshot = {state: {work_state: 'idle', intake_state: 'open'},
     runtime_settings: {model: 'model_one', reasoning_effort: 'high', service_tier: ''}, messages: []};
-  const detail = {resident: {backend: 'codex'}, allows: {RestartSession: restart},
+  const detail = {resident: {backend: 'codex'}, allows: {RestartSession: restart, UpdateResidentSettings: runtime},
     runtime_settings: {...snapshot.runtime_settings}, execution_account: {account_id: 'member_account'},
     chat_workspace: {actions: runtime ? {runtime_settings: {
       instruction: 'UpdateResidentSettings', arguments: {resident_id: member},
@@ -149,13 +149,13 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
     },
   };
   Object.assign(window.PortalResidentService, {
-    runtimeSettings: async id => {calls.push(['GetResidentSettings', {resident_id: id}]); return {settings: snapshot.runtime_settings};},
+    runtimeSettings: async id => {calls.push(['GetResidentSettings', {resident_id: id}]); return {settings: snapshot.runtime_settings, runtime_settings_access: runtime ? 'available' : 'forbidden', runtime_settings_resident_id: id, runtime_settings_revision: 'runtime-fixture'};},
     runtimeCatalog: async ({residentId}) => {calls.push(['get', `/api/agent-workbench/agent-runtime-catalog?resident_id=${residentId}`]); return catalog;},
     updateRuntimeSettings: async (id, changes) => {
       calls.push(['UpdateResidentSettings', {resident_id: id, changes}]);
       snapshot.runtime_settings = {...snapshot.runtime_settings, ...changes};
       detail.runtime_settings = snapshot.runtime_settings;
-      return {settings: snapshot.runtime_settings};
+      return {settings: snapshot.runtime_settings, runtime_settings_access: runtime ? 'available' : 'forbidden', runtime_settings_resident_id: id, runtime_settings_revision: 'runtime-fixture'};
     },
   });
   // Exercise the production workflow owner, with only transports and dialog rendering isolated.
@@ -170,7 +170,7 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
   });
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     '../../../management_portal/static/chat_workspace_family_status.js'), 'utf8'), {
-    window, URLSearchParams, queueMicrotask, document: fixtureDocument, CSS: {escape: value => value},
+    window, Node: document.defaultView.Node, URLSearchParams, queueMicrotask, document: fixtureDocument, CSS: {escape: value => value},
   });
   const familyStatus = window.PortalChatWorkspaceFamilyStatus.createFamilyStatus({
     escapeHtml: value => String(value ?? ''), footerTime: () => '', sessionRestartActive: () => false,
@@ -405,7 +405,8 @@ test('Article preflight displays its blocker in the PDF pane and recovers when d
   const window = {PortalI18n: {...i18n, html: i18n.text}};
   const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const pdf = owner(ARTICLE_SCRIPTS, ['renderPdf'], {state, window, $, esc, pdfUrl: () => '',
-    cancelPdf: noop, updateArticlePdfZoomControls: noop});
+    cancelPdf: noop, updateArticlePdfZoomControls: noop,
+    getContext: () => ({view: state.outputView, preflight: state.buildPreflight})});
   const build = owner(ARTICLE_SCRIPTS, ['renderBuildPreflight', 'renderBuildSummary', 'buildCounts'], {
     renderDependencyInstallation: noop,
     state, window, $, esc, renderPdf: pdf.renderPdf, showPdfError: error => {throw error;},
@@ -431,7 +432,7 @@ test('Article compile results and controls belong to the initiating Article', as
   const button = {disabled: false, dataset: {}, textContent: 'Compile'};
   const context = owner(ARTICLE_SCRIPTS, ['compileArticle'], {
     state, window: {PortalI18n: i18n, clearTimeout: noop}, $: () => button,
-    setCompileMenu: noop, hasDirtyDocuments: () => false, renderBuildSummary: noop,
+    setPdfCompiling: noop, setCompileMenu: noop, hasDirtyDocuments: () => false, renderBuildSummary: noop,
     renderCompileMenu: noop, renderDependencyInstallation: noop, compileSettingValue: () => 'normal', showToast: noop,
     setOutputView: view => views.push(view), loadArticles: async () => {},
     loadBuild: async () => {}, scheduleAutoCompile: noop,
@@ -499,15 +500,15 @@ test('Article dependency button installs once, recompiles on success and ignores
 
 function articleSaveFixture() {
   const f = require('./article_autosave_fixture.cjs').articleAutosaveFixture();
-  const {window, state, session, requests, notices, $} = f;
+  const {window, state, requests, notices, $} = f;
   const documentState = f.doc, views = [];
   f.edit('new');
   state.compilingArticles = new Set(); state.queuedCompile = null;
   const context = owner(ARTICLE_SCRIPTS,
     ['compileArticle', 'scheduleAutoCompile', 'stopCompilation', 'updateCompilePreference'], {
     state, window, $, activeDocument: () => documentState,
-    updateDirtyState: () => session.snapshot().dirty,
-    setCompileMenu: noop, hasDirtyDocuments: () => false,
+    updateDirtyState: () => f.syntax.updateDirtyState(),
+    setPdfCompiling: noop, setCompileMenu: noop, hasDirtyDocuments: () => false,
     renderBuildSummary: noop, renderCompileMenu: noop, renderSettings: noop, renderDependencyInstallation: noop,
     compileSettingValue: key => state.settings[key], showToast: noop,
     setOutputView: view => views.push(view), loadArticles: async () => {}, loadBuild: async () => {},
@@ -521,14 +522,14 @@ function articleSaveFixture() {
     if (f.builds.length > previousBuilds) void context.compileArticle(f.builds.at(-1));
     return saved;
   };
-  return {context, state, session, documentState, requests, notices, views, edit: f.edit, documents: f.documents};
+  return {context, state, documentState, requests, notices, views, edit: f.edit, documents: f.documents};
 }
 
 test('Article explicit save waits for persistence then builds even with compile-on-edit off', async () => {
   const f = articleSaveFixture();
   const saved = f.context.saveOpenFile();
   assert.deepEqual(f.requests.map(r => r.url), ['/api/articles/A/file']);
-  assert.deepEqual(JSON.parse(f.requests[0].options.body), {path: 'main.tex', content: 'new'});
+  assert.deepEqual(JSON.parse(f.requests[0].options.body), {path: 'main.tex', content: 'new', expected_revision: 'r1'});
   f.requests[0].resolve({path: 'main.tex', revision: 'saved'});
   assert.equal(await saved, true);
   assert.equal(f.requests[1].url, '/api/articles/A/compile');
@@ -552,15 +553,15 @@ test('Article failed save keeps the draft and never starts compilation', async (
   f.requests[0].reject(new Error('write denied'));
   assert.equal(await saved, false);
   assert.equal(f.requests.length, 1);
-  assert.equal(f.session.snapshot().draft, 'new');
-  assert.equal(f.session.snapshot().dirty, true);
+  assert.equal(f.documentState.source, 'new');
+  assert.equal(f.documentState.source !== f.documentState.savedSource, true);
 });
 
 test('Article save response cannot overwrite or compile another selected Article', async () => {
   const f = articleSaveFixture();
   const saved = f.context.saveOpenFile();
   f.state.selectedId = 'B'; f.state.source = 'B draft'; f.state.savedSource = 'B saved';
-  f.requests[0].resolve({path: 'main.tex'});
+  f.requests[0].resolve({path: 'main.tex', revision: 'saved'});
   assert.equal(await saved, true);
   assert.equal(f.requests.length, 1);
   assert.equal(f.state.source, 'B draft');
@@ -574,7 +575,7 @@ test('Article repeated saves coalesce into one follow-up build and survive disab
   for (const content of ['second', 'third']) {
     f.edit(content);
     const saved = f.context.saveOpenFile();
-    f.requests.at(-1).resolve({path: 'main.tex'});
+    f.requests.at(-1).resolve({path: 'main.tex', revision: 'saved-'+content});
     await saved;
   }
   assert.equal(f.requests.filter(r => r.url.endsWith('/compile')).length, 1);
@@ -588,7 +589,7 @@ test('Article repeated saves coalesce into one follow-up build and survive disab
   await building;
   const builds = f.requests.filter(r => r.url.endsWith('/compile'));
   assert.equal(builds.length, 2);
-  assert.equal(f.session.snapshot().payload.content, 'third');
+  assert.equal(f.documentState.source, 'third');
   builds[1].resolve({pdf_url: '/latest.pdf'});
   await new Promise(setImmediate);
   assert.equal(f.state.build.pdf_url, '/latest.pdf');
@@ -642,7 +643,7 @@ test('Article save-all stops at an Article switch without saving its other files
   f.state.openTabs = ['main.tex', 'refs.bib']; f.state.documents = documents;
   const saving = f.documents.saveAllDirtyDocuments();
   f.state.selectedId = 'B'; f.state.savedSource = 'B saved';
-  f.requests[0].resolve({path: 'main.tex', content: 'new'});
+  f.requests[0].resolve({path: 'main.tex', content: 'new', expected_revision: 'r1'});
   assert.equal(await saving, false);
   assert.equal(f.requests.length, 1);
   assert.equal(f.state.savedSource, 'B saved');
@@ -713,7 +714,7 @@ test('Article unregister failure restores the selected Article Git refresh', asy
   await flushTasks();
   f.removal.reject(new Error('permission denied'));
   await removing;
-  const retry = f.context.loadArticleGit();
+  const retry = f.context.loadArticleGit({includeHistory: true});
   await flushTasks();
   assert.equal(f.state.selectedId, 'A');
   assert.deepEqual(f.selections, []);

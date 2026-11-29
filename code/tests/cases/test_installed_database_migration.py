@@ -202,15 +202,20 @@ def test_installed_conversion_rolls_back_required_registry_damage(lineage, works
                              "AND table_name='registry_documents' AND column_name='document_json'", (schema,)).fetchone() is None
 
 
-def test_unrecognized_schema_refuses_before_changes(future_creation_store, workspace):
+def test_missing_metadata_column_refuses_before_changes(future_creation_store, workspace):
+    from psycopg.errors import UndefinedColumn
     from management_portal.society_service.state_store import get_lineage_data_store
     database = get_lineage_data_store().database
-    with pytest.raises(ValueError, match='Expected an installed'):
+    with database.read() as c:
+        before = preservation_facts(c)
+        metadata = c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()[0]
+    with pytest.raises(UndefinedColumn):
         with database.transaction() as c:
-            c.execute("UPDATE lineage_meta SET value='unknown' WHERE key='schema'")
+            c.execute("ALTER TABLE lineage_meta RENAME COLUMN value TO unknown_field")
             convert(c)
     with database.read() as c:
-        assert c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()[0] == 'tfi.lineage-data.v66'
+        assert c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()[0] == metadata
+        assert preservation_facts(c) == before
 
 
 def test_article_copy_refuses_conflict_and_links(tmp_path):

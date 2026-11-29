@@ -12,7 +12,7 @@ from management_common import directory_dependencies
 from management_common.portal_database import portal_database
 from . import trigger_path_storage, family_storage, resident_storage, program_work_storage, domain_work_storage, relation_work_storage, resident_execution_storage
 from . import resident_delivery_storage, resident_prepared_input_storage
-from . import blackboard_storage, facade_members
+from . import blackboard_storage, workspace_dependencies
 from . import graph_storage, definition_collections, lineage_metadata_storage, duty_storage
 from . import wire_delivery_storage
 from . import (
@@ -79,6 +79,7 @@ LINEAGE_DATA_COLUMNS = {
     "lineage_layout_positions": ("lineage_id", "object_id", "x", "y"),
     **{table: ("resident_id", *[column for column in resident_storage.columns(fields) if column != "resident_id"])
        for table, fields in resident_storage.DOMAIN_TABLES.items()},
+    "workspace_move_scopes": ("operation_id", "workspace_ids", "relations"),
     "resident_workspace_bindings": ("resident_id", "workspace_id", "purpose"),
     **family_storage.COLUMNS,
     **duty_storage.COLUMNS,
@@ -200,6 +201,10 @@ def _postgres_lineage_data_schema_matches(connection: Any) -> bool:
                 and table in {"lineages", "lineage_nodes", "residents"}
                 and row["function_schema"] == directory_schema
                 and row["function_name"] == f"fence_{table}"):
+            continue
+        if (row["trigger_name"] in {workspace_dependencies._BINDING_FENCE, workspace_dependencies._MOVE_FENCE}
+                and table in workspace_dependencies._BINDING_TABLES
+                and row["function_name"] == row["trigger_name"]):
             continue
         triggers.add(row["trigger_name"])
     return triggers == POSTGRES_TRIGGERS
@@ -441,11 +446,9 @@ class LineageDataStore:
         ).fetchone() is not None
         if not has_any_table:
             create_lineage_data_schema(connection)
+        workspace_dependencies.install_workspace_binding_fence(connection)
+        workspace_dependencies.install_workspace_move_fence(connection)
         user_pending_question_storage.create_schema(connection)
-        # Duty records joined the store after installation; created when absent.
-        duty_storage.create_schema(connection)
-        family_storage.ensure_duty_schema(connection)
-        facade_members.ensure_schema(connection)
         # Blackboards joined the store after installation; their tables are created when absent.
         blackboard_storage.ensure_schema(connection)
         resident_prepared_input_storage.ensure_schema(connection)

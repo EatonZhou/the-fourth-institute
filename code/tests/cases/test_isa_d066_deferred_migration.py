@@ -1,4 +1,7 @@
-"""society: explicit D066 deferral preserves one owner without hiding conflicts."""
+"""society: explicit D066 deferral preserves one owner without hiding conflicts.
+
+:module: platform.core
+"""
 
 from contextlib import nullcontext
 from copy import deepcopy
@@ -100,8 +103,8 @@ def test_readonly_snapshot_never_loads_deferred_graph_work_and_keeps_other_error
     # All rows in this test belong to the isolated PostgreSQL fixture. The
     # incomplete deferred graph would fail if accidentally loaded/normalized.
     with database.transaction() as connection:
-        connection.execute("INSERT INTO lineages (lineage_id, title, revision) VALUES (%s,%s,%s)",
-                           (DEFERRED, "private fixture metadata", 19))
+        from management_portal.society_service.lineage_metadata_storage import put
+        put(connection, DEFERRED, {"title": "private fixture metadata", "revision": 19})
         before = connection.execute("SELECT * FROM lineages WHERE lineage_id=%s", (DEFERRED,)).fetchone()
     journal.begin(DEFERRED, "deferred-work", effect_id="effect_aaaaaaaaaaaa",
                   trigger_path_id="", script_sha="fixture-old-source", source={})

@@ -202,7 +202,6 @@ def _apply_resident_session_target(
     record["backend"] = provider
     record["backend_route_id"] = route
     settings = dict(runtime_settings or (definition.runtime_adapter().defaults(definition, {}) if definition else {}))
-    settings["backend"] = provider
     # The provider and its configuration change in the same Resident commit.
     # A prepared candidate must not mutate the still-active provider settings.
     stage_runtime_settings(record, settings)
@@ -929,8 +928,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
         raise ValueError("Resident session restart identity changed")
     if saved.get("status") in {"completed", "failed", "cancelled"}:
         if saved.get("status") == "completed" and saved.get("credits_authorization"):
-            if not resident_input_queue_domain.sync_resident_quota_overrides([resident_record_domain.find_resident(resident_id)]):
-                raise LifecycleStepPending()
+            resident_input_queue_domain.sync_resident_quota_overrides([resident_record_domain.find_resident(resident_id)])
         _release_session_restart_quota_override(step)
         resident_backend.discard_prepared_session(step["prepared_binding_id"])
         return
@@ -973,7 +971,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
             phase = ("initializing" if state.get("model_operation") else "importing_context") if prepared.get("backend_session_id") else "creating_session"
         else:
             reason = (snapshot.get("scheduler") or {}).get("queue_reason")
-            if reason in {"quota_reserve", "capacity", "dispatch_interval", "session_binding"}:
+            if reason in {"capacity", "dispatch_interval", "session_binding"}:
                 phase = f"waiting_{reason}"
         _record_session_restart_phase(resident_id, state["restart_id"], phase)
         raise LifecycleStepPending()
@@ -1097,8 +1095,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
                 resident_backend.restore_replaced_session(step["record"], replacement)
             raise
     if not failure and not cancel_requested and state.get("credits_authorization"):
-        if not resident_input_queue_domain.sync_resident_quota_overrides([current]):
-            raise LifecycleStepPending()
+        resident_input_queue_domain.sync_resident_quota_overrides([current])
     resident_backend.discard_prepared_session(prepared_id)
     _release_session_restart_quota_override(step)
 

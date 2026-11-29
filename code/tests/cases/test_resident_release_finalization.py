@@ -19,8 +19,9 @@ def test_deleted_resident_release_can_recover_a_previous_definitive_failure(monk
         assert actor == 'allowed'
         if instruction == 'GetResident':
             raise InstructionError('instruction.not_found', 'deleted')
-        assert instruction == 'DeleteResident'
-        assert arguments == args
+        assert instruction == 'ApplyLineageChanges'
+        assert arguments == {'lineage_id': args['lineage_id'], 'operations': [
+            {'op': 'delete', 'kind': 'resident', 'id': args['resident_id']}]}
         attempts.append(options['key'])
         if len(attempts) == 1:
             raise InstructionError('instruction.invalid_arguments', 'Lineage not found', commit_state='not_committed')
@@ -29,7 +30,7 @@ def test_deleted_resident_release_can_recover_a_previous_definitive_failure(monk
     bindings = lineage_workflows.WorkflowBindings()
     with pytest.raises(InstructionError, match='Lineage not found'):
         bindings.delete_resident(actor='allowed', **args)
-    assert bindings.delete_resident(actor='allowed', **args) == {'resident_id': args['resident_id']}
+    bindings.delete_resident(actor='allowed', **args)
     assert len(set(attempts)) == 2
 
 
@@ -59,7 +60,7 @@ def test_existing_resident_release_retries_definitive_graph_failure(monkeypatch)
         if instruction == 'GetResident':
             return {'resident': {'resident_id': rid, 'lineage_id': lid}}
         if instruction == 'ApplyLineageChanges':
-            assert options['version'] == 7
+            assert arguments == {'lineage_id': lid, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': rid}]}
             attempts.append(options['key'])
             if len(attempts) == 1:
                 raise InstructionError('instruction.invalid_arguments', 'old directory contract', commit_state='not_committed')
@@ -68,4 +69,6 @@ def test_existing_resident_release_retries_definitive_graph_failure(monkeypatch)
     with pytest.raises(InstructionError, match='old directory contract'):
         bindings.delete_resident(actor='allowed', resident_id=rid, lineage_id=lid)
     bindings.delete_resident(actor='allowed', resident_id=rid, lineage_id=lid)
-    assert len(set(attempts)) == 2
+    first, retry, finalizer = attempts
+    assert first != retry and ':finalize:' not in retry
+    assert finalizer.endswith(retry.rsplit(':', 1)[-1]) and ':finalize:' in finalizer

@@ -1,3 +1,6 @@
+"""
+:module: operations.test-framework
+"""
 from __future__ import annotations
 
 import dataclasses
@@ -161,7 +164,7 @@ def test_every_discovered_implementation_has_one_explicit_classified_case_contra
         raw = {'id': 'test_0123456789ab', 'key': 'live.contract', 'title': 'Live 契约', 'description': '验证 Live 契约。', 'importance': 'P1', 'module': 'operations.test-workbench', 'aspects': ['ui', 'behavior'], 'is_design_point': False, 'design_refs': [], 'lifecycle': 'active', 'implementations': [], 'live': {'title': '真实页面 Live', 'target': '/wall?view=test', 'mode': 'direct', 'risk': 'read-only', 'adapter': 'test-lab', 'direct_steps': [{'capability': 'test.workbench.inspect', 'caption': '查看工作台。'}]}}
         case = FrameworkTestCase.parse(raw)
         assert case.live is not None
-        assert case.live['adapter_version'] == 1
+        assert case.live['adapter'] == 'test-lab'
         del raw['live']['adapter']
         with pytest.raises(CatalogError, match='必须指定 adapter'):
             FrameworkTestCase.parse(raw)
@@ -244,7 +247,7 @@ def test_pytest_process_removes_its_database_temp_root_contracts(tmp_path, subte
         environment = {**os.environ, 'TMPDIR': str(temp_root), 'PYTHONDONTWRITEBYTECODE': '1',
                        'PORTAL_INSTANCE_ROOT': str(deployment)}
         rejected = subprocess.run(
-            [sys.executable, '-c', 'import tests.cases.conftest'], cwd=ROOT,
+            [sys.executable, '-c', 'import tests.conftest'], cwd=ROOT,
             env={**environment, 'PORTAL_POSTGRES_TEST_DSN': 'postgresql://fixture@localhost:65431/other'},
             text=True, capture_output=True, check=False,
         )
@@ -516,6 +519,25 @@ def test_runner_filter_is_an_implementation_constraint_not_a_case_dimension_cont
         plan = planner.preview({'select': {'case_ids': [local_case.id]}, 'implementation': {'profile': 'live.controlled'}})
         assert plan['executable'] is False
         assert plan['excluded'] == [{'case_id': local_case.id, 'title': local_case.title, 'reason': 'no-compatible-implementation'}]
+    with subtests.test(contract='native_provider_cases_require_their_profile'), isolated_portal_case():
+        repository = CatalogRepository(verify_sources=False)
+        planner = RunPlanner(repository, RunnerRegistry())
+        native_cases = {'test_56f50ff1d593', 'test_218340289810', 'test_9eacbd8e4862', 'test_24796d6bcd91'}
+        offline_pg = next(case.id for case in repository.all() if any(
+            item.entrypoint == 'tests/cases/test_claude_postgres.py::ClaudePostgresTest::test_routes_and_history_survive_reopening_the_shared_store'
+            for item in case.implementations
+        ))
+        selection = {'case_ids': sorted(native_cases | {offline_pg})}
+        default = planner.preview({'select': selection, 'implementation': {'runners': ['pytest']}})
+        assert {item['case_id'] for item in default['selected']} == {offline_pg}
+        assert {row['case_id'] for row in default['excluded']
+                if row['reason'] == 'native-provider-opt-in-required'} == native_cases
+        native = planner.preview({
+            'select': selection, 'implementation': {'runners': ['pytest'], 'profile': 'provider.native-opt-in'},
+        })
+        assert {item['case_id'] for item in native['selected']} == native_cases
+        assert {item['risk'] for item in native['selected']} == {'external-side-effects'}
+        assert {group['lane'] for group in native['execution']['groups']} == {'isolated'}
     with subtests.test(contract='test_portal_test_profile_uses_the_selected_instance_and_contains_no_password'), isolated_portal_case():
         deployment = PortalDeployment(deployment_id='dev', label='Dev', kind='dev', origin='http://127.0.0.1:18086', order=1)
         payload = storage_state_payload(deployment, 'signed-token')
@@ -1235,7 +1257,7 @@ def test_tau_cleanup_never_terminates_the_caller_chain_contracts(monkeypatch, tm
             storage.write_text(json.dumps({'cookies': [{'name': 'session', 'value': 'secret', 'domain': '127.0.0.1'}]}))
             responses = {
                 'health': b'{"deployment":"dev","build_id":"dev-current"}',
-                'page': b'<body data-test-workbench-version="component-v2"></body>',
+                'page': b'<section id="wallTestView" data-test-workbench-version="component-v2"></section>',
                 'identity': b'{"username":"test-actor"}',
             }
             for stage in responses:
@@ -1899,10 +1921,16 @@ def test_agent_use_dev_preflight_verifies_build_page_and_actor(tmp_path: Path) -
     responses["/api/health"]["build_id"] = "dev-old"
     with pytest.raises(DevBuildMismatch):
         verifier.verify(storage)
+    responses["/api/me"]["build_id"] = "dev-old"
+    observed = verifier.verify(storage, require_expected_build=False)
+    assert observed.actual_build_id == "dev-old"
+    assert observed.expected_build_id == "dev-current"
+    assert observed.actor == "test-actor"
     responses["/api/health"]["build_id"] = "dev-current"
     responses["/api/me"]["build_id"] = "dev-next"
-    with pytest.raises(DevBuildMismatch):
-        verifier.verify(storage)
+    for require_expected_build in (True, False):
+        with pytest.raises(DevBuildMismatch):
+            verifier.verify(storage, require_expected_build=require_expected_build)
     responses["/api/me"]["portal_deployment"] = "release"
     with pytest.raises(DevTargetError) as wrong_deployment:
         verifier.verify(storage)

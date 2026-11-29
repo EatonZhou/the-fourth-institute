@@ -13,7 +13,6 @@ import pytest
 from management_portal.execution import harness_isa_tool
 from management_portal.execution.session_tools import REQUIRED_SESSION_TOOLS, session_lacks_required_tools
 from management_portal.society_service import (
-    family_quota,
     resident_backend,
     resident_delivery_work,
     resident_domain,
@@ -50,22 +49,15 @@ def test_required_tools_are_the_isa_tool_and_only_codex_sessions_keep_theirs():
 
 
 def test_smart_restart_of_a_session_without_the_tool_hands_over_compactly(monkeypatch, isolated_portal_case):
-    """智能重启不因缺工具记录自动精简交接
+    """旧策略在读取工具记录后仍被拒绝，不能创建模型操作。"""
+    with isolated_portal_case():
+        record, operations, _ = _restart_domain(monkeypatch)
+        monkeypatch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: dict(STALE))
+        for strategy in ("smart", "compact"):
+            with pytest.raises(ValueError, match="preserve"):
+                resident_domain.restart_resident_session(record["resident_id"], "alice", {"context_strategy": strategy})
+        assert operations == []
 
-    smart 兼容值归一为 preserve：同 Provider 同账号时原生 Fork 保留上下文，来源会话缺少 hatg_instruction 也不改选 compact；只有显式 compact 才以新线程交接并带上当前工具。
-
-    :design: decision_ccbb1cac24aa
-    :design-point:
-    """
-    for strategy, expected, operation in [("smart", "native", "fork"), ("compact", "compact", "turn")]:
-        with isolated_portal_case(), monkeypatch.context() as patch:
-            record, operations, _saved = _restart_domain(patch)
-            patch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: {
-                **STALE, "binding_id": "resident:resident_aaaaaaaaaaaa"})
-            result = resident_domain.restart_resident_session(
-                record["resident_id"], "alice", {"target_provider": "codex", "context_strategy": strategy})
-            assert result["context_strategy"] == expected
-            assert operations[0]["operation"] == operation
 
 @pytest.mark.parametrize("names", [None, (), ("jev_decide",), ("hatg_instruction",)])
 def test_next_input_keeps_original_session_without_automatic_restart(monkeypatch, names):
@@ -85,7 +77,6 @@ def test_next_input_keeps_original_session_without_automatic_restart(monkeypatch
     monkeypatch.setattr(resident_record_domain, "lifecycle_operations",
                         lambda: type("Ops", (), {"pending": staticmethod(lambda *_: False)})())
     monkeypatch.setattr(resident_delivery_work, "drain", lambda *_a: None)
-    monkeypatch.setattr(family_quota, "ensure_role_reserve", lambda *_a: False)
     monkeypatch.setattr(resident_execution_engine_domain, "resident_record_for_execution", lambda *_a: record)
     monkeypatch.setattr(resident_execution_engine_domain, "read_resident_execution_control", lambda *_a: job)
     monkeypatch.setattr(resident_execution_domain, "_active_resident_continuations", lambda: 0)

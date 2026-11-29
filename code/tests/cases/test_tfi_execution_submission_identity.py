@@ -1,4 +1,7 @@
-"""Only exact canonical admissions retry; durable digests are never rewritten."""
+"""Only exact canonical admissions retry; durable digests are never rewritten.
+
+:module: execution.service
+"""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
@@ -253,15 +256,22 @@ def test_namespace_changes_do_not_match_historical_digests(top, seed, stored):
         assert durable_rows(queue, store, original.execution_id) == before
 
 
-def test_rpc_rejects_old_request_schema_before_admission():
+def test_rpc_rejects_missing_actor_before_admission():
     original = request()
     payload = original.to_payload()
     payload["schema"] = "archive.execution-request.v8"
+    payload["actor"] = ""
     before = deepcopy(payload)
     server = object.__new__(ExecutionServiceServer)
     server.scheduler = scheduler()
     server.preparation = SimpleNamespace(prepare=forbid_prepare)
-    with pytest.raises(ValueError, match="schema"):
+    with pytest.raises(ValueError, match="principal"):
         server.dispatch("execution.submit", payload)
     assert payload == before
     assert durable_rows(server.scheduler, get_agent_data_store(), original.execution_id) == (None, None, None)
+
+    valid = {**payload, "actor": original.actor}
+    server.preparation = SimpleNamespace(prepare=lambda value: value)
+    server.publish_change = lambda change: change
+    server.dispatch("execution.submit", valid)
+    assert all(durable_rows(server.scheduler, get_agent_data_store(), original.execution_id))

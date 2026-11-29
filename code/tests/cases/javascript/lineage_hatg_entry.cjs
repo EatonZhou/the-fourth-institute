@@ -52,6 +52,7 @@ function entry(query, {collapsed = false, hidden = true, delayed = false, worksh
     snapshot: () => ({programItemId: graphState.selectedProgramObjectId}),
   };
   const workbench = {
+    getState: () => ({hidden: [...layout.hidden]}),
     getPanel: id => id === 'hatg' ? panel : null,
     getPanelsByType: type => type === 'workshop' ? workshops : [],
     isPanelExpanded: id => !layout.hidden.has(id) && !layout.collapsed.has(id),
@@ -237,7 +238,8 @@ test('unavailable Chat removes only its stale URL target and retains the explici
     writeLineageUiState: patch => { saved = {...saved, ...patch}; },
   });
   vm.runInContext(owner(source, 'onLineagePanelBinding'), context);
-  const workbench = {getPanel: () => ({target: () => ({resident_id: residentId})})};
+  const workbench = {
+    getState: () => ({hidden: [...layout.hidden]}),getPanel: () => ({target: () => ({resident_id: residentId})})};
   context.onLineagePanelBinding({event: 'binding-unavailable', sourcePanelId: 'chat'}, workbench);
   assert.equal(location.searchParams.get('lineage'), lineageId);
   assert.equal(location.searchParams.has('resident'), false);

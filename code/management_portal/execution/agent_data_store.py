@@ -742,8 +742,20 @@ class AgentDataStore:
         message: Mapping[str, Any],
         *,
         activated_at: str = "",
+        project_body: bool = False,
     ) -> tuple[dict[str, Any], bool]:
-        return self.chat_writes.project_chat_message(agent_id, message, activated_at=activated_at)
+        return self.chat_writes.project_chat_message(
+            agent_id, message, activated_at=activated_at, project_body=project_body,
+        )
+
+    def appended_chat_message(
+        self, agent_id: str, persisted: dict[str, Any], *, newly_appended: bool,
+    ) -> dict[str, Any]:
+        """Finish the receipt in the append transaction, after group placement."""
+        if not newly_appended:
+            return self.chat_message(agent_id, persisted["message_id"]) or persisted
+        with self.database.read() as connection:
+            return self.chat.decorate_messages(connection, [persisted])[0]
 
     def merge_message_group(self, agent_id: str, message_ids: Sequence[str], target_id: str) -> None:
         self.chat_writes.merge_message_group(agent_id, message_ids, target_id)

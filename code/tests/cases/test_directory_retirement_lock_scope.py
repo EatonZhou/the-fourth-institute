@@ -1,4 +1,7 @@
-"""Directory retirement locks its closure without blocking unrelated work."""
+"""Directory retirement locks its closure without blocking unrelated work.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from contextlib import contextmanager
@@ -56,24 +59,31 @@ def test_retirement_rejects_changed_ownership_before_mutation(tmp_path, monkeypa
 
     def finish_handoff():
         with store.database.transaction() as connection:
+            connection.execute("SET LOCAL lock_timeout = '100ms'")
             store.restore_self_owner(identity, connection=connection,
                 expected_owner=owner, expected_path=before['path'],
                 expected_version=before['updated_at'])
 
     @contextmanager
     def writer_after_handoff(*args, **kwargs):
-        # The Workspace observation has happened; a separately committed
-        # ownership-only repair finishes before retirement locks its selection.
+        # Ordinary handoffs cannot pass the retirement queue lock.
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(finish_handoff).result(timeout=5)
+            with pytest.raises(LockNotAvailable):
+                pool.submit(finish_handoff).result(timeout=5)
         with original_writer(*args, **kwargs) as writer:
+            # Inject a stale observation inside this transaction to exercise
+            # the defensive recheck, without expecting a valid writer to
+            # bypass the queue. The outer failure must roll this change back.
+            store.restore_self_owner(identity, connection=writer.connection,
+                expected_owner=owner, expected_path=before['path'],
+                expected_version=before['updated_at'])
             yield writer
 
     monkeypatch.setattr(registry, 'writer', writer_after_handoff)
     with pytest.raises(RuntimeError, match='ownership changed'):
         with store.database.transaction() as connection:
             unregister_tree(owner_ids=[owner], connection=connection, actor='test', preserve_resources=True)
-    assert store.rows([identity])[identity]['owner_id'] == identity
+    assert store.rows([identity])[identity] == before
     assert not store.cleanup.status(owner_id=identity)
     assert root.is_dir()
 

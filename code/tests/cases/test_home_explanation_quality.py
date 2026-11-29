@@ -1,6 +1,9 @@
 """Quality/review owner contracts over real HTTP, with isolated fixture principals.
 
 Fake ISA acceptance is not evidence that a live Resident reviewed a movie.
+
+
+:module: platform.core
 """
 import copy
 import hashlib
@@ -106,10 +109,12 @@ def rig(tmp_path, monkeypatch):
                 media.accept_authoring(**ref, actor=AUTHOR, quality=quality, authoring_id=task['id'])
         return ref
     def done(ref, quality):
+        ctx = media.context(**ref, actor=AUTHOR, quality=quality)
         for _ in range(100):
-            state = media.status(**ref, actor=AUTHOR, quality=quality)
-            if state and state['status'] != 'generating' and not media.active(media.context(**ref, actor=AUTHOR, quality=quality)):
-                return state
+            if not media.active(ctx):
+                state = media.status(**ref, actor=AUTHOR, quality=quality)
+                if state and state['status'] != 'generating':
+                    return state
             time.sleep(.01)
         pytest.fail('media worker did not finish')
     return resources, reviews, media, calls, renders, put, package, done
@@ -421,23 +426,56 @@ def test_http_rejection_author_notification_new_version_rereview_and_recovery(ri
         server.shutdown(); server.server_close(); thread.join()
 
 
-def test_cancel_late_worker_and_review_cannot_overwrite(rig):
+def test_cancel_late_worker_and_review_cannot_overwrite(rig, monkeypatch):
     resources, reviews, media, calls, renders, put, package, done = rig
     started, resume = threading.Event(), threading.Event()
     original = media.renderer
     def slow(*args):
-        started.set(); resume.wait(3); return original(*args)
+        started.set(); resume.wait(); return original(*args)
     media.renderer = slow
     ref = package(1)
     calls.clear()  # The package fixture has already completed its authoring requests.
-    media.start(**ref, actor=AUTHOR, quality='high'); started.wait(1)
-    assert media.cancel(**ref, actor=AUTHOR, quality='high')['status'] == 'cancelled'
-    resume.set()
+    media.start(**ref, actor=AUTHOR, quality='high')
+    try:
+        assert started.wait(1)
+        assert media.cancel(**ref, actor=AUTHOR, quality='high')['status'] == 'cancelled'
+    finally:
+        resume.set()
     assert done(ref, 'high')['status'] == 'cancelled'
     assert not calls
     media.renderer = original
-    ref = package(2); media.start(**ref, actor=AUTHOR, quality='high')
-    record = done(ref, 'high')['review']
+    ref = package(2)
+    entered_review, release_review, worker_finished = threading.Event(), threading.Event(), threading.Event()
+    submit_review, generate, active = media._submit_review, media._generate, media.active
+
+    def hold_review(*args):
+        entered_review.set()
+        release_review.wait()
+        return submit_review(*args)
+
+    def track_generation(*args):
+        try:
+            generate(*args)
+        finally:
+            worker_finished.set()
+
+    def finish_review_before_reporting_inactive(ctx):
+        release_review.set()
+        assert worker_finished.wait(5)
+        return active(ctx)
+
+    with monkeypatch.context() as control:
+        control.setattr(media, '_submit_review', hold_review)
+        control.setattr(media, '_generate', track_generation)
+        media.start(**ref, actor=AUTHOR, quality='high')
+        try:
+            assert entered_review.wait(5)
+            control.setattr(media, 'active', finish_review_before_reporting_inactive)
+            state = done(ref, 'high')
+        finally:
+            release_review.set()
+    assert state['status'] == 'ready' and state['review']['status'] == 'submitted', state
+    record = state['review']
     reviews.cancel(record['id'], AUTHOR)
     with pytest.raises(ValueError, match='已结束'):
         reviews.verdict(record['id'], CHECKER, digest=record['digest'], status='passed',

@@ -1,6 +1,8 @@
 """Paper readers use current fields. Repo checks retain authentication and encryption.
 
 :design: decision_15aab18c0ab3
+
+:module: resource.service
 """
 from __future__ import annotations
 
@@ -261,6 +263,8 @@ def encrypted_fixture(tmp_path, tag):
     # Synthetic material only; never use a deployed key or real credential.
     cipher = Fernet(Fernet.generate_key())
     record = {"schema": tag, "actor": "fixture-user", "credential_id": "gitcred-fixture",
+              "protocol": "https", "host": "fixture.invalid", "username": "fixture",
+              "auth_type": "token", "status": "active",
               "secret": "synthetic-test-only-secret", "updated_at": "2026-10-19T00:00:00Z"}
     plaintext = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
     path = tmp_path / "gitcred-fixture.credential"
@@ -284,14 +288,25 @@ def test_encrypted_record_alias_keeps_authenticated_plaintext_and_token(tmp_path
     assert cipher.decrypt(path.read_bytes()) == plaintext
 
 
-def test_encrypted_record_rejects_bad_schema_without_rewriting_token(tmp_path, no_credential_writes):
+def test_encrypted_record_format_labels_do_not_replace_structure_validation(tmp_path, no_credential_writes):
     for tag in bad_tags("repo-git-credential", 1):
-        path, cipher, _, plaintext = encrypted_fixture(tmp_path, tag)
+        path, cipher, record, plaintext = encrypted_fixture(tmp_path, tag)
         before = file_state(path)
-        with pytest.raises(credentials.RepoCredentialStoreError, match="unsupported schema"):
-            credentials._read_record(path, cipher)
+        assert credentials._read_record(path, cipher) == record
         assert file_state(path) == before
         assert cipher.decrypt(path.read_bytes()) == plaintext
+    for field, value in (("protocol", None), ("secret", []), ("auth_type", "unknown"),
+                         ("status", "unknown"), ("credential_id", "gitcred-other")):
+        path, cipher, record, _ = encrypted_fixture(tmp_path, "tfi.repo-git-credential.v1")
+        record[field] = value
+        token = cipher.encrypt(json.dumps(record).encode())
+        path.write_bytes(token)
+        before = file_state(path)
+        with pytest.raises(credentials.RepoCredentialStoreError, match="invalid structure") as error:
+            credentials._read_record(path, cipher)
+        assert "synthetic-test-only-secret" not in str(error.value)
+        assert file_state(path) == before
+        assert path.read_bytes() == token
 
 
 @pytest.mark.parametrize("defect", ["tampered", "wrong-key", "permissions"])

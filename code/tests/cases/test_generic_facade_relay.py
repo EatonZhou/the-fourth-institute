@@ -222,13 +222,16 @@ def test_relay_reply_uses_received_source_and_retains_message_only_permission(te
 def test_check_target_checks_membership_and_lifecycle_without_account_queries(team, monkeypatch):
     facade, store = team
     store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER]))
-    monkeypatch.setattr(resident_account_policy, "resident_account", lambda *_: pytest.fail("relay consulted account state"))
+    from management_portal.society_service.domain_ports import execution_port
+    monkeypatch.setattr(execution_port, "service", lambda: pytest.fail("target checks must not read quotas"))
     assert relay_domain.check_target(facade, MEMBER, ACTOR)["status"] == "ready"
+    monkeypatch.setattr(resident_record_domain, "resident_intake_state", lambda _: "closed")
+    assert relay_domain.check_target(facade, MEMBER, ACTOR)["reason"] == "intake_closed"
     monkeypatch.setattr(resident_record_domain, "lifecycle_operations", lambda: type(
         "Lifecycle", (), {"pending": lambda self, rid: rid == MEMBER},
     )())
     assert relay_domain.check_target(facade, MEMBER, ACTOR) == {
-        "status": "unavailable", "reason": "lifecycle_pending", "remaining_percent": None,
+        "status": "unavailable", "reason": "lifecycle_pending",
     }
 
 

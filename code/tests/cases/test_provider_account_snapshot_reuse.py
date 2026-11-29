@@ -1,4 +1,7 @@
-"""Default routes reuse one observed catalog; no live accounts or Provider calls."""
+"""Default routes reuse one observed catalog; no live accounts or Provider calls.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -49,8 +52,11 @@ def test_default_routes_reuse_full_observation(monkeypatch, detail, state):
             name = f'{provider}-{suffix}'
             kind = 'api_profile' if state == 'api_only' else 'subscription_login'
             used_up = state in {'exhausted', 'paid'}
+            # Opposite load orders exercise selection independently of quota and ID order.
+            busy = name in {'codex-low', 'claude-high'}
             samples.append({'account_id': name, 'provider': provider, 'backend_route_id': name,
                             'kind': kind, 'enabled': True, 'login_state': 'logged_in',
+                            'active_count': int(busy), 'max_concurrency': 2,
                             'quota_reserve': {'status': 'reserved' if used_up else 'available',
                                               'fresh': True, 'used_up': used_up,
                                               'remaining': 0 if used_up else remaining,
@@ -86,8 +92,9 @@ def test_default_routes_reuse_full_observation(monkeypatch, detail, state):
     catalog = accounts.ExecutionAccounts(tuple(Adapter(p) for p in ('codex', 'claude')), provider_registry=object())
     monkeypatch.setattr(accounts, 'default_execution_accounts', lambda **kw: catalog)
     result = isa.list_provider_accounts(SimpleNamespace(caller='fixture', argument=lambda name: {'refresh': False, 'account_id': detail}.get(name)))
-    expected = '' if state in {'exhausted', 'api_only'} else 'high'
-    assert result['default_routes'] == {p: f'{p}-{expected}' if expected else '' for p in ('codex', 'claude')}
+    expected = ({'codex': '', 'claude': ''} if state == 'api_only'
+                else {'codex': 'codex-high', 'claude': 'claude-low'})
+    assert result['default_routes'] == expected
     assert len(result['accounts']) == (1 if detail else 4)
     assert calls == {'snapshot': 1, 'observations': 0, 'registrations': 0}
 

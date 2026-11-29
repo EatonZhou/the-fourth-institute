@@ -68,12 +68,11 @@ class Scheduler:
         )
         lease_seconds = max(15, int(default_lease_seconds))
         self.quota = SchedulerQuota(
-            self.accounts, capacity=self.capacity,
-            quota_reserve_enabled=quota_reserve_enabled,
+            self.accounts, quota_reserve_enabled=quota_reserve_enabled,
         )
         self.settings = SchedulerSettings(self.accounts, changes=self.changes, capacity=self.capacity,
                                           quota=self.quota)
-        self.admission = Admission(self.accounts, capacity=self.capacity, quota=self.quota,
+        self.admission = Admission(self.accounts, capacity=self.capacity,
                                    active_requests=self.active_requests)
         self.usage = TokenUsage(self.accounts, changes=self.changes)
         self.recovery = LeaseRecovery(self.changes)
@@ -85,7 +84,7 @@ class Scheduler:
         self.claims = Claims(self.changes, self.capacity, self.admission, self.active_requests,
                              default_lease_seconds=lease_seconds)
         self.leases = Leases(
-            self.accounts, changes=self.changes, capacity=self.capacity, quota=self.quota,
+            self.accounts, changes=self.changes, capacity=self.capacity,
             active_requests=self.active_requests, usage=self.usage, recovery=self.recovery, views=self.views,
             default_lease_seconds=lease_seconds,
         )

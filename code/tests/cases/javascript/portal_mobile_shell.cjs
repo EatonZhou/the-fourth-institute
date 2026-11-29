@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
 const { chromium } = require("../../../management_portal/test_framework/tau_runtime/node_modules/playwright");
 const { PORTAL_COMPONENTS_STYLES } = require("./portal_components_styles.cjs");
 
@@ -76,7 +77,7 @@ const css = ["portal_design_system", ...PORTAL_COMPONENTS_STYLES, "portal_workbe
     assert.ok(geometry.list.scrollHeight > geometry.list.clientHeight && geometry.list.scrollTop > 0, JSON.stringify(geometry));
     assert.deepEqual(errors, []);
 
-    const output = path.join(repo, "test-results", "portal-mobile-shell.png");
+    const output = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "portal-mobile-shell-")), "portal-mobile-shell.png");
     fs.mkdirSync(path.dirname(output), { recursive: true });
     await page.screenshot({ path: output, fullPage: true });
     console.log(JSON.stringify({ status: "passed", geometry, screenshot: output }));

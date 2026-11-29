@@ -1,4 +1,7 @@
-"""Health reads scale in returned rows, not in database round trips per account."""
+"""Health reads scale in returned rows, not in database round trips per account.
+
+:module: execution.service
+"""
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -28,7 +31,7 @@ class HealthRows:
             "dispatch_interval_min_seconds": 3, "dispatch_interval_max_seconds": 5,
         }}
         self.metadata = {
-            "quota:account:0": {"remaining_percent": 0, "observed_at": 1000, "status": "reserved"},
+            "quota:account:0": {"remaining_percent": 0, "observed_at": 1000, "status": "reserved", "automatic_paused": True},
             "quota_threshold:account:0": {"unit": "%", "value": 7},
         }
         self.active = [{"status": "queued", "request_json": {"account": f"account:{n}"}}
@@ -72,8 +75,7 @@ def health_fixture(count=20, *, enabled=True):
     )
     capacity = SchedulerCapacity(accounts, max_concurrency=8, capacity_limits={"custom": 11},
                                  dispatch_interval_min_seconds=2, dispatch_interval_max_seconds=6)
-    quota = SchedulerQuota(accounts, changes=rows, capacity=capacity,
-                           active_requests=None, quota_reserve_enabled=enabled)
+    quota = SchedulerQuota(accounts, quota_reserve_enabled=enabled)
     maintenance = dict.fromkeys(("expired_worker_registrations", "recovered_expired_leases",
                                 "rebased_dispatch_windows", "rebased_actor_dispatches"), 0)
     health = SchedulerHealth(SimpleNamespace(display_name="isolated"), changes=rows,
@@ -97,7 +99,8 @@ def test_health_batches_configuration_reads_and_preserves_quota_visibility(count
     assert first["close_threshold"]["value"] == 7
     assert bool(first["quota_reserve"]) == enabled
     if enabled:
-        assert first["quota_reserve"]["automatic_paused"] is True
+        assert first["quota_reserve"]["used_up"]
+        assert "automatic_paused" not in first["quota_reserve"]
     assert (first["queued_count"], first["active_count"]) == (1, 1)
     assert partitions["custom"]["limit"] == 11
     assert partitions["session-control:codex"]["dispatch_interval_max_seconds"] == 0

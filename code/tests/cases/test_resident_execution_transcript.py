@@ -395,8 +395,7 @@ def test_execution_display_message_replay_is_idempotent(
         [output],
     )
 
-    assert [{key: value for key, value in item.items() if key != "conversation_position"}
-            for item in replay] == first
+    assert replay == first
     assert replay[0]["conversation_position"] == {"resident_id": resident_id, "ordinal": 1}
     assert len(
         resident_conversation_stream.get_repository().read_messages(
@@ -858,14 +857,18 @@ def test_conversation_native_controls_follow_snapshot_and_events(resident_record
         return {key: dict(gate) for key in bindings}
 
     monkeypatch.setattr(ExecutionService, "binding_quota_states", quota_states)
-    for intake, active_message_id in [("closed", ""), ("open", "active-input"), ("open", "")]:
+    closed_events = []
+    for intake, transition, active_message_id in [
+        ("closed", "operator:first", ""), ("closed", "quota:next", ""),
+        ("open", "operator:open", "active-input"), ("open", "operator:open", ""),
+    ]:
         state = {
             "intake_state": intake,
             "work_state": "running" if active_message_id else "idle",
             "active_message_id": active_message_id,
             "queued_count": 0,
         }
-        repository.state_store.database.write(lambda c: c.execute('UPDATE residents SET intake_open=%s WHERE resident_id=%s',(intake == "open",resident_id)))
+        repository.state_store.database.write(lambda c: c.execute('UPDATE residents SET intake_open=%s,intake_transition_id=%s WHERE resident_id=%s',(intake == "open",transition,resident_id)))
         if active_message_id:
             resident_execution_work.write(resident_record, { 'actor':'CASE-A', 'execution_id':"controls", 'user_message_id':active_message_id, "submitted_at": "2026-10-14T00:00:00Z"})
         else:
@@ -877,7 +880,11 @@ def test_conversation_native_controls_follow_snapshot_and_events(resident_record
         original_events = deepcopy(repository.events_after(resident_id, event["cursor"] - 1))
         snapshot = resident_protocol.get_resident_conversation_snapshot(resident_id, "CASE-A")
         events = resident_protocol.get_resident_events(resident_id, "CASE-A", event["cursor"] - 1)["events"]
-        expected_gate = {"state": "closed", "reason": "manual"} if intake == "closed" else gate
+        reason = ""
+        if intake == "closed":
+            reason = "quota_threshold" if transition.startswith("quota:") else "manual"
+            closed_events.append((event["cursor"], reason))
+        expected_gate = {"state": intake, "reason": reason, "account_id": "codex_zero"}
         assert snapshot["state"]["execution_gate"] == expected_gate
         assert events[0]["payload"]["state"]["execution_gate"] == expected_gate
         assert bool(snapshot["controls"]["send_hint"]) is bool(expected_gate["reason"])
@@ -914,6 +921,10 @@ def test_conversation_native_controls_follow_snapshot_and_events(resident_record
         assert notification["payload_omitted"] is True
         assert "payload" not in notification
         assert "controls" not in repository.events_after(resident_id, event["cursor"] - 1)["events"][0]["payload"]
+    for cursor, reason in closed_events:
+        replay = resident_protocol.get_resident_events(resident_id, "CASE-A", cursor - 1)["events"][0]
+        assert replay["payload"]["state"]["execution_gate"]["reason"] == reason
+    assert quota_calls == []
     with pytest.raises(PermissionError):
         resident_protocol.get_resident_conversation_snapshot(resident_id, "")
 
@@ -944,16 +955,26 @@ def test_concurrent_conversation_replays_commit_one_message_and_event(
     message = resident_input_queue_domain.build_message("agent", "concurrent durable update")
     before = repository.current_projection(resident_id)["cursor"]
     ready = threading.Barrier(8)
+    first_commit = threading.Event()
 
-    def replay(_index):
-        ready.wait(timeout=5)
-        return repository.append_message(resident_id, message)
+    def replay(index):
+        ready.wait(timeout=10)
+        # Exercise both the first writer and the committed-event replay path.
+        if index >= 4:
+            assert first_commit.wait(timeout=10)
+        receipt = repository.append_message(resident_id, message)
+        first_commit.set()
+        return receipt
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         messages = list(pool.map(replay, range(8)))
-    assert all(item == messages[0] for item in messages)
-    assert len(repository.events_after(resident_id, before)["events"]) == 1
-    assert len(repository.read_messages(resident_id)) == 1
+    for receipt in messages:
+        assert receipt == messages[0]
+    assert messages[0]["conversation_position"] == {"resident_id": resident_id, "ordinal": 1}
+    events = repository.events_after(resident_id, before)["events"]
+    assert len(events) == 1
+    assert events[0]["payload"]["message"]["message_id"] == message["message_id"]
+    assert repository.read_messages(resident_id) == [messages[0]]
 
 
 def test_resident_timeline_keeps_canonical_messages_without_attached_session(

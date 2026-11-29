@@ -67,13 +67,17 @@
       overlay.querySelector("h2").textContent = `${path} · 文件已在其他地方更新`;
       document.body.append(overlay);
       const host = overlay.querySelector(".articleConflictComparison");
-      let diff = null, models = [], settled = false, resolve;
+      let diff = null, diffView = null, models = [], settled = false, resolve;
       const decision = new Promise(done => { resolve = done; });
       const finish = accepted => {
         if (settled) return;
         settled = true;
         dialog.close({ force: true }); dialog.destroy();
-        diff?.dispose(); models.forEach(model => model.dispose());
+        // Cancel Monaco's pending comparison before releasing its text models.
+        diff?.setModel(null);
+        diffView?.dispose();
+        diff?.dispose();
+        models.forEach(model => model.dispose());
         overlay.remove(); dismissConflict = null; resolve(accepted);
       };
       const dialog = window.PortalUI.createDialogController({
@@ -90,7 +94,8 @@
         diff = window.monaco.editor.createDiffEditor(host, { readOnly: true, automaticLayout: true,
           renderSideBySide: true, originalEditable: false, minimap: { enabled: false } });
         models = [remote, local].map(value => window.monaco.editor.createModel(value, languageForPath(path)));
-        diff.setModel({ original: models[0], modified: models[1] });
+        diffView = diff.createViewModel({ original: models[0], modified: models[1] });
+        diff.setModel(diffView);
       } else {
         host.classList.add("articleConflictPlain");
         for (const content of [remote, local]) { const pre = document.createElement("pre"); pre.textContent = content; host.append(pre); }

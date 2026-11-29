@@ -301,6 +301,8 @@ def translate_changes(operations: list[Any]) -> tuple[list[dict[str, Any]], list
             changes = item.get("changes") or {}
             if not isinstance(changes, dict) or not changes:
                 raise invalid(f"第 {index + 1} 项 update 需要非空 changes")
+            if kind == "component" and {"x", "y"}.intersection(changes):
+                raise invalid("组件 x、y 坐标使用 UpdateLineageLayout 保存")
             for field, value in changes.items():
                 program.append({"op": "set", "kind": kind, "id": item.get("id"), "field": field, "value": value})
         elif op == "delete":

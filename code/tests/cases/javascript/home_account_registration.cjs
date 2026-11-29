@@ -12,6 +12,7 @@ let accounts = [], panel, release;
 let holdInitial = true;
 const pendingLists = new Map();
 w.PortalI18n = {t: x => x, html: tag, text: tag};
+w.PortalUIPrimitives = {escapeHtml: value => String(value)};
 w.PortalIdentity = {passwordRequirements: ''};
 w.PortalUI = {toast: message => notices.push(message), createDialogController: ({modal, onClose}) => ({
   open: () => modal?.setAttribute('open', ''), close: () => onClose?.(), destroy() {},
@@ -80,7 +81,8 @@ const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => 
   assert(!button.disabled);
   const form = w.document.querySelector('dialog[aria-label="新增执行账号"] form');
   assert(form, 'Home entry opens the existing account registration form through Management');
-  assert.equal(pendingLists.size, 4, 'registration opens while runtime, account, API and role reads are still pending');
+  assert.deepEqual([...pendingLists.keys()].sort(), ['ListModelApis', 'ListProviderAccounts', 'ListProviders'],
+    'registration opens while runtime, account and API reads are still pending');
   const subscribe = [...w.document.querySelectorAll('button')].find(b => b.textContent === '接入订阅帐号');
   assert(subscribe && !subscribe.disabled, 'runtime probes must not disable subscription registration');
   assert(!form.elements.max_concurrency, 'initial settings are assigned without advanced fields');
@@ -129,7 +131,6 @@ const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => 
   targeted.destroy();
   pendingLists.get('ListProviders')({providers: []});
   pendingLists.get('ListModelApis')({apis: []});
-  pendingLists.get('ListBackendRoles')({roles: []});
   await flush();
   assert.equal(w.document.querySelector('main').childElementCount, 0, 'late reads cannot revive a closed panel');
   console.log('Home empty-account entry, Management dialog, registration, permissions and retry passed');

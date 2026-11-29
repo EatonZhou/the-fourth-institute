@@ -3,6 +3,8 @@
 :design: decision_4aa13bc21e8e
 :profiles: local.fixture
 :risk: no-external-side-effects
+
+:module: platform.core
 """
 from datetime import timedelta
 from pathlib import Path
@@ -263,7 +265,7 @@ def test_collector_process_exit_skips_finally_then_stale_owner_finishes(collecti
     from management_portal import paper_collector
     job, path = collection()
     paper_state_store.merge('collector_jobs', job['job_id'], {
-        'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
+        'status': 'queued', 'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
         'max_papers': 1, 'requested_message_id': 'msg_fixture',
     })
     program = '''
@@ -325,7 +327,7 @@ def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(
     from time import monotonic, sleep
     job, path = collection(owner=business_tasks.process_identity())
     job = paper_state_store.merge('collector_jobs', job['job_id'], {
-        'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
+        'status': 'queued', 'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
         'max_papers': 1, 'requested_message_id': 'msg_fixture',
     })
     entered, release = Event(), Event()
@@ -364,7 +366,8 @@ def test_collector_early_exit_releases_claimed_work(collection, monkeypatch, fai
     from time import monotonic, sleep
     job, path = collection(owner=business_tasks.process_identity())
     job = paper_state_store.merge('collector_jobs', job['job_id'], {
-        'collector_contract': paper_collector.CONTRACT,
+        'status': 'queued', 'collector_contract': paper_collector.CONTRACT,
+        'direction': 'fixture', 'max_papers': 1, 'requested_message_id': 'msg_fixture',
     })
     monkeypatch.setattr(jobs, '_now', lambda: 700000)
     def fail(*a, **kw):
@@ -392,7 +395,7 @@ def test_terminal_write_failure_does_not_expire_running_collector(collection, mo
     from management_portal import paper_collector, paper_projection
     job, path = collection()
     paper_state_store.merge('collector_jobs', job['job_id'], {
-        'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
+        'status': 'queued', 'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
         'max_papers': 1, 'requested_message_id': 'msg_fixture'})
     monkeypatch.setattr(jobs, 'resource_index_papers', lambda **k: [])
     original = jobs._set_paper_collection_job
@@ -413,3 +416,25 @@ def test_terminal_write_failure_does_not_expire_running_collector(collection, mo
     print({'status': current['status'], 'process_owner': current['process_owner'], 'eligible_at': str(row['eligible_at'])})
     assert current['status'] == 'running'
     assert row['eligible_at'] is None, 'nonterminal job received durable expiry'
+
+
+@pytest.mark.parametrize('defect', ['missing_fields', 'running_without_receipt', 'actor_mismatch'])
+def test_collection_fixture_does_not_bypass_current_input_guard(collection, monkeypatch, defect):
+    from management_portal import paper_collector
+    job, path = collection()
+    if defect != 'missing_fields':
+        job = paper_state_store.merge('collector_jobs', job['job_id'], {
+            'direction': 'fixture', 'max_papers': 1, 'requested_message_id': 'msg_fixture'})
+    if defect == 'actor_mismatch':
+        job = paper_state_store.merge('collector_jobs', job['job_id'], {'status': 'queued'})
+    before = paper_state_store.get('collector_jobs', job['job_id'])
+    def forbidden(*args, **kwargs):
+        pytest.fail('Unsafe collection input must not start or resubmit work')
+    monkeypatch.setattr(business_tasks, 'start', forbidden)
+    actor = 'bob' if defect == 'actor_mismatch' else 'alice'
+    error = PermissionError if defect == 'actor_mismatch' else RuntimeError
+    with paper_collector.authenticated_request({'type': 'human', 'id': actor}):
+        with pytest.raises(error):
+            jobs._start_paper_collection_task(job)
+    assert paper_state_store.get('collector_jobs', job['job_id']) == before
+    assert artifact(path)['eligible_at'] is None

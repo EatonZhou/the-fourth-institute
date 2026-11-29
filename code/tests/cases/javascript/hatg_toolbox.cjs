@@ -22,7 +22,7 @@
     const tag=(parts,...values)=>parts.reduce((text,part,index)=>text+part+(values[index]??''),'');
     w.PortalI18n={t:String,text:tag,message:String};w.PortalCompatibility={identifier:name=>name};
     w.PortalIdentity={username:()=>user};
-    w.PortalUIPrimitives={escapeHtml:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')};
+    w.eval(source('portal_ui_primitives'));
     const disallow=path=>{forbidden.push(path);throw Error('toolbox must not access resource favorites: '+path);};
     w.PortalAPI={get:disallow,post:disallow};w.PortalResourceFavorites={set:disallow};
     w.eval(source('lineage_template_graph'));w.eval(source('lineage_templates_shelf'));
@@ -50,11 +50,11 @@
       assert.deepEqual(['structure','familize','prompt','explore','script'].map(f.w.LineageTemplatesShelf.groupFor),['duties','organizations','errands','errands','errands']);
       assert.deepEqual([...f.shelf.querySelectorAll('[data-toolbox-group]')].map(node=>node.dataset.toolboxGroup),['duties','roles','organizations','errands']);
       assert.equal(f.shelf.querySelector('[data-toolbox-group="errands"]').tagName,'SECTION');
-      assert.deepEqual(f.visible(),['template_duty','template_saved','template_org','template_prompt']);
+      assert.deepEqual(f.visible(),['template_saved','template_duty','template_org','template_prompt']);
       const tile=f.tile('template_duty');
       assert.equal(tile.children.length,2);assert.equal(tile.firstElementChild.tagName,'svg');
       assert.equal(tile.lastElementChild.textContent,'template_duty');
-      assert.match(tile.title,/说明只在悬停提示中/);assert.doesNotMatch(tile.textContent,/说明只在/);
+      assert.match(tile.dataset.portalTooltip,/说明只在悬停提示中/);assert.doesNotMatch(tile.textContent,/说明只在/);
       assert.equal(tile.querySelectorAll('[data-template-slot="true"]').length,2);assert.equal(tile.querySelector('img'),null);
       assert.equal(f.shelf.querySelector('[data-template-favorite], .templateToolboxMore, .templateEdit'),null);
       assert.deepEqual(f.forbidden,[]);
@@ -188,8 +188,8 @@
       assert.equal(drawer.hidden,true);assert.equal(toggle.getAttribute('aria-expanded'),'false');
       toggle.click();drawer.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(drawer.hidden,true);
       const primitives=drawer.querySelector('#hatgPrimitiveLibrary');assert.equal(primitives.open,false);
-      assert.deepEqual([...primitives.querySelectorAll('[data-hatg-library-kind]')].map(node=>node.dataset.hatgLibraryKind),['event_source','filter','selector','reducer','effect','seed']);
-      w.PortalCompatibility={identifier:name=>name};w.PortalLineageProgram={componentKinds:['event_source','filter','selector','reducer','effect','seed']};
+      assert.deepEqual([...primitives.querySelectorAll('[data-hatg-library-kind]')].map(node=>node.dataset.hatgLibraryKind),['event_source','filter','selector','reducer','effect','seed','blackboard']);
+      w.PortalCompatibility={identifier:name=>name};w.PortalLineageProgram={componentKinds:['event_source','filter','selector','reducer','effect','seed','blackboard']};
       w.eval(source('hatg_program_edits'));
       const edits=Object.fromEntries(w.PortalHatgProgramEdits.dependencies.map(key=>[key,none]));
       Object.assign(edits,{$id:deps.$id,$queryAll:deps.$queryAll,$eventRoot:deps.$eventRoot,state:{lineage:{lineage_id:'lineage_a'}}});

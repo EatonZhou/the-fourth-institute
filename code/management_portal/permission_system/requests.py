@@ -93,6 +93,10 @@ class Request:
     action: str
     resource: str
     slot: Slot | None = None
+    # A scoped owner supplies its positive permission separately; explicit denies
+    # on the original generic instruction still veto the operation.
+    deny_only: bool = False
+    display_resource: str = ""
 
 
 def resource_type(resource_id: str) -> str:

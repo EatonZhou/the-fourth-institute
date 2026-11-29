@@ -38,7 +38,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
         schema: 'portal.chat_workspace.v3', target: {kind: 'resident', id}, messages: snapshot.messages,
         composer: {can_send: true}, header: {title: '资源讨论'}}});
       window.PortalInstructionClient = {execute: async (name, args) => {
-        if (name === 'ListInputHistory') return {entries: []};
+        if (name === 'ListResidentInputHistory') return {entries: []};
         if (name === 'GetProject') return {project: {resource_id: args.project_id, status: 'active'}, team: {lineages: []}, resource_counts: {}, recent_changes: []};
         if (name === 'GetResearchMap') return {directions: []};
         throw new Error('Unexpected instruction: ' + name);

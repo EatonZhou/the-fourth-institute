@@ -493,21 +493,30 @@ def test_a_replay_returns_the_result_fields_the_declaration_marks(kernel):
 
 def test_advisory_lock_sessions_are_reused_and_release_their_lock(kernel):
     """advisory lock 复用空闲连接：释放后同一个键可再次取得，不在每次调用新开连接；失败后的连接被丢弃"""
+    import time
+    key = uuid.uuid4().int >> 65
     database = kernel.store.database
-    with database.advisory_lock(4242, blocking=False) as first:
+    with database.advisory_lock(key, blocking=False) as first:
         assert first is True
-        with database.advisory_lock(4242, blocking=False) as second:
+        with database.advisory_lock(key, blocking=False) as second:
             assert second is False  # held by the first session
     assert len(database._lock_connections) >= 1
     reused = database._lock_connections[-1]
-    with database.advisory_lock(4242, blocking=False) as again:
+    with database.advisory_lock(key, blocking=False) as again:
         assert again is True
         assert database._lock_connections == [] or reused not in database._lock_connections
     with pytest.raises(RuntimeError):
-        with database.advisory_lock(4242, blocking=False):
+        with database.advisory_lock(key, blocking=False):
             raise RuntimeError("handler failed")
-    with database.advisory_lock(4242, blocking=False) as after_failure:
-        assert after_failure is True
+    # A discarded PostgreSQL session releases locks when the server
+    # observes EOF. Probe from a different session with a bounded deadline.
+    deadline = time.monotonic() + 3
+    while True:
+        with database.advisory_lock(key, blocking=False) as after_failure:
+            if after_failure:
+                break
+        assert time.monotonic() < deadline, "Discarded session retained its lock"
+        time.sleep(.01)
 
 
 def test_a_lost_connection_without_a_key_does_not_invite_a_retry():

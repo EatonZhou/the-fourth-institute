@@ -26,10 +26,23 @@ const {chromium,firefox}=require('../../../management_portal/test_framework/tau_
  await page.addStyleTag({path:path.resolve(__dirname,'../../../management_portal/static/paper.css')});
  await page.evaluate(()=>{
  window.PortalI18n={t:x=>x,html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};window.calls=[];window.opens=[];window.reader=document.querySelector('#reader');
+ window.PortalI18n.text=window.PortalI18n.html;
  window.state={principalId:'A',selectedId:'p0',favoriteIds:new Set(),favoritePending:new Set(),paperTreeExpansion:{},paperTreeRenderLimit:200};
  const papers=Array.from({length:51},(_,i)=>({id:'p'+i,title:'Synthetic recent '+i,venue:'CoRL',year:2026,session:i<50?'General':'RoboLab',has_pdf:true}));
  const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
- const api={request:async(url,opts)=>{calls.push(url);if(opts)return {favorite:false};if(state.principalId==='B')throw Error('synthetic denied');return url.includes('recent-reading')?(url.includes('cursor=next')?{papers:papers.slice(50),next_cursor:''}:{papers:papers.slice(0,50),next_cursor:'next'}):{papers:papers.slice(0,2)};}};
+ const archives=new Map([['',new Set(['p0','p1'])]]);
+ const api={request:async(url,opts)=>{
+   calls.push(url);
+   if(state.principalId==='B')throw Error('synthetic denied');
+   const params=new URL(url,'http://localhost').searchParams;
+   if(url.startsWith('/paper/api/archives')){
+     if(opts){archives.set(opts.body.name,new Set());return {name:opts.body.name};}
+     return {archives:[...archives].map(([name,ids])=>({name,saved:ids.has(params.get('paper_id'))}))};
+   }
+   if(opts){const {paper_id,archive,favorite}=opts.body;const ids=archives.get(archive);if(favorite)ids.add(paper_id);else ids.delete(paper_id);return {favorite};}
+   if(url.includes('recent-reading'))return url.includes('cursor=next')?{papers:papers.slice(50),next_cursor:''}:{papers:papers.slice(0,50),next_cursor:'next'};
+   return {papers:papers.filter(p=>archives.get(params.get('archive')||'').has(p.id))};
+ }};
  const deps=Object.fromEntries(PortalPaperLibraryView.dependencies.map(k=>[k,()=>{}]));Object.assign(deps,{$:id=>document.getElementById(id),state,paperApi:api,esc,disclosureIcon:e=>e?'▾':'▸',paperStateHtml:x=>x,isCollectionMode:()=>false});
  const view=PortalPaperLibraryView.createLibraryView(deps);
  PortalPaperPersonal.mount({state,paperApi:api,renderTree:view.renderTree,syncFavoriteButtons:view.syncFavoriteButtons,loadDetail:async id=>opens.push(id),setMode:()=>{}});
@@ -41,7 +54,10 @@ const {chromium,firefox}=require('../../../management_portal/test_framework/tau_
  await page.locator('[data-paper-tree-toggle]').first().click();
  await page.locator('[data-view=favorites]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===2);
  assert.equal(await page.locator('.folderCount').first().textContent(),'2');
- await page.locator('[data-rows] [data-paper-favorite]').first().click();await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===1);
+ await page.locator('[data-rows] [data-paper-favorite]').first().click();
+ await page.locator('.paperArchiveMenu input').first().uncheck();
+ await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===1);
+ await page.keyboard.press('Escape');
  assert.equal(await page.locator('.folderCount').first().textContent(),'1');
  await page.locator('[data-view=recent]').click();await page.locator('[data-view=favorites]').click();assert.equal(await page.locator('[data-row]').count(),1,'cached favorites do not resurrect removed rows');await page.locator('[data-view=recent]').click();assert.equal(await page.locator('[data-paper-tree-toggle]').first().getAttribute('aria-expanded'),'false');
  await page.locator('[data-paper-tree-toggle]').first().click();

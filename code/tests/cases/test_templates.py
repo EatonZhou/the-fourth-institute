@@ -1,4 +1,7 @@
-"""Templates are editable recipes; applying them creates ordinary Lineage elements."""
+"""Templates are editable recipes; applying them creates ordinary Lineage elements.
+
+:module: platform.core
+"""
 
 from copy import deepcopy
 
@@ -115,7 +118,8 @@ def test_structure_builtins_create_owned_elements(
     assert len(block["elements"]) == components + wires + new_residents
 
 
-def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monkeypatch):
+@pytest.mark.parametrize("include_envelope", [False, True])
+def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monkeypatch, include_envelope):
     """agent_loop 模板在目标完成后通知审阅者，消息带来源组件地址
 
     :module: lineage.hatg"""
@@ -130,6 +134,11 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     )
     block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == applied["function_block_ids"][0])
     elements = {element["key"]: element["id"] for element in block["elements"]}
+    if include_envelope:
+        ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [{
+            "op": "update", "kind": "wire", "id": elements["ask_reviewer"],
+            "changes": {"config.include_envelope": True},
+        }]})
     sent = []
     monkeypatch.setattr(society_service_test_support, "NODE_MESSAGE_SENDER",
         lambda node, prompt, actor: sent.append((node["id"], prompt)) or {"message_id": "msg_loop_review"})
@@ -140,7 +149,8 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     )
     assert len(sent) == 1
     assert sent[0][0] == elements["reviewer"]
-    assert f"来源组件：{elements['rounds']}\n" in sent[0][1]
+    assert "你在循环中的职责是 critic" in sent[0][1]
+    assert (f"来源组件：{elements['rounds']}\n" in sent[0][1]) == include_envelope
     assert ".continue" not in sent[0][1]
 
 
@@ -397,9 +407,13 @@ def test_family_builtin_creates_family_function_block(lineage, monkeypatch):
     assert block["template_id"] == template["template_id"]
     assert block["family"]["members"] == [member]
     assert len(applied["created"]["resident_ids"]) == 3
-    assert {item["id"] for item in block["elements"]} >= {
-        block["family"][role] for role in ("facade", "steward", "router")
-    }
+    owned = {item["id"] for item in block["elements"]}
+    assert block["family"]["facade"] in owned
+    blocks = {b["id"]: b for b in graph(lineage)["function_blocks"]}
+    for role in ("steward", "router"):
+        role_id = block["family"]["role_bindings"][role]
+        assert role_id in owned
+        assert block["family"][role] in {item["id"] for item in blocks[role_id]["elements"]}
 
 
 def test_family_template_settings_persist_and_apply_to_new_roles(lineage):
@@ -490,6 +504,9 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
     """从选区创建模板复制 Resident 设置和画布位置，应用时脚本引用改指新 Resident"""
     from management_portal.society_service import templates
 
+    from management_portal.resources.providers.tool import ensure_portal_tools
+
+    ensure_portal_tools()
     source = resident(lineage, "Source")
     policy = {"initiative": "low", "quality": "high"}
     ok('UpdateResidentReporting', {'resident_id': source, 'reporting': policy})
@@ -852,3 +869,29 @@ def test_fork_same_provider_preserves_settings_and_account(
             ACTOR,
         ),
     ]
+
+
+def test_message_fork_role_validates_and_forwards_the_selected_message(monkeypatch):
+    from management_portal.society_service import lineage_branches, resident_protocol
+    from management_portal.society_service.templates import kinds
+    from management_portal.society_service.templates.registry import ApplyContext
+    from management_portal.society_service.templates.structure import create_role
+    from management_portal.society_service.templates.registry import TemplateError
+    role = {"key": "child", "from": "fork", "fork_of": "source", "fork_mode": "message",
+            "message": {"message_id": "msg_selected"}}
+    template = {"kind": "structure", "title": "Message fork", "body": {"roles": [
+        {"key": "source", "from": "target"}, role]}}
+    kinds.normalize(template)
+    broken = {**template, "body": {"roles": [template["body"]["roles"][0], {**role, "message": {}}]}}
+    with pytest.raises(TemplateError, match="message.message_id"):
+        kinds.normalize(broken)
+    monkeypatch.setattr(resident_protocol, "get_resident", lambda *_: {"provider": "codex"})
+    calls = []
+    def fork(lineage, payload, actor):
+        calls.append(payload)
+        return {"created_resident": {"id": "resident_child"}}
+    monkeypatch.setattr(lineage_branches, "fork_lineage_resident", fork)
+    ctx = ApplyContext("lineage_test", {}, {}, {}, ACTOR, "Child", {})
+    create_role(ctx, role, {"source": {"id": "resident_source", "title": "Source"}})
+    assert calls[0]["fork_mode"] == "message"
+    assert calls[0]["message"] == {"message_id": "msg_selected"}

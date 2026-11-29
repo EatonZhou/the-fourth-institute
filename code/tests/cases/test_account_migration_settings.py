@@ -58,7 +58,7 @@ def test_same_kind_fallback_keeps_strict_pinned_model_scope():
 def test_priority_and_restart_intent_select_identical_cross_provider_settings():
     source=account('source',{})
     target=account('target',catalog([HAIKU,'opus'],'opus',{HAIKU:['high']}),'claude')
-    assert priority_candidates([target],['claude:subscription_login'],source=source,model=LUNA,effort='max',reserve=5)==[target]
+    assert priority_candidates([target],['claude:subscription_login'],source=source,model=LUNA,effort='max')==[target]
     options=policy.migration_target_options(target,'codex',source_settings=dict(model=LUNA,reasoning_effort='max'))
     assert options==dict(target_provider='claude',target_account='target',context_strategy='preserve',model=HAIKU,reasoning_effort='high')
 

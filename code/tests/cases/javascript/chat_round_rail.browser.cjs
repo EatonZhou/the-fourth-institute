@@ -290,7 +290,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
           // Protocol upload metadata carries the name; the projected text only
           // carries a path. These are isolated component values, never uploads.
           { ...human('named-upload', '[file: /api/uploads/upload_aaaaaaaaaaaaaaaaaaaaaaaa] 请核对附件。'),
-            content_parts: [{ type: 'file', media_type: 'file', mime_type: 'text/plain', name: '社区花园需求.txt', upload_id: 'upload_aaaaaaaaaaaaaaaaaaaaaaaa' }],
+            content_parts: [{ type: 'text', text: '请核对附件。' }, { type: 'file', media_type: 'file', mime_type: 'text/plain', name: '社区花园需求.txt', upload_id: 'upload_aaaaaaaaaaaaaaaaaaaaaaaa' }],
             input_media: [{ type: 'file', upload_id: 'upload_aaaaaaaaaaaaaaaaaaaaaaaa' }] },
           { ...human('named-reference', '继续检查。'),
             input_media: [{ type: 'file', filename: '社区花园需求.txt', file_reference: { upload_id: 'upload_bbbbbbbbbbbbbbbbbbbbbbbb' } }] },
@@ -327,7 +327,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
         && await reference.locator('[data-message-attachment-path]').getAttribute('data-message-attachment-path') === '/api/uploads/upload_bbbbbbbbbbbbbbbbbbbbbbbb');
       check('names are text and do not create injected markup', await safe.locator('.composerImageRefLabel').innerText() === '<img src=x onerror=alert(1)>.txt'
         && await safe.locator('img').count() === 0);
-      check('unnamed references retain their existing fallback', await previewCard('unnamed').locator('.composerImageRefLabel').innerText() === 'file');
+      assert.equal(await previewCard('unnamed').locator('.composerImageRefLabel').innerText(), 'upload_dddddddddddddddddddddddd', 'unnamed references expose their actual resource identity');
       check('existing attachment and image metadata supply titles', await card.locator('[data-message-attachment-kind="file"] .composerImageRefLabel').innerText() === '阅读笔记.md'
         && await card.locator('[data-message-attachment-kind="image"]').getAttribute('data-portal-tooltip') === '图片说明.png');
       check('labels require no upload or metadata reads', !mediaRequests.some(url => /upload_[a-d]{24}/.test(url)));

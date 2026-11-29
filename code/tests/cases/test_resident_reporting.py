@@ -1,4 +1,7 @@
-"""Reporting intent is persisted by Society and delivered on every input."""
+"""Reporting intent is persisted by Society and delivered on every input.
+
+:module: resident.identity
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -303,45 +306,8 @@ def test_facade_reporting_and_router_runtime_use_independent_permissions(team, m
     assert reporting.effective(facade)["configured"] is False
 
 
-def test_old_database_upgrade_preview_apply_and_idempotency(resident_record):
-    from management_portal.society_service import resident_catalog
-    from scripts.migrate_resident_reporting import migrate
-    store = resident_catalog.get_catalog().state_store
-    rid = resident_record["resident_id"]
-    before = store.read_resident_execution_settings(rid)
-    store.database.write(lambda c: c.execute(
-        "ALTER TABLE resident_execution_configuration DROP COLUMN reporting_json"))
-    assert migrate(store.database)["committed"] is False
-    with store.database.read() as c:
-        assert not c.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
-            "AND table_name='resident_execution_configuration' AND column_name='reporting_json'").fetchone()
-    applied = migrate(store.database, apply=True)
-    assert applied["changed"] is True and applied["committed"] is True
-    assert migrate(store.database, apply=True)["changed"] is False
-    # The existing installed-db converter delegates to this Family converter.
-    from scripts.migrate_family_chat_controls import convert
-    assert store.database.write(convert)["changed"] is False
-    assert store.read_resident_execution_settings(rid) == before
-    assert reporting.read(rid,"CASE-A")["reporting"] == reporting.DEFAULT
 
 
-def test_reporting_update_after_additive_text_migration(resident_record):
-    from management_portal.society_service import resident_catalog
-    from scripts.migrate_resident_reporting import migrate
-
-    rid = resident_record["resident_id"]
-    store = resident_catalog.get_catalog().state_store
-    before = store.read_resident_execution_settings(rid)
-    store.database.write(lambda connection: connection.execute(
-        "ALTER TABLE resident_execution_configuration DROP COLUMN reporting_json"))
-    assert migrate(store.database, apply=True)["changed"] is True
-
-    current = reporting.read(rid, "CASE-A")
-    policy = {"initiative": "high", "quality": "medium"}
-    saved = reporting.update(rid, "CASE-A", policy, expected_revision=current["reporting_revision"])
-    assert reporting.read(rid, "CASE-A")["reporting_revision"] == saved["reporting_revision"]
-    assert records.find_resident(rid)["reporting"] == policy
-    assert store.read_resident_execution_settings(rid) == before
 
 
 def test_seed_new_installation_has_the_same_reporting_column(resident_record):
@@ -358,90 +324,11 @@ def test_seed_new_installation_has_the_same_reporting_column(resident_record):
             "WHERE table_name='reporting_seed_probe' AND column_name='reporting_json'").fetchone()["data_type"] == "text"
 
 
-@pytest.fixture
-def reporting_upgrade_database(resident_record):
-    from uuid import uuid4
-    from psycopg import sql
-    from management_common.portal_database import portal_database
-    database = portal_database(schema="reporting_probe_" + uuid4().hex[:8])
-    database.write(lambda c: c.execute(
-        "CREATE TABLE resident_execution_configuration (resident_id TEXT PRIMARY KEY, "
-        "execution_settings_json JSONB, harness_config_json TEXT); "
-        "INSERT INTO resident_execution_configuration VALUES ('resident_probe', '{\"model\":\"keep\"}', '{}')"))
-    try:
-        yield database
-    finally:
-        database.write(lambda c: c.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(database.schema))))
-        database.close()
 
 
-@pytest.mark.parametrize("metadata", ["absent", "empty", "different"])
-def test_reporting_upgrade_optional_metadata(reporting_upgrade_database, metadata):
-    from scripts.migrate_resident_reporting import migrate
-    database = reporting_upgrade_database
-    expected = "tfi.lineage-data.v999" if metadata == "different" else ""
-    if metadata != "absent":
-        database.write(lambda c: c.execute("CREATE TABLE lineage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"))
-    if metadata == "different":
-        database.write(lambda c: c.execute("INSERT INTO lineage_meta VALUES ('schema', %s)", (expected,)))
-    preview = migrate(database)
-    assert preview == {"schema":expected, "changed":True, "default":reporting.DEFAULT, "committed":False}
-    with database.read() as c:
-        assert not c.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
-                            "AND table_name='resident_execution_configuration' AND column_name='reporting_json'").fetchone()
-    assert migrate(database, apply=True) == {**preview, "committed":True}
-    with database.read() as c:
-        row = c.execute("SELECT * FROM resident_execution_configuration").fetchone()
-        assert row["reporting_json"] is None and row["harness_config_json"] == "{}"
-        assert row["execution_settings_json"] == {"model":"keep"}
-        if metadata != "absent":
-            rows = c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchall()
-            assert [row["value"] for row in rows] == ([expected] if expected else [])
 
 
-def test_reporting_upgrade_existing_text_issues_no_ddl(reporting_upgrade_database):
-    from scripts.migrate_resident_reporting import migrate
-    from tests.cases.database_test_support import QueryGuard
-    database = reporting_upgrade_database
-    migrate(database, apply=True)
-    policy = '{"initiative":"high","quality":"high"}'
-    database.write(lambda c: c.execute("UPDATE resident_execution_configuration SET reporting_json=%s", (policy,)))
-    with database.transaction() as c:
-        result = reporting.install_schema(QueryGuard(c, forbidden=("alter table",)))
-        assert result["changed"] is False and result["schema"] == ""
-        assert c.execute("SELECT reporting_json FROM resident_execution_configuration").fetchone()["reporting_json"] == policy
 
 
-@pytest.mark.parametrize("damage", ["missing_table", "view", "missing_field", "wrong_field_type", "wrong_reporting_type", "not_nullable"])
-def test_reporting_upgrade_rejects_real_structure_errors(reporting_upgrade_database, damage):
-    from scripts.migrate_resident_reporting import migrate
-    database = reporting_upgrade_database
-    commands = {
-        "missing_table":"DROP TABLE resident_execution_configuration",
-        "view":"ALTER TABLE resident_execution_configuration RENAME TO configuration_source; "
-               "CREATE VIEW resident_execution_configuration AS SELECT * FROM configuration_source",
-        "missing_field":"ALTER TABLE resident_execution_configuration DROP COLUMN harness_config_json",
-        "wrong_field_type":"ALTER TABLE resident_execution_configuration ALTER COLUMN resident_id TYPE INTEGER USING 1",
-        "wrong_reporting_type":"ALTER TABLE resident_execution_configuration ADD COLUMN reporting_json INTEGER",
-        "not_nullable":"ALTER TABLE resident_execution_configuration ADD COLUMN reporting_json TEXT NOT NULL DEFAULT '{}'",
-    }
-    database.write(lambda c: c.execute(commands[damage]))
-    with pytest.raises(ValueError, match="configuration|Reporting column"):
-        migrate(database, apply=True)
 
 
-def test_reporting_upgrade_accepts_fresh_owner_jsonb_without_ddl(reporting_upgrade_database):
-    """新安装的正式对象列和旧库增列入口兼容，不改类型、策略或其他配置"""
-    from management_portal.society_service import resident_storage
-    from tests.cases.database_test_support import QueryGuard
-    database = reporting_upgrade_database
-    with database.transaction() as c:
-        c.execute("DROP TABLE resident_execution_configuration")
-        c.execute("CREATE TABLE residents (resident_id TEXT PRIMARY KEY)")
-        resident_storage.create_table(c, "resident_execution_configuration", resident_storage.CONFIGURATION_FIELDS)
-        c.execute("INSERT INTO residents VALUES ('resident_probe')")
-        c.execute("INSERT INTO resident_execution_configuration (resident_id,reporting_json) "
-                  "VALUES ('resident_probe','{\"initiative\":\"high\",\"quality\":\"high\"}')")
-        before = dict(c.execute("SELECT * FROM resident_execution_configuration").fetchone())
-        assert reporting.install_schema(QueryGuard(c, forbidden=("alter table",)))["changed"] is False
-        assert dict(c.execute("SELECT * FROM resident_execution_configuration").fetchone()) == before

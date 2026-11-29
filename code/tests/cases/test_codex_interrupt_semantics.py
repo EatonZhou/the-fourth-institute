@@ -1,9 +1,13 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -159,10 +163,16 @@ def native_test_session(binary_path: str, tmp_path: Path, model_server: OfflineR
     )
     socket_path = tmp_path / "native.sock"
     socket_path.unlink(missing_ok=True)
-    command = [str(binary)]
-    if binary.name == "codex":
-        command.append("app-server")
-    command.extend(["--listen", f"unix://{socket_path}"])
+    # Use the production authenticated loopback host. The native CLI's Unix
+    # socket may be a daemon symlink; it is not a Portal endpoint descriptor.
+    program = """
+import signal, sys, threading
+from management_portal.codex_app_server_host import run_host
+stop = threading.Event()
+signal.signal(signal.SIGTERM, lambda *_: stop.set())
+raise SystemExit(run_host(sys.argv[1], sys.argv[2], sys.argv[3], stop))
+"""
+    command = [sys.executable, "-c", program, str(socket_path), str(binary), str(codex_home)]
     config.update({
         "web_search": "disabled",
         "features": {"apps": False, "plugins": False, "memories": False},
@@ -174,7 +184,11 @@ def native_test_session(binary_path: str, tmp_path: Path, model_server: OfflineR
         with (tmp_path / "native.log").open("a") as log:
             process = subprocess.Popen(
                 command, cwd=tmp_path,
-                env={"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": os.defpath},
+                env={"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": os.defpath,
+                     "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+                     **{key: os.environ[key] for key in (
+                         "PORTAL_INSTANCE_ROOT", "PORTAL_DATABASE_URL", "PORTAL_DATABASE_NAMESPACE",
+                     ) if key in os.environ}},
                 stdout=log, stderr=log,
             )
             deadline = time.monotonic() + 30

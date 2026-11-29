@@ -27,7 +27,7 @@ from management_portal.society_service.state_store import LineageDataStore
 
 def settings(model="current-model"):
     return runtime_settings_from_parts({
-        "backend": "codex", "model": model, "permission_preset": "ask",
+        "model": model, "permission_preset": "ask",
         "prompt_injection": {"preset": "minimal"}, "allow_subagents": False,
     }, {"mode": "manual", "features": {}})
 
@@ -125,7 +125,6 @@ def configuration_store():
         connection.execute("INSERT INTO residents (resident_id,backend,owned_workspace_id) VALUES (%s,%s,%s)",
                            ("resident_aaaaaaaaaaaa", "codex", workspace))
         execution, harness = split_runtime_settings(settings("before"))
-        execution.pop("backend")
         resident_storage.put_fields(connection, "resident_execution_configuration",
                                    resident_storage.CONFIGURATION_FIELDS, "resident_aaaaaaaaaaaa",
                                    {"execution_settings": execution, "harness_config": harness})
@@ -157,7 +156,7 @@ def test_database_configuration_roundtrip_and_provider_transition_boundary(confi
         from management_common.json_columns import json_value
         execution = json_value(row["execution_settings_json"])
         assert "backend" not in execution and "agent_harness" not in execution
-    with pytest.raises(ValueError, match="provider transition"):
+    with pytest.raises(ValueError, match="Unsupported Resident execution settings: backend"):
         store.write_resident_execution_settings(resident_id, {**target, "backend": "claude"})
     assert store.read_resident_execution_settings(resident_id) == saved
     assert store.read_resident_execution_settings("resident_bbbbbbbbbbbb") is None
@@ -297,7 +296,7 @@ def test_provider_configuration_commits_atomically_and_survives_old_state_save(r
     candidate = deepcopy(original)
     candidate["backend"] = "claude"
     candidate["backend_route_id"] = "claude_primary"
-    target_settings = {**before, "backend": "claude", "model": "claude-target-model",
+    target_settings = {**before, "model": "claude-target-model",
                        "agent_harness": {"mode": "manual", "features": {"inline_media_history": {"enabled": True}}}}
     stage_runtime_settings(candidate, target_settings)
 
@@ -314,7 +313,8 @@ def test_provider_configuration_commits_atomically_and_survives_old_state_save(r
     store.transaction(lambda: resident_record_domain.save_resident_record(candidate, commit_configuration=True))
     saved = catalog.get(resident_id)
     after = store.read_resident_execution_settings(resident_id)
-    assert saved["backend"] == after["backend"] == "claude"
+    assert saved["backend"] == "claude"
+    assert "backend" not in after
     assert saved["backend_route_id"] == "claude_primary"
     assert after["model"] == "claude-target-model"
     assert after["agent_harness"]["features"]["inline_media_history"]["enabled"] is True
@@ -379,7 +379,7 @@ def test_api_settings_use_the_current_configuration_owner(resident_record, monke
     resident_id = resident_record["resident_id"]
     owner = deepcopy(catalog.get(resident_id))
     owner.update(backend="provider_api", backend_route_id="test-api")
-    stage_runtime_settings(owner, {"backend": "provider_api", "model": "before",
+    stage_runtime_settings(owner, {"model": "before",
                                   "prompt_context": {"system_prompt": "Review"}})
     resident_record_domain.save_resident_record(owner, commit_configuration=True)
     stale = deepcopy(catalog.get(resident_id))
@@ -462,7 +462,7 @@ def test_model_api_account_and_parameters_commit_atomically(resident_record, mon
     rid = resident_record['resident_id']
     record = deepcopy(catalog.get(rid))
     record.update(backend='provider_api', backend_route_id='chat')
-    stage_runtime_settings(record, {'backend': 'provider_api', 'model': 'text',
+    stage_runtime_settings(record, {'model': 'text',
         'prompt_context': {'history': {'enabled': True, 'max_tokens': 8000}},
         'backend_options': {'parameters': {'temperature': 0.2}}})
     resident_record_domain.save_resident_record(record, commit_configuration=True)

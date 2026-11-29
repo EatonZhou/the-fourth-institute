@@ -12,15 +12,27 @@ for(let i=0;i<3;i++){
 await p.evaluate(()=>openPaper('paper_0123456789ab'));await p.waitForTimeout(100);
 assert(await p.evaluate(()=>originalFrame===document.querySelector('iframe')));assert.equal(await p.evaluate(()=>posts),1);
 await p.locator('#paperFullscreenBtn').click();
-const outer=p.frames()[1];await outer.locator('button.note').click();
+const outer=p.frames()[1];
+// Arm the failure before editing; the reader can autosave before navigation.
+let rejectedSaves=0;
+await p.route('**/paper/api/reader/annotations',route=>{
+ if(route.request().method()!=='POST')return route.continue();
+ rejectedSaves++;
+ return route.fulfill({status:503,contentType:'application/json',body:'{"error":"save unavailable"}'});
+});
+await outer.locator('button.note').click();
 await outer.frameLocator('iframe').first().locator('.page').first().click({position:{x:160,y:160}});
 await outer.locator('[contenteditable=true]').last().fill('navigation barrier');
-await p.route('**/paper/api/reader/annotations',r=>r.request().method()==='POST'?r.fulfill({status:503,contentType:'application/json',body:'{"error":"save unavailable"}'}):r.continue());
 assert.equal(await p.evaluate(()=>detailOwner.loadDetail('paper_abcdef012345')),null);
+assert(rejectedSaves>0,'navigation waited for a real rejected save');
+assert.equal(await outer.locator('[contenteditable=true]').last().innerText(),'navigation barrier');
+assert.equal(await p.evaluate(()=>posts),1,'blocked navigation does not open another recent paper');
 assert.equal(await p.evaluate(()=>state.selectedId),'paper_0123456789ab');
 assert(await p.evaluate(()=>originalFrame===document.querySelector('iframe')));
 await p.unroute('**/paper/api/reader/annotations');
-await p.evaluate(()=>detailOwner.loadDetail('paper_abcdef012345'));await p.waitForFunction(()=>posts===2);
+const second=await p.evaluate(()=>detailOwner.loadDetail('paper_abcdef012345'));
+assert.equal(second.paper.title,'Second');
+await p.waitForFunction(()=>posts===2);
 assert(await p.evaluate(()=>!originalFrame.isConnected&&originalFrame!==document.querySelector('iframe')));
 assert.equal(await p.evaluate(()=>reader.cancelPdfRendering()),true);assert.equal(await p.locator('iframe').count(),0);
 await p.evaluate(()=>openPaper('paper_0123456789ab'));await p.waitForFunction(()=>posts===3);

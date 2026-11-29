@@ -41,7 +41,7 @@ async function main() {
   // rendering, DOM click delegation and action locking use production code.
   w.PortalInstructionClient = { execute: async (instruction, args) => {
     calls.push({ instruction, args: JSON.parse(JSON.stringify(args)) });
-    if (instruction === 'ListInputHistory') return { entries: [] };
+    if (instruction === 'ListResidentInputHistory') return { entries: [] };
     if (instruction === 'GetMailbox') {
       if (holdRead) await holdRead;
       if (rejectRead) throw new Error('fixture: read failed');

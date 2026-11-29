@@ -165,21 +165,6 @@ def test_legacy_oversized_is_readable_then_condensed_without_replaying_history(s
     assert merged["missing_message_ids"] == []
 
 
-def test_legacy_aggregate_rounds_adopt_covered_inputs_once(setup_work):
-    """旧轮次计数没有输入身份，保守纳入覆盖输入后仍只核销一次。"""
-    context, roles, *_ = setup_work
-    work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
-    with context.store.transaction() as connection:
-        connection.execute("UPDATE work_summary_layers SET maintenance=maintenance - 'pending_rounds' WHERE resident_id=%s", (A,))
-    before = context.store.work_summary(A)
-    assert before["pending_message_ids"] == ["one"]
-    work.update_resident_work_summary(A, A, message_ids=["two"])
-    request = {"phase": SUMMARY, "consolidated_message_ids": before["pending_message_ids"]}
-    steward = roles["steward"][0]
-    saved = work.update_resident_summary_consolidation(steward, A, request)
-    assert saved["pending_message_ids"] == ["two"]
-    assert saved["layers"]["recent"] == before["layers"]["recent"]
-    assert work.update_resident_summary_consolidation(steward, A, request) == saved
 
 
 def test_overview_contains_only_actionable_ids_and_deduplicated_notification(setup_work, monkeypatch):

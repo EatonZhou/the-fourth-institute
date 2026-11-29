@@ -48,6 +48,8 @@ const {chromium}=require(path.resolve(__dirname,'../../../management_portal/test
     const blank=await state();await reload();assert.deepEqual(await state(),blank,'full reload preserves an explicitly opened blank workshop');
     const current=page.locator('[data-portal-workbench-panel="workshop"]');
     assert.equal(await current.locator('.hatgNode').count(),0);
+    assert.equal(await current.locator('[data-workshop-save]').isEnabled(),false);
+    await current.locator('[data-template-id="workshop_loop"]').click();
     await current.locator('[data-meta="title"]').fill('Saved reload target');await current.locator('[data-workshop-save]').click();
     await page.waitForFunction(()=>cards.getPanel('workshop').target().template_id);
     const saved=await state(),savedId=saved.panels[0].target.template_id;
@@ -60,14 +62,22 @@ const {chromium}=require(path.resolve(__dirname,'../../../management_portal/test
       const templates=(await execute('ListTemplates')).templates;
       const family=templates.find(row=>row.builtin_key==='family').template_id;
       const holder=(await execute('CreateResident',{lineage_id:lineageId,title:'Reload holder',provider:'codex'})).resident_id;
-      const duty=(await execute('CreateDuty',{lineage_id:lineageId,holder_id:holder,description:'Reload duty',prompt:'Preserve duty binding',memory_level:'session'})).function_block.id;
+      const installed=await execute('Familize',{lineage_id:lineageId,resident_ids:[holder]});
+      const body=(await execute('GetLineage',{lineage_id:lineageId})).lineage;
+      const duty=body.function_blocks.find(b=>b.duty?.holder_id===installed.steward_resident_id).id;
       const store=(await execute('PublishTemplate',{template_id:cards.getPanel('workshop').target().template_id})).item.store_id;
       for(const resource of [{template_id:family},{lineage_id:lineageId,function_block_id:duty},{store_id:store}])
         await PortalTemplateWorkshopLoader.openInWorkbench(cards,resource,'workshop');
       await Promise.all(cards.getPanelsByType('workshop').map(panel=>panel.ready));
       return {family,duty,store};
     },process.env.WORKSHOP_TEST_LINEAGE);
-    const multi=await state();assert.equal(multi.panels.length,4);await reload();assert.deepEqual(await state(),multi,'all independent resources and tab placements restore');
+    const multi=await state();
+    assert.equal(multi.panels.length,4);
+    // The original panel predates the out-of-band PublishTemplate above.
+    const published=await page.evaluate(async id=>(await execute('GetTemplate',{template_id:id})).template.published_store,savedId);
+    assert.equal(published.store_id,ids.store);
+    multi.panels.find(panel=>panel.target.template_id===savedId).target.published_store=published;
+    await reload();assert.deepEqual(await state(),multi,'all independent resources and tab placements restore');
     assert.equal(await page.locator('.workshopPanelHost').count(),4,'one runtime per stable instance');
     // Switch a dynamic panel in place: the persisted locator follows the live
     // target instead of retaining its original family binding.

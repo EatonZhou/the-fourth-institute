@@ -212,17 +212,16 @@ class ResidentRecords:
             raise ValueError('Resident record identity must match its storage key')
         record['execution_settings'], record['harness_config'] = split_runtime_settings({
             **(record.get('execution_settings') or {}),
-            'backend': record.get('backend') or '',
             'agent_harness': record.get('harness_config') or {},
-        })
-        configured_backend = record['execution_settings'].pop('backend', record.get('backend'))
-        if configured_backend != record.get('backend'):
-            raise ValueError('Resident backend and execution configuration differ')
+        }, backend=record.get('backend', ''))
 
         def write(connection: Any) -> None:
             from management_portal.resources.deleted_identity_boundary import require_live_identity
+            from management_portal.resources.workspace_store import get_workspace_store
+            from .workspace_dependencies import lock_workspace_selection
+            get_workspace_store().cleanup.lock(connection)
             require_live_identity(connection, resident_id, parents=[record.get('lineage_id')])
-            prior = connection.execute('SELECT n.lineage_id,r.backend,r.deleted_at,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
+            prior = connection.execute('SELECT n.lineage_id,r.backend,r.owned_workspace_id,r.deleted_at,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
             from .directory_owner import directory_metadata
             from management_common.json_columns import json_value
             record['directory'] = directory_metadata(
@@ -262,6 +261,7 @@ class ResidentRecords:
             if prior is None or prior['lineage_id'] != record['lineage_id']:
                 from management_common.directory_dependencies import prepare_write
                 prepare_write(connection)
+            lock_workspace_selection(record, prior=prior, connection=connection)
             resource_client.ensure_workspaces(record, connection=connection)
             upsert(connection, 'lineage_nodes', {'node_id': resident_id}, {'lineage_id': record['lineage_id'], 'node_type': 'resident'})
             for table, fields in resident_storage.DOMAIN_TABLES.items():
@@ -297,14 +297,11 @@ class ResidentRecords:
 
     def write_resident_execution_settings(self, resident_id: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         from .resident_settings_contract import split_runtime_settings
-        execution, harness = split_runtime_settings(settings)
         def write(connection: Any) -> dict[str, Any]:
             row = connection.execute('SELECT backend FROM residents WHERE resident_id=%s AND deleted_at IS NULL FOR UPDATE', (resident_id,)).fetchone()
             if row is None:
                 raise KeyError(resident_id)
-            backend = execution.pop('backend', row['backend'])
-            if backend != row['backend']:
-                raise ValueError('Backend changes require the Resident provider transition')
+            execution, harness = split_runtime_settings(settings, backend=row['backend'])
             connection.execute('UPDATE resident_execution_configuration SET execution_settings_json=%s,harness_config_json=%s WHERE resident_id=%s',
                                (json_column(execution), json_column(harness), resident_id))
             return resident_storage.read_execution_settings(connection, resident_id)

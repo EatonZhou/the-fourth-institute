@@ -95,33 +95,3 @@ def update(resident_id: str, actor: str, reporting: dict, *, expected_revision: 
                 "application": _application(resident_id, {"reporting_revision": result["reporting_revision"]})}
 
 
-def install_schema(connection: Any) -> dict:
-    """Explicit additive owner migration; called by the authorized integrator."""
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':schema-init', 0))")
-    relation = connection.execute(
-        "SELECT relkind FROM pg_class WHERE oid=to_regclass("
-        "quote_ident(current_schema()) || '.resident_execution_configuration')").fetchone()
-    if not relation or relation["relkind"] not in {"r", "p"}:
-        raise ValueError("Reporting upgrade requires a Resident configuration table")
-    columns = {r["column_name"]:r for r in connection.execute(
-        "SELECT column_name,data_type,is_nullable FROM information_schema.columns "
-        "WHERE table_schema=current_schema() AND table_name='resident_execution_configuration'").fetchall()}
-    expected = {"resident_id": {"text"}, "execution_settings_json": {"text", "jsonb", "json"},
-                "harness_config_json": {"text", "jsonb", "json"}}
-    for name, types in expected.items():
-        if name not in columns or columns[name]["data_type"] not in types:
-            raise ValueError(f"Unexpected Resident configuration column: {name}")
-    # Fresh owner schemas store objects as JSONB; the additive legacy upgrade
-    # uses TEXT. Both are readable/writable by the same configuration owner.
-    if "reporting_json" in columns and (columns["reporting_json"]["data_type"] not in {"text", "jsonb"}
-                                       or columns["reporting_json"]["is_nullable"] != "YES"):
-        raise ValueError("Reporting column must be nullable TEXT or JSONB")
-    version = None
-    if connection.execute("SELECT to_regclass(quote_ident(current_schema()) || '.lineage_meta') AS name").fetchone()["name"]:
-        version = connection.execute(
-            "SELECT to_jsonb(meta)->>'value' AS value FROM lineage_meta meta "
-            "WHERE to_jsonb(meta)->>'key'='schema'").fetchone()
-    if "reporting_json" not in columns:
-        connection.execute("ALTER TABLE resident_execution_configuration ADD COLUMN reporting_json TEXT")
-    return {"schema":str(version["value"] or "") if version else "", "changed":"reporting_json" not in columns,
-            "default":{"initiative":"off","quality":"medium"}}

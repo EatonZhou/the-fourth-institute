@@ -1,0 +1,130 @@
+"""Apply measured account thresholds to the durable Resident intake switch."""
+import logging
+import time
+
+from management_portal.execution.account_quota import MAX_SAMPLE_AGE_SECONDS, finite_number
+
+from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
+
+from . import family_facade, resident_backend, resident_catalog, resident_input_queue_domain
+from . import resident_record_domain, resident_session_credits
+from .domain_ports import execution_port
+from .lifecycle import wake_execution_binding
+from .resident_intake_domain import _resident_quota_account_resolver
+
+
+def _observed_intake(account, now):
+    if not account:
+        return "open"  # No observation can sustain our automatic Close.
+    quota = account.get("quota_reserve") or {}
+    threshold = quota.get("close_threshold") or {}
+    if threshold.get("value") == 0 or quota.get("credits_active") is True:
+        return "open"
+    if (account.get("status") not in {"ok", "available"}
+            or quota.get("fresh") is not True or quota.get("complete") is not True
+            or quota.get("status") not in {"available", "reserved"}
+            or not threshold.get("supported") or not finite_number(threshold.get("value"))
+            or not finite_number(quota.get("remaining"))):
+        return "open"  # An unconfirmed reading can only release our own Close.
+    observed = quota.get("observed_at")
+    if (not finite_number(observed) or not 0 <= now - observed <= (quota.get("max_age_seconds") or MAX_SAMPLE_AGE_SECONDS)
+            or quota.get("valid_until") is not None and now >= quota["valid_until"]):
+        return "open"
+    return "closed" if quota["remaining"] < threshold["value"] else "open"
+
+
+def _needs_change(record, target):
+    if record.get("intake_open") is False:
+        return target == "open" and str(record.get("intake_transition_id") or "").startswith("quota:")
+    return target == "closed"
+
+
+PAGE_SIZE = 128
+
+
+def _candidate_page(catalog, low, after):
+    # A bound Session takes precedence over the configured account. Ask its
+    # owner for the reverse lookup even when the configured route differs.
+    routes = {(a["provider"], a["backend_route_id"]) for a in low}
+    bound = execution_port.sessions().resident_bindings_on_routes(routes, after=after, limit=PAGE_SIZE) if routes else []
+    providers = [a["provider"] for a in low]
+    route_ids = [a["backend_route_id"] for a in low]
+    with catalog.state_store.database.read() as connection:
+        configured = connection.execute(
+            "SELECT r.resident_id FROM residents r LEFT JOIN resident_execution_configuration c USING(resident_id) "
+            "WHERE r.deleted_at IS NULL AND r.registration_state='ready' AND r.resident_id > %s AND ("
+            "r.intake_transition_id LIKE 'quota:%%' OR (r.intake_open AND EXISTS ("
+            "SELECT 1 FROM unnest(%s::text[],%s::text[]) AS target(provider,route_id) "
+            "WHERE (r.backend=target.provider AND "
+            "(COALESCE(c.backend_route_id,'')='' OR c.backend_route_id=target.route_id)) "
+            "OR (r.backend='provider_api' AND c.backend_route_id=target.provider)))) "
+            "ORDER BY r.resident_id LIMIT %s", (after, providers, route_ids, PAGE_SIZE),
+        ).fetchall()
+    return sorted(set(bound).union(row["resident_id"] for row in configured))[:PAGE_SIZE]
+
+
+class QuotaIntakeObserver:
+    def __init__(self):
+        self.after = ""
+
+    def __call__(self):
+        self.after = reconcile_quota_intake(self.after)
+
+
+def reconcile_quota_intake(after=""):
+    """Revisit one keyset page per tick. Wrap for new identities and route changes."""
+    try:
+        accounts = execution_port.service().accounts()["accounts"]
+    except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError) as error:
+        logging.getLogger(__name__).warning("Account observations unavailable: %s", type(error).__name__)
+        accounts = []
+    by_id = {account["account_id"]: account for account in accounts}
+    providers = {account["provider"] for account in accounts}
+    resolver = _resident_quota_account_resolver(accounts)
+
+    def resolve(record, binding):
+        if resident_backend.execution_provider(record) in providers:
+            return resolver(record, binding)
+        return ""
+
+    now = time.time()
+    low = [a for a in accounts if _observed_intake(a, now) == "closed"]
+    catalog = resident_catalog.get_catalog()
+    ids = _candidate_page(catalog, low, after)
+    records = catalog.get_identity_records(ids)
+    bindings = resident_backend.session_routes_for_bindings(
+        resident_backend.execution_binding_id(r) for r in records)
+    with family_facade.membership_projection(r["resident_id"] for r in records):
+        for record in records:
+            if not resident_catalog.registration_ready(record) or family_facade.is_facade(record):
+                continue
+            binding = bindings.get(resident_backend.execution_binding_id(record), {})
+            account_id = resolve(record, binding)
+            account = by_id.get(account_id, {})
+            target = _observed_intake(account, time.time())
+            released = target == "closed" and resident_session_credits.override_enabled(record)
+            if released:
+                target = "open"
+            if _needs_change(record, target):
+                _apply(record, target, account_id, account, resolve, binding, released=released)
+    return ids[-1] if len(ids) == PAGE_SIZE else ""
+
+
+def _apply(snapshot, target, account_id, account, resolve, binding, *, released):
+    rid = snapshot["resident_id"]
+    with resident_record_domain.state_lock(rid):
+        current = resident_record_domain.find_resident_canonical(rid)
+        if (not current or current.get("deleted_at") or not _needs_change(current, target)
+                or current.get("intake_transition_id") != snapshot.get("intake_transition_id")
+                or current.get("quota_reserve_override") != snapshot.get("quota_reserve_override")
+                or resident_record_domain.lifecycle_operations().pending(rid)
+                or not released and _observed_intake(account, time.time()) != target):
+            return
+        current_binding = resident_backend.session_record(current)
+        if (current_binding.get("provider_session_ref") != binding.get("provider_session_ref")
+                or resolve(current, current_binding) != account_id):
+            return
+        with resident_catalog.get_catalog().state_store.database.transaction():
+            resident_input_queue_domain.commit_resident_intake_state(current, target, quota_close=target == "closed")
+    if target == "open":
+        wake_execution_binding(rid)

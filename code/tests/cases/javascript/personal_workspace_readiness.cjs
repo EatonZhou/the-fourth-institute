@@ -16,6 +16,11 @@ w.PortalFileTree = {
 };
 let completeDirectory;
 w.PortalFileLinks = {load:async target => ({kind:'directory',path:target,children:[]})};
+w.PortalResidentService={listDirectory:async(id,relative)=>{
+ assert.equal(id,'workspace_shared'); assert.equal(relative,'');
+ const result=await w.PortalFileLinks.load('/fixture/shared');
+ return {entries:result.children};
+}};
 w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_personal_workspaces.js'),'utf8'));
 (async()=>{
  const panel = w.PortalPersonalWorkspaces.mount({root,onOpen(){}});
@@ -26,7 +31,7 @@ w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static
  assert.equal(root.querySelectorAll('[data-workspace-tree]').length,1,'explicit shared root is already present');
  assert.equal(root.getAttribute('aria-busy'),'true','the Resident binding read is still pending');
  assert.equal(root.dataset.workspaceResidentId,'resident_fixture');
- panel.setResident({id:'resident_fixture',roots:[{workspace_id:'workspace_shared',path:'/fixture/shared'}]});
+ panel.setResident({id:'resident_fixture',roots:[{directory_id:'workspace_shared',workspace_id:'workspace_shared',root_kind:'workspace',path:'/fixture/shared'}]});
  assert.equal(root.getAttribute('aria-busy'),'false');
  assert.equal(root.querySelectorAll('[data-workspace-tree]').length,1,'deduplicated root is retained');
  w.PortalFileLinks.load = target => new Promise(resolve=>{completeDirectory=()=>resolve({kind:'directory',path:target,children:[]});});
@@ -35,10 +40,13 @@ w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static
  assert.equal(root.getAttribute('aria-busy'),'true','directory read outlives the metadata request');
  completeDirectory(); await refreshing; await tick();
  assert.equal(root.getAttribute('aria-busy'),'false');
+ const priorRead = completeDirectory;
  panel.setResident({id:'resident_next'});
+ assert.notEqual(completeDirectory, priorRead,'the visible explicit root is read again in the new scope');
  assert.equal(root.dataset.workspaceResidentId,'resident_next');
  assert.equal(root.getAttribute('aria-busy'),'true');
  panel.setResident({id:'resident_next',roots:[],error:'fixture denied'});
+ completeDirectory(); await tick();
  assert.equal(root.getAttribute('aria-busy'),'false','a failed read has settled, not succeeded');
  assert.match(root.textContent,/fixture denied/,'error remains visible for readiness checks');
  panel.destroy();

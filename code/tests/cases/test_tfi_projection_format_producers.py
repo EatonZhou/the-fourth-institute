@@ -21,7 +21,7 @@ COMMIT = "421e133b5ab4ba64a39f1da530fd149405b3bf53"
 
 @pytest.mark.parametrize("example", [False, True])
 def test_new_page_output_and_legacy_validation_preserve_payload(example, monkeypatch, tmp_path):
-    """新投影输出使用规范格式，旧格式验证被拒绝且载荷与生成器模板不变"""
+    """新投影输出使用规范格式，标签变化不拒绝相同结构且载荷与生成器模板不变"""
     select_instance(monkeypatch, tmp_path / 'instance', site={'deployment': {'development_projection': {
         'repo_id': 'repo_123456789abc', 'lineage_id': 'lineage_123456789abc',
         'facade_resident_id': 'resident_123456789abc',
@@ -41,10 +41,12 @@ def test_new_page_output_and_legacy_validation_preserve_payload(example, monkeyp
         legacy = deepcopy(value)
         legacy["manifest"]["schema"] = "archive.projection.v2"
         before = deepcopy(legacy)
-        with pytest.raises(ProjectionError, match='不支持的投影页面清单版本') as error:
-            validate_manifest(legacy)
-        assert error.value.code == 'projection.manifest'
-        assert legacy == before
+        assert validate_manifest(legacy) == before == legacy
+        malformed = deepcopy(legacy)
+        malformed["html"] = []
+        with pytest.raises(ProjectionError) as error:
+            validate_manifest(malformed)
+        assert error.value.code == "projection.source"
         value["bindings"].setdefault("main", {}).setdefault("events", {})["test"] = "local"
         assert application_definition(COMMIT, example=example) == original
 

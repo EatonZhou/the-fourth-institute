@@ -162,7 +162,8 @@ def test_check_never_queues_on_wrong_socket_protocol(control, check, monkeypatch
     execution.submit.assert_not_called()
 
 
-def test_real_socket_is_awaited_before_durable_submit(control, check, monkeypatch):
+@pytest.mark.parametrize("health_labels", [{}, {"protocol_version": "future"}], ids=["absent", "arbitrary"])
+def test_real_socket_is_awaited_before_durable_submit(control, check, monkeypatch, health_labels):
     inv, execution = check
     received = []
     # Unix sockets have a short path limit; pytest's Portal workspace is long.
@@ -183,7 +184,7 @@ def test_real_socket_is_awaited_before_durable_submit(control, check, monkeypatc
                     request = json.loads(connection.makefile("rb").readline())
                     received.append(request["method"])
                     reply = {"id": request["id"], "type": "result", "result": {
-                        "backend": "claude", "protocol_version": 1, "status": "degraded"}}
+                        "backend": "claude", **health_labels, "status": "degraded"}}
                     connection.sendall(json.dumps(reply).encode() + b"\n")
 
         thread = threading.Thread(target=serve)

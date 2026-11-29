@@ -105,7 +105,7 @@ const routes = execFileSync(process.env.PYTHON || 'python3', ['-c',
   // Picking up a card uses the same application path, without a drag gesture.
   const beforePickup=await page.evaluate(()=>calls.filter(x=>x==='ApplyTemplate').length);
   await page.locator('[data-template-id="template_structure"]').click();
-  await page.waitForFunction(()=>!document.querySelector('.templateCarryPreview').hidden);
+  await page.waitForFunction(()=>document.querySelector('#hatgCanvas').classList.contains('templatePicking'));
   await page.locator('[data-node-id="resident-a"]').click();
   await page.waitForFunction(before=>calls.filter(x=>x==='ApplyTemplate').length===before+1,beforePickup);
   assert.equal(await page.locator('.templateCarryPreview').isHidden(),true);

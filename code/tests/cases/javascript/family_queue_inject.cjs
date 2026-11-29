@@ -41,7 +41,7 @@ async function main() {
   // rendering, DOM click delegation and action locking use production code.
   w.PortalInstructionClient = { execute: async (instruction, args) => {
     calls.push({ instruction, args: JSON.parse(JSON.stringify(args)) });
-    if (instruction === 'ListInputHistory') return { entries: [] };
+    if (instruction === 'ListResidentInputHistory') return { entries: [] };
     if (instruction === 'ListResidentStates') {
       if (holdState) await holdState;
       return { states: [{ resident_id: MEMBER, controls: { active_turn_input: supported },
@@ -88,16 +88,18 @@ async function main() {
   const rosterSnapshot = { ...snapshot, family_facade: { resident_id: FACADE,
     members: [{ resident_id: MEMBER }, { resident_id: 'resident_333333333333' },
       { resident_id: 'resident_444444444444' }] } };
-  const rosterParts = () => w.PortalChatWorkspace.projectResidentConversation(rosterMetadata, rosterSnapshot)
-    .chat_workspace.header.subtitle_parts;
-  assert.equal(rosterParts()[0].text, 'Family 门面（3 位成员）', 'new members appear without a page reload');
-  assert.equal(rosterParts()[1].text, FACADE, 'unrelated identity text is retained');
+  const roster = () => w.PortalChatWorkspace.projectResidentConversation(rosterMetadata, rosterSnapshot)
+    .chat_workspace;
+  assert.equal(roster().header.subtitle_parts[0].text, 'Family');
+  assert.equal(roster().header.subtitle_parts[1].text, FACADE, 'unrelated identity text is retained');
+  assert.match(roster().rendering.empty_text, /resident_444444444444/, 'new members appear without a page reload');
   rosterSnapshot.family_facade.members.pop();
-  assert.equal(rosterParts()[0].text, 'Family 门面（2 位成员）', 'removal updates the same facade');
+  assert.doesNotMatch(roster().rendering.empty_text, /resident_444444444444/, 'removal updates the same facade');
+  assert.match(roster().rendering.empty_text, /resident_333333333333/);
   rosterSnapshot.family_facade.members = [];
-  assert.equal(rosterParts()[0].text, 'Family 门面', 'empty roster follows the initial header contract');
+  assert.doesNotMatch(roster().rendering.empty_text, /成员：/, 'an empty roster shows no roster');
   delete rosterSnapshot.family_facade.members;
-  assert.equal(rosterParts()[0].text, 'Family 门面（2 位成员）', 'partial snapshots do not invent a zero roster');
+  assert.equal(roster().header.subtitle_parts[0].text, 'Family 门面（2 位成员）', 'partial snapshots do not replace cached metadata');
   assert.equal(rosterMetadata.chat_workspace.header.subtitle_parts[0].text, 'Family 门面（2 位成员）',
     'the cached metadata is not mutated');
   panel.protocol = { snapshot: () => snapshot, load: async () => { refreshes++; return snapshot; }, destroy() {} };

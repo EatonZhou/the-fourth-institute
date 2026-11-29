@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 from management_portal.society_service import resident_execution_domain, resident_record_domain
 
@@ -114,7 +117,7 @@ def runtime(tmp_path, monkeypatch):
     configured = state_store.resident_record(RESIDENT)
     configured.update(backend="provider_api", backend_route_id="approved")
     from management_portal.society_service.resident_settings_contract import stage_runtime_settings
-    stage_runtime_settings(configured, {"backend": "provider_api", "model": "approved-model",
+    stage_runtime_settings(configured, {"model": "approved-model",
                                        "prompt_context": {"system_prompt": "Rank supplied candidates"}})
     state_store.put_resident_record(RESIDENT, configured, commit_configuration=True)
     resident = state_store.resident_record(RESIDENT)

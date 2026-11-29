@@ -357,29 +357,33 @@ class ChatReads:
     def messages_from_rows(self, rows: Sequence[Any]) -> list[dict[str, Any]]:
         if not rows:
             return []
-        from .chat_execution_annotations import annotate_messages
         metadata = {str(row["segment_id"]): json_value(row["metadata_json"]) for row in rows}
         with self.database.read() as connection:
             contents = message_contents(connection, [row["segment_id"] for row in rows])
             contents = _chat_input_contents(connection, metadata, contents)
-            from .chat_reply_placement import message_contexts, reply_placements
-            contexts = message_contexts(connection, list(metadata),
-                [value.get("message", {}).get("message_id", "") for value in metadata.values()])
-            reply_segments = [identity for identity, value in metadata.items()
-                              if value.get("message", {}).get("role") == "agent"
-                              and value.get("message", {}).get("execution_id")]
-            placement = reply_placements(connection, reply_segments) if reply_segments else {}
-            extras = {str(row["operation_id"]).removeprefix("message_artifact:"): json_value(row["data_json"]) for row in connection.execute(
-                "SELECT operation_id,data_json FROM agent_operations WHERE operation_id=ANY(%s)",
-                (["message_artifact:" + str(row["segment_id"]) for row in rows],),
-            ).fetchall()}
             messages = [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
-            for message in messages:
-                message.update(contexts.get(message["segment_id"], {}))
-                message.update(extras.get(message["segment_id"], {}))
-                if message["segment_id"] in placement and not message.get("recipients"):
-                    message["display_reply_to_message_id"] = placement[message["segment_id"]]
-            annotate_messages(connection, messages)
+            return self.decorate_messages(connection, messages)
+
+    @staticmethod
+    def decorate_messages(connection: Any, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Attach occurrence, artifact and Execution facts to the decoded Chat bodies."""
+        from .chat_execution_annotations import annotate_messages
+        from .chat_reply_placement import message_contexts, reply_placements
+
+        identities = [message["segment_id"] for message in messages]
+        contexts = message_contexts(connection, identities, [m.get("message_id", "") for m in messages])
+        reply_segments = [m["segment_id"] for m in messages if m.get("role") == "agent" and m.get("execution_id")]
+        placement = reply_placements(connection, reply_segments) if reply_segments else {}
+        extras = {str(row["operation_id"]).removeprefix("message_artifact:"): json_value(row["data_json"]) for row in connection.execute(
+            "SELECT operation_id,data_json FROM agent_operations WHERE operation_id=ANY(%s)",
+            (["message_artifact:" + str(identity) for identity in identities],),
+        ).fetchall()}
+        for message in messages:
+            message.update(contexts.get(message["segment_id"], {}))
+            message.update(extras.get(message["segment_id"], {}))
+            if message["segment_id"] in placement and not message.get("recipients"):
+                message["display_reply_to_message_id"] = placement[message["segment_id"]]
+        annotate_messages(connection, messages)
         return messages
 
     def displayed_chat_message_ids(self, agent_id: str) -> list[str]:

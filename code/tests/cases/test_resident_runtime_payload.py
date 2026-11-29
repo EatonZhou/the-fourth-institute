@@ -1,3 +1,6 @@
+"""
+:module: operations.runtime
+"""
 from __future__ import annotations
 
 import pytest
@@ -14,7 +17,7 @@ def test_runtime_settings_creation_ignores_blank_values_but_update_can_clear() -
     }
     custom = {"preset": "custom", "parts": {
         "core_rules": "session_start_and_after_compaction", "resident_md": "session_start_and_after_compaction",
-        "runtime_identity": "off", "authorization_context": "every_turn", "message_envelope": "every_turn",
+        "runtime_identity": "off", "authorization_context": "every_turn", "message_envelope": "off",
         "turn_skills": "list",
     }}
     assert runtime_settings_updates_from_payload(payload) == {
@@ -23,11 +26,6 @@ def test_runtime_settings_creation_ignores_blank_values_but_update_can_clear() -
     assert runtime_settings_updates_from_payload(payload, include_blank=True) == {
         "model": "",
         "permission_preset": "",
-        "permissions": "",
-        "approvals_reviewer": "",
-        "approval_policy": "",
-        "sandbox": "",
-        "profile": "",
         "prompt_injection": custom,
     }
 

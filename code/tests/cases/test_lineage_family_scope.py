@@ -1,4 +1,7 @@
-"""Lineage-wide Family creation, automatic membership and reversible scope."""
+"""Lineage-wide Family creation, automatic membership and reversible scope.
+
+:module: lineage.service
+"""
 import pytest
 
 from tests.cases.isa_test_support import ok, run
@@ -50,6 +53,7 @@ def test_lineage_scope_preserves_nested_families(lineage, charters):
     """Lineage 级 Family 把已有 Family 作为成员保留，撤销后内层 Family 及其成员恢复"""
     first, second = resident(lineage, 'First'), resident(lineage, 'Second')
     inner = ok('Familize', {'lineage_id': lineage, 'resident_ids': [first]}, key='inner')
+    inner_blocks = {b['id'] for b in graph(lineage)['function_blocks']}
     outer = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'}, key='outer')
     assert set(outer['member_resident_ids']) == {inner['facade_resident_id'], second}
     third = resident(lineage, 'Third')
@@ -59,18 +63,20 @@ def test_lineage_scope_preserves_nested_families(lineage, charters):
     restored = ok('Unfamilize', {'lineage_id': lineage, 'family_id': outer['family_id']})
     assert restored['leader_resident_id'] == inner['facade_resident_id']
     blocks = graph(lineage)['function_blocks']
-    assert len(blocks) == 1 and blocks[0]['id'] == inner['family_id']
-    assert set(blocks[0]['family']['members']) == {first, fourth}
+    assert {b['id'] for b in blocks} == inner_blocks
+    assert set(next(b for b in blocks if b['id'] == inner['family_id'])['family']['members']) == {first, fourth}
 
 
 @pytest.mark.parametrize('enabled', [True, False])
 def test_create_lineage_familize_option(lineage, charters, enabled):
     """CreateLineage 带 familize 时一并建立以描述为目标的 Family，否则得到空图"""
-    created = ok('CreateLineage', {'project_id': 'project_test', 'title': 'New scope', 'description': '共同目标', 'familize': enabled})
+    created = ok('CreateLineage', {'project_id': 'project_test', 'title': 'New scope', 'description': '共同目标'})
+    if enabled:
+        made = ok('Familize', {'lineage_id': created['lineage_id'], 'scope': 'lineage', 'goal': '共同目标'})
     view = graph(created['lineage_id'])
     if enabled:
         family = scoped(created['lineage_id'])
-        assert family['id'] == created['family_id']
+        assert family['id'] == made['family_id']
         assert family['family']['goal'] == '共同目标'
         assert len(view['nodes']) == 3
     else:
@@ -89,7 +95,8 @@ def test_selection_still_requires_members_and_scope_cannot_mix_selection(lineage
 def test_lineage_scope_preserves_ordinary_function_blocks(lineage, charters):
     """Lineage 级 Family 保留已有的普通功能块，撤销后功能块原样恢复"""
     member = resident(lineage, 'Grouped member')
-    component = ok('CreateComponent', {'lineage_id': lineage, 'kind': 'event_source', 'config': {'event_type': 'manual.triggered'}})['component_id']
+    component = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "create", "kind": "component", "value": {'kind': 'event_source', 'config': {'event_type': 'manual.triggered'}}}]})["created_ids"][0]
     group = ok('Functionalize', {'lineage_id': lineage, 'element_ids': [member, component], 'title': 'Existing group'})['function_block_id']
     made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
     assert made['member_resident_ids'] == [member]

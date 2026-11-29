@@ -732,8 +732,9 @@ def test_new_resident_session_account_is_independent_of_project(
     store.put_lineage_definition(lineage_id, {**definition, "project_id": project_id}, {})
     record = resident_record_domain.find_resident(str(resident_record["resident_id"]))
     assert record["project_id"] == project_id
+    record["backend_route_id"] = "one"
     resident_backend.delete_session_identity(record)
-    resident_record_domain.save_resident_record(record)
+    resident_record_domain.save_resident_record(record, commit_configuration=True)
 
     request = resident_execution_domain._build_resident_execution_request(
         record,

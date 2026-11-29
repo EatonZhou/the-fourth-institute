@@ -89,11 +89,15 @@ def test_domain_errors_keep_reason_and_retryability(code, status, retryable, exp
 @pytest.mark.parametrize("axis", ["x", "y"])
 def test_update_component_rejects_canvas_coordinates(axis):
     """UpdateComponent 拒绝修改画布坐标 x 或 y"""
-    from management_portal.society_service.isa.definition import update_component
-
+    from management_portal.society_service.isa.definition import translate_changes
+    args = {"lineage_id": "lineage_aaaaaaaaaaaa", "operations": [
+        {"op": "update", "kind": "component", "id": "component_aaaaaaaaaaaa",
+         "changes": {axis: 10}}]}
     with pytest.raises(InstructionError) as failure:
-        update_component(invocation("UpdateComponent", {"lineage_id": "lineage_aaaaaaaaaaaa", "component_id": "component_aaaaaaaaaaaa", "changes": {axis: 10}}))
+        translate_changes(args["operations"])
     assert failure.value.code == "instruction.invalid_arguments"
+    assert axis in str(failure.value)
+
 
 
 @pytest.mark.parametrize("delete", [False, True])

@@ -1,4 +1,7 @@
-"""Identity retirement uses indexed ownership, not physical containment."""
+"""Identity retirement uses indexed ownership, not physical containment.
+
+:module: platform.core
+"""
 import pytest
 from concurrent.futures import ThreadPoolExecutor
 from psycopg.errors import LockNotAvailable, RaiseException
@@ -7,6 +10,7 @@ from psycopg.errors import LockNotAvailable, RaiseException
 @pytest.fixture
 def legacy_registry_column(request):
     """Exercise real retained column types, then restore the shared test schema."""
+    from psycopg import sql
     from management_common import directory_dependencies as deps
     from management_portal.resources.registry_store import get_registry_store
     from management_common.directory_cleanup_store import get_directory_cleanup_store
@@ -16,8 +20,23 @@ def legacy_registry_column(request):
     table = '"' + registry.database.schema + '".registry_documents'
     column_type = request.param
     assert column_type in ('text', 'jsonb')
+    index_query = ("SELECT indexdef FROM pg_indexes WHERE schemaname=%s "
+                   "AND tablename='registry_documents' AND indexname='tool_key_unique'")
+    type_query = ('SELECT format_type(atttypid,atttypmod) FROM pg_attribute '
+                  "WHERE attrelid=%s::regclass AND attname='document_json'")
     with registry.database.transaction() as connection:
+        original_type = connection.execute(type_query, (table,)).fetchone()[0]
+        assert original_type in ('text', 'jsonb')
+        index = connection.execute(index_query, (registry.database.schema,)).fetchone()
+        # Earlier cases may have initialized the current Tool owner. Its JSONB
+        # expression index did not exist in this retained registry. PostgreSQL
+        # removes a redundant ::jsonb cast from the stored index definition;
+        # ALTER TYPE then reparses '?' against TEXT and fails before migration.
+        if index is not None:
+            connection.execute(sql.SQL('DROP INDEX {}').format(
+                sql.Identifier(registry.database.schema, 'tool_key_unique')))
         connection.execute(f'ALTER TABLE {table} ALTER COLUMN document_json TYPE {column_type} USING document_json::{column_type}')
+        assert connection.execute(type_query, (table,)).fetchone()[0] == column_type
         deps.initialize(connection)
         connection.execute(f'UPDATE {deps.schema()}.directory_dependency_state SET ready=false')
     try:
@@ -26,7 +45,11 @@ def legacy_registry_column(request):
         with registry.database.transaction() as connection:
             deps.prepare_write(connection)
             connection.execute(f'DELETE FROM {table} WHERE document_id LIKE %s', ('%_0000000098%',))
-            connection.execute(f'ALTER TABLE {table} ALTER COLUMN document_json TYPE jsonb USING document_json::jsonb')
+            connection.execute(f'ALTER TABLE {table} ALTER COLUMN document_json TYPE {original_type} USING document_json::{original_type}')
+            if index is not None:
+                connection.execute(index['indexdef'])
+            assert connection.execute(type_query, (table,)).fetchone()[0] == original_type
+            assert connection.execute(index_query, (registry.database.schema,)).fetchone() == index
 
 
 @pytest.mark.parametrize('legacy_registry_column', ['text', 'jsonb'], indirect=True)

@@ -42,9 +42,14 @@ class ProfileDescriptor:
         }
 
 
+NATIVE_PROVIDER_PROFILE = "provider.native-opt-in"
+
+
 PROFILES = (
     ProfileDescriptor("local.fixture", "本地测试数据", "受控本地数据与服务。", "isolated"),
     ProfileDescriptor("live.controlled", "Live · 受控账号", "在显式选择的本站实例上使用受控测试账号。", "live-account"),
+    ProfileDescriptor(NATIVE_PROVIDER_PROFILE, "Provider 原生账号验收",
+                      "显式选择后使用测试专用账号核验原生运行时和真实 Provider。", "live-account"),
 )
 
 

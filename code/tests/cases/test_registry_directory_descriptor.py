@@ -14,6 +14,14 @@ pytestmark = pytest.mark.usefixtures('directory_owners')
 COLLECTIONS = ('article', 'repo', 'paper', 'knowledge', 'report')
 
 
+@pytest.fixture
+def registry_column(text_column, directory_owners):
+    from tests.cases.registry_history_support import retained_registry_column
+    registry = get_registry_store()
+    with retained_registry_column(registry, 'text' if text_column else 'jsonb'):
+        yield registry
+
+
 def document(collection, resource_id, root):
     entry = {'path': str(root), 'owner_id': resource_id}
     if collection == 'article':
@@ -30,12 +38,9 @@ def dependency_rows(connection):
 
 
 @pytest.mark.parametrize('text_column', [False, True])
-def test_registry_locations_and_dependency_rows_share_authoritative_transaction(tmp_path, text_column):
+def test_registry_locations_and_dependency_rows_share_authoritative_transaction(tmp_path, text_column, registry_column):
     from management_portal.resources.registry_store import registered_paths
     registry = get_registry_store()
-    if text_column:
-        with registry.database.transaction() as connection:
-            connection.execute('ALTER TABLE registry_documents ALTER COLUMN document_json TYPE TEXT USING document_json::text')
     expected = []
     with registry.database.transaction() as connection:
         with registry.writer(*COLLECTIONS, connection=connection) as writer:
@@ -94,7 +99,7 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
 
 
 @pytest.mark.parametrize('text_column', [False, True])
-def test_registry_upgrade_refreshes_dependencies_and_rolls_back_with_source(tmp_path, text_column):
+def test_registry_upgrade_refreshes_dependencies_and_rolls_back_with_source(tmp_path, text_column, registry_column):
     from management_portal.resources.directory_ownership_upgrade import upgrade_registry
     registry = get_registry_store()
     rid = 'article_999999999999'; path = tmp_path/'old-root';path.mkdir()
@@ -102,9 +107,6 @@ def test_registry_upgrade_refreshes_dependencies_and_rolls_back_with_source(tmp_
     legacy['roots'][0]['origin'] = 'created'
     # Seed retained legacy data through the authoritative writer before upgrade.
     # Do not grant a writer token around the production upgrade being tested.
-    if text_column:
-        with registry.database.transaction() as connection:
-            connection.execute('ALTER TABLE registry_documents ALTER COLUMN document_json TYPE TEXT USING document_json::text')
     with registry.writer('article') as writer:
         writer.put('article', rid, legacy)
     with registry.database.transaction() as connection:

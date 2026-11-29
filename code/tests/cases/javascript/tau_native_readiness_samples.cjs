@@ -34,6 +34,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   const menu = page.getByRole('dialog', {name: 'Menu', exact: true});
   await menu.waitFor({state: 'visible'});
   await menu.getByText(residentId, {exact: true}).waitFor({state: 'visible'});
+  await menu.getByRole('tab').and(menu.locator('#nodeDisplayTab')).click();
   await menu.getByRole('status').filter({hasText: sessionId}).waitFor({state: 'visible'});
   const copy = menu.getByRole('button', {name: /^(复制|Copy) Session ID$/});
   await copy.waitFor({state: 'visible'});
@@ -43,26 +44,29 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   const menuSession = await readResidentMenuSession(menu, {residentId});
   assert.equal(menuSession.ready, true, JSON.stringify(menuSession));
   assert.equal(menuSession.session_id, sessionId);
+  assert.equal((await readResidentMenuSession(menu, {residentId:childId})).ready, false);
+  await page.evaluate(() => { window.sampleCopied = []; PortalUI.copyText = async value => { sampleCopied.push(value); }; });
+  await copy.click();
+  assert.deepEqual(await page.evaluate(() => sampleCopied), [sessionId], 'native event copies the full opaque ID');
+  await menu.getByRole('tab').and(menu.locator('#nodeIdentityTab')).click();
+  const {readResidentMenuTitle}=require('../../../management_portal/test_framework/tau_evidence');
+  const {waitForEvidenceReady}=require('../../../management_portal/test_framework/tau_readiness_wait');
+  assert.ok((await readResidentMenuTitle(menu,{residentId,title:'Fixture Resident'})).ready);
+  assert.equal((await readResidentMenuTitle(menu,{residentId:childId,title:'Fixture Resident'})).ready,false);
   const deletionExplanation=await menu.getByRole('button',{name:'Delete node',exact:true})
     .getAttribute('data-portal-tooltip');
   assert.match(deletionExplanation,/Owned directories and their nested objects are permanently deleted according to resource ownership/);
   assert.match(deletionExplanation,/unrelated files in shared directories are preserved/);
   assert.match(deletionExplanation,/Conversations and execution traces are retained/);
   assert.doesNotMatch(deletionExplanation,/referenced Workspaces are retained/);
-  assert.equal((await readResidentMenuSession(menu, {residentId:childId})).ready, false);
-  await page.evaluate(() => { window.sampleCopied = []; PortalUI.copyText = async value => { sampleCopied.push(value); }; });
-  await copy.click();
-  assert.deepEqual(await page.evaluate(() => sampleCopied), [sessionId], 'native event copies the full opaque ID');
-  const {readResidentMenuTitle}=require('../../../management_portal/test_framework/tau_evidence');
-  const {waitForEvidenceReady}=require('../../../management_portal/test_framework/tau_readiness_wait');
-  assert.ok((await readResidentMenuTitle(menu,{residentId,title:'Fixture Resident'})).ready);
-  assert.equal((await readResidentMenuTitle(menu,{residentId:childId,title:'Fixture Resident'})).ready,false);
   await menu.getByRole('button',{name:'Rename',exact:true}).click();
   const titleInput=menu.getByRole('textbox',{name:'Resident name',exact:true});
   await titleInput.fill('Renamed native fixture');
   assert.equal((await readResidentMenuTitle(menu,{residentId,title:'Renamed native fixture'})).ready,false,
     'typing an unsaved name is not a committed display');
-  await menu.getByRole('button',{name:'Save name',exact:true}).click();
+  assert.equal((await readResidentMenuTitle(menu,{residentId,title:'Fixture Resident'})).ready,false,
+    'the visible rename form is not committed-title evidence');
+  await menu.getByRole('button',{name:'Save',exact:true}).and(menu.locator('#nodeIdentitySave')).click();
   const titleSamples=[];
   await waitForEvidenceReady(()=>readResidentMenuTitle(menu,{residentId,title:'Renamed native fixture'}),
     {record:row=>titleSamples.push(row),timeoutMs:5000});

@@ -24,8 +24,7 @@ let forked = false;
 let appearance = {language:'en'};
 const residentTitles=new Map();
 const deletedResidents = new Set();
-const runtimeState = () => ({work_state:'idle', execution_gate:graphReadinessSamples
-  ? {state:'unknown',reason:'execution_unavailable'} : {state:'open',reason:''}});
+const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} : {intake_state:'open'})});
 
 (async () => {
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
@@ -47,7 +46,7 @@ const runtimeState = () => ({work_state:'idle', execution_gate:graphReadinessSam
       if (u.pathname === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
       const makeResident = id => ({id, resident_id:id, lineage_id:lineageId,
         title:residentTitles.get(id) || (id === childId ? 'Fixture Child' : 'Fixture Resident'), owner:'fixture', backend:'codex', kind:'agent', x:id === childId ? 400 : 0, y:0,
-        ...(graphReadinessSamples ? {resident_state:{execution_gate:{state:'unknown',reason:'execution_unavailable'}}} : {})});
+        ...(graphReadinessSamples ? {resident_state:runtimeState()} : {})});
       const targetId = body?.arguments?.resident_id || u.searchParams.get('id') || residentId;
       if (deletedResidents.has(targetId) && (u.pathname.endsWith('/projection') || body?.instruction === 'GetConversation'))
         return route.fulfill({status:404,json:{code:'resident.deleted',error:'Resident deleted'}});
@@ -66,6 +65,7 @@ const runtimeState = () => ({work_state:'idle', execution_gate:graphReadinessSam
           lineages:[{lineage_id:lineageId,title:'Fixture Lineage',resident_id:residentId}]}] : [], user_residents: [] } };
       if (u.pathname.endsWith('/navigation-target')) result = resident;
       if (u.pathname.endsWith('/projection')) result = { resident_id: targetId, lineage_id: lineageId, resident, provider_session: {id: sessionId},
+        allows: {UpdateResident: readinessSamples && targetId === residentId},
         family_facade: targetId === 'resident_444444444444' ? {family_id:'fbi_sample',title:'Sample Family',nodes:[makeResident(residentId)]} : {}, chat_workspace: {
         schema: 'portal.chat_workspace.v3', target: { kind: 'resident', id: targetId, lineage_id: lineageId },
         title: resident.title, header: { title: resident.title, subtitle_parts: [

@@ -9,7 +9,6 @@ from management_common.database_time import instant
 from .contracts import ExecutionRequest, ExecutionResult, execution_timestamp
 from .scheduler_capacity import ActiveRequests, SchedulerCapacity
 from .scheduler_changes import SchedulerChanges
-from .scheduler_quota import SchedulerQuota
 from .scheduler_recovery import LeaseRecovery
 from .recovery_checkpoint import checkpoint_resumable
 from .scheduler_rows import (
@@ -28,13 +27,12 @@ class Leases:
     """Starts, heartbeats, events, checkpoints and outcomes of claimed executions."""
 
     def __init__(self, accounts: Any, *, changes: SchedulerChanges, capacity: SchedulerCapacity,
-                 quota: SchedulerQuota, active_requests: ActiveRequests, usage: TokenUsage,
+                 active_requests: ActiveRequests, usage: TokenUsage,
                  recovery: LeaseRecovery, views: SchedulerViews,
                  default_lease_seconds: int) -> None:
         self.accounts = accounts
         self.changes = changes
         self.capacity = capacity
-        self.quota = quota
         self.active_requests = active_requests
         self.usage = usage
         self.recovery = recovery
@@ -337,10 +335,6 @@ class Leases:
                     "capacity_key": current_key,
                     "changed": False,
                 }
-            if self.quota.quota_paused(connection, normalized):
-                connection.rollback()
-                return {"accepted": False, "capacity_key": current_key,
-                        "changed": False, "reason": "quota_reserve"}
             destination_count = 0
             for _active_id, active_request in self.active_requests.scheduling_requests(
                 connection, exclude=execution_id,

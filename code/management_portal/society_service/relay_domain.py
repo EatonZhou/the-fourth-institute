@@ -58,7 +58,7 @@ def visible_facade(resident_id, actor):
 
 
 def check_target(resident_id, member_id, actor):
-    """Read the target's intake and limiting account window without changing either."""
+    """Read the target's intake without changing either."""
     return target_status(visible_facade(resident_id, actor), member_id)
 
 
@@ -81,7 +81,7 @@ def target_status(facade, member_id):
 
 
 def _readiness(status, reason):
-    return {"status": status, "reason": reason, "remaining_percent": None}
+    return {"status": status, "reason": reason}
 
 
 def relay_message(resident_id, message_id, member_id, actor, *, notice=False,

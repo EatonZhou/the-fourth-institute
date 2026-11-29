@@ -123,7 +123,7 @@ def test_claude_backend_projects_provider_activity(
     monkeypatch.setattr(
         claude_backend,
         "shared_claude_client",
-        lambda: client,
+        lambda route: client,
     )
     request = ExecutionRequest.new(
         actor="sample_admin",

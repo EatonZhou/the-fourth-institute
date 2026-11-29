@@ -1,4 +1,7 @@
-"""HTTP contracts for review, skill, and article routes."""
+"""HTTP contracts for review, skill, and article routes.
+
+:module: workflow.article
+"""
 
 from types import SimpleNamespace
 from unittest.mock import ANY, Mock
@@ -68,7 +71,8 @@ def test_article_write_routes_need_contributor_not_only_viewer(monkeypatch):
 def test_article_files_get_uses_registered_route_and_session_actor(monkeypatch):
     """文章文件列表接口经注册路由以会话用户检查权限后返回文件"""
     require_resource = Mock()
-    listing = Mock(return_value={"files": ["main.tex"]})
+    first = {"entries": [{"path": "main.tex", "type": "file"}], "next_cursor": "next+page=", "truncated": True}
+    listing = Mock(return_value=first)
     monkeypatch.setattr(http_auth, "_get_session_username", lambda request: "alice")
     monkeypatch.setattr(web_resources, "_require_resource", require_resource)
     monkeypatch.setattr(http_responses, "_serve_json", lambda request, status, value: (status, value))
@@ -77,10 +81,31 @@ def test_article_files_get_uses_registered_route_and_session_actor(monkeypatch):
     route = _route("GET", "/api/articles/{article_id}/files")
     path = "/api/articles/article_0123456789ab/files"
     assert route.handler(SimpleNamespace(), urlparse(path), "ignored", route.template_params(path)) == (
-        200, {"files": ["main.tex"]},
+        200, first,
     )
     require_resource.assert_called_once_with("article_0123456789ab", "alice")
-    listing.assert_called_once_with("article_0123456789ab")
+    listing.assert_called_once_with("article_0123456789ab", cursor=None, limit=2500)
+
+    require_resource.reset_mock()
+    listing.reset_mock()
+    last = {"entries": [{"path": "references.bib", "type": "file"}], "next_cursor": None, "truncated": False}
+    listing.return_value = last
+    paged = urlparse(path + "?cursor=next%2Bpage%3D&limit=1")
+    assert route.handler(SimpleNamespace(), paged, "ignored", route.template_params(path)) == (200, last)
+    require_resource.assert_called_once_with("article_0123456789ab", "alice")
+    listing.assert_called_once_with("article_0123456789ab", cursor="next+page=", limit=1)
+
+    # A continuation still authenticates; revoked access cannot reuse a prior page.
+    require_resource.reset_mock()
+    listing.reset_mock()
+    require_resource.side_effect = PermissionError("article access revoked")
+    status, error = route.handler(SimpleNamespace(), paged, "ignored", route.template_params(path))
+    assert status == 403
+    assert error["code"] == "operation.forbidden"
+    assert error["message"] == "article access revoked"
+    assert error["commit_state"] == "not_committed"
+    require_resource.assert_called_once_with("article_0123456789ab", "alice")
+    listing.assert_not_called()
 
 
 def test_article_raw_get_keeps_media_response_and_resource_check(monkeypatch):

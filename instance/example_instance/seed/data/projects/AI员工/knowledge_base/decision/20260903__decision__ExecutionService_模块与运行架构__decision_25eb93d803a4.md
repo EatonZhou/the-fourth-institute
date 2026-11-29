@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 37
+  number: 38
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-24T09:40:25Z"
+  updated_at: "2026-11-29T10:37:25Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -224,7 +224,7 @@ SocietyService 决定业务上何时提交工作、何时请求取消、怎样�
 
 ## 执行账号
 
-ExecutionService 维护全部执行账号：账号目录、额度与余额读数、按账号的并发与发送间隔、Close 阈值和额度保护。Scheduler 按账号的容量键限制并发，AccountMonitor 定时读取额度，额度不足时暂停这个账号上的自动工作。完整规则和 `accounts.*` 接口见 decision_d40f59f5508f。
+ExecutionService 维护账号目录、额度与余额观察、并发、发送间隔及 Close 设置。AccountMonitor 提供带时间和完整性的样本，Society 在后台维护关联 Resident 的持久 intake。Scheduler 按容量键执行并发与间隔限制。完整账号规则和 accounts.* 接口见 decision_d40f59f5508f 所指正式正文。
 
 ## 相邻 Design
 

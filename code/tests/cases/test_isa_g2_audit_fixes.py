@@ -46,7 +46,7 @@ def test_restart_read_reports_the_actual_restart(monkeypatch):
             accepted = resident_domain.restart_resident_session(record["resident_id"], "alice", {})
             result = residents.get_session_restart(invocation("GetSessionRestart", resident_id=record["resident_id"]))
             assert result["restart_id"] == accepted["restart_id"]
-            assert result["status"] == "accepted"
+            assert result["status"] == accepted["status"] == "completed"
             assert result["source_session"] == accepted["source"]
             assert result["target_session"] == accepted["target"]
     finally:
@@ -56,13 +56,13 @@ def test_restart_read_reports_the_actual_restart(monkeypatch):
             delattr(execution_port, name)
 
 
-@pytest.mark.parametrize("mode", ["full", "compacted", "recent-5", "recent-10"])
+@pytest.mark.parametrize("mode", ["full", "compacted", pytest.param(5, id="recent-5"), pytest.param(10, id="recent-10")])
 def test_fork_rejects_a_different_context_source_outside_message_mode(mode):
     """非 message 模式的 Fork 拒绝指定其他 Resident 作为 context 来源"""
     with pytest.raises(ValueError, match="context_source_resident_id"):
         lineage_branch_transitions.create_derived_resident(
             "resident_aaaaaaaaaaaa",
-            {"mode": mode, "context_source_resident_id": "resident_bbbbbbbbbbbb"},
+            {**({"mode": "recent", "recent_rounds": mode} if isinstance(mode, int) else {"mode": mode}), "context_source_resident_id": "resident_bbbbbbbbbbbb"},
             "CASE-A", "lineage_000000000001", resident_authority=mock.Mock(),
         )
 

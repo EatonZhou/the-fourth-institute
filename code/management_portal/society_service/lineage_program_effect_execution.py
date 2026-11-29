@@ -203,6 +203,11 @@ def _family_note_context(
         or key in {"summary_rollup", "memory_rollup"} and event_type == "time.reached"
     )
     if summary_event:
+        current = family_familize.find_record(facade) or {}
+        role = current.get("family") or {}
+        if (current.get("deleted_at") or current.get("lineage_id") != lineage_id
+                or role.get("role") != "facade" or role.get("family_id") != block["id"]):
+            return context
         if instruction == "GetFacadeSummaryInputs" and resident_id == facade:
             return replace(context, caller=facade)
         if (instruction == "ListResidentStates" and arguments.get("resident_ids") == [roles["steward"]]

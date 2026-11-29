@@ -125,6 +125,9 @@ class PortalSlashCommandsTest(unittest.TestCase):
             "/fast",
             "/permissions",
             "/compact",
+            "/rename",
+            "/archive",
+            "/unarchive",
             "/portal-help",
             "/portal-tokens",
         ])
@@ -137,9 +140,9 @@ class PortalSlashCommandsTest(unittest.TestCase):
             backend: [item["command"] for item in slash_commands.slash_command_catalog(backend=backend)]
             for backend in ("claude", "kimi", "dsh", "unregistered")
         }, {
-            "claude": ["/status", "/model", "/permissions", "/compact", *portal],
+            "claude": ["/status", "/model", "/permissions", "/compact", "/checkpoints", "/rewind", *portal],
             "kimi": ["/status", "/model", "/permissions", "/compact", *portal],
-            "dsh": ["/status", "/model", "/compact", *portal],
+            "dsh": ["/status", "/model", "/compact", "/goal", *portal],
             "unregistered": portal,
         })
 

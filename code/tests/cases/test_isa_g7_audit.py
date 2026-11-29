@@ -173,18 +173,21 @@ def test_unversioned_resource_updates_remain_available(monkeypatch):
 
 
 def test_resource_type_only_lists_executable_declared_actions(monkeypatch):
-    """GetResourceType 只列出已声明且可执行的操作及其说明"""
-    monkeypatch.setattr(isa, "_service", lambda: SimpleNamespace(
-        capabilities=lambda kind: {"actions": ["ssh.test", "undeclared"]},
-        resource_types=SimpleNamespace(
-            get=lambda kind: {"type": kind, "installed": True, "enabled": True, "version": 1},
-            identity=SimpleNamespace(declaration=lambda kind: {"type": kind}),
-        ),
-        _index=lambda: SimpleNamespace(type_counts=lambda: {}),
-    ))
-    actions = isa.get_resource_type(invoke("GetResourceType", {"resource_type": "device"}))["actions"]
-    assert [a["action"] for a in actions] == ["ssh.test"]
-    assert actions[0]["description"] and actions[0]["mutates"] is False
+    """设备类型公开可执行的变更合同，SSH 检查由具名只读指令声明。"""
+    from management_portal.resources import ResourceService
+    from management_portal.resources.providers import device
+
+    service = ResourceService(
+        mutation_provider_loader=device.install_mutation_provider,
+        index_provider=SimpleNamespace(type_counts=lambda: {}, supports_type=lambda _: False),
+    )
+    monkeypatch.setattr(isa, "_service", lambda: service)
+    result = isa.get_resource_type(invoke("GetResourceType", {"resource_type": "device"}))
+    assert result["registerable"] and result["updatable"] and result["unregisterable"]
+    assert result["contracts"] == {"register": device.REGISTER_CONTRACT, "update": device.UPDATE_CONTRACT}
+    assert "actions" not in result
+    check = catalog.declaration("CheckDeviceSsh")
+    assert check.description and check.mutates is False
 
 
 def test_avatar_size_is_rejected_before_upload_is_created(tmp_path, monkeypatch):
@@ -239,6 +242,9 @@ def test_user_rows_ask_update_user_for_their_edit_button(monkeypatch):
     """
     from management_portal import permission_system
 
+    from management_portal.permission_system import administrators
+
+    monkeypatch.setattr(administrators, "is_administrator", lambda actor: actor == "admin")
     asked = []
 
     def permitted_ids(actor, instruction, parameter, ids):
@@ -246,23 +252,25 @@ def test_user_rows_ask_update_user_for_their_edit_button(monkeypatch):
         return {"alice"}
 
     monkeypatch.setattr(permission_system, "permitted_ids", permitted_ids)
-    rows = web_isa.with_user_allows("alice", [{"username": "alice"}, {"username": "bob"}])
-    assert [row["allows"] for row in rows] == [{"UpdateUser": True}, {"UpdateUser": False}]
-    assert asked == [("alice", "UpdateUser", "user_id", ["alice", "bob"])]
+    for actor, admin in [("alice", False), ("admin", True)]:
+        rows = web_isa.with_user_allows(actor, [{"username": "alice"}, {"username": "bob"}])
+        assert [row["allows"] for row in rows] == [
+            {"UpdateUser": editable, "UpdateUserStatus": admin, "UpdateUserCategory": admin}
+            for editable in (True, False)
+        ]
+    assert asked == [(actor, "UpdateUser", "user_id", ["alice", "bob"]) for actor in ("alice", "admin")]
 
 
 def test_rejected_account_change_does_not_write_avatar(monkeypatch):
     """UpdateUser 的账号变更被拒绝时不写入同一请求中的头像
 
     :module: platform.core"""
-    def reject(*args):
-        raise ValueError("invalid account transition")
-    monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(
-        _require_authenticated_actor=lambda actor: actor, _admin_access_action=reject))
+    monkeypatch.setattr(web_isa, "web", lambda _: pytest.fail("invalid fields reached account backend"))
     monkeypatch.setattr(web_isa, "_set_avatar", lambda *a: pytest.fail("rejected request wrote avatar"))
-    with pytest.raises(ValueError, match="invalid account transition"):
+    with pytest.raises(InstructionError) as error:
         web_isa.update_user(invoke("UpdateUser", {"user_id":"alice",
             "changes": {"status": "disabled", "avatar": {"sprite_index": 2}}}))
+    assert error.value.code == "instruction.invalid_arguments"
 
 
 def test_admitted_avatar_update_targets_only_the_requested_user(tmp_path, monkeypatch):
@@ -272,12 +280,16 @@ def test_admitted_avatar_update_targets_only_the_requested_user(tmp_path, monkey
     from management_portal.user_avatar import user_avatar_store
     store = user_avatar_store()
     monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(_require_authenticated_actor=lambda actor: actor))
-    monkeypatch.setattr(web_isa, "_access", lambda: SimpleNamespace(user=lambda name: {"username": name}))
+    checked = []
+    monkeypatch.setattr(web_isa, "_access", lambda: SimpleNamespace(
+        user=lambda name: {"username": name}, require_revision=checked.append,
+    ))
     result = web_isa.update_user(invoke("UpdateUser", {"user_id":"alice", "changes": {"avatar": {"sprite_index": 3}}}))
     assert result["user"]["avatar"]["sprite_index"] == 3
     peer = web_isa.update_user(invoke("UpdateUser", {"user_id":"bob", "changes": {"avatar": {"sprite_index": 4}}}))
     assert peer["user"]["avatar"]["sprite_index"] == 4
     assert store.get("alice")["sprite_index"] == 3
+    assert checked == [None, None]
 
 
 def test_invalid_recovery_email_does_not_write_avatar(monkeypatch):
@@ -296,6 +308,9 @@ def test_selected_disk_is_in_declared_result_array(monkeypatch):
     """GetDeviceStatus kind=disk 按 device_id 查询时结果仍放在声明的 devices 数组中"""
     from management_portal import agent_status_backend
     disk = {"resource_id": "device_aaaaaaaaaaaa", "status": "ok", "filesystems": [{"used_bytes": 10}]}
+    from management_portal.permission_system import administrators
+
+    monkeypatch.setattr(administrators, "is_administrator", lambda actor: actor == "admin")
     asked = []
     monkeypatch.setattr(agent_status_backend, "get_disk_resource_status", lambda **k: asked.append(k) or disk)
     result = web_isa.get_device_status(invoke("GetDeviceStatus", {"kind": "disk", "device_id": disk["resource_id"]}))

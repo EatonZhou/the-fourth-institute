@@ -1,4 +1,7 @@
-"""Local IPC contract: byte streams, private rendezvous, ownership and auth."""
+"""Local IPC contract: byte streams, private rendezvous, ownership and auth.
+
+:module: platform.core
+"""
 import asyncio
 import json
 import socket
@@ -96,7 +99,8 @@ listenLocal(a,logical);a.on('listening',()=>{
     b.close(()=>{if(fs.existsSync(logical))throw new Error('endpoint leaked');});
   }));
 });
-''', str(NODE_HELPER), str(root/'ipc')], capture_output=True, timeout=10)
+''', str(NODE_HELPER), str(root/'ipc')], capture_output=True, timeout=10,
+        env={**os.environ, 'PORTAL_PYTHON': sys.executable})
     assert result.returncode == 0, result.stderr.decode()
     assert list(root.iterdir()) == []
 

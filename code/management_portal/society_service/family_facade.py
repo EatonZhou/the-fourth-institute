@@ -203,21 +203,17 @@ def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
         }
     with get_lineage_data_store().database.read() as connection:
         roster = family_storage.roles_of(connection, family_id)
-    from . import resident_catalog, resident_execution_gate
+    from . import resident_catalog
     from .family_owners import recipients
     role_ids = roster["router"] + roster["steward"]
     role_records = {r["resident_id"]: r for r in resident_catalog.get_catalog().get_many(role_ids)}
-    gates = resident_execution_gate.project_states({
-        rid: {"state": {"intake_state": resident_record_domain.resident_intake_state(record)}}
-        for rid, record in role_records.items()
-    }, resident_records=role_records)
     has_contact = bool(recipients(facade, creator_only=True))
     roles = []
     for role in ("router", "steward"):
         for resident_id in roster[role] or [""]:
             record = role_records.get(resident_id) or {}
             from .family_quota import role_availability
-            availability = (role_availability(record, execution_gate=gates[resident_id]["state"]["execution_gate"])
+            availability = (role_availability(record)
                             if record else {"status": "unavailable", "reason": "角色不存在"})
             roles.append({"resident_id": resident_id, "title": str(record.get("title") or resident_id or role), "role": role,
                           "availability": availability})
@@ -821,6 +817,36 @@ ROUTING_STATE = "routing"
 INFO_MARKS = ("held_info", "released_with", "held_info_steward")
 
 
+def _pending_review_views(facade, review_candidates, held, repository):
+    from . import resident_message_contract, trigger_paths
+
+    facade_id = resident_lineage.resident_id(facade)
+    family_id = facade_configuration(facade).get("family_id")
+    views = trigger_paths.family_review_progress(
+        resident_lineage.lineage_id(facade), family_id, facade_id, review_candidates,
+    ) if review_candidates and family_id else {}
+    reviews, scopes = held.get("requests") or {}, held.get("scope_requests") or {}
+    notices = {}
+    for mid in review_candidates:
+        if (scopes.get(mid) or {}).get("status") == "waiting":
+            views[mid] = {"state": "scope_review"}
+        elif (review := reviews.get(mid) or {}).get("status") == "waiting":
+            views[mid] = {"state": "quota_review", "resident_id": review["member_id"],
+                          "quota_remaining_percent": review.get("quota_remaining_percent"),
+                          "steward_message_id": resident_message_contract.derived_message_identity(
+                              "family-quota-review", facade_id, mid)}
+        if view := views.get(mid):
+            notice = view.pop("steward_message_id", None)
+            if notice and view["state"] == "quota_review":
+                notices[mid] = notice
+    steward = family_steward_id(facade) if notices else ""
+    if steward:
+        observed = repository.input_statuses_by_id([(steward, notice) for notice in notices.values()])
+        for mid, notice in notices.items():
+            views[mid]["review_task_state"] = observed.get((steward, notice), {}).get("state", "")
+    return views
+
+
 def project_messages(
     facade: Mapping[str, Any], messages: list[Any], *, input_states: Mapping[str, str] | None = None,
 ) -> list[Any]:
@@ -837,7 +863,6 @@ def project_messages(
     held = get_lineage_data_store().family_quota_reviews.by_keys([facade_id]).get(facade_id, {})
     from . import family_recovery
     recoveries = family_recovery.records(facade)
-    reviews, scopes = held.get("requests") or {}, held.get("scope_requests") or {}
     repository = resident_conversation_stream.get_repository()
     states = dict(input_states or {})
     unlinked = [(facade_id, str(message["message_id"])) for message in messages
@@ -854,14 +879,10 @@ def project_messages(
     selected = {str(message.get("message_id") or ""): links[str(message["message_id"])]
                 for message in messages if isinstance(message, dict) and message.get("role") == "user"
                 and str(message.get("message_id") or "") in links}
-    from . import trigger_paths
     review_candidates = [m["message_id"] for m in messages if isinstance(m, dict) and m.get("role") == "user"
                          and states.get(m.get("message_id")) == "queued" and m["message_id"] not in links
                          and m["message_id"] not in recoveries and not any(m.get(mark) for mark in INFO_MARKS)]
-    family_id = facade_configuration(facade).get("family_id")
-    script_reviews = trigger_paths.family_review_progress(
-        resident_lineage.lineage_id(facade), family_id, facade_id, review_candidates,
-    ) if review_candidates and family_id else {}
+    review_views = _pending_review_views(facade, review_candidates, held, repository)
     projected = _relay_views(selected, repository, members)
     result: list[Any] = []
     shared_replies: dict[tuple[str, str], dict[str, Any]] = {}
@@ -884,15 +905,8 @@ def project_messages(
                     state_details.get((facade_id, message_id), {}).get("error") or {}}
                 continue
             if (input_states or {}).get(message_id) == "queued" and not any(message.get(mark) for mark in INFO_MARKS):
-                review = reviews.get(message_id) or {}
-                if (scopes.get(message_id) or {}).get("status") == "waiting":
-                    # No member's duties cover it: the steward is deciding who takes it.
-                    message["relay"] = {"state": "scope_review"}
-                elif review.get("status") == "waiting":
-                    message["relay"] = {"state": "quota_review", "resident_id": review["member_id"],
-                                        "quota_remaining_percent": review.get("quota_remaining_percent")}
-                elif message_id in script_reviews:
-                    message["relay"] = script_reviews[message_id]
+                if message_id in review_views:
+                    message["relay"] = review_views[message_id]
                 elif _unavailable_handoff(facade, message):
                     message["relay"] = {"state": "failed", "error": {"message": "原卡片的发出成员已不可用，未重新路由"}}
                 elif direct := direct_member(facade, message):
@@ -1356,6 +1370,12 @@ def _relay_views(
                        and rounds[(rid, mid)]["input_state"].get("state") == "queued"}
     waiting_reviews = (get_lineage_data_store().family_quota_reviews.by_keys(waiting_facades)
                        if waiting_facades else {})
+    waiting_inputs = {}
+    for _, (rid, mid) in batch.holders.values():
+        if rid in waiting_facades and rounds[(rid, mid)]["input_state"].get("state") == "queued":
+            waiting_inputs.setdefault(rid, set()).add(mid)
+    pending_reviews = {rid: _pending_review_views(batch.record(rid), mids, waiting_reviews.get(rid, {}), repository)
+                       for rid, mids in waiting_inputs.items()}
     hold_targets = {(rid, str(rounds[(rid, mid)]["input_state"].get("grouped_into_message_id") or mid))
                     for _, (rid, mid) in batch.holders.values()
                     if rounds[(rid, mid)]["input_state"].get("state") == "queued"}
@@ -1387,12 +1407,9 @@ def _relay_views(
             relay["reassigned_from"] = [{"resident_id": item, **batch.member_view(item)} for item in moved if item]
         if members is not None and state in {"queued", "running"}:
             relay.update(input_progress(repository, member_id, group_id or member_message_id, state, members))
-        if member_id in waiting_reviews:
-            held = waiting_reviews[member_id]
-            if ((held.get("scope_requests") or {}).get(member_message_id) or {}).get("status") == "waiting":
-                relay["state"] = "scope_review"
-            elif (review := (held.get("requests") or {}).get(member_message_id) or {}).get("status") == "waiting":
-                relay.update(state="quota_review", quota_remaining_percent=review.get("quota_remaining_percent"))
+        if review_view := pending_reviews.get(member_id, {}).get(member_message_id):
+            # Controls refer to the request on its holding facade.
+            relay.update({key: value for key, value in review_view.items() if key != "resident_id"})
         result[message_id] = relay, round_["replies"]
     return result
 

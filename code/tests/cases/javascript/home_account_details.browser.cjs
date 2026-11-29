@@ -62,7 +62,14 @@ const results = [];
       await page.click('#trigger');
 
       async function check(label) {
-        await page.waitForTimeout(80);
+        // WebKit can apply the CSS width before running the resize frame that
+        // repositions the popover. Wait for that frame's viewport limits.
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('#account-details');
+          const viewport = document.documentElement;
+          return panel.style.maxWidth === `${Math.max(120, viewport.clientWidth - 16)}px`
+            && panel.style.maxHeight === `${Math.max(120, viewport.clientHeight - 16)}px`;
+        });
         const geometry = await page.evaluate(() => {
           const panel = document.querySelector('#account-details');
           const bounds = panel.getBoundingClientRect();
@@ -79,7 +86,7 @@ const results = [];
             overflow:body.scrollWidth-body.clientWidth,footerBottom:footer.bottom,footerTop:footer.top,
             bodyBottom:body.getBoundingClientRect().bottom,overlaps};
         });
-        assert(geometry.left>=0 && geometry.right<=geometry.width && geometry.top>=0 && geometry.bottom<=geometry.height, `${label}: outside viewport`);
+        assert(geometry.left>=0 && geometry.right<=geometry.width && geometry.top>=0 && geometry.bottom<=geometry.height, `${engine.name()} ${label}: outside viewport ${JSON.stringify(geometry)}`);
         assert(geometry.overflow<=1, `${label}: horizontal overflow`);
         assert(geometry.bodyBottom<=geometry.footerTop+1 && geometry.footerBottom<=geometry.bottom+1, `${label}: footer obscured`);
         assert(geometry.overlaps.every(row=>row.aligned && row.separated), `${label}: inputs and save buttons misaligned ${JSON.stringify(geometry.overlaps)}`);

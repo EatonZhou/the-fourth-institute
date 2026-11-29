@@ -1,12 +1,15 @@
+"""
+:module: resource.service
+"""
 from types import SimpleNamespace
 
 from management_portal.http_portal_session import PortalSessionHttp
 
 
 def test_resource_type_page_access_uses_separate_read_and_write_permissions(monkeypatch):
-    """资源类型管理入口分别取得查看与修改权限。
+    """资源类型管理入口分别取得查看与启停权限。
 
-    共享 viewer 可以读取类型目录，但没有 Portal 运维 admin 时不可修改；页面身份接口保留两个独立判定。
+    共享 viewer 可以读取类型目录，但没有 Portal 运维 admin 时不可启停；页面身份接口保留两个独立判定。
 
     :module: resource.service
     :design: decision_355ed742bca5
@@ -14,19 +17,24 @@ def test_resource_type_page_access_uses_separate_read_and_write_permissions(monk
     """
     from management_portal import permission_system
 
-    monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: actor == "reader" and instruction == "ListResourceTypes")
+    allowed = {"reader": {"ListResourceTypes"}, "operator": {"ListResourceTypes", "SetResourceTypeEnabled"}, "visitor": set()}
+    current = {"actor": "reader"}
+    monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: instruction in allowed[actor])
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
     monkeypatch.setattr(permission_system, "mode", lambda: "par")
     http = PortalSessionHttp(
         respond=lambda request, status, payload: payload, exception_response=None, read_json=None,
-        session_actor=lambda request: "reader", access=lambda: SimpleNamespace(user=lambda actor: {}),
+        session_actor=lambda request: current["actor"], access=lambda: SimpleNamespace(user=lambda actor: {}),
         avatar=lambda actor: None, deployment="dev", build_id="",
         preferences=lambda actor: {}, set_preferences=None, conversation_payload=None, workspace_adapter=None,
     )
-    flags = http.me(None, None, "")["access"]["allows"]
-    assert flags["ListResourceTypes"] is True
-    assert flags["UpdateResourceType"] is False
-    assert flags["CreateUser"] is False
+    for actor in allowed:
+        current["actor"] = actor
+        flags = http.me(None, None, "")["access"]["allows"]
+        assert flags["ListResourceTypes"] is (actor != "visitor")
+        assert flags["SetResourceTypeEnabled"] is (actor == "operator")
+        assert "UpdateResourceType" not in flags
+        assert flags["CreateUser"] is False
 
 
 def test_resource_type_details_keep_original_declaration_apart_from_capabilities(monkeypatch):

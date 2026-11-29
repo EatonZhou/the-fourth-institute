@@ -1,4 +1,7 @@
-"""Account directory reads through the real local service and isolated PG."""
+"""Account directory reads through the real local service and isolated PG.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -100,7 +103,7 @@ def test_real_service_builds_once_for_mixed_routes(catalog, monkeypatch, count):
     routes = [("codex", ""), ("codex", "two"), ("claude", ""),
               ("claude", "batch_deepseek"), ("provider_api", "batch_api"),
               ("provider_api", "batch_missing"), ("provider_api", "batch_disabled")]
-    expected = ["codex_one", "codex_two", "batch_native", "batch_deepseek", "batch_api", "other", "batch_disabled"]
+    expected = ["other", "codex_two", "other", "batch_deepseek", "batch_api", "other", "batch_disabled"]
     ids = populate(count, routes=routes)
     counts = count_reads(monkeypatch)
     start = time.perf_counter()
@@ -115,7 +118,7 @@ def test_real_service_builds_once_for_mixed_routes(catalog, monkeypatch, count):
 
 def test_one_request_shares_accounts_across_authorized_candidate_pages(catalog, monkeypatch):
     """同次请求跨候选分页共享账号且过滤不可见会话"""
-    ids = populate(6, hidden={1, 3, 5})
+    ids = populate(6, hidden={1, 3, 5}, routes=[("codex", "one")])
     counts = count_reads(monkeypatch)
     first = activity(page_size=2)
     assert [r["resident_id"] for r in first["residents"]] == [ids[0], ids[2]]
@@ -135,7 +138,15 @@ def test_one_request_shares_accounts_across_authorized_candidate_pages(catalog, 
 
 def test_next_request_refreshes_automatic_candidates_and_disabled_configuration(catalog, monkeypatch):
     """后续请求重新选择可用账号并刷新禁用状态"""
-    ids = populate(2, routes=[("codex", ""), ("provider_api", "batch_api")])
+    ids = populate(2, routes=[("codex", "one"), ("provider_api", "batch_api")])
+    from management_portal.execution import account_selection
+    store = resident_catalog.get_catalog().state_store
+    record = store.resident_record(ids[0])
+    record["execution_settings"] = {**(record.get("execution_settings") or {}), "account_selection": "auto"}
+    store.put_resident_record(ids[0], record, commit_configuration=True)
+    samples = [{"account_id": "codex_" + route, "provider": "codex", "kind": "subscription_login",
+                "enabled": True} for route in ("one", "two")]
+    monkeypatch.setattr(account_selection, "observations", lambda: samples)
     counts = count_reads(monkeypatch)
     first = activity(resident_ids=ids)["residents"]
     assert [r["account_id"] for r in first] == ["codex_one", "batch_api"]

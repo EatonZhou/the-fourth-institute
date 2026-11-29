@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 41
+  number: 42
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T15:43:50Z"
+  updated_at: "2026-11-29T07:14:52Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -66,7 +66,7 @@ HTTP 路由将同一个已认证 actor 传给 Society、Resident、Workspace、�
 ## Lineage 客户端
 
 - **每项 Lineage 修改都是一条具名指令。** 例如修改元数据调用 `UpdateLineage`，在画布上新建节点调用 `CreateResident`，从节点 Fork 调用 `ForkResident`，批量删除选中的对象调用 `ApplyLineageChanges`，组件、连线、运行控制和工作区交接分别调用对应的 Lineage 定义与运行指令（decision_4637ca4a69e2、decision_68215b3a825b）。指令经 `PortalInstructionClient` 提交到 `/api/instructions/execute`（decision_daba6706a788）。
-- **图修改默认返回指令结果与重读的 Lineage。** `mutate` 默认在指令完成后用 `GetLineage` 重读，把结果放在 `lineage` 字段中；删除 Lineage、跨 Lineage 移动等明确指定 `reload: false` 的操作直接返回指令结果，布局更新也有独立回执。已提交后重读失败时，错误保留 `committedMutation` 中的指令名和结果，页面据此区分写入成功与刷新失败，不重放已完成的写入。
+- **图修改默认返回指令结果与重读的 Lineage。** `mutate` 默认在指令完成后用 `GetLineage` 重读，把结果放在 `lineage` 字段中；删除 Lineage、跨 Lineage 移动等明确指定 `reload: false` 的操作直接返回指令结果，布局更新也有独立回执。已提交后重读失败时，错误保留 `committedMutation` 中的指令名和结果，页面据此区分写入成功与刷新失败，不重放已完成的写入。Lineage 定义读取按 Function Block ID 稳定排列 `function_blocks`。相同定义重复读取时，数据库返回行的物理顺序不改变刷新签名。
 - **定义修改携带所读版本。** 客户端记录 `GetLineage.result.lineage.revision`；HATG 面板优先使用当前显示的定义版本。组件、连线和 Function Block 的整份配置编辑保留表单读取时的版本，即使保存排队或后台重读，也不把旧草稿配上新版本。`mutate` 把此版本放在调用顶层的 `expected_version`；迁移可按来源与目标 Lineage 传入已经读到的版本映射。未读到版本时不虚构版本。`CreateResident` 新建身份在服务端锁内追加，客户端默认不补定义版本；调用方显式提供 `expected_version` 时仍传递。准备、运行、运行状态及全局 Function Block 操作不使用定义版本前提，布局的 `layout_revision` 也不用于定义比较。
 - **冲突只刷新，不重放修改。** 定义操作返回 `instruction.conflict` 后，客户端重新读取相关 Lineage，保留错误码和版本细节，将新图交给页面并提示本次未保存。HATG Inspector 展示重新读取的配置；仍打开的 Function Block 编辑对话框保留原版本，须重新打开后编辑。重读失败时显示刷新失败，原冲突继续以 Promise 拒绝返回。任何冲突都不自动用新版本重试写入。
 - **每次修改都带幂等键。** 调用方在参数中提供 `idempotency_key` 时使用它；否则客户端为这次操作生成一个带操作前缀的随机键。页面因网络失败重试同一操作时沿用原键，服务端只执行一次。待投递调用的修改总是使用新键。

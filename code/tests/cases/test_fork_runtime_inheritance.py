@@ -1,4 +1,7 @@
-"""Fork inherits source policy and trace with target Provider/account settings."""
+"""Fork inherits source policy and trace with target Provider/account settings.
+
+:module: operations.runtime
+"""
 from __future__ import annotations
 
 import pytest
@@ -128,7 +131,7 @@ def test_fork_caller_does_not_change_source_permissions() -> None:
 
 
 @pytest.mark.parametrize("provider", ["claude", "kimi", "dsh", "opencode", "provider_api"])
-@pytest.mark.parametrize("mode", ["full", "recent-5"])
+@pytest.mark.parametrize("mode", ["full", "recent"])
 def test_cross_provider_fork_keeps_trace_and_uses_target_account(resident_record, monkeypatch, provider, mode):
     """跨 Provider 分叉保留上下文轨迹并使用目标账号"""
     from management_portal.ai_provider_registry import AIProviderRegistry
@@ -173,7 +176,7 @@ def test_cross_provider_fork_keeps_trace_and_uses_target_account(resident_record
     assert child["backend_route_id"] == account.route_id
     assert resident_backend.execution_backend(child) == provider
     settings = resident_runtime_domain.read_resident_runtime_settings(child)
-    assert settings["backend"] == provider
+    assert "backend" not in settings
     assert settings["model"] == ("dsh-model" if provider == "provider_api" else f"{provider}-model")
     assert settings["reasoning_effort"] == ""
     assert resident_runtime_domain.read_resident_runtime_settings(resident_record) == source_settings
@@ -190,7 +193,8 @@ def test_cross_provider_fork_keeps_trace_and_uses_target_account(resident_record
         monkeypatch.setattr(execution, "resident_system_instructions", lambda *a: SystemInstructions())
         prepared = execution._portable_context_execution(child, {"actor": "CASE-A", "raw_message": "Continue"})
         request = execution._build_resident_execution_request(child, prepared)
-        assert any("Keep the cross-provider marker" in msg["content"] for msg in request.runtime_options["messages"][:-1])
+        assert any(msg["role"] == "user" and {"type": "input_text", "text": "Keep the cross-provider marker"} in msg["content"]
+                   for msg in request.runtime_options["messages"][:-1])
         assert request.runtime_options["messages"][-1] == {"role": "user", "content": "Continue"}
         assert request.provider == account.route_id
 
@@ -221,3 +225,47 @@ def test_compacted_fork_checks_target_provider_before_creating(resident_record):
     record_session_turn(resident_record)
     with pytest.raises(ValueError, match="目标 Provider kimi 不支持压缩继承"):
         backend.create_resident_compacted_context_fork(resident_record["resident_id"], "CASE-A", provider="kimi")
+
+@pytest.mark.parametrize("target", ["claude", "kimi", "opencode", "provider_api"])
+def test_cross_provider_inheritance_clears_native_values_before_target_merge(monkeypatch, target):
+    from copy import deepcopy
+    from management_portal.society_service import resident_fork_domain
+    from management_portal.execution.provider_catalog import AGENT_PROVIDERS
+    original = {"model": "source-model", "reasoning_effort": "xhigh", "service_tier": "priority",
+        "collaboration_mode": "plan", "backend_options": {"source-option": "value"},
+        "permission_preset": "full-access", "allow_subagents": True,
+        "prompt_context": {"system_prompt": "Keep instruction", "messages": [{"role": "user", "content": "source history"}]}}
+    before = deepcopy(original)
+    # This domain consumes the runtime owner's already effective settings.
+    def source_settings(value, *, backend):
+        assert backend == "codex"
+        return deepcopy(value)
+
+    monkeypatch.setattr(resident_runtime_settings, "effective_settings", source_settings)
+    monkeypatch.setattr(resident_runtime_domain, "read_resident_runtime_settings", lambda _: original)
+    monkeypatch.setattr(resident_runtime_domain, "resident_runtime_defaults", lambda _: {})
+    monkeypatch.setattr(resident_runtime_domain, "derived_resident_runtime_defaults", lambda *a, **k: {})
+    received = {}
+    class Merged(Exception):
+        pass
+    def merge(source, defaults, **options):
+        assert options["backend"] == target
+        received.update(source)
+        raise Merged()
+    monkeypatch.setattr(resident_runtime_domain, "fork_runtime_settings", merge)
+    with pytest.raises(Merged):
+        resident_fork_domain.inherit_derived_resident_runtime_from_source({}, {"backend": target},
+            {"backend": "codex"}, None, "CASE-A", "2026-11-29T00:00:00Z")
+    assert not ({"model", "reasoning_effort", "service_tier", "collaboration_mode", "backend_options"} & received.keys())
+    assert received["prompt_context"] == {"system_prompt": "Keep instruction"}
+    definition = AGENT_PROVIDERS.get(target)
+    if definition:
+        capabilities = definition.runtime_capabilities()
+        expected = resident_runtime_settings.carried_permission_preset("full-access", capabilities["permission_presets"])
+        assert received.get("permission_preset") == (expected or None)
+        if "subagents" not in capabilities["harness_capabilities"]:
+            assert received["allow_subagents"] is False
+    else:
+        assert "permission_preset" not in received
+        assert received["allow_subagents"] is False
+    assert original == before

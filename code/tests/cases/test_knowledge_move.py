@@ -364,29 +364,57 @@ def test_nested_owners_require_own_migration(relocation, child):
     sync.assert_not_called()
 
 
+@pytest.mark.parametrize("column_type", ["text", "jsonb"])
 @pytest.mark.parametrize("nested_owner", [False, True])
-def test_text_registry_storage_preserves_move_and_nested_owner_checks(relocation, nested_owner):
+def test_text_registry_storage_preserves_move_and_nested_owner_checks(relocation, nested_owner, column_type):
     source, payload, _create, _permissions, sync = relocation
     registry = get_registry_store()
+    from management_common import directory_dependencies as deps
+    from management_portal.resources.registry_directory_records import GUARD_CONDITION
+    from tests.cases.registry_history_support import retained_registry_column
+    # A full shard retains the real installed guard and its cached JSONB plan.
+    # Prime it before switching the column, rather than testing an empty schema.
     with registry.database.transaction() as connection:
-        connection.execute(
-            f'ALTER TABLE "{registry.database.schema}".registry_documents '
-            'ALTER COLUMN document_json TYPE TEXT USING document_json::text'
-        )
-    if nested_owner:
-        with registry.writer("repo") as writer:
-            writer.put("repo", "repo_0123456789ab", {"checkouts": [{
-                "path": str(source.parent / KNOWLEDGE_ID / "history"),
-            }]})
-        with pytest.raises(ValueError, match="independently registered"):
-            invoke(payload)
-        assert current() == source and source.exists()
-        sync.assert_not_called()
-    else:
-        result = invoke(payload)
-        assert result["status"] == "completed" and result["projected"]
-        assert not source.exists() and current().exists()
-        assert _yaml_front_matter(current().read_text())["project"] == "Destination"
+        deps.initialize(connection)
+        deps.install_source_guard(connection, table='"' + registry.database.schema + '".registry_documents',
+            kind='resource', key="collection || ':' || {row}.document_id",
+            watched=['collection', 'document_id', 'document_json'], condition=GUARD_CONDITION)
+    with registry.writer('knowledge') as writer:
+        writer.put('knowledge', KNOWLEDGE_ID, writer.get('knowledge', KNOWLEDGE_ID))
+    with retained_registry_column(registry, column_type):
+        if nested_owner:
+            with registry.writer("repo") as writer:
+                writer.put("repo", "repo_0123456789ab", {"checkouts": [{
+                    "path": str(source.parent / KNOWLEDGE_ID / "history"),
+                }]})
+            with pytest.raises(ValueError, match="independently registered"):
+                invoke(payload)
+            assert current() == source and source.exists()
+            sync.assert_not_called()
+        else:
+            result = invoke(payload)
+            assert result["status"] == "completed" and result["projected"], result
+            assert not source.exists() and current().exists()
+            assert _yaml_front_matter(current().read_text())["project"] == "Destination"
+        _assert_registry_guard_rejects_unowned_write(registry)
+    # The restored JSONB column must also work after a TEXT plan was executed.
+    with registry.writer('knowledge') as writer:
+        writer.put('knowledge', KNOWLEDGE_ID, writer.get('knowledge', KNOWLEDGE_ID))
+    _assert_registry_guard_rejects_unowned_write(registry)
+
+
+def _assert_registry_guard_rejects_unowned_write(registry):
+    from psycopg.errors import RaiseException
+    from management_common.json_columns import json_text
+    before = registry.get('knowledge', KNOWLEDGE_ID)
+    with pytest.raises(RaiseException, match='Directory dependency writer upgrade required'):
+        with registry.database.transaction() as connection:
+            # A prior pooled owner transaction must not lend its capability.
+            connection.execute("SELECT set_config('tfi.directory_dependency_writer','',true)")
+            connection.execute('UPDATE registry_documents SET document_json=%s '
+                               'WHERE collection=%s AND document_id=%s',
+                               (json_text({**before, 'unowned_write': True}), 'knowledge', KNOWLEDGE_ID))
+    assert registry.get('knowledge', KNOWLEDGE_ID) == before
 
 
 def test_source_permission_precedes_any_metadata_version_read(relocation, monkeypatch):
@@ -409,3 +437,36 @@ def test_full_text_update_cannot_leave_half_migrated_project(relocation, monkeyp
         kb.update_item_text(KNOWLEDGE_ID, before.replace("project: AlignMe", "project: Destination"),
                             actor=ACTOR, expected_version=3)
     assert source.read_text() == before
+
+
+@pytest.mark.parametrize("column_type", ["text", "jsonb"])
+@pytest.mark.parametrize("unrelated", [0, 128])
+def test_nested_owner_query_budget_on_retained_columns(relocation, tmp_path, record_property, column_type, unrelated):
+    """One move preflight does not issue one query per registered sibling."""
+    import time
+    from tests.cases.registry_history_support import retained_registry_column
+    source, payload, _create, _permissions, _sync = relocation
+    registry = get_registry_store()
+    with retained_registry_column(registry, column_type):
+        with registry.writer("repo") as writer:
+            for index in range(unrelated):
+                writer.put("repo", f"repo_{index:012x}", {"checkouts": [{
+                    "path": str(tmp_path / "unrelated" / str(index)),
+                }]})
+        plan = {"resource_id": KNOWLEDGE_ID, "owned": [
+            {"source": str(source)}, {"source": str(source.parent / KNOWLEDGE_ID)}]}
+        with registry.database.read() as connection:
+            class Counted:
+                calls = 0
+                def execute(self, query, params=None):
+                    self.calls += 1
+                    return connection.execute(query, params)
+            observed = Counted()
+            started = time.perf_counter()
+            move._assert_no_nested_owners(plan, observed)
+            elapsed = (time.perf_counter() - started) * 1000
+        assert observed.calls <= 5
+        record_property("column_type", column_type)
+        record_property("unrelated_registry_records", unrelated)
+        record_property("preflight_sql_calls", observed.calls)
+        record_property("preflight_ms", elapsed)

@@ -22,7 +22,7 @@ function fixture() {
 test('wrapping the selected expanded Family in a folded parent leaves the visible parent readable', () => {
   const { state, blocks, inner, outer } = fixture();
   assert.equal(blocks.familySpotlight().instance, inner);
-  state.lineage.function_blocks.push(outer);
+  state.lineage.function_blocks = [...state.lineage.function_blocks, outer];
   assert.ok(blocks.foldedFamilyObjects().residents.has('inner'));
   assert.equal(blocks.familySpotlight(), null);
   // A refreshed projection with the same saved selection must stay readable.
@@ -33,7 +33,7 @@ test('wrapping the selected expanded Family in a folded parent leaves the visibl
 
 test('opening the parent restores the selected visible inner Family spotlight', () => {
   const { state, blocks, inner, outer } = fixture();
-  state.lineage.function_blocks.push(outer);
+  state.lineage.function_blocks = [...state.lineage.function_blocks, outer];
   state.expandedFamilyFacadeIds.add('outer');
   assert.equal(blocks.familySpotlight().instance, inner);
   state.selectedNodeId = 'outer';

@@ -1,6 +1,9 @@
 """The Resident state scope covers Job writes, not the reads around them.
 
 :design: decision_d918ebebc062
+
+
+:module: resident.identity
 """
 from contextlib import contextmanager
 from unittest import mock
@@ -120,20 +123,16 @@ def test_resume_with_an_attached_waiter_takes_no_resident_state_scope(bound_job,
     assert started["residents"] == 0
 
 
-def test_steward_quota_lookup_runs_before_the_state_scope(resident_record, monkeypatch):
-    """Steward 额度检查在进入 Resident 锁之前完成
+def test_open_resident_resumes_without_account_observations(resident_record, monkeypatch):
+    from management_portal.society_service.domain_ports import execution_port
 
-    恢复执行时，可能访问 Execution 服务的 Steward 额度检查在锁外运行，锁内只重新核对并挂接等待者。
-
-    :design-point:
-    """
-    from management_portal.society_service import family_quota
     resident_id = resident_record["resident_id"]
     resident_execution_work.write(resident_record, {"execution_id": EXECUTION_ID, "actor": "CASE-A", "queue": []})
-    checks = []
-    monkeypatch.setattr(family_quota, "ensure_role_reserve",
-                        lambda record, *args: checks.append(held(resident_id)) or False)
+    service = mock.Mock()
+    service.accounts.side_effect = AssertionError("resume must not query account quotas")
+    service.binding_quota_states.side_effect = AssertionError("resume must not consult a quota gate")
+    monkeypatch.setattr(execution_port, "service", lambda: service)
     monkeypatch.setattr(resident_execution_domain, "start_resident_continuation", mock.Mock())
-    started = resident_execution_domain.resume_resident_execution(resident_id)
-    assert started["residents"] == 1
-    assert checks == [False]
+    assert resident_execution_domain.resume_resident_execution(resident_id)["residents"] == 1
+    service.accounts.assert_not_called()
+    service.binding_quota_states.assert_not_called()

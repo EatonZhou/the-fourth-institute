@@ -1,43 +1,37 @@
-"""Read-only execution protection, distinct from the manual intake switch.
-
-Execution owns account protection and acknowledged binding overrides. Society
-owns Resident visibility, manual intake and the current session route. This
-projection grants no admission and never changes queues or restarts work.
-"""
+"""Project the recorded Resident intake and current account identity."""
 from management_portal.execution.accounts import shared_account_configuration
 
 from . import family_facade, resident_backend, resident_catalog
-from .domain_ports import execution_port
 
 
 HINTS = {
+    'quota_threshold': '额度达到关闭阈值，接单已关闭，消息将排队等待开启。',
     'manual': 'Agent 已关闭接单，发送的消息将排队等待开启。',
-    'quota_used_up': '账号额度已用尽，发送的消息将排队等待额度恢复或人工放行。',
-    'quota_reserved': '账号额度保护已暂停执行，发送的消息将排队等待额度恢复或人工放行。',
-    'quota_recovery_unconfirmed': '账号额度恢复尚未确认，等待新的额度读数；请勿重复发送。',
-    'quota_unknown': '账号额度暂不可确认，发送的消息将排队等待额度确认。',
-    'account_disabled': '执行账号已停用，发送的消息将排队等待账号恢复。',
-    'account_unavailable': '执行账号状态暂不可确认，发送不会绕过执行保护。',
-    'execution_unavailable': '执行服务暂不可达，无法确认额度状态；请勿重复发送。',
+    'account_unavailable': '暂时无法读取此 Resident 的状态。',
 }
 
 
 def project_state_sequence(resident_id, states, *, resident_record):
-    """Project one Resident's event page with one current account observation.
-
-    Manual intake belongs to each historical state. Cache only the execution
-    gate for each intake category in this read, never across requests.
-    """
+    """Resolve the route once per intake state, retaining each event's own close reason."""
     gates, projected = {}, []
     for state in states:
-        manual = state.get('intake_state') == 'closed'
-        if manual not in gates:
-            gates[manual] = project_states(
+        closed = state.get('intake_state') == 'closed'
+        if closed not in gates:
+            gates[closed] = project_states(
                 {resident_id: {'state': state}},
                 resident_records={resident_id: resident_record},
             )[resident_id]['state']['execution_gate']
-        projected.append({**state, 'execution_gate': dict(gates[manual])})
+        gate = dict(gates[closed])
+        if closed:
+            recorded = state.get('intake_transition_id')
+            gate['reason'] = (close_reason(recorded) if recorded
+                              else (state.get('execution_gate') or {}).get('reason', ''))
+        projected.append({**state, 'execution_gate': gate})
     return projected
+
+
+def close_reason(transition_id):
+    return 'quota_threshold' if str(transition_id or '').startswith('quota:') else 'manual'
 
 
 def project_states(snapshots, *, resident_records=None):
@@ -49,7 +43,8 @@ def project_states(snapshots, *, resident_records=None):
     gates, targets = {}, {}
     for rid, snapshot in snapshots.items():
         if snapshot['state'].get('intake_state') == 'closed':
-            gates[rid] = {'state': 'closed', 'reason': 'manual'}
+            transition_id = (records.get(rid) or {}).get('intake_transition_id')
+            gates[rid] = {'state': 'closed', 'reason': close_reason(transition_id)}
         if not records.get(rid):
             # The identity can disappear between the state and catalog reads.
             # Never substitute the installation's default account for it.
@@ -69,7 +64,7 @@ def project_states(snapshots, *, resident_records=None):
                 try:
                     account = resident_backend.account_id(record, binding=routes.get(binding, {}))
                 except (ValueError, KeyError):
-                    gates.setdefault(rid, {'state': 'unknown', 'reason': 'account_unavailable'})
+                    gates.setdefault(rid, {'state': 'open', 'reason': ''})
                     continue
                 if rid in gates:
                     # Waiting for a session switch closes intake while the
@@ -78,21 +73,7 @@ def project_states(snapshots, *, resident_records=None):
                     gates[rid]['account_id'] = account
                     continue
                 requests[binding] = account
-        entries = list(requests.items())
-        for offset in range(0, len(entries), 500):
-            batch = dict(entries[offset:offset + 500])
-            try:
-                states = execution_port.service().binding_quota_states(batch)
-            except ValueError as exc:
-                # A rolling deployment can still reach the previous reader.
-                # Keep its missing capability unknown; do not hide bad inputs.
-                if str(exc) != 'unsupported ExecutionService method: scheduler.quota_states':
-                    raise
-                states = {}
-            except (OSError, RuntimeError):
-                states = {}
-            for binding in batch:
-                gates[binding.removeprefix('resident:')] = states.get(binding) or {
-                    'state': 'unknown', 'reason': 'execution_unavailable'}
+        for binding, account in requests.items():
+            gates[binding.removeprefix('resident:')] = {'state': 'open', 'reason': '', 'account_id': account}
     return {rid: {**snapshot, 'state': {**snapshot['state'], 'execution_gate': gates[rid]}}
             for rid, snapshot in snapshots.items()}

@@ -1,4 +1,7 @@
-"""One Test Workbench identity and separate presentation/execution boundaries."""
+"""One Test Workbench identity and separate presentation/execution boundaries.
+
+:module: workflow.project
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 from urllib.parse import urlparse
@@ -49,14 +52,28 @@ def test_test_projection_does_not_guess_identity_from_title_or_path():
     assert not result['valid'] and not result['projections']
 
 
-def test_existing_frozen_v1_keeps_its_original_scope():
-    from management_portal.distribution.store import digest
+@pytest.mark.parametrize("tag", [None, "tfi.release-resource-dependencies.v1", "archive.v999", {"label": 3}])
+def test_existing_frozen_v1_keeps_its_original_scope(tag):
+    """Frozen content and selected scope are binding; format tags are descriptive."""
     snapshot = {'test_view': True}
-    frozen = {'schema': 'tfi.release-resource-dependencies.v1',
-              'input_sha256': digest({key: snapshot.get(key) for key in ('resource_types', 'document_indexes', 'lineages', 'projections')}),
-              'projections': [], 'features': [], 'gaps': [], 'valid': True}
+    frozen = deps.resolve(snapshot, source())
+    frozen.pop('schema', None)
+    if tag is not None:
+        frozen['schema'] = tag
     snapshot['resource_dependencies'] = frozen
-    assert deps.frozen_or_resolve(snapshot, source()) == frozen
+    original = deepcopy(snapshot)
+    saved = deps.frozen_or_resolve(snapshot, source())
+    assert saved == frozen and saved is not frozen
+    saved['projections'].clear()
+    assert snapshot == original
+    with pytest.raises(ValueError, match='scope differs'):
+        deps.frozen_or_resolve({**snapshot, 'test_view': False}, source())
+    for missing in ('project_principals', 'application_targets', 'projection_resources'):
+        malformed = deepcopy(frozen)
+        malformed.pop(missing)
+        with pytest.raises(ValueError, match='current structure'):
+            deps.frozen_or_resolve({**snapshot, 'resource_dependencies': malformed}, source())
+    assert snapshot == original
 
 
 @pytest.mark.parametrize('with_view', [False, True])

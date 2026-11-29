@@ -1,6 +1,8 @@
 """API accounts use real Kimi/DSH runtimes against disposable loopback models.
 
 No deployed account, key or model endpoint is used.
+
+:module: execution.harness
 """
 from dataclasses import replace
 from pathlib import Path
@@ -143,6 +145,31 @@ def test_native_kimi_accounts_isolate_config_sessions_and_credentials(model_serv
     if not binary.is_file():
         pytest.skip("installed Kimi runtime unavailable")
     monkeypatch.setenv("PORTAL_KIMI_CODE_BINARY", str(binary))
+    import os
+    import socket
+    import subprocess
+    import sys
+    from scripts import portal_service_units
+
+    hosts = {}
+    def service(account_id, *, action):
+        if action in {"stop", "remove"}:
+            process = hosts.pop(account_id, None)
+            if process is not None:
+                process.terminate()
+                process.wait(timeout=15)
+            return {}
+        assert action == "start" and account_id not in hosts
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        account = runtime.account_for_route(account_id)
+        hosts[account_id] = subprocess.Popen([
+            sys.executable, "-m", "management_portal.kimi_code_server", "--account-id", account_id,
+            "--binary", str(binary), "--port", str(port), "--supervised",
+        ], env={**os.environ, "KIMI_CODE_HOME": str(runtime.home(account))})
+        return {"port": port}
+    monkeypatch.setattr(portal_service_units, "kimi_account_service", service)
     accounts = []
     try:
         for name in ("first", "second"):
@@ -258,7 +285,7 @@ def test_kimi_key_rotation_does_not_interrupt_busy_session_or_block_stop(gateway
     def forbidden(*args, **kwargs):
         pytest.fail("configuration rotation killed or started a process during a turn")
     monkeypatch.setattr(runtime, "terminate_process_tree", forbidden)
-    monkeypatch.setattr(runtime, "spawn_process", forbidden)
+    monkeypatch.setattr("scripts.portal_service_units.kimi_account_service", forbidden)
     with pytest.raises(RuntimeError, match="running"):
         runtime.client_for_route(row["route_id"])
     assert runtime.client_for_route(row["route_id"], for_control=True) is client

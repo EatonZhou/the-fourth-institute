@@ -110,17 +110,15 @@ TASKS = {
         "ListResidentStates，恢复原任务并核验结果。原输入的持久终态是恢复结果。"
         "门面原请求因 Router 失败且尚未转交时，用 RequeueMessage 重开原 ID，"
         "核定承接者后用 RelayMessage(member_id=核定成员, reason=理由) 转交。"
-        "成员关闭接单导致原任务阻塞时，查明原因并用 SetIntakeOpen(open=true) 恢复接单，继续原输入；"
+        "成员关闭接单时保留原输入，记录当前阻塞，待接单开放后继续；"
         "排队中的输入不用重复投递。必要时 RestartSession 并核验操作结果；常规恢复无效时定位修复缺陷，"
         "并向实际创建人说明具体阻塞与已验证的修复结果。保留取消、删除和明确停止的任务；"
         "关闭整个 Family 门面表示暂停自维护，单个成员关闭不再自动免除恢复职责。",
         "核验并处理当前未解决故障。"),
-    "quota": ("recheck_recovery", "steward", "业务成员额度不足",
-        "先用 GetResidentSettings 核对目标 Resident 的两个换号开关。额度关闭后，由平台从同类型同模型账号中优先选余量超过 20% 且最空闲的账号，否则选正余量最高的可用账号。仅在没有同类目标且该 Resident 已开启应急替换时使用其应急顺序。两个开关都关闭时等待额度恢复或用户明确授权。"
-        "用 ListProviderAccounts.migration_type 区分订阅、服务账号及不同 API 接入，不能只按 harness 选择。检查五小时、周等所有窗口，自动迁移优先完整保留上下文；不支持完整导入时自动在目标账号整理交接，不等待用户选择，不空白重开；旧会话和历史保留，目标准备好后继续原任务。Steward 必要时使用 RestartSession 指定目标账号并核验跨后端交接；跨 Provider 须明确目标账号的默认 model，"
-        "用 CheckRelayTarget 核对拟转交对象的接单状态，再用 RelayMessage(reason=理由) 继续原请求。"
-        "Router 和 Steward 自身的可用性由运行时保障；无可用后端时通知实际创建人。",
-        "评估额度受限成员，安排原请求继续执行。"),
+    "quota": ("recheck_recovery", "steward", "原转交请求待处理",
+        "核对原请求是否撤回、原选成员的归属和已有投递回执。用 CheckRelayTarget 检查原选成员，"
+        "接单开放时用 RelayMessage 沿原请求继续转交，已有副本只核验回执。成员关闭接单时保留原请求并记录阻塞。",
+        "按成员接单状态处理历史待复核请求。"),
     "organization": ("recheck_recovery", "steward", "Family 初始化或名册变化",
         "Family 初始化或名册变化时，按需读取当前 Family 和成员职责，核对分工完整且不重叠。"
         "需要调整时先交接仍有效的任务，完成有依据的组织调整；不另造原业务请求。",
@@ -229,9 +227,14 @@ _SHIPPED_BINDING_DIGESTS = {
     ),
     ("progress", "guide"): ("8c18e0dfdaf37573387f32de12f42761eb5344258ab445b906097de6621ae1e4", "0318a2101d8c60013787d2bd8bfb3310a7229f4a537c1c8a257084422ca1bc1a",),
     ("recruit", "guide"): ("7c99e59499a54761bd6cd712dcdd0f2ca81e7da246720f7d84146c401c9c4e54",),
-    ("route_review", "guide"): ("9ee60c39b6cde3e49c21a86e113b92b99f45885d8c27d1151480c1ad3f7428d6",),
-    ("recovery", "guide"): ("05cc7be73850370df7aa9f321832015fa167e8df6ed9f0fa3087bdd22cf0ceec",),
-    ("quota", "guide"): ("7d8d7cf91e13055267dac244e465c8912908a72e6c3cc302f3ad56e8e1501da4", "d0b8b3bd0ae7770763415cf7ae66edd49fb4693d3614b39e25159fcd5366ef1d",),
+    ("route_review", "guide"): (
+        "9ee60c39b6cde3e49c21a86e113b92b99f45885d8c27d1151480c1ad3f7428d6",
+        # The same shipped guide after the ISA owner's normalize_prompt rewrite.
+        "61522a32d4ff592afff99fa7f99fad3db3d44e7dc73effb58d04770804de40bc",
+    ),
+    ("recovery", "guide"): ("52d1f3221a0f86b81b434ed8323817ebe1015617c20eff7a1fda24ad44ec7bcf", "05cc7be73850370df7aa9f321832015fa167e8df6ed9f0fa3087bdd22cf0ceec",),
+    ("quota", "prompt"): ("9f76c238fdb7dcb5665fc74d6fe0598a13c824dc5bb9008e59876168e4e75b9c",),
+    ("quota", "guide"): ("0dcbb97ccf444499da99bf295ec538e62371d5018c0cc3ffa0aa95245566dd49", "7d8d7cf91e13055267dac244e465c8912908a72e6c3cc302f3ad56e8e1501da4", "d0b8b3bd0ae7770763415cf7ae66edd49fb4693d3614b39e25159fcd5366ef1d", "bc6547380614052f7533dd16d43de048ca5ebd7787853a3bda25e323951263b1",),
 }
 
 

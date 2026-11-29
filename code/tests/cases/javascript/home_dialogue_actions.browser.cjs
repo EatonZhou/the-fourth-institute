@@ -148,7 +148,7 @@ const server=http.createServer((req,res)=>{
     // Render stream preparation, invalid commands and ordinary/user examples.
     await page.evaluate(()=>{
       snap.messages=[message('msg_stream','正在整理材料。\n\n```portal-home-display\n{"protocol":"portal-home-display/v1","request_id":"stream"'),
-        message('msg_unknown',displayFence(command('unknown',{protocol:'portal-home-display/v99'}))),
+        message('msg_unknown',displayFence(command('unknown',{view:'unknown'}))),
         message('msg_invalid','```portal-home-display\n{broken\n```'),
         message('msg_user',displayFence(command()),'user'),
         message('msg_code','```json\n{"request_id":"ordinary"}\n```'),

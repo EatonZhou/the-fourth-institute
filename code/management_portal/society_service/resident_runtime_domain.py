@@ -129,7 +129,7 @@ def assign_derived_resident_account_route(
     # Account selection validates the staged configuration; it must not infer
     # a second permission policy from an absent actor.
     inherited = (
-        runtime_settings_from_parts(resident["execution_settings"], resident["harness_config"])
+        runtime_settings_from_parts(resident["execution_settings"], resident["harness_config"], backend=resident.get("backend", ""))
         if isinstance(resident.get("execution_settings"), Mapping)
         and isinstance(resident.get("harness_config"), Mapping)
         else read_resident_runtime_settings(resident)
@@ -419,7 +419,7 @@ def read_resident_runtime_settings(record: dict) -> dict[str, Any]:
         # Only a not-yet-registered identity may use staged registration data.
         # Registered identities always read their current database configuration.
         settings = (
-            runtime_settings_from_parts({**record["execution_settings"], "backend": record.get("backend", "")}, record["harness_config"])
+            runtime_settings_from_parts(record["execution_settings"], record["harness_config"], backend=record.get("backend", ""))
             if isinstance(record.get("execution_settings"), Mapping)
             and isinstance(record.get("harness_config"), Mapping)
             else resident_runtime_defaults(record)
@@ -574,8 +574,8 @@ def resident_runtime_settings_from_register_payload(record: dict, payload: dict,
         context.setdefault("history", {"enabled": protocol_adapter(entry["kind"]).default_history, "max_tokens": 8000})
         updates["prompt_context"] = context
     updates = validate_backend_runtime_updates(record, settings, updates)
-    settings = resident_runtime_settings.merge_settings(settings, updates, actor=actor_id, updated_at=now)
-    return resident_runtime_settings.mark_portal_manual_authority(settings, actor=actor_id, updated_at=now)
+    settings = resident_runtime_settings.merge_settings(settings, updates, actor=actor_id, updated_at=now, backend=resident_backend.execution_backend(record))
+    return resident_runtime_settings.mark_portal_manual_authority(settings, actor=actor_id, updated_at=now, backend=resident_backend.execution_backend(record))
 
 
 def _derived_resident_runtime_base_defaults(
@@ -583,11 +583,11 @@ def _derived_resident_runtime_base_defaults(
     resident: Mapping[str, Any],
     runtime_settings: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return resident_runtime_settings.merge_settings(
+    return resident_runtime_settings.effective_settings(
         dict(runtime_settings)
         if isinstance(runtime_settings, Mapping)
         else read_resident_runtime_settings(dict(record)),
-        {"backend": str(resident.get("backend") or record.get("backend") or "codex")},
+        backend=str(record.get("backend") or ""),
     )
 
 
@@ -600,7 +600,7 @@ def derived_resident_runtime_defaults(
     base_runtime_settings: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     if isinstance(resident.get("execution_settings"), Mapping) and isinstance(resident.get("harness_config"), Mapping):
-        settings = runtime_settings_from_parts(resident["execution_settings"], resident["harness_config"])
+        settings = runtime_settings_from_parts(resident["execution_settings"], resident["harness_config"], backend=resident.get("backend", ""))
     else:
         settings = (
             dict(base_runtime_settings)
@@ -611,7 +611,6 @@ def derived_resident_runtime_defaults(
 
 
 _FORK_RUNTIME_METADATA_KEYS = frozenset({
-    "backend",
     "updated_at",
     "updated_by",
     "runtime_settings_authority",
@@ -626,6 +625,7 @@ def fork_runtime_settings(
     *,
     actor: str,
     updated_at: str,
+    backend: str = "",
 ) -> dict[str, Any]:
     """Runtime settings of a Fork: every effective setting of the source.
 
@@ -640,10 +640,9 @@ def fork_runtime_settings(
             if key not in _FORK_RUNTIME_METADATA_KEYS
         },
         actor=actor,
-        updated_at=updated_at,
+        updated_at=updated_at, backend=backend,
     )
     from management_portal.execution.account_selection_contract import initial_quota_policy
-    inherited.pop("quota_switch_strategy", None)
     inherited.update(initial_quota_policy())
     return inherited
 

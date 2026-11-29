@@ -1,4 +1,7 @@
-"""Account switch admission and lifecycle, with isolated PostgreSQL history."""
+"""Account switch admission and lifecycle, with isolated PostgreSQL history.
+
+:module: resident.identity
+"""
 from __future__ import annotations
 
 import copy
@@ -381,11 +384,14 @@ def test_candidate_retains_platform_settings_and_freezes_revision(
         monkeypatch.setattr(domain, '_session_restart_runtime_options', runtime_options)
         monkeypatch.setattr(resident_record_domain, 'sessions_path', lambda *_a: tmp_path)
         settings = resident_runtime_domain.read_resident_runtime_settings(record)
+        from management_portal.resources.tool_store import register_tool
+        tool = register_tool({"title": "Project notes", "description": "Read project notes", "usage": "Read notes"},
+                             resource_id="tool_123456789abc", actor="alice")
         shared = {
             'auto_switch_on_quota': auto_switch_on_quota,
             'capability_config': normalize_capability_config({
                 'schema': 'tfi.resident-capabilities.v1',
-                'tools': [{'ref': 'portal:hatg_instruction', 'required': True}],
+                'tools': [{'ref': tool['resource_id'], 'required': True}],
             }),
             'prompt_injection': {'preset': 'pure'},
             'prompt_context': {'system_prompt': 'Keep this Portal instruction.', 'messages': []},

@@ -35,7 +35,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   await menu.locator('[data-template-menu-tab="duties"]').click();await menu.locator('.residentMenuDuty summary').first().click();
   await menu.locator('[data-template-duty][data-duty-field="title"]').fill('Browser route duty');
   assert.equal(await page.evaluate(()=>workshop.dirty()),true);
-  await menu.locator('[data-menu-close]').click();await page.locator('[data-workshop-history="undo"]').click();
+  await menu.locator('[data-portal-detail-close]').click();await page.locator('[data-workshop-history="undo"]').click();
   assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await page.locator('[data-workshop-history="redo"]').click();assert.equal(await page.evaluate(()=>workshop.template().body.duties[0].title),'Browser route duty');
   await page.locator('[data-action="copy"]').click();await page.waitForFunction(()=>!workshop.template().builtin_key);
@@ -44,16 +44,16 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   assert.equal(await page.evaluate(()=>execute('GetTemplate',{template_id:router.template_id}).then(r=>r.template.body.duties[0].title===router.body.duties[0].title)),true);
   await page.locator('[data-template-resident-menu]').click();
   await menu.locator('[data-template-menu-tab="settings"]').click();await menu.locator('[data-template-resident-config]').fill('{');
-  await menu.locator('[data-menu-close]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);
+  await menu.locator('[data-portal-detail-close]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);
   await page.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await page.locator('[data-workshop-history="redo"]').click();await menu.waitFor();assert.equal(await menu.locator('[data-template-resident-config]').inputValue(),'{');
-  await menu.locator('[data-template-resident-config]').fill('{}');await menu.locator('[data-menu-close]').click();
+  await menu.locator('[data-template-resident-config]').fill('{}');await menu.locator('[data-portal-detail-close]').click();
   assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await page.locator('[data-template-resident-menu]').click();await menu.locator('[data-template-menu-tab="memory"]').click();await menu.locator('.residentMenuMemoryItem:has([data-template-memory]) summary').first().click();
-  await menu.locator('[data-template-memory][data-memory-field="prompt"]').fill('Saved role memory');await menu.locator('[data-menu-close]').click();await page.locator('[data-workshop-save]').click();
+  await menu.locator('[data-template-memory][data-memory-field="prompt"]').fill('Saved role memory');await menu.locator('[data-portal-detail-close]').click();await page.locator('[data-workshop-save]').click();
   await page.waitForFunction(()=>!workshop.dirty());
   assert.equal(await page.evaluate(id=>execute('GetTemplate',{template_id:id}).then(r=>r.template.body.memories[0].prompt),own),'Saved role memory');
-  await page.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);if(await menu.isVisible())await menu.locator('[data-menu-close]').click();await page.locator('[data-workshop-history="redo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
+  await page.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);if(await menu.isVisible())await menu.locator('[data-portal-detail-close]').click();await page.locator('[data-workshop-history="redo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await page.evaluate(()=>workshop.acceptDraft({...workshop.template(),body:{...workshop.template().body,memories:workshop.template().body.memories.map(m=>({...m,prompt:'Assistant draft memory'}))}}));
   assert.equal(await page.evaluate(()=>workshop.dirty()),true);await page.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await page.locator('[data-template-resident-menu]').click();await menu.locator('.residentMenuDuty summary').first().click();await menu.locator('[data-template-duty-graph]').click();
@@ -65,7 +65,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   assert.equal(await page.locator('[data-template-resident-menu]').count(),3);
   await page.locator('[data-template-resident-menu="router_resident"]').click();
   assert.equal(await menu.locator('[data-template-duty]').count(),0,'organization references cannot edit a copied role body');
-  await menu.locator('[data-menu-close]').click();
+  await menu.locator('[data-portal-detail-close]').click();
   const title=await page.locator('[data-meta="title"]').inputValue();await page.locator('[data-meta="title"]').fill(title+' unsaved');
   await page.evaluate(()=>{window.confirmations=0;window.confirmOriginal=PortalUI.confirm;PortalUI.confirm=async()=>{confirmations++;return false;};});
   await page.locator('[data-template-resident-menu="router_resident"]').click();await menu.locator('[data-template-menu-source]').click();

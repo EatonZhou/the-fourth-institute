@@ -1,4 +1,7 @@
-"""The same bounded state plan must be checked before and during cutover."""
+"""The same bounded state plan must be checked before and during cutover.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
@@ -34,7 +37,7 @@ def test_readonly_capacity_preflight_matches_atomic_writer(primitive_store, monk
                            "ON CONFLICT(lineage_id) DO UPDATE SET cells_json=excluded.cells_json",
                            (lineage_id, json_text(initial)))
     cells = {f"family.{i}.review": {"cursor": i} for i in range(300)}
-    monkeypatch.setattr(migration, "_family_cells", lambda connection, lineage_id: deepcopy(cells))
+    monkeypatch.setattr(migration, "_family_cells", lambda connection, lineage_id, family_ids: deepcopy(cells))
     with database.readonly_snapshot() as connection:
         assert connection.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on"
         assert migration.check_family_state(connection, lineage_id) == []
@@ -55,7 +58,7 @@ def test_readonly_capacity_preflight_matches_atomic_writer(primitive_store, monk
             migration.migrate_family_state(connection, lineage_id)
     assert state.read_state(lineage_id) == stored
     from management_portal.society_service import instruction_name_migration as contracts
-    monkeypatch.setattr(contracts, "_has_original_family_script", lambda definition: True)
+    monkeypatch.setattr(contracts, "_legacy_policy_families", lambda definition: {"example"})
     report = contracts.check()
     assert any(issue["kind"] == "family_state" and issue["lineage_id"] == lineage_id
                for issue in report["blockers"])

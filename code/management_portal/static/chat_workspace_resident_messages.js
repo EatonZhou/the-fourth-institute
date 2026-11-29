@@ -329,7 +329,12 @@
         label = "不在现有成员职责内，steward 正在安排成员";
         actions = button("family-request-withdraw", "撤回");
       } else if (state === "quota_review") {
-        label = "steward 正在评估成员额度与任务强度";
+        label = ({
+          completed: "额度已核对，等待转交",
+          failed: "额度核对失败，等待处理",
+          cancelled: "额度核对已停止，等待处理",
+          running: "steward 正在评估成员额度与任务强度",
+        })[status.review_task_state] || "等待 steward 核对成员额度";
       } else if (state === "delivering") {
         label = `正在交给 ${member}`;
       } else if (state === "queued") {

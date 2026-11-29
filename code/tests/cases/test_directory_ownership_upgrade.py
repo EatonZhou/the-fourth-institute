@@ -1,10 +1,24 @@
-"""Persisted directory classifications disappear without changing identities."""
+"""Persisted directory classifications disappear without changing identities.
+
+:module: platform.core
+"""
 import json
 
 import pytest
 from psycopg.types.json import Jsonb
 
 from management_portal.resources.registry_store import RegistryStore, get_registry_store
+from tests.cases.registry_history_support import retained_registry_column
+
+
+@pytest.fixture
+def registry_column(text_column):
+    registry = get_registry_store()
+    registry._ensure()
+    with retained_registry_column(registry, 'text' if text_column else 'jsonb'):
+        yield
+
+
 from management_portal.resources.workspace_store import WorkspaceStore
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.resources.directory_ownership_upgrade import upgrade_creations
@@ -13,7 +27,7 @@ from management_portal.resources.directory_ownership_upgrade import upgrade_crea
 @pytest.mark.parametrize('already_migrated', [False, True])
 @pytest.mark.parametrize('text_column', [False, True])
 def test_registry_upgrade_preserves_and_repairs_stored_area_references(
-        tmp_path, monkeypatch, already_migrated, text_column):
+        tmp_path, monkeypatch, already_migrated, text_column, registry_column):
     from management_common import directory_dependencies as dependencies
     from tests.cases.instance_test_support import select_instance
     from management_portal.resources.directory_ownership_upgrade import upgrade_registry
@@ -32,15 +46,14 @@ def test_registry_upgrade_preserves_and_repairs_stored_area_references(
     registry._ensure()
     with registry.writer('article') as writer:
         connection = writer.connection
-        if text_column:
-            connection.execute('ALTER TABLE registry_documents ALTER COLUMN document_json TYPE TEXT USING document_json::text')
         # Keep the historical bytes: writer.put would normalize the absolute
         # paths whose repair this upgrade must exercise. Enlist the fixture in
         # the owner's transaction and refresh its exact dependency record.
         dependencies.prepare_write(connection)
         connection.execute('INSERT INTO registry_documents VALUES (%s,%s,%s,%s)',
                            ('article', rid, 0, json.dumps(document)))
-        refresh_directory_dependency(connection, 'article', rid, document)
+        from management_common.location_records import located_record
+        refresh_directory_dependency(connection, 'article', rid, located_record(document))
         connection.execute("DELETE FROM registry_meta WHERE key='directory_ownership_locations_v2'")
         if not already_migrated:
             connection.execute("DELETE FROM registry_meta WHERE key='directory_ownership_v1'")
@@ -108,7 +121,7 @@ def test_creation_receipt_upgrade_retains_retry_and_existing_files(tmp_path):
 
 @pytest.mark.parametrize('already_migrated', [False, True])
 @pytest.mark.parametrize('text_column', [False, True])
-def test_creation_upgrade_preserves_or_repairs_area_paths(tmp_path, monkeypatch, already_migrated, text_column):
+def test_creation_upgrade_preserves_or_repairs_area_paths(tmp_path, monkeypatch, already_migrated, text_column, registry_column):
     from tests.cases.instance_test_support import select_instance
     from management_common.portal_database import portal_database
     instance = select_instance(monkeypatch, tmp_path / 'instance')

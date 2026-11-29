@@ -5,6 +5,7 @@ from management_common.code_environment import provider_entry
 from management_portal.execution.provider_session_features import MARKER as SESSION_CONTROLS
 
 from management_common.file_lock import lock_stream
+from management_common.file_permissions import atomic_write_private_bytes, read_private_bytes
 from management_common.process_runtime import spawn_process, terminate_process_tree
 import hashlib
 import json
@@ -147,6 +148,18 @@ class DshClient:
             # relaunched so the next command sees the current variables.
             environment_marker = root / "environment.sha256"
             expected = _environment_digest(params)
+            # Workspace path changes can restart an idle host. Ownership of
+            # the persisted session must survive that restart and process exit.
+            identity = resident_identity_fingerprint(params.get("resident_environment"))
+            principal = json.dumps([identity.get("PORTAL_RESIDENT_ID"), identity.get("PORTAL_LINEAGE_ID")])
+            owner_marker = root / "resident-owner.json"
+            if owner_marker.exists() or owner_marker.is_symlink():
+                if read_private_bytes(owner_marker) != principal.encode():
+                    raise NativeAgentError("Resident identity mismatch")
+            else:
+                if environment_marker.exists() and _read_text(environment_marker) != expected:
+                    raise NativeAgentError("Resident identity mismatch")
+                atomic_write_private_bytes(owner_marker, principal.encode())
             try:
                 transport._request("health", response_timeout=3)
                 if _read_text(environment_marker) == expected:
@@ -181,7 +194,8 @@ class DshClient:
             (profile / "package.json").write_text(json.dumps({"name": "portal-resident", "private": True,
                 "dsh": {"profile": {"bundles": [], "patchReload": "startup"}}}))
             # Portal owns the bridge; the installed runtime owns only npm dependencies.
-            bridge = profile / "bridge.mjs"
+            bridge = profile / "ready_bridge.mjs"
+            shutil.copyfile(Path(__file__).parent / "dsh_runtime" / bridge.name, bridge)
             ipc_module = Path(__file__).resolve().parents[1] / "management_common/local_ipc.cjs"
             (profile / "local_ipc.cjs").write_text("module.exports = require(" + json.dumps(str(ipc_module)) + ");\n", encoding="utf-8")
             rows = []
@@ -329,7 +343,6 @@ class DshClient:
         files = list(original.glob(f"*/{target}/session.v*.jsonl"))
         if not files:
             raise NativeAgentError("DSH did not persist the fork")
-        from management_common.file_permissions import atomic_write_private_bytes
         child = STATE / target
         child.mkdir(mode=0o700, exist_ok=True)
         with (child / "launch.lock").open("a+") as lock, lock_stream(lock):

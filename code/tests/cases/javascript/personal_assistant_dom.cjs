@@ -43,7 +43,7 @@ function chat(t, handlers = {}, options = {}) {
   } };
   w.PortalInstructionClient = { execute: async (instruction, args) => {
     requests.push({ instruction, args: plain(args) });
-    if (instruction === "ListInputHistory") return { items: [] };
+    if (instruction === "ListResidentInputHistory") return { items: [] };
     assert.ok(handlers[instruction], `Unexpected instruction ${instruction}`);
     return handlers[instruction](args);
   } };

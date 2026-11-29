@@ -63,12 +63,12 @@ class AcpClient:
     def __init__(self, command, *, env, cwd=None, on_update=None, on_request=None, on_login_url=None):
         self.process = spawn_process(command, env=host_routed_environment(env), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True, bufsize=1, start_new_session=True)
-        self._attach(self.process.stdout, self.process.stdin, on_update, on_request, on_login_url)
+        self._attach(self.process.stdout, on_update, on_request, on_login_url)
         self._stderr = threading.Thread(target=self._read_stderr, daemon=True)
         self._stderr.start()
 
-    def _attach(self, reader, writer, on_update, on_request, on_login_url=None):
-        self._input, self._output = reader, writer
+    def _attach(self, reader, on_update, on_request, on_login_url=None):
+        self._input = reader
         self.on_update = on_update or (lambda params: None)
         self.on_request = on_request or (lambda method, params: None)
         self.on_login_url = on_login_url
@@ -145,11 +145,14 @@ class AcpClient:
         finally:
             self._fail(AcpTransportError(-32001, "Antigravity ACP connection closed; input was not replayed"))
 
+    def _write_frame(self, frame):
+        self.process.stdin.write(frame)
+        self.process.stdin.flush()
+
     def _send(self, message):
         with self._lock:
             try:
-                self._output.write(json.dumps(message, ensure_ascii=False) + "\n")
-                self._output.flush()
+                self._write_frame(json.dumps(message, ensure_ascii=False) + "\n")
             except OSError as exc:
                 raise AcpTransportError(-32001, "Antigravity ACP write failed; delivery unknown") from exc
 
@@ -224,8 +227,11 @@ class AccountAcpClient(AcpClient):
 
     def __init__(self, connection, *, on_update=None, on_request=None):
         self.connection = connection
-        self._attach(connection.makefile("r", encoding="utf-8"), connection.makefile("w", encoding="utf-8"),
-                     on_update, on_request)
+        self._attach(connection.makefile("r", encoding="utf-8"), on_update, on_request)
+
+    def _write_frame(self, frame):
+        # A failed socket write must never leave a buffered frame for close to retry.
+        self.connection.sendall(frame.encode("utf-8"))
 
     def close(self, *, timeout=5):
         import socket
@@ -241,7 +247,6 @@ class AccountAcpClient(AcpClient):
             self.connection.close()
             self._reader.join(timeout)
             self._input.close()
-            self._output.close()
 
 
 class ToolServer:

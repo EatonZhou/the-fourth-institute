@@ -73,7 +73,7 @@ def request_status(facade: Mapping[str, Any], message_id: str) -> dict:
     attempts += trigger_paths.find_event_paths(lineage_id, {"input_business_ref": f"family-route/{facade_id}/message/{message_id}"})
     retry_at = max((_instant(item.get("requested_at")) for item in records(facade).values()
                     if item.get("request_message_id") == message_id and item.get("route_occurrence")), default=_instant(""))
-    retry_at = max([retry_at, *(_instant(item["requested_at"]) for item in
+    retry_at = max([retry_at, _instant(repository.routing_retry_at(facade_id, message_id)), *(_instant(item["requested_at"]) for item in
                                route_restorations(facade).get(message_id) or [])])
     latest = max((item for item in attempts if _instant(item["occurred_at"]) >= retry_at), key=lambda item: _instant(item["occurred_at"]), default={})
     with get_lineage_data_store().database.read() as connection:

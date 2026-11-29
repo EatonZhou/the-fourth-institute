@@ -7,6 +7,8 @@ Resident's current model and account.  GetResidentSummaryQueue gives anyone the
 job counts, so a timer's Effect wakes the holder only when summaries are ready.
 
 :importance: P2
+
+:module: resident.identity
 """
 
 from __future__ import annotations
@@ -167,16 +169,16 @@ def test_work_summary_writes_reject_removed_revision_argument(name):
 
 
 def test_summaries_reject_empty_and_oversized_requests(discovery):
-    """GetResidentSummaries 拒绝空列表和超过 128 个 Resident 的请求"""
+    """拒绝空请求；超过旧上限时仍以调用者可读范围返回。"""
     with pytest.raises(InstructionError) as empty:
         _invoke(resident_isa.get_resident_summaries, {"resident_ids": []})
-    with pytest.raises(InstructionError) as oversized:
-        _invoke(resident_isa.get_resident_summaries, {
-            "resident_ids": [f"resident_{index:012x}" for index in range(129)],
-        })
-
-    assert empty.value.code == oversized.value.code == "instruction.invalid_arguments"
+    assert empty.value.code == "instruction.invalid_arguments"
     assert discovery.calls == []
+
+    ids = [f"resident_{index:012x}" for index in range(129)]
+    result = _invoke(resident_isa.get_resident_summaries, {"resident_ids": ids})
+    assert discovery.calls == [("contexts", {"actor": "CASE-A", "resident_ids": ids})]
+    assert result["unavailable_resident_ids"] == ids
 
 
 def test_summaries_accept_one_lineage_sized_batch(discovery):

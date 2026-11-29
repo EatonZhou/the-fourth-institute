@@ -523,6 +523,12 @@ def test_user_updates_own_profile_but_not_other_accounts(enrollment, monkeypatch
     assert enrollment.access.user("ordinary")["display_name"] == "Ordinary Person"
     assert invalidated == ["ordinary"]
     status = update("ordinary", "ordinary", {"status": "disabled"}, "own-status")
+    assert status.error["code"] == "instruction.invalid_arguments"
+    status = kernel.execute(
+        InstructionCall("UpdateUserStatus", {"user_id": "ordinary", "status": "disabled"},
+                        idempotency_key="own-status-dedicated"),
+        InstructionContext(caller="ordinary", entry="cli"),
+    )
     assert status.error["code"] == "instruction.forbidden"
     assert enrollment.access.user("ordinary")["status"] == "active"
     other = update("ordinary", "neighbour", {"display_name": "Renamed"}, "other")

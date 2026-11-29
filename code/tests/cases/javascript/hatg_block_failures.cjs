@@ -14,6 +14,7 @@ function familyBlocks(state, renderLineageSurface = () => {}) {
   vm.runInContext(readHatgModule('hatg_family_blocks.js'), context);
   return createHatgModule(context.PortalHatgFamilyBlocks, 'createFamilyBlocks', {
     state, renderLineageSurface,
+    lineageObjectsOf: (collection, ids) => (state.lineage[collection] || state.lineage.program?.[collection] || []).filter(row => ids.has(row.id)),
     currentPageStateController: () => ({read: () => saved, write: value => {saved = value;}}),
   });
 }

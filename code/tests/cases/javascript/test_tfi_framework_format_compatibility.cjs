@@ -34,8 +34,10 @@ test('require build and matching local browser origin',()=>{
   observe(document,/backend port/);
 });
 for (const schema of ['archive.portal-test-target.v1','tfi.portal-deployments.v1','tfi.portal-test-target.v2',null]) {
-  test(`reject obsolete or invalid target schema ${schema}`,()=>observe(payload(schema),/target schema/));
+  test(`read a structurally valid target independent of schema label ${schema}`,()=>observe(payload(schema)));
 }
+
+test('reject malformed deployment even with canonical schema',()=>observe({schema:'tfi.portal-test-target.v1',deployment:[]},/supported deployment kind/));
 
 test('only explicit deployment identity remains configurable', () => {
   const { testActor, schemaMatches } = require('../../../management_portal/test_framework/site_compatibility.js');

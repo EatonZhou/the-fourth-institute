@@ -119,13 +119,13 @@ def check():
                 deferred.extend(isa_migration_scope.deferred_report())
                 continue
             definition = lineage_data_definitions.definition_from_connection(connection, lineage_id)
-            migrate_family = _has_original_family_script(definition)
+            legacy_families = _legacy_policy_families(definition)
             diagnostics = []
             effects, wires = _normalize_definition(definition, diagnostics=diagnostics)
             blocked.extend({"lineage_id": lineage_id, **issue} for issue in diagnostics)
             blocked.extend(_blockers(connection, lineage_id, effects, wires))
-            if migrate_family:
-                blocked.extend(family_strategy_state.check_family_state(connection, lineage_id))
+            if legacy_families:
+                blocked.extend(family_strategy_state.check_family_state(connection, lineage_id, legacy_families))
         # Current, editable templates participate in the same preflight.
         # The template store's published snapshots and versions are evidence,
         # and are normalized only when installed into a current definition.
@@ -145,11 +145,21 @@ def _require_clear(report):
         raise RuntimeError("ISA definition migration blocked by unresolved contracts or Effect work: " + json.dumps(report))
 
 
-def _has_original_family_script(definition):
+def _legacy_policy_families(definition):
     from . import family_definition
-    return any(isinstance(source := (component.get("config") or {}).get("script"), str)
-               and family_definition.is_original_family_script(source)
-               for component in definition["program"]["components"])
+
+    legacy = {
+        node["id"] for node in definition["program"]["components"]
+        if isinstance(script := (node.get("config") or {}).get("script"), str)
+        and family_definition.needs_legacy_policy_state(script)
+    }
+    return {
+        block["id"] for block in definition.get("function_blocks", ())
+        if block.get("family") and any(
+            element["id"] in legacy
+            for element in family_definition.family_elements(definition, block)
+        )
+    }
 
 
 def _migrate_lineage(lineage_id):
@@ -170,8 +180,8 @@ def _migrate_lineage(lineage_id):
             # Copy facts only during the exact canonical strategy cutover, on
             # the same locked transaction as the graph CAS. Subsequent starts
             # must not replay old facts over an evolved SharedState cell.
-            if _has_original_family_script(before):
-                family_strategy_state.migrate_family_state(connection, lineage_id)
+            if legacy_families := _legacy_policy_families(before):
+                family_strategy_state.migrate_family_state(connection, lineage_id, legacy_families)
             lineage_state._persist_lineage_state_transaction(
                 before, after, "Migrate current ISA instruction contracts",
                 synchronize_resource_identities={b['id'] for b in after.get('function_blocks', [])} != {b['id'] for b in before.get('function_blocks', [])},

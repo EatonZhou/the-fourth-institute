@@ -1,4 +1,7 @@
-"""Human consent stays with exactly the explicitly created target Session."""
+"""Human consent stays with exactly the explicitly created target Session.
+
+:module: platform.core
+"""
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -60,46 +63,28 @@ def test_confirmation_requires_explicit_matching_scope(monkeypatch, bad):
 
 
 @pytest.mark.parametrize("strategy", ["preserve", "fresh"])
-def test_paid_migration_and_new_session_persist_consent_promote_and_replay(monkeypatch, isolated_portal_case, strategy):
+@pytest.mark.parametrize("scenario", ["bound", "unbound", "queued", "imported", "cancelling"])
+def test_restart_cannot_grant_session_credits(monkeypatch, isolated_portal_case, strategy, scenario):
+    from copy import deepcopy
+    from management_portal.society_service import resident_execution_work
+
     with isolated_portal_case():
         record, operations, saved = _restart_domain(monkeypatch)
-        reads = []
-        def health():
-            reads.append(True)
-            return {"scheduler": {"capacity_partitions": {"codex:one": {"quota_reserve": paid_quota()}}}}
-        monkeypatch.setattr(execution_port, "health", health)
+        if scenario in {"unbound", "queued", "imported"}:
+            monkeypatch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: {})
+        if scenario == "cancelling":
+            record["session_restart"] = {"status": "cancelling"}
+        if scenario == "imported":
+            record["resident_id"] = "resident_bbbbbbbbbbbb"
+        work = {"user_message_id": "msg_original", "status": "queued"} if scenario == "queued" else {}
+        monkeypatch.setattr(resident_execution_work, "read", lambda *_: work)
+        original = deepcopy((record, work))
         body = {"target_provider": "codex", "target_account": "one", "context_strategy": strategy,
-                "idempotency_key": "paid-create", "credits_consent": {"account_id": "one", "confirmed": True}}
-        result = resident_domain.restart_resident_session(record["resident_id"], "alice", body)
-        assert result["status"] == "accepted" and not result.get("configuration_only")
-        assert result["credits_authorization"]["confirmed_by"] == "alice"
-        step = operations[0]["step"]
-        scope = step["quota_override"]["credits_scope"]
-        assert scope == {"account_id": "one", "operation_id": result["restart_id"], "execution_id": result["execution_id"]}
-        assert resident_domain.restart_resident_session(record["resident_id"], "alice", body) == result
-        assert len(operations) == 1
-        assert len(reads) == 1
-        resident_restart_domain.resume_resident_session_restart(step)
-        assert record["session_restart"]["status"] == "completed"
-        assert record["quota_reserve_override"]["credits_scope"] == {
-            "account_id": "one", "operation_id": result["restart_id"], "provider_session_ref": "provider_new"}
-        assert record["session_restart"]["resume_failed_input"] is False
-        with pytest.raises(ValueError, match="different request"):
-            resident_domain.restart_resident_session(record["resident_id"], "alice", {**body, "credits_consent": None})
-
-
-def test_cancelled_paid_preparation_never_grants_resident_session(monkeypatch, isolated_portal_case):
-    with isolated_portal_case():
-        record, operations, _ = _restart_domain(monkeypatch)
-        monkeypatch.setattr(execution_port, "health", lambda: {"scheduler": {"capacity_partitions": {
-            "codex:one": {"quota_reserve": paid_quota()}}}})
-        result = resident_domain.restart_resident_session(record["resident_id"], "alice", {
-            "target_provider": "codex", "target_account": "one", "context_strategy": "fresh",
-            "idempotency_key": "cancel-paid", "credits_consent": {"account_id": "one", "confirmed": True}})
-        record["session_restart"]["status"] = "cancelling"
-        resident_restart_domain.resume_resident_session_restart(operations[0]["step"])
-        assert record["session_restart"]["status"] == "cancelled"
-        assert not record.get("quota_reserve_override")
+                "idempotency_key": "paid-switch", "credits_consent": {"account_id": "one", "confirmed": True}}
+        for _ in range(2):
+            with pytest.raises(ValueError, match="首次真实输入" if strategy == "preserve" else "preserve"):
+                resident_domain.restart_resident_session(record["resident_id"], "alice", body)
+            assert (record, work) == original and not saved and not operations
 
 
 def test_scheduler_preparation_consent_is_exact_account_and_execution(scheduler):
@@ -110,12 +95,17 @@ def test_scheduler_preparation_consent_is_exact_account_and_execution(scheduler)
     wrong = submit(scheduler, account="two", binding_id=binding)
     other = submit(scheduler, binding_id=binding)
     intended = submit(scheduler, binding_id=binding, operation="create")
-    assert claim(scheduler)["reason"] == "quota_reserve"
+    from management_portal.execution.account_session_credits import override_allows
     scheduler.configure_binding_quota_overrides([{"binding_id": binding, "enabled": True, "revision": 1,
         "credits_scope": {"account_id": account, "operation_id": "paid-create", "execution_id": intended.execution_id}}])
-    assert scheduler.snapshot(wrong.execution_id)["scheduler"]["queue_reason"] == "quota_reserve"
-    assert scheduler.snapshot(other.execution_id)["scheduler"]["queue_reason"] == "quota_reserve"
-    assert claim(scheduler)["execution"]["execution_id"] == intended.execution_id
+    with scheduler.changes.connect() as connection:
+        _, policies = scheduler.quota.quota_states(connection, {"codex:one", "codex:two"}, {binding}, now=time.time())
+    assert not override_allows(policies, binding, scheduler.accounts.get("two").account_id, intended.execution_id)
+    assert not override_allows(policies, binding, account, other.execution_id)
+    assert override_allows(policies, binding, account, intended.execution_id)
+    for request in (wrong, other, intended):
+        assert scheduler.snapshot(request.execution_id)["scheduler"]["queue_reason"] == "ready"
+    assert claim(scheduler)["execution"]["execution_id"] == wrong.execution_id
 
 
 def test_scheduler_session_consent_is_not_inherited_on_rebind_reset_or_fork(scheduler):
@@ -128,14 +118,15 @@ def test_scheduler_session_consent_is_not_inherited_on_rebind_reset_or_fork(sche
     scheduler.configure_binding_quota_overrides([{"binding_id": binding, "enabled": True, "revision": 1,
         "credits_scope": {"account_id": account, "operation_id": "paid-create", "provider_session_ref": ref}}])
     states = scheduler.binding_quota_states({binding: account, "resident:fork-child": account})
-    assert states[binding]["state"] == "open"
-    assert states["resident:fork-child"]["state"] == "closed"
+    assert all(state["state"] == "open" for state in states.values())
+    assert states[binding]["override_enabled"]
+    assert not states["resident:fork-child"]["override_enabled"]
     assert scheduler.binding_quota_states({binding: scheduler.accounts.get("two").account_id})[binding]["override_enabled"] is False
     _bind(store, "session-restart:replacement", "codex", "next-thread", backend_route_id="one")
     store.replace_provider_binding(binding, "session-restart:replacement")
-    assert scheduler.binding_quota_states({binding: account})[binding]["state"] == "closed"
+    assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is False
     store.delete_provider_binding(binding)
-    assert scheduler.binding_quota_states({binding: account})[binding]["state"] == "closed"
+    assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is False
 
 
 def test_credit_exhaustion_and_failed_refresh_close_scoped_override(scheduler):
@@ -146,12 +137,12 @@ def test_credit_exhaustion_and_failed_refresh_close_scoped_override(scheduler):
     scheduler.configure_binding_quota_overrides([{"binding_id": binding, "enabled": True, "revision": 1,
         "credits_scope": {"account_id": account, "operation_id": "paid-create",
                           "provider_session_ref": store.provider_binding(binding)["provider_session_ref"]}}])
-    assert scheduler.binding_quota_states({binding: account})[binding]["state"] == "open"
+    assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is True
     scheduler.update_account_quota(account, paid_quota(balance=0))
-    assert scheduler.binding_quota_states({binding: account})[binding]["state"] == "closed"
+    assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is False
     scheduler.update_account_quota(account, paid_quota())
     scheduler.update_account_quota(account, {"status": "unknown", "credits": {}})
-    assert scheduler.binding_quota_states({binding: account})[binding]["state"] == "closed"
+    assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is False
 
 
 def test_monitor_publishes_authenticated_credit_readings_and_revokes_on_failure(monkeypatch, scheduler):
@@ -182,47 +173,6 @@ def test_monitor_publishes_authenticated_credit_readings_and_revokes_on_failure(
         admit_session({"enabled": True}, quota)
 
 
-def test_paid_new_session_without_source_uses_candidate_not_lazy_configuration(monkeypatch, isolated_portal_case):
-    with isolated_portal_case():
-        record, operations, _ = _restart_domain(monkeypatch)
-        monkeypatch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: {})
-        monkeypatch.setattr(execution_port, "health", lambda: {"scheduler": {"capacity_partitions": {
-            "codex:one": {"quota_reserve": paid_quota()}}}})
-        result = resident_domain.restart_resident_session(record["resident_id"], "alice", {
-            "target_provider": "codex", "target_account": "one", "context_strategy": "fresh",
-            "idempotency_key": "new-paid", "credits_consent": {"account_id": "one", "confirmed": True}})
-        assert result["status"] == "accepted"
-        assert result["previous_session_retained"] is False
-        assert operations[0]["operation"] == "create" and operations[0]["prompt"] == ""
-        assert operations[0]["step"]["quota_override"]["credits_scope"]["execution_id"] == result["execution_id"]
-
-
-def test_paid_preserving_session_establishes_imported_residents_main_agent(monkeypatch, isolated_portal_case):
-    from management_portal.society_service import resident_record_domain
-
-    with isolated_portal_case():
-        record, operations, _ = _restart_domain(monkeypatch)
-        record['resident_id'] = 'resident_bbbbbbbbbbbb'
-        monkeypatch.setattr(resident_record_domain, 'resolve_resident_runtime_target',
-                            lambda *_args, **_kwargs: SimpleNamespace(resident_id=record['resident_id'], record=record))
-        monkeypatch.setattr(resident_backend, 'session_record', lambda *_args, **_kwargs: {})
-        monkeypatch.setattr(execution_port, 'health', lambda: {'scheduler': {'capacity_partitions': {
-            'codex:one': {'quota_reserve': paid_quota()}}}})
-        store = AgentDataStore()
-        assert not store.agent(record['resident_id'])
-        body = {'target_provider': 'codex', 'target_account': 'one', 'context_strategy': 'preserve',
-                'idempotency_key': 'imported-paid', 'credits_consent': {'account_id': 'one', 'confirmed': True}}
-        result = resident_domain.restart_resident_session(record['resident_id'], 'alice', body)
-        assert result['status'] == 'accepted'
-        agent = store.agent(record['resident_id'])
-        assert agent['sequence_kind'] == 'agent_trace' and agent['parent_agent_id'] is None
-        seed = operations[0]['step']['request']['metadata']['fork_context_input']
-        assert seed['empty_context'] is True and seed['segments'] == []
-        assert operations[0]['operation'] == 'create' and operations[0]['prompt'] == ''
-        assert resident_domain.restart_resident_session(record['resident_id'], 'alice', body) == result
-        assert len(operations) == 1 and store.agent(record['resident_id']) == agent
-
-
 def test_family_cannot_copy_session_consent_and_supervision_uses_scheduler(monkeypatch):
     from management_portal.society_service import family_quota, resident_record_domain
     facade = {"resident_id": "resident_aaaaaaaaaaaa", "quota_reserve_override": {
@@ -247,56 +197,19 @@ def test_paid_execution_still_stops_when_credits_run_out(scheduler):
     assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
     assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
     scheduler.update_account_quota(account, paid_quota(balance=0))
-    assert scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
+    assert not scheduler.binding_quota_states({request.session.binding_id: account})[request.session.binding_id]["override_enabled"]
+    assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
 
 
-def test_control_sync_retry_does_not_create_another_paid_session(monkeypatch, isolated_portal_case):
-    from management_portal.society_service import resident_input_queue_domain
-    from management_portal.society_service.resident_lifecycle import LifecycleStepPending
-    with isolated_portal_case():
-        record, operations, _ = _restart_domain(monkeypatch)
-        monkeypatch.setattr(execution_port, "health", lambda: {"scheduler": {"capacity_partitions": {
-            "codex:one": {"quota_reserve": paid_quota()}}}})
-        resident_domain.restart_resident_session(record["resident_id"], "alice", {
-            "target_provider": "codex", "target_account": "one", "context_strategy": "fresh",
-            "idempotency_key": "sync-paid", "credits_consent": {"account_id": "one", "confirmed": True}})
-        step = operations[0]["step"]
-        monkeypatch.setattr(resident_input_queue_domain, "sync_resident_quota_overrides", lambda _: False)
-        with pytest.raises(LifecycleStepPending): resident_restart_domain.resume_resident_session_restart(step)
-        assert record["session_restart"]["status"] == "completed"
-        monkeypatch.setattr(resident_input_queue_domain, "sync_resident_quota_overrides", lambda _: True)
-        monkeypatch.setattr(execution_port, "service", lambda: pytest.fail("committed session must not be submitted again"))
-        resident_restart_domain.resume_resident_session_restart(step)
-        assert len(operations) == 1
+def test_completed_legacy_restart_finishes_when_consent_sync_is_pending(monkeypatch):
+    from management_portal.society_service import resident_input_queue_domain, resident_record_domain
 
-
-@pytest.mark.parametrize("strategy", ["fresh", "preserve"])
-def test_paid_empty_session_keeps_queued_input_for_atomic_handoff(monkeypatch, isolated_portal_case, strategy):
-    """A credits-funded candidate must not reroute an unbound queued turn first."""
-    from copy import deepcopy
-    from management_portal.society_service import resident_execution_work
-    from tests.cases.test_session_restart import ExecutionStub
-
-    with isolated_portal_case():
-        record, operations, saved = _restart_domain(monkeypatch)
-        job = {"execution_id": "execution-original", "user_message_id": "msg_original",
-               "actor": "resident_bbbbbbbbbbbb", "status": "queued",
-               "submitted_at": "2026-11-03T00:00:00Z"}
-        original = deepcopy(job)
-        rerouted = []
-        monkeypatch.setattr(resident_backend, "session_record", lambda *a, **kw: {})
-        monkeypatch.setattr(resident_execution_work, "read", lambda *a: job)
-        monkeypatch.setattr(resident_execution_work, "is_active", lambda value: bool(value))
-        monkeypatch.setattr(execution_port, "service", lambda: ExecutionStub(
-            reassign_queued_route=lambda *a, **kw: rerouted.append((a, kw))))
-        monkeypatch.setattr(execution_port, "health", lambda: {"scheduler": {"capacity_partitions": {
-            "codex:one": {"quota_reserve": paid_quota()}}}})
-        body = {"target_provider": "codex", "target_account": "one", "context_strategy": strategy,
-                "idempotency_key": "paid-queued", "credits_consent": {"account_id": "one", "confirmed": True}}
-        result = resident_domain.restart_resident_session(record["resident_id"], "alice", body)
-        assert result["status"] == "accepted" and result["phase"] == "waiting_current_execution"
-        assert result["deferred"]["payload"]["credits_consent"] == body["credits_consent"]
-        assert result["deferred"]["actor"] == "alice"
-        assert job == original and not rerouted and not operations
-        assert saved[-1]["session_restart"]["restart_id"] == result["restart_id"]
-        assert resident_domain.restart_resident_session(record["resident_id"], "alice", body) == result
+    state = {"restart_id": "legacy-paid", "status": "completed", "credits_authorization": {"account_id": "one"}}
+    step = {"resident_id": "resident_aaaaaaaaaaaa", "state": state, "prepared_binding_id": "session-restart:old"}
+    monkeypatch.setattr(resident_record_domain, "find_resident", lambda _: {"session_restart": state})
+    monkeypatch.setattr(resident_input_queue_domain, "sync_resident_quota_overrides", lambda _: False)
+    monkeypatch.setattr(execution_port, "service", lambda: pytest.fail("completed session must not be submitted again"))
+    discarded = []
+    monkeypatch.setattr(resident_backend, "discard_prepared_session", discarded.append)
+    resident_restart_domain.resume_resident_session_restart(step)
+    assert discarded == [step["prepared_binding_id"]]

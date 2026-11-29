@@ -77,10 +77,9 @@ def test_clear_resident_queue_preserves_admitted_execution(
 def test_clear_resident_queue_uses_isa_authority_and_empty_queue_is_idempotent(
     resident_record, monkeypatch,
 ):
-    """清空空队列保持幂等，只读取额度且不提交或取消执行"""
+    """清空空队列保持幂等，不查询额度、不提交或取消执行"""
     resident_id = str(resident_record["resident_id"])
-    quota = mock.Mock(side_effect=lambda bindings: {
-        key: {"state": "open", "reason": ""} for key in bindings})
+    quota = mock.Mock(side_effect=AssertionError("queue control must not query quota"))
     service = SimpleNamespace(binding_quota_states=quota)
     monkeypatch.setattr(execution_port, "service", lambda: service)
     for _attempt in range(2):
@@ -89,8 +88,7 @@ def test_clear_resident_queue_uses_isa_authority_and_empty_queue_is_idempotent(
         assert result["errors"] == []
     monkeypatch.setattr(resident_access, "can_manage", lambda record, actor: False)
     assert resident_protocol.clear_resident_queue(resident_id, "sample_admin")["cleared_count"] == 0
-    assert quota.call_count == 3
-    assert all(set(call.args[0]) == {f"resident:{resident_id}"} for call in quota.call_args_list)
+    quota.assert_not_called()
 
 
 def test_clear_resident_queue_cancels_held_inputs_without_reopening_intake(resident_record):

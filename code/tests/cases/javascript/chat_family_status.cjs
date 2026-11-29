@@ -58,7 +58,7 @@ const nodes = [
   member('res_move', 'Moving', 'acct_a'),
   member('res_wait', 'Waiting', 'acct_a'),
 ];
-const state = extra => ({ execution_gate: { state: 'open' }, ...extra });
+const state = extra => ({ intake_state: 'open', execution_gate: { state: 'open' }, ...extra });
 const snapshots = {
   res_lead: { state: state({ work_state: 'idle' }), messages: [] },
   res_run: {
@@ -167,7 +167,7 @@ async function membersQuotaAndSummary() {
     assert.deepEqual(nodes.map(node => work(root(), node.resident_id)),
       ['空闲', '工作中', '等待执行', '停止中', '空闲', '失败', '迁移中', '等待本轮后迁移']);
     assert.deepEqual([...root().querySelectorAll('th')].map(text), ['节点', 'backend', '周剩余', '工作状态', '静音 / 对话']);
-    assert.equal(summaries.at(-1), '运行 2 · 排队 3 · 需关注 5', 'the summary counts work, queue and members that need attention');
+    assert.equal(summaries.at(-1), '运行 2 · 排队 3 · 需关注 3', 'the summary counts work, queue and members that need attention');
     assert.equal(text(row(root(), 'res_run').querySelector('.familyStatusQueue')), '排队 2');
     assert.equal(row(root(), 'res_run').querySelector('.familyStatusWork').dataset.working, 'true');
     assert.equal(row(root(), 'res_idle').querySelector('.familyStatusWork').dataset.working, 'false');
@@ -177,7 +177,7 @@ async function membersQuotaAndSummary() {
       family_activity: {work_state: 'running'}}), messages: []}});
     assert.equal(work(root(), 'res_idle'), '工作中');
     assert.equal(row(root(), 'res_idle').querySelector('[data-family-status-intake]').getAttribute('aria-checked'), 'false');
-    assert.equal(summaries.at(-1), '运行 3 · 排队 3 · 需关注 5');
+    assert.equal(summaries.at(-1), '运行 3 · 排队 3 · 需关注 3');
     memberListeners.get('res_idle')({snapshot: snapshots.res_idle});
     assert.equal(work(root(), 'res_idle'), '空闲', 'live completion changes the visible status without opening details');
 
@@ -191,10 +191,10 @@ async function membersQuotaAndSummary() {
     assert.equal(text(quota('res_fail')), '未知', 'an expired reading shows no number');
     assert.equal(quota('res_fail').getAttribute('title'), '无有效周额度观测');
     assert.equal(text(quota('res_idle')), '12.5 USD', 'a balance account shows its balance');
-    assert.equal(quota('res_stop').className, 'familyStatusAttention');
-    assert.equal(quota('res_stop').getAttribute('title'), '低于 5% · 新请求须 steward 评估');
-    assert.equal(text(quota('res_stop')), '4%!');
-    assert.equal(quota('res_lead').getAttribute('title'), '额度不足 · 平台负责迁移', 'a steward is low at 5%');
+    assert.equal(quota('res_stop').className, '');
+    assert.doesNotMatch(quota('res_stop').getAttribute('title'), /评估/);
+    assert.equal(text(quota('res_stop')), '4%');
+    assert.equal(text(quota('res_lead')), '5%');
     assert.equal(quota('res_run').className, '');
 
     const mix = (id, mode) => row(root(), id).querySelector(`[data-family-mix="${mode}"]`);
@@ -211,7 +211,7 @@ async function membersQuotaAndSummary() {
     assert.equal(text(intake('res_run')), 'open');
     assert.equal(intake('res_run').getAttribute('aria-checked'), 'true');
     assert.equal(text(intake('res_idle')), 'closed');
-    assert.equal(text(intake('res_move')), 'closed', 'a member being moved takes no work');
+    assert.equal(text(intake('res_move')), 'open', 'migration leaves the recorded intake visible');
     assert.equal(intake('res_move').disabled, true);
     const settings = id => cells(root(), id)[1].querySelector('[data-family-status-settings]');
     assert.equal(settings('res_move').disabled, true, 'nor settings while it moves');

@@ -17,8 +17,9 @@ function harness() {
     selected: item, raw: {items: [item]}, deletedKnowledgeIds: new Set(), indexPaging: {requestSeq: 0},
     exactQuery: {seq: 0}, knowledgeMap: {}};
   const context = vm.createContext({
+    document: {getElementById: () => null},
     state, detailDocumentSession: {snapshot: () => snapshot},
-    window: {PortalI18n: {t: s => s}, PortalUI: {confirmAction: async (_action, title) => {
+    window: {addEventListener() {}, removeEventListener() {},PortalI18n: {t: s => s}, PortalUI: {confirmAction: async (_action, title) => {
       confirmations.push(title);
       return new Promise(resolve => { confirm = resolve; });
     }}},

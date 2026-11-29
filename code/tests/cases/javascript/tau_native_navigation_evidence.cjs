@@ -39,17 +39,22 @@ const { PORTAL_COMPONENTS_STYLES } = require(path.join(codeRoot, 'tests/cases/ja
       window.PortalIdentity = { peek: () => ({}), load: async () => ({}) };
       window.PortalConversationStore = {};
       window.PortalAgentInbox = { mount() {} };
-      window.PortalUIPrimitives.loadAsset = async () => {};
     });
+    // These are the final requests of the independent favorites and inbox
+    // startup chains. The native link renders before those chains finish.
+    const startup = Promise.all(['/static/portal_resource_favorites.js', '/static/portal_mailbox_alerts.js']
+      .map(pathname => page.waitForEvent('requestfinished', request => new URL(request.url()).pathname === pathname)));
     await page.addScriptTag({ url: '/static/portal_nav.js' });
     const link = page.locator('[data-portal-nav] > [data-module-link="lineage"]');
     await link.waitFor();
+    await startup;
+    const count = requests.length;
     let sample = await readNativeNavigationTarget(page, { moduleId: 'lineage' });
     assert.equal(sample.ready_for_native_click, true);
     assert.equal(sample.target.pathname, '/lineage');
-    const initial = JSON.stringify(sample), count = requests.length;
+    const initial = JSON.stringify(sample);
     for (let i = 0; i < 3; i++) await readNativeNavigationTarget(page, { moduleId: 'lineage' });
-    assert.equal(requests.length, count, 'passive samples cause no request');
+    assert.deepEqual(requests.slice(count), [], 'passive samples cause no request');
     assert.equal(JSON.stringify(sample), initial, 'earlier samples remain unchanged');
     for (const [attribute, value] of [['hidden', ''], ['aria-disabled', 'true'], ['target', '_blank'], ['href', 'https://foreign.invalid/lineage']]) {
       const before = await link.getAttribute(attribute);

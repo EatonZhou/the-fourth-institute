@@ -96,10 +96,11 @@ module.exports = async function checkWorkshopDirtyState(page) {
     await title.fill('Saved As dirty-state recipe'); await assertClean();
     await page.evaluate(()=>dirtyWorkshop.openTemplate(parameterRecipe));
     await waitForPreview(); await assertClean();
-    await root.locator('.workshopInfo summary').click();
+    await root.locator('[data-workshop-info]').click();
     const parameter=root.locator('[data-parameter-field="default"]');
     await parameter.fill('5'); assert.equal(await page.evaluate(()=>dirtyWorkshop.dirty()),true);
     await parameter.fill('4'); await assertClean();
+    await root.locator('[data-close-template-info]').click();
     // An invalid JSON editor must protect its text even when readDraft throws.
     await root.locator('[data-structure-view="json"]').click();
     await root.locator('.monaco-editor textarea').waitFor();
@@ -112,7 +113,7 @@ module.exports = async function checkWorkshopDirtyState(page) {
     await page.waitForFunction(()=>dirtyWorkshop.dirty());
     await root.locator('[data-preview-status][data-state="error"]').waitFor({state:'attached'});
     assert.equal(await page.evaluate(()=>dirtyWorkshop.dirty()),true);
-    await root.locator('[data-workshop-save]').click();
+    assert.equal(await root.locator('[data-workshop-save]').isDisabled(),true);
     assert.equal(await page.evaluate(()=>dirtyWorkshop.dirty()),true);
     await setCode(body);
     await page.waitForFunction(()=>!dirtyWorkshop.dirty());

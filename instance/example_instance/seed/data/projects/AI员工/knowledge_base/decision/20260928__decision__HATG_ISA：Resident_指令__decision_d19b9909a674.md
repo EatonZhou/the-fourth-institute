@@ -26,12 +26,12 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 93
+  number: 97
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T20:57:08Z"
+  updated_at: "2026-11-29T17:45:17Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -61,7 +61,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 | `PromoteSeed` | 是 | 把 Seed 提升为待命的 Resident | 对 `lineage_id` 有 @contributor |
 | `GetResident` | 否 | 读取 Resident 的基本信息 | 对 `resident_id` 有 @viewer |
 | `SearchResidents` | 否 | 按关键词查找 Resident，并说明调用者能否给它发消息 | 对“共享”有 @viewer |
-| `UpdateResident` | 是 | 修改 Resident 名称或头像 | 对 `lineage_id` 有 @contributor |
+| `UpdateResident` | 是 | 修改 Resident 名称、描述或头像 | 对 `lineage_id` 有 @contributor |
 | `GetResidentSummaries` | 否 | 批量读取与工作查看共用的累计摘要，供搜索、路由和摘要维护复用；可附带内容版本与漏写轮次 | 对 `resident_ids` 有 @viewer |
 | `UpdateResidentWorkSummary` | 是 | 本人替换近期事实。各层各字段合计上限默认 5000 字符。省略 summary 表示仅登记覆盖轮次。 | 免检 |
 | `UpdateResidentSummaryConsolidation` | 是 | 本 Family Steward 归纳业务成员的阶段与长期层 | 免检；处理器核验调用者是该 Family 的 Steward |
@@ -71,7 +71,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 | `ClaimResidentSummaryJobs` | 是 | 认领待写的独立 Resident 摘要并取得写作说明与证据（仅限全局摘要职责承担者） | 免检 |
 | `SubmitResidentSummary` | 是 | 提交一份已认领的摘要 | 免检 |
 | `ReleaseResidentSummaryJob` | 是 | 放弃一份已认领的摘要并说明原因 | 免检 |
-| `GetResidentSettings` | 否 | 读取运行设置与 Prompt 注入设置 | 对 `resident_id` 有 @viewer |
+| `GetResidentSettings` | 否 | 读取目标 Resident 的汇报策略、可见的运行与 Prompt 注入设置、能力、生效状态及独立版本 | 对 `resident_id` 有 @viewer |
 | `GetResidentTextInputSnapshot` | 否 | 读取显式 fresh 文本的当前配置和完整系统 parts 版本，不提交模型 | 对 `resident_id` 有 @viewer |
 | `UpdateResidentSettings` | 是 | 修改目标自身的运行设置，包括 Prompt 注入；门面需显式改用 Router | 对 `resident_id` 有 @contributor |
 | `UpdateResidentReporting` | 是 | 修改目标自身的汇报策略，支持门面与普通成员 | 对 `resident_id` 有 @contributor |
@@ -146,9 +146,9 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 ### `UpdateResident`
 
-**修改 Resident 名称或头像；修改名称时同步它在 Lineage 中节点的显示名称。**
+**修改 Resident 名称、说明或头像；修改名称时同步它在 Lineage 中节点的显示名称。**
 
-- 参数：`lineage_id`、`resident_id`、`title`（可选）、`avatar`（可选）。`title` 与 `avatar` 至少提供一项；只给 `avatar` 时名称不变。`avatar` 为 `{"sprite_index": 0–41}` 选择海洋图案，或 `{"upload_id": …}` 使用 `CreateUpload`（用途 `avatar`）的已完成上传（decision_5bc3fdfc7eec）。
+- 参数：`lineage_id`、`resident_id`，可选 `title`、`description`、`avatar`。三项至少提供一项；未提供的字段保持原值。`description` 最多 8000 字符，空字符串清除说明。`avatar` 为 `{"sprite_index": 0–41}` 选择海洋图案，或 `{"upload_id": …}` 使用 `CreateUpload`（用途 `avatar`）的已完成上传（decision_5bc3fdfc7eec）。
 - 结果：修改后的 Resident 基本信息；修改了头像时带上保存后的 `avatar`。
 - Portal 页面节点设置中的名称修改也使用这条指令。
 
@@ -239,12 +239,14 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 
 - 参数：`resident_id`。
 - 结果：
-  - `settings`：当前运行设置。页面设置面板读取的是同一份设置；其中 `prompt_injection` 是保存的原值（`{preset}` 或自定义时的 `{preset: custom, parts}`）。
+  - `settings`：当前运行设置。页面设置面板读取的是同一份设置；其中 `prompt_injection` 是保存的原值（`{preset}` 或自定义时的 `{preset: custom, parts}`）。 `service_tier` 表示速度，空字符串对应 Standard，`priority` 对应 Fast，合法值按目标 Provider 和模型能力校验。
   - `runtime_settings_resident_id`：实际运行设置对象。普通 Resident 为自身，门面为其 Router；调用者没有 Router 查看权限或不存在 Router 时为空。
   - `settings_revision` 与 `runtime_settings_revision`：同一运行配置版本，保存时将实际运行对象及此版本传给 `UpdateResidentSettings`；版本不受汇报策略变化影响。
   - `reporting`、`reporting_effective` 与 `reporting_revision`：请求对象自身的汇报策略、生效来源和独立版本，用于 `UpdateResidentReporting`。门面汇报版本与 Router 运行版本不可混用。
   - `runtime_settings_access`：`available` 或 `unavailable`。不可查看运行设置时，`settings`、`quota_switch` 为空对象，运行目标与版本为空，`prompt_injection.state=unavailable`；自身汇报仍按请求对象的 viewer 权限读取。
   - `application`：逐项配置的生效时机与实际交付观察；未观察到不等于缺失。
+  - `always_provided_tools`：始终提供的工具 ID 与名称；`missing_tool_refs`：当前已删除的选中工具 ID。运行设置不可查看时两者为空数组。
+  - `quota_switch`：额度切换的有效策略与只读状态；运行设置不可查看时为空对象。
   - `prompt_injection`：Prompt 注入的读法。`preset`、`preset_label` 为当前预设；`presets` 为可选的预设；`parts` 为六个类别，每项给出 `id`、`label`、`description`、当前时机 `choice`、可选时机 `choices`，以及它在当前 Provider 中的位置 `placement`。位置由 Provider 决定，不能修改。各类别、时机和预设的含义见 decision_ef1d6c925955。
 
 ### `GetResidentTextInputSnapshot`
@@ -255,12 +257,12 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 
 **修改 Resident 的运行设置。**
 
-- 参数：`resident_id`、`expected_revision`（可选，读取时得到的 `settings_revision`）、`changes`。`changes` 只接受以下字段：`model`、`reasoning_effort`、`service_tier`、`permission_preset`、`prompt_injection`、`allow_subagents`、`agent_harness`、`capability_config`、`collaboration_mode`、`prompt_context`、`backend_options` 和仅供 Model API 使用的 `backend_route_id`。模型相关字段取值由目标 Provider 校验。`changes.reporting` 不属于运行设置，直接拒绝。
+- 参数：`resident_id`、`expected_revision`（可选，读取时得到的 `settings_revision`）、非空对象 `changes`。运行参数只放在 `changes` 内，不接受顶层平铺。`changes` 接受 `model`、`reasoning_effort`、`service_tier`、`permission_preset`、`prompt_injection`、`allow_subagents`、`account_selection`、`auto_switch_on_quota`、`emergency_switch_on_quota`、`emergency_switch_order`、`agent_harness`、`capability_config`、`collaboration_mode`、`prompt_context`、`backend_options` 和仅供 Model API 使用的 `backend_route_id`。`service_tier` 表示速度：空字符串对应 Standard，`priority` 对应 Fast；模型相关字段取值由目标 Provider 校验。`account_selection` 为 `auto` 或 `fixed`，两个额度切换开关为布尔值，`emergency_switch_order` 为按使用顺序排列的账号种类 ID 数组。`changes.reporting` 不属于运行设置，直接拒绝，汇报策略用 `UpdateResidentReporting` 修改。
 - `changes.prompt_injection` 给出 `preset`（`standard`、`full`、`minimal`、`pure`、`custom`）、`parts`（要改的类别及其时机），至少一项：
   - 只给 `preset` 时，设置换成这个预设。
   - 给了 `parts` 时，在所给预设上修改；没给预设时，在当前设置上修改。结果记为自定义；与某个预设完全相同时，记为该预设。
   - 非法的类别或时机直接报错。下一轮生效。
-- 结果：保存后的设置、实际运行对象 `runtime_settings_resident_id`、等值的 `settings_revision` 与 `runtime_settings_revision`、`application`（逐项生效状态，不表示后端已接受）、`next_turn_fields`（从下一轮才生效的字段），以及与 `GetResidentSettings` 相同的 `prompt_injection` 读法。结果不含汇报策略。
+- 结果：保存后的设置、实际运行对象 `runtime_settings_resident_id`、等值的 `settings_revision` 与 `runtime_settings_revision`、`application`（逐项生效状态，不表示后端已接受）、`next_turn_fields`（从下一轮才生效的字段），以及与 `GetResidentSettings` 相同的 `prompt_injection` 读法。结果不含汇报策略。 同时返回 `runtime_settings_access`、`always_provided_tools`、`missing_tool_refs` 和 `quota_switch`，含义与读取结果相同。
 - 修改设置不会中断当前工作。`collaboration_mode` 只适用于 Codex，取值 `default` 或 `plan`，从下一轮开始生效。重复保存相同的值不产生变化。
 - 设置按版本条件保存：`expected_revision` 与当前 `settings_revision` 不一致时拒绝，调用者重新读取并合并后再提交；省略只为兼容旧调用，页面保存总是携带已读版本。版本覆盖完整运行配置，规则见 decision_8b2fa224616b。
 - 这条指令不改变 Lineage 定义。原生后端切换 Provider 或账号需要迁移模型会话，使用 `RestartSession`。Model API 无原生会话，允许通过 `changes.backend_route_id` 选择登记的 API 账号，并与模型、上下文及协议参数在同一事务中保存；失败时全部回滚，从下一轮生效。账号只存放在 Resident 配置中，不复制到运行设置。
@@ -321,7 +323,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 - 目标模型和 effort 必须符合该账号目录；跨 Provider 显式选择 model。Model API 要求登记账号，推理参数按模型能力置于 backend_options.parameters；原生目标拒绝 API 专属字段。与 Fork 使用相同目标校验。
 - 切换到同一实际账号且没有配置改动时 noop。其他配置提交以来源绑定和设置 revision 为栅栏。保存失败恢复原绑定，不能覆盖并发修改。
 - `RestartSession` 等待当前工作真正结束。服务持久保存原请求并暂时关闭接单，后到输入按原 ID 排队；完成、失败或取消时，仅恢复本操作关闭且未被外部改动的接单。已提交但未开始的输入沿用原安全改派与撤回合同。调用者明确选择停止当前工作时，先对该条输入调用 `CancelInput`，通过 `GetInputState` 或对话事件确认执行实际结束，再调用 `RestartSession`。队列中的其他输入保留。
-- 新请求不接受 resume_failed_input 或 credits_consent；内部入口对要求重投或使用 credits 的参数也拒绝。首条实际输入仍经正常额度准入；历史已受理操作的恢复不因此被重新解释。
+- 新请求不接受 resume_failed_input 或 credits_consent；内部入口对要求重投或使用 credits 的参数也拒绝。首条实际输入仍经持久接单、权限和正常容量调度；历史已受理操作的恢复不因此被重新解释。
 - 配置完成返回 completed/configuration_only=true/model_operation=false，context_result=pending_first_input。这不表示原生 Fork 已执行或模型已接收第一条输入。详情见 decision_4dea0db1f45a 的 session-account-switch.md。
 
 ### `GetSessionRestart`
@@ -377,7 +379,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `PromoteSeed` | `lineage_id`、`seed_id`、`title`、`purpose` |
 | `GetResident` | `resident_id` |
 | `SearchResidents` | `q`、`resident_ids`、`can_send`、`limit` |
-| `UpdateResident` | `lineage_id`、`resident_id`、`title`、`avatar` |
+| `UpdateResident` | `lineage_id`、`resident_id`、`title`、`description`、`avatar` |
 | `GetResidentSummaries` | `resident_ids`、`fields`、`include_maintenance` |
 | `RequestResidentSummaryRebuild` | `resident_id`、`reason` |
 | `GetResidentSummaryQueue` | 无 |
@@ -399,4 +401,4 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 
 ### 累计摘要的内容与维护事实
 
-工作摘要和发现画像共用 `work_summaries` 中的一份内容与 revision，避免不同写作者维护相互冲突的职责、进度和版本。Family 的工作汇总与 Which Resident 的候选推荐复用该内容；候选可见范围、按角色划分的维护责任和输入覆盖仍分别管理。`snapshots` 保存来源游标、指纹、维护状态及错误等元数据，不再保存一份可回退读取的摘要正文。历史迁移仅在缺少有效内容版本时用旧快照填充，已有自写内容优先；这不构成持续双写或回退来源。全局写作与向量结果都检查所依据的内容版本，过期结果不覆盖新内容。本节是共享摘要存储规则的唯一正文；Family 门面身份、推荐权限和模型调用方式仍由各自设计负责。
+工作摘要和发现画像共用时间分层中的一份权威正文，对外的当前视图由近期、阶段和长期层投影得到；内容版本、作者、更新时间及汇总来源作为独立元数据保存，不另存第二份可写摘要。Family 的工作汇总与 Which Resident 的候选推荐复用该投影；候选可见范围和按角色划分的维护责任分别管理。输入是否覆盖只有一处事实，归纳待办保存尚未归纳的输入身份，轮次数由这些身份计算。删除失效 Resident 同时清理其摘要层、覆盖和元数据。向量保留为可重建派生索引。来源快照只保存游标、指纹、维护状态及错误等元数据，旧内容和写作依据的归档不进入运行读取或回退。全局写作与向量结果都检查所依据的内容版本，过期结果不覆盖新内容。本节是共享摘要存储规则的唯一正文；Family 门面身份、推荐权限和模型调用方式仍由各自设计负责。

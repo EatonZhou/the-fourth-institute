@@ -21,7 +21,9 @@ def register_codex(monkeypatch, root, *, names=("zero", "one"), default="one", l
                              "config": {"account_dir": str(Path(root) / "accounts" / f"codex_{name}")}}, "test")
     from management_portal.execution import account_selection, account_registrations
     def observed():
+        # Make the requested Codex default the least loaded subscription.
         return [{**row, "backend_route_id": row["route_id"], "login_state": "logged_in",
+                 "active_count": int(row["provider"] == "codex" and row["route_id"] != default),
                  "quota_reserve": {"fresh": True, "status": "available", "remaining": 100 if row["route_id"] == default else 80,
                                    "windows": [{"remaining_percent": 100 if row["route_id"] == default else 80}]}}
                 for row in account_registrations.registrations()]

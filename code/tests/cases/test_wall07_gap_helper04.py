@@ -1,3 +1,6 @@
+"""
+:module: workflow.wall
+"""
 from management_portal.execution.contracts import InputMedia
 from management_portal.execution.contracts import MAX_INPUT_MEDIA_MIME_CHARS
 from management_portal.execution.contracts import MAX_INPUT_MEDIA_NAME_CHARS
@@ -198,8 +201,8 @@ def test_event_attachment_invocation_reaches_canonical_message_with_closed_intak
     assert job["input_message"]["content_parts"] == lowered["arguments"]["message"]["content_parts"]
     assert job["input_message"]["author_id"] == ACTOR
     assert job["input_media"] == []
-    assert job["raw_message"] == f"Fixed contract\n\nOne invocation\n\n[file: {attachment}]"
-    assert job["effective_message"] == f"Fixed contract\n\nOne invocation\n\n[file: {attachment}]"
+    assert job["raw_message"] == f"Fixed contract\n\nOne invocation[file: {attachment}]"
+    assert job["effective_message"] == f"Fixed contract\n\nOne invocation[file: {attachment}]"
     assert f"[file: {attachment}]" in job["message"]
     assert "synthetic attachment" not in job["message"]
     assert job["activation_policy"] == "enqueue_and_trigger"
@@ -234,8 +237,9 @@ def assert_attachment_fix_not_persisted(team):
         assert connection.execute('SELECT COUNT(*) FROM conversation_input_states WHERE resident_id=%s', (target_id,)).fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("literal_reference", [False, True])
 @pytest.mark.parametrize("source_kind", ["workspace", "upload"])
-def test_attachment_fix_mixed_files_and_images_keep_native_contract(isolated_team, monkeypatch, tmp_path, source_kind):
+def test_attachment_fix_mixed_files_and_images_keep_native_contract(isolated_team, monkeypatch, tmp_path, source_kind, literal_reference):
     """混合文件与图片投递保留文件引用并独立暂存原生图片"""
     team = isolated_team
     monkeypatch.setattr(resident_protocol, "deliver_resident_input", CANONICAL_RESIDENT_INPUT)
@@ -258,13 +262,17 @@ def test_attachment_fix_mixed_files_and_images_keep_native_contract(isolated_tea
             else:
                 image = uploaded
     parts = [{"type": "file", "path": str(attachment)}, {"type": "image", "path": str(image)}]
-    prompt = f"Read [file: {attachment}]"
+    marker = f"[file: {attachment}]"
+    prompt = f"Read {marker}" if literal_reference else "Read the attached file"
     request = attachment_fix_request(team, parts, prompt)
     result = deliver(request)
     assert result.status == "committed", result.to_payload()
     job = resident_execution_work.read(resident_record_domain.find_resident(team.target["resident_id"]))
     assert job["input_message"]["content_parts"] == request["arguments"]["message"]["content_parts"]
-    assert job["effective_message"].count(f"[file: {attachment}]") == 1
+    # Authored text is opaque. Each attachment contributes exactly one additional marker.
+    assert job["effective_message"] == prompt + marker
+    assert job["effective_message"].count(marker) == prompt.count(marker) + 1
+    assert [p for p in job["input_message"]["content_parts"] if p["type"] == "file"] == parts[:1]
     assert "never expanded" not in job["message"]
     assert len(job["input_media"]) == 1
     native = InputMedia.from_payload(job["input_media"][0])
@@ -386,7 +394,7 @@ def test_attachment_fix_local_file_requires_local_tools_not_native_images(isolat
     monkeypatch.setattr(resident_protocol, "deliver_resident_input", CANONICAL_RESIDENT_INPUT)
     record = resident_record_domain.find_resident(team.target["resident_id"])
     record["backend"] = backend
-    record["execution_settings"]["backend"] = backend
+    record["backend_route_id"] = "deepseek_primary" if backend == "claude" else "test-api"
     resident_record_domain.save_resident_record(record, commit_configuration=True)
     record = resident_record_domain.find_resident(team.target["resident_id"])
     assert record["backend"] == backend

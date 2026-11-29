@@ -14,8 +14,9 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   },process.env.WORKSHOP_TEST_LINEAGE);
   const main=await page.evaluate(()=>catalog.find(t=>t.builtin_key==='family').template_id);
   const group=page.locator('[data-toolbox-group="organizations"]');
-  assert.equal(await group.locator('.templateTile').count(),1);
-  await group.locator('.templateTile').click();await page.waitForFunction(()=>workshop.template().kind==='familize');
+  const familyTile=group.locator('[data-template-id="'+main+'"]');
+  assert.equal(await familyTile.count(),1);
+  await familyTile.click();await page.waitForFunction(()=>workshop.template().kind==='familize');
   const baseline=await page.evaluate(()=>JSON.stringify(workshop.template().body));
   for(const action of ['zoom-in','zoom-out','reset','fit'])await page.locator(`[data-graph-${action}]`).click();
   await page.locator('[data-graph-reset]').focus();await page.keyboard.press('Enter');
@@ -29,7 +30,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   assert.equal(await page.locator('#templateWorkshop .hatgCanvas').getAttribute('data-zoom'),before);
   await page.evaluate(()=>other.destroy());
   assert.equal(await group.locator('.templateCompatibility').count(),0);
-  await group.locator('.templateTile').click();await page.waitForFunction(id=>workshop.template().template_id===id,main);
+  await familyTile.click();await page.waitForFunction(id=>workshop.template().template_id===id,main);
   const folder='/tmp/workshop-views-evidence';fs.mkdirSync(folder,{recursive:true});
   for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
    await page.setViewportSize({width,height:1000});await page.evaluate(t=>PortalTheme.setMode(t),theme);await page.locator('[data-graph-fit]').click();await page.waitForTimeout(250);await page.screenshot({path:`${folder}/${theme}-${width}.png`});

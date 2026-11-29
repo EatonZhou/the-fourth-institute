@@ -1,4 +1,7 @@
-"""Default account policy: quota, compatibility, pinning and safe recovery."""
+"""Default account policy: quota, compatibility, pinning and safe recovery.
+
+:module: platform.core
+"""
 from copy import deepcopy
 import pytest
 
@@ -30,14 +33,12 @@ def api_account(name="custom", *, provider="codex", api_id="custom-api"):
 
 @pytest.mark.parametrize("provider", ["codex", "claude", "kimi", "dsh", "opencode"])
 def test_configured_api_without_balance_is_usable_for_selection_and_recovery(provider):
-    from management_portal.execution.account_selection import headroom
-    from management_portal.society_service.resident_account_policy import account_available, sufficient_reserve
+    from management_portal.society_service.resident_account_policy import account_available
     row = api_account(provider=provider)
     before = deepcopy(row)
     assert candidates([row], row, model="model", effort="high") == [row]
     assert account_available(row)
-    assert headroom(row) is None and not sufficient_reserve(row)
-    assert candidates([row], row, reserve=5) == []
+    assert row["quota_reserve"]["remaining"] is None
     assert row == before  # Unknown balance must stay unknown.
 
 
@@ -65,18 +66,11 @@ def test_first_admission_uses_the_default_api_without_a_balance_endpoint(monkeyp
 
 @pytest.mark.parametrize("change", [
     {"enabled": False},
-    {"quota_reserve": {"status": "reserved"}},
-    {"quota_reserve": {"used_up": True}},
-    {"quota_reserve": {"automatic_paused": True}},
     {"selection_catalog": {"fresh": True, "models": ["other"]}},
 ])
 def test_unmeasured_api_still_respects_account_and_model_readiness(change):
     row = api_account()
-    for key, value in change.items():
-        if key == "quota_reserve":
-            row[key].update(value)
-        else:
-            row[key] = value
+    row.update(change)
     assert candidates([row], row, model="model", effort="high") == []
 
 
@@ -97,14 +91,13 @@ def test_startup_does_not_wait_for_optional_monitor_observations(catalog, login_
     row = account("one")
     row.update(selection_catalog=catalog, login_state=login_state, status="loading", quota_reserve={})
     assert candidates([row], row, model="new-model", effort="high") == [row]
-    assert candidates([row], row, model="new-model", reserve=5) == []
 
 
 @pytest.mark.parametrize("priority", [[], ["codex:subscription_login"]])
 def test_first_admission_without_catalog_uses_provider_default(monkeypatch, priority):
     from management_portal.execution import account_selection, account_registrations
     row = account("one")
-    row.update(selection_catalog={}, login_state="unknown", quota_reserve={})
+    row.update(selection_catalog={}, login_state="unknown", quota_reserve={"automatic_paused": True, "fresh": False})
     registration = {**row, "route_id": "one"}
     monkeypatch.setattr(account_selection, "observations", lambda: [row])
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [registration])
@@ -124,17 +117,16 @@ def test_disabled_balance_protection_never_requires_positive_balance(remaining, 
     row["quota_reserve"].update(remaining=remaining, fresh=fresh)
     assert candidates([row], row, model="model") == [row]
     assert priority_candidates([row], ["codex:api_profile:custom-api"]) == [row]
-    assert candidates([row], row, reserve=5) == []
 
 
-def test_balance_protection_still_obeys_scheduler_pause():
+def test_account_selection_ignores_balance_threshold():
     from management_portal.execution.account_quota import quota_state
     row = api_account()
     row["quota_reserve"] = quota_state(
         {"remaining_balance": 0, "observed_at": 100, "complete": True}, now=100,
         threshold={"metric": "balance", "unit": "USD", "value": 1, "supported": True},
     )
-    assert candidates([row], row) == []
+    assert candidates([row], row) == [row]
     row["quota_reserve"] = quota_state(
         {"remaining_balance": 0, "observed_at": 100}, now=100,
         threshold={"metric": "balance", "unit": "USD", "value": 0, "supported": True},
@@ -173,20 +165,19 @@ def test_api_ranking_handles_unknown_balances_without_inventing_headroom():
 
 @pytest.mark.parametrize("change", [
     {"enabled": False}, {"login_state": "login_expired"},
-    {"quota_reserve": {"status": "reserved", "used_up": True}},
     {"selection_catalog": {"fresh": True, "models": ["other"]}},
     {"provider": "claude"}, {"kind": "api_profile", "billing_account_id": "paid"},
 ])
 def test_automatic_excludes_unavailable_and_incompatible_accounts(change):
     source, bad, good = account("source", 0), account("bad", 100), account("good")
     bad.update(change)
-    assert candidates([source, bad, good], source, model="model", effort="high") == [good]
+    assert candidates([bad, good], source, model="model", effort="high") == [good]
 
 
-def test_capacity_then_headroom_and_bound_session_stability():
+def test_capacity_then_stable_id_and_bound_session_stability():
     busy, free, fuller = account("busy", 100), account("free", 60), account("fuller", 80)
     busy["active_count"] = 2
-    assert candidates([busy, free, fuller], busy)[0] == fuller
+    assert candidates([busy, free, fuller], busy)[0] == free
     assert candidates([busy, free, fuller], busy, current="free")[0] == free
     assert candidates([free, fuller], busy, effort="unsupported", model="model") == []
 
@@ -250,7 +241,7 @@ def test_first_admission_selects_same_model_from_role_pool(monkeypatch):
     record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"model": "model", "account_selection": "auto"}}
     before = deepcopy(record)
     result = defaults.configuration(record, {})
-    assert result["backend_route_id"] == "two"
+    assert result["backend_route_id"] == "one"
     assert result["runtime_settings"]["model"] == "model" and record == before
 
 
@@ -269,10 +260,10 @@ def test_preparation_uses_saved_binding_before_account_selection():
     assert result.session.backend_route_id == "saved"
 
 
-def test_automatic_respects_close_threshold_and_api_billing_boundary():
+def test_automatic_respects_api_billing_scope_independently_of_close_threshold():
     source, other = account("source"), account("other")
     other["quota_reserve"]["status"] = "reserved"
-    assert candidates([other], source) == []
+    assert candidates([other], source) == [other]
     for row, billing in [(source, "first"), (other, "second")]:
         row.update(kind="api_profile", billing_account_id=billing)
         row["quota_reserve"]["status"] = "available"
@@ -295,7 +286,7 @@ def test_no_candidate_or_missing_scope_never_uses_unrelated_api(monkeypatch):
         {"account_id": "known", "route_id": "known", "provider": "codex", "kind": "subscription_login"}])
     for anchor in ("known", "deleted"):
         with pytest.raises(DefaultAccountUnavailable):
-            account_selection.select("codex", anchor=anchor, accounts=[account("known", 0)])
+            account_selection.select("codex", anchor=anchor, accounts=[{**account("known", 0), "enabled": False}])
 
 
 def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
@@ -322,7 +313,8 @@ def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
     assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == fuller
     fuller["quota_reserve"]["remaining"] = 0
     fuller["quota_reserve"]["used_up"] = True
-    assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == claude
+    assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == fuller
+    assert fallback_account(samples, "codex", "one", ["two"], priority=order, model="model") == claude
     order.reverse()
     assert defaults.configuration(record, {})["backend_route_id"] == "one"
     claude["selection_catalog"]["fresh"] = False

@@ -12,7 +12,7 @@ async function run(browser,patched){
   if(u.pathname==='/'){await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Isolated remote deletion</title>'});return;}
   let args={};if(request.method()==='POST')args=request.postDataJSON();
   const name=args.name||'projection',id=args.args?.resident_id||u.searchParams.get('id');
-  if(name==='DeleteResident'){deleted=true;await route.fulfill({json:{resident_id:id}});return;}
+  if(name==='ApplyLineageChanges'){assert.deepEqual(args.args.operations,[{op:'delete',kind:'resident',id:rid}]);deleted=true;await route.fulfill({json:{resident_id:id}});return;}
   reads.push({page:request.frame().page()===A?'A':'B',name,id,deleted,path:u.pathname,transport_id:request.headers()['x-portal-request-id']});
   if(hold&&id===other){held=route;return;}
   if(deleted&&id===rid){failures.push({name,id});await route.fulfill({status:404,json:{code:name==='projection'?'operation.not_found':'instruction.not_found'}});return;}

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-26T16:51:46Z"
+  updated_at: "2026-11-29T10:37:26Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -63,7 +63,7 @@ Resident 执行指令控制 Resident 当前在做什么：查看它是否在工�
 
 **读取一个或多个 Resident 的工作状态、接单状态和当前调用者可用的操作。**
 
-结果的 `execution_gate` 独立报告 `open/closed/unknown` 和额度保护、人工关闭或恢复未确认等原因；采用 decision_c524c775e0be 的只读批量采样合同。额度耗尽与保护阈值是否启用分别判断，未知结果不等同已放行；`intake_state` 仍只表示人工开关，`can_send` 仍表示接收并排队权限。 只读一个 Resident 时传只含它的列表，取结果中的第一项。
+结果的 execution_gate 投影持久 intake；关闭可带 manual 或 quota_threshold。身份缺失才可能未知；额度未确认不改变 Open。can_send 表示接收并排队权限。只读一个 Resident 时传仅含它的列表并取第一项。状态读取合同见 decision_c524c775e0be。
 
 - 参数：`resident_ids`、`include_viewer_state`（是否包含调用者的未读状态）。
 - 结果：每个 Resident 的状态与可用操作；请求时还包括 `viewer_state.unread`。每个 Resident 分别检查调用者能否读取，看不到的 Resident 不出现在结果中。
@@ -110,7 +110,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 - 参数：`resident_ids`、`open`（必填；`true` 打开，`false` 关闭）。
 - 结果：返回发生变化、未变化和失败的数量与列表。
-- 打开：等待中的消息按顺序开始执行。人工打开同时为该 Resident 当前绑定的账号记录人工放行；以 Scheduler 对当前 binding 已确认的豁免为准，未确认时不能只凭 Resident 设置宣称恢复。额度保护由独立的 `execution_gate` 表达，不回写人工接单开关；满足实际执行条件后等待中的消息恢复调度，不需要重新发送。
+- 打开：写入持久接单状态，原队列恢复调度。人工放行属于本 Resident 的 binding 并按版本同步；生效范围由原放行合同核验。开始新工作读取 intake，不以 Scheduler 确认额度为额外前提。
 - 关闭：之后到达的消息仍被接收并排队，但不会开始执行；当前正在执行的工作继续完成。人工关闭写入持久接单开关，并在 `execution_gate` 中优先表现为 `manual`；额度恢复后仍保持关闭，直到有人重新打开。
 
 ## 停止

@@ -1,8 +1,12 @@
 """Paper figure cleanup uses isolated PostgreSQL and actual bundle files.
 
 :design: decision_4aa13bc21e8e
+
+
+:module: workflow.paper
 """
 from datetime import timedelta
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -157,6 +161,9 @@ def test_generated_reference_protects_entire_old_generation(extraction):
 @pytest.mark.parametrize('phase', ['before_metadata', 'first_extraction', 'after_metadata', 'lost_database_lease'])
 def test_live_writer_and_killed_process_recovery(extraction, phase):
     x = extraction
+    database = RetentionStore().database
+    identity = database.schema + ':paper-figures:' + x.paper['id']
+    key = int.from_bytes(sha256(identity.encode()).digest()[:8], 'big', signed=True)
     ready = x.root / 'writer-ready'
     if phase == 'first_extraction':
         x.path.unlink()
@@ -193,16 +200,12 @@ f.extract_figures({'paper_id': paper['id']}, 'alice')
             generations = list((x.directory / 'extracted').glob('run-*'))
             assert generations and (generations[0] / 'fig.png').exists()
             if phase == 'lost_database_lease':
-                from hashlib import sha256
-                database = RetentionStore().database
-                identity = database.schema + ':paper-figures:' + x.paper['id']
-                key = int.from_bytes(sha256(identity.encode()).digest()[:8], 'big')
                 with database.read() as connection:
                     sessions = connection.execute(
                         "SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=%s "
-                        "AND objid=%s AND objsubid=1 AND granted", (key >> 32, key & 0xffffffff)).fetchall()
+                        "AND objid=%s AND objsubid=1 AND granted", ((key >> 32) & 0xffffffff, key & 0xffffffff)).fetchall()
                     assert len(sessions) == 1
-                    assert connection.execute('SELECT pg_terminate_backend(%s)', (sessions[0]['pid'],)).fetchone()[0]
+                    assert connection.execute('SELECT pg_terminate_backend(%s, 10000)', (sessions[0]['pid'],)).fetchone()[0]
                 assert process.poll() is None, 'writer itself must remain alive'
             report = paper_figures.recover_figure_artifacts()
             assert report['active'] and not report['queued']
@@ -212,6 +215,11 @@ f.extract_figures({'paper_id': paper['id']}, 'alice')
                 process.kill()
             stdout, stderr = process.communicate(timeout=10)
         assert not stderr, (stdout, stderr)
+    # Reaping the client releases its OS locks. The PostgreSQL backend releases
+    # its session lock when it observes disconnect; wait for that same Paper key.
+    with database.transaction() as connection:
+        connection.execute("SET LOCAL lock_timeout = '10s'")
+        connection.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
     report = paper_figures.recover_figure_artifacts()
     assert not report['active'] and not report['errors']
     drain()

@@ -19,8 +19,8 @@ module.exports=async({page,residentId,childId,lineageId,errors})=>{
   const nodeIds=[residentId,childId],edgeIds=['edge_sample_inheritance'];
   assert.deepEqual(first.candidates[0].nodes.map(n=>n.id),nodeIds);
   assert.deepEqual(first.candidates[0].edges,edgeIds);
-  assert.ok(first.candidates[0].execution_gates.some(g=>g.state==='unknown'
-    && /执行服务暂不可达|Execution service is unavailable/.test(g.title)),JSON.stringify(first));
+  assert.ok(first.candidates[0].execution_gates.some(g=>g.state==='unknown' && g.visible
+    && g.text==='Execution unconfirmed' && g.title==='Execution unconfirmed · Status unknown'),JSON.stringify(first));
   const rejected=[];
   await assert.rejects(waitForHatgView(panel,{lineageId,nodeIds,edgeIds,
     requireExecutionOpen:true,timeoutMs:300,stableMs:100,intervalMs:30,record:s=>rejected.push(s)}),
@@ -28,7 +28,7 @@ module.exports=async({page,residentId,childId,lineageId,errors})=>{
   assert.ok(rejected.length>=2 && rejected.every(s=>!s.ready));
   await assert.rejects(waitForHatgView(panel,{lineageId,nodeIds,edgeIds,
     requireExecutionOpen:true,executionResidentIds:[],record:()=>{}}),/Exact node/);
-  // Geometry can settle even though execution is unavailable; these are
+  // Geometry can settle even though intake is unconfirmed; these are
   // distinct observations. The explicit option prevents calling this send-ready.
   const samples=[];
   const settled=await waitForHatgView(panel,{lineageId,nodeIds,edgeIds,

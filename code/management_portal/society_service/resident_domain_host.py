@@ -65,7 +65,7 @@ class ResidentDomainHost:
         name: module
         for module, names in (
             (family_quota, (
-                "ensure_role_reserve", "reconcile_role_reserves", "reserve_candidate",
+                "reserve_candidate",
                 "auto_migration_enabled", "auto_migration_priority",
                 "quota_switch_state", "quota_switch_policy", "definitive_migration_failure",
             )),

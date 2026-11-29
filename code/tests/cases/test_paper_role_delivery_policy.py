@@ -1,30 +1,14 @@
+"""
+:module: workflow.paper
+"""
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch, Mock
 
 from management_portal import workflow_delivery_policy as policy, paper_projection
 from management_portal.hatg.contracts import InstructionContext
-from management_portal.society_service import resident_protocol
+from management_portal.society_service import outward_messages, resident_protocol
 from management_portal.society_service.isa import conversation
-import importlib.util
-import sys
-from pathlib import Path
-
-
-# The installed Society package deliberately redirects to the configured shared
-# deployment. Load the candidate files explicitly for this isolated checkout test.
-def candidate(name, relative):
-    spec=importlib.util.spec_from_file_location(name,Path(__file__).parents[2]/'management_portal'/relative)
-    module=importlib.util.module_from_spec(spec)
-    sys.modules[name]=module
-    spec.loader.exec_module(module)
-    return module
-
-resident_protocol=candidate('management_portal.society_service.resident_protocol','society_service/resident_protocol.py')
-conversation=candidate('management_portal.society_service.isa.conversation','society_service/isa/conversation.py')
-import management_portal.society_service as society_package
-from management_portal.society_service import outward_messages
-society_package.resident_protocol=resident_protocol
 
 
 class PaperRoleDeliveryTests(unittest.TestCase):
@@ -137,14 +121,13 @@ class PaperRoleDeliveryTests(unittest.TestCase):
 
         def fake_isa(actor,instruction,arguments,**kwargs):
             self.assertEqual(actor,'lukai')
-            if instruction=='CreateComponent':
-                component={**arguments,'id':'component_'+str(len(graph['program']['components']))}
-                graph['program']['components'].append(component)
-                return {'component_id':component['id']}
-            if instruction=='CreateWire':
-                wire={**arguments,'id':'wire_'+str(len(graph['program']['wires']))}
-                graph['program']['wires'].append(wire)
-                return {'wire_id':wire['id']}
+            if instruction=='ApplyLineageChanges':
+                op, = arguments['operations']
+                self.assertEqual(op['op'], 'create')
+                collection = graph['program'][{'component':'components','wire':'wires'}[op['kind']]]
+                oid = op['kind']+'_'+str(len(collection))
+                collection.append({**op['value'], 'id':oid})
+                return {'refs':{op['ref']:oid}}
             self.assertEqual(instruction,'TriggerEvent')
             registered=next(iter(states.values()))
             self.assertEqual(set(registered['steps']),{'event','effect','target','invoke'})

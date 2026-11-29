@@ -1,4 +1,7 @@
-"""New unattended observations use the current registered Lineage Leader."""
+"""New unattended observations use the current registered Lineage Leader.
+
+:module: lineage.service
+"""
 from copy import deepcopy
 
 import pytest
@@ -73,8 +76,9 @@ def test_registered_leader_change_preserves_accepted_runtime_and_graph_edits(lin
     first = resident(lineage, "First")
     second = resident(lineage, "Second")
     assert identity.runtime_actor(graph(lineage)) == first
-    source = ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-                "config": {"event_type": "manual.triggered"}})["component_id"]
+    source = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "create", "kind": "component", "value": {"kind": "event_source",
+                "config": {"event_type": "manual.triggered"}}}]})["created_ids"][0]
     lineage_program_occurrences.claim_event_occurrence(lineage, source, "accepted", max_fires=3)
     before = deepcopy(lineage_program_runtime.read_runtime(lineage))
     ok("UpdateLineage", {"lineage_id": lineage, "changes": {"leader_resident_id": second}})

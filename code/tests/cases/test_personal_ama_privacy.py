@@ -5,6 +5,8 @@ system on or off and reports what it keeps as not found. Ordinary grants
 do not open it. The owner's exact, live temporary delegation is covered in
 test_personal_ama_delegation; the cases here retain the owner-only behavior
 when there is no such credential. Anyone can deliver a message to an AMA.
+
+:module: platform.core
 """
 from __future__ import annotations
 
@@ -136,7 +138,7 @@ def test_an_administrators_ama_passes_the_administrator_guarantee_but_never_on_i
                 'member': {'configured': True, 'status': 'active', 'category': 'member'}}
     monkeypatch.setattr(administrators, '_account', lambda username: accounts.get(username, {}))
     assert administrators.is_administrator(AMA) and not administrators.is_administrator(WORKER)
-    assert administrators.passes(AMA, 'UpdateExecutionSettings', {'permission_system_enabled': True})
+    assert administrators.passes(AMA, 'SetPermissionSystemEnabled', {'enabled': True})
     assert administrators.passes(AMA, 'ActivatePermissionScheme', {'scheme_id': 'default'})
     assert not administrators.passes(SIBLING, 'ActivatePermissionScheme', {'scheme_id': 'default'})
     assert administrators.check_change(AMA, 'deputy', category='member') is True
@@ -445,7 +447,7 @@ def test_any_resident_delivers_to_someone_elses_ama_and_learns_nothing_of_it(del
             assert result.error and result.error['code'] == 'instruction.not_found', (instruction, result.error)
             assert secret not in json.dumps(result.error, ensure_ascii=False)
         # Search skips Residents the caller cannot see; with the switch on the scheme refuses it as missing first.
-        found = run('SearchMessages', {'resident_ids': [target], 'query': '私事'}, actor=sender)
+        found = run('SearchResidentMessages', {'resident_ids': [target], 'query': '私事'}, actor=sender)
         if switch == 'on':
             assert found.error and found.error['code'] == 'instruction.not_found', found.error
         else:

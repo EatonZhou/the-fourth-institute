@@ -1,6 +1,10 @@
-"""Native-asset selection and failed replacement preserve installed tools."""
+"""Native-asset selection and failed replacement preserve installed tools.
+
+:module: platform.core
+"""
 import hashlib
 import io
+import json
 from pathlib import Path
 import tarfile
 from types import SimpleNamespace
@@ -66,9 +70,15 @@ def test_dsh_profile_imports_code_dependencies_without_copying_or_linking(tmp_pa
     source, profile = tmp_path/'runtime', tmp_path/'profile'
     source.mkdir(); profile.mkdir()
     monkeypatch.setattr(dsh_client, 'RUNTIME', source)
-    modules = {name: str(source / (name.rsplit('/', 1)[-1] + '.mjs'))
-               for name in ('@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-llm-deepseek')}
-    dsh_client._profile_code(profile, modules)
+    modules = {}
+    for name in ('@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-llm-deepseek', '@deepseek-ai/dsh-session'):
+        package = source / 'node_modules' / name
+        package.mkdir(parents=True)
+        exports = {'./fork': './index.mjs'} if name.endswith('dsh-session') else './index.mjs'
+        (package / 'package.json').write_text(json.dumps({'name': name, 'type': 'module', 'exports': exports}))
+        (package / 'index.mjs').write_text('export const fixture = true;')
+        modules[name + ('/fork' if name.endswith('dsh-session') else '')] = str(package / 'index.mjs')
+    assert dsh_client._profile_code(profile, modules) == modules
     for filename in ('bridge.mjs', 'api_provider.mjs'):
         text = (profile / filename).read_text()
         assert "from '@deepseek-ai/" not in text

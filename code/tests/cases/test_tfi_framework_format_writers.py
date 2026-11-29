@@ -139,10 +139,14 @@ def test_tfi_framework_format_writers_assignment_preserves_existing_slots(tmp_pa
     assert path.read_bytes() == original
     for invalid in ("archive.portal-tau-residents.v1", "tfi.portal-tau-residents.v2", None):
         path.write_text(json.dumps({"schema": invalid, "assignments": {"operations.test-framework": existing}}))
-        invalid_bytes = path.read_bytes()
-        with pytest.raises(RuntimeError, match="结构无效"):
-            mapping.assignment("operations.test-framework")
-        assert path.read_bytes() == invalid_bytes
+        existing_bytes = path.read_bytes()
+        assert mapping.assignment("operations.test-framework") == existing
+        assert path.read_bytes() == existing_bytes
+    path.write_text(json.dumps({"schema": "tfi.portal-tau-residents.v1", "assignments": []}))
+    invalid_bytes = path.read_bytes()
+    with pytest.raises(RuntimeError, match="结构无效"):
+        mapping.assignment("operations.test-framework")
+    assert path.read_bytes() == invalid_bytes
     path.write_bytes(original)
     added = mapping.assignment("operations.test-workbench")
     written = json.loads(path.read_text())

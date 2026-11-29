@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 40
+  number: 41
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T14:24:27Z"
+  updated_at: "2026-11-29T10:37:28Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -114,12 +114,10 @@ Portal 的多个页面同时显示对话相关的信息：User Mailbox（页面�
 
 状态归一与显示解释由 PortalResidentProtocol 的 executionGate / executionGateView 统一负责，Chat、Family 成员表与 HATG 节点只消费同一结果，不各自按额度百分比推断状态。
 
-- intake_state 是人工接单开关；人工关闭优先显示 CLOSED／人工关闭。执行保护读取服务端 execution_gate 的 open、closed 或 unknown 及 reason；人工打开本身不证明额度已恢复。
-- 保护闭合显示 CLOSED 及已确认原因；unknown 或缺失状态显示未确认，不能当作 open。额度用尽与保护预留分别按服务端 used_up／配置阈值事实解释，不固定写成 2%；有效 override 以服务端结果为准。
+- intake_state 是实际持久接单状态。Open 显示可接单，Closed 显示已关闭接单；reason=quota_threshold 才说明阈值关闭。
+- execution_gate 补充来源与绑定账号。身份或接单事实不可读时显示未知，额度样本缺失不使已知的 Open 变为未知。
 - Open/Close 控件只修改人工 intake；发送是否允许仍取 controls.can_send，排队说明取后端 send_hint。闭合保护可以与允许排队发送并存。
-- 服务端的对话快照、状态读取、`resident.state.changed` 事件补读和带 `state` 的操作回执使用同一执行保护与 `controls` 投影。每次响应的提示依据本次观测的 `execution_gate`；事件补读保留各事件原有的工作状态、人工接单状态及游标，不把当前额度观测写回历史事件。执行服务不可达仍返回 `unknown` 和明确原因，不能用空提示表示已经恢复。
-- 事件或操作回执没有 execution_gate 时保留此前确认的保护信息；不能因缺字段清成开放。正式批量状态刷新可以独立于对话游标更新执行保护与发送提示；同游标或更旧对话位置不妨碍采用这次保护观测，其余工作状态与权限仍受原游标顺序约束。
-- 未确认恢复、停用账号与服务不可达按各自原因呈现；不能从历史取消记录反推额度导致取消。
+- 对话快照、正式状态读取、事件补读和带 state 的回执按同一持久接单事实及权限投影。回放保留原转换来源、工作状态和游标；缺字段与迟到回执不能覆盖较新的接单状态。历史取消不能推断为额度取消。
 
 ### 消息快照与事件补读
 

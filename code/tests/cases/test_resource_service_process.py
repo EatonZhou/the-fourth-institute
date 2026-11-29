@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
 
 import json
@@ -12,7 +15,7 @@ import pytest
 from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.resources.rpc_auth import sign_rpc_auth
 from management_portal.resources.server import ResourceServiceServer
-from management_portal.resources.service import ResourceServiceUnavailable
+from management_portal.resources.service import ResourceService, ResourceServiceUnavailable
 from management_portal.resources.transport import ResourceServiceClient
 
 
@@ -24,7 +27,12 @@ class FakePublisher:
         return True
 
 
-class FakeResourceService:
+class FakeResourceService(ResourceService):
+    # Inherit the current named-operation surface. Only the protocol owners
+    # exercised below are replaced, with no production service initialization.
+    def __init__(self):
+        pass
+
     def status(self):
         return {
             "schema": "tfi.resource-index.v3",
@@ -91,29 +99,19 @@ class RecordingMutationResourceService:
         self.calls.append(("unregister", resource_type))
         return {"ok": True}
 
-    def action(
-        self,
-        _resource_id,
-        _action,
-        _payload,
-        *,
-        resource_type="",
-        **_kwargs,
-    ):
-        self.calls.append(("action", resource_type))
-        return {"ok": True}
 
 
 def test_mutation_dispatch_preserves_explicit_resource_type_contracts(subtests, isolated_portal_case):
-    """ResourceService 进程分发更新、注销和动作时保留显式资源类型，远端错误还原为对应异常"""
+    """ResourceService 进程分发更新和注销时保留显式资源类型，拒绝退役的通用动作，远端错误还原为对应异常"""
     with subtests.test(contract='test_mutation_dispatch_preserves_explicit_resource_type'), isolated_portal_case() as case_path:
         service = RecordingMutationResourceService()
         server = object.__new__(ResourceServiceServer)
         server.service = service
         server._dispatch_mutation('resource.update', {'resource_id': '2HourResearch', 'resource_type': 'project', 'payload': {'title': '2 Hour Research'}})
         server._dispatch_mutation('resource.unregister', {'resource_id': '2HourResearch', 'resource_type': 'project'})
-        server._dispatch_mutation('resource.action', {'resource_id': '2HourResearch', 'resource_type': 'project', 'action': 'summary.read'})
-        assert service.calls == [('update', 'project'), ('unregister', 'project'), ('action', 'project')]
+        with pytest.raises(ValueError, match='unsupported ResourceService mutation'):
+            server._dispatch_mutation('resource.action', {'resource_id': '2HourResearch', 'resource_type': 'project', 'action': 'summary.read'})
+        assert service.calls == [('update', 'project'), ('unregister', 'project')]
     with subtests.test(contract='test_remote_projection_failure_remains_service_unavailable'), isolated_portal_case() as case_path:
         with pytest.raises(ResourceServiceUnavailable, match='projection unavailable'):
             ResourceServiceClient._raise_remote_error({'code': 'resource_service_unavailable', 'message': 'resource projection unavailable: paper'})
@@ -250,7 +248,7 @@ def test_client_does_not_timeout_before_a_waiting_mutation_finishes(
     tmp_path: Path,
 ) -> None:
     """等待索引的登记请求耗时超过客户端默认超时时，客户端仍等到结果返回"""
-    class SlowMutationService:
+    class SlowMutationService(FakeResourceService):
         def status(self):
             return {"resource_count": 0}
 

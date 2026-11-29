@@ -1,6 +1,8 @@
 """Instructions on one Lineage run concurrently and each keeps its own changes.
 
 :importance: P1
+
+:module: lineage.service
 """
 from __future__ import annotations
 
@@ -57,8 +59,8 @@ def test_definition_expected_version_compares_current_revision(future_creation_s
     current = lineage_reads.get_lineage(lineage_id, ACTOR)
     assert refused.error["details"]["current_version"] == current["revision"]
     assert current["title"] == "accepted"
-    assert run("CreateComponent", {"lineage_id": lineage_id, "kind": "event_source",
-        "config": {"event_type": "manual.triggered"}}, version={lineage_id: current["revision"]}).status == "committed"
+    assert run("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [{"op": "create", "kind": "component", "value": {"kind": "event_source",
+        "config": {"event_type": "manual.triggered"}}}]}, version={lineage_id: current["revision"]}).status == "committed"
     assert run("UpdateLineage", {**arguments, "changes": {"description": "merged"}}).status == "committed"
 
 
@@ -177,13 +179,13 @@ def test_merge_revalidates_new_wire_against_changed_target(future_creation_store
     :importance: P2"""
     root = family("Merge port validation")
     lineage_id = root["lineage_id"]
-    effect = run("CreateComponent", {"lineage_id": lineage_id, "kind": "effect",
-        "config": {"script": "output ok=true", "endpoints": ["worker"]}}).result["component_id"]
+    effect = run("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [{"op": "create", "kind": "component", "value": {"kind": "effect",
+        "config": {"script": "output ok=true", "endpoints": ["worker"]}}}]}).raise_for_error()["created_ids"][0]
     base = lineage_aggregate.read_lineage_state(lineage_id)
     ours = copy.deepcopy(base)
     ours["program"]["wires"].append({"id": "wire_123456789abc", "kind": "target", "source": effect,
         "source_port": "worker", "target": root["resident_id"]})
-    assert run("UpdateComponent", {"lineage_id": lineage_id, "component_id": effect,
-        "changes": {"endpoints": []}}).status == "committed"
+    assert run("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [{"op": "update", "kind": "component", "id": effect,
+        "changes": {"config.endpoints": []}}]}).status == "committed"
     with pytest.raises(LineageConflictError):
         resident_catalog.get_catalog().state_store.transaction(lambda: lineage_state._persist_lineage_state(base, ours, "stale wire"))

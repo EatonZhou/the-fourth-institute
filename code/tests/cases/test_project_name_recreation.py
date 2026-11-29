@@ -1,4 +1,7 @@
-"""A deleted Project name is reusable for a new instance (Project Design)."""
+"""A deleted Project name is reusable for a new instance (Project Design).
+
+:module: workflow.project
+"""
 from __future__ import annotations
 
 import json
@@ -28,6 +31,7 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
     first = project.create_project(payload, actor="alice", operation_id="first-instance")
     assert first["resource_id"] == "SameName"
     assert (projects_root / "SameName" / "summary.md").is_file()
+    project.save_project_summary("SameName", "# Old instance private summary\n")
 
     deleted = project_domain.delete_project("SameName", "alice")
     queue = get_directory_cleanup_store()
@@ -49,6 +53,8 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
     second = project.create_project(payload, actor="alice", operation_id="second-instance")
     assert second["resource_id"] == "SameName"
     assert (projects_root / "SameName" / "summary.md").is_file()
+    assert "Old instance private summary" not in project.project_summary("SameName")["text"]
+    assert project.project_summary("SameName")["text"].startswith("# SameName\n")
     with pytest.raises(ValueError, match='retired instance'):
         project.create_project(payload, actor='alice', operation_id='first-instance')
     # A second deletion must enqueue a fresh physical operation for this name.

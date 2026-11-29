@@ -77,7 +77,7 @@ const { HATG_PANEL_STYLES } = require('./hatg_panel_styles.cjs');
       await page.waitForFunction(() => document.getElementById('lineageModal').hidden);
       const create = await page.evaluate(() => calls.find(call => call.name === 'CreateLineage'));
       assert.equal(create.args.title, 'Created in browser');
-      assert.equal(create.args.familize, false);
+      assert.equal(create.args.familize, undefined);
       assert.equal(Object.hasOwn(create.args, 'definition'), false);
       assert.equal(Object.hasOwn(create.args, 'run_as_principal'), false);
 

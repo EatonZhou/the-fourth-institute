@@ -1,3 +1,6 @@
+"""
+:module: execution.service
+"""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -323,14 +326,14 @@ def test_api_completions_obey_saved_account_capacity_interval_and_close_threshol
     assert claim()["reason"] == "dispatch_interval"
     server.dispatch("scheduler.capacity.configure", {**settings, "dispatch_interval_min_seconds": 0,
         "dispatch_interval_max_seconds": 0, "close_threshold": {"value": 10, "unit": "USD"}})
-    assert claim()["reason"] == "quota_reserve"
+    assert claim()["claimed"]
     restored = Scheduler(accounts=accounts, quota_reserve_enabled=True)
     saved = restored.health()["capacity_partitions"]["account:api_a"]
     assert saved["limit"] == 2
     assert saved["close_threshold"]["value"] == 10
     server.dispatch("scheduler.capacity.configure", {**settings, "dispatch_interval_min_seconds": 0,
         "dispatch_interval_max_seconds": 0, "close_threshold": {"value": 0, "unit": "USD"}})
-    assert claim()["claimed"]
+    assert not claim()["claimed"]
 
 
 def test_direct_api_resident_uses_the_same_quota_account_lookup():

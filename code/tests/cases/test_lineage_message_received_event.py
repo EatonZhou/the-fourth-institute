@@ -1,4 +1,7 @@
-"""resident.message_received: one Event per arriving input, sent by the message's author (decision_44cf587c1721)."""
+"""resident.message_received: one Event per arriving input, sent by the message's author (decision_44cf587c1721).
+
+:module: lineage.service
+"""
 
 from __future__ import annotations
 
@@ -126,6 +129,7 @@ def test_new_arrival_uses_observing_leader_as_initiator():
 # -- through the reconciliation pass --------------------------------------------------
 
 import pytest
+from management_portal.society_service.lineage_primitives import read_event_identity
 
 from management_portal.society_service import lineage_domain
 from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR, WORK_A, WORK_B, _worker  # noqa: F401
@@ -206,7 +210,7 @@ def test_reconciliation_emits_each_new_message_once(primitive_store, conversatio
     assert emitted[0]["payload"]["author_id"] == "CASE-A"
     assert emitted[0]["payload"]["relay_depth"] == 0
     assert emitted[1]["payload"]["relay_depth"] == 1
-    assert emitted[0]["identity"]["initiated_by"]["id"] == WORK_A
+    assert read_event_identity(emitted[0]["identity"]).initiated_by.id == WORK_A
     assert all(item["event"]["payload"]["message_id"] not in {"msg_a", "msg_b"} for item in reconcile())
 
 
@@ -429,7 +433,7 @@ def test_an_arrival_is_dispatched_at_once_and_the_pass_only_moves_past_it(primit
 
     assert pushed["status"] == "dispatched"
     event = pushed["events"][0]["event"]
-    assert event["payload"]["message_id"] == "msg_a" and event["identity"]["initiated_by"]["id"] == WORK_A
+    assert event["payload"]["message_id"] == "msg_a" and read_event_identity(event["identity"]).initiated_by.id == WORK_A
     assert fire_count() == 1
     assert lineage_domain.dispatch_message_arrival(lineage_id, WORK_B, "msg_a")["status"] == "none"  # not watched
     assert [item["status"] for item in pushed["events"][0]["results"]] == ["executed"]
@@ -476,5 +480,5 @@ def test_empty_family_preserves_arrivals_until_members_return(primitive_store, c
     members.append(WORK_B)
     emitted = [*reconcile(), *reconcile()]
     assert [item["event"]["payload"]["message_id"] for item in emitted] == ["msg_a", "msg_b"]
-    assert emitted[0]["event"]["identity"]["initiated_by"]["id"] == WORK_A
+    assert read_event_identity(emitted[0]["event"]["identity"]).initiated_by.id == WORK_A
     assert reconcile() == []

@@ -1070,11 +1070,11 @@
       "r": "@shared"
     },
     "CheckProviderAccount": {
-      "a": "@admin",
+      "a": "@viewer",
       "r": "@shared"
     },
     "GetProviderAccountCheck": {
-      "a": "@admin",
+      "a": "@viewer",
       "r": "@shared"
     },
     "GetProviderAccountSetup": {

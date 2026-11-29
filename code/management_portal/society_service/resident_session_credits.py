@@ -25,21 +25,11 @@ def validate_target_consent(consent, actor, account, provider, request_id):
         raise ValueError("credits_consent 需要明确的 account_id 和 confirmed=true")
     if not request_id or consent["account_id"] != account.get("account_id"):
         raise ValueError("credits 确认必须对应本次操作和明确的目标账号")
+    if account.get("enabled") is False:
+        raise ValueError("目标 Backend 账号已停用，不能创建新 Session")
     if provider != "codex" or not account.get("quota_protection_enabled"):
         raise ValueError("目标账号不支持本次 credits 授权")
     return True
-
-
-def account_open_quota(account):
-    from .domain_ports import execution_port
-    from management_portal.execution.account_session_credits import admit_session
-    try:
-        health = execution_port.health()
-    except Exception as error:
-        raise ValueError("无法读取目标 Backend 账号额度，请刷新后重试") from error
-    quota = ((health.get("scheduler") or {}).get("capacity_partitions") or {}).get(
-        str(account["capacity_key"]), {}).get("quota_reserve") or {}
-    return admit_session(account, quota)
 
 
 def authorization(restart):

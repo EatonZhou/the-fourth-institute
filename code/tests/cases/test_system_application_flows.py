@@ -1,4 +1,7 @@
-"""Real ISA admission and application contracts; no live model or graph writes."""
+"""Real ISA admission and application contracts; no live model or graph writes.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -268,8 +271,9 @@ def test_delivery_before_later_script_failure_remains_observable(application_gra
     target, sent = application_graph
     flow = flows.binding("resident_discovery", actor=ACTOR)
     from management_portal.society_service.lineage_effect_script import deliver_message_script
-    call(ACTOR, "UpdateComponent", {"lineage_id": target["lineage_id"], "component_id": flow["effect_id"],
-        "changes": {"script": deliver_message_script("") + '\nfail "later instruction failed"'}})
+    call(ACTOR, "ApplyLineageChanges", {"lineage_id": target["lineage_id"],
+        "operations": [{"op": "update", "kind": "component", "id": flow["effect_id"],
+            "changes": {"config.script": deliver_message_script("") + '\nfail "later instruction failed"'}}]})
     receipt = flows.submit("resident_discovery", actor=ACTOR, prompt="once", request_id="partial")
     assert receipt["message_id"] and len(sent) == 1
     assert WorkflowBindings().observe(receipt, actor=ACTOR)["message_id"] == receipt["message_id"]

@@ -197,6 +197,13 @@ class Media:
         return False
 
     def response(self, ctx, state, actor=None):
+        if actor is not None and state and state['status'] == 'generating' and not self.active(ctx):
+            # A worker may publish between reading state and observing its
+            # released lease. Re-read before declaring that job abandoned.
+            job_id = state['job_id']
+            state = self._state(ctx, actor)
+            if state and state['status'] == 'generating' and state['job_id'] == job_id:
+                state.update(status='failed', error='上次生成已中断，可以重试。')
         if state is None:
             return None
         result = {key: state[key] for key in ('status', 'job_id', 'chapters', 'duration', 'voice_note', 'error') if key in state}
@@ -222,10 +229,6 @@ class Media:
                 # package or infer a successor from a title/directory search.
                 linked = self.response(destination, completed, actor)
                 return {**linked, 'result_target': destination['ref']}
-        if result.get('status') == 'generating' and not self.active(ctx):
-            # Re-read is done by status/start under the active lease; the state
-            # can only change to ready while the generation lock is held.
-            result.update(status='failed', error='上次生成已中断，可以重试。')
         if result.get('status') == 'ready':
             base = '/api/home-explanation/media/file?' + urlencode({**ctx['ref'], 'quality': ctx['quality']})
             result.update(video_url=base+'&file=video.mp4', captions_url=base+'&file=captions.vtt',
@@ -249,8 +252,6 @@ class Media:
     def status(self, address, sha256, actor, quality='medium'):
         ctx = self.context(address, sha256, actor, quality)
         state = self._state(ctx, actor)
-        if state and state['status'] == 'generating' and not self.active(ctx):
-            state = self._state(ctx, actor)  # close finish/read race
         return self.response(ctx, state, actor)
 
     def _write(self, ctx, actor, filename, data):

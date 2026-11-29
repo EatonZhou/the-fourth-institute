@@ -62,7 +62,7 @@ def test_continue_preserves_the_actual_relayed_input_after_execution(family, mon
     facade_id, member_id = family["facade"], family["wrong"]
     monkeypatch.setattr(family_facade, "validate_relay", lambda *_: (facade_id, root))
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": []}))
-    result = run("RelayFamilyMessage", {
+    result = run("RelayMessage", {
         "resident_id": facade_id, "message_id": root, "member_id": member_id,
     }, actor="sample_admin").raise_for_error()
     member_message = result["message_id"]
@@ -89,10 +89,13 @@ def test_continue_preserves_the_actual_relayed_input_after_execution(family, mon
     projector = AgentDataProjector(store)
     projector.begin(request, RuntimeSession(mode="stateless", binding_id="", backend_session_id="relay-recovery",
                                            is_new_backend_session=False), created_at=now)
-    projector.observe_invocation(request.execution_id, SimpleNamespace(request=request,
-        user_prompt="<resident-runtime-identity>test</resident-runtime-identity>\n" + request.prompt))
+    effective_prompt = "<resident-runtime-identity>test</resident-runtime-identity>\n" + request.prompt
+    projector.observe_invocation(request.execution_id, SimpleNamespace(request=request, user_prompt=effective_prompt))
+    trace = store.read_sequence(store.trace_sequence_id(member_id), limit=50)["segments"]
+    assert any(segment["content"] == effective_prompt for segment in trace
+               if segment["metadata"].get("kind") == "effective_provider_input")
     current = repository.validate_message_identity(member_id, original)
-    assert current["content_parts"] != original["content_parts"]
+    assert current["content_parts"] == original["content_parts"]
     repository.set_input_state(member_id, member_message, "running")
     store.finish_execution(job["execution_id"], status="failed", finished_at=now)
     repository.set_input_state(member_id, member_message, "failed", error={"message": "provider timeout"})
@@ -440,6 +443,8 @@ def test_script_quota_review_is_visible_until_a_new_routing_attempt(family):
     facade = _record(family)
     lineage_id, family_id = facade['lineage_id'], facade['family']['family_id']
     facade_id = family['facade']
+    notice = run("DeliverMessage", {"resident_id": family["steward"],
+        "message": {"content_parts": [{"type": "text", "text": "quota review"}]}}).raise_for_error()["message_id"]
     payload = {"input_business_ref": f"family-route/{facade_id}/message/{root}"}
     event = {"id": "event_route_review", "occurred_at": trigger_paths.now(), "payload": payload}
     path = trigger_paths.begin_event(lineage_id, "router", event, cause_kind="input", cause_id=root)
@@ -449,14 +454,18 @@ def test_script_quota_review_is_visible_until_a_new_routing_attempt(family):
         step = trigger_path_storage.admit_step(connection, trigger_path_id=path, node_id="effect_review",
                                               kind="effect", activation_key="relay", created_at=event["occurred_at"])
         trigger_path_storage.transition_step(connection, step, status="completed", at=event["occurred_at"],
-            result={"outputs": {"state": "waiting_for_quota_review", "steward_message_id": "msg_review"}})
+            result={"outputs": {"state": "waiting_for_quota_review", "steward_message_id": notice}})
 
     def progress():
         shown = family_facade.project_messages(facade, [{"role": "user", "message_id": root}],
                                                input_states={root: "queued"})
-        return shown[0]["relay"]["state"]
+        return shown[0]["relay"]
 
-    assert progress() == "quota_review"
+    assert progress()["state"] == "quota_review"
+    repo = resident_conversation_stream.get_repository()
+    for state in ("running", "completed"):
+        repo.set_input_state(family["steward"], notice, state)
+        assert progress()["review_task_state"] == state
     trigger_paths.begin_event(lineage_id, "router", {**event, "id": "event_retry", "occurred_at": trigger_paths.now()},
                               cause_kind="input", cause_id=root)
-    assert progress() == "routing"
+    assert progress()["state"] == "routing"

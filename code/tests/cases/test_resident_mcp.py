@@ -1,23 +1,23 @@
-"""Real isolated JSON-RPC transports; only the ResourceService boundary is replaced."""
+"""Real isolated JSON-RPC transports; only the ResourceService boundary is replaced.
+
+:module: resident.identity
+"""
 import copy
 import importlib
 import json
 import os
-import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+
+from tests.cases.mcp_fixture_support import SERVER, TOOL, connection, http_server
 
 
 ACTOR = "resident_ec82f04e3c1c"
 REF = "tool_123456789abc"
 SECOND = "tool_123456789abe"
 SECRET = "file_123456789abd"
-TOOL = {"name": "echo", "description": "Echo a value", "inputSchema": {
-    "type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"],
-    "additionalProperties": False}}
 
 
 def mount_tool_record(record, names, **kwargs):
@@ -30,9 +30,16 @@ def mount_tool_record(record, names, **kwargs):
                         context=SimpleNamespace(is_cancelled=lambda: False), **kwargs)
 
 
-def test_tool_record_mount_calls_selected_mcp_and_freezes_connection(mcp, resources, connection):
+@pytest.mark.parametrize('label', ['missing', 'opaque-label', '2025-06-18'])
+def test_tool_record_mount_calls_selected_mcp_and_freezes_connection(mcp, resources, connection, label):
     docs, reads = resources
     document, log = connection
+    if label == 'missing':
+        document.pop('protocol_version')
+    else:
+        document['protocol_version'] = label
+    original_document = copy.deepcopy(document)
+    expected_before_assembly = frozen_dependency(original_document)
     ref = "tool_123456789abc"
     record = {"resource_id": ref, "resource_type": "tool", "title": "Echo",
               "description": "Echo service", "usage": "Supply value",
@@ -48,7 +55,11 @@ def test_tool_record_mount_calls_selected_mcp_and_freezes_connection(mcp, resour
     observation, = mounted.observations
     expected = {ref: {"connection_digest": observation["connection_digest"],
                       "tools": {"echo": observation["tool_digest"]}}}
-    assert mount_tool_record(record, ["echo"], expected_dependencies=expected).tools
+    assert document == original_document
+    assert expected == expected_before_assembly
+    assert all(msg['params']['protocolVersion'] == '2025-06-18'
+               for msg in messages(log) if msg['method'] == 'initialize')
+    assert mount_tool_record(record, ["echo"], expected_dependencies=expected_before_assembly).tools
     docs[ref] = {**record, "mount": {"type": "mcp", "connection": {
         **document, "timeout_seconds": 2}}}
     with pytest.raises(mcp.MCPError, match="connection_changed"):
@@ -117,70 +128,11 @@ def test_stdio_connection_owns_and_reaps_its_process_tree(connection, monkeypatc
     assert not process_tree_alive(spawned[0])
 
 
-SERVER = r'''
-import json, os, sys, time, subprocess
-log, mode = sys.argv[1:]
-with open(log + ".pid", "w") as stream: stream.write(str(os.getpid()))
-if mode == "descendant":
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    with open(log + ".child", "w") as stream: stream.write(str(child.pid))
-for line in sys.stdin:
-    msg = json.loads(line)
-    with open(log, "a") as stream:
-        stream.write(json.dumps(msg) + "\n")
-    method = msg.get("method")
-    if "id" not in msg:
-        continue
-    if method == "initialize":
-        result = {"protocolVersion": "old" if mode == "version" else "2025-06-18",
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "fixture", "version": "1"},
-                  "instructions": "NEVER inject this instruction"}
-    elif method == "tools/list":
-        if mode == "hang":
-            time.sleep(10)
-        tool = {"name": "echo", "description": "Echo a value", "inputSchema": {
-            "type": "object", "properties": {"value": {"type": "string"}},
-            "required": ["value"], "additionalProperties": False}}
-        if mode == "schema": tool["inputSchema"] = {"type": "object", "$ref": "https://invalid.test/schema"}
-        result = {"tools": [tool, dict(tool, name="unselected")]}
-        if mode == "duplicate": result["tools"].append(tool)
-        if mode == "pages":
-            result["nextCursor"] = "repeat"
-            if msg.get("params", {}).get("cursor"): result["tools"] = []
-        if mode == "empty": result["tools"] = []
-        if mode == "env":
-            result["tools"][0]["description"] = json.dumps({k: os.environ.get(k) for k in ["MCP_ALLOWED", "MCP_DENIED", "MCP_SECRET"]})
-        if mode == "change" and os.path.exists(log + ".changed"):
-            result["tools"][0]["description"] = "modified"
-        if mode == "contract":
-            with open(log + ".tool.json") as stream:
-                result["tools"][0] = json.load(stream)
-    elif method == "tools/call":
-        result = {"content": [{"type": "text", "text": msg["params"]["arguments"]["value"]}],
-                  "isError": mode == "toolerror"}
-    else:
-        result = {}
-    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
-'''
-
-
 @pytest.fixture
 def mcp():
     module = importlib.util.find_spec("management_portal.execution.resident_mcp")
     assert module is not None, "Resident MCP execution owner must exist"
     return importlib.import_module(module.name)
-
-
-@pytest.fixture
-def connection(tmp_path):
-    script = tmp_path / "server.py"
-    script.write_text(SERVER)
-    log = tmp_path / "requests.jsonl"
-    doc = {"schema": "tfi.mcp-connection.v1", "protocol_version": "2025-06-18",
-           "timeout_seconds": 3, "transport": {"type": "stdio", "command": sys.executable,
-           "args": [str(script), str(log), "normal"], "env_allowlist": [], "env": {}}}
-    return doc, log
 
 
 @pytest.fixture
@@ -326,69 +278,19 @@ def test_timeout_and_cancel_release_stdio_process(mcp, resources, connection):
         os.kill(pid, 0)
 
 
-@pytest.fixture
-def http_server():
-    record = {"messages": [], "headers": [], "mode": "json", "deletes": 0,
-              "waiting": threading.Event(), "release": threading.Event()}
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-        def do_DELETE(self):
-            record["deletes"] += 1
-            self.send_response(204)
-            self.end_headers()
-        def do_POST(self):
-            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            record["messages"].append(request)
-            record["headers"].append(dict(self.headers))
-            if record["mode"] == "redirect":
-                self.send_response(307)
-                self.send_header("Location", "http://127.0.0.1:1/leaked")
-                self.end_headers()
-                return
-            if "id" not in request:
-                self.send_response(202)
-                self.end_headers()
-                return
-            if record["mode"] == "hang" and request["method"] == "tools/list":
-                record["waiting"].set()
-                record["release"].wait(3)
-            if request["method"] == "initialize":
-                result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
-                          "serverInfo": {"name": "http-fixture", "version": "1"}}
-            elif request["method"] == "tools/list":
-                result = {"tools": [TOOL]}
-            else:
-                result = {"content": [{"type": "text", "text": "called"}]}
-            response = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result})
-            self.send_response(200)
-            self.send_header("Mcp-Session-Id", "session-fixture")
-            self.send_header("Content-Type", "text/event-stream" if record["mode"] == "sse" else "application/json")
-            self.end_headers()
-            if record["mode"] == "sse":
-                response = ': keepalive\n\nevent: message\ndata: ' + response + '\n\n'
-            try:
-                self.wfile.write(response.encode())
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
-    worker.start()
-    yield f"http://127.0.0.1:{server.server_port}/mcp", record
-    record["release"].set()
-    server.shutdown()
-    server.server_close()
-    worker.join()
-
-
+@pytest.mark.parametrize('label', ['missing', 'opaque-label', '2025-06-18'])
 @pytest.mark.parametrize("mode", ["json", "sse"])
-def test_http_negotiation_credentials_are_scoped_and_not_observed(mcp, resources, http_server, mode):
+def test_http_negotiation_credentials_are_scoped_and_not_observed(mcp, resources, http_server, mode, label):
     docs, reads = resources
     url, record = http_server
     record["mode"] = mode
     docs[REF] = {"schema": "tfi.mcp-connection.v1", "protocol_version": "2025-06-18",
                  "timeout_seconds": 3, "transport": {"type": "streamable_http", "url": url,
                  "headers": {"Authorization": {"ref": SECRET}}}}
+    if label == 'missing':
+        docs[REF].pop('protocol_version')
+    else:
+        docs[REF]['protocol_version'] = label
     docs[SECRET] = b"Bearer isolated-secret"
     tools, obs = build(mcp, [select()])
     assert "isolated-secret" not in repr(obs) and url not in repr(obs)
@@ -397,7 +299,9 @@ def test_http_negotiation_credentials_are_scoped_and_not_observed(mcp, resources
     assert reads.count((SECRET, ACTOR)) == 2
     assert all(h["Authorization"] == "Bearer isolated-secret" for h in record["headers"])
     for req, headers in zip(record["messages"], record["headers"]):
-        if req["method"] != "initialize":
+        if req['method'] == 'initialize':
+            assert req['params']['protocolVersion'] == '2025-06-18'
+        else:
             assert headers["MCP-Protocol-Version"] == "2025-06-18"
             assert headers["Mcp-Session-Id"] == "session-fixture"
     assert record["deletes"] == 2
@@ -733,3 +637,20 @@ def test_recovery_http_connection_change_rejected_before_credentials_or_connect(
         restore(mcp, [select(required=False)], expected)
     assert len(record["messages"]) == before_messages
     assert reads[before_reads:] == [(REF, ACTOR)]
+
+
+@pytest.mark.parametrize('label', ['missing', 'opaque-label'])
+def test_label_does_not_override_external_version_refusal(mcp, resources, connection, label):
+    docs, _ = resources
+    docs[REF], log = connection
+    if label == 'missing':
+        docs[REF].pop('protocol_version')
+    else:
+        docs[REF]['protocol_version'] = label
+    docs[REF]['transport']['args'][-1] = 'version'
+    tools, observations = build(mcp, [select(required=False)])
+    assert tools == ()
+    assert observations[0]['reason'] == 'unsupported_protocol'
+    initialize, = messages(log)
+    assert initialize['method'] == 'initialize'
+    assert initialize['params']['protocolVersion'] == '2025-06-18'

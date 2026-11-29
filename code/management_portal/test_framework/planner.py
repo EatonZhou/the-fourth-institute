@@ -7,7 +7,7 @@ from typing import Any
 from management_portal.test_framework.catalog import ROOT, CatalogRepository, source_digests
 from management_portal.test_framework.local_runs import plan_groups
 from management_portal.test_framework.models import LIFECYCLES, CatalogError, clean_list
-from management_portal.test_framework.registry import RunnerRegistry
+from management_portal.test_framework.registry import NATIVE_PROVIDER_PROFILE, RunnerRegistry
 from management_portal.test_framework.runner_ids import TAU_RUNNER_ID, runner_ids
 from management_portal.test_framework.tau_limits import MAX_PARALLEL_MODULES_CEILING, tau_max_parallel_modules
 
@@ -69,6 +69,7 @@ class RunPlanner:
         excluded: list[dict[str, str]] = []
         for case in cases:
             compatible = []
+            native_opt_in_required = False
             for item in case.implementations:
                 if implementation_ids and item.id not in implementation_ids:
                     continue
@@ -77,11 +78,15 @@ class RunPlanner:
                 descriptor = self.registry.runner(item.runner)
                 if not descriptor.available:
                     continue
+                if NATIVE_PROVIDER_PROFILE in item.profiles and profile_id != NATIVE_PROVIDER_PROFILE:
+                    native_opt_in_required = True
+                    continue
                 if profile_id and profile_id not in item.profiles:
                     continue
                 compatible.append(item)
             if not compatible:
-                excluded.append({"case_id": case.id, "title": case.title, "reason": "no-compatible-implementation"})
+                reason = "native-provider-opt-in-required" if native_opt_in_required else "no-compatible-implementation"
+                excluded.append({"case_id": case.id, "title": case.title, "reason": reason})
                 continue
             for item in compatible:
                 selected.append(

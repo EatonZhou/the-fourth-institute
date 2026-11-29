@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from __future__ import annotations
 from tests.cases.agent_data_test_support import register_session, session_route_id
 from management_portal.society_service import resident_backend
@@ -206,16 +209,17 @@ def test_resident_registration_commits_different_lineages_concurrently(
     """不同 Lineage 的 Resident 注册可以并发提交"""
     monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: future_creation_store)
     entered, release = threading.Event(), threading.Event()
-    save = resident_record_domain.save_resident_record
+    from management_portal.society_service.domain_ports import resident_lineage_host_port
+    initialize = resident_lineage_host_port.initialize_resident_lineage
 
-    def slow_first_commit(record):
+    def slow_first_commit(record, actor):
         if record["title"] == "Slow commit":
             assert invariant_locks.lock_held()
             entered.set()
             assert release.wait(5)
-        return save(record)
+        return initialize(record, actor)
 
-    monkeypatch.setattr(resident_record_domain, "save_resident_record", slow_first_commit)
+    monkeypatch.setattr(resident_lineage_host_port, "initialize_resident_lineage", slow_first_commit)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(
             resident_domain.register_resident,
@@ -509,7 +513,8 @@ def test_fork_5_history_reaches_the_created_residents_next_work(
         "message": "perform the next task",
     })
 
-    assert created["fork_mode"] == "recent-5"
+    assert created["fork_mode"] == "recent"
+    assert created["recent_rounds"] == 5
     assert "<resident_trace_context>" not in prompt
     assert "question 0" not in prompt
     assert "answer 0" not in prompt
@@ -2028,7 +2033,14 @@ def test_non_leader_creates_and_manages_residents_through_hatg(
     assert allowed.status == "committed", allowed.error
     assert allowed.result["lineage_id"] == foreign["lineage_id"]
     assert resident_catalog.get_catalog().get(caller_id)["lineage_id"] == lineage["lineage_id"]
-    deleted = call("DeleteResident", {"lineage_id": lineage["lineage_id"], "resident_id": child_id}, key="member-delete-resident")
+    deleted = call(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage["lineage_id"],
+            "operations": [{"op": "delete", "kind": "resident", "id": child_id}],
+        },
+        key="member-delete-resident",
+    )
     assert deleted.status == "committed", deleted.error
     assert resident_record_domain.find_resident(child_id) is None
     remaining = lineage_reads.get_lineage(lineage["lineage_id"], caller_id)

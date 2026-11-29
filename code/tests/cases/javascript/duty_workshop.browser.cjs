@@ -8,8 +8,14 @@ module.exports = async function dutyWorkshop(page) {
     document.body.append(root); window.dutyRoot=root.firstElementChild;
     const resident=await execute('CreateResident',{lineage_id:sourceLineageId,title:'Duty holder',provider:'codex'});
     window.dutyHolder=resident.resident_id;
-    const result=await execute('CreateDuty',{lineage_id:sourceLineageId,holder_id:dutyHolder,description:'Test isolated duty',prompt:'Original',memory_level:'session'});
-    window.dutyId=result.function_block.id;
+    const {template}=await execute('CreateTemplate',{template:{
+      kind:'structure',title:'Isolated duty',targets:['resident'],
+      body:{roles:[{key:'holder',from:'target'}],function_block:true,
+        duty:{description:'Test isolated duty',category:'custom',memory:{level:'session',prompt:'Original'}}}
+    }});
+    const result=await execute('ApplyTemplate',{lineage_id:sourceLineageId,template_id:template.template_id,
+      target:{kind:'resident',resident_ids:[dutyHolder]}});
+    [window.dutyId]=result.function_block_ids;
     window.dutyWorkshop=LineageDutyWorkshop.mount({root:dutyRoot,lineageId:sourceLineageId,functionBlockId:dutyId,execute});
     await dutyWorkshop.load();
     window.dutyBefore=(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage;
@@ -61,7 +67,7 @@ module.exports = async function dutyWorkshop(page) {
   const previewOnly=async expected=>{
     await root.locator('[data-duty-save]').click();
     await page.getByRole('alertdialog').waitFor();
-    const operations=await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyLineageChanges'&&call.args.dry_run).at(-1).args.operations);
+    const operations=await page.evaluate(()=>calls.filter(call=>call.instruction==='GetLineageChangesPreview').at(-1).args.operations);
     assert.ok(operations.length>0&&operations.every(row=>row.op===expected&&row.id===savedLoop.id),JSON.stringify(operations));
     await page.getByRole('alertdialog').getByRole('button',{name:'取消',exact:true}).click();
   };
@@ -74,7 +80,7 @@ module.exports = async function dutyWorkshop(page) {
   const saveSameIdentity=async()=>{
     await root.locator('[data-duty-save]').click();await page.getByRole('alertdialog').getByRole('button',{name:'保存',exact:true}).click();
     await page.waitForFunction(()=>!dutyWorkshop.dirty());
-    const operations=await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyLineageChanges'&&!call.args.dry_run).at(-1).args.operations);
+    const operations=await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyLineageChanges').at(-1).args.operations);
     assert.ok(operations.length>0&&operations.every(row=>row.op==='update'&&row.id===savedLoop.id),JSON.stringify(operations));
     assert.equal(await page.evaluate(async id=>(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage.program.components.filter(row=>row.id===id).length,savedLoop.id),1);
   };
@@ -83,7 +89,11 @@ module.exports = async function dutyWorkshop(page) {
   await root.locator('[data-workshop-history="redo"]').click();await saveSameIdentity();
   await root.locator('[data-workshop-history="redo"]').click();await saveSameIdentity();
   await root.locator('[data-duty-meta="title"]').fill('Keep this conflict draft');
-  await page.evaluate(()=>execute('UpdateDuty',{lineage_id:sourceLineageId,function_block_id:dutyId,description:'Concurrent editor'}));
+  await page.evaluate(async()=>{
+    const {lineage}=await execute('GetLineage',{lineage_id:sourceLineageId});
+    await execute('ApplyLineageChanges',{lineage_id:sourceLineageId,function_block_id:dutyId,operations:[],
+      duty_changes:{description:'Concurrent editor'}},{expectedVersion:lineage.revision});
+  });
   await root.locator('[data-duty-save]').click();
   await root.locator('#workshopError').waitFor({state:'visible'});
   assert.equal(await root.locator('[data-duty-meta="title"]').inputValue(),'Keep this conflict draft');

@@ -1,4 +1,7 @@
-"""Deleted reference recovery with disposable real owners; no production deletion."""
+"""Deleted reference recovery with disposable real owners; no production deletion.
+
+:module: resource.index-search
+"""
 import tempfile
 import pytest
 from tests.cases.test_cross_owner_storage_integration import owners, ACTOR
@@ -9,6 +12,27 @@ from management_portal.hatg.contracts import InstructionError
 
 
 def prepare(owners, monkeypatch):
+    from management_portal.resources.server import ResourceServiceServer
+    from management_portal.society_service import resource_client
+    # The cross-owner fixture runs in process. Preserve the server's verified
+    # Society identity at this transport seam, as the real RPC dispatcher does.
+    dispatcher = object.__new__(ResourceServiceServer)
+    dispatcher.service = owners.resource
+    class SocietyProjectionClient:
+        def __getattr__(self, name):
+            return getattr(owners.resource, name)
+
+        def sync_collaboration_resources(self, resources):
+            return dispatcher.dispatch('resource.collaboration.sync-many',
+                                       {'resources': list(resources)}, actor='society-service')
+    client = SocietyProjectionClient()
+    monkeypatch.setattr(resource_client, 'get_resource_service', lambda: client)
+    # An ordinary User or a self-reported actor never receives domain trust.
+    with pytest.raises(PermissionError, match='authenticated SocietyService'):
+        dispatcher.dispatch('resource.collaboration.sync-many', {'resources': []}, actor=ACTOR)
+    with pytest.raises(ValueError, match='transport'):
+        dispatcher.dispatch('resource.collaboration.sync-many',
+                            {'resources': [], 'actor': 'society-service'}, actor=ACTOR)
     monkeypatch.setattr(tempfile,'tempdir',str(owners.root))
     monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(),'key_lock_root',owners.root/'ui-locks')
     native=bind_paper(owners,monkeypatch)
@@ -40,7 +64,23 @@ def test_deleted_reference_does_not_break_catalog(owners,monkeypatch,kind):
         target=dead
         research.select_chat({'workspace_key':'paper:paper_0123456789ab','expected_principal':ACTOR},ACTOR)
     else:target=dead
-    research.isa_client.call(ACTOR,'DeleteResident',{'lineage_id':target['lineage_id'],'resident_id':target['resident_id']},key='delete-fixture-'+kind)
+    # The isolated fixture explicitly authorizes deletion of this one disposable
+    # identity; keep the real PAR check rather than bypassing the ISA guard.
+    from management_portal.permission_system.facts import collect_portal_facts
+    owners.permissions.instance.sync(collect_portal_facts(owners.resource))
+    owners.permissions.grant(ACTOR, target['resident_id'], '@admin')
+    assert owners.permissions.holds(ACTOR, '@admin', target['resident_id'])
+    # Exercise the same-second deletion boundary deterministically: its
+    # Workspace relationships change, while the accepted live source remains
+    # authoritative. The trusted domain identity must survive the fixture seam.
+    from management_portal.society_service import resident_domain_common
+    live_time = owners.descriptors.get(target['resident_id'])['updated_at']
+    with monkeypatch.context() as clock:
+        clock.setattr(resident_domain_common, 'now_iso', lambda: live_time)
+        research.isa_client.call(ACTOR, 'ApplyLineageChanges', {
+            'lineage_id': target['lineage_id'],
+            'operations': [{'op': 'delete', 'kind': 'resident', 'id': target['resident_id']}],
+        }, key='delete-fixture-'+kind)
     with pytest.raises(InstructionError) as error:
         research.isa_client.call(ACTOR,'GetResident',{'resident_id':target['resident_id']})
     assert error.value.code=='instruction.not_found'

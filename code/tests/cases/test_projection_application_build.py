@@ -524,7 +524,26 @@ def test_real_development_template_store_publish_and_read_asset(project, monkeyp
     )
     (project.source / "entries.json").write_text(json.dumps({"example": "src/example/index.js", "architecture": "src/architecture/index.js"}))
     application = {**project.commit(), "entries": {"example": "example.html", "architecture": "architecture.html"}}
-    monkeypatch.setenv("PORTAL_PROJECTION_NPM_CACHE", os.environ["PORTAL_TEST_PROJECTION_TEMPLATE_CACHE"])
+    # Exercise real npm range resolution, installation and building using a
+    # populated registry snapshot. This local.fixture test must never depend on
+    # live DNS or registry access; production resolves against the live registry.
+    template_cache = Path(os.environ["PORTAL_TEST_PROJECTION_TEMPLATE_CACHE"])
+    original_command = builder._sandbox_command
+    seeded = set()
+    offline_commands = []
+
+    def offline_registry(source, command, *, writable_cache=None, network=False, **kwargs):
+        if network:
+            assert command[0] == "/usr/bin/npm" and writable_cache is not None
+            if writable_cache not in seeded:
+                shutil.copytree(template_cache / "_cacache", writable_cache / "_cacache")
+                seeded.add(writable_cache)
+            command = [command[0], "--offline", *command[1:]]
+            offline_commands.append(command)
+        return original_command(source, command, writable_cache=writable_cache,
+                                network=False, **kwargs)
+
+    monkeypatch.setattr(builder, "_sandbox_command", offline_registry)
     store = Store()
     app_id = "workbench_0123456789ab"
     created = store.create(app_id, {
@@ -534,6 +553,8 @@ def test_real_development_template_store_publish_and_read_asset(project, monkeyp
             {"id": "architecture", "title": "独立区域 Worker", "source": "package:architecture"}]}, "panels": {},
     }, ACTOR)
     build = created["application_build"]
+    assert any("--package-lock-only" in command for command in offline_commands)
+    assert any("ci" in command for command in offline_commands)
     assert build["status"] == "ready"
     dependencies = {item["path"]: item for item in build["dependencies"]}
     assert dependencies["node_modules/dompurify"]["license"] == "(MPL-2.0 OR Apache-2.0)"

@@ -424,14 +424,15 @@ class ConversationInputs:
         return found[key]
 
     def routing_retry_at(self, resident_id: str, message_id: str) -> str:
+        """Use the reopened input receipt clock shared by retry arrivals."""
         with self.state_store.database.read() as connection:
             row = connection.execute(
-                "SELECT occurred_at FROM conversation_events "
+                "SELECT payload_json::jsonb->'input_state'->>'updated_at' AS reopened_at FROM conversation_events "
                 "WHERE resident_id=%s AND event_type=%s AND subject_id=%s "
                 "AND payload_json::jsonb->>'routing_retry'='true' ORDER BY cursor DESC LIMIT 1",
                 (resident_id, INPUT_STATE_CHANGED, message_id),
             ).fetchone()
-        return iso_time(row["occurred_at"]) if row else ""
+        return (row["reopened_at"] or "") if row else ""
 
     def input_states_by_id(
         self, requests: Sequence[tuple[str, str]],

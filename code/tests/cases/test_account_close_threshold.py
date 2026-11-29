@@ -92,7 +92,7 @@ def test_per_account_threshold_persists_and_does_not_change_other_accounts(sched
 
 
 def test_saving_unchanged_threshold_leaves_running_work(scheduler):
-    """重新保存关闭阈值后，额度变化只影响后续派发"""
+    """重新保存阈值及低额度采样均保留在途执行"""
     update(scheduler, 'pct_a', 10)
     item = submit(scheduler, 'pct_a')
     assert claim(scheduler)['claimed']
@@ -103,7 +103,7 @@ def test_saving_unchanged_threshold_leaves_running_work(scheduler):
 
 
 def test_threshold_change_lets_running_execution_finish(scheduler):
-    """修改关闭阈值时已在运行的执行可以跑完，新阈值只拦下未开始的执行"""
+    """修改关闭阈值时已在运行的执行可以跑完，已受理的排队执行也可领取"""
     update(scheduler, 'pct_a', 5)
     request = submit(scheduler, 'pct_a')
     assert claim(scheduler)['claimed']
@@ -113,29 +113,27 @@ def test_threshold_change_lets_running_execution_finish(scheduler):
     update(scheduler, 'pct_a', 4)
     snapshot = scheduler.snapshot(request.execution_id)
     assert not snapshot['scheduler']['cancel_requested']
-    # The new threshold holds back what has not started yet.
-    submit(scheduler, 'pct_a')
-    assert claim(scheduler)['reason'] == 'quota_reserve'
+    following = submit(scheduler, 'pct_a')
+    assert claim(scheduler)['execution']['execution_id'] == following.execution_id
 
 
 def test_work_started_after_a_threshold_change_keeps_running(scheduler):
-    """低余量采样拦下后续任务，已经领取的任务可以继续。"""
+    """运行中跨过额度阈值保留原执行"""
     update(scheduler, 'pct_a', 50)
     configure(scheduler, 'pct_a', 5, '%')
     request = submit(scheduler, 'pct_a')
     assert claim(scheduler)['claimed']
     update(scheduler, 'pct_a', 4)
-    assert not scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
-    submit(scheduler, 'pct_a')
-    assert claim(scheduler)['reason'] == 'quota_reserve'
-
+    snapshot = scheduler.snapshot(request.execution_id)
+    assert not snapshot['scheduler']['cancel_requested']
+    assert not any(e['type'] == 'cancellation_requested' for e in snapshot['events'])
 
 
 def test_lower_threshold_releases_original_queue_on_fresh_observation(scheduler):
     """调低关闭阈值后，按新鲜额度样本立即放行原先被保留的排队执行"""
     update(scheduler, 'pct_a', 1)
     request = submit(scheduler, 'pct_a')
-    assert claim(scheduler)['reason'] == 'quota_reserve'
+    assert state(scheduler, 'pct_a')['status'] == 'reserved'
     configure(scheduler, 'pct_a', 0.5, '%')
     assert claim(scheduler)['execution']['execution_id'] == request.execution_id
 
@@ -169,7 +167,7 @@ def test_invalid_threshold_is_atomic(scheduler, value, unit):
 def test_unavailable_balance_does_not_become_zero_or_reopen_reserved(scheduler):
     """余额不可用时不按 0 处理，也不重新放开已保留的账号"""
     scheduler.update_account_quota('cny', {'status': 'unknown'})
-    assert not state(scheduler, 'cny')['automatic_paused']
+    assert state(scheduler, 'cny')['remaining'] is None
     assert not state(scheduler, 'cny')['close_threshold']['supported']
     update(scheduler, 'cny', 5)
     configure(scheduler, 'cny', 1, 'CNY')
@@ -238,25 +236,19 @@ def test_monitor_keeps_successful_balance_current_without_time_expiry(scheduler,
     assert row['quota_reserve']['status'] == 'available'
     assert not row['quota_reserve']['threshold_enabled']
     assert not row['quota_reserve']['fresh']
-    assert not row['quota_reserve']['automatic_paused']
 
 
 @pytest.mark.parametrize('metric,unit', [('percent', '%'), ('balance', 'CNY'), ('balance', 'USD')])
 @pytest.mark.parametrize('remaining,age,status', [(0, 0, 'reserved'), (-0.1, 0, 'reserved'),
     (0, 1000, 'reserved'), (None, 1000, 'unknown'), (1, 1000, 'reserved')])
 def test_zero_disables_threshold_even_when_empty_stale_or_unknown(metric, unit, remaining, age, status):
-    """关闭阈值为 0 即停用阈值，余额账号余量为空、过期或未知时仍可用，额度账号只在额度用完时暂停
-
-    A percent account whose quota is used up stays paused, also on a stale
-    reading that already held it; a hold the threshold set earlier is released.
-    """
+    """零阈值保留额度耗尽、余额和采样新鲜度的独立证据。"""
     sample = {'status': status, 'observed_at': 2000 - age,
               'remaining_percent' if metric == 'percent' else 'remaining_balance': remaining}
     quota = quota_state(sample, now=2000, threshold={'metric': metric, 'unit': unit, 'value': 0, 'supported': True})
     used_up = metric == 'percent' and remaining is not None and remaining <= 0
     assert quota['status'] == ('reserved' if used_up else 'available')
     assert not quota['threshold_enabled']
-    assert quota['automatic_paused'] is used_up
     assert quota['used_up'] is used_up
     assert quota['remaining'] == remaining
     assert quota['fresh'] == (age == 0)
@@ -264,24 +256,20 @@ def test_zero_disables_threshold_even_when_empty_stale_or_unknown(metric, unit, 
 
 @pytest.mark.parametrize('threshold', [0, 2])
 def test_exhausted_quota_pauses_until_a_fresh_reading_shows_quota(threshold):
-    """额度账号报告额度用完时暂停自动工作，不论 Close 阈值；新鲜的有额度读数才放行
-
-    Codex keeps a used-up account working on paid credits and still reports
-    window percentages, so its "exhausted" flag alone must hold the account.
-    """
+    """保留 Provider 的耗尽记录，直到取得新的有效读数。"""
     limit = {'metric': 'percent', 'unit': '%', 'value': threshold, 'supported': True}
     spent = quota_state({'status': 'available', 'complete': True, 'observed_at': 1000,
                          'remaining_percent': 40, 'exhausted': True}, now=1000, threshold=limit)
-    assert spent['status'] == 'reserved' and spent['used_up'] and spent['automatic_paused']
+    assert spent['status'] == 'reserved' and spent['used_up']
     held = quota_state(spent, now=5000, threshold=limit)
     assert held['status'] == 'reserved' and held['used_up'] and not held['fresh']
     restored = quota_state({'status': 'available', 'complete': True, 'observed_at': 5000,
                             'remaining_percent': 40, 'exhausted': False}, now=5000, threshold=limit)
-    assert restored['status'] == 'available' and not restored['used_up'] and not restored['automatic_paused']
+    assert restored['status'] == 'available' and not restored['used_up']
 
 
 def test_used_up_account_keeps_running_work_and_unreadable_samples_keep_the_hold(scheduler):
-    """阈值为 0 的额度账号耗尽时也保留在途执行，读不到新额度时保持已有的派发保护"""
+    """账号用尽记录与调度独立，已受理任务仍可运行"""
     configure(scheduler, 'pct_a', 0, '%')
     update(scheduler, 'pct_a', 50)
     running = submit(scheduler, 'pct_a')
@@ -292,10 +280,10 @@ def test_used_up_account_keeps_running_work_and_unreadable_samples_keep_the_hold
                                              'remaining_percent': 30, 'exhausted': True})
     assert not scheduler.snapshot(running.execution_id)['scheduler']['cancel_requested']
     queued = submit(scheduler, 'pct_a')
-    assert claim(scheduler)['reason'] == 'quota_reserve'
+    assert claim(scheduler)['execution']['execution_id'] == queued.execution_id
     scheduler.update_account_quota('pct_a', {'status': 'unknown'})
     assert state(scheduler, 'pct_a')['used_up']
-    assert claim(scheduler)['reason'] == 'quota_reserve'
+    queued = submit(scheduler, 'pct_a')
     update(scheduler, 'pct_a', 30)
     assert claim(scheduler)['execution']['execution_id'] == queued.execution_id
 
@@ -306,7 +294,7 @@ def test_zero_releases_queued_work_and_does_not_cancel_on_empty_balance(schedule
     update(scheduler, account, 1)
     configure(scheduler, account, 2, unit)
     pending = submit(scheduler, account)
-    assert claim(scheduler)['reason'] == 'quota_reserve'
+    assert state(scheduler, account)['status'] == 'reserved'
     # Disabling the threshold releases an old hold without another observation.
     with scheduler.changes.connect() as connection:
         import json
@@ -319,14 +307,12 @@ def test_zero_releases_queued_work_and_does_not_cancel_on_empty_balance(schedule
         connection.commit()
     configure(scheduler, account, 0, unit)
     assert claim(scheduler)['execution']['execution_id'] == pending.execution_id
-    # A balance account runs out naturally; a used-up percent account pauses
-    # (test_used_up_account_keeps_running_work_and_unreadable_samples_keep_the_hold).
     update(scheduler, account, 1 if unit == '%' else 0)
     assert not scheduler.snapshot(pending.execution_id)['scheduler']['cancel_requested']
     following = submit(scheduler, account)
     assert claim(scheduler)['execution']['execution_id'] == following.execution_id
     restored = Scheduler(accounts=scheduler.accounts, quota_reserve_enabled=True)
-    assert not state(restored, account)['automatic_paused']
-    # A positive threshold still restores automatic protection.
+    assert state(restored, account)['status'] == 'available'
+    # The sample now meets the configured Close threshold.
     configure(scheduler, account, 1, unit)
-    assert state(scheduler, account)['automatic_paused']
+    assert state(scheduler, account)['status'] == 'reserved'

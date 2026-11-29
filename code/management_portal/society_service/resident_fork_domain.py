@@ -88,7 +88,7 @@ def _prepare_fork_configuration(child, source, actor, now, settings, reporting):
         raise ValueError("settings must be an object")
     current = resident_runtime_domain.read_resident_runtime_settings(child)
     updates = resident_runtime_domain.validate_backend_runtime_updates(child, current, settings or {})
-    effective = resident_runtime_settings.merge_settings(current, updates, actor=actor, updated_at=now)
+    effective = resident_runtime_settings.merge_settings(current, updates, backend=resident_backend.execution_backend(child), actor=actor, updated_at=now)
     effective.update(initial_quota_policy())
     stage_runtime_settings(child, effective)
     policy = policy_for_record(source) if reporting is None else normalize(reporting)
@@ -181,7 +181,7 @@ def _persist_derived_resident(
             watchboard_source = (resident_catalog.get_catalog().get(context_source_id)
                                  if context_source_id else record)
             resident_watchboard_domain.inherit_watchboard(watchboard_source, resident_folder=stage)
-            source_identity = resident_record_domain.resident_instructions_path(record)
+            source_identity = resident_record_domain.resident_instructions_path(watchboard_source)
             if source_identity.is_file():
                 (stage / resident_domain_common.RESIDENT_INSTRUCTIONS_FILE).write_text(
                     source_identity.read_text(encoding='utf-8'), encoding='utf-8')
@@ -648,9 +648,8 @@ def create_resident_context_fork(
     actor_id = canonical_actor_id(actor)
     if not actor_id:
         raise ValueError("需要登录后执行 Fork")
-    if type(turns) is not int or turns < 1:
-        raise ValueError("recent_rounds 必须是正整数")
-    turn_count = turns
+    from .resident_fork_modes import selection
+    _, turn_count = selection("recent", turns)
     with resident_lineage.access_snapshot_scope():
         source = resident_record_domain.resolve_resident_runtime_target(
             source_resident_id,
@@ -680,7 +679,8 @@ def create_resident_context_fork(
             "forked_from_at": now,
             "backend": _fork_target_backend(record, provider),
             "last_error": "",
-            "fork_mode": f"recent-{turn_count}",
+            "fork_mode": "recent",
+            "recent_rounds": turn_count,
             "source_resident_id": source.resident_id,
             "context_source_resident_id": source.resident_id,
         }
@@ -715,9 +715,12 @@ def create_resident_context_fork(
 def initialize_resident_context_from_source(
     record: dict[str, Any],
     source_resident_id: str,
-    context_mode: str,
+    fork_mode: str,
     actor: str,
     preparation_id: str = "",
+    *,
+    recent_rounds: int | None = None,
+    message: dict[str, Any] | None = None,
 ) -> None:
     """Freeze registration's inherited context without starting a Provider.
 
@@ -731,13 +734,32 @@ def initialize_resident_context_from_source(
         require_visible=True,
     )
     source = source_target.record
-    mode = str(context_mode or "full").strip().lower()
-    if mode not in {"full", "5", "10"}:
-        raise ValueError("context mode 必须是 full、5 或 10")
-    turns = int(mode) if mode in {"5", "10"} else 0
-    snapshot = _fork_provider_context_snapshot(source, recent_turns=turns)
-    if not snapshot:
-        raise ValueError("Fork 来源缺少有效模型上下文；不能用 Chat 历史替代")
+    from .resident_fork_modes import selection
+    mode, rounds = selection(fork_mode, recent_rounds)
+    message_id = ""
+    if mode == "message":
+        if not isinstance(message, dict) or set(message) != {"message_id"} or not message["message_id"]:
+            raise ValueError("fork_mode=message 需要 message.message_id")
+        message_id = str(message["message_id"])
+        messages = resident_conversation_stream.get_repository().messages_through_turn(
+            source_resident_id, [message_id], limit=resident_domain_common.MAX_TIMELINE_ITEMS)
+        selected = next((item for item in messages if item.get("message_id") == message_id), None)
+        if selected is None or selected.get("role") != "user":
+            raise ValueError("只能从有效用户消息执行 Fork")
+    elif message is not None:
+        raise ValueError("message 只用于 fork_mode=message")
+    snapshot = resident_fork_context.require_snapshot(_fork_provider_context_snapshot(
+        source, recent_turns=rounds or 0, require_round_count=mode == "recent",
+        through_message_id=message_id))
+    if mode == "compacted":
+        definition = AGENT_PROVIDERS.get(resident_backend.execution_backend(record))
+        if definition is None or not definition.seeded_compaction or not snapshot.get("segments"):
+            raise ValueError("压缩继承需要非空有效上下文和支持压缩的目标 Provider")
+        record.update(context_compaction_policy="before_first_turn", context_compaction_state="pending")
+    if mode == "recent":
+        record["recent_rounds"] = rounds
+    if message_id:
+        record["source_message_id"] = message_id
     segments = snapshot["segments"]
     stage_agent_data_fork(record, resident_domain_common.record_resident_id(source),
         segment_ids=[item["segment_id"] for item in segments])
@@ -746,7 +768,7 @@ def initialize_resident_context_from_source(
         "context_source_resident_id": resident_domain_common.record_resident_id(source),
         "forked_from_at": resident_domain_common.now_iso(),
     })
-    record["fork_mode"] = "full" if mode == "full" else f"recent-{mode}"
+    record["fork_mode"] = mode
     record["session_state"] = "pending_create"
     record["updated_at"] = resident_domain_common.now_iso()
 
@@ -802,7 +824,7 @@ def inherit_derived_resident_runtime_from_source(
     )
     # A setting the source leaves to its Provider's default (model, effort)
     # stays unset, so the fork runs with the same default.
-    source_effective = resident_runtime_settings.effective_settings(source_settings)
+    source_effective = resident_runtime_settings.effective_settings(source_settings, backend=resident_backend.execution_backend(source_record))
     target_backend = resident_backend.execution_backend(resident)
     same_provider = target_backend == resident_backend.execution_backend(source_record)
     if not same_provider:
@@ -822,8 +844,11 @@ def inherit_derived_resident_runtime_from_source(
                 source_effective.pop("permission_preset", None)
             if "subagents" not in capabilities["harness_capabilities"]:
                 source_effective["allow_subagents"] = False
-            context = source_effective.get("prompt_context") or {}
-            source_effective["prompt_context"] = {"system_prompt": context.get("system_prompt", "")}
+        else:
+            source_effective.pop("permission_preset", None)
+            source_effective["allow_subagents"] = False
+        context = source_effective.get("prompt_context") or {}
+        source_effective["prompt_context"] = {"system_prompt": context.get("system_prompt", "")}
     target_settings = resident_runtime_domain.derived_resident_runtime_defaults(
         target_record,
         resident,
@@ -834,11 +859,11 @@ def inherit_derived_resident_runtime_from_source(
     # effort, service tier, permission preset, sandbox and approvals, Harness
     # features, initial instructions, subagents and collaboration mode.
     inherited = resident_runtime_domain.fork_runtime_settings(
-        source_effective, target_settings,
+        source_effective, target_settings, backend=target_backend,
         actor=actor, updated_at=now,
     )
     stage_runtime_settings(resident, resident_runtime_settings.mark_portal_manual_authority(
-        inherited,
+        inherited, backend=target_backend,
         actor=actor,
         updated_at=now,
     ))

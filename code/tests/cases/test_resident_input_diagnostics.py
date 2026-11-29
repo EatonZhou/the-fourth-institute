@@ -1,4 +1,7 @@
-"""Input-authorized, opt-in runtime diagnostics never grants execution browsing."""
+"""Input-authorized, opt-in runtime diagnostics never grants execution browsing.
+
+:module: resident.identity
+"""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -298,7 +301,6 @@ def test_current_input_diagnostics_reads_reserve_gate_without_starting_work(boun
     monkeypatch.setattr(diagnostics.resident_record_domain, "find_resident", lambda _: record)
     read = Mock(return_value={"migration_status": "waiting"})
     monkeypatch.setattr(family_quota, "admission_diagnostics", read)
-    monkeypatch.setattr(family_quota, "ensure_role_reserve", Mock(side_effect=AssertionError("must not advance")))
     monkeypatch.setattr(resident_execution_work, "continuation_running", lambda _: False)
     result = diagnostics.read_input_diagnostics(actor="reader", resident_id="resident", message_id="input")
     assert result["reserve_admission"] == {"migration_status": "waiting"}

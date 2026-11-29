@@ -1,4 +1,7 @@
-"""Instance shutdown shares a deadline across ordered services and bus calls."""
+"""Instance shutdown shares a deadline across ordered services and bus calls.
+
+:module: platform.core
+"""
 import json
 import os
 from pathlib import Path
@@ -6,7 +9,6 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
-import uuid
 from unittest.mock import patch
 
 import pytest
@@ -142,14 +144,13 @@ def test_explicit_extra_service_shares_the_same_stop_transaction():
 @pytest.mark.skipif(os.getenv("PORTAL_TEST_SYSTEMD_SHUTDOWN") != "1",
                     reason="Opt-in isolated user-systemd services; no Portal units touched")
 def test_real_ordered_services_with_270_second_timeouts_stop_with_one_budget(tmp_path):
-    from scripts.tfi_instance_manager import supervisor_environment
-    env = supervisor_environment()
-    prefix = "tfi-stop-test-" + uuid.uuid4().hex
-    units = [prefix + "-" + name + ".service" for name in ("execution", "worker", "web")]
+    from tests.cases.systemd_shutdown_isolation import run_isolated
 
-    def control(*args, check=True):
-        return subprocess.run(args, env=env, text=True, capture_output=True, timeout=5, check=check)
+    run_isolated(tmp_path)
 
+
+def _check_ordered_shutdown(tmp_path, env, units, control, runner):
+    prefix = units[0].removesuffix("-execution.service")
     try:
         for index, unit in enumerate(units):
             marker = tmp_path / f"ready-{index}"
@@ -166,7 +167,7 @@ def test_real_ordered_services_with_270_second_timeouts_stop_with_one_budget(tmp
                 time.sleep(0.02)
             assert marker.exists(), "Isolated fixture process did not start"
         started = time.monotonic()
-        result = shutdown.stop_units(prefix, timeout=2, env=env)
+        result = shutdown.stop_units(prefix, timeout=2, env=env, runner=runner, registered_units=units)
         assert result["ok"] and set(result["forced"]) == set(units)
         assert time.monotonic() - started < 2
         for marker in tmp_path.glob("ready-*"):

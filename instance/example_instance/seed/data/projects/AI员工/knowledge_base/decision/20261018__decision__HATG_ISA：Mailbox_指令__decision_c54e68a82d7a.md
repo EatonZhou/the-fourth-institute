@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 21
+  number: 23
   created_at: "2026-10-18"
   created_by:
     user: ""
     agent: "resident_7765faecc45a"
-  updated_at: "2026-11-26T14:36:14Z"
+  updated_at: "2026-11-29T07:28:59Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: false
 links:
@@ -176,6 +176,14 @@ Todo 是可修改的个人清单。它与对话、通知及接单队列独立，
 文字去除首尾空白后为 1–100 个 Unicode 字符；日期为 `YYYY-MM-DD`，新建默认香港时区当天。`indent` 是 0–4 的视觉缩进。服务保存完成状态、个人顺序及创建和更新时间。
 
 调序也用 `UpdateResource` 和读取到的版本。只传 `order`，在其中指定 `direction`（`up` 或 `down`）、`before_id` 或 `after_id` 之一。锚点必须属于同一用户，跨日期组时源项同步到锚点日期。用户只管理自己的清单；Resident 对用户待办的新增、读取与修改分别核验，删除和调序只允许拥有者。写入与顺序更新按用户串行，版本冲突防止覆盖并发更新。
+
+Todo owner 在表不存在时于同一事务内创建完整业务列和排序索引。已有表的冷启动只解析业务列，缺列直接报错；备份持有共享读锁期间可以启动读取。正常读写仅使用规范 Todo ID，同一用户同一天按 position、todo_id 排序。历史 ID 转换与任何影响现有顺序的调整属于停写维护，转换前检查冲突，失败时整笔回滚。
+
+`mailbox_todo` 的通用资源入口采用其真实用户作用域：新增由认证 User 向本人或 Resident 向已配置且活跃的 User 投递，不因此授予发送者读取或修改权。读取、查找与普通修改对 Resident 要求目标 User 的 `@admin`；User 仅能操作本人清单；删除与调序只允许该 User 本人。已有项的目标 User 从 Todo owner 保存记录批量读取，调用方不能在参数或 changes 中覆盖。版本 CAS 与提交锁内的领域授权继续执行。
+
+这个类型的正向权限要求替代通用资源项 contributor 检查；当前方案对原指令、目标 User、原资源范围的有效显式 deny 仍拒绝请求，包括不存在对应通用 permit 时的 deny。Todo 项上的凭证不能代替目标 User 的授权。每次请求和幂等重放重新检查当前权限，撤权后不返回旧成功回执。其他资源类型维持原需求解析与判定。
+
+精确读、批量过滤、计数和 permission question 使用同一作用域规则。归属 reader 仅返回 ID→User，不返回正文；只读限定本批 ID，不迁移数据、不做 DDL，不在请求之间缓存归属或权限。批量查询在分页和计数之前过滤，无用户作用域的 Todo 查询仍拒绝。
 
 ## 通知人类
 

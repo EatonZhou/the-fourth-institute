@@ -1,4 +1,7 @@
-"""External-tool boundaries only: no accounts, models or live installers."""
+"""External-tool boundaries only: no accounts, models or live installers.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import io
@@ -46,11 +49,17 @@ def test_texlab_close_cleans_descendants_even_after_leader_exit(monkeypatch, tmp
 
 
 def test_texlab_local_install_uses_native_executable_lookup(monkeypatch, tmp_path):
-    monkeypatch.setattr(texlab.Path, 'home', lambda: tmp_path)
-    candidate = str(tmp_path / '.local' / 'bin' / 'texlab')
-    resolved = candidate + '.exe'
-    monkeypatch.setattr(texlab.shutil, 'which', lambda name: resolved if name == candidate else None)
+    from management_common import tex_tool_paths
+    installed = tmp_path / 'program dependencies' / 'texlab' / 'bin'
+    resolved = str(installed / 'texlab.exe')
+    monkeypatch.setattr(tex_tool_paths, 'texlab_bin', lambda: installed)
+    calls = []
+    def which(name, *, path):
+        calls.append((name, path))
+        return resolved if (name, path) == ('texlab', str(installed)) else None
+    monkeypatch.setattr(texlab.shutil, 'which', which)
     assert texlab._texlab_command() == resolved
+    assert calls == [('texlab', str(installed))]
 
 
 def test_missing_required_poppler_has_install_diagnostic(monkeypatch, tmp_path):

@@ -108,7 +108,7 @@ const report = {checks:[], errors:[], ok:false};
     report.checks.push('Family aggregate respected and English compact label');
     report.calls=await page.evaluate(()=>f.calls.map(({name,ids})=>({name, size:ids.length})));
     const large=await page.evaluate(async ()=>{
-      f.work={work_state:'idle',intake_state:'open',execution_gate:{state:'closed',reason:'quota_reserved'}};
+      f.work={work_state:'idle',intake_state:'closed'};
       const nodes=Array.from({length:180},(_,i)=>({id:`resident_large_${i}`,title:`Resident ${i}`,kind:'agent',x:i,y:40}));
       state.lineage={lineage_id:'lineage_large',nodes};
       state.residentRuntimeById.clear();

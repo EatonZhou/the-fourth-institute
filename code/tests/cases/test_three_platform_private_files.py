@@ -1,4 +1,7 @@
-"""Private storage rejects unsafe paths before reading bytes; no deployed keys."""
+"""Private storage rejects unsafe paths before reading bytes; no deployed keys.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import importlib
@@ -196,8 +199,8 @@ class PrivateFilesTests(unittest.TestCase):
             self.assertEqual(credentials.list_credentials("other", root=self.root / "credentials", key_path=self.root / "credential.master-key")["credentials"], [])
         key = self.root / "credential.master-key"
         cipher = credentials.Fernet(key.read_bytes())
-        record = self.root / "old.credential"
-        plain = b'{"schema":"tfi.repo-git-credential.v1","actor":"fixture"}'
+        record = self.root / "gitcred-history.credential"
+        plain = b'{"schema":"archive.repo-git-credential.v1","actor":"fixture","credential_id":"gitcred-history","protocol":"https","host":"example.test","username":"fixture","auth_type":"token","status":"active","secret":"synthetic-history-only"}'
         encrypted = cipher.encrypt(plain)
         with self.capability().create_private_file(record) as stream:
             stream.write(encrypted)

@@ -24,23 +24,17 @@ def test_a_new_restart_replaces_an_unfinished_one(monkeypatch, isolated_portal_c
     """
     with isolated_portal_case():
         record, operations, saved = _restart_domain(monkeypatch)
-        first = resident_domain.restart_resident_session(
-            record["resident_id"], "alice",
-            {"target_provider": "codex", "context_strategy": "compact"},
-        )
-        assert first["status"] == "accepted"
-        first_step = operations[-1]["step"]
-
-        # The first restart's lifecycle operation stays pending until the Lineage coordinator finishes it.
+        from management_portal.execution.contracts import ExecutionRequest
+        request = ExecutionRequest.new(actor="alice", provider="codex", service_type="agent_session",
+                                       operation="turn", prompt="preserve context")
+        first = {"status": "accepted", "restart_id": "prior_restart", "execution_id": request.execution_id,
+                 "target": {"provider": "codex", "account_id": "zero"},
+                 "intent": {"target_account": "zero"}}
+        record["session_restart"] = first
         queued = {"first": True}
-
-        def enqueue(_resident_id, steps):
-            operations[-1]["step"] = steps[0]
-            return "operation_second"
-
         monkeypatch.setattr(
             resident_record_domain, "lifecycle_operations",
-            lambda: SimpleNamespace(pending=lambda *_: queued["first"], enqueue=enqueue),
+            lambda: SimpleNamespace(pending=lambda *_: queued["first"]),
         )
         cancelled: list[str] = []
         monkeypatch.setattr(execution_port, "service", lambda: ExecutionStub(
@@ -50,7 +44,12 @@ def test_a_new_restart_replaces_an_unfinished_one(monkeypatch, isolated_portal_c
         ))
 
         def coordinator_tick(_seconds):
-            resident_restart_domain.resume_resident_session_restart(first_step)
+            assert record["session_restart"]["status"] == "cancelling"
+            assert cancelled == [first["execution_id"]]
+            resident_restart_domain.resume_resident_session_restart({
+                "resident_id": record["resident_id"], "request": request.to_payload(), "state": first,
+                "intake_transition_id": "", "prepared_binding_id": "prior_candidate",
+            })
             queued["first"] = False
 
         monkeypatch.setattr("time.sleep", coordinator_tick)
@@ -58,19 +57,19 @@ def test_a_new_restart_replaces_an_unfinished_one(monkeypatch, isolated_portal_c
         # This explicit restart uses the current account and prepares a session.
         second = resident_domain.restart_resident_session(
             record["resident_id"], "alice",
-            {"target_provider": "codex", "context_strategy": "visible"},
+            {"target_provider": "codex", "target_account": "one", "context_strategy": "preserve"},
         )
 
-        assert second["status"] == "accepted"
+        assert second["status"] == "completed"
         assert second["restart_id"] != first["restart_id"]
-        assert second["intent"]["context_strategy"] == "visible"
+        assert second["context_strategy"] == "preserve"
         assert cancelled == [first["execution_id"]]
         ended = [value["session_restart"] for value in saved
                  if (value.get("session_restart") or {}).get("restart_id") == first["restart_id"]]
         assert ended[-1]["status"] == "cancelled"
         assert ended[-1]["cancelled_reason"] == "superseded"
         assert record["session_restart"]["restart_id"] == second["restart_id"]
-        assert operations[-1]["step"]["state"]["restart_id"] == second["restart_id"]
+        assert not operations and second["configuration_only"]
 
 
 def test_the_same_restart_repeated_returns_the_unfinished_one(monkeypatch, isolated_portal_case) -> None:
@@ -82,13 +81,19 @@ def test_the_same_restart_repeated_returns_the_unfinished_one(monkeypatch, isola
     """
     with isolated_portal_case():
         record, operations, _saved = _restart_domain(monkeypatch)
-        body = {"target_provider": "codex", "context_strategy": "compact"}
-        first = resident_domain.restart_resident_session(record["resident_id"], "alice", dict(body))
-        assert first["status"] == "accepted" and first["model_operation"]
+        body = {"target_provider": "codex", "target_account": "one", "context_strategy": "preserve"}
+        binding = resident_restart_domain.resident_backend.session_record(record)
+        source = resident_restart_domain._session_restart_source(record, binding)
+        first = {"status": "accepted", "restart_id": "prior_restart", "intent": {
+            "operation": "restart", "target_provider": "codex", "target_account": "one",
+            "context_strategy": "preserve", "source_generation": source["generation"],
+            "active_execution_policy": "wait", "resume_failed_input": False,
+        }}
+        record["session_restart"] = first
         monkeypatch.setattr(
             resident_record_domain, "lifecycle_operations",
             lambda: SimpleNamespace(pending=lambda *_: True, enqueue=lambda *_: pytest.fail("no new operation")),
         )
         again = resident_domain.restart_resident_session(record["resident_id"], "alice", dict(body))
         assert again == first
-        assert len(operations) == 1
+        assert not operations

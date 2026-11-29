@@ -1,4 +1,7 @@
-"""Validate owned read contracts without rewriting observations or device inputs."""
+"""Validate owned read contracts without rewriting observations or device inputs.
+
+:module: platform.core
+"""
 import copy
 import json
 
@@ -8,24 +11,21 @@ from management_portal import capacity_alerts, device_identity_backend
 
 @pytest.mark.parametrize('prefix', ['archive', 'tfi'])
 def test_capacity_observation_and_previous_state_are_read_without_mutation(prefix):
-    """容量读取保留输入，旧标签分别在观测和历史状态入口被拒绝"""
+    """容量读取保留输入，标签不改变字段与时间的实际验证"""
     sample = {'schema': f'{prefix}.runtime-capacity.v1', 'observed_at': '2026-01-01T00:00:00Z',
               'database': {'status': 'unavailable'}, 'disks': {'status': 'unavailable'},
               'execution_queue': {'status': 'unavailable'}}
     previous = {'schema': f'{prefix}.capacity-alerts.v1', 'sequence': 7, 'metrics': {}, 'outbox': []}
     original = copy.deepcopy([previous, sample])
     call = lambda p, s: capacity_alerts.advance(p, s, lineage_id='lineage_test', recipients=[], policy=capacity_alerts.policy_with())
-    if prefix == 'archive':
-        with pytest.raises(ValueError, match='Unsupported capacity alert state'):
-            call(previous, {**sample, 'schema': 'tfi.runtime-capacity.v1'})
-        with pytest.raises(ValueError, match='Unsupported runtime capacity schema'):
-            call({**previous, 'schema': 'tfi.capacity-alerts.v1'}, sample)
-        assert [previous, sample] == original
-        return
     result = call(previous, sample)
     assert result['sequence'] == 7 and result['outbox'] == []
     assert [previous, sample] == original
-    for previous_change, sample_change in [({'schema': f'{prefix}.capacity-alerts.v2'}, {}), ({}, {'schema': f'{prefix}.runtime-capacity.v2'}), ({}, {'database': {'status': 'guessed'}})]:
+    for previous_change, sample_change in [({'schema': f'{prefix}.capacity-alerts.v2'}, {}), ({}, {'schema': {'format': 3}})]:
+        assert call({**previous, **previous_change}, {**sample, **sample_change})['sequence'] == 7
+    for previous_change, sample_change in [({'sequence': '7'}, {}), ({'outbox': {}}, {}),
+            ({}, {'database': {'status': 'guessed'}}), ({}, {'observed_at': 'not-a-time'}),
+            ({}, {'execution_queue': []})]:
         with pytest.raises(ValueError):
             call({**previous, **previous_change}, {**sample, **sample_change})
     assert [previous, sample] == original

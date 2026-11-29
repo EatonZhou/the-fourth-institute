@@ -1,3 +1,6 @@
+"""
+:module: workflow.project
+"""
 from __future__ import annotations
 
 import threading
@@ -695,19 +698,41 @@ def test_large_notification_omits_only_inline_payload() -> None:
 
 
 @pytest.mark.parametrize("schema", [None, "unrelated-event.v1"])
-def test_notification_rejects_noncurrent_event_schema(schema: object) -> None:
-    """会话通知拒绝非当前版本的事件格式"""
-    event = {
-        "resident_id": RESIDENT,
-        "cursor": 4,
-        "event_type": resident_conversation_records.MESSAGE_APPENDED,
-        "occurred_at": "2026-08-23T00:00:00Z",
-        "payload": {},
-    }
-    if schema is not None:
+def test_notification_rejects_noncurrent_event_schema(schema: object, tmp_path: Path) -> None:
+    """格式标签可省略或改变；会话事件必须属于通知主题指向的 Resident。"""
+    from management_portal.notifications.bus import Notification
+    from management_portal.portal_changes import PortalChanges
+
+    repository = _repository(tmp_path)
+    message = _message("message_1", "question", "2026-08-23T00:00:00Z")
+    repository.append_message(RESIDENT, message)
+    event, = repository.events_after(RESIDENT, 0)["events"]
+    assert event["resident_id"] == RESIDENT
+    assert event["cursor"] == 1
+    assert event["event_type"] == resident_conversation_records.MESSAGE_APPENDED
+    assert event["payload"]["message"]["message_id"] == message["message_id"]
+    assert repository.events_after(RESIDENT, event["cursor"])["events"] == []
+
+    if schema is None:
+        del event["schema"]
+    else:
         event["schema"] = schema
-    with pytest.raises(ValueError, match="unsupported Resident Conversation event schema"):
-        resident_conversation_records.conversation_event_notification(event)
+    envelope = resident_conversation_records.conversation_event_notification(event)
+    assert envelope == event
+
+    changes = PortalChanges("sample_admin", {"resident"}, on_active_agents_snapshot=lambda: None)
+
+    def notify(target: str, kind: str) -> None:
+        subject = f"portal.resident.changed.{target}.conversation"
+        notification = Notification(1, subject, {"kind": kind, "event": envelope}, 0)
+        changes.add(notification, "resident", target)
+
+    notify("resident_bbbbbbbbbbbb", "conversation_event")
+    assert changes.resident_events == []
+    notify(RESIDENT, "deleted")
+    assert changes.resident_events == []
+    notify(RESIDENT, "conversation_event")
+    assert changes.resident_events == [event]
 
 
 def test_snapshot_is_read_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

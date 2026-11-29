@@ -1,4 +1,7 @@
-"""Definition identity reads must not hold parent locks over Workspace work."""
+"""Definition identity reads must not hold parent locks over Workspace work.
+
+:module: lineage.service
+"""
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from threading import Event
@@ -43,7 +46,7 @@ def identity_store(monkeypatch, tmp_path):
 
 def _fork_preflight():
     return lineage_branches.fork_lineage_resident(LINEAGE_ID, {
-        "source": SOURCE, "fork_mode": "recent-10", "child_title": "Isolated child",
+        "source": SOURCE, "fork_mode": "recent", "recent_rounds": 10, "child_title": "Isolated child",
         "idempotency_key": "isolated-parent-lock",
     }, "sample_admin")
 

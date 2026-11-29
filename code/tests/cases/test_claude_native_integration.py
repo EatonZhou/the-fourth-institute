@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from management_portal.society_service.resident_settings_contract import stage_runtime_settings
 from management_portal.society_service import resident_backend
 from types import SimpleNamespace
@@ -128,9 +131,10 @@ def test_context_fork_preserves_or_selects_native_account(monkeypatch, native_ro
     """上下文 fork 默认沿用源 Resident 的 Claude 账户，也可指定其他账户"""
     source = {'backend': 'claude', 'provider_profile': 'stale_profile'}
     child = {'backend': 'claude'}
-    stage_runtime_settings(child, {'backend': 'claude', 'model': 'sonnet', 'reasoning_effort': 'high'})
-    monkeypatch.setattr(resident_backend, 'execution_account',
+    stage_runtime_settings(child, {'model': 'sonnet', 'reasoning_effort': 'high'})
+    monkeypatch.setattr(resident_backend, 'session_record',
                         lambda _: {'backend_route_id': 'claude_one'})
+    monkeypatch.setattr(resident_backend, 'execution_account', lambda _, binding: binding)
 
     monkeypatch.setattr(resident_runtime_domain, 'default_execution_accounts',
                         lambda: default_execution_accounts(provider_registry=SimpleNamespace(entries=lambda: list(native_routes.values()))))
@@ -147,9 +151,10 @@ def test_context_fork_rejects_unknown_native_account(monkeypatch, native_routes)
     """上下文 fork 指定未知执行账户时报错且不写入路由"""
     source = {'backend': 'claude', 'provider_profile': 'claude_one'}
     child = {'backend': 'claude'}
-    stage_runtime_settings(child, {'backend': 'claude', 'model': 'sonnet', 'reasoning_effort': 'high'})
-    monkeypatch.setattr(resident_backend, 'execution_account',
+    stage_runtime_settings(child, {'model': 'sonnet', 'reasoning_effort': 'high'})
+    monkeypatch.setattr(resident_backend, 'session_record',
                         lambda _: {'backend_route_id': 'claude_one'})
+    monkeypatch.setattr(resident_backend, 'execution_account', lambda _, binding: binding)
     monkeypatch.setattr(resident_runtime_domain, 'default_execution_accounts',
                         lambda: default_execution_accounts(provider_registry=SimpleNamespace(entries=lambda: list(native_routes.values()))))
     with pytest.raises(ValueError, match='unknown Execution account route'):
@@ -321,6 +326,8 @@ def test_native_restart_route_and_strategy(monkeypatch, native_routes, source_pr
     :design: decision_ccbb1cac24aa
     """
     record, operations, saved = _restart_domain(monkeypatch, source_provider=source_provider, source_route=source_route)
+    monkeypatch.setattr(resident_runtime_domain, "read_resident_runtime_settings",
+                        lambda *_: {"model": "sonnet"} if source_provider == "claude" else {})
     request = {"target_provider": "claude", "target_account": "claude_one", "context_strategy": "preserve"}
     if source_provider != "claude":
         request["model"] = "sonnet"

@@ -1,5 +1,10 @@
-"""Rename follows current Workspace references while preserving deletion facts."""
+"""Rename follows current Workspace references while preserving deletion facts.
+
+:module: workflow.project
+"""
 import pytest
+
+from management_common.directory_cleanup_store import DirectoryCleanupStore
 
 from management_portal import project_rename
 from management_portal.society_service import resource_client
@@ -27,10 +32,8 @@ def identities(world, monkeypatch):
     for suffix in ("222222222222", "333333333333"):
         wid = "workspace_" + suffix
         workspaces.ensure(wid, str(world["old_root"] / suffix))
-        with workspaces.database.transaction() as connection:
-            workspaces.mark_deleted(wid, deleted_at="2026-10-08T00:00:00Z",
-                                    deleted_by="sample_admin", connection=connection)
     with store.database.transaction() as connection:
+        DirectoryCleanupStore(create=False).lock(connection)
         from management_common.directory_dependencies import prepare_write, replace
         from management_portal.society_service.directory_owner import (
             record_lineage_directory, record_resident_directory,
@@ -65,6 +68,12 @@ def identities(world, monkeypatch):
             else:
                 record_resident_directory(connection, rid, LINEAGE)
         record_lineage_directory(connection, LINEAGE, 'Old')
+        # Establish links while active, then retire through the Workspace owner.
+        # Retirement removes usage bindings; identity and Workspace deletion
+        # facts remain available for the rename isolation assertions.
+        for suffix in ("222222222222", "333333333333"):
+            workspaces.mark_deleted("workspace_" + suffix, deleted_at="2026-10-08T00:00:00Z",
+                                    deleted_by="sample_admin", connection=connection)
     original_paths = resource_client.workspace_paths_many
     calls = []
 
@@ -89,8 +98,16 @@ def test_rename_affected_identities_exclude_deleted_graph_and_bindings(identitie
     assert ProjectExecutionControl('alice').affected_residents(change) == [ACTIVE]
     assert len(calls) == 1 and set(calls[0]) == {WORKSPACE, OWNED}
     assert not (world["old_root"] / "src").exists()
+    from psycopg.errors import CheckViolation
+    with pytest.raises(CheckViolation, match="workspace_retired"):
+        with store.database.transaction() as connection:
+            DirectoryCleanupStore(create=False).lock(connection)
+            connection.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)",
+                               (ACTIVE, "workspace_222222222222", "must reject"))
     with store.database.snapshot() as connection:
-        assert connection.execute("SELECT count(*) FROM resident_workspace_bindings").fetchone()[0] == 3
+        assert [tuple(row) for row in connection.execute(
+            "SELECT resident_id,workspace_id FROM resident_workspace_bindings",
+        ).fetchall()] == [(ACTIVE, WORKSPACE)]
 
 
 def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(identities):
@@ -129,7 +146,9 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
                 "SELECT title,description,historical_project_id FROM residents WHERE resident_id=%s", (rid,),
             ).fetchone()) == ("Old", f"Work in {world['old_root']}/src", "Old")
         assert connection.execute("SELECT project_id FROM lineages WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "New"
-        assert connection.execute("SELECT count(*) FROM resident_workspace_bindings").fetchone()[0] == 3
+        assert [tuple(row) for row in connection.execute(
+            "SELECT resident_id,workspace_id FROM resident_workspace_bindings",
+        ).fetchall()] == [(ACTIVE, WORKSPACE)]
     assert len(calls) == 2 and all(set(ids) == {WORKSPACE, OWNED} for ids in calls)
     after = workspaces.rows(original_workspaces, include_deleted=True)
     assert after["workspace_222222222222"] == original_workspaces["workspace_222222222222"]
@@ -142,6 +161,7 @@ def test_rename_finds_owned_workspace_even_without_membership_or_extra_binding(i
     """项目重命名可通过自有 Workspace 找到无成员关系的 Resident"""
     world, store, calls = identities
     with store.database.transaction() as connection:
+        DirectoryCleanupStore(create=False).lock(connection)
         connection.execute("DELETE FROM lineage_nodes WHERE node_id=%s", (ACTIVE,))
         connection.execute("DELETE FROM resident_workspace_bindings WHERE resident_id=%s", (ACTIVE,))
     change = project_rename.plan("Old", "New")

@@ -122,11 +122,10 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     assert starts[-1][0] == family["steward"]
     assert resident_execution_work.read(steward)["user_message_id"] == job["user_message_id"]
     assert not family_quota.role_migration(steward).get("account_wait")
-    # The worker binds the previously unconfigured role before quota admission.
+    # The worker binds the previously unconfigured role to the registered account.
     # The API identifier in the Resident is a provider, not a native account route.
     resident_execution_domain.bind_before_execution(steward, "newcomer")
     bound = resident_catalog.get_catalog().get(family["steward"])
-    assert not family_quota.ensure_role_reserve(bound, accounts)
     assert not family_quota.role_migration(bound).get("account_wait")
     assert resident_execution_work.read(bound)["user_message_id"] == job["user_message_id"]
 
@@ -309,12 +308,15 @@ def test_daily_review_only_calls_model_after_new_activity(active, reviewed, expe
     inputs = {"arguments": {"lineage_id": "lineage_aaaaaaaaaaaa", "facade": "resident_bbbbbbbbbbbb", "steward": "resident_aaaaaaaaaaaa", "activity_key": "activity", "review_key": "review"}}
     results = {"GetSharedState": lambda args: {"state": {}, "value": None if not active else "msg_new" if args["key"] == "activity" or reviewed else "msg_old"},
                "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-               "DispatchFamilyTask": {"message_id": "msg_review"}, "UpdateSharedState": {}}
+               "DeliverMessage": {"message_id": "msg_review"}, "UpdateSharedState": {}}
     outcome, calls = _run(personal_assistant.REVIEW_SCRIPT, inputs, results)
     assert outcome.outputs["status"] == expected
-    assert sum(name == "DispatchFamilyTask" for name, args in calls) == (expected == "requested")
+    assert sum(name == "DeliverMessage" for name, args in calls) == (expected == "requested")
     if expected == "requested":
-        assert next(args for name, args in calls if name == "DispatchFamilyTask") == {"resident_id": "resident_bbbbbbbbbbbb", "trigger": "review"}
+        sent = next(args for name, args in calls if name == "DeliverMessage")
+        assert sent["resident_id"] == inputs["arguments"]["steward"]
+        assert sent["business_ref"] == "duty/family-review"
+        assert "msg_new" in sent["message"]["content_parts"][0]["text"]
 
 
 def test_retry_after_partial_role_creation_reuses_roles(future_creation_store, charters, monkeypatch):
@@ -363,18 +365,20 @@ def test_preference_updates_survive_login_and_router_reads_them(personal):
     inputs = {"arguments": {"members": MEMBERS, "router": ROUTER, "lineage_id": assistant["lineage_id"],
                              "preferences_key": key, "corrections_key": "corrections"},
               "event": {"payload": {"resident_id": FACADE, "message_id": "msg_123", "relay_depth": 0}}}
-    results = {"GetMessage": {"message": {"author_id": "newcomer", "content_parts": [{"type": "text", "text": "继续"}]}},
+    results = {"GetRelayContext": {"request": {"author_id": "newcomer", "content_parts": [{"type": "text", "text": "继续"}]}},
                "GetResidentSummaries": {"summaries": []}, "ListResidentStates": {"states": []},
-               "ListRecentRounds": {"rounds": []}, "DispatchFamilyTask": {"message_id": "msg_route"},
+               "ListRecentRounds": {"rounds": []}, "DeliverMessage": {"message_id": "msg_route"},
                "GetSharedState": lambda args: {"value": preference if args["key"] == key else []}}
     outcome, calls = _run(FAMILY_ROUTER_SCRIPT, inputs, results)
     assert outcome.status == "succeeded"
-    assert next(args for name, args in calls if name == "DispatchFamilyTask") == {
-        "resident_id": FACADE, "trigger": "route", "source_message_id": "msg_123"}
+    sent = next(args for name, args in calls if name == "DeliverMessage")
+    assert sent["resident_id"] == ROUTER and sent["business_ref"] == f"family-route/{FACADE}/message/msg_123"
     assert not any(name == "GetSharedState" for name, _ in calls)
     from management_portal.society_service import family_tasks
     from management_portal.society_service.resident_record_domain import find_resident as _find_resident
-    _, block = family_tasks.context(_find_resident(assistant["resident_id"]))
+    from management_portal.society_service import lineage_reads
+    body = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
+    block = next(b for b in body["function_blocks"] if b.get("family", {}).get("facade") == assistant["resident_id"])
     _, _, guide = family_tasks.guide(_find_resident(block["family"]["router"]))
     assert key in guide and "同话题优先保持上一轮成员" in guide
     assert "resident_ffffffffffff" not in guide

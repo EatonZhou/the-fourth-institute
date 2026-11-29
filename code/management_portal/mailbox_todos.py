@@ -15,52 +15,19 @@ from management_portal.resources.errors import ResourceVersionConflict
 
 RESOURCE_TYPE = "mailbox_todo"
 ID_PATTERN = re.compile(r"mailbox_todo_[0-9a-f]{12}\Z")
-LEGACY_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
+TODO_COLUMNS = ("todo_id,user_id,text,date,completed,position,created_by,created_at,"
+                "updated_at,indent,version,creation_fingerprint")
 DDL = """
 CREATE TABLE IF NOT EXISTS mailbox_todos (
  todo_id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
  text TEXT NOT NULL CHECK (char_length(text) BETWEEN 1 AND 100),
  date TEXT NOT NULL, completed BOOLEAN NOT NULL DEFAULT FALSE, position BIGINT NOT NULL,
  created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
- indent INTEGER NOT NULL DEFAULT 0 CHECK (indent BETWEEN 0 AND 4)
+ indent INTEGER NOT NULL DEFAULT 0 CHECK (indent BETWEEN 0 AND 4),
+ version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0), creation_fingerprint TEXT
 );
 CREATE INDEX IF NOT EXISTS mailbox_todos_user_order ON mailbox_todos(user_id,date DESC,completed,position,todo_id);
-ALTER TABLE mailbox_todos ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0);
-ALTER TABLE mailbox_todos ADD COLUMN IF NOT EXISTS legacy_todo_id TEXT;
-ALTER TABLE mailbox_todos ADD COLUMN IF NOT EXISTS creation_fingerprint TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS mailbox_todos_legacy ON mailbox_todos(legacy_todo_id);
 """
-
-
-def migrated_id(identifier):
-    if not isinstance(identifier, str) or not LEGACY_PATTERN.fullmatch(identifier):
-        raise ValueError("Invalid legacy Todo identity")
-    return "mailbox_todo_" + hashlib.sha256(("mailbox_todo:" + identifier).encode()).hexdigest()[:12]
-
-
-def migrate(connection):
-    """Owner lifecycle migration, serialized with DDL and rolled back on any conflict."""
-    connection.execute("LOCK TABLE mailbox_todos IN ACCESS EXCLUSIVE MODE")
-    rows = connection.execute("SELECT todo_id,legacy_todo_id FROM mailbox_todos ORDER BY todo_id").fetchall()
-    targets, changes = set(), []
-    for row in rows:
-        old = row["todo_id"]
-        if LEGACY_PATTERN.fullmatch(old):
-            target = migrated_id(old)
-            if row["legacy_todo_id"] not in (None, old):
-                raise ValueError("Conflicting legacy Todo identity")
-            changes.append((target, old, old))
-        elif ID_PATTERN.fullmatch(old):
-            target = old
-            if row["legacy_todo_id"] is not None and migrated_id(row["legacy_todo_id"]) != old:
-                raise ValueError("Conflicting Todo migration mapping")
-        else:
-            raise ValueError("Invalid stored Todo identity")
-        if target in targets:
-            raise ValueError("Todo identity migration collision")
-        targets.add(target)
-    for values in changes:
-        connection.execute("UPDATE mailbox_todos SET todo_id=%s,legacy_todo_id=%s WHERE todo_id=%s", values)
 
 
 class TodoDatabase(DomainDatabase):
@@ -71,9 +38,10 @@ class TodoDatabase(DomainDatabase):
             if self._ready:
                 return
             with self.database.transaction() as connection:
-                connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':' || %s,0))", (self.owner + ":ddl",))
-                connection.executescript(self.ddl)
-                migrate(connection)
+                if connection.execute("SELECT to_regclass(current_schema() || '.mailbox_todos')").fetchone()[0] is None:
+                    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':' || %s,0))", (self.owner + ":ddl",))
+                    connection.executescript(self.ddl)
+                connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos LIMIT 0")
             self._ready = True
 
 
@@ -125,9 +93,13 @@ def _text(value):
 def _date(value):
     if value is None:
         return datetime.now(ZoneInfo("Asia/Hong_Kong")).date().isoformat()
-    if not isinstance(value, str) or Date.fromisoformat(value).isoformat() != value:
-        raise ValueError("待办日期须为 YYYY-MM-DD")
-    return value
+    if isinstance(value, str):
+        try:
+            if Date.fromisoformat(value).isoformat() == value:
+                return value
+        except ValueError:
+            pass
+    raise ValueError("待办日期须为 YYYY-MM-DD")
 
 
 def _now():
@@ -141,7 +113,7 @@ def _body(row):
 
 
 def _row(connection, resource_id):
-    row = connection.execute("SELECT * FROM mailbox_todos WHERE todo_id=%s", (_identity(resource_id),)).fetchone()
+    row = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE todo_id=%s", (_identity(resource_id),)).fetchone()
     if row is None:
         raise KeyError(resource_id)
     return row
@@ -167,7 +139,7 @@ def lookup_resource(resource_id):
 def all_items():
     """Internal projection snapshot; consumers must apply caller authorization."""
     with database().read() as connection:
-        return [_body(row) for row in connection.execute("SELECT * FROM mailbox_todos ORDER BY user_id,date DESC,position,COALESCE(legacy_todo_id,todo_id)")]
+        return [_body(row) for row in connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos ORDER BY user_id,date DESC,position,todo_id")]
 
 
 def get(caller, resource_id):
@@ -193,7 +165,7 @@ def create(caller, text, *, user_id, date=None, resource_id=None):
     with database().transaction(recipient) as connection:
         authorize(caller, recipient, operation="create")
         _require_active_user(recipient)
-        existing = connection.execute("SELECT * FROM mailbox_todos WHERE todo_id=%s", (identifier,)).fetchone()
+        existing = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE todo_id=%s", (identifier,)).fetchone()
         if existing is not None:
             if existing["creation_fingerprint"] != fingerprint:
                 raise ValueError("Todo creation identity was reused for another request")
@@ -259,7 +231,7 @@ def _reorder(connection, row, order, caller):
     if anchor["user_id"] != user_id:
         raise KeyError(anchor_id)
     day = anchor["date"]
-    rows = connection.execute("SELECT * FROM mailbox_todos WHERE user_id=%s AND date=%s ORDER BY position,COALESCE(legacy_todo_id,todo_id)", (user_id,day)).fetchall()
+    rows = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE user_id=%s AND date=%s ORDER BY position,todo_id", (user_id,day)).fetchall()
     ids = [item["todo_id"] for item in rows]
     previous_order = {value: position for position, value in enumerate(ids)}
     previous_rows = {item["todo_id"]: item for item in rows}
@@ -306,7 +278,7 @@ def search_resources(caller, *, user_id, q="", limit=50, cursor=None, readable_i
         raise ValueError("无效的 Todo 分页 cursor")
     with database().read() as connection:
         authorize(caller, user_id)
-        rows = connection.execute("SELECT * FROM mailbox_todos WHERE user_id=%s ORDER BY date DESC,position,COALESCE(legacy_todo_id,todo_id)", (user_id,)).fetchall()
+        rows = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE user_id=%s ORDER BY date DESC,position,todo_id", (user_id,)).fetchall()
         selected = [_body(row) for row in rows if q.casefold() in row["text"].casefold() or q == row["todo_id"]]
     if readable_ids is not None:
         permitted = readable_ids([item["resource_id"] for item in selected])

@@ -18,7 +18,7 @@ from . import (
     resident_input_recovery,
 )
 from .domain_ports import execution_port, resident_domain_port
-from .resident_account_policy import account_available, fallback_account, migration_target_options, resident_account
+from .resident_account_policy import fallback_account, migration_target_options, resident_account
 
 MAX_RECOVERY_ATTEMPTS = 2
 RECHECK_SECONDS = 600
@@ -348,11 +348,9 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                 network[key] = provider_network_state(provider, route) == "allowed"
             ready = network[key]
         else:
-            if accounts is None:
-                accounts = list(execution_port.service().accounts().get("accounts") or [])
-                context["accounts"] = accounts
-            ready = any(account_available(a) and a["provider"] == provider
-                        and str(a.get("backend_route_id") or "") == route for a in accounts)
+            # A real Provider rejection stays failed until an authorized switch
+            # or an explicit retry. An account sample cannot clear that failure.
+            ready = False
         if ready:
             with resident_record_domain.state_lock(resident_id):
                 current = resident_record_domain.find_resident(resident_id)
@@ -379,6 +377,9 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                 continue
             tried = list(recovery.get("tried_accounts") or [])
             settings = record.get("execution_settings") or {}
+            if accounts is None:
+                accounts = list(execution_port.service().accounts().get("accounts") or [])
+                context["accounts"] = accounts
             target = fallback_account(accounts or [], provider, route, tried,
                                       priority=resident_domain_port.auto_migration_priority(record),
                                       same_type=settings.get("auto_switch_on_quota") is True,
@@ -386,7 +387,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
             if not target:
                 if explicit:
                     _commit_switch_result(record, message_id, switch_reason="default_backends_unavailable")
-                _notify_steward_blocked(record, message_id, "没有已确认有可用额度的备用账号或后端")
+                _notify_steward_blocked(record, message_id, "没有符合配置的备用账号或后端")
                 continue
             # Reserve the migration intent before starting it. A crash retries
             # the same idempotent RestartSession, not a new initialization.

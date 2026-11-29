@@ -401,7 +401,6 @@ def test_restart_recovery_isolates_one_broken_resident(
         "active": 0,
         "errors": 1,
         "released_executions": 0,
-        "steward_reserve_waits": 0,
         "failed_work_recoveries": 0,
     }
     assert read_many_calls == [[broken_id, healthy_id]]
@@ -638,7 +637,13 @@ def test_compact_persists_runnable_intent_before_execution_submission(
         return_value=service,
     ):
         resident_intake_domain._queue_resident_compaction(
-            resident_record, "CASE-A", "msg_00000000000000000000000000000001"
+            resident_record, resident_intake_domain._input_request(
+                resident_id=resident_record["resident_id"], actor="CASE-A", content="/compact",
+                context_refs=None, working_directory="", runtime_context="", additional_skills=[],
+                activation_policy="enqueue_and_trigger", lineage_id=resident_record["lineage_id"],
+                input_media=[], message_id="msg_00000000000000000000000000000001",
+                protocol_input=None, business_ref="", reply_source_message_id="",
+            )
         )
 
     stored = resident_execution_work.read(resident_record)

@@ -1,4 +1,7 @@
-"""Retired public actions and the script's retained device-domain permission."""
+"""Retired public actions and the script's retained device-domain permission.
+
+:module: platform.core
+"""
 import sys
 from types import SimpleNamespace
 
@@ -51,7 +54,7 @@ def domain(monkeypatch, tmp_path):
     (tmp_path / 'colab-cli').mkdir()
     monkeypatch.setattr(cloud, 'portal_path', lambda _: tmp_path)
     monkeypatch.setattr(cloud, 'settings', lambda: {'compute_device_id': DEVICE})
-    monkeypatch.setattr(cloud, '_colab_command', lambda _: ['fixture-colab'])
+    monkeypatch.setattr(cloud, '_colab_command', lambda: ['fixture-colab'])
     state = SimpleNamespace(store=store, calls=[], running=False, outputs=[], caller='alice', arguments={})
     def read(argv, **kwargs):
         state.calls.append((argv, kwargs))

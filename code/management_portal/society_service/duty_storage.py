@@ -17,9 +17,7 @@ TABLE = "function_block_duties"
 COLUMNS = {TABLE: ("function_block_id", "holder_id", "description", "category", "position", "parameters",
                    "memory_level", "memory_prompt")}
 CATEGORIES = ("fixed", "common", "custom")
-# Created when absent: an installed store gains the table on its next start
-# without touching existing tables. The memory columns came with the second
-# step; a table created before them gains them once.
+# Used at initial installation and by the explicit Duty schema upgrade.
 SCHEMA_SQL = f"""
 DO $function_block_duties$
 BEGIN

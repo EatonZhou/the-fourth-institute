@@ -224,10 +224,7 @@ def normalize_fields(value, *, prompt=False, script=False, instruction=False, sc
                 raise DefinitionMigrationRequired([definition_issue(result["instruction"], "old_and_new_arguments_conflict")])
             result["arguments"] = {key: item for key, item in arguments.items() if key != old}
             result["arguments"][new] = {old: arguments[old]}
-        try:
-            return contracts.normalize_fork_mode(result)
-        except contracts.ContractConflict as error:
-            raise DefinitionMigrationRequired([definition_issue("ForkResident", str(error), path=("fork_mode",))]) from None
+        return result
     if isinstance(value, str):
         if script:
             return normalize_script(value, script_path=script_path)

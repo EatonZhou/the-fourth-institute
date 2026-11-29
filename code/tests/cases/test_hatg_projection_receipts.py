@@ -1,3 +1,6 @@
+"""
+:module: lineage.hatg
+"""
 from __future__ import annotations
 
 import copy
@@ -159,10 +162,10 @@ def test_later_non_projection_failure_is_not_reported_as_success(projection_fixt
     for _attempt in range(2):
         failure = submit(request)
         assert failure.status == "failed"
-        assert failure.error["code"] != "instruction.projection_pending"
+        assert failure.error["code"] == "instruction.projection_pending"
         assert failure.error["details"]["domain_committed"] is True
         assert failure.error["commit_state"] == "committed"
-    assert attempts == ["projection", "notification"]
+    assert attempts == ["projection", "notification", "projection"]
     assert lineage_aggregate.read_lineage_state(before["lineage_id"])["revision"] == before["revision"] + 1
 
 

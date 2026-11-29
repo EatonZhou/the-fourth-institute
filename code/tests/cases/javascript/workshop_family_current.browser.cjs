@@ -18,8 +18,8 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   await open();
   const current=await page.evaluate(()=>families.find(t=>t.builtin_key==='family').template_id);
   assert.notEqual(current,process.env.WORKSHOP_PREVIOUS_FAMILY_ID);
-  assert.equal(await page.evaluate(()=>families.filter(t=>t.builtin_key).length),1);
-  assert.equal(await page.locator('[data-toolbox-group="organizations"] .templateTile').count(),1);
+  assert.equal(await page.evaluate(()=>families.filter(t=>['family','family_roles'].includes(t.builtin_key)).length),1);
+  assert.equal(await page.locator('[data-toolbox-group="organizations"] [data-template-id="'+current+'"]').count(),1);
   assert.equal(await page.locator('.templateCompatibility').count(),0);
   assert.equal(await page.evaluate(()=>panel.target().template_id),current);
   assert.equal(await page.evaluate(()=>panel.snapshot().template_id),current);

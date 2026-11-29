@@ -1,22 +1,18 @@
-"""Quota protection: account quota samples, Close thresholds and the reserve they enforce."""
+"""Stored account observations and thresholds for Resident intake changes."""
 from __future__ import annotations
 
 import time
 from typing import Any
 
 from .account_quota import close_threshold as account_close_threshold, quota_state, supports_credits, credits_available
-from .scheduler_capacity import SchedulerCapacity
 from .scheduler_rows import json_object
-from .account_session_credits import override_allows
 
 
 class SchedulerQuota:
     """Account quota states and the quota reserve policy."""
 
-    def __init__(self, accounts: Any, *, capacity: SchedulerCapacity,
-                 quota_reserve_enabled: bool) -> None:
+    def __init__(self, accounts: Any, *, quota_reserve_enabled: bool) -> None:
         self.accounts = accounts
-        self.capacity = capacity
         self.quota_reserve_enabled = quota_reserve_enabled
 
     @property
@@ -75,15 +71,3 @@ class SchedulerQuota:
             sample = json_object(row["value"]) if row else {}
         row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota_threshold:{capacity_key}",)).fetchone()
         return account_close_threshold(account, sample, json_object(row["value"]) if row else {})
-
-    def quota_paused(self, connection, request: dict[str, Any]) -> bool:
-        if not self.quota_reserve_enabled:
-            return False
-        capacity_key = self.capacity.capacity_key(request)
-        if capacity_key not in self.quota_capacity_keys:
-            return False
-        binding_id = str((request.get("session") or {}).get("binding_id") or "")
-        quotas, overrides = self.quota_states(connection, {capacity_key}, {binding_id}, now=time.time())
-        account = self.accounts.for_request(request)
-        return (quotas[capacity_key]["automatic_paused"] and not override_allows(
-            overrides, binding_id, account.account_id if account else "", request.get("execution_id", "")))

@@ -403,11 +403,11 @@ def release_resident_summary_job(inv: Invocation) -> dict[str, Any]:
 
 
 
-def _prompt_injection_view(settings: dict[str, Any]) -> dict[str, Any]:
+def _prompt_injection_view(settings: dict[str, Any], backend: str) -> dict[str, Any]:
     from management_portal import prompt_injection
-    if not settings.get("backend"):
+    if not backend:
         return {"state": "unavailable"}
-    return prompt_injection.describe(settings.get("prompt_injection"), provider=str(settings.get("backend") or ""))
+    return prompt_injection.describe(settings.get("prompt_injection"), provider=backend)
 
 
 def get_resident_text_input_snapshot(inv: Invocation) -> dict[str, Any]:
@@ -426,7 +426,7 @@ def _runtime_settings_result(result: dict[str, Any]) -> dict[str, Any]:
     if result.get("runtime_settings_resident_id"):
         settings = {**settings, "capability_config": desired_capability_config(settings)}
         metadata = tool_settings_projection(settings)
-    return {**metadata, "settings": settings, "prompt_injection": _prompt_injection_view(settings),
+    return {**metadata, "settings": settings, "prompt_injection": _prompt_injection_view(settings, result.get("backend", "")),
             "runtime_settings_resident_id": result["runtime_settings_resident_id"],
             "runtime_settings_revision": revision,
             "settings_revision": revision,

@@ -23,7 +23,6 @@ DECLARATIONS = (
     ), (
         R("status", description="候选状态", enum=("ready", "unavailable")),
         P("reason", description="状态原因"),
-        P("remaining_percent", "number", "历史兼容字段，当前为空"),
     ), mutates=False),
     _d("GetRelayContext", ON_RESIDENT, "按需读取门面请求、候选成员或受理时冻结的上一轮问答。", (
         R("resident_id", description="门面 Resident"),

@@ -34,7 +34,11 @@ class ClaudePostgresTest(unittest.TestCase):
     def test_live_daemon_result_recovers_without_repeating_provider_call(self):
         """真实 Claude 调用完成后持久化中断，恢复时取回已有结果而不重复调用 Provider
 
-        Real provider + deployed socket + isolated PostgreSQL, including a crash boundary."""
+        Real provider + deployed socket + isolated PostgreSQL, including a crash boundary.
+
+        :profiles: provider.native-opt-in
+        :risk: external-side-effects
+        """
         from management_portal.claude_code_client import shared_client
         from management_portal.execution.agent_data_projection import AgentDataProjector
         from management_portal.execution.claude_backend import ClaudeBackend

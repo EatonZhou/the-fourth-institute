@@ -1,3 +1,6 @@
+"""
+:module: lineage.service
+"""
 import pytest
 
 from management_portal.society_service.state_store import LineageDataStore, lineage_data_schema_matches
@@ -71,6 +74,9 @@ def test_resident_reference_has_one_persisted_identity(tmp_path):
     store.put_lineage_definition(LINEAGE_ID, graph, {})
     assert store.lineage_snapshot(LINEAGE_ID)[1]["nodes"] == {}
     assert _node_count(store) == 2  # Removed canvas membership preserves the identity.
+    from scripts.migrate_identity_directory_dependencies import coordinated_upgrade
+    with store.database.transaction() as connection:
+        coordinated_upgrade(connection)
     store.remove_lineage(LINEAGE_ID, deleted_by="sample_admin")
     assert _node_count(store) == 2
 

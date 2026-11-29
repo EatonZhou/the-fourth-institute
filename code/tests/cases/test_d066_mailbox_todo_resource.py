@@ -9,42 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from management_common.portal_database import portal_database
 from management_portal import mailbox_todos as todos, permission_system
 from management_portal.resources.errors import ResourceVersionConflict
 
 ACTOR = "resident_123456789abc"
 OLD = "0123456789abcdef0123456789abcdef"
 ID = "mailbox_todo_" + hashlib.sha256(("mailbox_todo:" + OLD).encode()).hexdigest()[:12]
-
-
-@pytest.fixture
-def legacy():
-    db = portal_database(schema="portal_ui")
-    with db.transaction() as conn:
-        # The isolated seed may already contain the current empty owner table.
-        conn.execute("DROP TABLE IF EXISTS mailbox_todos")
-        conn.execute("""CREATE TABLE mailbox_todos (
-            todo_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, text TEXT NOT NULL,
-            date TEXT NOT NULL, completed BOOLEAN NOT NULL DEFAULT FALSE,
-            position BIGINT NOT NULL, created_by TEXT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
-            indent INTEGER NOT NULL DEFAULT 0)""")
-        conn.execute("INSERT INTO mailbox_todos VALUES (%s,'alice','保留原文','2026-11-26',false,7,%s,'2026-11-01Z','2026-11-02Z',2)", (OLD, ACTOR))
-    todos._database.cache_clear()
-    return db
-
-
-def test_legacy_rows_migrate_once_without_content_or_order_changes(legacy):
-    with todos.database().read() as conn:
-        row = dict(conn.execute("SELECT * FROM mailbox_todos").fetchone())
-    assert row["todo_id"] == ID
-    assert row["legacy_todo_id"] == OLD
-    assert row["version"] == 1
-    assert (row["text"], row["position"], row["indent"], row["created_by"]) == ("保留原文", 7, 2, ACTOR)
-    todos._database.cache_clear()
-    with todos.database().read() as conn:
-        assert dict(conn.execute("SELECT * FROM mailbox_todos").fetchone()) == row
 
 
 @pytest.fixture
@@ -62,21 +32,11 @@ def new(actor="alice", user="alice", text="item", **kwargs):
     return todos.create(actor, text, user_id=user, date="2026-11-26", **kwargs)
 
 
-def test_migration_collision_rolls_back_every_row_and_ddl(legacy):
-    with legacy.transaction() as conn:
-        conn.execute("INSERT INTO mailbox_todos SELECT %s,user_id,text,date,completed,position,created_by,created_at,updated_at,indent FROM mailbox_todos", (ID,))
-    with pytest.raises(ValueError, match="collision"):
-        todos.database().ensure()
-    with legacy.read() as conn:
-        assert {row[0] for row in conn.execute("SELECT todo_id FROM mailbox_todos")} == {OLD, ID}
-        assert "version" not in dict(conn.execute("SELECT * FROM mailbox_todos LIMIT 1").fetchone())
-
-
-def test_old_id_is_not_an_alias(legacy):
-    todos.database().ensure()
+def test_old_id_is_not_an_alias(active_users):
+    item = new(resource_id=ID)
     with pytest.raises(KeyError):
         todos.get("alice", OLD)
-    assert todos.get("alice", ID)["text"] == "保留原文"
+    assert todos.get("alice", ID) == item
 
 
 def test_fields_cas_idempotency_and_same_version_race(active_users):
@@ -243,15 +203,6 @@ def test_real_par_user_admin_grant_and_revoke(monkeypatch):
     with pytest.raises(PermissionError):
         todos.update(ACTOR, item["resource_id"], {"completed": False}, expected_version=2)
     assert todos.get("alice", item["resource_id"]) == updated
-
-
-def test_migration_preserves_order_when_legacy_positions_tie(legacy):
-    second = "1" * 32
-    with legacy.transaction() as conn:
-        conn.execute("INSERT INTO mailbox_todos SELECT %s,user_id,'second',date,completed,position,created_by,created_at,updated_at,indent FROM mailbox_todos", (second,))
-    result = todos.search_resources("alice", user_id="alice")
-    assert [entry["attributes"]["text"] for entry in result["items"]] == ["保留原文", "second"]
-    assert {entry["attributes"]["position"] for entry in result["items"]} == {7}
 
 
 def test_real_resource_service_create_update_read_delete_and_private_query(active_users):

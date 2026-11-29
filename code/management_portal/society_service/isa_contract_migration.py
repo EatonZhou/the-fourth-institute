@@ -192,13 +192,6 @@ def rewrite(instruction, original):
             if "summary" not in args or "message_ids" in args:
                 reject("conflicting_summary_modes")
             name = "UpdateFacadeSummary"
-    elif instruction == "ForkResident" and "fork_mode" in args:
-        mode = literal("fork_mode")
-        if mode in ("recent-5", "recent-10"):
-            if "recent_rounds" in args:
-                reject("old_and_new_arguments_conflict")
-            args["fork_mode"] = Value("recent")
-            args["recent_rounds"] = Value(int(mode.split("-")[1]))
     elif instruction == "UpdateUser":
         if set(args) & {"status", "category"}:
             reject("invalid_legacy_user_field_level")
@@ -334,13 +327,3 @@ def rewrite(instruction, original):
         name = PREVIEWS[instruction] if preview else instruction
         del args["dry_run"]
     return name, args
-
-
-def normalize_fork_mode(config):
-    """Template and transition metadata use the same explicit recent count."""
-    mode = config.get("fork_mode")
-    if mode not in ("recent-5", "recent-10"):
-        return config
-    if "recent_rounds" in config:
-        raise ContractConflict("old_and_new_arguments_conflict")
-    return {**config, "fork_mode": "recent", "recent_rounds": int(mode.split("-")[1])}

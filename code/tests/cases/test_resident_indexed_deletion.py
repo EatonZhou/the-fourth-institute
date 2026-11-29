@@ -2,6 +2,8 @@
 
 Real isolated PostgreSQL and the real cleanup worker exercise the transaction
 and persisted plan. No Provider or deployed identity is used.
+
+:module: resident.identity
 """
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -26,7 +28,7 @@ def _tombstone(resident_id, timestamp='2026-11-18T10:30:00Z'):
     return {'resident_id': resident_id, 'deleted_at': timestamp, 'deleted_by': 'sample_admin'}
 
 
-@pytest.mark.parametrize('entry', ['DeleteResident', 'ApplyLineageChanges'])
+@pytest.mark.parametrize('entry', ['domain', 'ApplyLineageChanges'])
 def test_nested_self_owned_workspace_is_preserved_and_borrowed_only_unbound(
     future_creation_store, tmp_path, entry,
 ):
@@ -46,11 +48,15 @@ def test_nested_self_owned_workspace_is_preserved_and_borrowed_only_unbound(
     resident_domain.add_resident_reference_workspace(rid, str(borrowed), 'sample_admin')
     from tests.cases.isa_test_support import run, reset_kernels
     reset_kernels()
-    args = ({'resident_id': rid} if entry == 'DeleteResident' else {
-        'operations': [{'op': 'delete', 'kind': 'resident', 'id': rid}]})
-    result = run(entry, {'lineage_id': resident['lineage_id'], **args},
-                 actor='sample_admin', key='ownership-' + entry)
-    assert result.status == 'committed', result
+    if entry == 'domain':
+        _delete_member(rid)
+    else:
+        result = run(entry, {
+            'lineage_id': resident['lineage_id'],
+            'operations': [{'op': 'delete', 'kind': 'resident', 'id': rid}],
+        }, actor='sample_admin', key='ownership-' + entry)
+        assert result.status == 'committed', result
+        assert rid in result.result['deleted_ids']
     store = resident_catalog.get_catalog().state_store
     assert store.resident_deletion(rid)['workspace_bindings'] == []
     assert set(get_workspace_store().rows([own['workspace_id'], binding['workspace_id']])) == {

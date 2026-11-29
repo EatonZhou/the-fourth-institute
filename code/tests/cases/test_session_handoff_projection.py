@@ -1,4 +1,7 @@
-"""Current handoff state is a read projection, not a rewrite of its receipt."""
+"""Current handoff state is a read projection, not a rewrite of its receipt.
+
+:module: workflow.project
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 import pytest
@@ -14,7 +17,7 @@ from management_portal.society_service import resident_restart_domain as domain
 def test_handoff_projection_uses_current_binding_and_reset_without_writing(monkeypatch,state,expected):
     record = {'resident_id':'resident_111111111111','backend':'claude','backend_route_id':'claude_one',
         'session_restart':{'restart_id':'restart_one','context_result':'pending_first_input',
-            'pending_handoff':{'operation_id':'restart_one','strategy':'compact',
+            'pending_handoff':{'operation_id':'restart_one','strategy':'local',
                 'target':{'provider':'claude','route':'claude_one'},'context_reset_at':'','prompt':'material'}}}
     binding = {'provider':'claude','backend_route_id':'claude_one','backend_session_id':'session_one'}
     if state=='unbound': binding={}

@@ -1,3 +1,6 @@
+"""
+:module: operations.test-framework
+"""
 from types import SimpleNamespace
 from unittest import mock
 
@@ -95,7 +98,6 @@ def configured(tmp_path, monkeypatch):
 
     monkeypatch.setattr(isa_client, "call", call)
     monkeypatch.setattr(tau_runtime, "get_society_service", lambda: SimpleNamespace(resident=resident))
-    monkeypatch.setattr(tau_runtime, "reserved_account_quota", lambda _route, **_: None)
     monkeypatch.setattr(tau_runtime, "resolve_application_lineage", lambda **_: "lineage_0123456789ab")
     return SimpleNamespace(assignments=assignments, assignment=assignment, original=original, state=state,
                            resident=resident, restart=restart_session, update_settings=update_settings, isa=isa)
@@ -370,42 +372,11 @@ def test_tau_configuration_updates_fast_without_restarting_matching_account(conf
     configured.restart.assert_not_called()
 
 
-@pytest.mark.parametrize(('gate_account', 'gate_state', 'ready'), [
-    ('paid_execution', 'open', True),
-    ('five', 'open', False),
-    ('another_account', 'open', False),
-    ('', 'open', False),
-    ('paid_execution', 'closed', False),
-])
-def test_tau_gate_matches_registered_account_identity(configured, monkeypatch, gate_account, gate_state, ready):
-    """会话路由与 gate 的稳定账号通过登记映射比较，不以同名或前缀猜账号。"""
-    from management_portal.execution import accounts
-    configured.state.options['source']['account_id'] = 'five'
-    configured.state.runtime['service_tier'] = 'priority'
-    configured.state.conversation['execution_gate'] = {'state': gate_state, 'account_id': gate_account}
-    resolve = mock.Mock(return_value={'account_id': 'paid_execution', 'backend_route_id': 'five'})
-    monkeypatch.setattr(accounts, 'resolve_account_configuration', resolve)
-    assert tau_runtime.resident_status(configured.assignment)['ready'] is ready
-    configured.restart.assert_not_called()
-
-
-def test_tau_configuration_restarts_closed_matching_account(configured):
-    """账号相同但 Resident 已关闭时，TAU 配置仍发起重启"""
-    configured.state.options["source"]["account_id"] = "five"
+def test_tau_configuration_preserves_closed_resident(configured):
     configured.state.conversation["intake_state"] = "closed"
-
-    assert tau_runtime.resident_status(configured.assignment)["status"] == "closed"
-    result = tau_runtime.apply_configuration(configured.assignment)
-
-    assert result["status"] == "migrating"
-    assert result["ready"] is False
-    call = configured.restart.call_args
-    resident_id = configured.assignment["resident_id"]
-    assert call.args == (TAU_ACTOR, {
-        "resident_id": resident_id, "provider": "codex", "account_id": "five",
-        "context_strategy": "preserve", "active_execution_policy": "wait",
-    }, f"tau-config:{configured.assignment['configuration_id']}:{resident_id}:closed:source-generation",
-        {resident_id: "source-generation"})
+    assert tau_runtime.apply_configuration(configured.assignment)["status"] == "closed"
+    configured.restart.assert_not_called()
+    configured.update_settings.assert_not_called()
 
 
 def test_tau_configuration_reports_current_settings_after_migration(configured):
@@ -499,45 +470,12 @@ def test_tau_deleted_resident_recovery_does_not_replace_a_newer_identity(configu
     assert current["lineage_id"] == "lineage_fedcbafedcba"
 
 
-def test_tau_preparation_replaces_closed_resident_when_restart_is_a_noop(configured):
-    """已关闭的 TAU Resident 重启无效时换成待创建的新槽位，保留账号与速度"""
-    configured.state.options["source"]["account_id"] = "five"
-    configured.state.conversation["intake_state"] = "closed"
-    configured.restart.side_effect = lambda *_args: {}
-    output = []
-
-    def replace(unusable):
-        return configured.assignments.replace_unusable_resident(
-            "workbench.panels",
-            expected_resident_id=unusable["resident_id"],
-            changed_by="resident_aaaaaaaaaaaa",
-        )
-
-    result = tau_runtime.prepare_configuration(
-        configured.assignment,
-        cancelled=lambda: False,
-        emit=output.append,
-        poll_interval=0,
-        refresh_assignment=lambda: configured.assignments.assignment("workbench.panels"),
-        replace_unusable_assignment=replace,
-    )
-
-    replacement = configured.assignments.assignment("workbench.panels")
-    assert result["status"] == "pending_create"
-    assert result["ready"] is True
-    assert replacement["resident_id"] == ""
-    assert replacement["slot_id"] != configured.assignment["slot_id"]
-    assert replacement["backend_route_id"] == "five"
-    assert replacement["runtime_options"] == {"service_tier": "priority"}
-    assert any("已关闭且无法重启" in message for message in output)
-
-
 def test_tau_preparation_waits_for_identical_restart_instruction(configured):
     """相同的重启指令正在执行时，TAU 准备等待其完成"""
     from management_portal.hatg.contracts import InstructionError
 
     configured.state.options["source"]["account_id"] = "five"
-    configured.state.conversation["intake_state"] = "closed"
+    configured.state.options["source"]["account_id"] = "one"
     configured.restart.side_effect = InstructionError(
         "instruction.in_progress",
         "相同 Instruction 正在执行",
@@ -548,7 +486,7 @@ def test_tau_preparation_waits_for_identical_restart_instruction(configured):
     def emit(message):
         output.append(message)
         if "instruction_in_progress" in message:
-            configured.state.conversation["intake_state"] = "open"
+            configured.state.options["source"]["account_id"] = "five"
 
     result = tau_runtime.prepare_configuration(
         configured.assignment,
@@ -571,7 +509,7 @@ def test_tau_preparation_waits_while_a_lifecycle_operation_finishes(configured):
     from management_portal.hatg.contracts import InstructionError
 
     configured.state.options["source"]["account_id"] = "five"
-    configured.state.conversation["intake_state"] = "closed"
+    configured.state.options["source"]["account_id"] = "one"
     # A restart reported completed while its lifecycle operation still resumes the Resident.
     configured.restart.side_effect = InstructionError(
         "instruction.conflict",
@@ -584,7 +522,7 @@ def test_tau_preparation_waits_while_a_lifecycle_operation_finishes(configured):
     def emit(message):
         output.append(message)
         if "lifecycle_finishing" in message:
-            configured.state.conversation["intake_state"] = "open"
+            configured.state.options["source"]["account_id"] = "five"
 
     result = tau_runtime.prepare_configuration(
         configured.assignment, cancelled=lambda: False, emit=emit, poll_interval=0,
@@ -592,7 +530,7 @@ def test_tau_preparation_waits_while_a_lifecycle_operation_finishes(configured):
     assert result["ready"] is True
     assert any("lifecycle_finishing" in message for message in output)
 
-    configured.state.conversation["intake_state"] = "closed"
+    configured.state.options["source"]["account_id"] = "one"
     configured.restart.side_effect = InstructionError("instruction.conflict", "其他冲突", http_status=409)
     with pytest.raises(InstructionError):
         tau_runtime.prepare_configuration(

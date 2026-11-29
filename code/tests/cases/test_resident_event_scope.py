@@ -53,7 +53,8 @@ def _scoped(scope: str, event_type: str = "resident.work_finished") -> dict:
                      "config": {"event_type": event_type, "resident_scope": scope}},
                 ],
                 "wires": [
-                    {'id': 'wire_tell_c', 'kind': 'route', 'source': 'event_source_any', 'target': WORK_C},
+                    {'id': 'wire_tell_c', 'kind': 'route', 'source': 'event_source_any', 'target': WORK_C,
+                     'config': {'invoke_profiles': {'agent': {'arguments': {'prompt': {'from': 'event.subject_resident_id'}}}}}},
                 ],
             },
         },
@@ -285,7 +286,8 @@ def test_choosing_a_scope_drops_the_watch_wires(primitive_store: Path) -> None:
                                 "config": {"event_type": "resident.work_finished"}}],
                 "wires": [
                     {"id": "wire_watch_a", "kind": "watch", "source": "event_source_any", "target": WORK_A},
-                    {'id': 'wire_tell_c', 'kind': 'route', 'source': 'event_source_any', 'target': WORK_C},
+                    {'id': 'wire_tell_c', 'kind': 'route', 'source': 'event_source_any', 'target': WORK_C,
+                     'config': {'invoke_profiles': {'agent': {'arguments': {'prompt': {'from': 'event.subject_resident_id'}}}}}},
                 ],
             },
         },

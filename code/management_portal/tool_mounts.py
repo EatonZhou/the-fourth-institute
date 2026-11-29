@@ -10,9 +10,6 @@ import os
 import re
 from urllib.parse import urlsplit
 
-PROTOCOL = "2025-06-18"
-
-
 class MountValidationError(ValueError):
     """A mount cannot be interpreted by the selected adapter."""
 
@@ -38,9 +35,7 @@ def _ref(value):
 def validate_mcp_connection(document):
     doc = copy.deepcopy(document)
     _keys(doc, {"schema", "protocol_version", "timeout_seconds", "transport"},
-          {"protocol_version", "transport"})
-    if doc["protocol_version"] != PROTOCOL:
-        raise MountValidationError("unsupported_protocol")
+          {"transport"})
     timeout = doc.setdefault("timeout_seconds", 30)
     if type(timeout) not in (float, int) or not 0.05 <= timeout <= 120:
         raise MountValidationError("invalid_connection")

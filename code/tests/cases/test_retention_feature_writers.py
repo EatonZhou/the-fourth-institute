@@ -1,4 +1,7 @@
-"""Feature writes, clocks and capacity eviction against isolated PostgreSQL."""
+"""Feature writes, clocks and capacity eviction against isolated PostgreSQL.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 import json
 
@@ -23,7 +26,7 @@ def test_run_finish_removes_background_artifact_owned_by_this_run(tmp_path):
 def test_article_compile_cache_and_pdf_keep_article_owner(tmp_path, monkeypatch):
     from management_portal.article_build import _ArticleBuild
     build = object.__new__(_ArticleBuild)
-    build.article_id = 'article_111111111111'
+    build.article_id = build.build_id = 'article_111111111111'
     build.cache_root, build.output = tmp_path / 'cache', tmp_path / 'article.pdf'
     def compile(_timeout):
         build.cache_root.mkdir()

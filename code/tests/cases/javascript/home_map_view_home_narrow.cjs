@@ -25,8 +25,8 @@ module.exports = async ({page,out,lineage,teamTitle,checks,calls}) => {
   await page.evaluate(id=>PortalPreview.request(PortalDisplayProtocol.previewRequest({view:'frontier',target:{kind:'lineage',id}})),lineage);
   const surface=page.locator('.homeMapSurface:not([hidden])');
   const seed=surface.locator('.graphNode[data-kind="seed"]');
-  await seed.waitFor();await surface.getByRole('button',{name:'适应',exact:true}).click();await seed.click();
-  await surface.getByRole('button',{name:'缩小',exact:true}).click();
+  await seed.waitFor();await surface.locator('#fit').click();await seed.click();
+  await surface.locator('#zoom-out').click();
   await homeAction(page,'展开');
   await page.setViewportSize({width:390,height:844});
   await page.emulateMedia({reducedMotion:'reduce'});

@@ -307,8 +307,7 @@
       if (store.stateRefCount) store.invalidateState(reason);
       else if (store.refCount) chatOnly.push(store);
     }
-    // Quota protection has no conversation cursor/event. Chat-only views also
-    // need a formal batch read, without adding per-view quota polling.
+    // Reconcile Chat-only views in the same batch after an interrupted event stream.
     if (chatOnly.length) loadResidentStateSnapshots(chatOnly.map(store => store.residentId), {
       force: true, includeViewerState: false,
       readObservation: { consumer: "chat", reader_id: "chat-reconciliation", reasons: [reason] },
@@ -352,50 +351,40 @@
   }
 
   function executionGate(value = {}) {
-    const gate = value?.execution_gate;
-    if (String(value?.intake_state || "").toLowerCase() === "closed") return { state: "closed", reason: "manual" };
-    if (!gate || !["open", "closed", "unknown"].includes(gate.state)) {
-      return { state: "unknown", reason: "quota_unknown" };
+    const intake = String(value?.intake_state || "").trim().toLowerCase();
+    const gate = value?.execution_gate || {};
+    if (intake === "open") return { ...gate, state: "open", reason: "" };
+    if (intake === "closed") {
+      const reason = gate.state === "closed" && gate.reason === "quota_threshold"
+        ? "quota_threshold" : "intake_closed";
+      return { ...gate, state: "closed", reason };
     }
-    // A gate-less SetIntakeOpen receipt cannot confirm quota recovery.
-    if (gate.reason === "manual") return { state: "unknown", reason: "quota_unknown" };
-    return { ...gate };
+    return { state: "unknown", reason: "intake_unknown" };
   }
 
   function executionGateView(value = {}) {
     const gate = executionGate(value);
     const t = text => window.PortalI18n.t(text);
     const reasons = {
-      manual: "人工接单已关闭",
-      quota_used_up: "账号额度已用尽",
-      quota_reserved: "已达到配置的额度保护阈值",
-      quota_recovery_unconfirmed: "额度恢复尚未确认",
-      quota_unknown: "账号额度尚未确认",
-      account_disabled: "执行账号已停用",
-      account_unavailable: "执行账号状态尚未确认",
-      execution_unavailable: "执行服务暂不可达",
+      intake_closed: "已关闭接单",
+      intake_unknown: "状态未知",
+      quota_threshold: "额度达到关闭阈值，已关闭接单",
     };
     const label = gate.state === "closed" ? "CLOSED" : gate.state === "unknown" ? t("执行状态未确认") : "";
     const reasonText = gate.state === "open" ? "" : t(reasons[gate.reason] || "执行保护状态尚未确认");
     return { ...gate, label, reasonText, text: label ? `${label} · ${reasonText}` : "" };
   }
 
-  function mergeEventState(previous, incoming) {
+  function mergeEventState(incoming) {
     const next = clone(incoming || {});
-    if (!Object.hasOwn(next, "execution_gate") && previous?.execution_gate) {
-      next.execution_gate = clone(previous.execution_gate);
-    }
+    next.execution_gate = executionGate(next);
     return next;
   }
 
-  function mergeEventControls(previous, incoming, state, previousState) {
+  function mergeEventControls(incoming, state) {
     const next = clone(incoming || {});
-    // Minimal events/receipts contain manual controls but no current quota read.
-    // Keep the backend queue hint while still taking new permission controls.
-    if (!Object.hasOwn(state || {}, "execution_gate")
-      && state?.intake_state === previousState?.intake_state) {
-      next.send_hint = previous?.send_hint || next.send_hint || "";
-      if (previous?.quota_switch) next.quota_switch = clone(previous.quota_switch);
+    if (state?.intake_state === "open" && next.can_send === true && state.execution_gate?.state === "closed") {
+      next.send_hint = "";
     }
     return next;
   }
@@ -406,9 +395,7 @@
     const workState = ["queued", "running", "stopping"].includes(rawWorkState)
       ? rawWorkState
       : "idle";
-    const intakeState = String(source.intake_state || "open").trim().toLowerCase() === "closed"
-      ? "closed"
-      : "open";
+    const intakeState = executionGate(source).state;
     const activeMessageId = String(source.active_message_id || "").trim();
     const rawWorkPhase = String(source.work_phase || "").trim().toLowerCase();
     const workPhase = ["starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota", "family_routing", "family_waiting"].includes(rawWorkPhase)
@@ -461,6 +448,7 @@
       this.conversationRevision = 0;
       this.subscriptionRevision = 0;
       this.stateProjection = null;
+      this.stateControls = null;
       this.viewerState = null;
       this.stateCursor = null;
       this.stateListeners = new Set();
@@ -744,21 +732,16 @@
     acceptStateSnapshot(state, cursor, viewerState, controls) {
       const nextCursor = Number(cursor || 0);
       const older = Number.isFinite(this.stateCursor) && nextCursor < this.stateCursor;
-      // Formal quota reads can advance independently of the event cursor.
-      if (older && !controls) return;
-      this.stateProjection = older
-        ? { ...this.stateProjection, execution_gate: clone(state?.execution_gate || { state: "unknown", reason: "quota_unknown" }) }
-        : clone(state || {});
-      if (controls && this.snapshot) {
-        this.snapshot.state = nextCursor >= this.cursor ? clone(this.stateProjection)
-          : { ...this.snapshot.state, execution_gate: clone(this.stateProjection.execution_gate
-            || { state: "unknown", reason: "quota_unknown" }) };
-        this.snapshot.controls = older
-          ? { ...this.snapshot.controls, send_hint: controls.send_hint || "", quota_switch: clone(controls.quota_switch || {}) }
-          : clone(controls);
-        this.emit({ type: "state_snapshot", snapshot: this.snapshot });
+      if (!older) {
+        this.stateProjection = mergeEventState(state);
+        if (controls) this.stateControls = mergeEventControls(controls, state);
+        if (this.snapshot && controls && nextCursor >= this.cursor) {
+          this.snapshot.state = clone(this.stateProjection);
+          this.snapshot.controls = clone(this.stateControls);
+          this.emit({ type: "state_snapshot", snapshot: this.snapshot });
+        }
       }
-      if (viewerState && typeof viewerState.unread === "boolean") {
+      if ((!older || !this.viewerState) && viewerState && typeof viewerState.unread === "boolean") {
         this.viewerState = clone(viewerState);
       }
       this.stateCursor = older ? this.stateCursor : nextCursor;
@@ -786,6 +769,7 @@
       this.stateSnapshotLoaded = false;
       this.stateSnapshotUnavailable = true;
       this.stateProjection = null;
+      this.stateControls = null;
       this.viewerState = null;
       this.stateCursor = null;
       this.pendingStateEvents = [];
@@ -817,7 +801,8 @@
         return;
       }
       this.stateCursor = cursor;
-      this.stateProjection = mergeEventState(this.stateProjection, event?.payload?.state);
+      this.stateProjection = mergeEventState(event?.payload?.state);
+      this.stateControls = mergeEventControls(event.payload.controls, event.payload.state);
       if (emit) this.emitState({ type: "event", event: clone(event) });
     }
 
@@ -905,13 +890,26 @@
           if (!this.refCount) return clone(snapshot);
           if (!current()) throw new DOMException("Resident request superseded", "AbortError");
           if (this.historyWindow && this.historyWindow.source !== String(snapshot.family_history?.resident_id || "")) this.historyWindow = null;
+          // Keep the loaded Chat head if a full response predates events already applied.
+          if (this.snapshot && Number(snapshot.cursor) < this.cursor) {
+            snapshot = this.snapshot;
+          } else {
+            this.snapshotHistoryLimit = historyLimit;
+          }
           this.snapshot = clone(snapshot);
-          this.snapshotHistoryLimit = historyLimit;
           if (this.snapshotRetryTimer !== null) window.clearTimeout(this.snapshotRetryTimer);
           this.snapshotRetryTimer = null;
           this.snapshotRetryMs = 1000;
           this.cursor = Number(snapshot?.cursor || 0);
-          this.acceptStateSnapshot(snapshot?.state || {}, this.cursor);
+          if (this.cursor < this.stateCursor) {
+            this.snapshot.state = clone(this.stateProjection);
+            this.snapshot.controls = clone(this.stateControls || {});
+          } else {
+            this.snapshot.state = mergeEventState(snapshot.state);
+            this.snapshot.controls = mergeEventControls(snapshot.controls, snapshot.state);
+            this.stateControls = clone(this.snapshot.controls);
+          }
+          this.acceptStateSnapshot(this.snapshot.state, this.cursor);
           this.reapplyAcknowledgements();
           touchStore(this);
           const pending = this.pendingEvents;
@@ -1227,7 +1225,7 @@
       if (String(acknowledgement.resident_id || "") !== this.residentId) return;
       if (!this.snapshot) {
         if (acknowledgement.state && typeof acknowledgement.state === "object") {
-          this.acceptStateSnapshot(mergeEventState(this.stateProjection, acknowledgement.state), acknowledgement.cursor);
+          this.acceptStateSnapshot(acknowledgement.state, acknowledgement.cursor, undefined, acknowledgement.controls);
         }
         return;
       }
@@ -1245,7 +1243,7 @@
       this.applyAcknowledgedProjection(acknowledgement);
       this.reapplyAcknowledgements();
       if (acknowledgement.state && typeof acknowledgement.state === "object") {
-        this.acceptStateSnapshot(mergeEventState(this.stateProjection, acknowledgement.state), cursor);
+        this.acceptStateSnapshot(acknowledgement.state, cursor, undefined, acknowledgement.controls);
       }
       this.emit({
         type: "acknowledgement",
@@ -1268,9 +1266,9 @@
 
     applyAcknowledgedProjection(acknowledgement) {
       this.historyMergeIndexes?.delete(this.snapshot);
-      if (acknowledgement.state && typeof acknowledgement.state === "object") {
-        this.snapshot.controls = mergeEventControls(this.snapshot.controls, acknowledgement.controls, acknowledgement.state, this.snapshot.state);
-        this.snapshot.state = mergeEventState(this.snapshot.state, acknowledgement.state);
+      if (acknowledgement.state && typeof acknowledgement.state === "object" && Number(acknowledgement.cursor ?? this.cursor) >= this.stateCursor) {
+        this.snapshot.controls = mergeEventControls(acknowledgement.controls, acknowledgement.state);
+        this.snapshot.state = mergeEventState(acknowledgement.state);
       }
       const inputState = acknowledgement.input_state;
       if (inputState?.message_id) {
@@ -1348,8 +1346,9 @@
           }
           break;
         case "resident.state.changed":
-          this.snapshot.controls = mergeEventControls(this.snapshot.controls, payload.controls, payload.state, this.snapshot.state);
-          this.snapshot.state = mergeEventState(this.snapshot.state, payload.state);
+          if (cursor < this.stateCursor) break;
+          this.snapshot.controls = mergeEventControls(payload.controls, payload.state);
+          this.snapshot.state = mergeEventState(payload.state);
           break;
         case "resident.input.state.changed": {
           const next = clone(payload.input_state || {});
@@ -1872,6 +1871,7 @@
       store.pendingLiveEvents = [];
       store.pendingAcknowledgements = [];
       store.stateProjection = null;
+      store.stateControls = null;
       store.viewerState = null;
       store.stateCursor = null;
       store.stateLoading = null;

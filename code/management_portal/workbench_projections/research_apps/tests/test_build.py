@@ -28,7 +28,8 @@ def test_research_package_isolated_build(tmp_path,monkeypatch):
     # Supply registry observations from the existing public-package cache at
     # the network boundary. Keep production snapshot, dependency resolution,
     # integrity/license checks, npm installation and compilation in bubblewrap.
-    source_cache = Path(os.environ.get('PORTAL_RESEARCH_TEST_NPM_CACHE', str(Path.home() / '.npm')))
+    source_cache = Path(os.environ['PORTAL_TEST_PROJECTION_TEMPLATE_CACHE'])
+    assert (source_cache / '_cacache').is_dir(), 'Research build requires populated projection npm cache'
     sandbox_command = builder._sandbox_command
     seed = r'''
 const cacache = require('/usr/lib/node_modules/npm/node_modules/cacache');

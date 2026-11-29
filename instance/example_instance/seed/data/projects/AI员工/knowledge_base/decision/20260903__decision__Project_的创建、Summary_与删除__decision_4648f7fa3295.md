@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 49
+  number: 50
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T18:25:51Z"
+  updated_at: "2026-11-29T07:40:00Z"
   updated_by:
     user: ""
-    agent: "resident_83d75ad3a6c7"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -62,7 +62,7 @@ Project 是 Portal 中最高一层的协作单元。一个 Project 把某项长�
 | 组成部分 | 位置 | 保存的内容 |
 | --- | --- | --- |
 | 项目登记 | PostgreSQL 中项目登记文档的一条记录（decision_86aed2f0e8c7） | 项目 ID、类型、状态、说明、路径、截止日期（DDL）和标签 |
-| 项目目录 | 已配置的 Projects 根目录下的 `<项目 ID>` | 知识库、源码、`summary.md` 和 Agent 入口文件 |
+| 项目目录 | 已配置的 Projects 根目录下的 `<项目 ID>` | 项目公共工作区 `workspace/`、知识库 `knowledge_base/`、协作主体目录 `agents/` 与项目摘要 `summary.md` |
 | 项目主体 | SocietyService 中的 Project 层 Lineage 与 Leader | Project 在主体层级中的协作入口，见 decision_3e07c6d35cac |
 
 **项目 ID** 是人可读的名称，例如 `AI员工`，同时用作项目名称和目录名。它由 1 到 80 个字母（包括中文）、数字或 `_`、`.`、`@`、`+`、`-` 组成。项目 ID 是统一资源 ID 规则（`<类型>_<12 位十六进制>`）的例外。项目目录固定为 projects 区域的 `<项目 ID>/`，创建请求不能自选位置。项目路径按实例清单解析；登记保存区域引用，消费者使用同一解析入口。
@@ -100,20 +100,19 @@ Portal 的项目页“新建项目”与 Society 项目列表标题旁的“＋�
 3. **等待索引。** 登记完成后，服务最多等待 20 秒，让资源索引收录新 Project。超时不回滚登记，回执标明索引尚未确认，索引随后自动补齐。
 4. **建立项目主体。** 两个创建入口都调用同一个 SocietyService 内部函数，建立 Project 层 Lineage 与 Leader；已有主体直接复用。失败时以 `instruction.projection_pending` 报告登记已提交和待完成的主体初始化。原幂等键重试或后台恢复只补做初始化，不再创建目录或登记。前端从主体层级读取已有 ID，不在打开页面时创建主体。
 
-创建界面向 `CreateProject` 或 `RegisterResource(project)` 传入当前显示语言 `language`（`zh-CN` 或 `en`）。服务只在初始化时选择相应种子模板；未指定时使用中文。英文模板包含英文的项目目标、目录结构、当前状态和引导占位说明。项目 ID、用户填写的说明及路径逐字保留，`language` 不写入项目登记；切换界面语言不重写既有文件。
+创建界面向 `CreateProject` 或 `RegisterResource(project)` 传入当前显示语言 `language`（`zh-CN` 或 `en`）。服务只在初始化时选择相应种子文本；未指定时使用中文。项目摘要包含项目目标、实际目录结构和当前状态，Workspace 的 README 说明工作区用途与使用规则。项目 ID、用户填写的说明及路径逐字保留，`language` 不写入项目登记；切换界面语言不重写既有文件。
 
 新项目目录包含以下种子内容：
 
 | 内容 | 用途 |
 | --- | --- |
-| `agent_port/skills/`、`agent_port/tools/` | 放置项目专用的 Skill 和工具 |
-| `agent_port/boot.md`、`agent_port/index.md` | Agent 进入项目时先读的引导与索引，初始内容包含项目说明 |
-| `agents/` | 项目中 Lineage 与 Resident 的工作目录 |
+| `workspace/` | 项目公共工作区；登记为 Project 拥有的 Workspace |
+| `workspace/README.md`、`workspace/HDD/` | 工作区使用说明及 HDD 链接入口，由 Workspace 初始化规则生成 |
+| `agents/` | 项目中 Lineage 与 Resident 的对象目录 |
 | `knowledge_base/` | 项目知识库；`tag_vocab` 中每个标签对应的子目录同时创建 |
-| `src/` | 源码 |
-| `to_archive/` | 等待整理归档的材料 |
-| `summary.md` | 项目摘要 |
-| `article/`、`references/` | 只有学术项目创建，放置论文源码和参考文献 |
+| `summary.md` | 项目页概况正文，初始说明项目目标、当前实际目录结构和状态 |
+
+摘要是 Project 自身的内容，与 Workspace 使用说明分别维护。新建与删后同名重建在各自的创建暂存目录生成初始摘要；原创建操作已完成后的幂等重试不覆盖维护者编辑的摘要。摘要写入失败时不发布不完整的 Project 登记，沿同一创建操作恢复；后续领域登记失败仍遵守原 Creation 的持久意图与恢复协议。
 
 ### 修改项目信息
 

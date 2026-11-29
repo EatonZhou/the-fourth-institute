@@ -25,7 +25,13 @@ for(const phase of ['current']){
   await split.focus();const before=await width();await page.keyboard.press('ArrowRight');assert(await width()<before);
   const retained=await width();await page.locator('.paperReadingToolbar').getByRole('button',{name:'收起 AI',exact:true}).click();
   await page.locator('.paperReadingToolbar').getByRole('button',{name:'打开 AI',exact:true}).click();await split.waitFor();assert(Math.abs(await width()-retained)<2);
-  await page.setViewportSize({width:640,height:900});await page.waitForFunction(()=>Number(document.querySelector('.paperAISplitter').getAttribute('aria-valuenow'))<=Number(document.querySelector('.paperAISplitter').getAttribute('aria-valuemax')));
+  await page.setViewportSize({width:640,height:900});
+  // The previous viewport's range also contains its current value. Wait for the resize observer to publish the narrow range.
+  await page.waitForFunction(()=>{
+   const splitter=document.querySelector('.paperAISplitter');
+   const max=Number(splitter?.getAttribute('aria-valuemax')),now=Number(splitter?.getAttribute('aria-valuenow'));
+   return max<=320&&now>0&&now<=max;
+  });
   assert(await width()<=320);assert(await width()>=120);
   const next=await split.boundingBox();await page.mouse.move(next.x+3,next.y+80);await page.mouse.down();
   await page.evaluate(()=>window.dispatchEvent(new Event('blur')));assert.equal(await page.evaluate(()=>document.body.classList.contains('resizingReaderAI')),false);await page.mouse.up();

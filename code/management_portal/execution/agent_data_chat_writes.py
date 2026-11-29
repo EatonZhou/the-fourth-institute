@@ -88,6 +88,7 @@ def _append_chat_message(
     message: Mapping[str, Any],
     *,
     activated_at: str = "",
+    project_body: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """Put one message at the end of the Agent's trace; a message already there is returned as it is."""
 
@@ -200,9 +201,11 @@ def _append_chat_message(
         put_operation(connection, operation_id=segment_id, kind="notice", agent_id=agent_id,
             created_at=canonical["created_at"], data=fields)
         place_operation(connection, sequence_id, segment_id, next_position(connection, sequence_id), actor_ref)
-        return {**canonical, "segment_id": segment_id}, True
-    insert_segment(connection, segment_id=segment_id, **fields)
-    append_sequence_ids(connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref)
+    else:
+        insert_segment(connection, segment_id=segment_id, **fields)
+        append_sequence_ids(connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref)
+    if project_body:
+        return chat_payload(segment_id, fields["metadata"], fields["content"]), True
     return {**canonical, "segment_id": segment_id}, True
 
 
@@ -239,12 +242,13 @@ class ChatWrites:
         message: Mapping[str, Any],
         *,
         activated_at: str = "",
+        project_body: bool = False,
     ) -> tuple[dict[str, Any], bool]:
         """Append a message to the Agent's Chat; returns it and whether it was new."""
 
         def write(connection: Any) -> tuple[dict[str, Any], bool]:
             projected, changed = _append_chat_message(
-                connection, agent_id, message, activated_at=activated_at,
+                connection, agent_id, message, activated_at=activated_at, project_body=project_body,
             )
             if changed:
                 refresh_final_reply(connection, str(projected.get("execution_id") or ""))

@@ -135,7 +135,7 @@ class Claims:
                 return {"claimed": False, "reason": "deferred" if deferred_blocked else "empty"}
             eligible_candidates: list[Any] = []
             # A lost Worker's Provider work waiting to be interrupted makes no
-            # model call: it passes quota, capacity and dispatch pacing.
+            # model call: it passes capacity and dispatch pacing.
             interrupt_candidates: list[Any] = []
             requests = {row["execution_id"]: json_object(row["request_json"]) for row in candidates}
             admission = self.admission.admission_snapshot(connection, list(requests.values()), now=now_epoch)
@@ -148,7 +148,6 @@ class Claims:
                     blocked.add(reason)
                     continue
                 (interrupt_candidates if interrupt_only else eligible_candidates).append(row)
-            quota_blocked = "quota_reserve" in blocked
             capacity_blocked = "capacity" in blocked
             dispatch_interval_blocked = "dispatch_interval" in blocked
             fair_candidates = self.admission.fair_queue_order(
@@ -180,7 +179,6 @@ class Claims:
                     "claimed": False,
                     "reason": (
                         "runtime_update" if "runtime_update" in blocked else
-                        "quota_reserve" if quota_blocked else
                         "capacity"
                         if capacity_blocked
                         else (

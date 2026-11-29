@@ -6,10 +6,10 @@ const tag=(p,...a)=>p.reduce((s,v,i)=>s+v+(a[i]??''),'');
 const account={account_id:'codex',provider:'codex',kind:'subscription_login',credits_supported:true,allow_credits:false,
  max_concurrency:2,dispatch_interval_min_seconds:2,dispatch_interval_max_seconds:6,
  close_threshold:{supported:true,metric:'percent',unit:'%',value:0}};
-let canWrite=true,fail=false,held;const calls=[];
+let canWrite=true,fail=false,held,persisted=false;const calls=[];
 const context=vm.createContext({document,URL,AbortController,console,
  window:{PortalI18n:{t:x=>x,html:tag,text:tag,markup:x=>x},PortalUI:{errorMessage:(_,e)=>e.message},
- PortalInstructionClient:{execute:async(name,args)=>{calls.push({name,args});if(name==='ListProviderAccounts')return {accounts:[{...account,max_concurrency:7}]};if(fail)throw Error('save denied');return {settings:{...account,...args}};}}},
+ PortalInstructionClient:{execute:async(name,args)=>{calls.push({name,args});if(name==='ListProviderAccounts')return {accounts:[{...account,max_concurrency:7,allow_credits:persisted}]};if(fail)throw Error('save denied');if ('allow_credits' in args) persisted=args.allow_credits;return {settings:{...account,...args,allow_credits:persisted}};}}},
  PortalUIPrimitives:{randomUUID:()=> 'credits-fixture'},esc:x=>String(x??''),formatDateTime:()=>'',
  currentCanSetScheduler:()=>canWrite,currentAgentStatusData:()=>({accounts:[account]}),
  accountIntervalEdits:new Map(),accountThresholdEdits:new Map(),accountConcurrencyEdits:new Map(),accountIntakePending:new Map(),
@@ -27,16 +27,19 @@ const toggle=()=>form().elements.allow_credits;
 (async()=>{try{
  context.renderAccountDetails();assert(toggle(),'supported Codex offers credits');assert.equal(toggle().checked,false);
  assert(document.querySelector('[data-account-interval]'),'interval editor retained');
- toggle().checked=true;toggle().focus();toggle().dispatchEvent(new dom.window.Event('input',{bubbles:true}));
- context.renderAccountDetails();assert.equal(toggle().checked,true);assert.equal(document.activeElement,toggle());
- await context.saveAccountThreshold(form());
- assert.equal(calls[0].name,'ListProviderAccounts');assert.equal(calls[1].args.allow_credits,true);assert(!('max_concurrency' in calls[1].args));
- assert.equal(calls[1].args.close_threshold_percent,0);assert.equal(account.allow_credits,true);
- assert(!calls.some(c=>/Intake|OpenResident/.test(c.name)),'saving never opens manually closed residents');
- toggle().checked=false;toggle().dispatchEvent(new dom.window.Event('input',{bubbles:true}));fail=true;
- await context.saveAccountThreshold(form());assert.equal(toggle().checked,false);assert.match(document.querySelector('[role=alert]').textContent,/save denied/);fail=false;
- await context.saveAccountThreshold(form());assert.equal(account.allow_credits,false,'can persist opt-out');
- assert.equal(calls.at(-1).args.allow_credits,false);
+ const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ toggle().focus();toggle().click();await settle();
+ assert.equal(calls[0].name,'ListProviderAccounts');assert.equal(calls[1].args.allow_credits,true);
+ assert(!('max_concurrency' in calls[1].args));assert(!('close_threshold_percent' in calls[1].args));
+ assert(!calls.some(c=>/Intake|OpenResident/.test(c.name)));
+ context.accountThresholdEdits.clear();account.allow_credits=false;
+ context.accountDetails.thresholds=new Map();context.accountDetails.abort=new AbortController();
+ await context.loadAccountThresholds(context.accountDetails,context.accountDetails.requestVersion);
+ assert.equal(toggle().checked,true,'fresh owner read restores saved consent');
+ fail=true;toggle().click();await settle();
+ assert.equal(toggle().checked,true,'unsaved opt-out restores persisted state');
+ assert.match(document.querySelector('[role=alert]').textContent,/save denied/);fail=false;
+ toggle().click();await settle();assert.equal(persisted,false,'one click persists opt-out');
  canWrite=false;context.renderAccountDetails();assert(toggle().disabled);let count=calls.length;await context.saveAccountThreshold(form());assert.equal(calls.length,count);canWrite=true;
  context.accountThresholdEdits.clear();
  const refreshing=context.loadAccountDetails(context.accountDetails);

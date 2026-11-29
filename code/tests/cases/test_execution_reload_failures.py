@@ -1,4 +1,7 @@
-"""Local control RPC replacement preserves the accepted turn and its provenance."""
+"""Local control RPC replacement preserves the accepted turn and its provenance.
+
+:module: execution.service
+"""
 import time
 from types import SimpleNamespace
 
@@ -61,13 +64,15 @@ def test_resident_defers_observation_without_failing_bound_input(monkeypatch, fa
     (False, ExecutionResponseUnknown, 'invalid'),
 ])
 def test_worker_release_survives_rpc_replacement_without_replay(deferred, fault, settlement):
+    from threading import Event
+    started = Event()
     invocations, writes = [], []
 
     class Scheduler:
         def start(self, *args):
             return {}
         def wait_for_control(self, *args, **kwargs):
-            time.sleep(.001)
+            assert started.wait(2)
             return {'handover_requested': True}
         def prepare_handover(self, *args):
             return {'ready': True, 'interrupt_required': False}
@@ -88,6 +93,7 @@ def test_worker_release_survives_rpc_replacement_without_replay(deferred, fault,
     class Runtime:
         def execute(self, request, context):
             invocations.append(request.execution_id)
+            started.set()
             deadline = time.monotonic() + 2
             while not context.handover_requested():
                 assert time.monotonic() < deadline

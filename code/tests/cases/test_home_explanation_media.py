@@ -1,4 +1,7 @@
-"""Direct media-owner checks; fixture actors do not stand for User/TAU evidence."""
+"""Direct media-owner checks; fixture actors do not stand for User/TAU evidence.
+
+:module: platform.core
+"""
 import hashlib
 import io
 import json
@@ -127,21 +130,44 @@ def test_read_is_side_effect_free_and_write_requires_permission(setup):
         media.status(**ref, actor='other')
 
 
-def test_concurrent_generation_reopen_and_revocation(setup):
+def test_concurrent_generation_reopen_and_revocation(setup, monkeypatch):
     service, ref, _ = setup
-    entered, release = threading.Event(), threading.Event()
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
     calls = []
     def render(plan, stage, audio):
         calls.append(1)
         entered.set()
-        assert release.wait(3)
+        release.wait()
         return fake_render(plan, stage, audio)
     media = Media(service, render)
+    generate = media._generate
+
+    def track_generation(*args):
+        try:
+            generate(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(media, '_generate', track_generation)
     first = media.start(**ref, actor='reader')
-    assert entered.wait(1)
-    second = Media(service, render).start(**ref, actor='reader')
-    assert second['job_id'] == first['job_id']
-    release.set()
+    active = media.active
+
+    def finish_after_first_observation(ctx):
+        was_active = active(ctx)
+        release.set()
+        assert finished.wait(5)
+        return was_active
+
+    try:
+        assert entered.wait(1)
+        second = Media(service, render).start(**ref, actor='reader')
+        assert second['job_id'] == first['job_id']
+        with monkeypatch.context() as control:
+            control.setattr(media, 'active', finish_after_first_observation)
+            reading = media.status(**ref, actor='reader')
+            assert reading['status'] in {'generating', 'ready'}, reading
+    finally:
+        release.set()
     assert done(media, ref)['status'] == 'ready'
     reopened = Media(service, render)
     assert reopened.start(**ref, actor='reader')['job_id'] == first['job_id']

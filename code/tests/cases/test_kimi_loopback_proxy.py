@@ -1,10 +1,13 @@
-"""Native control HTTP must not mistake a VPN proxy's 503 for Kimi failure."""
+"""Native control HTTP must not mistake a VPN proxy's 503 for Kimi failure.
+
+:module: platform.core
+"""
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import socket
 import threading
 from urllib.error import HTTPError
-from urllib.request import urlopen as ordinary_open
+from urllib.request import build_opener
 
 import pytest
 
@@ -61,7 +64,7 @@ def test_startup_connection_refusal_remains_retryable(endpoints, tmp_path):
         port = reservation.getsockname()[1]
     base = 'http://127.0.0.1:' + str(port)
     with pytest.raises(HTTPError) as failure:
-        ordinary_open(base, timeout=2)
+        build_opener().open(base, timeout=2)
     assert failure.value.code == 503
     requests.clear()
     client = KimiCodeClient(base + '/api/v1', home=tmp_path)

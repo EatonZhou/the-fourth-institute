@@ -99,17 +99,24 @@ def test_router_delivers_once_per_event_with_original_reference_and_request():
     assert run(script, results, event=event)[1] == calls
 
 
-def test_relay_preserves_continuation_for_ready_member():
+def test_open_target_continues_relay_and_closed_target_triggers_arrangement():
     event = {"id": "event_1234567890abcdef",
              "payload": {"input_business_ref": f"family-route/{FACADE}/message/{COMPLETED}"}}
     packet = {"message": {"data": {"target": MEMBER, "confidence": 90, "scope": "in",
                                     "continue_previous": True}}}
-    results = {"CheckRelayTarget": {"status": "ready"}, "RelayMessage": {"status": "relayed"}}
-    output, calls = run(family_definition.FAMILY_ROUTE_RELAY_SCRIPT, results, event=event, packet=packet)
-    assert calls[0] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER})
-    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
-    assert calls[1][1]["continue_previous"] is True
-    assert output["target"] == MEMBER
+    script = family_definition.FAMILY_ROUTE_RELAY_SCRIPT
+    for status, wanted in (("ready", "RelayMessage"), ("unavailable", "DeliverMessage")):
+        results = {"CheckRelayTarget": {"status": status, "remaining_percent": 3},
+                   "RelayMessage": {"status": "relayed"}, "DeliverMessage": {"message_id": ROLLUP}}
+        output, calls = run(script, results, event=event, packet=packet)
+        assert calls[0] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER})
+        assert [name for name, _ in calls] == ["CheckRelayTarget", wanted]
+        if status == "ready":
+            assert output["target"] == MEMBER
+            assert calls[1][1]["continue_previous"] is True
+        else:
+            assert output["state"] == "waiting_for_steward"
+            assert calls[1][1]["resident_id"] == STEWARD
 
 
 def test_migration_keeps_unfinished_intents_and_historical_completed_cursors():
@@ -147,6 +154,21 @@ def test_migration_keeps_unfinished_intents_and_historical_completed_cursors():
     assert recovery["notice"]["message_id"] == REMINDER
     assert list(cells[f"family.{family_id}.routing"]["requests"]) == [COMPLETED]
     assert (relay, reviews) == before
+
+
+def test_prior_review_cutover_adds_only_the_checkpoint_for_the_same_intent():
+    key = "family.fbi_aaaaaaaaaaaa.review"
+    pending = {"message_id": ROLLUP, "steward": STEWARD, "activity": {MEMBER: [1, COMPLETED]}}
+    original = {"activity": {MEMBER: [41, COMPLETED]}, "reviewed": {}, "pending": pending,
+                "position_format": "conversation_cursor"}
+    candidate = family_strategy_state.family_review.migrate_activity_review(original, lambda rid, mid: 41)
+    state, changed = family_strategy_state._merge_cells({"cells": {key: original}}, {key: candidate})
+    assert changed == [key] and state["cells"][key]["pending"] == pending
+    assert family_strategy_state._merge_cells(state, {key: candidate})[1] == []
+    stored = deepcopy(original)
+    stored["pending"]["steward"] = MEMBER
+    with pytest.raises(ValueError, match="conflicts with Shared State"):
+        family_strategy_state._merge_cells({"cells": {key: stored}}, {key: candidate})
 
 
 def test_migration_fails_before_creating_missing_completion_evidence():

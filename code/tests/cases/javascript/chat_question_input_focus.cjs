@@ -55,7 +55,7 @@ function check(name, actual, expected) {
       } };
       window.PortalInstructionClient = { execute: async (instruction, args) => {
         calls.push({ instruction, args });
-        if (instruction === 'ListInputHistory') return { entries: [] };
+        if (instruction === 'ListResidentInputHistory') return { entries: [] };
         throw new Error('Unexpected instruction: ' + instruction);
       } };
       window.question = (id, kind = 'async') => ({ message_id: 'msg_' + id, role: 'agent',
@@ -114,7 +114,7 @@ function check(name, actual, expected) {
       originalInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
       originalInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '输入' }));
     });
-    check('IME Enter does not submit an answer', await page.evaluate(() => calls.filter(c => c.instruction !== 'ListInputHistory')), []);
+    check('IME Enter does not submit an answer', await page.evaluate(() => calls.filter(c => c.instruction !== 'ListResidentInputHistory')), []);
     await page.keyboard.type('X');
     check('typing continues at the original selection', await input().inputValue(), '正在X draft');
     await page.locator('#outside').focus();
@@ -166,7 +166,7 @@ function check(name, actual, expected) {
       await page.evaluate(status => {
         window.answerCalls = 0;
         PortalInstructionClient.execute = async instruction => {
-          if (instruction === 'ListInputHistory') return { entries: [] };
+          if (instruction === 'ListResidentInputHistory') return { entries: [] };
           if (instruction !== 'AnswerResidentRequest') throw new Error('Unexpected instruction: ' + instruction);
           answerCalls++; return { status };
         };
@@ -186,7 +186,7 @@ function check(name, actual, expected) {
     }
     await page.evaluate(() => {
       PortalInstructionClient.execute = async instruction => {
-        if (instruction === 'ListInputHistory') return { entries: [] };
+        if (instruction === 'ListResidentInputHistory') return { entries: [] };
         if (instruction !== 'AnswerResidentRequest') throw new Error('Unexpected instruction: ' + instruction);
         answerCalls++; throw new Error('Original status read failed');
       };
@@ -208,7 +208,7 @@ function check(name, actual, expected) {
     await input().fill(draft);
     await reload();
     check('reload restores raw unconfirmed text including whitespace and HTML characters', await input().inputValue(), draft);
-    check('draft restoration never sends an answer', await page.evaluate(() => calls.filter(c => c.instruction !== 'ListInputHistory')), []);
+    check('draft restoration never sends an answer', await page.evaluate(() => calls.filter(c => c.instruction !== 'ListResidentInputHistory')), []);
     check('a restored draft is not a confirmed choice', await page.locator('[data-question-option][aria-pressed="true"]').count(), 0);
     await reload({ ownerCallback: true });
     check('a host owner callback resolves to the same user scope', await input().inputValue(), draft);

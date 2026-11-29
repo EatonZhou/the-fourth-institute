@@ -97,7 +97,7 @@ def test_index_filters_unreadable_sources_before_counting():
 def test_research_package_isolated_build(tmp_path, monkeypatch):
     """研究投影双入口离线隔离构建
 
-    调用原构建合同，实际Git/npm/bubblewrap离线构建semantic与matrix。必须具备运行用户的 npm 锁定依赖缓存；fixture actor与仓库解析不调用真实ISA。详情见tests/cases/research_projection_contract.md。
+    调用原构建合同，实际Git/npm/bubblewrap离线构建semantic与matrix。必须显式配置 PORTAL_TEST_PROJECTION_TEMPLATE_CACHE 的 npm 缓存；fixture actor与仓库解析不调用真实ISA。详情见tests/cases/research_projection_contract.md。
 
     :risk: no-external-side-effects
     :profiles: local.fixture

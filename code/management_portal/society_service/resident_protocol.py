@@ -128,6 +128,7 @@ def _conversation_control_projection(
     def controls(state: Mapping[str, Any]) -> dict[str, Any]:
         active_message_id = str(state.get("active_message_id") or "")
         closed = state.get("intake_state") == "closed"
+        close_reason = ("quota_threshold" if (state.get("execution_gate") or {}).get("reason") == "quota_threshold" else "manual")
         if facade:
             quota_switch = {"targets": []} if closed or not allowed else facade_quota_switch()
         else:
@@ -135,13 +136,10 @@ def _conversation_control_projection(
                 target.record, execution_gate=state.get("execution_gate") or {},
             )
             if closed or not allowed:
-                quota_switch = {**quota_switch, "state": "unavailable", "reason": "manual" if closed else "forbidden", "message": ""}
+                quota_switch = {**quota_switch, "state": "unavailable", "reason": close_reason if closed else "forbidden", "message": ""}
         send_hint = resident_execution_gate.HINTS.get(
-            'manual' if closed else (state.get('execution_gate') or {}).get('reason'), '',
+            close_reason if closed else (state.get('execution_gate') or {}).get('reason'), '',
         ) if not problem else ""
-        if (allowed and not closed and not problem and quota_switch.get('auto_switch_on_quota') is True
-                and (state.get('execution_gate') or {}).get('reason') in {'quota_used_up', 'quota_reserved'}):
-            send_hint = quota_switch.get('message') or "账号额度受限；发送的消息将排队，系统会按自动切换策略处理，请勿重复发送。"
         return {
             "can_send": allowed and not problem,
             "input_read_only": bool(problem) and not bool(target.record.get("deleted_at")),

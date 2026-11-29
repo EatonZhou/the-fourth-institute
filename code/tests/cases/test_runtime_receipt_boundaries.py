@@ -1,4 +1,7 @@
-"""Runtime control receipts and lost owner replies retain their own boundaries."""
+"""Runtime control receipts and lost owner replies retain their own boundaries.
+
+:module: operations.runtime
+"""
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 import json
@@ -52,8 +55,9 @@ def test_settings_completion_keeps_receipt_without_materializing_message(deliver
     assert first["error"] == params["error"]
 
 
+@pytest.mark.parametrize("idempotent", [False, True])
 @pytest.mark.parametrize("raw", [b'{"result":"\xe4\xb8', b'\xff'])
-def test_unreadable_owner_bytes_keep_original_receipt_queryable(kernel, fake, monkeypatch, raw):
+def test_unreadable_owner_bytes_keep_original_receipt_queryable(kernel, fake, monkeypatch, raw, idempotent):
     """已提交响应截断或含非法 UTF-8 时仍返回原执行 ID 和 unknown，不重放写入。"""
     connection = MagicMock()
     stream = connection.makefile.return_value
@@ -70,10 +74,11 @@ def test_unreadable_owner_bytes_keep_original_receipt_queryable(kernel, fake, mo
     monkeypatch.setattr(socket_rpc, "connect_service", lambda *a, **k: (connection, "fixture.sock"))
     monkeypatch.setattr(socket_rpc, "_signed", lambda *a: {})
     monkeypatch.setattr(routing, "kernel_for", lambda owner, required=False: kernel if required else None)
-    result = routing.execute(scheduler_call(), InstructionContext("alice", "web"))
+    result = routing.execute(scheduler_call(idempotency_key="lost-reply" if idempotent else ""), InstructionContext("alice", "web"))
     assert result.status == "failed"
     assert result.error["code"] == "instruction.owner_unavailable"
-    assert result.error["commit_state"] == "unknown" and result.error["retryable"] is True
+    assert result.error["commit_state"] == "unknown"
+    assert result.error["retryable"] is idempotent
     assert result.instruction_id == sent[0]["params"]["instruction_id"]
     assert result.instruction_id == replies[0]["result"]["instruction_id"]
     assert len(sent) == len(replies) == len(fake.calls) == 1

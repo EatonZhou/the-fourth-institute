@@ -31,25 +31,6 @@ def lineage_branches():
     return lineage_branches
 
 
-def migrate_fork_modes(template):
-    """Convert saved structure role recipes before runtime validation."""
-    if template["kind"] != "structure":
-        return template
-    body = template["body"]
-    roles = body.get("roles", [])
-    legacy = {"recent-5": 5, "recent-10": 10}
-    converted = []
-    for role in roles:
-        rounds = legacy.get(role.get("fork_mode"))
-        if rounds is None:
-            converted.append(role)
-        else:
-            if "recent_rounds" in role and role["recent_rounds"] != rounds:
-                raise TemplateError("旧模板的 fork_mode 与 recent_rounds 冲突，需手动迁移")
-            converted.append({**role, "fork_mode": "recent", "recent_rounds": rounds})
-    if converted == roles:
-        return template
-    return {**template, "body": {**body, "roles": converted}}
 
 
 def _info(lineage):

@@ -33,6 +33,7 @@ function harness() {
     detailDocumentSession: null, detailPreviewRoot: null,
     detailResourceGuest: {embedded: () => true, changed: value => changes.push(value)},
     usesPackageStyleEditor: () => false,
+    detailTreePath: file => file.path || file.address,
     detailFiles: () => [{address: state.detailSelectedFileId, kind: 'markdown'}],
     renderDetailFileTree() {}, detailGraphEnabled: () => false, detailChatPayload: () => null,
     byId: () => state.selected, loadIndex: async () => {},
@@ -46,7 +47,7 @@ function harness() {
       requestResult: async () => ({response: {ok: false, status: 404}}),
       requireJson: result => result.payload,
     },
-    window: {
+    window: {addEventListener() {}, removeEventListener() {},
       PortalUIPrimitives: {escapeHtml: value => value},
       PortalI18n: {t: value => value},
       PortalUI: {

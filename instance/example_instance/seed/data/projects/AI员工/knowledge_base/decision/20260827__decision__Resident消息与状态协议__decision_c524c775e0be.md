@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-27'
 version:
-  number: 106
+  number: 107
   created_at: "2026-08-27"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T09:17:17Z"
+  updated_at: "2026-11-29T10:37:25Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -67,7 +67,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # Resident Conversation、Input 与运行控制协议
 
 Resident 通过对话工作：别人给它发消息，它逐条处理并回复。本协议规定描述这段对话的几种对象——消息（Message）、输入状态（Input state）、等待队列（Queue）、Resident 状态、变化事件（Event）和对话快照（snapshot）——各自包含什么、怎样变化，以及调用方用哪些 HATG ISA 指令读取和控制它们。浏览器页面、其他 Resident、Telepus、承担定时工作的 Resident 和业务程序都通过同一套对象与指令使用 Resident。
@@ -142,16 +141,16 @@ Resident 通过对话工作：别人给它发消息，它逐条处理并回复�
 
 `ListResidentStates` 在按当前调用者筛选可见身份后，批量读取 Resident 真值生成状态与操作能力，不逐个重新解析完整运行目标和重复读取 Lineage ACL。读取单个 Resident 时传 `resident_ids: [id]`，取 `states[0]`；筛选后已删除的对象从该次列表略过，不令其余可见对象的状态读取整体失败。
 
-同次状态投影批量读取可见 Family 门面的权威成员关系，Family 活动、执行额度保护和操作能力判断复用该次读取。下一次请求重新读取成员关系；状态、活动和额度仍由各自的领域提供。后台终态找回、失败重试与调度收敛沿既有路径运行。
+同次状态投影批量读取可见 Family 门面的权威成员关系，Family 活动、接单状态展示和操作能力判断复用该次读取。下一次请求重新读取成员关系；状态、活动和额度仍由各自的领域提供。后台终态找回、失败重试与调度收敛沿既有路径运行。
 
 
 | 字段 | 取值与含义 |
 | --- | --- |
 | `work_state` | `idle` 空闲；`queued` 有消息在等待；`running` 正在处理；`stopping` 正在停止当前处理 |
-| `work_phase` | 可省略；有等待或正在启动时说明原因：`starting_session` 正在启动模型会话；`waiting_capacity` 等待执行容量；`waiting_dispatch` 等待账号的派发间隔；`waiting_quota` 账号额度进入保留线，等待额度恢复 |
+| `work_phase` | 可省略；starting_session、waiting_capacity、waiting_dispatch 分别表示会话启动、等待容量和派发间隔。历史 waiting_quota 回执保留其原阶段。 |
 | `active_message_id` | 正在处理的消息；空闲时为空 |
 | `queued_count` | 等待中的消息数 |
-| `execution_gate` | 当前只读执行保护：`state=open/closed/unknown`、`reason`；可带当前账号、已确认豁免及额度采样信息。它与人工接单开关和工作状态分别表达。 |
+| `execution_gate` | 持久 intake 的只读投影，含 state、reason，可带当前绑定账号。角色身份缺失时可报告 unknown；额度样本不参与生成 gate。 |
 | `intake_state` | 接单开关：`open` 时等待的消息按顺序开始处理；`closed` 时照常接收新消息并排队，但不开始新的处理，正在进行的处理继续完成 |
 
 - 没有保存过状态的 Resident 视为 `idle`、没有活动消息、`queued_count=0`、`intake_state=open`。
@@ -323,15 +322,15 @@ Resident 删除或权限变化使身份事件的目标不再可读时，实时�
 
 ## 当前状态的持久化边界
 
-人工输入开关以 Resident 的持久接单开关 为准。额度保护不改写这个开关。状态读取另外返回 `execution_gate`：手动关闭优先；否则按当前 Session 实际绑定账号读取 Execution Scheduler 的持久额度、保护阈值和已确认 binding 豁免。额度耗尽（`used_up`）即使阈值设为零也会阻止执行；不能用 `exhausted=false` 推断可运行。`closed` 明确表示执行保护关闭，并区分 `manual`、`quota_used_up`、`quota_reserved`、`account_disabled` 等原因；恢复尚未确认、服务不可达或账号未知以 `unknown` 及相应原因表示，不冒称放行。尚未被 Scheduler 确认的 Resident 豁免不能覆盖它的调度事实。人工开关、`work_state`、当前工作与队列身份保持。
+开始新工作以持久 intake_state 为准。手工 Closed 保持，带 quota: 来源的关闭投影为 quota_threshold；当前 Closed 的其他来源由 owner 解释，浏览器缺少来源时显示通用关闭。账户观测本身不改变消息身份、工作状态或已经领取的执行。
 
-`ListResidentStates` 和对话快照使用相同的只读保护投影。一次批量读取中 Scheduler 的额度/阈值/豁免来自同次观察，但账号目录、Session 绑定和人工开关是相邻采样，不承诺跨服务原子快照或下一次 claim 一定成功。读取不产生执行、取消、重排或数据库迁移。内部可选查询限定等待时间；滚动期间旧服务不支持此读取或暂时不可达时返回 `unknown`。`controls.can_send` 继续表示接收并排队权限，`send_hint` 解释执行保护原因。
+ListResidentStates 和对话快照读取同一接单状态，可附当前绑定账号。身份确实不可读时保留未知，不能因账号样本缺失把 Open 显示为不可执行。can_send 表示接收并排队的权限，send_hint 解释当前接单状态。
 
-界面应显示保护 `CLOSED` 或“未确认”及原因，并通过正式批量状态读取刷新；不能把较新工作事件中缺少 `execution_gate` 解释成已开放。Conversation 游标不代表额度修订，原最小受理回执与事件不增加一套额度状态机。Family Router 的保护和人工开关只描述该 Router，转交后的业务等待或取消须关联下游输入事实显示，不能改写 Router 接单状态。
+浏览器按状态游标合并事件，回放使用当次转换的来源。缺字段或迟到回执不覆盖较新状态。Family 内的等待关联实际承接输入，不能改写 Router 自身的状态。
 
 当前工作状态结合 当前轮次控制记录、Mailbox 和 Execution Scheduler 的批量控制状态读取；空闲 Resident 无需建立工作行。Conversation 已发布状态 保存与其事件游标配套的已发布界面快照，读取对话历史时可以直接使用，启动和取消工作必须读取相应负责者。
 
-停止当前输入先核对输入 ID 与轮次控制记录，持久化停止意图后再交给 Execution；Execution 暂时不可达不会阻止停止意图落盘。额度等待和恢复由 Scheduler 执行，人工输入开关保持原值。轮次完成且结果投递和执行确认结束后，当前轮次行清理，收据永久保留在 轮次收据记录。
+停止当前输入先核对输入 ID 与轮次控制记录，持久化停止意图后再交给 Execution；Execution 暂时不可达不会阻止停止意图落盘。停止意图独立于接单转换和账号观测。轮次完成且结果投递和执行确认结束后，当前轮次行清理，收据永久保留在 轮次收据记录。
 
 格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。
 

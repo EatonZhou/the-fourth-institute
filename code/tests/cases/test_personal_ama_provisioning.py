@@ -37,8 +37,7 @@ def test_personal_ama_waits_for_explicit_account_choice(future_creation_store, m
     from management_portal.execution.accounts import DefaultAccountUnavailable
     with pytest.raises(DefaultAccountUnavailable):
         resident_execution_domain.bind_before_execution(record, "first_user")
-    settings.update(backend_role="coding", allow_subagents=True, permission_preset="", permissions=":read-only",
-                    sandbox="read-only", sandbox_explicit=True)
+    settings.update(backend_role="coding", allow_subagents=True, permission_preset="read-only")
     resident_runtime_domain.write_resident_runtime_settings(record, settings)
     monkeypatch.setattr(resident_default_backend, "role_configuration", lambda _: {
         "backend": "codex", "backend_route_id": "one", "runtime_settings": {"backend_role": "coding"}})
@@ -49,7 +48,9 @@ def test_personal_ama_waits_for_explicit_account_choice(future_creation_store, m
     saved_settings = resident_runtime_domain.read_resident_runtime_settings(saved)
     assert saved_settings["backend_role"] == "coding"
     assert saved_settings["allow_subagents"] is True
-    assert saved_settings["sandbox"] == "read-only"
+    from management_portal.execution.codex_runtime_settings import codex_cli_overrides
+    assert saved_settings["permission_preset"] == "read-only"
+    assert codex_cli_overrides(saved_settings)["sandbox"] == "read-only"
 
 
 @pytest.mark.parametrize("role_model", [None, "deepseek-v4-flash"])
@@ -84,7 +85,11 @@ def test_first_api_binding_replaces_source_site_model(future_creation_store, mon
     from management_portal.execution.contracts import SystemInstructions
     from management_portal.execution.session_manager import RuntimeSession
     monkeypatch.setattr(execution, "resident_system_instructions", lambda *a: SystemInstructions())
-    job = {"actor": "api_user", "user_message_id": "message-test", "raw_message": "hello"}
+    from management_portal.society_service import resident_input_queue_domain, resident_lifecycle_domain
+    message = resident_lifecycle_domain.append_conversation_message(
+        saved["resident_id"], resident_input_queue_domain.build_message("user", "hello", "api_user"),
+    )
+    job = {"actor": "api_user", "user_message_id": message["message_id"], "raw_message": "hello"}
     request = execution._build_resident_execution_request(saved, job)
     payloads = []
     def transport(provider, endpoint, payload, **kwargs):

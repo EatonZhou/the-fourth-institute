@@ -96,6 +96,8 @@ test('late HATG forms, tooltips, and accessibility labels translate without touc
 
 test('management service descriptions and network settings render full English text', async t => {
   const w = await harness(t);
+  w.eval(read('management_portal/static/portal_ui_primitives.js'));
+  w.eval(read('management_portal/static/portal_detail_surface.js'));
   w.eval(functionSource('management_portal/static/portal_management.js', 'panelMarkup') + ';window.auditPanelMarkup=panelMarkup;');
   const host = w.document.getElementById('host');
   host.innerHTML = w.auditPanelMarkup();
@@ -113,7 +115,7 @@ test('management service descriptions and network settings render full English t
   assert.ok(markup);
   host.innerHTML = w.eval(markup);
   assert.match(host.textContent, /Network settings/);
-  assert.match(host.textContent, /only shows the current values/);
+  assert.match(host.textContent, /Other devices must use an address that can reach this computer/);
   assert.match(host.textContent, /Network proxy/);
   assert.match(host.textContent, /Legacy subnet restrictions are still active\./);
   assert.ok(!/[\u3400-\u9fff]/.test(host.textContent), host.textContent);
@@ -156,7 +158,7 @@ test('chat header localizes system prefixes while preserving account and Residen
   ]);
   const parts = [...w.document.querySelectorAll('[data-workspace-status] [data-workspace-identity]')].map(part => part.textContent);
   workspace.destroy();
-  assert.deepEqual(parts, ['Account 中文账号 {p0}', 'Family facade (7 members)', '取消']);
+  assert.deepEqual(parts, ['Account 中文账号 {p0}', '取消']);
 });
 
 test('shared busy buttons translate temporary labels and restore the original button', async t => {
@@ -172,7 +174,7 @@ test('shared busy buttons translate temporary labels and restore the original bu
   assert.equal(button.disabled, false);
 });
 
-test('active Family header translates the member label before appending runtime status', async t => {
+test('active Family header uses the localized navigation label', async t => {
   const w = await chatHarness(t);
   const header = { subtitle_parts: [{ identity: 'family', text: 'Family 门面（7 位成员）' }] };
   const project = (familyFacade, familyActivity) => w.PortalChatWorkspace.projectResidentConversation(
@@ -180,8 +182,8 @@ test('active Family header translates the member label before appending runtime 
     { family_facade: familyFacade, state: { work_state: 'running', family_activity: familyActivity }, messages: [] },
   ).chat_workspace.header.subtitle_parts;
   const parts = project({ title: 'Fixture' }, { work_state: 'running', running_count: 2 });
-  assert.equal(parts[0].text, 'Family facade (7 members) · Running (2 nodes)', 'the server label is translated before the status is appended');
+  assert.equal(parts[0].text, 'Family', 'running activity does not change the navigation label');
   assert.equal(project({ title: 'Fixture', members: [{ title: 'Router' }, { title: 'Steward' }] }, { work_state: 'queued', running_count: 1 })[0].text,
-    'Family facade (2 members) · Queuing', 'a known member list gives the count');
+    'Family', 'member counts and queue state do not change the navigation label');
   assert.ok(!/[\u3400-\u9fff]/.test(parts[0].text), parts[0].text);
 });

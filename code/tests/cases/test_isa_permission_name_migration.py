@@ -1,4 +1,7 @@
-"""Persisted permission identity migration, on the isolated PostgreSQL owner lifecycle."""
+"""Persisted permission identity migration, on the isolated PostgreSQL owner lifecycle.
+
+:module: platform.core
+"""
 import json
 import threading
 import time
@@ -48,6 +51,9 @@ def historical_release_scope(monkeypatch, request):
     # by test_isa_three_plan_permission_migration.py on real PostgreSQL.
     monkeypatch.setattr(repository, "declared_decisions", historical_decisions)
     monkeypatch.setattr(repository, "builtin_documents", lambda: {"default": historical_default()})
+    from management_portal.permission_system.scheme import blackboard_migration, d066_migration
+    for later in (blackboard_migration, d066_migration):
+        monkeypatch.setattr(later, "migrate", lambda store: False)
     monkeypatch.setattr(repository, "migrate_three_plan_permissions", lambda store: False)
 
 
@@ -125,7 +131,7 @@ def test_owner_load_migrates_all_rules_and_preserves_decisions():
     assert found["version"] == 8 and found["rules"]["title"] == document["title"]
     assert found["rules"]["instructions"] == {rename(k): v for k, v in document["instructions"].items()}
     assert {key.split(":")[0] for key in found["rules"]["instructions"]}.isdisjoint(INSTRUCTION_RENAMES)
-    assert set(INSTRUCTION_RENAMES.values()) <= {key.split(":")[0] for key in found["rules"]["instructions"]}
+    assert {rename(key).split(":")[0] for key in document["instructions"]} <= {key.split(":")[0] for key in found["rules"]["instructions"]}
     current_engine = Engine(current.trees, store.scoped("custom"))
     assert {p: [d.allowed for d in current_engine.decide(p, [(rename(a), r) for a, r in requests])]
             for p in principals} == decisions

@@ -515,7 +515,7 @@ def test_routing_recall_interleaves_ranked_title_and_ownership_matches(context: 
 
 
 def test_contexts_and_rebuilds_answer_with_the_callers_read_access(context: ResidentContext) -> None:
-    """Resident 上下文读取与摘要重建按调用者读权限过滤，一次最多查 128 个
+    """Resident 上下文批读不设旧 128 上限，读取与重建始终按当前调用者权限过滤
 
     :module: resident.workspace-memory"""
     context.sync_catalog()
@@ -525,8 +525,17 @@ def test_contexts_and_rebuilds_answer_with_the_callers_read_access(context: Resi
         context.request_rebuild(actor="u", resident_id=B)
     assert context.request_rebuild(actor="u", resident_id=A, reason="职责调整")["queued"] is True
     assert context.store.summary_job(A)["reason"] == "manual:职责调整"
-    with pytest.raises(ValueError):
-        context.contexts(actor="u", resident_ids=[f"resident_{index:012x}" for index in range(129)])
+    requested = [f"resident_{index:012x}" for index in range(129)]
+    context.source.records.extend(_record(rid, "Batch fixture") for rid in requested)
+    context.sync_catalog()
+    context.source.visible = {A, requested[-1]}
+    result = context.contexts(actor="u", resident_ids=[A, B, *requested])
+    assert [item["resident_id"] for item in result["residents"]] == [A, requested[-1]]
+    # A later request must recheck access, including identities beyond the old cap.
+    context.source.visible = {A}
+    assert context.contexts(actor="u", resident_ids=requested)["residents"] == []
+    with pytest.raises(PermissionError):
+        context.request_rebuild(actor="u", resident_id=requested[-1])
 
 
 def test_a_routing_correction_becomes_one_ground_truth_case(context: ResidentContext) -> None:

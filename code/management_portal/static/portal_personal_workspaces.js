@@ -71,7 +71,7 @@
         ? { resourceAddress: location.resourceAddress } : {}) };
     };
 
-    function tree(path, depth, open, isRoot = false, resourceRoot = false) {
+    function tree(path, depth, open, isRoot = false, resourceRoot = false, inlineRoot = false) {
       const entry = { path, name: path.split("/").filter(Boolean).at(-1) || path, type: "directory", depth };
       const data = directories.get(path);
       const row = window.PortalFileTree.rowHtml(entry, {
@@ -81,7 +81,8 @@
       let html = isRoot
         ? window.PortalI18n.html`<div class="portalPersonalWorkspaceFolder" data-workspace-folder="${esc(path)}">${row}${resourceRoot ? "" : `<div class="portalPersonalWorkspaceFolderActions">${lockButton(path)}${button("remove-folder", "close", window.PortalI18n.t("从工作区移除此文件夹，不删除磁盘文件"))}</div>`}</div>`
         : row;
-      if (!open.has(path)) return html;
+      if (inlineRoot) html = "";
+      else if (!open.has(path)) return html;
       if (!data || data.loading) return html + note("正在读取文件夹…");
       if (data.error) html += note(`读取失败：${data.error}`);
       if (!data.children.length && !data.nextCursor && !data.error) return html + note("空文件夹");
@@ -111,14 +112,20 @@
       root.setAttribute("aria-busy", String(busy || (!loaded && !error) || residentPending || directoriesPending));
       window.PortalFileTree.preserveViewport(list, () => {
         list.querySelectorAll("[data-workspace-tree]").forEach(window.PortalFileTree.dispose);
-        list.innerHTML = (error ? note(error) : "") + (residentNote ? note(residentNote) : "") + (!loaded ? note("正在读取工作区…") : visible.length ? visible.map(item => {
+        const renderItem = item => {
           const open = !closed.has(item.key);
           const readOnly = item.readOnly === true;
           return window.PortalI18n.html`<section class="portalPersonalWorkspace portalNavSection" data-workspace-key="${esc(item.key)}" data-workspace-source="${esc(item.source || "personal")}">
             <div class="portalPersonalWorkspaceHeading portalNavSectionHead"><button type="button" class="portalPersonalWorkspaceToggle" data-workspace-action="toggle" aria-expanded="${open}" title="展开或收起 ${esc(item.value.name)}"><span class="portalNavSectionLabel">${esc(item.value.name)}</span>${item.value.folders.length > 1 ? `<span class="portalNavSectionCount">${item.value.folders.length}</span>` : ""}${icon(open ? "chevron-down" : "chevron-right")}</button><div class="portalPersonalWorkspaceActions">${readOnly ? lockButton(item.value.folders[0]) : button("add-folder", "plus", window.PortalI18n.t("向此工作区添加文件夹路径")) + button("remove", "close", window.PortalI18n.t("移除此工作区，不删除磁盘文件"))}</div></div>
             ${item === resourceItem ? note(item.key) : ""}
-            ${open ? window.PortalI18n.html`<div class="portalFileTree portalNavSectionBody" role="tree" aria-label="${esc(item.value.name)} 的文件夹" data-workspace-tree>${item.value.folders.length ? item.value.folders.map(path => tree(path, 0, membership(item.key), true, readOnly)).join("") : note(window.PortalI18n.t("点击 + 添加文件夹路径"))}</div>` : ""}</section>`;
-        }).join("") : note("点击 + 创建工作区，整理你常用的文件夹。"));
+            ${open ? window.PortalI18n.html`<div class="portalFileTree portalNavSectionBody" role="tree" aria-label="${esc(item.value.name)} 的文件夹" data-workspace-tree>${item.value.folders.length ? item.value.folders.map(path => tree(path, item.inlineRoot ? -1 : 0, membership(item.key), true, readOnly, item.inlineRoot)).join("") : note(window.PortalI18n.t("点击 + 添加文件夹路径"))}</div>` : ""}</section>`;
+        };
+        const platform = visible.filter(item => item.platform);
+        const platformOpen = list.querySelector("[data-platform-files]")?.open;
+        const platformHtml = platform.length
+          ? `<details data-platform-files ${platformOpen ? "open" : ""}><summary>平台文件</summary>${platform.map(renderItem).join("")}</details>`
+          : "";
+        list.innerHTML = (error ? note(error) : "") + (residentNote ? note(residentNote) : "") + (!loaded ? note("正在读取工作区…") : visible.length ? visible.filter(item => !item.platform).map(renderItem).join("") + platformHtml : note("点击 + 创建工作区，整理你常用的文件夹。"));
         list.querySelectorAll("[data-workspace-tree]").forEach(treeRoot => {
           const key = treeRoot.closest("[data-workspace-key]").dataset.workspaceKey;
           window.PortalFileTree.bindRows({
@@ -351,6 +358,17 @@
           value: { name: item.label || item.title || item.path, folders: [item.path] },
           root: item,
         }));
+        const normalize = path => String(path || "").replaceAll("\\", "/").replace(/\/+$/, "");
+        const teamPath = normalize(nextItems.find(item => item.root.root_kind === "lineage_folder")?.root.path);
+        for (const item of nextItems) {
+          const kind = item.root.root_kind;
+          item.platform = kind === "resident_folder" || kind === "lineage_folder";
+          item.inlineRoot = kind === "workspace";
+          if (!item.inlineRoot) continue;
+          if (item.root.is_default_cwd) item.value.name = "个人工作区";
+          else if (teamPath && normalize(item.root.path) === teamPath + "/workspace") item.value.name = "团队工作区";
+          else item.value.name = "额外绑定 · " + item.value.name;
+        }
         for (const item of residentItems) {
           if (directoryLock(item.value.folders[0])) continue;
           if (nextItems.some(next => next.key === item.key && next.value.folders[0] === item.value.folders[0])) continue;
@@ -382,9 +400,17 @@
           }
         }
         render();
-        if (loaded) for (const item of residentItems) {
-          if (closed.has(item.key)) continue;
-          for (const path of membership(item.key)) void readDirectory(path);
+        if (loaded) {
+          for (const item of residentItems) {
+            if (closed.has(item.key)) continue;
+            for (const path of membership(item.key)) void readDirectory(path);
+          }
+          // An explicit Workspace can outlive the Resident binding that shared its cache.
+          if (resourceItem && !closed.has(resourceItem.key)) {
+            for (const path of membership(resourceItem.key)) {
+              if (!directories.has(path)) void readDirectory(path);
+            }
+          }
         }
       },
       async openResource({ workspaceId, title, path }) {

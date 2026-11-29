@@ -62,13 +62,12 @@ def ensure_builtins():
 
 def migrate_instruction_names():
     from ..isa_definition_normalization import normalize_template
-    from .structure import migrate_fork_modes
 
     with database().transaction("templates") as connection:
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
         changed = False
         for template_id, previous in rows.items():
-            current = migrate_fork_modes(normalize_template(previous))
+            current = normalize_template(previous)
             if current == previous:
                 continue
             previous_hash = content_hash(previous)
@@ -81,14 +80,7 @@ def migrate_instruction_names():
             changed = True
         if changed:
             _write(connection, rows.values())
-        # Published snapshots follow their recipes: their content identity changes with them.
-        current = store_items(connection)
-        migrated = [migrate_fork_modes(item) for item in current]
-        if migrated != current:
-            for previous, item in zip(current, migrated, strict=True):
-                if item != previous:
-                    item["content_hash"] = content_hash(item)
-            write_store_items(connection, migrated)
+
 
 
 def all_templates():

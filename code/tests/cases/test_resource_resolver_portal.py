@@ -74,7 +74,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
         self.assertEqual(resolved["resource_type"], "device")
         self.assertEqual(resolved["target_kind"], "device")
         resolve_device.assert_called_once_with(
-            "device_0123456789ab",
+            "device_0123456789ab", actor="alice",
         )
         index.get_resource.assert_not_called()
 

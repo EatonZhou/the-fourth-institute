@@ -44,7 +44,6 @@ def view(monkeypatch):
     monkeypatch.setattr(projection.family_facade.facade_members, 'read', lambda connection, rid: roster(rid))
     monkeypatch.setattr(projection.family_task_receipts, 'task_targets', lambda lineage, fid, mids: [task for task in tasks
                         if task['facade'] == fid and task['facts']['message_id'] in mids])
-    monkeypatch.setattr(projection, 'get_lineage_data_store', lambda: SimpleNamespace(family_quota_reviews=SimpleNamespace(by_keys=lambda ids: reviews)))
     monkeypatch.setattr(projection.resident_access, 'resident_visible_to_actor', lambda record, actor: record['resident_id'] not in hidden)
     def restart_permission(record, actor, *, actions):
         assert actions == ('RestartSession',)
@@ -177,8 +176,7 @@ def test_nested_facade_uses_real_worker_and_preserves_outer_request(view):
 def test_admission_review_only_current_selection_and_no_random_role(view):
     view.states[('facade', 'a')] = {'state': 'queued'}
     assert view.read() == []
-    view.reviews['facade'] = {'requests': {'a': {'status': 'delivering', 'member_id': 'worker'}}}
-    assert view.read()[0]['target_resident_id'] == 'worker'
+    assert view.queried[-1] == set()
     view.states[('facade', 'a')] = {'state': 'cancelled'}
     assert view.read() == []
 

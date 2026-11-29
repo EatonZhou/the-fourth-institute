@@ -418,24 +418,22 @@ const html = fs.readFileSync(path.join(repo, 'management_portal/article_workspac
     assert.equal(await page.evaluate(() => state.sideView), 'files', 'unknown saved views fall back to the file tree');
     assert.equal(await page.evaluate(() => PortalState.storage.readJson('portal.articleWorkspace.layout').fileTreeHeight), 180, 'view persistence preserves other layout settings');
 
-    // Migrate a user's pre-split workbench and named preset without resetting
-    // source/PDF sizes or the selected navigation tool.
-    await page.evaluate(() => {
+    // Restore a user's writing layout and named proof preset with current panel IDs.
+    const proofHidden = ['files', 'favorites', 'search', 'git', 'chat', 'settings', 'library'];
+    await page.evaluate(proofHidden => {
       const {split, stack} = PortalWorkbench.model;
-      const old = layout.currentArticleWorkbench().getState();
-      old.panelIds = ['navigation', 'editor', 'output'];
-      old.layout = split('horizontal', [stack(['navigation']), stack(['editor']), stack(['output'])], [320, 840, 600]);
-      old.hidden = []; old.collapsed = [];
-      old.savedWorkspaces = {oldProof: {name: 'Old proof', layout: split('horizontal', [stack(['editor']), stack(['output'])]), hidden: ['navigation']}};
-      layout.currentArticleWorkbench().destroy(); // Stop unload persistence before seeding an old version.
-      PortalWorkbench.storage.createUserStore({kind: 'workbench', id: 'article-workspace', user: 'article-context-fixture'}).replace(old);
+      const saved = layout.currentArticleWorkbench().getState();
+      saved.layout = split('horizontal', [stack(proofHidden, 'search'), stack(['editor']), stack(['output'])], [320, 840, 600]);
+      saved.hidden = []; saved.collapsed = [];
+      saved.savedWorkspaces = {proof: {name: 'Proof view', layout: split('horizontal', [stack(['editor']), stack(['output'])]), hidden: proofHidden}};
+      layout.currentArticleWorkbench().destroy();
+      PortalWorkbench.storage.createUserStore({kind: 'workbench', id: 'article-workspace', user: 'article-context-fixture'}).replace(saved);
       PortalState.storage.writeJson('portal.articleWorkspace.layout', {sideView: 'search'});
-    });
+    }, proofHidden);
     await page.reload(); await page.evaluate(setup);
     assert.deepEqual(await page.evaluate(() => layout.currentArticleWorkbench().getLayout().weights), [320, 840, 600]);
     assert.deepEqual(await page.evaluate(() => [...state.visibleTools]), ['search']);
-    assert.deepEqual(await page.evaluate(() => layout.currentArticleWorkbench().getState().savedWorkspaces.oldProof.hidden),
-      ['files', 'favorites', 'search', 'git', 'chat', 'settings', 'library']);
+    assert.deepEqual(await page.evaluate(() => layout.currentArticleWorkbench().getState().savedWorkspaces.proof.hidden), proofHidden);
     assert.equal(await page.locator('[data-portal-workbench-tab="navigation"]').count(), 0);
 
     // The left column may hold multiple groups. Ctrl+B controls the column,

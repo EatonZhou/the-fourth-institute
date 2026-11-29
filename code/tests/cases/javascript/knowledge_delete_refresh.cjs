@@ -27,7 +27,7 @@ function harness(receipt = {deleted:true, kb_id:'information_1234'}) {
     normalizeFilterStateForIndex:()=>{},buildFilterOptions:()=>{},syncKnowledgeFilterInputs:()=>{},
     knowledgeBoardShell:{syncFilterState:()=>{}},indexRequestParams:()=>'',waitForRefreshedIndex:()=>{},
     knowledgeApi:{request:async()=>receipt,requireJson:r=>r.payload,requestResult:async()=>({response:{ok:false,status:503}})}});
-  vm.runInContext('let detailDeleting = false;\n'+loading+deletion,context);
+  vm.runInContext('let detailDeleting = false, detailRenaming = false;\n'+loading+deletion,context);
   return {context,state,errors,renders,graphRefreshes};
 }
 test('acknowledged deletion removes card before refresh finishes; stale pages cannot resurrect it',async()=>{

@@ -284,7 +284,8 @@ def family_review_progress(lineage_id, family_id, facade_id, message_ids):
         return {}
     with data_store().database.read() as connection:
         rows = connection.execute(
-            "SELECT inputs.mid, step.result_json::jsonb->'outputs'->>'state' AS review_state "
+            "SELECT inputs.mid, step.result_json::jsonb->'outputs'->>'state' AS review_state, "
+            "step.result_json::jsonb->'outputs'->>'steward_message_id' AS steward_message_id "
             "FROM unnest(%s::text[]) inputs(mid) CROSS JOIN LATERAL ("
             "SELECT p.trigger_path_id FROM trigger_paths p WHERE p.lineage_id=%s AND ("
             "p.input_json::jsonb->'payload' @> jsonb_build_object('resident_id', %s::text, 'message_id', inputs.mid) OR "
@@ -297,7 +298,7 @@ def family_review_progress(lineage_id, family_id, facade_id, message_ids):
             (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/", family_id),
         ).fetchall()
     states = {"waiting_for_quota_review": "quota_review", "waiting_for_steward": "scope_review"}
-    return {row["mid"]: {"state": states[row["review_state"]]} for row in rows if row["review_state"] in states}
+    return {row["mid"]: {"state": states[row["review_state"]], "steward_message_id": row["steward_message_id"]} for row in rows if row["review_state"] in states}
 
 
 def list_paths(lineage_id: str, *, limit: int = 50, offset: int = 0, resident_id: str = "") -> tuple[list[dict[str, Any]], int]:

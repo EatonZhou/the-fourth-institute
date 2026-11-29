@@ -17,7 +17,62 @@ def normalize_template(template, *, script_path=None):
     validate_script_path(script_path)
     if isinstance(template["body"].get("program"), dict):
         return {**template, "body": normalize_definition(template["body"], script_path=script_path)}
-    return {**template, "body": normalize_fields(template["body"], script_path=script_path)}
+    try:
+        body = normalize_fields(template["body"], script_path=script_path)
+    except DefinitionMigrationRequired:
+        prepared = _family_duty_recipe(template["body"])
+        if prepared is None:
+            raise
+        body = normalize_fields(prepared, script_path=script_path)
+    return {**template, "body": body}
+
+
+def _family_duty_recipe(body):
+    """Resolve script-only updates using a complete declared duty recipe.
+
+    A recipe has no instantiated Family identities. Its binding declarations
+    establish the role instead; state-policy conversions still require a graph.
+    """
+    organization = body.get("organization")
+    if not isinstance(organization, dict):
+        return None
+    from .templates.family_duty_sources import definitions
+
+    canonical = next((row["body"] for row in definitions()
+                      if all(row["body"]["organization"].get(key) == organization.get(key)
+                             for key in ("holder", "task"))), None)
+    if canonical is None or any(body.get(key) != canonical.get(key)
+                                for key in ("roles", "wires", "match")):
+        return None
+    if organization.get("bindings") != canonical["organization"]["bindings"]:
+        return None
+    components = body.get("components")
+    if not isinstance(components, list):
+        return None
+    expected = {row["key"]: row for row in canonical["components"]}
+    if len(components) != len(expected) or {row.get("key") for row in components} != expected.keys():
+        return None
+    prepared = deepcopy(body)
+    changed = False
+    for row in prepared["components"]:
+        config = row.get("config", {})
+        source = config.get("script")
+        if not isinstance(source, str) or not family_definition.is_original_family_script(source):
+            continue
+        if family_definition.needs_legacy_policy_state(source):
+            return None
+        declaration = expected[row["key"]]
+        wanted = declaration.get("config", {})
+        if row.get("kind") != declaration.get("kind") or {
+            k: v for k, v in config.items() if k != "script"
+        } != {k: v for k, v in wanted.items() if k != "script"}:
+            return None
+        updated = family_definition.migrate_original_script(source, role=row["key"])
+        if updated == source or updated != wanted.get("script"):
+            return None
+        config["script"] = updated
+        changed = True
+    return prepared if changed else None
 
 
 def normalize_definition(definition, *, script_path=None):

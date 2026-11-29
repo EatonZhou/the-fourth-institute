@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -10,22 +13,23 @@ from tests.cases.test_lineage_backend import lineage_store
 from tests.cases.test_handoff_directory_creation import draft
 
 def sever(key):
+    import psycopg
+
     unsigned = key & ((1 << 64) - 1)
     db = portal_database(schema='directory_lifecycle')
-    with db.read() as conn:
+    # Do not inherit the creation transaction or its cached pg_stat_activity.
+    # PostgreSQL acknowledges termination; the caller's rollback boundary stays intact.
+    with psycopg.connect(db.dsn, autocommit=True, connect_timeout=10) as conn:
         pids = [r[0] for r in conn.execute(
-            "SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=%s AND objid=%s AND granted",
+            "SELECT pid FROM pg_locks WHERE locktype='advisory' "
+            "AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) "
+            "AND objsubid=1 AND classid=%s AND objid=%s AND granted",
             (unsigned >> 32, unsigned & 0xffffffff))]
         assert len(pids) == 1, pids
-        assert conn.execute('SELECT pg_terminate_backend(%s)', (pids[0],)).fetchone()[0]
-    # Backend termination completes before takeover is exercised.
-    import time
-    for _ in range(100):
-        with db.read() as conn:
-            if not conn.execute('SELECT 1 FROM pg_stat_activity WHERE pid=%s', (pids[0],)).fetchone():
-                return
-        time.sleep(.01)
-    raise AssertionError('isolated lock holder did not stop')
+        assert pids[0] != conn.info.backend_pid
+        assert conn.execute('SELECT pg_terminate_backend(%s, 5000)', (pids[0],)).fetchone()[0]
+        assert not conn.execute('SELECT 1 FROM pg_stat_activity WHERE pid=%s', (pids[0],)).fetchone()
+
 
 def test_handoff_live_writer_after_lease_disconnect(lineage_store, tmp_path, monkeypatch):
     from management_portal.society_service.errors import LineageConflictError
@@ -537,3 +541,31 @@ def test_handoff_ready_rejects_foreign_candidate_writer(lineage_store, tmp_path,
     current = lineage_handoffs.get_handoff(lid, handoff['id'], 'sample_admin')['handoff']
     assert current['status'] == 'failed'
     assert lineage_handoff_execution.owner_receipt(current)['token'] != 'foreign-writer'
+
+
+
+def test_sever_observes_backend_exit_without_committing_callers_transaction():
+    """Stats cached by a creation transaction cannot hide an actual lease disconnect."""
+    import psycopg
+    db = portal_database(schema='directory_lifecycle')
+    db.write(lambda conn: conn.execute('CREATE TABLE sever_rollback_marker (value INTEGER)'))
+    key = int.from_bytes(hashlib.sha256((db.schema + ':sever-snapshot').encode()).digest()[:8],
+                         'big', signed=True)
+    with psycopg.connect(db.dsn, autocommit=True) as holder:
+        holder.execute('SELECT pg_advisory_lock(%s)', (key,))
+        pid = holder.info.backend_pid
+        with pytest.raises(RuntimeError, match='rollback marker'):
+            with db.transaction() as conn:
+                conn.execute('INSERT INTO sever_rollback_marker VALUES (1)')
+                identity = conn.execute('SELECT pg_backend_pid(), txid_current()').fetchone()
+                assert conn.execute('SELECT pid FROM pg_stat_activity WHERE pid=%s', (pid,)).fetchone()
+                sever(key)
+                assert tuple(conn.execute('SELECT pg_backend_pid(), txid_current()').fetchone()) == tuple(identity)
+                assert conn.execute('SELECT count(*) FROM sever_rollback_marker').fetchone()[0] == 1
+                with psycopg.connect(db.dsn, autocommit=True) as observer:
+                    assert not observer.execute('SELECT 1 FROM pg_stat_activity WHERE pid=%s', (pid,)).fetchone()
+                    assert observer.execute('SELECT pg_try_advisory_lock(%s)', (key,)).fetchone()[0]
+                    assert observer.execute('SELECT pg_advisory_unlock(%s)', (key,)).fetchone()[0]
+                raise RuntimeError('rollback marker')
+    with db.read() as conn:
+        assert conn.execute('SELECT count(*) FROM sever_rollback_marker').fetchone()[0] == 0

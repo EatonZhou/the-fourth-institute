@@ -7,16 +7,18 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
+from copy import deepcopy
 
 import pytest
 
 from management_common.async_questions import (
     ANSWER_PART, CREDENTIAL_APPROVE, CREDENTIAL_DECLINE, approved_credentials, decode_question_content,
 )
-from management_portal.hatg.contracts import InstructionError
-from management_portal.society_service import resident_conversation_stream
-from management_portal.society_service.isa import conversation
+from management_portal.permission_system import activate_approved_task_credentials
+from management_portal.permission_system.temporary import LoanRefused
+from management_portal.society_service.resident_prepared_input_admission import approval_for
+from tests.cases.isa_test_support import run
+from tests.cases.test_prepared_family_approval import approval, delivery_resident, future_creation_store  # noqa: F401
 
 RESIDENT = "resident_aaaaaaaaaaaa"
 LEND = {"a": "@contributor", "resource_id": "workbench_0123456789ab"}
@@ -68,36 +70,35 @@ def test_only_approved_requests_lend_their_permissions():
     assert approved_credentials(questions, [{"question_index": 0, "answer": CREDENTIAL_DECLINE}]) == []
 
 
-def answer(*entries):
-    return {"role": "user", "content_parts": [
-        {"type": "text", "text": "回答"},
-        {"type": ANSWER_PART, "source_message_id": "msg_ask", "answers": list(entries)},
-    ]}
-
-
-@pytest.fixture
-def asked(monkeypatch):
-    text = fence({"title": "交出协作权限？", "credentials": [LEND]}, {"title": "范围？"})
-    source = {"message_id": "msg_ask", "role": "agent",
-              "content_parts": decode_question_content([{"type": "text", "text": text}], RESIDENT, "msg_ask")}
-    repository = SimpleNamespace(message=lambda resident_id, message_id: (
-        source if (resident_id, message_id) == (RESIDENT, "msg_ask") else None))
-    monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: repository)
-
-
-def test_answer_lends_exactly_what_it_approves(asked):
-    """回答随消息交出的权限必须正好是所同意问题请求的权限"""
-    approve = answer({"question_index": 0, "answer": CREDENTIAL_APPROVE}, {"question_index": 1, "answer": "定向"})
-    decline = answer({"question_index": 0, "answer": CREDENTIAL_DECLINE}, {"question_index": 1, "answer": "定向"})
-    conversation._check_answer_credentials(RESIDENT, approve, [LEND])
-    conversation._check_answer_credentials(RESIDENT, decline, [])
-    # An ordinary message keeps lending whatever its sender chooses.
-    conversation._check_answer_credentials(RESIDENT, {"role": "user", "content_parts": [{"type": "text", "text": "hi"}]}, [LEND])
-    extra = {"a": "@admin", "resource_id": "workbench_0123456789ab"}
-    for message, lent in [(approve, []), (approve, [LEND, extra]), (approve, [LEND, LEND]), (decline, [LEND])]:
-        with pytest.raises(InstructionError) as error:
-            conversation._check_answer_credentials(RESIDENT, message, lent)
-        assert error.value.code == "instruction.invalid_arguments"
-    # A set this Resident did not ask (a facade's member reply) lends nothing.
-    with pytest.raises(InstructionError):
-        conversation._check_answer_credentials("resident_bbbbbbbbbbbb", approve, [LEND])
+def test_answer_lends_exactly_what_it_approves(approval):
+    """批准内容、实际接收者和暂存凭证必须精确匹配，失败不激活权限。"""
+    user, permissions, repo, args, grant, _, _ = approval
+    facade = args["resident_id"]
+    worker = grant["principal_id"]
+    mid = grant["message_id"]
+    message = args["message"]
+    scope = {"a": grant["a"], "resource_id": grant["resource_id"]}
+    approved = approval_for(facade, message)
+    assert approved.recipient == worker
+    assert approved.credentials == ((scope["a"], scope["resource_id"]),)
+    decline = deepcopy(message)
+    decline["content_parts"][1]["answers"][0]["answer"] = CREDENTIAL_DECLINE
+    assert approval_for(facade, decline) is None
+    assert approval_for(facade, {"content_parts": [{"type": "text", "text": "hi"}]}) is None
+    with pytest.raises(ValueError, match="问题不存在"):
+        approval_for(RESIDENT, message)
+    run("PrepareResidentInput", args, actor=user).raise_for_error()
+    assert run("DeliverMessage", args, actor=user, key="missing").status != "committed"
+    assert repo.message(worker, mid) is None
+    assert run("CreateTemporaryCredential", grant, actor=user).raise_for_error()["state"] == "pending"
+    for invalid, error in [
+        ([], LoanRefused),
+        ([scope, {**scope, "a": "@viewer"}], LoanRefused),
+        ([scope, scope], ValueError),
+    ]:
+        with pytest.raises(error), permissions.store.transaction() as connection:
+            activate_approved_task_credentials(connection, issuer=user, resident_id=worker,
+                                              message_id=mid, credentials=invalid)
+        assert not permissions.holds(worker, scope["a"], scope["resource_id"])
+    assert run("DeliverMessage", args, actor=user, key="exact").raise_for_error()["accepted"]
+    assert permissions.holds(worker, scope["a"], scope["resource_id"])

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 31
+  number: 33
   created_at: "2026-10-18"
   created_by:
     user: ""
     agent: "resident_7765faecc45a"
-  updated_at: "2026-11-28T03:56:08Z"
+  updated_at: "2026-11-29T10:37:24Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: false
 links:
@@ -24,19 +24,18 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # HATG ISA：门面与转交指令
 
 门面是一个接收对外消息、再把消息转交给其他 Resident 的 Resident。门面登记它的转交对象集合：任何团队模板用 `UpdateFacadeMembers` 登记，前台、分诊、秘书都用同一种方式；Family 的成员关系在创建和修改时调用同一登记，不另存一份。本类指令提供转交的机制：以原作者的身份把门面收到的消息交给转交对象，记录转交关系，保证同一条原请求只有一个承接者，处理撤回与归档，并读取转交和汇总所需的材料，包括判定某个转交对象现在能否承接。
 
-选谁承接、承接者额度不足怎么办、没有合适对象怎么办、失败怎么跟进、什么时候汇总摘要，是团队模板的策略，由模板用 Event、Effect 和共享状态组合出来，不属于指令（thinking_ca8f397a47de）。Family 的运行图见 decision_89b9df038a95，运行维护见 decision_a64b3ea2c3c5，消息路由见 decision_9ad68dd077d4，工作摘要的存储与维护见 decision_d19b9909a674；所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。创建、解除、删除和修改 Family 用 Family 类指令。
+选谁承接、承接者关闭接单怎么办、没有合适对象怎么办、失败怎么跟进、什么时候汇总摘要，是团队模板的策略，由模板用 Event、Effect 和共享状态组合出来，不属于指令（thinking_ca8f397a47de）。Family 的运行图见 decision_89b9df038a95，运行维护见 decision_a64b3ea2c3c5，消息路由见 decision_9ad68dd077d4，工作摘要的存储与维护见 decision_d19b9909a674；所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。创建、解除、删除和修改 Family 用 Family 类指令。
 
 ## 指令一览
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
 | `UpdateFacadeMembers` | 是 | 登记或替换门面的转交对象集合；空集合取消门面身份 | 对 `resident_id` 有 @admin（它决定谁能接收门面转交的请求，weihao 2026-11-26） |
-| `CheckRelayTarget` | 否 | 判定一个转交对象现在能否承接：可承接、额度不足、不可用或未知 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
+| `CheckRelayTarget` | 否 | 判定一个转交对象现在能否承接：可承接或不可用 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
 | `GetRelayContext` | 否 | 按需读取转交所需的候选对象、原请求或冻结的上一轮 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
 | `RelayMessage` | 是 | 以原作者身份把门面原请求转交给一个转交对象，或由门面收下纯告知 | 转交原请求要求对门面 `resident_id` 有 @contributor；回复门面外发消息要求对门面 `resident_id` 有 @message |
 | `ResolveRelayedRequest` | 是 | 将已经完成的复核成果归档到原失败请求，保留原失败回执且不重新执行 | 对 `resident_id` 有 @contributor |
@@ -60,12 +59,10 @@ Family 的成员关系是登记来源之一：Familize、UpdateFamily 改变成�
 
 `CheckRelayTarget(resident_id, member_id)` 只读判定门面的一个转交对象现在能否承接新请求，返回 `status`：
 
-- `ready`：对象存在，当前接单开放，执行账号可用且额度判定充足（含已开启并生效的付费额度）。
-- `quota_low`：对象所用账号额度低于保留阈值，且没有生效的付费额度。
-- `unavailable`：已登记对象已删除、接单关闭、账号不可用，或正在进行账号迁移与生命周期操作。
-- `unknown`：额度观察缺失或已过期，系统不推测。
+- `ready`：已登记且可接单；普通成员 reason 为空，嵌套门面为 facade。
+- `unavailable`：成员缺失或已删为 member_unavailable，重启或生命周期操作待办为 lifecycle_pending，接单关闭为 intake_closed。
 
-同时返回 `reason`（原因码）和 `remaining_percent`（限制窗口的最低剩余比例，未知为 null）。判定的阈值、窗口取最小值和付费额度口径由系统按现有额度策略计算，调用者拿到的是结论；Effect 只比较 `status` 字符串，不比较数值。指令不改变任何状态，也不保证之后的转交成功，转交时对象状态变化由 `RelayMessage` 自己的错误返回。
+返回 status 和 reason。此读取不改变状态，投递时仍核对当时的成员关系、权限及撤回情况。
 
 不在门面当前登记集合中的 `member_id` 返回参数错误。
 
@@ -74,7 +71,7 @@ Family 的成员关系是登记来源之一：Familize、UpdateFamily 改变成�
 ### `RelayMessage`
 
 - 参数：`resident_id`（门面）、`message_id`（原请求）、`member_id`（承接者，`notice=true` 时不填）；可选 `notice`、`continue_previous`、`reassign`、`reason`。
-- 转交对象必须是门面当前登记的转交对象。指令不检查额度，不判断职责是否覆盖，不要求复核；额度由调用方先用 `CheckRelayTarget` 判定，职责和复核由调用它的 Effect 或 Resident 在转交前完成。
+- 转交对象必须是门面当前登记的转交对象。指令不检查额度，不判断职责是否覆盖，不要求复核；调用方可用 `CheckRelayTarget` 核对目标可用性，职责和复核由调用它的 Effect 或 Resident 在转交前完成。
 - 转交以原作者的身份投递：原消息内容、原发送者和附件访问权限保持不变，门面转交关联是对外投影的真值。成功返回 `status=relayed`、`member_id` 和承接者上的 `message_id`。
 - 同一原请求同一时间只有一个承接者。转交时持有这条原请求的互斥所有权，慢转交期间重复调用返回 `instruction.in_progress`（可重试）。选择和投递持久保存，重复调用返回原回执；改为另一个对象必须显式 `reassign=true` 并写明 `reason`，原承接者正在执行时须先停止；改派记录保留来源。
 - 取消优先：原请求已被撤回时返回 `withdrawn`，不再转交。转交期间的撤回仍可提交，最终关联提交核对当前取消状态。
@@ -113,7 +110,7 @@ Family 的成员关系是登记来源之一：Familize、UpdateFamily 改变成�
 
 ## 重开门面的失败输入
 
-`RequeueMessage(resident_id=门面, message_id=失败的原请求)` 把门面上状态为 `failed` 的原请求放回 `queued`，重新触发门面收到消息的 Event，转交流程再运行一次。原消息 ID、作者、时间、正文和附件保持不变，失败回执保留在 Conversation 事件和恢复审计中，不复制业务请求。已取消的请求返回取消状态，不重新入队；已经有承接者的请求保持现状并返回成功；已经排队、运行或完成的请求只观察结果。门面输入没有执行轮次，重开只改变输入状态并重新发出到达 Event。权限、幂等与显式恢复语义见 decision_c54e68a82d7a。
+`RequeueMessage(resident_id=门面, message_id=失败的原请求)` 把门面上状态为 `failed` 的原请求放回 `queued`，重新触发门面收到消息的 Event，转交流程再运行一次。此次事件使用重新入队回执的更新时间；即使两次尝试发生在同一时钟刻度，迟到的旧失败也不能结束新尝试或作为本轮失败展示。原消息 ID、作者、时间、正文和附件保持不变，失败回执保留在 Conversation 事件和恢复审计中，不复制业务请求。已取消的请求返回取消状态，不重新入队；已经有承接者的请求保持现状并返回成功；已经排队、运行或完成的请求只观察结果。门面输入没有执行轮次，重开只改变输入状态并重新发出到达 Event。权限、幂等与显式恢复语义见 decision_c54e68a82d7a。
 
 ## 由团队模板组合的策略
 
@@ -127,7 +124,7 @@ Family 的成员关系是登记来源之一：Familize、UpdateFamily 改变成�
 | 角色接单 | `SetIntakeOpen`、`ListResidentStates` |
 | 业务活动水位与回顾门控 | `GetSharedState`、`UpdateSharedState`、`ListResidentStates`、`DeliverMessage` |
 | 门面摘要 | `UpdateFacadeSummary` |
-| 额度不足时改走招募或额度任务 | `CheckRelayTarget`、`DeliverMessage` |
+| 目标不可用时安排承接者 | `CheckRelayTarget`、`DeliverMessage` |
 | 派发任务给承接者 | `GetRelayContext`、`DeliverMessage` |
 
 ## 参数名契约

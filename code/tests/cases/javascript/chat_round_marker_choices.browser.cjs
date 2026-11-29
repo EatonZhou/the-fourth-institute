@@ -153,10 +153,21 @@ if (output) fs.mkdirSync(output, { recursive: true });
       && await page.evaluate(() => JSON.parse(localStorage.getItem(flagKey())).markers.find(m => m.id === 'one').icon === 'turtle'));
     await page.evaluate(() => {
       Storage.prototype.setItem = savedStorage;
-      const value = JSON.parse(localStorage.getItem(flagKey())); value.markers.find(m => m.id === 'one').icon = '<script>unknown</script>';
+      window.validMarkers = localStorage.getItem(flagKey());
+      const value = JSON.parse(validMarkers); value.markers.find(m => m.id === 'one').icon = '<script>unknown</script>';
       localStorage.setItem(flagKey(), JSON.stringify(value)); window.dispatchEvent(new StorageEvent('storage', { key: flagKey() }));
     }); await settle(page);
-    check('unknown icon falls back safely to flag', await marker(page, 'one').getAttribute('data-round-marker') === 'flag');
+    check('invalid stored icon leaves the last valid marker intact', await marker(page, 'one').getAttribute('data-round-marker') === 'turtle');
+    await open(page, 'one');
+    await choices(page,'one').getByRole('button', { name: '星星', exact: true }).click(); await settle(page);
+    check('malformed data cannot be overwritten by a normal marker edit', await page.evaluate(() =>
+      JSON.parse(localStorage.getItem(flagKey())).markers.find(m => m.id === 'one').icon === '<script>unknown</script>'
+      && toasts.at(-1).includes('未保存')));
+
+    await page.evaluate(() => {
+      localStorage.setItem(flagKey(), validMarkers);
+      window.dispatchEvent(new StorageEvent('storage', {key: flagKey()}));
+    });
     await page.evaluate(() => { viewer = 'another'; window.dispatchEvent(new Event('portal:identity-changed')); }); await settle(page);
     check('different user cannot see prior markers', await page.locator('.chatRoundNode.is-followed').count() === 0);
     await page.evaluate(() => { viewer = 'reader'; scope = 'resident:other'; window.dispatchEvent(new Event('portal:identity-changed')); }); await settle(page);

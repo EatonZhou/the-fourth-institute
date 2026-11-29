@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from typing import Any
-import logging
 import time
 
 from management_portal.society_service import get_society_service, SocietyServiceUnavailable
@@ -12,7 +11,6 @@ from management_portal.application_bindings import resolve_application_lineage
 from management_portal.test_framework.tau import CaseNotSent
 from management_portal.test_framework.tau_residents import TAU_ACTOR
 
-LOGGER = logging.getLogger(__name__)
 
 # TAU Campaigns work in the Lineage configured for ``tau``; a paused admission
 # refuses new Campaigns before they are recorded (records.py).
@@ -95,8 +93,7 @@ def invoke_configured_resident(assignments, **options: Any) -> dict[str, Any]:
         raise ValueError("TAU invocation requires test_module_id")
     cancelled = options.get("cancellation_requested") or (lambda: False)
     resident_runtime = dict(options.pop("resident_runtime", None) or {})
-    # A closed module Resident that cannot restart is replaced while it is
-    # prepared; its successor is then created and prepared once more.
+    # Preparing a deleted module executor may allocate its replacement slot.
     for attempt in range(2):
         assignment = ensure_module_resident(assignments, module_id, **options)
         identity = {
@@ -104,6 +101,9 @@ def invoke_configured_resident(assignments, **options: Any) -> dict[str, Any]:
             "lineage_id": str(assignment["lineage_id"]),
         }
         if not assignment.get("configuration_id"):
+            state = get_society_service().resident.get_resident_state(identity["resident_id"], TAU_ACTOR)
+            if (state.get("state") or {}).get("intake_state") != "open":
+                raise CaseNotSent("TAU Resident 未开放接单，用例未发送。")
             break
         configuration = prepare_configuration(
             assignment, cancelled=cancelled, emit=lambda message: None,
@@ -207,7 +207,7 @@ def resident_status(assignment: dict[str, Any]) -> dict[str, Any]:
     initialization = options.get("initialization") or {}
     restart = options.get("restart") or {}
     pending = restart.get("status") not in {None, "", "completed", "failed", "cancelled"}
-    intake_closed = str(conversation.get("intake_state") or "") == "closed"
+    intake_open = conversation.get("intake_state") == "open"
     tools_stale = not pending and _session_lacks_required_tools(resident_id, source)
     matches = (
         source.get("provider") == "codex"
@@ -216,18 +216,6 @@ def resident_status(assignment: dict[str, Any]) -> dict[str, Any]:
         and not tools_stale
     )
     gate = conversation.get('execution_gate') or {}
-    from management_portal.execution.accounts import resolve_account_configuration
-
-    # Restart options name a Provider route; the gate names its registered
-    # execution account. Only the account owner can relate those identities.
-    execution_open = (
-        gate.get('state') == 'open'
-        and bool(gate.get('account_id'))
-        and source.get('provider') == 'codex'
-        and gate.get('account_id') == resolve_account_configuration(
-            'codex', source.get('account_id', ''),
-        ).get('account_id')
-    )
     return {
         **result,
         "actual_account": source.get("account_id", ""),
@@ -237,8 +225,8 @@ def resident_status(assignment: dict[str, Any]) -> dict[str, Any]:
         "restart": restart if pending or not matches else {},
         "initialization": initialization,
         "execution_gate": gate,
-        "status": "initializing" if initialization else "migrating" if pending else "closed" if intake_closed else "execution_blocked" if matches and not execution_open else "ready" if matches else "not_ready",
-        "ready": bool(matches and execution_open and not pending and not intake_closed and not initialization),
+        "status": "closed" if not intake_open else "initializing" if initialization else "migrating" if pending else "ready" if matches else "not_ready",
+        "ready": bool(matches and intake_open and not pending and not initialization),
     }
 
 
@@ -274,21 +262,20 @@ def apply_configuration(assignment: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("TAU Resident 正在迁移到其他账号，请等待该操作完成")
         return resident_status(assignment)
     conversation = resident.get_resident_state(resident_id, TAU_ACTOR).get("state") or {}
-    intake_closed = str(conversation.get("intake_state") or "") == "closed"
+    if conversation.get("intake_state") != "open":
+        return resident_status(assignment)
     _update_resident_settings(resident_id, assignment["runtime_options"])
     account_changed = source.get("account_id") != assignment["backend_route_id"]
     # A session without a required Harness tool is replaced once; the new
     # session starts with the current tools (the key names the old session).
     tools_stale = not account_changed and _session_lacks_required_tools(resident_id, source)
-    if account_changed or intake_closed or tools_stale:
+    if account_changed or tools_stale:
         idempotency_key = f"tau-config:{assignment['configuration_id']}:{resident_id}"
         if account_changed:
             # A saved configuration can be applied again after a later source
             # session change. Only retries of this same source reuse the key;
             # ISA already scopes it by the authenticated caller/instruction.
             idempotency_key += f":source:{source['generation']}"
-        elif intake_closed:
-            idempotency_key += f":closed:{source['generation']}"
         elif tools_stale:
             idempotency_key += f":tools:{source['generation']}"
         from management_portal import isa_client
@@ -303,37 +290,6 @@ def apply_configuration(assignment: dict[str, Any]) -> dict[str, Any]:
             "active_execution_policy": "wait",
         }, key=idempotency_key, version={resident_id: source["generation"]})
     return resident_status(assignment)
-
-
-def _percent(value: Any) -> str:
-    return f"{value:g}%" if isinstance(value, (int, float)) else "未知"
-
-
-def reserved_account_quota(route_id: str, *, resident_id: str = "") -> dict[str, Any] | None:
-    """Respect account protection and the scheduler's acknowledged binding exception."""
-    from management_portal.execution.service import ExecutionService
-
-    try:
-        execution = ExecutionService()
-        accounts = execution.accounts().get("accounts", [])
-    except Exception:  # noqa: BLE001 - an unreadable quota never blocks a run
-        LOGGER.warning("Account quota of route %s unreadable; the run is not held for it", route_id, exc_info=True)
-        return None
-    for account in accounts:
-        quota = account.get("quota_reserve") or {}
-        if account.get("backend_route_id") == route_id and quota.get("status") == "reserved":
-            if resident_id:
-                binding = f"resident:{resident_id}"
-                account_id = account["account_id"]
-                try:
-                    gate = execution.binding_quota_states({binding: account_id}).get(binding, {})
-                except (OSError, RuntimeError):
-                    gate = {}
-                if (gate.get("state") == "open" and gate.get("override_enabled") is True
-                        and gate.get("account_id") == account_id):
-                    return None
-            return quota
-    return None
 
 
 def prepare_configuration(
@@ -351,16 +307,6 @@ def prepare_configuration(
     emit(f"准备 TAU 账号配置：{assignment['module_id']} → {assignment['backend_route_id']} · {assignment['runtime_options']['service_tier'] or 'standard'}\n")
     if cancelled():
         return {"ready": False, "status": "cancelled"}
-    reserved = reserved_account_quota(assignment["backend_route_id"], resident_id=str(assignment.get("resident_id") or ""))
-    if reserved is not None:
-        # Restarting or replacing an executor cannot grant a paid-work exception.
-        raise CaseNotSent(
-            f"TAU 执行账号 {assignment['backend_route_id']} 的额度已到保留线"
-            f"（剩余 {_percent(reserved.get('remaining_percent'))}），新工作已暂停；"
-            "未发送用例，也未替换模块 Resident。前提为原账号额度恢复，或真实人类"
-            "通过支持入口确认精确 Session 的 credits；服务主体不能代为确认。"
-        )
-    quota_refresh_deadlines = {}
     last_phase = ""
     while True:
         if cancelled():
@@ -369,22 +315,6 @@ def prepare_configuration(
             assignment = refresh_assignment()
         try:
             status = resident_status(assignment)
-            if status['status'] == 'execution_blocked':
-                gate = status['execution_gate']
-                account_id = gate.get('account_id')
-                if gate.get('reason') == 'quota_unknown' and account_id:
-                    if account_id not in quota_refresh_deadlines:
-                        from management_portal.execution.service import ExecutionService
-
-                        ExecutionService().accounts(force_refresh=True)
-                        quota_refresh_deadlines[account_id] = time.monotonic() + 30
-                    if time.monotonic() < quota_refresh_deadlines[account_id]:
-                        time.sleep(poll_interval)
-                        continue
-                    raise CaseNotSent(f'TAU 等待账号 {account_id} 刷新额度超时；未发送用例。')
-                raise CaseNotSent('TAU 当前 Session 执行前提未满足，未发送用例；保留账号与 Session，'
-                                  '正式回读执行门禁，所需 credits 仅由真实人类通过支持入口确认：'
-                                  + str(status['execution_gate'].get('reason') or 'execution_gate_unavailable'))
             if status["status"] == "initializing":
                 initialization = status["initialization"]
                 raise CaseNotSent(
@@ -397,12 +327,10 @@ def prepare_configuration(
                 assignment = replace_unusable_assignment(assignment)
                 emit("TAU Resident 已被删除；已保留账号配置并创建新的模块身份。\n")
                 continue
-            if status["status"] in {"not_ready", "closed"}:
+            if status["status"] == "not_ready":
                 status = apply_configuration(assignment)
-                if status["status"] == "closed" and replace_unusable_assignment is not None:
-                    assignment = replace_unusable_assignment(assignment)
-                    emit("TAU Resident 已关闭且无法重启；已保留账号配置并创建新的模块身份。\n")
-                    continue
+            if status["status"] == "closed":
+                raise CaseNotSent("TAU Resident 未开放接单，用例未发送。")
         except InstructionError as exc:
             # The same RestartSession still runs, or the Resident is finishing
             # another lifecycle operation (a restart reported completed while

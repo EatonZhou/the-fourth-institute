@@ -124,8 +124,8 @@ def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_wor
         operations_before = c.execute('SELECT * FROM resident_lifecycle_operations WHERE resident_id=%s ORDER BY operation_id', (member,)).fetchall()
         assert operations_before == []
     nested, external, unused = 'workspace_0123456789ab', 'workspace_0123456789ac', 'workspace_0123456789ad'
-    ws.ensure(nested, record['owned_workspace']['path'] + '/family_memory')
-    ws.ensure(unused, record['owned_workspace']['path'] + '/unused')
+    ws.ensure(nested, record['owned_workspace']['path'] + '/family_memory', owner_id=owner)
+    ws.ensure(unused, record['owned_workspace']['path'] + '/unused', owner_id=owner)
     ws.ensure(external, str(tmp_path / 'shared'))
     with state.database.transaction() as c:
         c.execute('INSERT INTO resident_workspace_bindings(resident_id,workspace_id,purpose) VALUES(%s,%s,%s),(%s,%s,%s)',

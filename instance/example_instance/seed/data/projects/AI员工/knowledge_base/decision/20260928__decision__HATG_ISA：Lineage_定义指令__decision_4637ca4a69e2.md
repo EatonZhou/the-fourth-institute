@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-27T15:48:17Z"
+  updated_at: "2026-11-29T07:33:02Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -72,7 +72,7 @@ ISA 入口由权限系统检查调用者对目标 Lineage 的等级（decision_b
 
 ## 放置参数
 
-创建对象的指令都接受放置参数，用来决定新对象在画布上的位置：`near_resident_id`（在该 Resident 附近寻找空位）、`placement`（节点尺寸信息，单位为画布坐标）、`x` 与 `y`（首选坐标，被占用时就近避让）。省略时，Resident 发起的调用放在调用者附近，页面发起的调用放在 Leader 附近。放置参数只影响画布位置，不建立任何关系。对象创建之后，在画布上拖动、自动整理得到的新坐标用 `UpdateLineageLayout` 保存；Society 页面和 Resident 使用同一条指令，也经过同一套权限检查。视口位置、缩放和折叠状态属于个人显示偏好，不经过 ISA（decision_1b2bdf5c33d6）。
+创建对象的指令都接受放置参数，用来决定新对象在画布上的位置：`near_resident_id`（在该 Resident 附近寻找空位）、`placement`（节点尺寸信息，单位为画布坐标）、`x` 与 `y`（首选坐标，被占用时就近避让）。省略时，Resident 发起的调用放在调用者附近，页面发起的调用放在 Leader 附近。放置参数只影响画布位置，不建立任何关系。`ApplyLineageChanges` 的 component update 如在 `changes` 中含 `x` 或 `y`，整项请求以 `instruction.invalid_arguments` 拒绝。对象创建之后，在画布上拖动、自动整理得到的新坐标用 `UpdateLineageLayout` 保存；Society 页面和 Resident 使用同一条指令，也经过同一套权限检查。视口位置、缩放和折叠状态属于个人显示偏好，不经过 ISA（decision_1b2bdf5c33d6）。
 
 Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 Lineage 版本前提统一见 decision_d918ebebc062。本篇负责各指令修改哪些对象及其操作限制；布局的 `layout_revision` 与定义 revision 分开。
 

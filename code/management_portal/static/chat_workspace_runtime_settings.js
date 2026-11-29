@@ -651,7 +651,10 @@
           : "";
         target.disabled = locked || automatic() || !canSwitch(); backend.disabled = locked || !canSwitch();
         policy.disabled = locked || !current.onSave;
-        editor.element.disabled = locked || current.read_only_settings; targetEditor.element.disabled = locked;
+        // Hidden editors can still participate in native form validation.
+        // The account's editor only contributes when its controls are active.
+        editor.element.disabled = locked || editor.element.hidden || current.read_only_settings;
+        targetEditor.element.disabled = locked || !cross || !targetReady;
         const choice = contextChoice();
         memoryMethod.closest("label").hidden = !switchingAccount || !choice || !contextSelectable();
         memoryMethod.disabled = locked || !choice || (cross && !targetReady);

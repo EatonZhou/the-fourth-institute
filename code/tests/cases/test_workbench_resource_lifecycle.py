@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: resource.service
+"""
 import json
 import threading
 import urllib.error
@@ -137,16 +140,20 @@ def test_page_mutations_use_real_rpc_and_one_resource_lifecycle(lifecycle, monke
 
 
 @pytest.mark.parametrize("route,payload,actor,status", [
-    ("update", {"expected_revision": 0, "title": "Stale"}, "alice", 409),
+    ("update", {"expected_revision": 1, "title": "Stale"}, "alice", 409),
     ("update", {"expected_revision": 1, "title": ""}, "alice", 400),
-    ("publish", {"expected_revision": 0}, "alice", 409),
+    ("publish", {"expected_revision": 1}, "alice", 409),
     ("update", {"expected_revision": 1, "published_revision": 1, "html": "<h1>Unreviewed</h1>"}, "alice", 400),
     ("update", {"expected_revision": 1, "published_revision": 2}, "alice", 400),
+    ("update", {"expected_revision": 0, "title": "Invalid version"}, "alice", 400),
+    ("publish", {"expected_revision": 0}, "alice", 400),
 ])  # Another user's change is not a rejection in open mode (every valid User is let through).
 def test_rejections_do_not_mutate_or_notify(lifecycle, route, payload, actor, status):
     """工作台更新或发布因版本过期、标题为空或直接改发布版本被拒时不修改也不通知"""
     runtime, store, resources, client = lifecycle
     app = create_page()
+    if status == 409:
+        app = runtime.update(app["workbench_id"], {"expected_revision": 1, "title": "Human edit"}, actor)
     resources.notify_source_changed.reset_mock()
     with pytest.raises((ResourceOperationError, PermissionError)) as raised:
         http.post(f"/api/workbenches/{route}", {"id": app["workbench_id"], **payload}, actor)
@@ -172,17 +179,15 @@ def test_failed_provider_delete_does_not_release_registration(lifecycle, monkeyp
 
 
 def test_generation_action_updates_draft_and_cannot_publish(lifecycle, monkeypatch):
-    """generation.save 资源动作只更新草稿并发出变更通知，不发布页面"""
+    """UpdateWorkbenchPage 经 RPC 只更新草稿并发出变更通知，不发布页面"""
     runtime, store, resources, client = lifecycle
     app = create_page()
     store.job("generation", "alice", {
         "id": "generation", "status": "running", "workbench_id": app["workbench_id"],
         "base_revision": 1, "lineage_id": "unused", "resident_id": "alice", "message_id": "unused",
     })
-    receipt = client.action(app["workbench_id"], "generation.save", {
-        "job_id": "generation", "base_revision": 1,
-        "title": "Generated", "description": "Implemented", "html": "<h1>Generated</h1>",
-    }, actor="alice")
+    receipt = client.update_workbench_page(app["workbench_id"], "generation", 1, "<h1>Generated</h1>",
+        title="Generated", description="Implemented", actor="alice")
     assert receipt["revision"] == 2
     # The designer's input and reply are read through the Resident invocation observer.
     from management_portal import resident_handoff
@@ -201,7 +206,7 @@ def test_generation_action_updates_draft_and_cannot_publish(lifecycle, monkeypat
 
 
 def test_generation_action_rejects_stale_or_privileged_fields(lifecycle):
-    """generation.save 资源动作在基线过期时返回 409，带发布版本等特权字段时被拒绝"""
+    """页面生成具名操作在基线过期时返回 409，ISA 与领域均拒绝发布版本等特权字段"""
     runtime, store, resources, client = lifecycle
     app = create_page()
     store.job("generation", "alice", {
@@ -210,15 +215,21 @@ def test_generation_action_rejects_stale_or_privileged_fields(lifecycle):
     })
     runtime.update(app["workbench_id"], {"expected_revision": 1, "title": "Human edit"}, "alice")
     with pytest.raises(ResourceOperationError) as stale:
-        client.action(app["workbench_id"], "generation.save", {
-            "job_id": "generation", "base_revision": 1, "html": "<h1>Generated</h1>",
-        }, actor="alice")
+        client.update_workbench_page(app["workbench_id"], "generation", 1, "<h1>Generated</h1>", actor="alice")
     assert stale.value.http_status == 409
+    from management_portal.hatg.catalog import declaration
+    from management_portal.hatg.contracts import InstructionError
+    fields = {"job_id": "generation", "base_revision": 1, "html": "<h1>Generated</h1>", "published_revision": 2}
+    with pytest.raises(InstructionError) as invalid:
+        declaration("UpdateWorkbenchPage").validate_arguments({"resource_id": app["workbench_id"], **fields})
+    assert invalid.value.code == "instruction.invalid_arguments"
     with pytest.raises(ResourceOperationError) as privileged:
-        client.action(app["workbench_id"], "generation.save", {
-            "job_id": "generation", "base_revision": 1, "html": "<h1>Generated</h1>", "published_revision": 2,
-        }, actor="alice")
+        runtime.save_generation_result(app["workbench_id"], fields, "alice")
     assert privileged.value.code == "projection.generation_fields"
+    current = store.get(app["workbench_id"], "alice")
+    assert current["revision"] == 2 and current["title"] == "Human edit"
+    assert current["published_revision"] is None
+    assert "save_receipt" not in store.resident_job("generation", "alice")
 
 
 def test_page_preferences_do_not_change_resource_revision(lifecycle):

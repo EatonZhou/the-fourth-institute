@@ -51,7 +51,7 @@ const routes = execFileSync('python3', ['-c',
         return { config: {}, restart: null };
       } };
       window.PortalInstructionClient = { execute: async instruction => {
-        if (instruction === 'ListInputHistory') return { entries: [] };
+        if (instruction === 'ListResidentInputHistory') return { entries: [] };
         throw new Error('Unexpected instruction: ' + instruction);
       } };
       window.filePath = '/workspace/很长的文件夹/'.repeat(6) + '待审批.txt';

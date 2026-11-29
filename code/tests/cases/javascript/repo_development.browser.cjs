@@ -280,7 +280,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
         projection:async()=>detail,runtimeSettings:async()=>({settings:{}}),runtimeCatalog:async()=>({}),
         observeSessionRestart:()=>()=>{},sessionRestartOptions:async()=>({})}});
       window.PortalInstructionClient={execute:async instruction=>{
-        if(instruction==='ListInputHistory')return{entries:[]};throw new Error(instruction);}};
+        if(instruction==='ListResidentInputHistory')return{entries:[]};throw new Error(instruction);}};
       window.PortalResidentProtocol={...PortalResidentProtocol,
         acquire:()=>({load:async()=>snapshot,snapshot:()=>snapshot,destroy(){}}),
         sendInput:async(body,options)=>{await options.prepare(body,snapshot);sent.push(body);return{message_id:body.message.message_id};}};

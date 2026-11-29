@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.society_service import family_definition, family_progress as progress
+from management_portal.society_service.family_facade import tell_steward
 from management_portal.society_service.resident_intake_domain import deliver_resident_message_content
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.test_family_supervision import team, lineage, charters, future_creation_store  # noqa: F401
@@ -153,16 +154,31 @@ def test_hourly_summary_is_the_only_generated_summary_schedule(reports):
     assert not [d for d in diagnostics if d["severity"] == "error"]
 
 
-def test_concurrent_duplicate_arrivals_reserve_one_batch(reports):
-    """Family 进展简报的触发、发布与设置"""
+def test_concurrent_duplicate_arrivals_reserve_one_batch(reports, monkeypatch):
+    """并发检查同一待投递批次时，真实 Steward 收件箱只接受一条请求。"""
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
     r = reports
     inputs = [r.team.message(r.team.facade, "queued") for _ in range(20)]
+    delivering = Barrier(2)
+
+    def deliver_together(*args, **options):
+        delivering.wait(timeout=15)
+        return tell_steward(*args, **options)
+
+    monkeypatch.setattr(progress.family_facade, "tell_steward", deliver_together)
+    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(r.receive, inputs + inputs))
+        list(pool.map(r.receive, inputs[:-1] * 2))
+        retries = list(pool.map(r.receive, [inputs[-1]] * 2))
     ledger = get_lineage_data_store().family_relays.get(r.team.lineage, r.team.facade)["progress"]
     assert ledger["count"] == 20 and list(ledger["batches"]) == ["20"]
-    assert len({notice["message_id"] for notice in r.team.sent}) == 1
+    batch = ledger["batches"]["20"]
+    assert batch["requested"]
+    assert all(result["requested_batch_ids"] == ["20"] for _, result in retries)
+    notices = get_lineage_data_store().mailbox_entries([r.team.steward], author=r.team.facade)
+    assert [notice["message_id"] for notice in notices] == [batch["request_id"]]
 
 
 def test_publication_updates_real_summary_without_infos_and_steward_can_notify_selectively(team, monkeypatch):

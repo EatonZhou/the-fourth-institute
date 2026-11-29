@@ -67,7 +67,10 @@ for (const bad of [{}, {status:'failed',result:receipt.result},
     const calls=await page.evaluate(()=>saved);
     assert.equal(calls.length,1);
     assert.equal(calls[0].component_id,component.id);
-    assert.deepEqual(calls[0].component.watch_subject,{kind:'resident',id:resident});
+    assert.deepEqual(calls[0].wire_operations, [{
+      op: 'create', kind: 'wire',
+      value: {kind: 'watch', source: component.id, source_port: 'watch', target: resident},
+    }]);
     await form.locator('input[name="subject_resident_id"]').evaluate(node=>{node.disabled=true;});
     assert.equal((await currentResidentWatchFields(form))[0].disabled,true);
     await form.evaluate(node=>{node.hidden=true;});

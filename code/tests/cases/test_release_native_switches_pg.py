@@ -1,8 +1,11 @@
 """Explicit disposable PostgreSQL integration; never attaches to a Portal DB.
 
-Run with TFI_NATIVE_SWITCH_TEST_PG_BIN (and optional PG_LIB/PG_SHARE) set. Runtime
+Uses the formal pytest runner's PostgreSQL binaries or an explicit
+TFI_NATIVE_SWITCH_TEST_PG_BIN (with optional PG_LIB/PG_SHARE). Runtime
 authority/projection are test boundaries; native checkpoint storage, reducers,
 admission and compensation execute against the real independent database.
+
+:module: operations.deployment
 """
 from contextlib import contextmanager, ExitStack, nullcontext
 import json
@@ -22,20 +25,30 @@ from management_portal.distribution.initialization import initialize, _TargetDat
 from tests.cases.instance_test_support import write_instance
 
 
-@unittest.skipUnless(os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_BIN'), 'explicit independent PG binaries required')
+PG_BIN = os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_BIN') or os.environ.get('PORTAL_TEST_POSTGRES_BIN')
+
+
+@unittest.skipUnless(PG_BIN, 'independent PostgreSQL binaries required')
 class NativeTargetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(prefix='tfi-native-switch-')
         cls.root = Path(cls.temp.name).resolve()
-        cls.pg = Path(os.environ['TFI_NATIVE_SWITCH_TEST_PG_BIN'])
+        cls.pg = Path(PG_BIN)
+        if 'TFI_NATIVE_SWITCH_TEST_PG_BIN' in os.environ:
+            library = os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_LIB', '')
+            share = os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_SHARE')
+        else:
+            library = os.environ.get('PORTAL_TEST_POSTGRES_LIB', '')
+            bundled_share = cls.pg.parent / 'share'
+            share = str(bundled_share) if bundled_share.is_dir() else None
         cls.env = {'PATH': '/usr/bin:/bin', 'HOME': str(cls.root), 'LANG': 'C.UTF-8',
-                   'LD_LIBRARY_PATH': os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_LIB', '')}
+                   'LD_LIBRARY_PATH': library}
         cls.socket = cls.root / 's'
         cls.socket.mkdir()
         init = [str(cls.pg / 'initdb'), '-D', str(cls.root / 'pg'), '-U', 'tfi', '-A', 'trust', '--no-locale', '--encoding=UTF8']
-        if os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_SHARE'):
-            init += ['-L', os.environ['TFI_NATIVE_SWITCH_TEST_PG_SHARE']]
+        if share:
+            init += ['-L', share]
         subprocess.run(init, env=cls.env, check=True, capture_output=True)
         subprocess.run([str(cls.pg / 'pg_ctl'), '-D', str(cls.root / 'pg'), '-l', str(cls.root / 'pg.log'),
                         '-o', f"-k {cls.socket} -p 56439 -c listen_addresses=''", '-w', 'start'],
@@ -234,9 +247,19 @@ class NativeTargetTests(unittest.TestCase):
 
     def test_installer_child_uses_explicit_target_and_returns_readback(self):
         code = Path(__file__).resolve().parents[2]
+        # The real installer also initializes directory ownership. Supply a
+        # complete empty Resident identity table and a valid Lineage identity,
+        # rather than bypassing that initialization in the child process.
+        lineage_id = 'lineage_0123456789ab'
+        actions = json.loads(json.dumps(self.actions(False)).replace('local_lineage', lineage_id))
+        self.c.execute('CREATE TABLE lineage.residents(resident_id text PRIMARY KEY, directory_json jsonb, deleted_at text)')
+        self.c.execute("ALTER TABLE lineage.lineages ADD COLUMN project_id text NOT NULL DEFAULT '', ADD COLUMN directory_json jsonb, ADD COLUMN title text NOT NULL DEFAULT 'Installer test'")
+        self.c.execute('UPDATE lineage.lineages SET lineage_id=%s, directory_json=%s',
+                       (lineage_id, json.dumps({'owner_id': lineage_id})))
+        self.c.execute('UPDATE lineage.lineage_nodes SET lineage_id=%s', (lineage_id,))
         manifest = self.root / 'engineering-manifest.json'
         manifest.write_text(json.dumps({'feature_resolution': {'valid': True,
-                                        'initialization': {'actions': self.actions(False)}}}))
+                                        'initialization': {'actions': actions}}}))
         child = subprocess.run(
             [sys.executable, str(code / 'scripts/tfi_release_initialization.py'), 'initialize', str(manifest)],
             env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1',
@@ -246,6 +269,8 @@ class NativeTargetTests(unittest.TestCase):
         result = json.loads(child.stdout)
         self.assertFalse(result['work_dispatched'])
         self.assertTrue(all(not f['actual_enabled'] for f in result['features']))
+        self.assertIn('directory_dependencies', result)
+        self.assertTrue(result['portal_tools']['portal:hatg_instruction'].startswith('tool_'))
         self.evidence['checks']['installer_child'] = {'work_dispatched': result['work_dispatched'],
             'features': result['features'], 'services': 'none started; real isolated child process and target PG'}
 

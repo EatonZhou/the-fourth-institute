@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: resource.service
+"""
 from __future__ import annotations
 
 import threading
@@ -74,7 +77,9 @@ def test_committed_mutation_reports_failed_projection(subtests, isolated_portal_
                 projector.side_effect = RuntimeError('projection unavailable')
                 service = ResourceService(index_provider=index)
                 provider = mock.Mock(return_value={'resource_id': resource_id, 'project_ids': ['Fixture'], 'committed': True})
-                service.register_mutation_provider('information', **{operation: provider})
+                service.register_mutation_provider('information', **{operation: provider},
+                    **({'update_contract': {'type': 'object', 'properties': {}, 'additionalProperties': False}}
+                       if operation == 'update' else {}))
                 with pytest.raises(ResourceOperationError) as failure:
                     if operation == 'update':
                         service.update(resource_id, {}, actor='test-actor', wait_for_index=True, index_timeout=0)

@@ -17,37 +17,50 @@ def project(layers: dict, resolved_threads=()) -> dict:
         # String fields are a current view; the older descriptions remain in
         # the temporal maintenance view, without creating another summary.
         result[key] = (values[0] if values else "") if key in {"current_focus", "branch_delta"} else values
+    # Global-summary evidence carries current unfinished requests alongside
+    # the nine semantic fields. Keep that observation only from recent.
+    recent = layers.get("recent", {})
+    if "pending_requests" in recent:
+        result["pending_requests"] = [dict(item) for item in recent["pending_requests"]]
     return result
 
 
 def initial(summary: dict, updated_at: str = "") -> tuple[dict, dict]:
     timestamp = updated_at or utc_now()
     return ({"recent": summary, "phase": {}, "long_term": {}},
-            {"phase_at": timestamp, "long_term_at": timestamp, "phase_rounds": 0, "long_term_rounds": 0})
+            {"phase_at": timestamp, "long_term_at": timestamp, "pending_rounds": {"phase": [], "long_term": []}})
 
 
-def pending_rounds(state: dict, legacy_covered=()) -> dict:
-    if "pending_rounds" in state:
-        return state["pending_rounds"]
-    # Historical counters did not identify individual inputs. Expose the
-    # covered inputs conservatively for each level with an unsettled counter.
-    return {level: list(legacy_covered) if state.get(f"{level}_rounds") else []
-            for level in ("phase", "long_term")}
+def pending_rounds(state: dict) -> dict:
+    pending = state.get("pending_rounds")
+    if (not isinstance(pending, dict) or set(pending) != {"phase", "long_term"}
+            or any(not isinstance(ids, list) or any(not isinstance(mid, str) or not mid for mid in ids)
+                   or len(ids) != len(set(ids)) for ids in pending.values())):
+        raise ValueError("Summary consolidation inputs require owner maintenance")
+    return {level: list(ids) for level, ids in pending.items()}
 
 
 def with_pending_rounds(state: dict, pending: dict) -> dict:
-    return {**state, "pending_rounds": pending,
-            **{f"{level}_rounds": len(ids) for level, ids in pending.items()}}
+    # Counts are projections; only the input identities are persisted.
+    return {**{key: value for key, value in state.items()
+               if key not in {"phase_rounds", "long_term_rounds"}}, "pending_rounds": pending}
+
+
+def counters(state: dict) -> dict:
+    return {f"{level}_rounds": len(ids) for level, ids in pending_rounds(state).items()}
 
 
 def due(layers: dict, state: dict) -> dict:
     # Only new covered work or capacity makes a layer due. Elapsed time alone
     # never does: an idle member has nothing new to condense.
     limits = policy()
+    # Maintenance views expose counts, while stored state carries input IDs.
+    # The store validates the canonical persisted state before reaching here.
+    counts = counters(state) if "pending_rounds" in state else {key: state[key] for key in ("phase_rounds", "long_term_rounds")}
     has_recent = bool(character_count(layers.get("recent", {})))
     has_phase = bool(character_count(layers.get("phase", {})))
-    long_due = (has_recent or has_phase) and state.get("long_term_rounds", 0) >= limits["long_term_rounds"]
-    phase_due = has_recent and state.get("phase_rounds", 0) >= limits["phase_rounds"]
+    long_due = (has_recent or has_phase) and counts["long_term_rounds"] >= limits["long_term_rounds"]
+    phase_due = has_recent and counts["phase_rounds"] >= limits["phase_rounds"]
     total = character_count(layers)
     pressure = not state.get("budget_reviewed") and total >= limits["total_chars"] * .8
     return {"due": bool(long_due or phase_due or pressure),
@@ -67,7 +80,7 @@ def consolidate(layers: dict, state: dict, request: dict) -> tuple[dict, dict]:
     submitted = set(ids)
     pending = pending_rounds(state)
     long_rounds = len(submitted.intersection(pending["long_term"]))
-    if due(layers, {**state, "long_term_rounds": long_rounds})["level"] == "long_term" and "long_term" not in request:
+    if long_rounds >= policy()["long_term_rounds"] and "long_term" not in request:
         raise ValueError("已达到长期归纳条件，请同时提交 long_term")
     levels = [level for level in ("phase", "long_term") if level in request]
     clean = {**layers, **{level: validate_summary(request[level]) if request[level] else {} for level in levels}}

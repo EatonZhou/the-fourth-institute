@@ -235,7 +235,9 @@ def test_a_planned_feature_the_adapter_cannot_run_is_reported_with_its_reason(tm
     assert adapter.invocations[0].tool_batch_processor is None
 
 
-def test_harness_tools_are_mounted_only_for_an_adapter_that_offers_portal_tools(tmp_path: Path) -> None:
+def test_harness_tools_are_mounted_only_for_an_adapter_that_offers_portal_tools(
+    tmp_path: Path, registered_portal_tools,
+) -> None:
     """只为提供 Portal 工具的 Adapter 挂载 Harness 工具
 
     Adapter 不支持 Portal 工具时，Harness 工具不被挂载。
@@ -260,7 +262,7 @@ def test_harness_tools_are_mounted_only_for_an_adapter_that_offers_portal_tools(
 
 
 @pytest.mark.parametrize("provider", sorted(AGENT_PROVIDERS))
-def test_a_provider_offers_the_slash_commands_its_declarations_allow_and_its_adapter_answers(provider: str) -> None:
+def test_a_provider_offers_the_slash_commands_its_declarations_allow_and_its_adapter_answers(provider: str, monkeypatch) -> None:
     """斜杠命令菜单由 Provider 声明决定
 
     每个 Provider 的命令菜单由 runtime_settings、operations 和 native_goals 推出：/model、/fast、/permissions、/plan 对应设置项，/compact 对应操作，/goal 对应原生目标；菜单中的命令都能由其适配器处理。
@@ -270,17 +272,35 @@ def test_a_provider_offers_the_slash_commands_its_declarations_allow_and_its_ada
     """
     from management_portal.execution import slash_commands
 
+    from management_portal.execution import provider_catalog, provider_session_features
+    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: True)
+    monkeypatch.setattr(provider_session_features, "session_features_enabled", lambda _: True)
     definition = AGENT_PROVIDERS[provider]
     offered = definition.native_commands()
-    assert set(offered) <= definition.runtime_adapter().slash_commands
+    from management_portal.society_service.resident_session_backend_domain import handle_resident_native_command
+
+    for command in definition.session_commands:
+        reply = handle_resident_native_command(
+            {"backend": provider}, f"/{command}", {}, session_id="session-1", cwd="", actor="alice",
+            can_update_runtime=False, can_manage_permissions=False, scope_label="", updated_at="",
+            token_usage={}, goal=None,
+        )
+        assert reply["handled"] and "没有管理此会话的权限" in reply["content"]
+        assert reply["title"] == f"{definition.label} /{command}"
+    adapter = definition.runtime_adapter()
+    for command in set(offered) - set(definition.session_commands) - adapter.slash_commands:
+        reply = adapter.handle_native_command(f"/{command}", {}, account_route=lambda: "",
+                                              can_update_runtime=False, actor="alice", updated_at="")
+        assert reply and reply["handled"]
+    assert ("plan" in offered) == ("collaboration_mode" in definition.runtime_settings)
     assert ("compact" in offered) == ("compact" in definition.operations)
-    assert ("goal" in offered) == definition.native_goals
+    assert ("goal" in offered) == (definition.native_goals or "goal" in definition.session_commands)
     assert ("fast" in offered) == ("service_tier" in definition.runtime_settings)
     menu = [item["command"] for item in slash_commands.slash_command_catalog(backend=provider)]
     assert menu == [f"/{name}" for name in (*offered, "portal-help", "portal-tokens")]
 
 
-def test_every_declared_capability_names_the_test_of_each_adapter_that_honours_it() -> None:
+def test_every_declared_capability_names_the_test_of_each_adapter_that_honours_it(monkeypatch) -> None:
     """每项声明的 Harness 能力都有各适配器的契约测试
 
     每个 Harness 能力要么由目录测试在适配器类上核对，要么为每个声明它的 Provider 登记一项适配器测试；声明集合与登记一致，登记的测试存在。
@@ -292,15 +312,31 @@ def test_every_declared_capability_names_the_test_of_each_adapter_that_honours_i
     """
     import importlib
 
+    from management_portal.execution import provider_catalog
+    from management_portal.kimi_transcript_client import KimiTranscriptClient
     from tests.cases import capability_contracts as contract
 
+    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: True)
     for capability in sorted(EVERY_CAPABILITY):
         if capability in contract.CLASS_CHECKED:
             continue
-        tests = contract.ADAPTER_TESTS.get(capability, {})
+        tests = dict(contract.ADAPTER_TESTS.get(capability, {}))
+        if capability == capabilities.ACTIVE_TURN_INPUT:
+            tests["antigravity"] = (
+                "tests/cases/test_antigravity_account_server.py::test_steering_targets_only_the_owning_workers_active_prompt"
+            )
+        if capability == capabilities.SUBAGENT_STOP:
+            # The legacy Kimi wire client has its own positive test. The transcript
+            # runtime reports an explicit refusal and must keep Stop out of its catalog.
+            result = KimiTranscriptClient("http://localhost").stop_subagent(tool_use_id="Agent_1")
+            assert result == {"stopped": False, "reason": "unsupported_by_provider"}
         declaring = {name for name, definition in AGENT_PROVIDERS.items()
                      if capability in contract.declared(definition)}
-        assert declaring == set(tests), capability
+        if capability == capabilities.SUBAGENT_STOP:
+            assert "kimi" not in declaring
+            assert declaring | {"kimi"} == set(tests), capability
+        else:
+            assert declaring == set(tests), capability
         for node in tests.values():
             path, *names = node.split("::")
             test = importlib.import_module(path.removesuffix(".py").replace("/", "."))

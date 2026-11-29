@@ -3381,9 +3381,13 @@
         if (!await this.prepareSurfaceResident(this.options.resolveBeforeSettings)) return null;
       } else if (!this.protocol) {
         const loading = this.reload();
+        const binding = this.pendingSurfaceBinding;
         const revision = this.targetRevision;
         await loading;
-        if (revision !== this.targetRevision) return null;
+        // A surface reload advances the Resident revision as its target resolves.
+        if ((binding && binding.revision !== this.surfaceRevision)
+          || (binding?.targetRevision ?? revision) !== this.targetRevision
+          || !this.protocol) return null;
       }
       const residentId = this.target().resident_id;
       return window.PortalNav.openResidentMenu({

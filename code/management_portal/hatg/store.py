@@ -184,8 +184,18 @@ class ExecutionStore:
         Only this instruction's advisory lock spans external work. Domain rows
         and the execution receipt continue to use independent short commits.
         """
+        # This dedicated session is never exposed to the business handler.
+        # A handler exception does not damage it: let the lock context send an
+        # acknowledged unlock before propagating the exception. Closing the
+        # session alone leaves a race with PostgreSQL's asynchronous teardown.
+        failure = None
         with self.database.advisory_lock(self._activity_key(instruction_id), blocking=False) as acquired:
-            yield acquired
+            try:
+                yield acquired
+            except BaseException as exc:
+                failure = exc
+        if failure is not None:
+            raise failure
 
     def _activity_key(self, instruction_id: str) -> int:
         identity = f"{self.database.schema}:hatg-active:{instruction_id}"
@@ -462,6 +472,21 @@ class ExecutionStore:
                 instruction_id,
             ),
         ))
+
+    def committed_projection_for_retry(
+        self, caller: str, call: InstructionCall, declaration: Any, recovery_key: str,
+    ) -> dict[str, Any] | None:
+        """Read an exact pending receipt without reserving a key or recording a call."""
+        with self.database.read() as connection:
+            row = connection.execute(
+                f"SELECT * FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s "
+                "AND fingerprint=%s AND status='committed' "
+                "AND error_json::jsonb->>'code'=%s AND error_json::jsonb->>'commit_state'='committed' "
+                "AND (%s='' OR recovery_key=%s)",
+                (caller, call.instruction, call.idempotency_key, fingerprint(call, declaration),
+                 PROJECTION_PENDING_CODE, recovery_key, recovery_key),
+            ).fetchone()
+        return _record(row) if row is not None else None
 
     def find_instruction_id(self, *, caller: str, instruction: str, request_key: str) -> str:
         """Read only the original caller/instruction/key index; never reserve or replay."""

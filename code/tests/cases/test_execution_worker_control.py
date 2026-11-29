@@ -923,7 +923,7 @@ def test_control_families_remain_distinct_across_format_labels():
 
     shared = dict(control_id="control-" + "a" * 24, execution_id="execution-" + "b" * 24, actor="sample_admin")
     input_payload = {**shared, "input": [{"type": "text", "text": "hello"}]}
-    settings_payload = {**shared, "settings": {"service_tier": "priority"}}
+    settings_payload = {**shared, "action": "update_settings", "settings": {"service_tier": "priority"}}
     input_label = "tfi.execution-input-control.v99"
     settings_label = "tfi.execution-turn-settings-control.v88"
     for parser, payload, label, other in [
@@ -931,5 +931,7 @@ def test_control_families_remain_distinct_across_format_labels():
         (ExecutionTurnSettingsControl, settings_payload, settings_label, input_label),
     ]:
         assert parser.from_payload(dict(payload, schema=label)).execution_id == shared["execution_id"]
-        with pytest.raises(ValueError, match="schema"):
-            parser.from_payload(dict(payload, schema=other))
+        assert parser.from_payload(dict(payload, schema=other)).execution_id == shared["execution_id"]
+        wrong_payload = settings_payload if parser is ExecutionInputControl else input_payload
+        with pytest.raises(ValueError, match="expected execution input control|expected turn settings control"):
+            parser.from_payload(dict(wrong_payload, schema=label))

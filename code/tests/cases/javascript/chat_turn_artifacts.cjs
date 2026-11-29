@@ -44,7 +44,7 @@ const RESIDENT = 'resident_111111111111';
 w.PortalAPI = { get: async () => ({ config: {}, restart: null }) };
 w.PortalInstructionClient = {
   execute: async instruction => {
-    if (instruction === 'ListInputHistory') return { entries: [] };
+    if (instruction === 'ListResidentInputHistory') return { entries: [] };
     throw new Error(`Unexpected instruction: ${instruction}`);
   },
 };

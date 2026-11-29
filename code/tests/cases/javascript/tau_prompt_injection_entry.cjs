@@ -25,13 +25,19 @@ const {chromium}=require(path.join(code,'management_portal/test_framework/tau_ru
     unified_resource_recall:{enabled:false},early_context_compaction:{enabled:false},
     native_tool_loop_governor:{enabled:false,checkpoint_interval:12,max_checkpoints:3},provider_error_continue:{enabled:false},
    };
+   const settingsBinding={runtime_settings_access:'available',runtime_settings_resident_id:residentId,
+    runtime_settings_revision:'fixture-prompt-1'};
+   let settingsReads=0;
    window.PortalResidentProjection={load:async id=>{
     if(id!==residentId)throw new Error('Wrong projection identity');calls.push({instruction:'projection',resident_id:id});
-    return {runtime_settings:{prompt_injection:{preset:'standard'}},agent_harness_defaults:defaults,backend_capabilities:{runtime_capabilities:{harness_features:[],harness_capabilities:[]}}};
+    return {allows:{UpdateResidentSettings:true},agent_harness_defaults:defaults,backend_capabilities:{runtime_capabilities:{harness_features:[],harness_capabilities:[]}}};
    }};
    window.PortalInstructionClient={execute:(instruction,args)=>{
     calls.push({instruction,...args});if(args.resident_id!==residentId)throw new Error('Wrong original Resident');
-    if(instruction==='GetResidentSettings')return new Promise(resolve=>{window.resolveSettings=resolve;});
+    if(instruction==='GetResidentSettings'){
+     if(settingsReads++===0)return Promise.resolve({...settingsBinding,settings:{prompt_injection:{preset:'standard'}}});
+     return new Promise(resolve=>{window.resolveSettings=view=>resolve({...settingsBinding,...view});});
+    }
     if(instruction==='GetPromptInjectionPreview')return new Promise((_resolve,reject)=>{window.rejectPreview=reject;});
     throw new Error('Unexpected instruction '+instruction);
    }};
@@ -66,7 +72,7 @@ const {chromium}=require(path.join(code,'management_portal/test_framework/tau_ru
   await editor.locator('[data-prompt-injection-preview]').filter({hasText:'Local preview fixture failure'}).waitFor({state:'visible',timeout:1000});
   assert.equal(await preset.isEnabled(),true);assert.equal(await preset.inputValue(),'standard');
   report.after_preview_failure={preset:await preset.inputValue(),preview:await editor.locator('[data-prompt-injection-preview]').innerText(),calls:await p.evaluate(()=>calls)};
-  assert.deepEqual(report.after_preview_failure.calls.map(c=>c.instruction),['projection','GetResidentSettings','GetPromptInjectionPreview']);
+  assert.deepEqual(report.after_preview_failure.calls.map(c=>c.instruction),['GetResidentSettings','projection','GetResidentSettings','GetPromptInjectionPreview']);
   assert.equal(report.after_preview_failure.calls.every(c=>c.resident_id==='resident_prompt_fixture'),true);
   await p.evaluate(()=>panel.destroy());assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);
   report.status='passed';if(process.env.TAU_PROMPT_ENTRY_REPORT)fs.writeFileSync(process.env.TAU_PROMPT_ENTRY_REPORT,JSON.stringify(report,null,2)+'\n');

@@ -12,9 +12,6 @@ from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 
 from management_portal.execution.account_selection import available
 
-MIGRATION_RESERVE_PERCENT = 5.0
-
-
 def _percent(value: Any) -> bool:
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100
 
@@ -49,21 +46,6 @@ def account_available(account: Mapping[str, Any]) -> bool:
     return account.get("provider") in AGENT_PROVIDERS and available(account)
 
 
-def sufficient_reserve(account: Mapping[str, Any]) -> bool:
-    if not account_available(account):
-        return False
-    remaining = reserve_remaining(account)
-    if remaining is not None:
-        windows = (account.get("quota_reserve") or {}).get("windows") or []
-        return remaining > MIGRATION_RESERVE_PERCENT and all(
-            _percent(w.get("remaining_percent")) and w["remaining_percent"] > MIGRATION_RESERVE_PERCENT for w in windows)
-    # Metered Agent accounts have no weekly quota. An unknown subscription
-    # window must not masquerade as an unlimited metered account.
-    quota = account.get("quota_reserve") or {}
-    return bool(quota.get("currency") and type(quota.get("remaining_balance")) in (int, float)
-                and quota["remaining_balance"] > 0 and not quota.get("windows"))
-
-
 def _migration_model(source, configured):
     catalog = source.get("selection_catalog") or {}
     return configured or (catalog.get("default_model", "") if catalog.get("fresh") is True else "")
@@ -72,7 +54,7 @@ def _migration_model(source, configured):
 def fallback_account(accounts: list[dict[str, Any]], provider: str, route: str,
                      tried: list[str], *, priority: list[str] | None = None,
                      same_type: bool = True, model: str = "", effort: str = "") -> dict[str, Any]:
-    from management_portal.execution.account_selection import account_load, headroom, priority_candidates, same_model_candidates
+    from management_portal.execution.account_selection import account_load, priority_candidates, same_model_candidates
     source = next((a for a in accounts if a.get("provider") == provider
                    and str(a.get("backend_route_id") or "") == route), {})
     if not source:
@@ -82,10 +64,8 @@ def fallback_account(accounts: list[dict[str, Any]], provider: str, route: str,
     own = same_model_candidates(accounts, source, model=model, effort=effort, excluded=excluded)
     if own:
         return own[0] if same_type else {}
-    # An ordered emergency entry can opt into a metered account without percentage windows.
-    eligible = [a for a in accounts if account_load(a) < 1 and (a.get("selection_catalog") or {}).get("fresh")
-                and ((headroom(a) or 0) > 0 or (
-                    (a.get("quota_reserve") or {}).get("fresh") is True and sufficient_reserve(a)))]
+    eligible = [a for a in accounts if account_available(a) and account_load(a) < 1
+                and (a.get("selection_catalog") or {}).get("fresh")]
     ordered = priority_candidates(eligible, priority or [], source=source, model=model, effort=effort,
                                   excluded=excluded)
     return ordered[0] if ordered else {}

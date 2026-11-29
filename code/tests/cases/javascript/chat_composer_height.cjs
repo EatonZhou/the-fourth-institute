@@ -64,7 +64,8 @@ const kept = rootId => storage.readText(`portal.workspaceComposerHeight.${rootId
 const splitter = rootId => w.document.querySelector(`#${rootId} .composerSplitter`);
 const pointer = (target, type, clientY) => {
   const Event = w.PointerEvent || w.MouseEvent;
-  target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, button: 0, clientY }));
+  if (w.PointerEvent) target.setPointerCapture = () => {}; // jsdom has no platform pointer capture
+  target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerType: "mouse", pointerId: 1, isPrimary: true, clientY }));
 };
 const drag = (rootId, from, to) => {
   const handle = splitter(rootId);

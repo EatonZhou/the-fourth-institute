@@ -1,4 +1,7 @@
-"""Program recovery settles a handoff whose input finished long ago from the input receipt alone."""
+"""Program recovery settles a handoff whose input finished long ago from the input receipt alone.
+
+:module: platform.core
+"""
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -78,7 +81,9 @@ def test_a_facade_input_settles_from_its_receipt_once_relayed(monkeypatch):
 def test_facade_detection_reads_the_family_role(monkeypatch):
     """门面判断只看 Resident 记录里的 Family 角色"""
     from management_portal.society_service import resident_record_domain
-    records = {MEMBER: {"family": {"role": "facade", "family_id": "fbi_aaaaaaaaaaaa"}},
+    from management_portal.society_service import facade_members
+    monkeypatch.setattr(facade_members, "read", lambda connection, rid: ["resident_bbbbbbbbbbbb"] if rid == MEMBER else [])
+    records = {MEMBER: {"resident_id": MEMBER, "family": {"role": "facade", "family_id": "fbi_aaaaaaaaaaaa"}},
                "resident_bbbbbbbbbbbb": {"family": {"role": "member"}}}
     monkeypatch.setattr(resident_record_domain, "find_resident", records.get)
     assert reconciliation._runs_no_turns(MEMBER)

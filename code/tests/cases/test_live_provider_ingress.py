@@ -182,7 +182,8 @@ def test_kimi_gap_or_join_never_finalizes_partial_text_but_keeps_tool_outcomes()
 @pytest.mark.parametrize('version,accepted,code,succeeds', [
     (1, ['s'], 0, True), (1, None, 0, False),
     (1, [], 0, False), (1, ['s'], 403, False), (2, None, 0, False),
-    (2, ['s'], 0, True), (3, ['s'], 0, False),
+    (2, ['s'], 0, True), (3, ['s'], 0, True), (None, ['s'], 0, True),
+    (3, None, 0, False), (3, ['other'], 0, False), (3, 'some-other-session', 0, False),
 ])
 def test_kimi_websocket_handshake_subscribes_before_ready_and_keeps_fast_tools(version, accepted, code, succeeds):
     """kimi WebSocket 握手在就绪前完成订阅，不丢失紧随其后的工具结果
@@ -211,7 +212,7 @@ def test_kimi_websocket_handshake_subscribes_before_ready_and_keeps_fast_tools(v
                 if n==126:n=struct.unpack('!H',exact(2))[0]
                 mask=exact(4);data=exact(n);hello=json.loads(bytes(b^mask[i%4] for i,b in enumerate(data)))
                 received.append(hello)
-                send(conn,{'type':'server_hello','payload':{'protocol_version':version}})
+                send(conn,{'type':'server_hello','payload':{} if version is None else {'protocol_version':version}})
                 send(conn,{'type':'ack','id':'portal-subscribe','code':code,
                            'payload':{} if accepted is None else {'accepted_subscriptions':accepted}})
                 if not succeeds:

@@ -75,21 +75,25 @@ async function layout(page) {
   });
   console.log('PASS persistent style failure displays retry and recovers');
 
-  let old = true;
+  let missingToolbox = true;
   await run({
     route: async (route, url) => {
-      if (url.pathname !== '/hatg-panel.html' || !old) return false;
+      if (url.pathname !== '/hatg-panel.html' || !missingToolbox) return false;
       await route.fulfill({contentType: 'text/html', body: '<main><section id="hatgPane"><div id="hatgViewport"></div><div>PRIMITIVE 原语 TEMPLATE 模板</div></section></main>'});
       return true;
     },
     afterReady: async page => {
-      assert.match(await page.locator('.portalHatgPanelComponent').getAttribute('data-hatg-error'), /模板版本不匹配/);
-      assert.equal(await page.locator('#hatgPane').count(), 0, 'legacy bottom-shelf DOM is rejected before insertion');
-      old = false;
-      await page.locator('[data-hatg-template-retry]').click();
+      const host = page.locator('.portalHatgPanelComponent');
+      const error = await page.evaluate(() => PortalI18n.t('HATG 模板版本不匹配，请刷新页面后重试。'));
+      assert.equal(await host.getAttribute('data-hatg-error'), error);
+      assert.equal(await host.getByRole('alert').locator('small').innerText(), error);
+      assert.equal(await page.locator('#hatgPane').count(), 0, 'DOM without the corner toolbox is rejected before insertion');
+      missingToolbox = false;
+      await host.locator('[data-hatg-template-retry]').click();
       await page.evaluate(() => panel.ready);
+      assert.equal(await host.getAttribute('data-hatg-error'), null);
       await layout(page);
     },
   });
-  console.log('PASS stale template rejected, current template recovers');
+  console.log('PASS incomplete template rejected, complete template recovers');
 })().catch(error => {console.error(error); process.exitCode = 1;});

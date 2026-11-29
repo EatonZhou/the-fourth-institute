@@ -107,7 +107,7 @@ def test_empty_route_service_check_keeps_explicit_account_selection(tmp_path, mo
     monkeypatch.setattr(portal_service_units, 'start_kimi_service', lambda **kw: None)
     monkeypatch.setattr(account_setup, 'catalog', lambda _: {'default_model': 'kimi-k2.6'})
     monkeypatch.setattr(account_setup, 'signature', lambda _: {})
-    definition = SimpleNamespace(validate_settings=lambda *a: None, operations={'turn'}, accepts_routes=True,
+    definition = SimpleNamespace(check_permission_preset='', validate_settings=lambda *a: None, operations={'turn'}, accepts_routes=True,
         runtime_adapter=lambda: SimpleNamespace(defaults=lambda *a: {}))
     monkeypatch.setitem(account_setup.AGENT_PROVIDERS, 'kimi', definition)
     monkeypatch.setattr(account_registrations, 'registrations', lambda _: [row])

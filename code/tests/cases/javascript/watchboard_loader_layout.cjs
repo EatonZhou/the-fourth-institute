@@ -151,6 +151,15 @@ assert.equal(Object.keys(parts).length, 4);
         failPlacement = true;
         const ready = await window.finishFork({resident_id: fork.id,
           lineage: {lineage_id: 'fixture', nodes: [...nodes, fork]}}, 'fixture');
+        await new Promise((resolve, reject) => {
+          const deadline = performance.now() + 3000;
+          function check() {
+            if (notices.length > beforeNotices) resolve();
+            else if (performance.now() >= deadline) reject(Error('Missing placement failure notice'));
+            else requestAnimationFrame(check);
+          }
+          check();
+        });
         return {ready, requests: requests.length - before, opened: opened.slice(beforeOpened), notices: notices.slice(beforeNotices)};
       };
       return {overlaps, original, existing, requests, saves, notices, mounts, installed: state.detail?.installed};

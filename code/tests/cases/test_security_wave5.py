@@ -1,3 +1,6 @@
+"""
+:module: security.network-boundary
+"""
 from __future__ import annotations
 
 from http.server import ThreadingHTTPServer
@@ -60,7 +63,7 @@ def _authenticated_terminal(
 def _terminal_body() -> bytes:
     return json.dumps(
         {
-            "device_id": "[SECURITY-TEST:run_20260825_first_batch50_extension]-device",
+            "device_id": "device_0123456789ab",
             "session_id": "[SECURITY-TEST:run_20260825_first_batch50_extension]-session",
         }
     ).encode("utf-8")

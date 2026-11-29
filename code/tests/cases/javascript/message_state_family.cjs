@@ -262,7 +262,7 @@ const checks = {
       assert.match(app.root.textContent, /First member/);
       snapshot.family_facade.members.push({ resident_id: NESTED_FACADE, title: 'Second <img> member' });
       const added = draw();
-      assert.match(added.header.subtitle_parts[0].text, /2/);
+      assert.equal(added.header.subtitle_parts[0].text, "Family");
       assert.match(app.root.textContent, /First member、Second <img> member/);
       assert.equal(app.root.querySelector('img'), null, 'titles remain text, not executable markup');
       snapshot.family_facade.members.shift();
@@ -301,6 +301,51 @@ const checks = {
   async 'status-completion'(routeScript, options = {}) {
     const app = mount(routeScript, [request(REQUEST_A), reply('a1', REQUEST_A)], options);
     try {
+      const memberB = 'resident_555555555555';
+      const subagent = (description, currentStep) => ({
+        kind: 'subagent', status: 'in_progress', execution_id: 'fixture-execution',
+        subagent: {tool_use_id: 'shared-tool-id', trace_ref: 'shared-trace', description,
+          steps: [{kind: 'tool', tool_name: 'Read', text: currentStep}]},
+      });
+      const snapshot = {family_facade: {resident_id: FACADE}, messages: [
+        request(REQUEST_A, {activities: [subagent('Run A', 'a.js')]}),
+        request(REQUEST_B, {resident_id: memberB, activities: [subagent('Run B', 'b.js')]}),
+      ]};
+      const {window} = app;
+      const host = window.document.createElement('main');
+      window.document.body.append(host);
+      const calls = [];
+      window.PortalInstructionClient = {execute: async (name, args) => {
+        calls.push({name, args});
+        return {run: {steps: [], total: 0}};
+      }};
+      const panel = window.PortalChatWorkspace.panelPackage.create({root: host, id: 'familySubagents',
+        target: {resident_id: FACADE}, autoLoad: false});
+      try {
+        const draw = () => panel.workspace.setMessages(
+          window.PortalChatWorkspace.projectResidentConversation({}, snapshot).messages);
+        draw();
+        const row = id => host.querySelector(`[data-family-request="${id}"]`);
+        const card = id => row(id).querySelector('.subagentLiveCard');
+        assert.match(card(REQUEST_A).textContent, /Run A.*a\.js/s);
+        assert.match(card(REQUEST_B).textContent, /Run B.*b\.js/s);
+        assert.equal(host.querySelector('[data-message-key="__subagents__"]'), null,
+          'request cards stay in their own rows, outside the ordinary Chat tail');
+        assert.equal(host.querySelector('[data-subagent-action="stop"], [data-subagent-action="steer"]'), null,
+          'facade cards do not offer the executor controls');
+        card(REQUEST_B).querySelector('[data-subagent-action="detail"]').click();
+        assert.deepEqual(calls.map(({name, args}) => [name, args.resident_id, args.trace_ref]),
+          [['GetSubagentRun', memberB, 'shared-trace']]);
+        assert.match(window.document.querySelector('[data-subagent-detail-title]').textContent, /Run B/);
+        snapshot.messages[0].relay.state = 'completed';
+        draw();
+        assert.equal(row(REQUEST_A), null);
+        assert.match(card(REQUEST_B).textContent, /Run B/);
+      } finally {
+        window.document.querySelector('[data-subagent-detail-action="close"]')?.click();
+        panel.destroy();
+        host.remove();
+      }
       app.toggle(REQUEST_A).click();
       app.snapshot.messages[0].relay.activities = [activity('Updated runtime content')];
       app.snapshot.messages.push(reply('a2', REQUEST_A));

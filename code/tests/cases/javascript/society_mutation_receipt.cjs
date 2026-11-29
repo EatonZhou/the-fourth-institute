@@ -5,7 +5,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 function moduleFixture(file,globalName,values,globals={}) {
  const context={PortalI18n:{t:String,text:(parts,...args)=>parts.reduce((s,p,i)=>s+p+(args[i]??''),'')},...globals};
- context.window=context;
+ context.PortalLineageCatalogs={creationChoiceOwner:()=>null};context.window=context;
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static',file),'utf8'),context);
  const owner=context[globalName];
  return owner[Object.keys(owner).find(key=>key.startsWith('create'))](Object.fromEntries(owner.dependencies.map(name=>[

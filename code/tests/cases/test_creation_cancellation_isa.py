@@ -1,4 +1,7 @@
-"""Creation cancellation through the real kernel and PAR engine, isolated DB only."""
+"""Creation cancellation through the real kernel and PAR engine, isolated DB only.
+
+:module: platform.core
+"""
 import json
 
 import pytest
@@ -114,42 +117,45 @@ def test_native_admission_refuses_even_ended_receipt(world, tmp_path):
     assert outcome(call())['cleanup_complete']
 
 
-def legacy_allocation(tmp_path, monkeypatch):
-    """Real kernel normal-unwind receipt, matching nested keys, real initializer."""
-    from management_portal.hatg.contracts import InstructionError
+def legacy_allocation(tmp_path):
+    """Reconstitute a historical synchronous allocation and its persisted CAS receipt."""
     from management_portal.society_service.resident_workspace_domain import ensure_resident_workspace
     kernel = build_kernel()
-    allocated = {}
-    def handler(inv):
-        request = {'payload': {'title': 'Pending', 'lineage_id': PARENT, 'project_id': 'Cancellation',
-            'lineage_title': 'Parent', 'lineage_folder_path': str(tmp_path)},
-            'lineage_node': {}, 'project_principal': False, 'personal_owner': ''}
-        intent = CreationIntent('resident', inv.caller, request, inv.instruction_id)
-        creation = Creation(RESOURCE, actor=inv.caller, payload=request, operation_id=intent.key)
-        record = {'resident_id': RESOURCE, 'lineage_id': PARENT, 'created_by': inv.caller,
-                  'owned_workspace_id': 'workspace_dddddddddddd',
-                  'owned_workspace': {'workspace_id': 'workspace_dddddddddddd', 'path': str(tmp_path/'allocated/workspace')},
-                  'session_state': 'pending_create', 'registration_state': 'initializing'}
-        with intent.open(lambda: {'record': record, 'runtime_settings': {}}):
-            with creation.prepare([(tmp_path/'allocated', 'directory')]):
-                creation.publish(lambda index, stage: ensure_resident_workspace(record, folder=stage))
-        allocated.update(creation=creation, intent=intent)
-        raise InstructionError('instruction.conflict', 'Lineage CAS', commit_state='not_committed',
-            details={'object_id': PARENT, 'expected_version': 1, 'current_version': 2})
-    kernel.binding.handlers['CreateComponent'] = handler
-    result = kernel.execute(InstructionCall('CreateComponent', {'lineage_id': PARENT, 'kind': 'seed',
-        'title': 'Pending'}), InstructionContext(caller='contributor', entry='web'))
-    assert result.status == 'failed' and result.error['code'] == 'instruction.conflict', result.error
-    creation = allocated['creation']
+    caller = 'contributor'
+    original = 'inst_lin_1234567890abcdef1234'
+    request = {'payload': {'title': 'Pending', 'lineage_id': PARENT, 'project_id': 'Cancellation',
+        'lineage_title': 'Parent', 'lineage_folder_path': str(tmp_path)},
+        'lineage_node': {}, 'project_principal': False, 'personal_owner': ''}
+    intent = CreationIntent('resident', caller, request, original)
+    creation = Creation(RESOURCE, actor=caller, payload=request, operation_id=intent.key)
+    record = {'resident_id': RESOURCE, 'lineage_id': PARENT, 'created_by': caller,
+              'owned_workspace_id': 'workspace_dddddddddddd',
+              'owned_workspace': {'workspace_id': 'workspace_dddddddddddd', 'path': str(tmp_path/'allocated/workspace')},
+              'session_state': 'pending_create', 'registration_state': 'initializing'}
+    with intent.open(lambda: {'record': record, 'runtime_settings': {}}):
+        with creation.prepare([(tmp_path/'allocated', 'directory')]):
+            creation.publish(lambda index, stage: ensure_resident_workspace(record, folder=stage))
+    error = {
+        'code': 'instruction.conflict', 'message': 'Lineage CAS', 'retryable': False,
+        'commit_state': 'not_committed',
+        'details': {'object_id': PARENT, 'expected_version': 1, 'current_version': 2},
+    }
+    kernel.store.database.write(lambda conn: conn.execute(
+        """INSERT INTO instruction_executions
+           (instruction_id, instruction, scope_kind, scope_id, caller, entry, request_key,
+            fingerprint, status, created_at, updated_at, references_json, error_json)
+           VALUES (%s, 'CreateComponent', 'lineage', %s, %s, 'web', '',
+                   'legacy-fixture', 'failed', now(), now(), 'null', %s::jsonb)""",
+        (original, PARENT, caller, json.dumps(error))))
     row = get_resource_creation(RESOURCE)
     row['artifacts'][0].pop('writer')
     creation.db.write(lambda conn: conn.execute('UPDATE resource_creations SET artifacts=%s::jsonb WHERE resource_id=%s',
         (json.dumps(row['artifacts']), RESOURCE)))
-    return kernel, result.instruction_id, creation, allocated['intent']
+    return kernel, original, creation, intent
 
 
-def test_normal_synchronous_legacy_completion(world, tmp_path, monkeypatch):
-    kernel, original, creation, intent = legacy_allocation(tmp_path, monkeypatch)
+def test_normal_synchronous_legacy_completion(world, tmp_path):
+    kernel, original, creation, intent = legacy_allocation(tmp_path)
     result = outcome(call(originating_instruction_id=original))
     assert result['cancelled'] and result['cleanup_complete'] and not result['errors']
     assert not (tmp_path/'allocated').exists()
@@ -168,10 +174,10 @@ def test_normal_synchronous_legacy_completion(world, tmp_path, monkeypatch):
 @pytest.mark.parametrize('failure', ['interrupted', 'unknown', 'timeout', 'owner_unavailable',
     'executing', 'wrong_id', 'caller', 'parent', 'creation_key', 'fork', 'pending_fork', 'native',
     'active_writer', 'malformed_writer', 'active_instruction', 'intent_key', 'creation_exclusion', 'other_kind'])
-def test_legacy_completion_refuses_unproven_paths(world, tmp_path, monkeypatch, failure):
+def test_legacy_completion_refuses_unproven_paths(world, tmp_path, failure):
     from contextlib import nullcontext
     from management_common.process_observation import process_identity
-    kernel, original, creation, intent = legacy_allocation(tmp_path, monkeypatch)
+    kernel, original, creation, intent = legacy_allocation(tmp_path)
     if failure in {'interrupted', 'unknown', 'timeout', 'owner_unavailable', 'executing'}:
         error = dict(kernel.store.get(original)['error'])
         if failure in {'interrupted', 'unknown'}:
@@ -225,8 +231,8 @@ def test_legacy_completion_refuses_unproven_paths(world, tmp_path, monkeypatch, 
     assert (tmp_path/'allocated').exists()
 
 
-def test_legacy_completion_preserves_foreign_inode_and_retries(world, tmp_path, monkeypatch):
-    _, original, creation, intent = legacy_allocation(tmp_path, monkeypatch)
+def test_legacy_completion_preserves_foreign_inode_and_retries(world, tmp_path):
+    _, original, creation, intent = legacy_allocation(tmp_path)
     target = tmp_path/'allocated'
     target.rename(tmp_path/'owned')
     target.mkdir()
@@ -242,10 +248,10 @@ def test_legacy_completion_preserves_foreign_inode_and_retries(world, tmp_path, 
     assert outcome(call('GetResourceCreation'))['normal_handler_completion'] == audit
 
 
-def test_legacy_proof_cannot_override_surviving_native_child(world, tmp_path, monkeypatch):
+def test_legacy_proof_cannot_override_surviving_native_child(world, tmp_path):
     import subprocess
     from management_common.process_runtime import spawn_process
-    _, original, creation, _ = legacy_allocation(tmp_path, monkeypatch)
+    _, original, creation, _ = legacy_allocation(tmp_path)
     with execution_lease(creation.key, namespace=creation.db.schema, blocking=False) as acquired:
         assert acquired
         child = spawn_process(['/bin/cat'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)

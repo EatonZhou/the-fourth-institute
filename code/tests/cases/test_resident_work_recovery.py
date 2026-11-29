@@ -283,17 +283,13 @@ def test_scheduler_quota_wait_is_not_recovered_as_a_failed_round(team, monkeypat
     assert record.get("intake_open") is not False
 
 
-def test_fallback_requires_fresh_positive_agent_quota_and_can_change_provider():
-    """备用账号须有最新且为正的额度，可以换到其他 Provider，已试过的账号跳过
-
-    :design: decision_44cf587c1721, decision_c47a13e8b962
-    :design-point:
-    """
-    accounts = [_account("codex", "one", 0), _account("codex", "two", 99, fresh=False),
-                _account("codex", "three", True), _account("claude", "claude_one", 50)]
-    assert recovery.fallback_account(accounts, "codex", "one", []) == {}
-    assert recovery.fallback_account(accounts, "codex", "one", [], priority=["claude:subscription_login"])["provider"] == "claude"
-    assert recovery.fallback_account(accounts, "codex", "one", ["claude_claude_one"]) == {}
+def test_fallback_selection_ignores_stale_quota_and_respects_tried_accounts():
+    accounts = [_account("codex", "one", 0), _account("codex", "two", 0, fresh=False),
+                _account("claude", "claude_one", 50)]
+    assert recovery.fallback_account(accounts, "codex", "one", []) == accounts[1]
+    assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"]) == {}
+    assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"],
+                                     priority=["claude:subscription_login"]) == accounts[2]
 
 
 @pytest.mark.parametrize("automatic", [True, False])
@@ -353,7 +349,7 @@ def test_claude_subscription_limits_are_quota_failures(message):
 @pytest.mark.parametrize("enabled", [True, False])
 @pytest.mark.parametrize("automatic", [True, False])
 def test_restart_records_recovery_choice_and_only_resumes_after_promotion(monkeypatch, tmp_path, enabled, automatic):
-    """会话重启记录是否续跑失败输入，新会话启用后才续跑
+    """账号切换保留失败输入，显式重派请求在修改前被拒绝
 
     :design: decision_44cf587c1721, decision_c47a13e8b962
     :design-point:
@@ -364,24 +360,23 @@ def test_restart_records_recovery_choice_and_only_resumes_after_promotion(monkey
     calls = []
     monkeypatch.setattr(recovery, "resume_after_restart", lambda current, state: calls.append(dict(state)))
     monkeypatch.setattr(recovery, "set_recovery_entry", lambda *args, **kwargs: None)
-    state = resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
-        "target_provider": "claude", "model": "deepseek-v4-pro",
-        "context_strategy": "compact", "resume_failed_input": enabled,
-    }, portal_reason="steward_quota_recovery" if automatic else "")
-    assert calls == [] and state["status"] == "accepted"
-    assert state["resume_message_id"] == ("msg_original" if enabled else "")
-    resident_restart_domain.resume_resident_session_restart(operations[-1]["step"])
-    assert record["backend"] == "claude" and record["session_restart"]["status"] == "completed"
+    payload = {"target_provider": "claude", "model": "deepseek-v4-pro",
+               "context_strategy": "preserve", "resume_failed_input": enabled}
+    reason = "steward_quota_recovery" if automatic else ""
     if enabled:
-        assert len(calls) == 1 and calls[0]["resume_message_id"] == state["resume_message_id"]
-        assert bool(calls[0].get("reason")) == automatic
+        with pytest.raises(ValueError, match="不重派失败输入"):
+            resident_restart_domain.restart_resident_session(record["resident_id"], "alice", payload, portal_reason=reason)
+        assert record["backend"] == "codex" and not _saved
     else:
-        assert calls == []
+        state = resident_restart_domain.restart_resident_session(record["resident_id"], "alice", payload, portal_reason=reason)
+        assert state["status"] == "completed" and state["configuration_only"]
+        assert record["backend"] == "claude"
+    assert not calls and not operations
 
 
 @pytest.mark.parametrize("automatic", [True, False])
 def test_configuration_only_restart_preserves_recovery_origin(monkeypatch, automatic):
-    """只改配置的重启立即续跑失败输入，并保留是否自动恢复的来源
+    """未绑定会话也拒绝借账号切换重派失败输入
 
     :module: resident.identity
     :importance: P2
@@ -392,12 +387,11 @@ def test_configuration_only_restart_preserves_recovery_origin(monkeypatch, autom
     monkeypatch.setattr(recovery, "latest_failed_input", lambda _: {"message_id": "msg_original"})
     calls = []
     monkeypatch.setattr(recovery, "resume_after_restart", lambda current, state: calls.append(dict(state)))
-    state = resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
-        "target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "fresh", "resume_failed_input": True,
-    }, portal_reason="steward_quota_recovery" if automatic else "")
-    assert state["configuration_only"] and not operations
-    assert len(calls) == 1 and calls[0]["resume_message_id"] == "msg_original"
-    assert bool(calls[0].get("reason")) == automatic
+    with pytest.raises(ValueError, match="不重派失败输入"):
+        resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
+            "target_provider": "claude", "model": "deepseek-v4-pro", "resume_failed_input": True,
+        }, portal_reason="steward_quota_recovery" if automatic else "")
+    assert not calls and not operations and not _saved
 
 
 def test_failed_session_initialization_preserves_input_and_original_provider(monkeypatch, tmp_path):
@@ -410,14 +404,17 @@ def test_failed_session_initialization_preserves_input_and_original_provider(mon
     record["workspace_path"] = str(tmp_path / "workspace")
     monkeypatch.setattr(recovery, "latest_failed_input", lambda _: {"message_id": "msg_original"})
     monkeypatch.setattr(recovery, "resume_after_restart", lambda *_: pytest.fail("failed migration must not requeue"))
-    resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
-        "target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "compact",
-    })
-    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(
-        resume=lambda *args, **kwargs: {"status": "failed", "result": {"status": "failed", "error": "network outage"}},
-    ))
-    resident_restart_domain.resume_resident_session_restart(operations[-1]["step"])
-    assert record["backend"] == "codex" and record["session_restart"]["status"] == "failed"
+    from management_portal.society_service import resident_record_domain
+    before = resident_backend.session_record(record)
+    def fail_save(*args, **kwargs):
+        raise RuntimeError("configuration commit failed")
+    monkeypatch.setattr(resident_record_domain, "save_resident_record", fail_save)
+    with pytest.raises(RuntimeError, match="configuration commit failed"):
+        resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
+            "target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve",
+        })
+    assert resident_backend.session_record(record)["provider_session_ref"] == before["provider_session_ref"]
+    assert record["backend"] == "codex" and not operations and not _saved
 
 
 def test_steward_migration_intent_survives_interruption_without_new_request(team, monkeypatch):

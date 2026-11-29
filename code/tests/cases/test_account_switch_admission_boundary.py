@@ -7,10 +7,10 @@ import pytest
 from management_portal.execution.scheduler_admission import Admission
 
 @pytest.mark.parametrize('disabled,paused,dispatch,expected',[
-    (True,False,0,'account_disabled'),(False,True,0,'quota_reserve'),
+    (True,False,0,'account_disabled'),(False,True,0,'ready'),
     (False,False,101,'dispatch_interval'),(False,False,0,'ready')])
 def test_actual_admission_blocks_even_after_candidate_selection(disabled,paused,dispatch,expected):
-    owner=Admission(SimpleNamespace(for_request=lambda request:SimpleNamespace(account_id='chosen')),capacity=SimpleNamespace(capacity_key=lambda request:'account:chosen'),quota=None,active_requests=None)
+    owner=Admission(SimpleNamespace(for_request=lambda request:SimpleNamespace(account_id='chosen')),capacity=SimpleNamespace(capacity_key=lambda request:'account:chosen'),active_requests=None)
     data={'now':100,'disabled_accounts':{'chosen'} if disabled else set(),'quotas':{'account:chosen':{'automatic_paused':paused}},'overrides':{},'limits':{'account:chosen':2},'active_counts':{'account:chosen':0},'dispatch':{'account:chosen':{'next_dispatch_at':dispatch}},'active_bindings':set()}
     assert owner.admission_reason({'session':{'binding_id':'resident:any-business'}},0,data,checkpoint={})==expected
 

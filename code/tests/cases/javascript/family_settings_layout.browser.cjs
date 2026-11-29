@@ -38,7 +38,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       window.menu = await PortalResidentMenu.open({ lineage: { lineage_id: 'fixture', nodes: [] },
         group: { active: 'fixture', tabs: [{ key: 'fixture', label: 'Family' }], render() {} } });
       document.getElementById('nodeMenuGroupPanel').hidden = true;
-      document.getElementById('nodeDisplayPanel').hidden = false;
+      document.getElementById('nodeIdentityPanel').hidden = false;
       document.getElementById('nodeSettingsForm').hidden = true;
       document.querySelector('.nodeSettingsResidentTabs').hidden = false;
       document.getElementById('nodeMenuGroupTabs').hidden = true;
@@ -71,7 +71,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         () => ({ title: 'Family', lineage_id: 'fixture', nodes }), container.querySelector('[data-members]'));
       familyView.open();
     });
-    await page.waitForFunction(() => document.querySelectorAll('[data-family-status-row]').length === 12);
+    await page.waitForFunction(() => document.querySelectorAll('[data-family-status-row]').length === 12 || document.querySelector('[data-members] [role=alert]'));
+    assert.equal(await page.locator('[data-family-status-row]').count(), 12, await page.locator('[data-members]').innerText());
     await page.waitForFunction(() => document.querySelector('.familyStatusRuntime')?.textContent.includes('gpt-model-long-name'));
     const mute = page.locator('[data-family-status-row="fixture_0"] [data-family-mix="mute"]');
     await mute.click();
@@ -83,7 +84,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     for (const width of [1440, 840, 600, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const metrics = await page.evaluate(async () => {
-        const body = document.querySelector('.nodeSettingsBody');
+        const body = document.querySelector('.portalMenuPanels');
         const nav = document.querySelector('.nodeSettingsTabs');
         let scroller = document.querySelector('.familyStatusBody');
         body.scrollLeft = 0;
@@ -126,7 +127,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       await page.setViewportSize({ width: 840, height: 900 });
       await page.evaluate(() => {
         document.querySelector('.familyStatusBody').scrollLeft = 0;
-        document.querySelector('.nodeSettingsBody').scrollTop = 0;
+        document.querySelector('.portalMenuPanels').scrollTop = 0;
       });
       await page.screenshot({ path: process.env.FAMILY_SETTINGS_SCREENSHOT });
     }

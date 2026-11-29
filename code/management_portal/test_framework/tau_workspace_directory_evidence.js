@@ -19,7 +19,8 @@ function observeWorkspaceDirectoryResponses(page,{workspaceId,directoryPath,...o
       return {transport:'file_link',workspace_id:workspaceId,target_path_sha256:targetSha256};
     if (request.method()==='POST' && url.pathname==='/api/instructions/execute') {
       const body=request.postDataJSON();
-      if (body?.instruction==='ReadResource' && body.arguments?.address===address)
+      if (body?.instruction==='ReadResource' && body.arguments?.address===address
+          && !body.arguments.meta_only && !body.arguments.preview)
         return {transport:'instruction',instruction:'ReadResource',workspace_id:workspaceId,target_path_sha256:targetSha256};
     }
     return null;

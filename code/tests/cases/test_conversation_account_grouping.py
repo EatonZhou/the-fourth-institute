@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from management_portal.society_service import business_fact_views
 from management_portal.society_service import resident_backend
 from management_portal.society_service import resident_catalog
@@ -45,10 +48,10 @@ def test_conversation_accounts_use_visible_residents_and_bulk_canonical_routes(m
     result = resident_directory_domain._engaged_conversation_records([item["resident_id"] for item in records], "sample_admin")
 
     # Each Resident's account is its session's route, whatever its Provider.
-    assert [item["account_id"] for item in result] == ["codex_four", "codex_one", "codex_one", "claude_two"]
+    assert [item["account_id"] for item in result] == ["codex_four", "codex_one", "other", "claude_two"]
     assert [item["resident_id"] for item in result] == [item["resident_id"] for item in records[:-1]]
     routes.assert_called_once_with([f"resident:{item['resident_id']}" for item in records[:-1]])
-    assert accounts.call_count == 4
+    assert accounts.call_count == 3
     assert "project_agent" not in accounts.call_args_list[2].kwargs["runtime_options"]
 
 

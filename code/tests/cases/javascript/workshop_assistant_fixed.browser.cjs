@@ -41,6 +41,11 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   await icon.hover();await page.mouse.move(5,5);await page.evaluate(()=>document.activeElement?.blur());await panel.waitFor({state:'hidden'});
   // Native touch and keyboard keep their open/close semantics without moving.
   await icon.tap();await panel.waitFor({state:'visible'});await icon.tap();await panel.waitFor({state:'hidden'});
+  assert.equal(await icon.getAttribute('aria-expanded'),'false');
+  // After Escape closes the mouse hover preview, one mouse click reopens it.
+  await icon.hover();await panel.waitFor({state:'visible'});await icon.press('Escape');await panel.waitFor({state:'hidden'});
+  await icon.click();await panel.waitFor({state:'visible'});assert.equal(await icon.getAttribute('aria-expanded'),'true');
+  await icon.press('Escape');await panel.waitFor({state:'hidden'});
   await icon.press('ArrowDown');await icon.press('ArrowRight');await anchor();const before=await icon.boundingBox();await page.mouse.move(before.x+18,before.y+18);await page.mouse.down();await page.mouse.move(900,50,{steps:6});await page.mouse.up();await anchor();
   await icon.press('Escape');
   // Camera and scrolling change content only; the entry belongs to the frame.

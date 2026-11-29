@@ -13,10 +13,18 @@ module.exports=async({page})=>{
   const origin=new URL(page.url()).origin,rows=[],ids=new WeakMap();let sequence=0,loads=0;
   const started=request=>ids.set(request,'native-directory-'+(++sequence));
   page.on('request',started);
-  await page.route('**/api/agent-workbench/link-file?*',route=>{
-    const target=new URL(route.request().url()).searchParams.get('path');
-    loads++;
-    return route.fulfill({json:{kind:'directory',path:target,children:[{name:'sample.txt',type:'file',size:5}]}});
+  const instructionPath='/api/instructions/execute';
+  const address=workspaceId+'/file';
+  const fixturePattern='**'+instructionPath;
+  const readBody=(target, extra={})=>({instruction:'ReadResource',arguments:{address:target,...extra}});
+  await page.route(fixturePattern,route=>{
+    const body=route.request().postDataJSON();
+    if(body?.instruction!=='ReadResource' || !String(body.arguments?.address).startsWith(address))
+      return route.fallback();
+    const exact=body.arguments.address===address && !body.arguments.meta_only && !body.arguments.preview;
+    if(exact)loads++;
+    return route.fulfill({json:{status:'committed',result:{kind:'directory',
+      entries:[{name:'sample.txt',path:'sample.txt',kind:'file',size:5}]}}});
   });
   for(const [globalName,file] of [['PortalFileTree','portal_file_tree.js'],['PortalPersonalWorkspaces','portal_personal_workspaces.js']])
     if(!await page.evaluate(name=>!!window[name],globalName))await page.addScriptTag({path:path.join(portalRoot,'static',file)});
@@ -27,15 +35,21 @@ module.exports=async({page})=>{
     window.sampleNativeWorkspace=PortalPersonalWorkspaces.mount({root,onOpen(){}});
   });
   const observer=install(require,frameworkRoot,{page,requestId:r=>ids.get(r)},origin,workspaceId,directoryPath,r=>rows.push(r));
-  const waiting=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/agent-workbench/link-file'
-    && new URL(r.url()).searchParams.get('path')===directoryPath);
+  const observedRequest=(request, expected)=>{
+    if(new URL(request.url()).pathname!==instructionPath || request.method()!=='POST')return false;
+    const body=request.postDataJSON();
+    return body?.instruction===expected.instruction && body.arguments?.address===expected.arguments.address
+      && Boolean(body.arguments.meta_only)===Boolean(expected.arguments.meta_only);
+  };
+  const waiting=(expected=readBody(address))=>page.waitForResponse(r=>observedRequest(r.request(),expected));
   try {
     const original=waiting();
     await page.evaluate(args=>sampleNativeWorkspace.openResource(args),{workspaceId,title:'Native shared root',path:directoryPath});
     const response=await original,receipt=await observer.original(response);
     assert.equal(observer.hasOriginalResponse(response),true);
     assert.equal(receipt.request_id,ids.get(response.request()));assert.equal(receipt.body_status,'read');
-    assert.equal(receipt.body.kind,'directory');assert.equal(receipt.body.children[0].name,'sample.txt');
+    assert.equal(receipt.transport,'instruction');
+    assert.equal(receipt.body.result.kind,'directory');assert.equal(receipt.body.result.entries[0].name,'sample.txt');
     const root=page.locator('#sample-native-workspace');
     await root.getByRole('treeitem',{name:'sample.txt',exact:true}).waitFor({state:'visible'});
     assert.equal(await root.getAttribute('aria-busy'),'false');
@@ -46,13 +60,14 @@ module.exports=async({page})=>{
     const refresh=waiting();
     await root.locator('[data-workspace-action="refresh"]').click();
     const refreshed=await observer.original(await refresh);
-    assert.equal(refreshed.body.kind,'directory');assert.notEqual(refreshed.request_id,receipt.request_id);
+    assert.equal(refreshed.body.result.kind,'directory');assert.notEqual(refreshed.request_id,receipt.request_id);
     await page.waitForFunction(()=>document.getElementById('sample-native-workspace').getAttribute('aria-busy')==='false');
-    assert.equal(loads,firstLoads+1,'native refresh clears the listing cache and reads the actual GET endpoint');
-    for(const suffix of ['&meta=1','/child']) {
-      const address='/api/agent-workbench/link-file?path='+encodeURIComponent(directoryPath+(suffix==='/child'?suffix:''))+(suffix==='/child'?'':suffix);
-      const pending=page.waitForResponse(r=>new URL(r.url()).pathname+new URL(r.url()).search===address);
-      await page.evaluate(address=>fetch(address).then(r=>r.json()),address);
+    assert.equal(loads,firstLoads+1,'native refresh clears the listing cache and reads the actual ISA directory');
+    for(const body of [readBody(address,{meta_only:true}),readBody(address+'/child')]) {
+      const pending=waiting(body);
+      await page.evaluate(({instructionPath,body})=>fetch(instructionPath,{
+        method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),
+      }).then(r=>r.json()),{instructionPath,body});
       const excluded=await pending;
       assert.equal(observer.hasOriginalResponse(excluded),false);
       assert.equal((await observer.original(excluded)).body_status,'not_recorded');
@@ -60,6 +75,6 @@ module.exports=async({page})=>{
   }finally{
     await observer.close();page.off('request',started);
     await page.evaluate(()=>{sampleNativeWorkspace.destroy();document.getElementById('sample-native-workspace').remove();});
-    await page.unroute('**/api/agent-workbench/link-file?*');
+    await page.unroute(fixturePattern);
   }
 };

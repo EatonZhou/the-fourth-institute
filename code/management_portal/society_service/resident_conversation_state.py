@@ -68,20 +68,33 @@ class ConversationProjection:
         payload_key: str,
     ) -> dict[str, Any] | None:
         stream_id = required_resident_id(resident_id)
-        encoded = compact_json(value)
-        stored = json_value(encoded)
+        # Capture the provenance on this event. Later opens or closes must not
+        # change the explanation when a client replays the original cursor.
+        closed_state = event_type == STATE_CHANGED and value.get("intake_state") == "closed"
+        resident_join = "JOIN residents r USING (resident_id)" if closed_state else ""
+        intake_columns = ", r.intake_open, r.intake_transition_id" if closed_state else ""
+
+        def event_value(row):
+            if closed_state and row is not None and row["intake_open"] is False:
+                from .resident_execution_gate import close_reason
+                return {**value, "execution_gate": {
+                    "state": "closed", "reason": close_reason(row["intake_transition_id"]),
+                }}
+            return value
 
         def write(connection: Any) -> dict[str, Any] | None:
             self.events.ensure_conversation(connection, stream_id)
             row = connection.execute(
-                f"SELECT cursor, {column} FROM conversation_states WHERE resident_id = %s",
+                f"SELECT c.cursor, c.{column}{intake_columns} FROM conversation_states c "
+                f"{resident_join} WHERE c.resident_id = %s",
                 (stream_id,),
             ).fetchone()
+            stored = event_value(row)
             if row is not None and json_value(row[column]) == stored:
                 return None
             connection.execute(
                 f"UPDATE conversation_states SET {column} = %s WHERE resident_id = %s",
-                (encoded, stream_id),
+                (compact_json(stored), stream_id),
             )
             if event_type in LIVE_EVENT_TYPES:
                 # Delivered on commit to every instance's event relay.
@@ -94,7 +107,7 @@ class ConversationProjection:
                 connection,
                 stream_id,
                 event_type,
-                {payload_key: copy.deepcopy(value)},
+                {payload_key: copy.deepcopy(stored)},
             )
 
         with self.events.protocol_scope(stream_id):
@@ -103,14 +116,14 @@ class ConversationProjection:
             # A changed/missing row still uses the authoritative write check.
             with self.state_store.database.read_current() as connection:
                 row = connection.execute(
-                    f"SELECT c.{column} FROM residents AS r "
+                    f"SELECT c.{column}{intake_columns} FROM residents AS r "
                     "LEFT JOIN conversation_states AS c ON c.resident_id = r.resident_id "
                     "WHERE r.resident_id = %s AND r.deleted_at IS NULL",
                     (stream_id,),
                 ).fetchone()
                 if row is None:
                     raise KeyError(stream_id)
-                if row is not None and json_value(row[column]) == stored:
+                if json_value(row[column]) == event_value(row):
                     return None
             event = self.state_store.database.write(write)
         return event

@@ -22,6 +22,9 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
       window.execute=async(instruction,args={},options={})=>{
         calls.push({instruction,args,options});
         if(instruction==='GetTemplate' && args.template_id===window.deferTemplateId) await new Promise(resolve=>window.releaseTemplate=resolve);
+        if(instruction==='GetTemplateCreatePreview' && window.holdCopyPreview && args.template?.title==='Workshop updated') {
+          await new Promise(resolve=>window.releaseCopyPreview=resolve);
+        }
         const data=await (await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();
         if(data.error)throw Object.assign(new Error(data.error.message),data.error);
         if(instruction==='GetTemplate') window.lastCompletedGet=args.template_id;
@@ -37,7 +40,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
       await chat.load();
     }, process.env.WORKSHOP_TEST_LINEAGE);
     assert.equal(await page.locator('#workshopError').isVisible(),false);
-    assert.equal(await page.locator('.workshopInfo').getAttribute('open'),null);
+    assert.equal(await page.locator('.workshopInfoOverlay').isVisible(),false);
     assert.equal(await page.locator('[data-graph-inspector]').isVisible(),false);
     const layout=await page.evaluate(()=>({canvas:document.querySelector('.workshopEditorContent').getBoundingClientRect().width,
       chat:document.querySelector('.workshopChatColumn').getBoundingClientRect().width,
@@ -76,6 +79,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     await library.locator('[data-template-id="'+await page.evaluate(()=>parameterRecipe)+'"]').dragTo(page.locator('.templateGraphCanvas'),{targetPosition:{x:250,y:200}});
     assert.equal(await page.evaluate(()=>workshop.template().parameters.find(parameter=>parameter.name==='rounds').default),4);
     // Save / Save / Save As call the real stores and keep personal toolbox ownership.
+    const saveStart=await page.evaluate(()=>calls.length);
     await page.locator('[data-meta="title"]').fill('Workshop saved');
     await page.locator('[data-workshop-save]').click();
     await page.waitForFunction(()=>workshop.template().template_id);
@@ -84,11 +88,30 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     await page.locator('[data-workshop-save]').click();
     await page.waitForFunction(()=>!workshop.dirty());
     assert.equal(await page.evaluate(()=>workshop.template().template_id),first);
+    // The re-opened editor also validates in the background. Let that preview
+    // complete while the distinct Save As preview is blocked before the RPC.
+    await page.evaluate(()=>{window.holdCopyPreview=true;});
     await page.locator('[data-action="copy"]').click();
+    await page.waitForFunction(()=>Boolean(window.releaseCopyPreview));
+    await page.locator('#templateWorkshop [data-preview-status][data-state="valid"]').waitFor({state:'attached'});
+    assert.equal(await page.evaluate(start=>calls.slice(start).filter(call=>call.instruction==='CreateTemplate').length,saveStart),1,'Save As waits for its preview');
+    await page.evaluate(()=>{window.holdCopyPreview=false;releaseCopyPreview();});
     await page.waitForFunction(old=>workshop.template().template_id!==old,first);
     assert.equal(await page.evaluate(()=>workshop.template().created_by),'sample_admin');
-    const validations=await page.evaluate(()=>calls.filter(call=>['CreateTemplate','UpdateTemplate'].includes(call.instruction)).map(call=>call.args.dry_run===true));
-    assert.ok(validations.includes(true)&&validations.includes(false));
+    const saves=await page.evaluate(start=>calls.slice(start),saveStart);
+    const writeNames=['CreateTemplate','UpdateTemplate','CreateTemplate'];
+    assert.deepEqual(saves.filter(call=>writeNames.includes(call.instruction)).map(call=>call.instruction),writeNames);
+    let previousWrite=-1;
+    for(const [index,name] of writeNames.entries()) {
+      const end=saves.findIndex((call,offset)=>offset>previousWrite && call.instruction===name);
+      const write=saves[end];
+      const preview=name==='CreateTemplate'?'GetTemplateCreatePreview':'GetTemplateUpdatePreview';
+      assert.equal(write.args.template.title,index===0?'Workshop saved':'Workshop updated');
+      assert.equal(write.args.template_id,index===1?first:undefined);
+      assert.ok(saves.slice(previousWrite+1,end).some(call=>
+        call.instruction===preview && JSON.stringify(call.args)===JSON.stringify(write.args)),`${name} must validate the same payload before writing`);
+      previousWrite=end;
+    }
     const resolved=await page.evaluate(()=>execute('ReadResource',{address:workshop.template().template_id}));
     assert.equal(JSON.parse(resolved.text).title,'Workshop updated');
     // Opening stays read-only; first conversation creates in the user's My Lineage.
@@ -101,16 +124,16 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     assert.equal(await page.evaluate(({lineage,builtin})=>LineageTemplateWorkshopChat.findAssistant(lineage,builtin),{lineage:graph.lineage,builtin}),assistant.resident_id);
     assert.ok(graph.lineage.function_blocks.some(block=>block.duty?.holder_id===assistant.resident_id&&block.duty?.category==='fixed'));
     await page.evaluate(()=>chat.prepare());
-    assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyTemplate'&&!call.args.dry_run).length),1);
-    assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='CreateDuty').length),1);
-    assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='UpdateDuty').length),0);
+    assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyTemplate'&&call.args.target.kind==='canvas').length),1);
+    assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyTemplate'&&call.args.target.kind==='resident').length),1);
+    assert.equal(await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyLineageChanges'&&call.args.duty_changes).length),0);
     assert.equal(await page.evaluate(()=>chat.context().resources[0].address),await page.evaluate(()=>workshop.template().template_id));
     await page.evaluate(()=>chatOptions.submissionContext());
     // Read a real workspace file, and preserve local changes when the user chooses so.
     await page.locator('[data-meta="title"]').fill('My local work');
     await page.evaluate(async()=>{
       const payload={...workshop.template(),title:'Assistant candidate'};
-      await execute('CreateTemplate',{template:LineageTemplateWorkshopDraft.payload(payload),dry_run:true});
+      await execute('GetTemplateCreatePreview',{template:LineageTemplateWorkshopDraft.payload(payload)});
       await execute('UpdateWorkspaceFile',{address:chat.context().context_text.split('工作区文件地址：')[1],content:JSON.stringify(payload)});
     });
     const decline=page.evaluate(()=>chat.readDraft()); decline.catch(()=>{});
@@ -197,6 +220,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
         assert.equal(await page.locator('[data-meta="title"]').inputValue(),'Keep editing while loading');
       }
       if(kind==='family_duty') {
+        await page.locator('[data-recipe-parameters]').click();
         await page.locator('[data-body-field="interval_seconds"]').fill('1800');
         await page.locator('[data-body-field="guide"]').fill('Review only completed business work.');
         await page.locator('[data-workshop-save]').click();
@@ -223,7 +247,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     // The real lineage listing captured before My Lineage exists disables Chat
     // and prepare cannot create in the source graph as a fallback.
     await page.evaluate(async()=>{
-      window.noPersonalBefore=calls.filter(call=>['ApplyTemplate','CreateDuty'].includes(call.instruction)).length;
+      window.noPersonalBefore=calls.filter(call=>['ApplyTemplate','ApplyLineageChanges'].includes(call.instruction)).length;
       window.chat=LineageTemplateWorkshopChat.mount({root:document.querySelector('#templateWorkshop'),workshop,execute,
         listLineages:()=>fetch('/without-personal').then(response=>response.json())});
       await chat.load();
@@ -231,7 +255,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     assert.ok(await page.locator('#workshopChat').innerText().then(text=>text.includes('当前用户没有 My Lineage')));
     assert.equal(await page.evaluate(async()=>(await chatOptions.resolveResident()).chat_workspace.composer.can_send),false);
     await assert.rejects(page.evaluate(()=>chat.prepare()),/当前用户没有 My Lineage/);
-    assert.equal(await page.evaluate(()=>calls.filter(call=>['ApplyTemplate','CreateDuty'].includes(call.instruction)).length),await page.evaluate(()=>noPersonalBefore));
+    assert.equal(await page.evaluate(()=>calls.filter(call=>['ApplyTemplate','ApplyLineageChanges'].includes(call.instruction)).length),await page.evaluate(()=>noPersonalBefore));
     // Real package and Workbench lifecycle, with the production Lineage editor
     // descriptor: split, tab, focus, close guard and persisted binding restore.
     await page.evaluate(async templateId=>{
@@ -301,6 +325,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     await entry.click();
     await page.evaluate(()=>cards.getPanel('workshop').ready);
     assert.equal(await page.evaluate(()=>cards.getPanel('workshop').target().lineage_id),process.env.WORKSHOP_TEST_LINEAGE);
+    await active.locator('[data-template-id="workshop_loop"]').click();
     await active.locator('[data-meta="title"]').fill('Component draft');
     await page.locator('.portalWorkbenchCustomizeButton').click();
     await page.locator('[data-workbench-panel-toggle="workshop"]').uncheck();
@@ -317,7 +342,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     await entry.click();
     await page.evaluate(()=>cards.getPanel('workshop').ready);
     assert.equal(await page.evaluate(()=>Boolean(cards.getPanel('workshop').target().template_id)),false);
-    assert.equal(await active.locator('[data-workshop-save]').isEnabled(),true);
+    assert.equal(await active.locator('[data-workshop-save]').isDisabled(),true);
     assert.deepEqual(errors,[]);
     await require('./duty_workshop.browser.cjs')(page);
     await require('./effect_workshop.browser.cjs')(page);

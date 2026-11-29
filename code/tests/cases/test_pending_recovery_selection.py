@@ -1,4 +1,7 @@
-"""Recovery discovery reads owned pending records, never idle aggregates."""
+"""Recovery discovery reads owned pending records, never idle aggregates.
+
+:module: platform.core
+"""
 import json
 import threading
 
@@ -55,6 +58,8 @@ def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store,
                 VALUES('path',%s,'event','event','source','timer','timer',%s,'{}','active')""", (LINEAGE, AT))
         else:
             table = "context_absorption_work"
+            from management_common.directory_dependencies import prepare_write
+            prepare_write(c)
             c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES('node',%s,'seed')", (LINEAGE,))
             c.execute("""INSERT INTO lineage_edges(edge_id,lineage_id,edge_type,source_node_id,target_node_id)
                          VALUES('edge',%s,'absorption','node','node')""", (LINEAGE,))
@@ -73,6 +78,8 @@ def test_bootstrap_finds_new_timer_but_ignores_paused_sources_and_periodic_recov
     """启动发现新定时器且周期恢复跳过暂停源的观察工作"""
     with store.database.transaction() as c:
         for identifier, source in ((LINEAGE, "enabled"), (OTHER, "paused")):
+            from management_common.directory_dependencies import prepare_write
+            prepare_write(c)
             c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES(%s,%s,'event_source')", (source, identifier))
             c.execute("INSERT INTO lineage_components(node_id,config_json) VALUES(%s,%s)",
                       (source, json.dumps({"event_type": "time.reached"})))
@@ -150,6 +157,8 @@ def test_resident_preparation_and_unacknowledged_terminal_work_are_candidates(tm
     store = _repository(tmp_path).state_store
     add_lineage(store, LINEAGE)
     with store.database.transaction() as c:
+        from management_common.directory_dependencies import prepare_write
+        prepare_write(c)
         c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES(%s,%s,'resident')", (RESIDENT, LINEAGE))
     monkeypatch.setattr(resident_catalog.get_catalog(), "all",
                         lambda *_: pytest.fail("Recovery loaded idle Residents"))

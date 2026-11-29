@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 77
+  number: 79
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T03:49:10Z"
+  updated_at: "2026-11-29T10:51:16Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -81,8 +81,8 @@ links:
 | `GetProviderAccountSetup` | 否 | 读取运行环境、授权、模型与声明能力 | 对“共享”有 @viewer |
 | `GetProviderAccountConfiguration` | 否 | 读取 Provider 声明的账号原生配置摘要与版本；声明支持时按需检查定义的持久会话引用 | 对“共享”有 @admin |
 | `UpdateProviderAccountConfiguration` | 是 | 按 Provider 声明的原生配置 schema 条件更新账号配置，不重启或改写已有会话 | 对“共享”有 @admin |
-| `CheckProviderAccount` | 是 | 通过 ExecutionService 提交最小模型回复测试 | 对“共享”有 @admin |
-| `GetProviderAccountCheck` | 否 | 读取测试结果与配置有效性 | 对“共享”有 @admin |
+| `CheckProviderAccount` | 是 | 通过 ExecutionService 提交最小模型回复测试 | 对“共享”有 @viewer |
+| `GetProviderAccountCheck` | 否 | 读取测试结果与配置有效性 | 对“共享”有 @viewer |
 | `ListProviders` | 否 | 列出 Provider、账号种类、能力与运行时状态 | 对“共享”有 @viewer |
 | `RegisterProviderAccount` | 是 | 登记执行账号并创建 Provider 目录与服务 | 对“共享”有 @admin |
 | `UpdateProviderAccountRegistration` | 是 | 修改执行账号的登记 | 对“共享”有 @admin |
@@ -196,9 +196,9 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 
 **修改一个执行账号的调度设置。**
 
-- 参数：`account_id`、`max_concurrency`（可选，整数 2–256，省略时保留当前并发）、`dispatch_interval_min_seconds` 与 `dispatch_interval_max_seconds`（0–3600 秒，最大值不小于最小值）、`close_threshold_percent`（可选，额度进入该阈值时自动关闭该账号上 Resident 的接单）。余额型账号使用 `close_threshold_amount`（可选，余额低于这个原币金额时关闭接单）。另接受 `allow_credits`（可选 bool，默认 false，省略保留；仅 Codex 订阅账号可开启），派发间隔仍须同时提交最小值和最大值。既有并发 1 可继续使用，显式提交 1 会被拒绝。
-- 结果：`settings` 为保存后的调度设置，包含 `allow_credits`、`credits_supported`、操作者与更新时间。ListProviderAccounts 的设置及 Home 摘要同步这两个字段。账号级允许只在阈值 0 且已认证新鲜正 credits/unlimited 时解除原生耗尽自动暂停；原 used_up 事实、人工 Closed、正阈值及旧 Session scoped 授权保留。详见 decision_d40f59f5508f。
-- 设置从下一次派发开始生效，不中断正在执行的工作。
+- 参数：`account_id`、`max_concurrency`（可选，整数 2–256，省略时保留当前并发）、`dispatch_interval_min_seconds` 与 `dispatch_interval_max_seconds`（0–3600 秒，最大值不小于最小值）、`close_threshold_percent`（可选，有效额度严格低于正阈值时自动关闭该账号上 Resident 的接单）。余额型账号使用 `close_threshold_amount`（可选，余额低于这个原币金额时关闭接单）。另接受 `allow_credits`（可选 bool，默认 false，省略保留；仅 Codex 订阅账号可开启），派发间隔仍须同时提交最小值和最大值。既有并发 1 可继续使用，显式提交 1 会被拒绝。
+- 结果：`settings` 为保存后的调度设置，包含 `allow_credits`、`credits_supported`、操作者与更新时间。ListProviderAccounts 的设置及 Home 摘要同步这两个字段。支持账号允许 credits、原生额度确已耗尽且有有效认证及正 credits/unlimited 观测时，可免于观察者的阈值关闭；used_up 如实记录，人工 Closed 与 Session scoped 授权各自保留。详见 decision_d40f59f5508f。
+- 更新保存在对应账号的容量键。容量与间隔用于后续派发；阈值和偏好由后台观察者消费。两者均不打断在途执行。
 
 ### 账号登记、登录与 Backend 角色
 
@@ -226,6 +226,8 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 
 
 接入流程先调用 `GetProviderAccountSetup(account_id)`，分别展示运行环境、授权状态、模型目录与声明的工具能力。运行时的安装与准备由系统脚本 `install_provider_runtime`（参数 `provider`，由真实调用者经固定 Portal 运维 Lineage 的 `RunScript` 运行并返回 `preparation`，见 decision_5ff0cb51ed84）完成：复用已安装程序，缺失时通过运行时 owner 准备，脚本在本次运行内等待结果，状态不是 `ready`、`pending` 或 `busy` 时以失败结束；状态也可从 `ListProviders` 或 `GetProviderAccountSetup` 观察。`CheckProviderAccount(account_id, model?)` 创建普通持久 Execution，返回 execution_id；`GetProviderAccountCheck(account_id, execution_id)` 只读取调用者可访问的执行，核对账号、登记与模型 API 版本、完成状态和预期回复。测试不调用工具，不能据此宣称工具已实测。UpdateBackendRole 可带 `verification_execution_id`；接入页面必须带此回执，只有匹配当前账号与模型的成功测试才能完成默认设置。已有高级角色编辑保持可用。
+
+已配置且启用账号的最小探针及本人探针结果读取属于账号使用，默认要求共享 @viewer；结果 owner 继续核对真实调用者、账号、登记与模型 API 版本和执行终态。账号原生配置读取/修改、登记与登录仍要求共享 @admin。探针处理器仅在当前调用者具备 UpdateProviderAccountConfiguration 权限时执行既有服务启动或原生配置刷新；普通使用者不触发这些管理动作。运行环境未准备、账号禁用、目录或实际执行失败仍返回真实失败，不伪造就绪或测试通过。
 
 ### `GetUsage`
 

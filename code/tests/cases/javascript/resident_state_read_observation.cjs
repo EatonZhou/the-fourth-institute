@@ -89,7 +89,7 @@ test('Mailbox Todo provenance records its own visible/timer reads without extra 
     assert.equal(f.receipts[i].reader_id, 'mailbox-todos-1');
     assert.equal(f.receipts[i].consumer, 'mailbox_todos');
     assert.equal(f.receipts[i].transport_id, f.calls[i].headers['X-Portal-Request-ID']);
-    assert.deepEqual(f.calls[i].body.arguments, {user_id: 'private-todo-user'});
+    assert.deepEqual(f.calls[i].body.arguments, {user_id: 'private-todo-user', resource_type: 'mailbox_todo', limit: 500});
   }
   todos.setView({visible: false, active: false});
   timer.callback(); w.dispatchEvent(new w.Event('focus')); await tick();

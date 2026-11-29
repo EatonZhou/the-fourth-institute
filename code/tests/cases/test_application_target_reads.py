@@ -1,4 +1,7 @@
-"""Application configuration readers remain usable across owner migrations."""
+"""Application configuration readers remain usable across owner migrations.
+
+:module: platform.core
+"""
 import secrets
 
 import pytest
@@ -39,6 +42,12 @@ def test_readers_use_their_columns_without_global_schema_gates(configuration):
 
     with configuration.transaction() as connection:
         LineageDataStore._initialize(connection)
+        # Opening a target-only store must not manufacture graph or roster data.
+        assert connection.execute("""
+            SELECT count(*) AS found FROM information_schema.tables
+            WHERE table_schema=current_schema() AND table_name IN
+                ('function_blocks', 'function_block_duties', 'families', 'facade_members')
+        """).fetchone()["found"] == 0
     assert targets.lineage("tau") == "lineage_111111111111"
     assert targets.resource_chat_lineage("article") == "lineage_111111111111"
     expected = {"resident_id": "resident_111111111111", "lineage_id": "lineage_111111111111"}

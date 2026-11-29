@@ -74,22 +74,18 @@ def test_family_switching_stays_among_subscriptions_unless_a_kind_is_allowed():
     assert pick([source, api]) == "codex_api"
 
 
-def test_reserve_targets_require_weekly_above_five_or_a_funded_metered_agent():
-    """Family 周额度预防与监督
-
-    :design: decision_44cf587c1721
-    """
-    candidates = [_account("one", 4), _account("two", 5), _account("three", 50, fresh=False),
+def test_peer_selection_accepts_unknown_and_zero_quota_with_free_capacity():
+    """换号使用配置兼容性、空位及已尝试账号记录。"""
+    candidates = [_account("one", 4), _account("two", 0), _account("three", 50, fresh=False),
                   _account("four", 45), _account("claude_one", 80, provider="claude")]
-    assert accounts_policy.fallback_account(candidates, "codex", "one", [])["backend_route_id"] == "four"
-    assert accounts_policy.fallback_account(candidates, "codex", "one", ["codex_four"])["backend_route_id"] == "two"
-    assert accounts_policy.fallback_account(candidates, "codex", "one", ["codex_four", "codex_two"], priority=["claude:subscription_login"])["provider"] == "claude"
-    metered = {"provider": "claude", "account_id": "deepseek_primary", "backend_route_id": "deepseek_primary",
-               "quota_reserve": {"status": "available", "fresh": True, "remaining": 15,
-                                 "remaining_balance": 15, "currency": "CNY"}}
-    assert accounts_policy.sufficient_reserve(metered)
-    metered["quota_reserve"].pop("currency")
-    assert not accounts_policy.sufficient_reserve(metered)
+    # Give the high-quota peer no slots; the unknown peer is next in ID order.
+    candidates[3].update(max_concurrency=1, active_count=1)
+    pick = lambda tried: accounts_policy.fallback_account(
+        candidates, "codex", "one", tried, priority=["claude:subscription_login"])["account_id"]
+    assert pick([]) == "codex_three"
+    assert pick(["codex_three"]) == "codex_two"
+    assert pick(["codex_three", "codex_two"]) == "claude_claude_one"
+
 
 
 @pytest.fixture
@@ -141,90 +137,27 @@ def switching_family(quota_family, monkeypatch):
     return f
 
 
-def test_missing_bound_account_wait_does_not_erase_quota_incident_or_choose_another_account(switching_family):
-    """账号缺失保留原绑定和额度事故，恢复账号仍受原额度保护。"""
-    f = switching_family
-    record = _record(f.steward)
-    store = family_quota.get_lineage_data_store().family_quota_migrations
-    incident = {"epoch": "existing-window", "attempts": 1, "tried_accounts": ["codex_two"],
-                "status": "unavailable", "reason": "quota incident"}
-    with store.transaction(record["lineage_id"], f.steward) as state:
-        state.update(incident)
-    assert family_quota.ensure_role_reserve(record, [f.accounts[1]])
-    assert family_quota.role_migration(record) == incident
-    assert _record(f.steward)["backend_route_id"] == "one"
-    assert family_quota.role_availability(_record(f.steward), execution_gate=f.gate)["status"] == "unavailable"
-    # Recovering a route with stale quota must not release its old incident.
-    f.gate.update(state='unknown', reason='quota_recovery_unconfirmed')
-    assert family_quota.ensure_role_reserve(record, [_account("one", 90, fresh=False)])
-    assert family_quota.role_migration(record) == incident
-    # A fresh percentage alone cannot release the Scheduler's unknown gate.
-    assert family_quota.ensure_role_reserve(record, [_account("one", 90)])
-    assert family_quota.role_migration(record) == incident
-    f.gate.update(state='open', reason='')
-    assert not family_quota.ensure_role_reserve(record, [_account("one", 90)])
-    assert family_quota.role_migration(record) == {}
-
-
-@pytest.mark.parametrize("migration,mode,blocked", [
-    ({"source_account": "codex_previous"}, "fixed", False),
-    ({"epoch": "codex_previous:[]:automatic-handoff"}, "fixed", False),
-    ({"source_account": "codex_previous", "epoch": "antigravity_current:[]:automatic-handoff"}, "fixed", False),
-    ({"source_account": "antigravity_current"}, "fixed", True),
-    ({"epoch": "antigravity_current:[]:automatic-handoff"}, "fixed", True),
-    ({"epoch": "unrecognized-legacy-epoch"}, "fixed", True),
-    ({}, "fixed", True),
-    ({"source_account": "codex_previous"}, "auto", False),
-])
-def test_fixed_account_unknown_quota_does_not_inherit_another_accounts_incident(monkeypatch, migration, mode, blocked):
-    """Manual rebinding scopes old quota failures, preserving same-account protection."""
-    from copy import deepcopy
+@pytest.mark.parametrize("gate", [{"state": "unknown", "reason": "quota_unknown"},
+                                  {"state": "closed", "reason": "quota_used_up"}])
+def test_open_role_availability_ignores_historical_quota_incidents(monkeypatch, gate):
     from management_portal.society_service import resident_work_recovery
 
-    record = {"resident_id": "resident_111111111111", "lineage_id": "lineage_111111111111",
-              "execution_settings": {"account_selection": mode}}
-    job = {"execution_id": "execution-original", "user_message_id": "input-original"}
-    state = {**migration, "status": "unavailable", "attempts": 2, "pending_restart": None}
-    before = deepcopy((record, job, state))
-    monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda _: True)
-    monkeypatch.setattr(resident_execution_work, "read", lambda _: job)
-    monkeypatch.setattr(family_quota, "role_migration", lambda _: state)
     monkeypatch.setattr(resident_record_domain, "resident_intake_state", lambda _: "open")
     monkeypatch.setattr(resident_work_recovery, "latest_failed_input", lambda _: {})
-    monkeypatch.setattr(family_quota, "get_lineage_data_store", lambda: pytest.fail("no migration writes"))
-    # Incident scope is a read projection. Switching policy now consumes the
-    # authoritative Scheduler gate rather than a stale monitor percentage.
-    gate = {"state": "open", "account_id": "antigravity_current"}
-    status = family_quota.role_availability(record, execution_gate=gate)['status']
-    assert (status == 'unavailable') is blocked
-    gate.update(state='unknown', reason='quota_recovery_unconfirmed')
-    assert family_quota.role_availability(record, execution_gate=gate)['status'] != 'available'
-    assert (record, job, state) == before
-
-
-@pytest.mark.parametrize("source", [{"source_account": "codex_previous"},
-                                  {"epoch": "codex_previous:[]:automatic-handoff"}])
-def test_rebound_account_projection_scopes_old_failure_but_keeps_current_account_wait(monkeypatch, source):
-    from management_portal.society_service import resident_work_recovery
-
-    state = {**source, "status": "unavailable", "switch_reason": "migration_failed", "reason": "old failure"}
-    monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda _: True)
-    monkeypatch.setattr(family_quota, "role_migration", lambda _: state)
-    monkeypatch.setattr(resident_record_domain, "resident_intake_state", lambda _: "open")
-    monkeypatch.setattr(resident_work_recovery, "latest_failed_input", lambda _: {})
-    gate = {"state": "open", "account_id": "antigravity_current"}
-    assert family_quota.quota_switch_state({}, execution_gate=gate)["state"] == "ready"
-    assert family_quota.role_availability({}, execution_gate=gate)["status"] == "available"
-    state["account_wait"] = "current account missing"
-    assert family_quota.role_availability({}, execution_gate=gate)["reason"] == "current account missing"
-    assert state["reason"] == "old failure"
+    monkeypatch.setattr(family_quota, "role_migration", lambda _: pytest.fail("no preflight ledger read"))
+    record = {"backend_route_id": "one"}
+    assert family_quota.role_availability(record, execution_gate=gate)["status"] == "available"
 
 
 def test_low_weekly_request_relays_original_content_once(quota_family):
-    """Family 按原作者和请求身份直交，额度留给执行调度判断。"""
+    """Family 周额度预防与监督
+
+    :design: decision_44cf587c1721
+    """
     f = quota_family
     repo = resident_conversation_stream.get_repository()
     result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
+    assert resident_execution_work.read(_record(f.steward)) == {}
     assert result["status"] == "relayed"
     original = repo.message(f.facade, f.message)
     delivered = repo.message(f.member, result["message_id"])
@@ -408,60 +341,6 @@ def test_answer_and_organization_requests_can_reach_own_steward(quota_family, ty
         assert family_facade.relay_links(facade)[answer]["resident_id"] == f.member
 
 
-@pytest.mark.parametrize("weekly,gate_state,should_migrate", [(4, 'open', False), (5, 'closed', True), (6, 'open', False)])
-def test_platform_migrates_steward_before_execution_at_or_below_five(switching_family, monkeypatch, weekly, gate_state, should_migrate):
-    """执行门禁确认额度关闭才切换；低百分比的开放门禁不触发。
-
-    :design: decision_44cf587c1721
-    """
-    f = switching_family
-    f.accounts[0] = _account("one", weekly)
-    f.gate['state'] = gate_state
-    resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-    calls = []
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: calls.append((args, kwargs)))
-    before = _record(f.steward)
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts) == should_migrate
-    assert _record(f.steward) == before
-    if should_migrate:
-        migration = family_quota.role_migration(before)
-        assert migration["attempts"] == 1 and migration["pending_restart"] is None
-        assert "family_quota_migration" not in before
-        assert calls[0][0][2]["target_account"] == "two"
-        assert calls[0][0][2]["context_strategy"] == "preserve"
-        assert calls[0][1]["portal_reason"] == "quota_switch"
-        assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-        assert len(calls) == 1
-    else:
-        assert calls == []
-
-
-@pytest.mark.parametrize("human_initiator", [True, False])
-def test_steward_without_a_safe_target_retains_work_and_notifies_once(switching_family, monkeypatch, human_initiator):
-    """Family 周额度预防与监督
-
-    :design: decision_44cf587c1721
-    """
-    f = switching_family
-    from management_common.principal import message_origin
-    from management_portal.society_service.family_owners import register_familizer
-    register_familizer(f.facade, 'family-creator')
-    job = {"input_message": {"origin": message_origin(f.facade, initiated_by=ACTOR if human_initiator else f.member)}}
-    monkeypatch.setattr(resident_execution_work, "read", lambda _: job)
-    f.accounts[:] = [_account("one", 0), _account("two", 0)]
-    resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-    notices = []
-    monkeypatch.setattr(lineage_human_notifications, "create_notification", lambda *args, **kwargs: notices.append(kwargs))
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: pytest.fail("unsafe target"))
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    record = _record(f.steward)
-    with family_quota.get_lineage_data_store().family_quota_migrations.transaction(record['lineage_id'], record['resident_id']) as migration:
-        migration["checked_at"] = 0
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    assert len(notices) == 1
-    assert notices[0]["recipients"] == ["family-creator"]
-
-
 def test_blocked_steward_recovery_notifies_only_the_failed_inputs_human(quota_family, monkeypatch):
     """steward 恢复受阻仅通知失败输入的人类发起者
 
@@ -482,114 +361,6 @@ def test_blocked_steward_recovery_notifies_only_the_failed_inputs_human(quota_fa
     assert notices == []  # No recorded creator: never substitute the latest sender.
 
 
-def test_proactive_migration_intent_survives_interruption(switching_family, monkeypatch):
-    """Family 周额度预防与监督
-
-    :design: decision_44cf587c1721
-    """
-    f = switching_family
-    resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-    calls = []
-    def restart(*args, **kwargs):
-        calls.append(args[2])
-        if len(calls) == 1:
-            raise RuntimeError("service interrupted")
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
-    with pytest.raises(RuntimeError):
-        family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    record = _record(f.steward)
-    with family_quota.get_lineage_data_store().family_quota_migrations.transaction(record['lineage_id'], record['resident_id']) as migration:
-        migration["checked_at"] = 0
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    assert calls[0] == calls[1]
-    assert family_quota.role_migration(_record(f.steward))["attempts"] == 1
-    assert "family_quota_migration" not in _record(f.steward)
-
-
-@pytest.mark.parametrize("failure", [ValueError("invalid native context"),
-                                    PermissionError("context access denied")])
-def test_proactive_migration_rejection_is_durable_and_visible(switching_family, monkeypatch, failure):
-    """确定性迁移拒绝不能无限重试，也不能把等待投影成可用。
-
-    :design: decision_a64b3ea2c3c5
-    """
-    f = switching_family
-    resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-    calls = []
-
-    def restart(*args, **kwargs):
-        calls.append(args[2])
-        raise failure
-
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    current = _record(f.steward)
-    migration = family_quota.role_migration(current)
-    assert migration["pending_restart"] is None
-    assert migration["switch_reason"] == "migration_failed"
-    assert migration["source_account"] == "codex_one"
-    with family_quota.get_lineage_data_store().family_quota_migrations.transaction(current["lineage_id"], f.steward) as state:
-        state["checked_at"] = 0
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    assert len(calls) == 1
-    assert _record(f.steward)["backend_route_id"] == "one"
-    projected = family_quota.quota_switch_state(current, execution_gate={"state": "open", "account_id": "codex_one"})
-    assert projected["state"] == "manual_required"
-    assert projected["reason"] == "migration_failed"
-    # A stale source receipt cannot block a different binding.
-    assert family_quota.quota_switch_state(current, execution_gate={"state": "open", "account_id": "codex_two"})["state"] == "ready"
-    # An explicit choice to keep the source disables the preventive blocker.
-    current["execution_settings"]["auto_switch_on_quota"] = False
-    assert not family_quota.ensure_role_reserve(current, f.accounts)
-    assert family_quota.quota_switch_state(current, execution_gate={"state": "open", "account_id": "codex_one"})["state"] == "disabled"
-
-
-def test_proactive_migration_admitted_operation_retains_its_intent(switching_family, monkeypatch):
-    """提交后的异常不能抢走生命周期补偿与恢复所有权。
-
-    :design: decision_a64b3ea2c3c5
-    """
-    f = switching_family
-    resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-    calls = []
-
-    def restart(rid, actor, payload, **kwargs):
-        calls.append(payload["idempotency_key"])
-        current = _record(rid)
-        current["session_restart"] = {"request_id": payload["idempotency_key"], "status": "accepted"}
-        resident_record_domain.save_resident_record(current)
-        raise ValueError("error after lifecycle admission")
-
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    migration = family_quota.role_migration(_record(f.steward))
-    assert migration["pending_restart"]["target_account"] == "two"
-    assert migration["pending_restart"]["idempotency_key"] == calls[0]
-    assert migration.get("switch_reason") != "migration_failed"
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    assert len(calls) == 1
-
-
-@pytest.mark.parametrize("boundary", ["family_paused", "executing", "stopped"])
-def test_steward_reserve_preserves_manual_boundaries_and_an_admitted_turn(quota_family, monkeypatch, boundary):
-    """Family 周额度预防与监督
-
-    :design: decision_44cf587c1721
-    """
-    f = quota_family
-    if boundary == "family_paused":
-        resident_input_queue_domain.commit_resident_intake_state(_record(f.facade), "closed")
-    else:
-        resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-        monkeypatch.setattr(resident_execution_work, "read", lambda _: {
-             "execution_id": "execution_running" if boundary == "executing" else "",
-            "stop_requested_at": "2026-10-07T00:00:00Z" if boundary == "stopped" else "",
-         "submitted_at": "2026-10-14T00:00:00Z"})
-        monkeypatch.setattr(resident_execution_work, "is_active", lambda _: True)
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: pytest.fail("must preserve boundary"))
-    assert not family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-
-
 def test_facade_quota_release_lets_steward_run_on_credits_without_a_safe_account(switching_family, monkeypatch):
     """门面人工放行后 steward 在额度用完的账号上继续运行
 
@@ -608,34 +379,29 @@ def test_facade_quota_release_lets_steward_run_on_credits_without_a_safe_account
     monkeypatch.setattr(execution_port, "configure_binding_quota_overrides", confirm_release)
     monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: pytest.fail("no safe target"))
     monkeypatch.setattr(lineage_human_notifications, "create_notification", lambda *args, **kwargs: None)
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
+    family_quota.restore_role_intakes([_record(f.steward)])
 
     facade = _record(f.facade)
     facade["quota_reserve_override"] = {"binding_id": resident_backend.execution_binding_id(facade), "enabled": True, "revision": 3}
     resident_record_domain.save_resident_record(facade, commit_configuration=True)
-    assert not family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
+    family_quota.restore_role_intakes([_record(f.steward)])
     steward_policy = {"binding_id": f"resident:{f.steward}", "enabled": True, "revision": 1}
     assert _record(f.steward)["quota_reserve_override"] == steward_policy
     assert synced == [steward_policy]
     assert not family_quota.role_migration(_record(f.steward)).get("status")
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts) is False
+    family_quota.restore_role_intakes([_record(f.steward)])
     assert synced == [steward_policy]  # Already following: no new revision.
 
     facade = _record(f.facade)
     facade["quota_reserve_override"] = {**facade["quota_reserve_override"], "enabled": False, "revision": 4}
     resident_record_domain.save_resident_record(facade, commit_configuration=True)
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
+    family_quota.restore_role_intakes([_record(f.steward)])
     assert synced[-1] == {"binding_id": f"resident:{f.steward}", "enabled": False, "revision": 2}
 
 
-@pytest.mark.parametrize("choice", ["用当前账号的 credits 继续", "等额度重置", "recovered"])
-def test_role_without_a_safe_account_asks_the_facade_managers(switching_family, monkeypatch, choice):
-    """内部角色找不到安全账号时在门面对话中询问管理者
-
-    steward 额度确认不足且没有可接替的账号时，门面在自己的对话里发一组问题（credits 继续 / 等重置 /
-    补账号），每个额度周期一次。回答留在门面、不交给 Router；选择 credits 继续即对门面人工放行，
-    steward 跟随放行运行；账号恢复后未回答的问题关闭。
-    """
+@pytest.mark.parametrize("choice", ["用当前账号的 credits 继续", "等额度重置"])
+def test_facade_accepts_answers_to_historical_role_quota_question(switching_family, monkeypatch, choice):
+    """历史额度问题的回答沿原会话交付。"""
     from management_common.async_questions import question_answer_id, question_set
     from management_portal.society_service.family_owners import register_familizer
     from tests.cases.isa_test_support import run
@@ -651,24 +417,13 @@ def test_role_without_a_safe_account_asks_the_facade_managers(switching_family, 
     monkeypatch.setattr(execution_port, "configure_binding_quota_overrides", configure_release)
     monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: pytest.fail("no safe target"))
     monkeypatch.setattr(lineage_human_notifications, "create_notification", lambda *args, **kwargs: None)
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    state = family_quota.role_migration(_record(f.steward))
-    asked = state["question_message_id"]
-    assert state["question_facade_id"] == f.facade
+    from management_portal.society_service import family_role_quota_questions as legacy, outward_messages
+    asked = "msg_" + "7" * 32
+    outward_messages.post_platform_notice(
+        f.facade, [ACTOR], "历史额度问题", message_id=asked,
+        business_ref=f"{legacy.BUSINESS_REF}/{f.steward}",
+        questions=[{"title": "这个 Family 接下来怎么办？", "options": [legacy.CONTINUE, legacy.WAIT, legacy.ADD_ACCOUNT]}])
     questions = question_set(repo.message(f.facade, asked))
-    assert questions["questions"][0]["options"] == ["用当前账号的 credits 继续", "等额度重置", "我去补账号"]
-    # Once per quota window.
-    with family_quota.get_lineage_data_store().family_quota_migrations.transaction(_record(f.steward)['lineage_id'], f.steward) as migration:
-        migration["checked_at"] = 0
-    assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-    assert [m["message_id"] for m in repo.read_messages(f.facade) if question_set(m)] == [asked]
-
-    if choice == "recovered":
-        f.accounts[:] = [_account("one", 60), _account("two", 5)]
-        f.gate.update(state="open", reason="")
-        assert not family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
-        assert repo.question_set_state(f.facade, asked) == "closed"
-        return
     answer_id = question_answer_id(f.facade, asked)
     assert questions["answer_message_id"] == answer_id
     receipt = run("DeliverMessage", {"resident_id": f.facade, "message": {"message_id": answer_id, "content_parts": [
@@ -686,10 +441,8 @@ def test_role_without_a_safe_account_asks_the_facade_managers(switching_family, 
     released = resident_record_domain.resident_quota_override(_record(f.facade)).get("enabled") is True
     if choice == "等额度重置":
         assert not released and "保持等待" in text
-        assert family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
     else:
         assert released and "已对门面人工放行" in text
-        assert not family_quota.ensure_role_reserve(_record(f.steward), f.accounts)
 
 
 @pytest.mark.parametrize("remaining,short,fresh,expected", [
@@ -709,17 +462,6 @@ def test_invalid_and_stale_observations_are_not_exhaustion():
         assert accounts_policy.reserve_remaining(account) is None
     assert accounts_policy.reserve_remaining({"quota_reserve": {"fresh": True, "remaining": 0}}) == 0
     assert accounts_policy.reserve_remaining({"quota_reserve": {"fresh": False, "remaining": 0}}) is None
-
-
-def test_role_intake_reopens_even_when_account_service_is_down(switching_family, monkeypatch):
-    f = switching_family
-    def unavailable():
-        raise RuntimeError("account service unavailable")
-    monkeypatch.setattr(execution_port, "service", unavailable)
-    family_quota.reconcile_role_reserves([_record(f.steward)])
-    assert _record(f.steward)["intake_open"] is True
-    assert not (_record(f.steward).get("quota_reserve_override") or {}).get("enabled")
-    assert not family_quota.role_migration(_record(f.steward)).get("owner_notified")
 
 
 def test_wait_migration_preserves_a_steward_input_that_has_not_entered_execution(monkeypatch):
@@ -863,33 +605,6 @@ def test_a_notice_names_no_member_and_a_relay_still_needs_one(quota_family):
     assert resident_conversation_stream.get_repository().input_state(f.facade, f.message)["state"] == "queued"
 
 
-def test_ordinary_resident_automatic_selection_preserves_context_and_fixed_waits(team, monkeypatch):
-    """The unified policy applies to ordinary Residents without requiring a Family."""
-    from management_portal.society_service import resident_restart_domain
-    record = dict(team.source)
-    record.update(backend='codex', backend_route_id='one', family={},
-                  execution_settings={'account_selection': 'auto', 'auto_switch_on_quota': True, 'model': 'same-model'})
-    resident_input_queue_domain.commit_resident_intake_state(record, 'open')
-    monkeypatch.setattr(resident_record_domain, 'find_resident', lambda _: record)
-    from management_portal.society_service import resident_backend
-    monkeypatch.setattr(resident_backend, 'session_record', lambda _: {'backend_route_id': 'one', 'backend_session_id': 'existing'})
-    one, two = _account('one', 0), _account('two', 80)
-    one['quota_reserve']['used_up'] = True
-    two['selection_catalog'] = {'fresh': True, 'models': ['same-model']}
-    monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(
-        binding_quota_states=lambda bindings: {key: {'state': 'closed', 'reason': 'quota_used_up',
-            'account_id': 'codex_one'} for key in bindings}))
-    calls = []
-    monkeypatch.setattr(resident_restart_domain, 'restart_resident_session', lambda *a, **k: calls.append(a[2]))
-    assert family_quota.ensure_role_reserve(record, [one, two])
-    assert len(calls) == 1 and calls[0]['context_strategy'] == 'preserve'
-    assert calls[0]['target_account'] == 'two'
-    record['execution_settings']['account_selection'] = 'fixed'
-    record['execution_settings']['auto_switch_on_quota'] = False
-    assert not family_quota.ensure_role_reserve(record, [one, two])
-    assert len(calls) == 1
-
-
 @pytest.mark.parametrize("resident_kind", ["steward", "spare"])
 @pytest.mark.parametrize("inherit_role", [False, True])
 def test_automatic_api_without_balance_resumes_original_input(quota_family, monkeypatch, resident_kind, inherit_role):
@@ -930,9 +645,9 @@ def test_automatic_api_without_balance_resumes_original_input(quota_family, monk
 
 @pytest.mark.parametrize("change,blocked", [
     ({"enabled": False}, True), ({"status": "unavailable"}, False),
-    ({"quota_reserve": {"status": "reserved"}}, True),
-    ({"quota_reserve": {"used_up": True}}, True),
-    ({"quota_reserve": {"automatic_paused": True}}, True),
+    ({"quota_reserve": {"status": "reserved"}}, False),
+    ({"quota_reserve": {"used_up": True}}, False),
+    ({"quota_reserve": {"automatic_paused": True}}, False),
     ({"quota_reserve": {"remaining": 0}}, False),
     ({"quota_reserve": {"close_threshold": {"metric": "balance", "value": 5}}}, False),
 ])

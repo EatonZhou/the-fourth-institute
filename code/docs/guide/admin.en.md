@@ -45,11 +45,11 @@ Connected AI groups execution accounts by their Model API connection. The model 
 
 **Enable Ask Me Anything:** After saving an API, complete “Test and finish” with “Use as default AI” checked. For an existing account, choose “Make default AI” in Connected AI to open this test flow. Only a successful test updates the `default` Backend role. The page points out a missing default and marks the current default AI. A Codex default route is separate from the site's default AI; choosing a route does not configure a Backend role. Existing AMA and Residents without backend bindings use the configured default; existing session bindings remain intact.
 
-Custom APIs can be selected automatically as the default AI without a balance endpoint. When an API account's Close balance threshold is zero, automatic selection can use its configured compatible account and model while leaving the balance unknown. Disabled, paused, or known depleted accounts remain ineligible. Selection stays within the API and runner unless another API is explicitly included in the backend order. Subscription quota checks and verified reserve requirements for preventative migrations still apply.
+An enabled custom API can serve as the default AI with an unknown balance. Automatic selection respects model compatibility, capacity, and the configured billing scope. Switching to another API requires explicit configuration. Changing “Allow credits” on Home immediately saves the account preference.
 
 Check for updates uses `ListProviders(refresh=true)` to record installed and available versions. The runtime updater owns installation and activation.
 
-Home → AI Activity & Accounts shows quota or balance per execution account. Its scheduling controls set concurrency, dispatch interval, and the Close threshold below which new automatic work pauses (`ListProviderAccounts`, `UpdateProviderAccount`). Registered `max_concurrency` is an initial value; updating registration does not overwrite Scheduler settings.
+Home → AI Activity & Accounts shows quota or balance per execution account. Its scheduling controls set concurrency, dispatch interval, and the Close threshold below which a fresh observation closes the associated Residents’ intake (`ListProviderAccounts`, `UpdateProviderAccount`). Registered `max_concurrency` is an initial value; updating registration does not overwrite Scheduler settings.
 
 Residents normally run commands and edit files with Full Access under the Provider's operating-system account. Use a dedicated system account with appropriate filesystem access. A Resident's conversation settings can select a stricter Permissions preset.
 
@@ -202,7 +202,7 @@ The daily review runs `research_map_digest` in the Project Lineage. It pages thr
 
 ### Usage and quota
 
-Home → Usage Attribution reports tokens; AI Activity & Accounts reports account quotas. Below the Close threshold, automatic work pauses until quota recovers or an authorized operator changes the threshold.
+Home → Usage Attribution reports tokens; AI Activity & Accounts reports account quotas. A Resident with open intake can accept work when quota readings are missing, stale or disabled. When a low reading expires, recovers or ceases to apply, the monitor can reopen intake that it closed. Manual closures persist. Already admitted work can finish.
 
 ## 6. Appendix: the components of a Portal deployment
 

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 36
+  number: 38
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-28T03:56:09Z"
+  updated_at: "2026-11-29T10:37:23Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -33,7 +33,6 @@ links:
   - decision_44cf587c1721
 metaness: 3
 ---
-
 # Family Router 与 Steward：Event、Effect 与 Prompt
 
 Router 负责把门面原请求交给 Family 内合适的承接者。Steward 负责组织与运行维护：保持成员可接单，处理失败，整理队列与通信，补齐职责，维护业务成员与门面摘要。两者都要维持自身可用；这里的 active 指能够接单和继续原任务，空闲时无需持续运行模型。
@@ -46,8 +45,8 @@ Router 负责把门面原请求交给 Family 内合适的承接者。Steward 负
 
 | 职责 | 监听 Event | 执行 Effect／HATG ISA | Effect 中 Prompt 的组成／模板 |
 | --- | --- | --- | --- |
-| R1．为门面原请求选人并转交 | `facade_inbox`：`resident.message_received`，Watch 门面 | `route → router` 执行 `FAMILY_ROUTER_SCRIPT`。有效引用（到达事件 `quoted_member_id`）和 Resident 发送者的延续请求（`continued_member_id`）直接调用 `RelayMessage`；其余（包括零或单业务成员）用 `GetRelayContext(section=request)` 取原请求事实，按 route 模板以门面身份 `DeliverMessage` 交给 Router。Router 输出 Packet 后，`relay → route_relay` 按 Packet 调用 `RelayMessage`，或向 Steward 投递 recruit、quota、route_review 任务 | 需要选人时使用 **P-route**：首轮 route 指南＋本轮原请求、发送者、正文／附件引用、引用消息及指南路径。引用直交和延续直交不发模型 Prompt |
-| R2．维持自身可接单，执行前检查额度并按需迁移 | 接单：`role_intake` 的 `resident.state_changed(intake)` Watch Router／Steward，`recovery_timer` 每 5 分钟补查接单。额度：本角色有待执行原输入、即将提交执行或恢复该输入时的**平台准入点，不是独立 Event** | 接单经 `check_role_intake`／`recheck_role_availability → role_availability` 脚本（`ListResidentStates` 读接单状态，`SetIntakeOpen` 恢复）；额度由执行入口 `ensure_role_reserve` 按真实绑定账号检查，需要时调用 Restart 领域 | **无模型 Prompt**。接单 Effect 不读额度或迁移；执行入口保留原输入并做有限迁移，不要求低额度角色运行一轮来救自己 |
+| R1．为门面原请求选人并转交 | `facade_inbox`：`resident.message_received`，Watch 门面 | `route → router` 执行 `FAMILY_ROUTER_SCRIPT`。有效引用（到达事件 `quoted_member_id`）和 Resident 发送者的延续请求（`continued_member_id`）直接调用 `RelayMessage`；其余（包括零或单业务成员）用 `GetRelayContext(section=request)` 取原请求事实，按 route 模板以门面身份 `DeliverMessage` 交给 Router。Router 输出 Packet 后，`relay → route_relay` 按 Packet 调用 `RelayMessage`，或向 Steward 投递 recruit、route_review 任务 | 需要选人时使用 **P-route**：首轮 route 指南＋本轮原请求、发送者、正文／附件引用、引用消息及指南路径。引用直交和延续直交不发模型 Prompt |
+| R2．报告角色接单状态 | role_intake 的状态事件和 recovery_timer 补查 | role_availability 先读门面，再读角色；关闭时报告 paused，开放时完成检查 | 无模型 Prompt |
 
 Router 不写自身工作摘要，不登记路由轮次摘要覆盖；完成检查、漏写提醒、阶段／长期归纳都排除 Router。路由结果由原请求、Packet 和投递记录追溯。
 
@@ -58,14 +57,14 @@ R1 是 Router 唯一的业务选人入口。背景 info 由服务直接交给 St
 引用直交、嵌套引用归属及原请求向 Router 投递选人任务的调用身份与跨 Project 权限边界统一见 [消息路由](/resource/knowledge?item=decision_9ad68dd077d4)；不修改通用 ISA 权限或给外部发件人授权。
 
 1. `router` Effect 绑定门面的原 `message_id`。有效引用直接交回被引用成员；Resident 发送者的延续请求直接交给承接其上一条请求的成员，规则见 [消息路由](/resource/knowledge?item=decision_9ad68dd077d4)；其余向 Router 投递 route 任务，空名册或单成员也需区分 Steward 组织职责。经过门面深度达到脚本限制时失败，不继续循环投递。
-2. 每轮 Router 任务只渲染门面与原消息 ID、发送者、正文／附件引用、显式引用消息，以及指南路径和版本。候选名册、摘要、状态、能力、改派记录和上一轮问答均不自动附入正文。Router 按需用 `GetRelayContext(section=members)` 读取本层可选直属成员与 Steward；职责、状态、能力及纠正分别通过 `GetResidentSummaries`、`ListResidentStates`、`GetResidentSettings`、`GetSharedState` 补查影响判断的对象。不要每轮例行读取全部资料。原请求不截断；首次受理的内部事实和渲染文本冻结，重试沿原输入继续。实际转交仍核对当前权限、成员归属、额度与取消。
+2. 每轮 Router 任务只渲染门面与原消息 ID、发送者、正文／附件引用、显式引用消息，以及指南路径和版本。候选名册、摘要、状态、能力、改派记录和上一轮问答均不自动附入正文。Router 按需用 `GetRelayContext(section=members)` 读取本层可选直属成员与 Steward；职责、状态、能力及纠正分别通过 `GetResidentSummaries`、`ListResidentStates`、`GetResidentSettings`、`GetSharedState` 补查影响判断的对象。不要每轮例行读取全部资料。原请求不截断；首次受理的内部事实和渲染文本冻结，重试沿原输入继续。实际转交仍核对当前权限、成员归属、接单与取消。
 3. Router 输出一个完整 Packet：
    ```xml
    <packet>{"key":"route","message":{"text":"简短理由","data":{"target":"当前业务成员或本Family Steward ID","confidence":90,"scope":"in"}}}</packet>
    ```
    无职责覆盖时改为 `scope="out"`，补 `gap`，`target` 填最接近的当前成员，空名册时填本 Family Steward；组织请求直接选择本 Steward、scope=in。普通 Packet 不声明生命周期 Event。
 4. `relay` 的 source 是 Router Resident。其完成输出交给 `route_relay` Effect；脚本从输入的 `business_ref=family-route/<facade>/message/<原消息ID>` 找回原请求，不让模型复制 ID 来维持关联。
-5. 缺 target／目标既不在名册也不是本 Steward：向 Steward 投递 route_review 任务（事实为 reason），本 Effect 随后失败。职责缺口：不转交，原请求保留在门面，向 Steward 投递 recruit 任务（事实含 gap）。有效目标：先调用 `CheckRelayTarget` 判定承接成员：`quota_low` 时同样不转交，向 Steward 投递 quota 任务，`unavailable` 时按职责缺口处理，`unknown` 不当作零、继续转交；`ready` 调用 `RelayMessage` 转交。置信度低于 `route_threshold`（默认 60）：转交后另向 Steward 投递 route_review，不能把已转交请求重复投递。原请求撤回则停止。
+5. 缺 target／目标既不在名册也不是本 Steward：向 Steward 投递 route_review 任务（事实为 reason），本 Effect 随后失败。职责缺口：不转交，原请求保留在门面，向 Steward 投递 recruit 任务（事实含 gap）。有效目标：先调用 `CheckRelayTarget` 判定承接成员：`unavailable` 时交 Steward 处理实际不可用原因；`ready` 调用 `RelayMessage` 转交。置信度低于 `route_threshold`（默认 60）：转交后另向 Steward 投递 route_review，不能把已转交请求重复投递。原请求撤回则停止。
 
 Packet 解析只容忍“末尾 JSON 完整、仅缺闭合标签且后面只有空白”的情况；JSON 截断、重复 key、额外尾内容或伪造 Event 不提取部分结果。
 
@@ -81,16 +80,16 @@ R1 转交 Effect 保留 JSON 类型，只有字面 true 才向转交传 `continu
 
 | 职责 | 监听 Event | 执行 Effect／HATG ISA | Effect 中 Prompt 的组成／模板 |
 | --- | --- | --- | --- |
-| S1．保持业务成员可接单，处理关闭接单造成的阻塞 | `recovery_arrival`：`resident.message_received`，Watch 业务成员、Router、Steward；`recovery_timer`：每 5 分钟 `time.reached` | `check_intake_blocked`／`recheck_recovery → recovery_check` 脚本扫描当前阻塞（成员接单状态与待执行输入）。有未解决事项才向 Steward 投递 recovery 任务；Steward 查原因，用 `SetIntakeOpen(open=true)` 恢复，保留原队列 | **P-recovery**：Family、Lineage、incident_keys＋指南路径。无故障时无 Prompt |
+| S1．保持业务成员可接单，处理关闭接单造成的阻塞 | `recovery_arrival`：`resident.message_received`，Watch 业务成员、Router、Steward；`recovery_timer`：每 5 分钟 `time.reached` | `check_intake_blocked`／`recheck_recovery → recovery_check` 脚本扫描当前阻塞（成员接单状态与待执行输入）。有未解决事项才向 Steward 投递 recovery 任务；Steward 核实原因，在有权且符合原关闭意图时用 `SetIntakeOpen(open=true)` 恢复，保留原队列 | **P-recovery**：Family、Lineage、incident_keys＋指南路径。无故障时无 Prompt |
 | S2．诊断失败、修复并继续原任务，核验恢复结果 | `resident.work_failed`、路由 Effect 的 `effect.failed`、Route 的 `event.delivery_failed`；`resident.work_finished` 与 5 分钟定时复查负责验收。具体 Watch 见下表 | 全部汇入 `recovery_check` 脚本：用 `GetInputState` 沿转交链判断原输入是否已完成或取消，未结案的故障记入共享状态，同一 Family 只保留一条未完成的恢复通知。Steward 读取 `GetInputState`／`GetTriggerPath`／`ListResidentStates`，必要时 `RestartSession`、`GetSessionRestart`、`RequeueMessage`。无法修复时用 `CreateNotification` 把具体原因报告给 Family 的实际创建人 | **P-recovery**；同一 Family 合并未解决故障，已有恢复任务排队／执行时不重复派发 |
 | S3．整理 Mailbox，决定串行、分流或增员；减少无行动价值通信 | `member_queue`：`resident.queue_pressure_exceeded`，Watch 业务成员；默认等待数从未超限变成 `>1`，即达到 2 条 | `notify_member_queue → notify_member_queue_task` 把事件的精简指标填入 queue 模板并向 Steward 投递。先 `GetMailbox`，再 `MergeMailboxItems`／`MoveMailboxItems`；重读后才决定分流或 `CreateResident + UpdateFamily`；门面请求用 `RelayMessage(reassign=true)` 改派 | **P-queue**：精简事件指标＋指南路径。发现反复废话可基于实例定向提醒；当前没有独立的“废话检测”Event |
 | S4．补齐职责缺口，安排原请求承接者 | 沿 R1 的 `facade_inbox` 链；`route_relay` 在 Packet 声明职责缺口时直接向 Steward 投递 recruit 任务。**无独立 recruit Event** | 原请求保留在门面。Steward 决定现有成员承担、调整分工或 `CreateResident` 后 `UpdateFamily(add_member_ids=...)`；最后 `RelayMessage` 把原请求转交给承接者（`reason` 写明判断依据） | **P-recruit**：门面、原请求、候选成员、职责缺口和理由 |
 | S5．纠正无效或低置信度路由 | Router 输出经 `relay → route_relay` 检查；缺 target、名册不符或置信度低于阈值。**无独立 route_review Event** | `route_relay` 向 Steward 投递 route_review 任务；Steward 核对原请求与名册，未投递则修复原路由，已投递且确需更换则 `RelayMessage(reassign=true, reason=...)` | **P-route_review**：原请求 ID＋reason，或 Router Packet 的 target／confidence／scope 等 |
-| S6．处理业务成员低额度，安排原请求继续 | 转交前用 `CheckRelayTarget` 判定承接成员，`quota_low`（新鲜额度窗口中的最低剩余 **<5%** 且无生效的付费额度），包括引用直交；`router` 与 `route_relay` 在转交前做这项检查。**无独立 quota Event** | 脚本不转交，原请求保留在门面，向 Steward 投递 quota 任务。Steward 用 `ListProviderAccounts` 查额度，必要时用 `RestartSession` 等待当前执行结束并切换会话；核验成功后 `RelayMessage(reason=...)` | **P-quota**：门面、原请求、成员、账号、最低窗口额度观测；这不负责两个持续角色自身额度 |
+| S6．处理历史挂起的转交 | 已保存的原门面请求、成员身份和复核回执 | 核对当前归属、接单、撤回和已投递副本，继续同一转交 | 历史任务保留冻结事实；新请求不生成 P-quota |
 | S7．有新业务活动时合并回顾分工与协作 | 当前业务成员的 `resident.work_finished` 记录活动；`periodic_review: time.reached` 按原 `review_interval_seconds` 检查，普通 Family 默认 86400 秒 | `member_done → record_review_activity → review_activity` 脚本把该成员的完成位置写入共享状态中的活动水位，只记录；`notify_periodic_review → notify_periodic_review_task` 脚本比较各成员活动水位与已回顾水位，门面开放、存在未回顾活动且 Steward 空闲无排队时，才向 Steward 投递 review 任务，消息 ID 由活动水位快照确定，投递被受理后把已回顾水位推进到该快照 | **P-review**：Family 定位与活动水位快照；没有新增业务时不启动模型 |
 | S8．维护业务成员与 Family 门面摘要 | `member_done: resident.work_finished` 仅 Watch 业务成员；`summary_timer: time.reached` 每 3600 秒补查 | `check_summary → summary_check` 脚本用 `GetResidentSummaries(include_maintenance=true)` 检查覆盖并按需归纳；`request_summary → summary_rollup` 检查到期层及门面来源变化；向 Steward 投递 summary 任务 | 共用 **P-summary**；Router／Steward 免写自身摘要。无门面 20 输入自动简报 |
 | S9．处理初始化、组织变动与相关背景 info | `Familize` 完成；非 Steward 操作者触发已有的成员加入、改名、迁出通知；门面收到带文本 info。**这些是服务入口，没有独立 organization Event** | 初始化向 Steward 投递 organization 任务；其他入口经服务 `tell_steward` 投递。Steward 按需查 `GetLineage`／成员／原消息；需要变更才 `UpdateFamily`，需要行动才定向通知 | **P-organization**：change；初始化另含 Family 定位。info 额外带来源与“仅处理相关职责、不广播、不回复发送者”的 runtime_context |
-| S10．维持自身 active，执行前检查额度并迁移 | 与 R2 相同：接单状态 Event＋接单定时补查；额度检查随 Steward 的待执行输入进入平台准入点 | `role_availability` 脚本只维护接单；执行入口负责既有低额度迁移策略，无安全账号时保留任务并通知实际真人创建人 | **无模型 Prompt**；与 P-quota 的业务成员复核分开 |
+| S10．报告持续角色可用性 | 同 R2 | 保留人工关闭、阈值关闭及生命周期持有，实际故障进入恢复监督 | 无模型 Prompt |
 
 ### S1／S2：恢复监听的完整映射
 
@@ -111,12 +110,12 @@ R1 转交 Effect 保留 JSON 类型，只有字面 true 才向转交传 `continu
 
 - 用 `GetInputState` 沿转交链读取原输入的实际状态；已完成或已取消的结案，不再跟进，改派后跟随现接手者。
 - 未结案的故障以故障键记入共享状态；同一 Family 用“期望值为空才写入”的共享状态单元保证只有一条未完成的恢复通知，通知消息 ID 由故障键决定。
-- 向 Steward 投递 recovery 任务前，用 `ListResidentStates` 核验 Steward 接单；Steward 关闭接单时先用 `SetIntakeOpen` 恢复，避免与接单 Event 的先后顺序导致误报不可用。这一步不扫描账号额度。
+- 投递 recovery 前读取 Steward 的持久接单状态。关闭时报告实际阻塞；角色可用性检查不得替代操作者开放接单。
 - 持续角色接单由 `role_availability` 脚本维护，账号迁移由消息执行入口检查触发。
 
 Effect 按运行图执行身份调用，Router 不因是 Family 成员而获得额外权限。
 
-Steward 收到 recovery 后，先核对原输入当前接手者和状态。关闭接单造成阻塞时用 `SetIntakeOpen(resident_ids=[成员], open=true)`；迁移用 `RestartSession`，随后用 `GetSessionRestart` 验证。迁移完成后重新读取原输入状态；仅当原输入确实失败、未被取消或明确停止，且没有排队、运行或完成的后续尝试时，才显式 `RequeueMessage`。取消和删除不通过新建替代任务“恢复”。
+Steward 收到 recovery 后，先核对原输入当前接手者和状态。明确获准重新开放时用 `SetIntakeOpen(resident_ids=[成员], open=true)`；迁移用 `RestartSession`，随后用 `GetSessionRestart` 验证。迁移完成后重新读取原输入状态；仅当原输入确实失败、未被取消或明确停止，且没有排队、运行或完成的后续尝试时，才显式 `RequeueMessage`。取消和删除不通过新建替代任务“恢复”。
 
 恢复的完成条件是**原输入完成**；取消则终止跟进。修复轮次结束、排队或迁移成功都不等于业务任务完成。同一 Family 只保留一条未完成恢复通知；连续三轮修复结束仍未解决，或 Steward 自身失败／不可达，由平台升级。关闭整个门面暂停自维护；生命周期迁移暂时关闭接单时等待迁移，不抢先开放。
 
@@ -146,6 +145,8 @@ Steward 收到 recovery 后，先核对原输入当前接手者和状态。关�
 | 业务成员完成一轮 | `member_done: resident.work_finished` 只 Watch 业务成员 → `check_summary → summary_check`：`GetResidentSummaries(resident_ids=[事件主体], include_maintenance=true)`，完成输入出现在 `missing_message_ids` 中即漏写 | 漏写时以 `DeliverMessage`（`attach_to_next`、稳定消息 ID）附加一条下轮提醒；失败、取消、纯维护轮次及 Router／Steward 跳过；已覆盖且 `consolidation.due=true` 时才进入共用归纳检查；需要时发 **P-summary** |
 | 每小时补查 | `summary_timer: time.reached(interval_seconds=3600)` → `request_summary → summary_rollup` | 检查业务成员到期归纳及门面来源变化，按需发同一 **P-summary**；同材料只投递一次，不是要求成员每小时重写 |
 
+执行模板生成的 `summary_check`、`summary_rollup` 或 `memory_rollup` 时，先从当前 Resident 记录核对门面仍有效、属于当前 Lineage、Family 角色为 facade 且 Family ID 与当前块相符，才可为该事件中已限定的指令使用门面调用身份。核对失败时沿用原调用身份。
+
 **共用归纳检查**先用 `ListResidentStates(steward)` 确认 idle 且无排队，再读取 `GetFacadeSummaryInputs(facade, overview_only=true)`。没有待维护材料时直接结束。同批已由当前 Steward 受理时返回 `already_accepted`，保留原消息和处理状态。新批以门面身份用 `DeliverMessage` 投递 `notification`。投递失败后只复读一次，只有同一 ID、同一 Steward 的受理回执才能结束为 `already_accepted`，其余保留失败。忙碌而未投的到期工作由后续周期补查。定时触发的新批复用连线的独立上下文策略。
 
 Steward 的提交顺序：
@@ -158,41 +159,28 @@ Steward 的提交顺序：
 
 **只保留小时检查作为周期汇总入口。** 移除默认运行图的 `request_progress`、`progress_report`，门面不再累计 20 个输入自动请 Steward 发布简报。小时入口既覆盖自主工作，也补偿 Steward 忙碌时推迟的归纳；门面汇总仍在同一 summary 任务内完成。门面摘要由 Steward 在 summary 任务中直接用 `UpdateResidentWorkSummary` 写入，不向成员群发。
 
-## 共同的 active 与额度保障
+## 接单状态与账号观察
 
-额度准入属于任意 Resident 共用的执行机制。Family 不另设 usage Watch：此前新增的 `resident.account_quota_low` 及其每 60 秒采样已撤下，`role_account_quota` 与 `check_role_quota` 也不再生成。此前事件类型本身允许 Watch 任意 Resident；本次改为复用执行准入，不保留一套平行额度监听机制。
+Society 独立核对缓存的账号样本并写入持久 intake。Family 图消费接单状态，角色与业务请求的投递均无需读取额度。
 
 ### 接单状态：运行图中可审计的 Event → Effect
 
 | Event／Route | 监听对象与条件 | Effect／动作 |
 | --- | --- | --- |
-| `role_intake → check_role_intake` | `resident.state_changed(intake)`，Watch Router、Steward | `role_availability` 脚本读取接单状态并用 `SetIntakeOpen` 恢复接单 |
+| `role_intake → check_role_intake` | `resident.state_changed(intake)`，Watch Router、Steward | `role_availability` 读取并报告接单状态 |
 | `recovery_timer → recheck_role_availability` | 每 5 分钟 `time.reached`，补查接单状态；同一 timer 的另一路仍检查原输入故障恢复 | 同上；**不读取账号额度，不发起迁移** |
 
 Effect 完整脚本：
 
-脚本依次读取门面和两角色的接单状态：门面关闭或删除时不做任何事，整个 Family 暂停自维护；门面开放时对接单关闭的 Router 或 Steward 调用 `SetIntakeOpen(open=true)`。生命周期迁移持有的临时关闭等待该操作，不能抢先开放；开放接单不授予额度 override，也不读取账号额度。两条 Route 的 `invoke_profiles.effect.arguments` 绑定当前 `lineage_id` 与 `family_id`。
+门面未开放时报告 paused。门面开放时依次读取 Router、Steward，遇到 Closed 报告 paused 和角色，否则报告 checked。脚本保留原接单决定，不开启角色或启动迁移。两条 Route 继续绑定当前 Family 的参数。
 
-### 额度：随待执行输入运行的同步准入检查
+### 从转交到执行
 
-这部分不是运行图中的 Event／Effect，也不发送模型 Prompt。不能只靠异步“收到消息”Event：消息可能已经入队较久，账号额度或 Session binding 会在等待期间改变，所以真正提交执行时必须再核验。
+生成的引用直交和路由 Packet 脚本使用 CheckRelayTarget 检查目标。职责缺口或实际不可用的目标交 Steward 安排，已确定的承接者沿原请求转交。新转交不产生额度问题卡或额度复核。历史原请求与既有受理副本按账本续办。
 
-| 顺序与责任 | 当前执行路径／HATG ISA 对应 |
-| --- | --- |
-| 1．消息等待执行 | 保留原消息与发送者；实际绑定以当前 Session 为准。任意 Resident 都使用 ExecutionService 的账号准入规则，不限 Router／Steward |
-| 2．Family 执行成员执行前迁移判断 | 开启 auto_migrate 时，业务成员、Router／Steward 在继续待执行输入、提交执行前调用 `ensure_role_reserve`。任一新鲜额度窗口剩余 ≤5%，或按量后端明确耗尽，按既有策略选择安全备用账号；未知／过期不当作零，也不清除已有事故 |
-| 3．保留上下文与原输入迁移 | 复用 Restart 领域，对应 等待当前执行结束的 `RestartSession` 与 `GetSessionRestart`；跨 Provider 显式使用目标账号当前默认 model，清除源 Provider 的 reasoning_effort；保留取消、禁用恢复及原请求身份，不重复投递。已有执行不由此检查强行打断 |
-| 4．所有 Resident 的最终准入 | Execution 调度器在领取任务、准备实际运行时按当前账号配置再检查额度；不足／未知时保持原队列，不能以接单开放绕过。不把 Family 的 5% 预防迁移线当作所有账号统一的调度阈值 |
-| 5．确有待执行输入才重试 | Resident 恢复扫描仅为有具体原输入、尚未提交执行且未被停止的角色重试额度检查。空闲角色不查账号、不迁移。已有等待可以由队列恢复机制重试；这不是空闲 usage 轮询 |
-| 6．无安全备用账号 | 原任务继续等待，有限重试与创建人告警沿用既有策略。缺联系人时不能声称已通知。每账号／重置窗口最多尝试两个备用账号，检查间隔限流防止反复迁移 |
+开始新工作前以持久 intake 和生命周期状态为准。Scheduler 继续核对绑定、容量、派发间隔和租约。运行中执行保持原身份。实际 Provider 用量失败和网络错误分别按[故障恢复](/resource/knowledge?item=decision_a64b3ea2c3c5)的恢复条件处理。人工账号选择、已提交重启、权限和取消仍受对应 owner 的合同约束。
 
-安全备用账号须已登记、观测新鲜且可用；所有已知额度窗口严格 >5%，按量后端有确认的正余额。自动切换只在订阅账号之间进行，服务账号和 API 种类须由用户列入 `auto_migrate_priority` 或与原账号同种类；优先同账号种类，再按 `auto_migrate_priority` 排序，详见 [运行维护 Design](/resource/knowledge?item=decision_a64b3ea2c3c5)。人工暂停、生命周期迁移与取消边界不变。
-
-**自动转组由每个 Family 的 `auto_migrate` 控制，默认 true。** 打开门面 Resident 的 **Menu → Settings**，在**成员表上方**操作“额度不足时自动转组”开关；Family Function Block 菜单也提供同一开关。两个入口都通过 `UpdateFamily(auto_migrate=bool)` 修改同一配置，不各存一份。保存前读取当前 Lineage revision，按版本校验更新；失败显示原因并保留原状态，成功后重新打开或刷新仍显示已保存值。业务成员、Router、Steward 均受此开关约束，包括绕过门面直接送给成员的工作流输入。关闭后不启动新的自动账号迁移，也不经额度故障恢复偷偷换账号；原队列和 Execution 额度保护保留，原账号恢复后继续。已开始的生命周期迁移允许完成，人工明确的 RestartSession 不受此自动策略开关阻挡。普通非 Family Resident 不因此获得自动换账号策略。
-
-转交前的低额度判定（`CheckRelayTarget`）仍负责原请求归属：最低窗口 <5% 时派发 P-quota，核验后由 Steward 用 `RelayMessage(reason=...)` 放行。真正执行前仍核验，不用早先转交时的读数替代实时准入。Steward 的每轮任务在三行模板后增加当前开关事实；关闭时明确要求不自动换账号，并在行动前重读 GetLineage 防止旧任务携带过时策略。
-
-ExecutionService 的账号观测仍需按 Provider 能力获取和刷新，供准入、界面及恢复共用。本次取消的是每个运行图额外的定时 usage Event，不是取消底层额度数据来源。`ListProviderAccounts(refresh=true)` 可人工核验；没有新鲜信息时按未知处理。
+ListProviderAccounts 可供有权限的操作者查看和刷新观测；额度缺失、停采及过期不阻止 Open 的成员执行。
 
 ## Prompt 如何组成和修改
 
@@ -270,7 +258,7 @@ ${facts}
 指南（当前默认）：
 
 ```text
-按任务给出的故障键，按需读 GetInputState、GetTriggerPath、ListResidentStates，恢复原任务并核验结果。不要把修复回执当原任务成功。成员关闭接单导致原任务阻塞时，查明原因并用 SetIntakeOpen(open=true) 恢复接单，继续原输入；排队中的输入不用重复投递。必要时 RestartSession 并核验操作结果；常规恢复无效时定位修复缺陷，或用 CreateNotification 说明具体阻塞并求助实际创建人。保留取消、删除和明确停止的任务；关闭整个 Family 门面表示暂停自维护，单个成员关闭不再自动免除恢复职责。
+按任务给出的故障键，按需读 GetInputState、GetTriggerPath、ListResidentStates，恢复原任务并核验结果。不要把修复回执当原任务成功。成员关闭接单导致原任务阻塞时，查明关闭来源与操作权限，允许重新开放时用 SetIntakeOpen(open=true) 恢复接单，继续原输入；排队中的输入不用重复投递。必要时 RestartSession 并核验操作结果；常规恢复无效时定位修复缺陷，或用 CreateNotification 说明具体阻塞并求助实际创建人。保留取消、删除和明确停止的任务；关闭整个 Family 门面表示暂停自维护，单个成员关闭不再自动免除恢复职责。
 ```
 
 逐轮 prompt（完整默认模板）：
@@ -335,25 +323,13 @@ ${facts}
 指南：${guide_path}（${guide_version}）
 ```
 
-#### P-quota · 业务成员额度不足
+#### 历史额度复核任务
 
-角色：steward。facts：`{facade, message_id, member_id, account_id, quota_remaining_percent}`。先重读额度和迁移状态再决策。
-
-指南（当前默认）：
-
-```text
-先用 GetLineage 核对 Family.auto_migrate；关闭时不自动更换账号，等待原额度或用户明确授权。检查五小时、周等所有窗口，必要时 用 RestartSession 迁移并等待实际在途执行结束；跨 Provider 须明确目标账号的默认 model，完成后 RelayMessage(reason=理由) 继续原请求。Router 和 Steward 自身的可用性由运行时保障；无可用后端时通知实际创建人。
-```
-
-逐轮 prompt（完整默认模板）：
-
-```text
-评估额度受限成员，安排原请求继续执行。
-${facts}
-指南：${guide_path}（${guide_version}）
-```
+已受理的任务保留原 facts、渲染文本和回执。查清原请求和当前成员后，沿同一请求继续转交；重试只补齐未提交的步骤。新图不派发逐单额度评估。
 
 #### P-review · 周期组织回顾
+
+生成的活动记录程序先用 `GetInputState` 读取输入状态。仅当状态为 `completed` 时才用 `include_input_facts` 再读；以第二次结果确认仍已完成、角色为 `user`、非 info、`business_ref` 不以 `duty/` 开头且存在 `completed_cursor`，再按游标更新活动记录。
 
 角色：steward。facts：普通 Family 为 B + `activity_versions`（本次登记的成员首次完成事件 cursor 与输入 ID 水位快照）；个人助手通过活动检查后为 B。稳定派发 ID 是投递参数，不附全量消息或摘要。
 
@@ -452,7 +428,7 @@ ${facts}
 | 场景 guide／prompt 默认值、变量渲染、指南投影 | `society_service/family_tasks.py` |
 | 首轮指南与 system／任务上下文的位置 | `society_service/resident_execution_domain.py` |
 | 关闭接单、失败跟进、恢复派发与升级 | `society_service/family_supervision.py` |
-| 职责／业务额度复核、两个持续角色额度保护 | `society_service/family_quota.py` |
+| 职责复核、历史转交回执和角色接单状态 | `society_service/family_quota.py` |
 | 批次简报与 info／组织通知 | `society_service/family_progress.py`、`family_facade.py` |
 | 队列阈值与上升沿触发 | `society_service/lineage_event_observers.py` |
 
@@ -460,4 +436,4 @@ ${facts}
 
 ### 自动转组运行边界
 
-后台使用 Provider 统一额度快照中的全部窗口，包含 Claude 五小时与七天窗口，不新增定时 usage Event。低额度优先换同 Provider 账号，无合适账号时选择有安全额度的其他 Agent Provider。已准入运行不会被这个检查强行打断；已取消的输入保持取消，不把取消当作额度失败重放。对明确 quota failure 的最新失败输入，开启开关时可按原恢复预算迁移后继续；关闭时等待原账号恢复。开关不是绕过人工暂停、额度保护或账号访问限制的授权。
+Open 的角色沿原输入执行，Closed 的角色保留排队工作。已收到的 Provider 用量错误才按执行者的设置进入故障切换；缺少可用目标或恢复失败时记录具体原因。保留原生上下文、已提交的意图与原输入，人工暂停和取消继续有效。

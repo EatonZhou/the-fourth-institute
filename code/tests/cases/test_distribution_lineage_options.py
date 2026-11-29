@@ -1,4 +1,7 @@
-"""Automatic Lineage preferences change content, never membership."""
+"""Automatic Lineage preferences change content, never membership.
+
+:module: lineage.service
+"""
 from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
@@ -224,6 +227,8 @@ def test_frozen_v2_is_read_without_rewriting_or_adding_projects():
     snapshot = selected('decision')
     frozen = dependencies.resolve(snapshot, source)
     frozen['schema'] = 'tfi.release-resource-dependencies.v2'
-    frozen['input_sha256'] = dependencies.input_digest(snapshot, version=2)
-    snapshot.update(resource_dependencies=frozen, projects_page=True)
+    snapshot['resource_dependencies'] = frozen
     assert dependencies.frozen_or_resolve(snapshot, source) == frozen
+    snapshot['projects_page'] = True
+    with pytest.raises(ValueError, match='scope differs'):
+        dependencies.frozen_or_resolve(snapshot, source)

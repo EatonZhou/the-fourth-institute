@@ -72,10 +72,19 @@ def feature_modules(repo):
     """``{feature key: module patterns}`` declared in the audited version of portal_features.py."""
     if not repo.exists(FEATURE_DECLARATIONS):
         return {}
+    source = repo.read(FEATURE_DECLARATIONS)
+    if repo.exists("architecture/modules.yaml"):
+        rows = (yaml.safe_load(repo.read("architecture/modules.yaml")) or {}).get("features", ())
+        table = {item["id"]: tuple(item["python_modules"]) for item in rows if "python_modules" in item}
+        if table:
+            keys = [ast.literal_eval(node.args[0]) for node in ast.walk(ast.parse(source))
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "PortalFeature"]
+            return {key: table.get(key, ()) for key in keys}
     module = types.ModuleType('portal_features_under_audit')
     sys.modules[module.__name__] = module  # dataclasses look their module up
     try:
-        exec(compile(repo.read(FEATURE_DECLARATIONS), FEATURE_DECLARATIONS, 'exec'), module.__dict__)
+        exec(compile(source, FEATURE_DECLARATIONS, 'exec'), module.__dict__)
     finally:
         sys.modules.pop(module.__name__, None)
     # Versions before the module lists declare no feature modules.
@@ -86,7 +95,7 @@ def module_name(path):
     return path.removesuffix('.py').replace('/', '.').removesuffix('.__init__')
 
 
-def top_level_imports(source, path):
+def top_level_imports(source, path, *, include_deferred=False):
     """``(line, module)`` for each import a module runs when it is itself imported.
 
     Imports inside functions run on first use and are how core reaches an
@@ -98,7 +107,7 @@ def top_level_imports(source, path):
 
     def visit(nodes):
         for node in nodes:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            if not include_deferred and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 continue
             if isinstance(node, ast.Import):
                 found.extend((node.lineno, alias.name) for alias in node.names)
@@ -114,6 +123,77 @@ def top_level_imports(source, path):
 
     visit(ast.parse(source).body)
     return found
+
+
+def import_cycles(graph):
+    """Return strongly connected groups of modules, in stable order."""
+    indices, low = {}, {}
+    stack, active, cycles = [], set(), []
+
+    def visit(module):
+        indices[module] = low[module] = len(indices)
+        stack.append(module)
+        active.add(module)
+        for target in graph[module]:
+            if target not in indices:
+                visit(target)
+                low[module] = min(low[module], low[target])
+            elif target in active:
+                low[module] = min(low[module], indices[target])
+        if low[module] == indices[module]:
+            group = []
+            while True:
+                member = stack.pop()
+                active.remove(member)
+                group.append(member)
+                if member == module:
+                    break
+            if len(group) > 1:
+                cycles.append(sorted(group))
+
+    for module in sorted(graph):
+        if module not in indices:
+            visit(module)
+    return sorted(cycles)
+
+
+def layering_report(repo, mapping):
+    """Observe deferred imports and current layer violations without enforcing them."""
+    features = feature_modules(repo)
+    requires = {item["id"]: set(item.get("requires", ())) for item in mapping.get("features", ())}
+    layers = {name: index for index, name in enumerate(mapping.get("view", {}).get("layers", ()))}
+    owners = [(pattern, layers[item["layer"]]) for item in mapping.get("modules", ())
+              if item.get("layer") in layers for pattern in item.get("code_paths", ())]
+    source_mode, paths = repo.layering_sources()
+    sources = {module_name(path): path for path in paths}
+    scanned = []
+    feature_by_module = {module: next((key for key, patterns in features.items()
+                                       if any(fnmatchcase(module, pattern) for pattern in patterns)), None)
+                         for module in sources}
+    layer_by_module = {module: min((rank for pattern, rank in owners if repo.matches(path, pattern)), default=None)
+                       for module, path in sources.items()}
+    graph = {module: set() for module in sources}
+    report = {"upward": [], "core_to_feature": [], "undeclared_feature_dependency": []}
+    for module, path in sources.items():
+        data = repo.read_source_bytes(path)
+        scanned.append({"path": path, "sha256": hashlib.sha256(data).hexdigest()})
+        for line, target in sorted(set(top_level_imports(data, path, include_deferred=True))):
+            if target not in sources or target == module:
+                continue
+            graph[module].add(target)
+            edge = {"source": path, "line": line, "target": target}
+            origin, destination = layer_by_module[module], layer_by_module[target]
+            if origin is not None and destination is not None and origin > destination:
+                report["upward"].append(edge)
+            origin_feature, target_feature = feature_by_module[module], feature_by_module[target]
+            if not origin_feature and target_feature:
+                report["core_to_feature"].append(edge)
+            elif target_feature and origin_feature != target_feature and target_feature not in requires.get(origin_feature, ()):
+                report["undeclared_feature_dependency"].append(edge)
+    report["cycles"] = import_cycles(graph)
+    report["counts"] = {key: len(value) for key, value in report.items()}
+    report["source_inventory"] = {"mode": source_mode, "files": scanned}
+    return report
 
 
 def feature_imports(repo):
@@ -188,6 +268,7 @@ class Repository:
         if commit and not re.fullmatch(r'[0-9a-f]{40}', commit):
             raise ValueError('commit must be a full SHA-1')
         self.source_roots = (self.root,)
+        self.has_worktree = False
         try:
             self.prefix = self.git('rev-parse', '--show-prefix').strip()
             # Linked worktrees name the same repository files. Check their
@@ -196,6 +277,7 @@ class Repository:
             self.source_roots += tuple(
                 Path(field[len('worktree '):]) / self.prefix
                 for field in worktrees.split('\0') if field.startswith('worktree '))
+            self.has_worktree = True
         except subprocess.CalledProcessError:
             if commit:
                 raise
@@ -207,6 +289,39 @@ class Repository:
 
     def read(self, path):
         return self.git('show', self.object_name(path)) if self.commit else (self.root / path).read_text()
+
+    def layering_sources(self):
+        if self.commit:
+            return "git-commit", self._core_python_paths(self.files)
+        if self.has_worktree:
+            listed = self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+            return "git-worktree", self._core_python_paths(listed)
+        # Source exports intentionally omit Git metadata. Walk only the shipped
+        # source packages, without following links into the live checkout.
+        files = []
+        for package in CORE_PACKAGES:
+            start = self.root / package
+            if start.is_symlink():
+                continue
+            for directory, children, names in os.walk(start):
+                base = Path(directory)
+                children[:] = [name for name in children
+                               if not name.startswith(".") and name not in {"__pycache__", "node_modules"}
+                               and not (base / name).is_symlink()]
+                files.extend((base / name).relative_to(self.root).as_posix()
+                             for name in names if name.endswith(".py") and not name.startswith(".")
+                             and not (base / name).is_symlink())
+        return "source-export", self._core_python_paths(files)
+
+    def _core_python_paths(self, files):
+        return sorted({path for path in files if path.endswith(".py") and path.startswith(CORE_PACKAGES)
+                       and (self.commit or (self.root / path).is_file())})
+
+    def read_source_bytes(self, path):
+        if self.commit:
+            return subprocess.check_output(["git", "-C", str(self.root), "show", self.object_name(path)],
+                                           stderr=subprocess.PIPE)
+        return (self.root / path).read_bytes()
 
     def object_name(self, path):
         """Git object paths are repository-relative, unlike ls-tree output."""

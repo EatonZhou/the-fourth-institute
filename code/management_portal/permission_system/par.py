@@ -96,7 +96,7 @@ class PARPermissions:
         scheme, _items, decisions = self._decide_built(principal, lambda _scheme: items)
         return scheme, decisions
 
-    def _decide_built(self, principal: str, build: Callable[[CompiledScheme], list[tuple[str, str]]]):
+    def _decide_built(self, principal: str, build: Callable[[CompiledScheme], list[tuple[str, str]]], *, deny_only=None):
         """Decisions for the items ``build`` makes from the active scheme's instruction map.
 
         One read gives the version number, the active scheme and the paths.
@@ -114,7 +114,25 @@ class PARPermissions:
         if scheme is not held or scheme.scheme_id != snapshot.scheme_id:
             items = build(scheme)
             snapshot = engine.snapshot(principal, [resource for _action, resource in items])
-        return scheme, items, engine.decide(principal, items, snapshot=snapshot)
+        decisions = engine.decide(principal, items, snapshot=snapshot)
+        guards = deny_only() if deny_only is not None else set()
+        if guards:
+            from .engine.model import DENY, Decision
+            # A role-scoped positive requirement has replaced the generic permit.
+            # Grants.decide reports deny holes only under an existing permit, so
+            # inspect live denies on the same snapshot even when that permit is absent.
+            _principal_path, grants, paths = engine.grants(
+                principal, [resource for _action, resource in guards], snapshot=snapshot)
+            now = engine.clock()
+            for index, (action, resource) in enumerate(items):
+                if (action, resource) not in guards:
+                    continue
+                actions, resources = set(engine.a_path(action)), set(paths[resource])
+                denial = next((entry for entry in grants.entries
+                               if entry.effect == DENY and entry.live(now)
+                               and entry.a in actions and entry.r in resources), None)
+                decisions[index] = Decision(denial is None, deny=denial)
+        return scheme, items, decisions
 
     # -- entry checks -------------------------------------------------------------------
 
@@ -149,7 +167,8 @@ class PARPermissions:
 
     def _check(self, declaration, arguments, context, *, log: bool = True) -> list[Any]:
         """One refusal (or None) per argument set; all requests are decided in one engine call."""
-        from management_portal.hatg.contracts import InstructionError
+        from management_portal.hatg.contracts import InstructionError, normalize_error
+        from . import resource_scopes
 
         if not arguments:
             return []
@@ -162,19 +181,26 @@ class PARPermissions:
         def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
             errors[:] = [None] * len(arguments)
             per_call.clear()
+            users = resource_scopes.targets(declaration.name, arguments)
             for index, args in enumerate(arguments):
                 try:
-                    per_call.append(self._requests(scheme, declaration.name, args, caller=context.caller))
+                    original = self._requests(scheme, declaration.name, args, caller=context.caller)
+                    per_call.append(resource_scopes.requests(declaration.name, args, context.caller, users, original))
                 except Unresolved as exc:
                     errors[index] = InstructionError("instruction.invalid_arguments", str(exc))
                     per_call.append([])
                 except RecordNotFound as exc:
                     errors[index] = InstructionError("instruction.not_found", str(exc))
                     per_call.append([])
+                except (PermissionError, ValueError, KeyError) as exc:
+                    errors[index] = normalize_error(exc)
+                    per_call.append([])
             flat[:] = list(dict.fromkeys(request for items in per_call for request in items))
             return [(request.action, request.resource) for request in flat]
 
-        scheme, _items, decisions = self._decide_built(context.caller, build)
+        scheme, _items, decisions = self._decide_built(
+            context.caller, build,
+            deny_only=lambda: {(request.action, request.resource) for request in flat if request.deny_only})
         if not flat:
             return errors
         by_request = dict(zip(flat, decisions))
@@ -200,9 +226,10 @@ class PARPermissions:
         a = request.slot.a if request.slot is not None else ""
         node = scheme.trees["A"].nodes.get(a)
         needed = (node.title or a) if node is not None else a
-        message = (f"无权对 {request.resource} 执行 {declaration.name}" + (f"：需要 {needed}" if needed else "")
+        target = request.display_resource or request.resource
+        message = (f"无权对 {target} 执行 {declaration.name}" + (f"：需要 {needed}" if needed else "")
                    + ("（命中 deny 表项）" if decision.reason == "denied" else ""))
-        details = {"target_id": request.resource, "action": request.action, "reason": decision.reason}
+        details = {"target_id": target, "action": request.action, "reason": decision.reason}
         if a:
             details["a"] = a
         if decision.deny is not None:
@@ -272,6 +299,15 @@ class PARPermissions:
         resource_ids = list(resource_ids)
         for start in range(0, len(resource_ids), batch):
             chunk = resource_ids[start:start + batch]
+            from . import resource_scopes
+            if any(resource_scopes.resource_id(instruction, {parameter: item}) for item in chunk):
+                from management_portal.application_tool_contracts import permission_declaration
+                from management_portal.hatg.contracts import InstructionContext
+                errors = self._check(permission_declaration(instruction),
+                                     [{parameter: item} for item in chunk],
+                                     InstructionContext(caller=principal.id, entry="web"), log=False)
+                yield from ((item, error is None) for item, error in zip(chunk, errors))
+                continue
             shape: dict[str, int] = {}
 
             def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
@@ -521,7 +557,15 @@ class PARPermissions:
         """Whether ``actor`` passes ``instruction`` called with ``arguments`` under the active scheme."""
         from .administrators import passes as administrator_passes
 
-        if _is_portal(actor) or administrator_passes(actor, instruction, arguments):
+        if _is_portal(actor):
+            return True
+        from . import resource_scopes
+        if resource_scopes.applies(instruction, arguments or {}):
+            from management_portal.application_tool_contracts import permission_declaration
+            from management_portal.hatg.contracts import InstructionContext
+            return self._check(permission_declaration(instruction), [arguments or {}],
+                               InstructionContext(caller=actor, entry="web"), log=False)[0] is None
+        if administrator_passes(actor, instruction, arguments):
             return True
 
         def build(scheme: CompiledScheme) -> list[tuple[str, str]]:

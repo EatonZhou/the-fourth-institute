@@ -92,7 +92,8 @@ def message_arrivals(events: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
             "message_id": message_id,
             **({"occurrence_id": occurrence_id} if occurrence_id != message_id else {}),
             "cursor": cursor,
-            "occurred_at": str(event.get("occurred_at") or ""),
+            # The requeue receipt advances even when both attempts share a clock tick.
+            "occurred_at": str(state["updated_at"] if occurrence_id != message_id else event.get("occurred_at") or ""),
         })
     return arrivals
 

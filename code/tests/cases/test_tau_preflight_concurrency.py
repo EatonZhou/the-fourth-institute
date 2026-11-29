@@ -1,4 +1,7 @@
-"""Simultaneous module starts share observations without caching identity."""
+"""Simultaneous module starts share observations without caching identity.
+
+:module: platform.core
+"""
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor, Future
@@ -30,7 +33,8 @@ def test_parallel_preflight_shares_result_then_rechecks(tmp_path, monkeypatch, f
         return original(self, *args, **kwargs)
     monkeypatch.setattr(target, 'Future', type('ObservedFuture', (Future,), {'result': wait}))
     calls = []
-    def observe(self, *args):
+    def observe(self, *args, require_expected_build):
+        assert require_expected_build is True
         calls.append(args)
         assert joined.wait(5)
         if failed:

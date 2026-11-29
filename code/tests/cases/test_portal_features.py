@@ -3,6 +3,8 @@
 Core code reaches a feature's part in a shared action only through the
 feature declarations; a feature whose modules are not installed contributes
 nothing and the rest of the Portal goes on without it.
+
+:module: platform.core
 """
 import json
 import logging
@@ -45,14 +47,16 @@ from management_portal import asgi, frontend_manifest, portal_features, web_isa
 from management_portal import serve_management_portal as shell
 from management_portal.http_portal_pages import home_page
 from management_portal.hatg.catalog import categories, instruction_catalog
+from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import InstructionKernel
 from management_portal.watchboards import service as watchboards
 
 kernel = InstructionKernel(web_isa.binding(), store=None)
-try:
-    kernel.binding.handlers["SearchMessages"](None)
-except Exception as error:
-    chatroom_search = getattr(error, "code", type(error).__name__)
+search = kernel.execute(
+    InstructionCall("SearchChatroomMessages", {"chatroom_id": "chatroom_111111111111", "query": "needle"}),
+    InstructionContext(caller="sample_admin", entry="web"),
+)
+chatroom_search = search.error["code"] if search.error else search.status
 from management_portal import application_targets
 from management_portal.society_service import state_store
 
@@ -88,11 +92,11 @@ print(json.dumps({
 """
 # The instructions the installed features add (``isa.instructions``).
 FEATURE_INSTRUCTIONS = {
-    "ResolveMessageContextReferences", "ListPosts", "GetPost", "CreatePost", "UpdatePost", "DeletePost", "CreateReply", "DeleteReply", "SetPostPinned",
-    "SetPostFeatured", "UpdatePostReadVersion", "ListChatrooms", "GetChatroom", "CreateChatroom", "UpdateChatroom",
-    "LeaveChatroom", "DeleteChatroom", "ListChatroomMessages",
+    "ResolveMessageContextReferences", "ListPosts", "GetPost", "CreatePost", "UpdatePost", "DeletePost", "CreateReply", "DeleteReply", "UpdatePostMarks",
+    "UpdatePostReadVersion", "ListChatrooms", "GetChatroom", "CreateChatroom", "UpdateChatroom",
+    "LeaveChatroom", "DeleteChatroom", "ListChatroomMessages", "SearchChatroomMessages",
     "UpdateChatroomMessage", "RetractChatroomMessage", "UpdateChatroomReaction", "CreateChatroomMessage",
-    "UpdateChatroomReadPosition", "GetResearchMap", "ApplyResearchMapChanges", "ListResearchMapChanges", "UpdateResearchMapLayout", "GetResearchMapDigest",
+    "UpdateChatroomReadPosition", "GetResearchMap", "ApplyResearchMapChanges", "ListResearchMapChanges", "UpdateResearchMapLayout",
 }
 from management_portal.permission_system.scheme import repository
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
@@ -175,8 +179,8 @@ def test_web_starts_without_any_feature():
     assert not FEATURE_INSTRUCTIONS & (set(web["instructions"]) | set(web["web_handlers"]))
     assert {"GetMailbox", "ListUsers", "ListInstructions"} <= set(web["instructions"])
     assert not {"discussion", "pulse", "research"} & set(web["categories"])
-    # SearchMessages with chatroom_id runs at Web; without Chatrooms Web refuses it.
-    assert web["chatroom_search"] == "instruction.invalid_arguments"
+    # The actual Web ISA entry refuses the absent Chatroom feature.
+    assert web["chatroom_search"] == "instruction.unknown"
     feature_paths = ("/paper", "/projects", "/api/articles", "/resource/article", "/api/repos", "/resource/repo",
                      "/api/resource-backup", "/resource/backup", "/api/wall/", "/static/wall.", "/static/test_",
                      "/test/api/", "/api/notice-board/", "/home-report", "/api/home-report")
@@ -247,7 +251,10 @@ def test_pages_carry_the_installed_features_navigation_and_workbenches():
 
     manifest = frontend_manifest.manifest()
     assert [(item["id"], item.get("order"), item.get("section")) for item in manifest["navigation"]] == [
-        ("paper", 40, None), ("projects", 20, None), ("backup", None, "resource"), ("results", 25, None)]
+        ("paper", 40, None), ("projects", 20, None), ("backup", None, "resource")]
+    # Archived deliverable addresses are still resolved, with no active Results UI.
+    assert "deliverable_archive" in dict(portal_features.contributions("resource.registry_projection"))
+    assert "deliverable_archive" not in dict(portal_features.contributions("web.routes"))
     assert {name: (item["path"], item["initialize"]) for name, item in manifest["workbenches"].items()} == {
         "development": ("/development", False), "studio": ("/workbenches?panel=studio", False),
         "paper": ("/paper", True), "wall": ("/development?view=wall", True), "test": ("/development?view=test", True)}
@@ -294,7 +301,9 @@ def test_installed_features_add_their_instructions_to_the_catalog_and_web_kernel
         assert {key for key, _ in portal_features.contributions(hook)} == {"projects", "notice_board", "chatroom", "paper"}
     catalog = instruction_catalog()
     assert FEATURE_INSTRUCTIONS <= set(catalog)
-    assert FEATURE_INSTRUCTIONS <= set(web_isa.binding().handlers)
+    handlers = web_isa.binding().handlers
+    assert FEATURE_INSTRUCTIONS <= set(handlers)
+    assert {"SetPostPinned", "SetPostFeatured", "GetResearchMapDigest"}.isdisjoint(set(catalog) | set(handlers))
     assert {catalog[name].owner for name in FEATURE_INSTRUCTIONS} == {"web"}
     assert categories()["discussion"] == "公共讨论"
     assert "pulse" not in categories() and "paper" not in categories()

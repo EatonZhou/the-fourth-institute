@@ -1,4 +1,7 @@
-"""TAU prerequisites use actual permissions and scoped execution facts."""
+"""TAU prerequisites use actual permissions and scoped execution facts.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from unittest.mock import Mock
 import json
@@ -78,16 +81,14 @@ def test_negative_access_fixture_uses_existing_protected_route(permissions, monk
     assert responses == [(403, {'error': 'Portal administrator account required'})]
 
 
-def test_runtime_open_intake_is_not_session_execution_consent(configured):
+def test_runtime_open_intake_runs_with_stale_quota_gate(configured):
     from management_portal.test_framework import tau_runtime
-    from management_portal.test_framework.tau import CaseNotSent
     cfg = configured
     cfg.state.options['source']['account_id'] = cfg.assignment['backend_route_id']
     cfg.state.runtime['service_tier'] = cfg.assignment['runtime_options']['service_tier']
     cfg.state.conversation['execution_gate'] = {'state': 'waiting_quota', 'reason': 'quota_reserved',
         'account_id': cfg.assignment['backend_route_id']}
-    with pytest.raises(CaseNotSent, match='执行前提'):
-        tau_runtime.prepare_configuration(cfg.assignment, cancelled=lambda: False, emit=lambda _: None)
+    assert tau_runtime.prepare_configuration(cfg.assignment, cancelled=lambda: False, emit=lambda _: None)['ready']
     cfg.restart.assert_not_called()
 
 
@@ -263,11 +264,11 @@ def execution():
     return call, state, init, account
 
 
-def test_current_session_credits_never_authorize_independent_automatic_context(execution):
+def test_open_intake_allows_independent_context_with_stale_observation(execution):
     call, state, init, account = execution
     assert read_execution_prerequisite(call, R)['ready']
     result = read_execution_prerequisite(call, R, new_context=True)
-    assert not result['ready'] and result['reason'] == 'independent_context_quota_unavailable'
+    assert result['ready'] and result['scope'] == 'independent_context'
     account['quota_reserve'] = {'status': 'available', 'automatic_paused': False}
     assert read_execution_prerequisite(call, R, new_context=True)['ready']
 
@@ -290,14 +291,14 @@ def test_api_balance_prerequisite_refreshes_original_account_before_recovery(
         if name == 'GetResident':
             result['resident']['provider'] = 'provider_api'
         return result
-    result = read_execution_prerequisite(api, R)
+    result = read_execution_prerequisite(api, R, require_api_availability=True)
     assert result['ready'] is expected
     assert ('ListProviderAccounts', {'account_id': 'codex_fixture', 'refresh': True}) in calls
     if not expected:
         assert result['reason'] == 'api_balance_unavailable'
         init.update(status='running', initialization_id='original-api-initialization')
         interact = Mock()
-        assert not prepare_execution_prerequisite(api, R, interact=interact)['ready']
+        assert not prepare_execution_prerequisite(api, R, require_api_availability=True, interact=interact)['ready']
         interact.assert_not_called()
 
 
@@ -315,7 +316,7 @@ def test_api_availability_only_accounts_keep_their_registered_billing_contract(
         if name == 'GetResident':
             result['resident']['provider'] = 'provider_api'
         return result
-    result = read_execution_prerequisite(api, R)
+    result = read_execution_prerequisite(api, R, require_api_availability=True)
     assert result['ready'] is expected
     assert result['api_availability']['metric_kind'] == 'availability'
     assert 'native_quota' not in result
@@ -343,9 +344,9 @@ def test_no_credits_run_does_not_reuse_paid_session_override(execution):
     (30.0, False, False, True, False),
     (None, True, False, True, False),
     (True, True, False, True, False),
-    (30.0, True, False, False, False),
+    (30.0, True, False, False, True),
 ])
-def test_no_credits_run_requires_native_quota_and_current_gate(
+def test_no_credits_run_requires_native_quota_with_open_intake(
         execution, remaining, fresh, used_up, gate_open, expected):
     call, state, init, account = execution
     account['quota_reserve'].update(remaining=remaining, fresh=fresh, used_up=used_up)
@@ -354,9 +355,8 @@ def test_no_credits_run_requires_native_quota_and_current_gate(
     result = read_execution_prerequisite(call, R, require_native_quota=True)
     assert result['ready'] is expected
     if remaining == 1.0 and not isinstance(remaining, bool):
-        # Existing native Session work may use its remaining native reserve;
-        # independent automatic work still obeys its separate admission.
-        assert not read_execution_prerequisite(call, R, new_context=True)['ready']
+        # The same intake state governs independent contexts.
+        assert read_execution_prerequisite(call, R, new_context=True)['ready']
 
 
 def test_no_credits_policy_survives_interaction_reread(execution):
@@ -420,12 +420,16 @@ def test_fork_initialization_and_human_interaction_require_authoritative_reread(
     assert prepare_execution_prerequisite(call, R, interact=actual_interaction)['ready']
 
 
-def test_open_intake_does_not_imply_an_execution_gate(execution):
-    call, state, init, account = execution
-    state['execution_gate'] = {'state': 'closed', 'account_id': 'codex_fixture', 'reason': 'quota_used_up'}
-    assert not read_execution_prerequisite(call, R)['ready']
-    state['execution_gate'] = {}
-    assert not read_execution_prerequisite(call, R)['ready']
+@pytest.mark.parametrize('new_context', [False, True])
+def test_closed_intake_cannot_recover_by_interaction(execution, new_context):
+    call, state, init, _ = execution
+    state['intake_state'] = 'closed'
+    init['status'] = 'running'
+    interact = Mock()
+    result = prepare_execution_prerequisite(call, R, new_context=new_context, interact=interact)
+    assert not result['ready'] and result['reason'] == 'intake_closed'
+    assert result['recovery'] is None
+    interact.assert_not_called()
 
 
 def test_tau_configuration_does_not_restart_or_send_during_fork_initialization(configured):

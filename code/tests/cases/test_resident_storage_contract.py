@@ -65,7 +65,7 @@ def test_configuration_backend_has_one_authority_and_closed_keys():
         contract.put_fields(connection, 'resident_execution_configuration', contract.CONFIGURATION_FIELDS, rid,
                             {'execution_settings': {'model': 'test-model'}, 'harness_config': {}})
     actual = store.read_resident_execution_settings(rid)
-    assert actual['backend'] == 'codex'
+    assert 'backend' not in actual
     assert actual['model'] == 'test-model'
     actual['model'] = 'changed-model'
     store.write_resident_execution_settings(rid, actual)
@@ -75,7 +75,7 @@ def test_configuration_backend_has_one_authority_and_closed_keys():
     assert store.read_resident_execution_settings(rid)['model'] == 'changed-model'
     with pytest.raises(ValueError, match='Unsupported Resident execution settings'):
         store.write_resident_execution_settings(rid, {**actual, 'unbounded': {}})
-    with pytest.raises(ValueError, match='Backend changes'):
+    with pytest.raises(ValueError, match='Unsupported Resident execution settings: backend'):
         store.write_resident_execution_settings(rid, {**actual, 'backend': 'claude'})
 
 

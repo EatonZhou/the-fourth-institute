@@ -19,6 +19,7 @@ traverse(babelParse(source),{FunctionDeclaration(p){if(p.node.id?.name==='family
  for (const scenario of ['overlap','clear','save-failure']) {
  const result=await page.evaluate(async ({memberTag,scenario})=>{
   document.documentElement.style.zoom='1.25';
+  window.PortalLineageCatalogs={creationChoiceOwner:()=> 'fork-fixture'};
   const title='[TAU:testrun_4f71ed8ceed79720:resident.conversation] Watchboard source';
   const source={id:'resident_source',kind:'agent',title,x:60,y:50,_family_member:{role:'member',title:'Portal 开发'}};
   const components=[{id:'effect_existing',kind:'effect',title:'Watchboard · run-once',config:{},x:60,y:69},{id:'event_existing',kind:'event_source',title:'Watchboard · status',config:{},x:60,y:26}];

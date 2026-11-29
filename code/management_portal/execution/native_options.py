@@ -88,7 +88,7 @@ class NativeOptions:
         effort = settings.get("reasoning_effort", "")
         if effort not in catalog.get("efforts_by_model", {}).get(model, []):
             effort = ""
-        return {**settings, "backend": definition.provider, "model": model, "reasoning_effort": effort}
+        return {**settings, "model": model, "reasoning_effort": effort}
 
     def validate_updates(self, definition, route, current, updates):
         fields = self.validate_requested_fields(definition, updates)

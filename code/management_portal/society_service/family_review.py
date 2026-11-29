@@ -16,19 +16,36 @@ from .state_store import get_lineage_data_store
 REF = "family-activity-review"
 
 
+def review_message_id(facade, steward, activity):
+    digest = hashlib.sha256(json.dumps([steward, activity], sort_keys=True).encode()).hexdigest()
+    return derived_message_identity(REF, facade, digest)
+
+
 def migrate_activity_review(ledger, completed_cursor):
     """Copy durable activity positions to the Shared State review shape."""
     ledger = copy.deepcopy(ledger)
+
+    def cursor_positions(positions):
+        result = {}
+        for rid, (_, message_id) in positions.items():
+            cursor = completed_cursor(rid, message_id)
+            if cursor is None:
+                raise ValueError("Family review completion receipt is unavailable")
+            result[rid] = [cursor, message_id]
+        return result
+
     if ledger.get("position_format") != "conversation_cursor":
-        # Convert only already recorded references. No historical activity is
-        # discovered, and a pending request keeps its immutable original facts.
         for field in ("activity", "reviewed"):
-            for rid, position in ledger[field].items():
-                cursor = completed_cursor(rid, position[1])
-                if cursor is None:
-                    raise ValueError("Family review completion receipt is unavailable")
-                ledger[field][rid] = [cursor, position[1]]
+            ledger[field] = cursor_positions(ledger[field])
         ledger["position_format"] = "conversation_cursor"
+    pending = ledger.get("pending")
+    if pending:
+        # Bind the derived cursor watermark to the exact historical intent.
+        # Its original facts remain available for receipt verification.
+        ledger["pending_checkpoint"] = {
+            "intent": copy.deepcopy(pending),
+            "positions": cursor_positions(pending["activity"]),
+        }
     return ledger
 
 
@@ -51,6 +68,7 @@ def _consume(ledger, pending):
         position = [cursor, value[1]]
         ledger["reviewed"][rid] = max(ledger["reviewed"].get(rid, position), position)
     ledger["pending"] = None
+    ledger.pop("pending_checkpoint", None)
 
 
 def _completed_position(family, event):
@@ -136,9 +154,8 @@ def check(lineage_id, family_id, actor, *, event=None):
         if not accepted and not _idle(steward):
             return {"family_id": block["id"], "status": "busy"}
         if not pending:
-            digest = hashlib.sha256(json.dumps([steward, snapshot], sort_keys=True).encode()).hexdigest()
             pending = {"steward": steward, "activity": snapshot,
-                       "message_id": derived_message_identity(REF, facade, digest)}
+                       "message_id": review_message_id(facade, steward, snapshot)}
             with store.transaction(lineage_id, facade) as relay:
                 _ledger(relay)["pending"] = copy.deepcopy(pending)
         try:

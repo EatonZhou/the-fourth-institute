@@ -1,3 +1,6 @@
+"""
+:module: lineage.service
+"""
 from __future__ import annotations
 
 import uuid
@@ -189,7 +192,9 @@ def test_resident_deletion_removes_only_its_watchboard(deletion_set, monkeypatch
         assert resident_catalog.get_catalog().get(ids[0])["resident_id"] == ids[0]
         return
     if entrypoint == "DeleteResident":
-        result = run(entrypoint, {"lineage_id": lineage_id, "resident_id": ids[0]}, key="delete-with-board")
+        retired = run(entrypoint, {"lineage_id": lineage_id, "resident_id": ids[0]})
+        assert retired.error and installed[ids[0]] <= {c['id'] for c in before['program']['components'] + before['program']['wires']}
+        result = _execute(lineage_id, {"resident_ids": [ids[0]]}, key="delete-with-board")
     else:
         result = _execute(lineage_id, {"resident_ids": [ids[0]]}, key="delete-with-board")
         assert installed[ids[0]] <= set(result.result["deleted_ids"])

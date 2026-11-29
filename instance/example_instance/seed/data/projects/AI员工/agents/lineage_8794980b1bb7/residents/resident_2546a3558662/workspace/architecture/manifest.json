@@ -54,13 +54,13 @@
     "status": "available",
     "manifest": {
       "address": "workspace_04ad72d24263/file/architecture/explore/exploration-manifest.json",
-      "sha256": "c17cae18f5258445eaad760753c8fcc4cd02a194b1f357d2baeb483b096ad29d",
+      "sha256": "f12b4a27fc4375b6a36a1379e6e50f07089477c1acb1bc2035a98b343ac45b2a",
       "size": 54169
     }
   },
   "catalog_attachment": {
     "address": "workspace_04ad72d24263/file/architecture/catalog/isa.json",
-    "sha256": "b72742c594376d7cf3cf76ab37e4f3c996d44a61b39f32119bd6f908169da9f9",
+    "sha256": "76f3b6d6fd07077ef9150f3d9c998085f764ad3683e187aabb7595d6cc50ce23",
     "size": 521
   },
   "component_relations": {
@@ -70,7 +70,7 @@
     "hatg": {
       "lesson_sources": {
         "address": "workspace_04ad72d24263/file/architecture/explore/lesson-manifest.json",
-        "sha256": "dfe59df968d3365097a9e83d17e37ba6982aa895028600006563e14934f920d2",
+        "sha256": "30a46b186f3ca15ebc72f7813f4c831ddeff6d7e390e422c5a7af6496c3cde97",
         "size": 5458
       }
     }

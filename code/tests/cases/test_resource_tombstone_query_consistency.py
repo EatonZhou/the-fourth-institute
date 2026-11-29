@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 import socket
 import subprocess
 from types import SimpleNamespace
@@ -83,12 +86,24 @@ def set_status(target, resource_id, status):
     kind = resource_id.split('_', 1)[0]
     # The domain owns lifecycle. A descriptor is an independently lagging
     # projection, not another lifecycle authority.
-    with get_lineage_data_store().database.transaction() as connection:
-        connection.execute(f'UPDATE {kind}s SET deleted_at=%s WHERE {kind}_id=%s',
-                           (DELETED_AT if status == 'deleted' else None, resource_id))
+    commit_domain_status(resource_id, DELETED_AT if status == 'deleted' else None)
     descriptor = target.descriptors.get(resource_id)
     descriptor.update(status=status, deleted_at=DELETED_AT if status == "deleted" else "")
     target.descriptors.put(descriptor)
+
+
+def commit_domain_status(resource_id, deleted_at):
+    # Deliberately leave descriptor/index publication behind, but obey the
+    # owner's cleanup-before-Resident-row lock order during lifecycle writes.
+    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_portal.society_service.state_store import get_lineage_data_store
+    kind = resource_id.split('_', 1)[0]
+    assert kind in {'resident', 'lineage'}
+    with get_lineage_data_store().database.transaction() as connection:
+        if kind == 'resident':
+            DirectoryCleanupStore(create=False).lock(connection)
+        connection.execute(f'UPDATE {kind}s SET deleted_at=%s WHERE {kind}_id=%s',
+                           (deleted_at, resource_id))
 
 
 def ids(result):
@@ -107,8 +122,7 @@ def test_domain_tombstone_precedes_descriptor_publication(query_owner, kind, mon
     descriptor = target.descriptors.get(deleted)
     snapshot = target.store.internal_get(deleted)
     state = get_lineage_data_store()
-    with state.database.transaction() as connection:
-        connection.execute(f'UPDATE {kind}s SET deleted_at=%s WHERE {kind}_id=%s', (DELETED_AT, deleted))
+    commit_domain_status(deleted, DELETED_AT)
     # Current facts must not assemble full Resident/Lineage payloads.
     monkeypatch.setattr(state, 'residents_by_id', lambda *_a, **_k: pytest.fail('full Resident read'))
     monkeypatch.setattr(state, 'lineage_definition', lambda *_a, **_k: pytest.fail('full graph read'))
@@ -203,3 +217,37 @@ def test_index_only_and_other_resource_types_retain_existing_query_behavior(quer
     assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR, resource_types=["not-a-resource-type"])["total"] == 0
     record_property("point_id", POINT)
     record_property("assertion", "missing authoritative descriptors preserve legacy projection; unrelated types and unknown requested types retain filtering semantics")
+
+
+def test_resident_tombstone_fixture_obeys_concurrent_directory_fence(query_owner):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    import psycopg
+    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    rid = 'resident_030318500099'
+    publish(query_owner, rid, 'Concurrent tombstone')
+    state = get_lineage_data_store()
+    cleanup = DirectoryCleanupStore(create=False)
+    entered = Event()
+
+    def write_tombstone():
+        entered.set()
+        commit_domain_status(rid, DELETED_AT)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with cleanup.database.transaction() as owner_connection:
+            cleanup.lock(owner_connection)
+            # The unchanged production fence still rejects an unordered writer.
+            with pytest.raises(psycopg.errors.SerializationFailure, match='Concurrent Workspace move decision'):
+                with state.database.transaction() as connection:
+                    connection.execute('UPDATE residents SET deleted_at=%s WHERE resident_id=%s',
+                                       (DELETED_AT, rid))
+            future = executor.submit(write_tombstone)
+            assert entered.wait(5)
+            assert not future.done()
+            assert not state.resident_record(rid).get('deleted_at')
+        future.result(timeout=10)
+    assert state.resident_record(rid, include_deleted=True)['deleted_at'] == DELETED_AT
+    assert query_owner.descriptors.get(rid)['status'] == 'active'

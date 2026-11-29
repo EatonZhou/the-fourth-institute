@@ -1,4 +1,7 @@
-from pathlib import Path
+"""
+:module: resident.identity
+"""
+from hashlib import sha256
 from management_portal.agent_skill_context import CORE_SKILLS_ROOT
 
 from management_portal.agent_prompt_context import (
@@ -46,10 +49,15 @@ def test_resident_injection_uses_the_unified_rule_entry_contracts(subtests, isol
         assert rule.is_file()
     with subtests.test(contract='test_resident_injection_includes_create_team_command_protocol'), isolated_portal_case() as case_path:
         content = portal_system_instructions('resident').parts[0].content
-        assert '## “创建团队：”命令协议' in content
-        assert '半角形式“创建团队:”具有相同语义' in content
-        assert 'scripts/resident_hatg_instruction.py' in content
-        assert '指向该成员 Invoke 端口的连线配置' in content
-        assert '不得通过 `DeliverMessage`' in content
-        assert '调用一次 `TriggerEvent`' in content
-        assert '不得在任务刚投递后就把“已创建团队”当作工作完成' in content
+        rule = CORE_SKILLS_ROOT / 'tfi-agent-rule/portal-resident.md'
+        source = rule.read_bytes()
+        body = source.decode('utf-8').rstrip()
+        header = f'<portal-materialized-skill path="{rule}" sha256="{sha256(source).hexdigest()}">'
+        assert f'{header}\n{body}\n</portal-materialized-skill>' in content
+        heading = '## “创建团队：”命令协议'
+        assert heading in body
+        contract = body.split(heading, 1)[1].split('\n## ', 1)[0]
+        for marker in ('创建团队:', 'scripts/resident_hatg_instruction.py', '指向该成员 Invoke 端口的连线配置', '经 Lineage 连线',
+                       'GetLineageDiagnostics', '调用一次 `TriggerEvent`', 'GetTriggerPath', '直到团队完成目标'):
+            assert marker in contract
+        assert heading not in portal_system_instructions('general').parts[0].content

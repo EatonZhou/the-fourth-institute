@@ -84,12 +84,11 @@ def promote(record, job):
 
 
 def finish(record, job):
-    """Reconcile the committed Session policy before the original queue resumes."""
+    """Publish committed consent and release this initialization’s temporary binding."""
     if not job.get('credits_authorization'):
         return True
     from . import resident_input_queue_domain
-    if not resident_input_queue_domain.sync_resident_quota_overrides([record]):
-        return False
+    resident_input_queue_domain.sync_resident_quota_overrides([record])
     candidate = (job.get('credits_preparation_policy') or {}).get('binding_id')
     if candidate:
         execution_port.forget_binding_quota_overrides([candidate])

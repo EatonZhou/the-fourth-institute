@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
 
 import errno
@@ -173,7 +176,7 @@ def test_operation_error_preserves_details_without_restoring_domain_classes():
 
 
 @pytest.mark.parametrize("failure,code,status", [
-    ("invalid", "projection.title", 400),
+    ("invalid", "invalid_argument", 400),
     ("conflict", "projection.conflict", 409),
     ("missing", "projection.not_found", 404),
 ])
@@ -196,6 +199,9 @@ def test_workbench_provider_errors_match_local_and_rpc(
     resource_id = record["resource_id"]
     if failure == "missing":
         store.delete(resource_id, "test-user")
+    elif failure == "conflict":
+        remote.update(resource_id, {"expected_revision": 1, "title": "Human edit"}, actor="test-user")
+    before = None if failure == "missing" else store.get(resource_id, "test-user")
     responses = []
     for service in (local, remote):
         with pytest.raises(ResourceOperationError) as raised:
@@ -203,13 +209,15 @@ def test_workbench_provider_errors_match_local_and_rpc(
                 service.read_content(resource_id, actor="test-user")
             else:
                 service.update(resource_id, {
-                    "expected_revision": 0 if failure == "conflict" else 1,
+                    "expected_revision": 1,
                     "title": "" if failure == "invalid" else "Updated",
                 }, actor="test-user")
         responses.append(resource_error_http_response(raised.value))
         assert raised.value.code == code
         assert raised.value.http_status == status
     assert responses[0] == responses[1]
+    if before is not None:
+        assert store.get(resource_id, "test-user") == before
 
 
 def test_resource_content_socket_success_and_failure(resource_connection, monkeypatch):

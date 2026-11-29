@@ -173,3 +173,11 @@ def record_intent_cancellation(intent, actor, connection):
     intent.snapshot['cancellation'] = {'actor': actor, 'at': utc_now_iso()}
     connection.execute(f'UPDATE {intent.table} SET snapshot=%s::jsonb WHERE operation_id=%s',
                        (json.dumps(intent.snapshot), intent.key))
+
+
+
+
+
+
+
+

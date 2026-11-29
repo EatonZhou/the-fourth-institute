@@ -9,7 +9,7 @@ import pytest
 
 from management_portal.execution.accounts import ExecutionAccount, ExecutionAccounts
 from management_portal.execution.account_quota import quota_state
-from management_portal.execution.account_selection import available, headroom
+from management_portal.execution.account_selection import available
 from management_portal.execution.scheduler import Scheduler
 from management_portal.execution.service import ExecutionService, ExecutionServiceServer
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
@@ -58,7 +58,7 @@ def quota(scheduler):
 
 def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler):
     scheduler.update_account_quota('paid_test', observation())
-    assert quota(scheduler)['automatic_paused']
+    assert not quota(scheduler)['credits_active']
     saved = configure(scheduler, allow_credits=True, close_threshold={'value': 0, 'unit': '%'})
     assert saved['allow_credits'] is True and saved['credits_supported'] is True
     restored = Scheduler(accounts=scheduler.accounts, quota_reserve_enabled=True)
@@ -68,9 +68,10 @@ def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler)
         restored.configure_binding_quota_overrides([{'binding_id': binding, 'revision': revision, 'enabled': enabled}])
         state = restored.binding_quota_states({binding: 'paid_test'})[binding]
         assert state['state'] == 'open'
+        assert state['override_enabled'] is enabled
         assert quota(restored)['allow_credits'] is True
     assert quota(restored)['used_up'] and quota(restored)['remaining'] == 0
-    assert quota(restored)['credits_active'] and not quota(restored)['automatic_paused']
+    assert quota(restored)['credits_active']
     with restored.changes.connect() as connection:
         row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', ('quota_credits:codex:paid_test',)).fetchone()
     assert 'fixture-admin' in str(row['value'])
@@ -81,21 +82,21 @@ def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler)
 def test_invalid_credit_observation_keeps_native_hold(scheduler, change):
     configure(scheduler, allow_credits=True, close_threshold={'value': 0, 'unit': '%'})
     scheduler.update_account_quota('paid_test', observation(**change))
-    assert quota(scheduler)['automatic_paused'] and not quota(scheduler)['credits_active']
+    assert quota(scheduler)['used_up'] and not quota(scheduler)['credits_active']
 
 
 def test_positive_threshold_revocation_and_failed_refresh_protect(scheduler):
     scheduler.update_account_quota('paid_test', observation())
     configure(scheduler, allow_credits=True)
     assert quota(scheduler)['close_threshold']['value'] == 2
-    assert quota(scheduler)['automatic_paused']
+    assert quota(scheduler)['credits_active']
     configure(scheduler, close_threshold={'value': 0, 'unit': '%'})
-    assert not quota(scheduler)['automatic_paused']
+    assert quota(scheduler)['credits_active']
     configure(scheduler, allow_credits=False)
-    assert quota(scheduler)['automatic_paused']
+    assert not quota(scheduler)['credits_active']
     configure(scheduler, allow_credits=True)
     scheduler.update_account_quota('paid_test', {'status': 'unknown', 'credits': {}})
-    assert quota(scheduler)['used_up'] and quota(scheduler)['automatic_paused']
+    assert quota(scheduler)['used_up'] and not quota(scheduler)['credits_active']
 
 
 def test_scheduler_releases_original_queue_and_limits_new_claims_when_credits_fail(scheduler):
@@ -103,13 +104,14 @@ def test_scheduler_releases_original_queue_and_limits_new_claims_when_credits_fa
     request = ExecutionRequest.new(actor='fixture', prompt='synthetic queued input', service_type='agent_session',
         provider='codex', operation='turn', session=SessionOptions(mode='stateless', backend_route_id='paid_test'))
     scheduler.submit(request)
-    assert scheduler.claim(worker_id='paid-worker', capabilities=['agent_session:codex'])['reason'] == 'quota_reserve'
+    assert scheduler.snapshot(request.execution_id)['scheduler']['queue_reason'] == 'ready'
     configure(scheduler, allow_credits=True, close_threshold={'value': 0, 'unit': '%'})
     claimed = scheduler.claim(worker_id='paid-worker', capabilities=['agent_session:codex'])
     assert claimed['execution']['execution_id'] == request.execution_id
     scheduler.update_account_quota('paid_test', observation())
     assert not scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
     scheduler.update_account_quota('paid_test', observation(balance=0))
+    assert not quota(scheduler)['credits_active']
     assert not scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
 
 
@@ -119,7 +121,7 @@ def test_expiry_and_disabled_account_still_close_gate(scheduler, monkeypatch):
     scheduler.update_account_quota('paid_test', observation())
     with scheduler.changes.connect() as connection:
         states, _ = scheduler.quota.quota_states(connection, {'codex:paid_test'}, set(), now=time.time()+61)
-    assert states['codex:paid_test']['automatic_paused']
+    assert not states['codex:paid_test']['credits_active']
     monkeypatch.setattr(account_registrations, 'disabled_account_ids', lambda ids: {'paid_test'} & ids)
     gate = scheduler.binding_quota_states({'resident:resident_0123456789ab': 'paid_test'})
     assert next(iter(gate.values()))['reason'] == 'account_disabled'
@@ -144,8 +146,12 @@ from tests.cases.test_family_quota import quota_family, ACTOR, owners, team  # n
 
 
 @pytest.mark.parametrize('already_waiting', [False, True])
-def test_family_member_paid_account_releases_existing_review_without_replay(quota_family, already_waiting):
+def test_family_member_paid_account_releases_existing_review_without_replay(quota_family, already_waiting, monkeypatch):
     from management_portal.society_service import family_quota
+    def forbidden(*args, **kwargs):
+        pytest.fail("relaying the original input must not migrate its account")
+    monkeypatch.setattr(family_quota, "auto_migration_priority", forbidden)
+    monkeypatch.setattr(family_quota.resident_domain_port, "restart_resident_session", forbidden)
     f = quota_family
     if already_waiting:
         from management_portal.society_service.resident_record_domain import find_resident
@@ -166,8 +172,7 @@ def test_paid_available_does_not_fabricate_migration_headroom(scheduler):
     scheduler.update_account_quota('paid_test', observation(unlimited=True, balance=None))
     account = {'provider': 'codex', 'kind': 'subscription_login', 'enabled': True,
                'login_state': 'logged_in', 'quota_reserve': quota(scheduler)}
-    assert available(account) and not available(account, reserve=5)
-    assert headroom(account) is None
+    assert available(account)
     assert not available({**account, 'enabled': False})
     assert not available({**account, 'login_state': 'login_expired'})
 
@@ -215,23 +220,19 @@ def test_isa_rpc_and_monitor_share_account_settings(scheduler, monkeypatch):
     assert next(row for row in listed['accounts'] if row['account_id']=='paid_test')['allow_credits']
 
 
-def test_family_fixed_paid_account_does_not_trigger_migration(scheduler, monkeypatch):
-    from management_portal.society_service import family_quota as f, resident_record_domain as records, resident_default_backend
-    configure(scheduler, allow_credits=True, close_threshold={'value': 0, 'unit': '%'})
-    scheduler.update_account_quota('paid_test', observation())
-    account = {'account_id': 'paid_test', 'provider': 'codex', 'kind': 'subscription_login',
-               'login_state': 'logged_in', 'quota_reserve': quota(scheduler)}
-    record = {'resident_id': 'resident_0123456789ab', 'lineage_id': 'lineage_0123456789ab'}
-    monkeypatch.setattr(f, 'auto_migration_enabled', lambda record: True)
-    monkeypatch.setattr(f, 'reserve_candidate', lambda record: record)
-    monkeypatch.setattr(f, 'quota_switch_policy', lambda record: True)
-    monkeypatch.setattr(records, 'lifecycle_operations', lambda: SimpleNamespace(pending=lambda rid: None))
-    monkeypatch.setattr(f.resident_execution_work, 'read', lambda record: {})
-    monkeypatch.setattr(f, 'resident_account', lambda record, accounts: account)
-    monkeypatch.setattr(f, 'role_migration', lambda record: {})
-    monkeypatch.setattr(resident_default_backend, 'selection_mode', lambda record: 'fixed')
-    def forbidden(*args):
-        raise AssertionError('paid account must not migrate')
-    monkeypatch.setattr(f.execution_port, 'service', lambda: scheduler)
-    monkeypatch.setattr(f.resident_domain_port, 'restart_resident_session', forbidden)
-    assert f.ensure_role_reserve(record, [account]) is False
+def test_account_consent_remains_effective_between_rationed_provider_reads(scheduler):
+    from management_portal.execution.account_monitor import _rationed_quota, MIN_READ_INTERVAL_SECONDS
+    from management_portal.execution.account_quota import credits_available, quota_state
+
+    configure(scheduler, allow_credits=True, close_threshold={"value": 0, "unit": "%"})
+    now = time.time()
+    observed = now - MIN_READ_INTERVAL_SECONDS / 2
+    sample = observation(observed_at=observed)
+    sample["observed_at"] = observed
+    sample["windows"][0]["resets_at"] = now + 60
+    scheduler.update_account_quota("paid_test", _rationed_quota({"quota": sample}))
+    account_quota = quota(scheduler)
+    assert account_quota["used_up"] and account_quota["credits_active"]
+    assert not credits_available(account_quota, now=now)
+    assert not quota_state(account_quota, now=now+61, threshold=account_quota["close_threshold"],
+                           allow_credits=True, credits_supported=True)["credits_active"]

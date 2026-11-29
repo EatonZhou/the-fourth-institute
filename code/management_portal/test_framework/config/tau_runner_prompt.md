@@ -23,13 +23,13 @@
 
 执行前提由 `tau_execution_prerequisites.prepare_execution_prerequisite` 统一读取。传入本次身份的正式 ISA 调用函数和目标 resident_id；Fork、重建或迁移后重新读取 GetResident、GetResidentInitialization、ListResidentStates，不以 SetIntakeOpen、绑定已打开或回调返回 true 代替初始化/Session 执行许可。未完成 Fork 用 RetryResidentInitialization 和原 expected_initialization_id 恢复；普通 Session 重建用当前 RestartSession 的精确目标与 preserve 策略。需要 credits 时，只能由真实人类在支持入口确认精确账号和初始化/Session；服务主体、测试用户 profile、自动点击与自报 confirmed:true 都不构成人类许可。可传 interact 回调打开真实交互入口，之后助手正式回读；缺前提报告流程受阻，不擅换账号或重复创建。
 
-本次运行明确禁止付费 credits 时，每次向 Codex 成员发送业务消息或触发 AI 工作前，必须调用上述助手并传 `require_native_quota=True`，包括复用的固定共享业务成员。它刷新并核对原账号的新鲜、正数原生额度，同时保留当前执行门检查；旧 Session 的 ready、开放 gate 或 override 不是本轮许可。原生额度耗尽、未知或陈旧时停在发送前，记录前提缺口，不迁移共享角色、确认 credits 或修改保护。普通 API 业务的登记 Provider 与计费配置保持原契约，不把这项 Codex 原生额度检查误用于不提供该额度的 API。
+本次运行明确禁止付费 credits 时，每次向 Codex 成员发送业务消息或触发 AI 工作前，必须调用上述助手并传 `require_native_quota=True`，包括复用的固定共享业务成员。它刷新并核对原账号的新鲜、正数原生额度，同时核对当前 Resident 已开放接单；旧 Session 的 ready、开放 gate 或 override 不是本轮许可。原生额度耗尽、未知或陈旧时停在发送前，记录前提缺口，不迁移共享角色、确认 credits 或修改保护。普通 API 业务的登记 Provider 与计费配置保持原契约，不把这项 Codex 原生额度检查误用于不提供该额度的 API。
 
-对直接 Model API 成员，同一前提助手会刷新原登记账号的余额或可用性观察：金额型账号要求新鲜、有限且严格为正的余额；只提供可用性的接口要求新鲜的明确可用结果。API 执行门开放不能替代上游余额，余额为零、未知或陈旧时停在业务受理或初始化恢复之前，记录精确账号与恢复条件。不充值、不切换固定绑定，也不把 API 余额冒充 Codex 原生额度。
+当用例专门验证 Model API 余额或可用性时，传入 `require_api_availability=True` 采集原登记账号的有效读数。普通执行按 Resident 的接单状态派发，Open 可以运行，Closed 保留原账号和 Resident 并报告未发送。
 
 Family 门面收件和路由但自身不执行模型。助手返回 `family_facade_not_executing` 是目标类型说明，不是业务额度不足，也不能改成 ready。使用原 Familize 或当前 GetLineage 回执确定 Router、Steward、可路由业务成员及嵌套 Family 的真实执行者，逐个检查这些成员；禁止 credits 时仍逐个传 `require_native_quota=True`，同时核对门面接单、发送权限和本例开关。不得因门面没有执行门账号字段放弃有效问题卡目标，也不得跳过真实成员的前提或改投其他成员来绕过。无需为检查门面重启 Session 或做初始化确认。
 
-定时 time.reached 及其他独立新上下文使用同一助手的 `new_context=True`：从 ListProviderAccounts 读取原账号的自动执行额度状态，当前 Session 的付费例外不能继承。waiting_quota 表示执行前提不足，保留已建立的自动触发和原输入，记录尚未覆盖自动回复；不得为了报告完整关闭保护或扩大 Family 许可。
+定时 time.reached 及其他独立新上下文传入 `new_context=True`，按目标 Resident 的接单状态执行。涉及付费许可时，遵守该用例的授权范围。
 
 普通内容文件放运行上下文的 fixture_dir；独立 Git 例放声明提供的 standalone_fixture_dir，不用执行者 Workspace、runtime 区或既有 Git checkout 代替。产品对业务目录的正式契约优先：Article 文稿必须放在本例有权使用的已登记 Project 内的独占新子目录，不能强制放到 features 区的 fixture_dir。写入前核对实际 Project、目录边界与精确权限，记录本轮子目录和资源 ID；结束只清理该独占子目录，不移动既有文稿或删除 Project 根目录。
 

@@ -54,6 +54,10 @@ class SessionManager:
             raise ValueError("Session bindings must be a collection of identities")
         return self.agent_data.provider_binding_routes(binding_ids)
 
+    def resident_bindings_on_routes(self, routes, *, after, limit):
+        """One page of active Resident Session bindings for exact Provider routes."""
+        return self.agent_data.sessions.resident_bindings_on_routes(routes, after=after, limit=limit)
+
     def has_accepted_input(self, binding_id: str, *, agent_id: str) -> bool:
         return self.agent_data.binding_has_accepted_input(binding_id, agent_id=agent_id)
 

@@ -26,7 +26,12 @@ MCP = "tool_222222222222"
 def tool_catalog(monkeypatch):
     from management_portal.resources import tool_store
     records = {PORTAL: {"mount": {"type": "portal"}}, MCP: {"mount": {"type": "mcp"}}}
-    monkeypatch.setattr(tool_store, "get_tool", records.__getitem__)
+    def get_tools(refs):
+        return {ref: deepcopy(records[ref]) for ref in refs if ref in records}
+    def unexpected_single_read(*args, **kwargs):
+        pytest.fail("Tool validation must use the batch catalog interface")
+    monkeypatch.setattr(tool_store, "get_tools", get_tools)
+    monkeypatch.setattr(tool_store, "get_tool", unexpected_single_read)
     return records
 
 
@@ -206,7 +211,7 @@ def test_mixed_settings_validate_only_provider_parameters_and_preserve_capabilit
     rid = resident_record["resident_id"]
     record = deepcopy(resident_catalog.get_catalog().get(rid))
     record.update(backend="provider_api", backend_route_id="test-api")
-    stage_runtime_settings(record, {"backend": "provider_api", "model": "before"})
+    stage_runtime_settings(record, {"model": "before"})
     resident_record_domain.save_resident_record(record, commit_configuration=True)
     result = update(rid, {"model": "after", "capability_config": capability_config()})
     assert result["runtime_settings"]["model"] == "after"

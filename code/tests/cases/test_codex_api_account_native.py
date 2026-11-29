@@ -12,6 +12,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -135,7 +136,11 @@ def test_a_codex_api_account_sends_its_key_only_to_its_model_api(binary_path, tm
                        **{name: os.environ[name] for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy",
                                                              "http_proxy", "all_proxy", "NO_PROXY")}}
         with (tmp_path / "native.log").open("a") as log:
-            process = subprocess.Popen([binary_path, "app-server", "--listen", f"unix://{socket_path}"],
+            environment.update({key: os.environ[key] for key in (
+                "PORTAL_INSTANCE_ROOT", "PORTAL_DATABASE_URL", "PORTAL_DATABASE_NAMESPACE")})
+            environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+            process = subprocess.Popen([sys.executable, "-m", "management_portal.codex_app_server_host",
+                                        "--binary", binary_path, "--socket", str(socket_path), "--account-id", "gateway-codex"],
                                        cwd=tmp_path, env=environment, stdout=log, stderr=log)
         deadline = time.monotonic() + 30
         while not socket_path.exists():

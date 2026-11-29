@@ -48,14 +48,16 @@ function serverBoundary() {
       result = { lineage: plain(server), version: server.revision };
     } else if (body.instruction === 'GetLineageDiagnostics') result = { diagnostics: [] };
     else if (body.instruction === 'ListPendingDeliveries') result = { deliveries: [] };
-    else if (body.instruction === 'UpdateWire') {
+    else if (body.instruction === 'ApplyLineageChanges') {
       assert.equal(body.arguments.lineage_id, LINEAGE);
-      assert.equal(body.arguments.wire_id, WIRE);
+      const [operation] = body.arguments.operations;
+      assert.equal(body.arguments.operations.length, 1);
+      assert.deepEqual([operation.op, operation.kind, operation.id], ['update', 'wire', WIRE]);
       const expected = [0, 5, null][control.saves++];
-      assert.equal(body.arguments.changes.config.max_messages, expected, 'save transmits zero, finite limit, then explicit null');
-      assert.equal(body.arguments.changes.config.unavailable_policy, 'queue', 'saving a wire with no authored policy persists the queue default');
+      assert.equal(operation.changes.config.max_messages, expected, 'save transmits zero, finite limit, then explicit null');
+      assert.equal(operation.changes.config.unavailable_policy, 'queue', 'saving a wire with no authored policy persists the queue default');
       assert.equal(body.expected_version, 3, 'definition save retains its revision');
-      Object.assign(server.program.wires[0], plain(body.arguments.changes));
+      Object.assign(server.program.wires[0], plain(operation.changes));
       const projections = [
         { sent_count: 3, max_messages: 0, remaining_messages: 0, message_limit_reached: true },
         { sent_count: 0, max_messages: 5, remaining_messages: 5, message_limit_reached: false },

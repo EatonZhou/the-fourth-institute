@@ -8,6 +8,11 @@ w.PortalI18n={html,text:html,t:String};
 w.PortalUIPrimitives={escapeHtml:String,iconHtml:()=>''};
 w.PortalIdentity={listUIAssociations:async()=>({items:[]})};
 w.PortalFileLinks={load:async target=>({kind:'directory',path:target,children:['old.zip','failed.zip','slow.zip','new.zip'].map(name=>({name,type:'file'}))})};
+w.PortalResidentService={listDirectory:async (id,relative)=>{
+ assert.equal(id,'workspace_fixture'); assert.equal(relative,'');
+ const result=await w.PortalFileLinks.load('/fixture/shared');
+ return {entries:result.children};
+}};
 for(const name of ['portal_file_tree.js','portal_personal_workspaces.js'])w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static',name),'utf8'));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 let resolveSlow;

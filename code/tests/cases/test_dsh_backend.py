@@ -3,6 +3,8 @@
 The live case opts in with PORTAL_TEST_DSH_LIVE and receives its authorized
 route metadata through PORTAL_TEST_DSH_PROFILE_JSON. Credential values remain
 in the registered secret file; registration and traces use isolated test SQL.
+
+:module: platform.core
 """
 from tests.cases.agent_data_test_support import session_transcript_ids
 import os
@@ -84,14 +86,22 @@ def test_resident_environment_reserves_process_settings_for_all_adapters(provide
         prepare_invocation(turn)
 
 
-def test_dsh_is_independent_and_does_not_advertise_unimplemented_operations():
-    """dsh 请求拒绝 fork 和 create 操作，接受 compact"""
+def test_dsh_is_independent_and_does_not_advertise_unimplemented_operations(monkeypatch):
+    """dsh 拒绝 create，fork 需要来源绑定，接受 compact"""
     turn = invocation("dsh", {}, "deepseek")
     turn.request.validate()
     assert AGENT_PROVIDERS["dsh"].provider == "dsh"
-    for operation in ("fork", "create"):
-        with pytest.raises(ValueError, match="does not support"):
-            replace(turn.request, operation=operation).validate()
+    with pytest.raises(ValueError, match="does not support"):
+        replace(turn.request, operation="create").validate()
+    from management_portal.execution import provider_catalog
+    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: False)
+    with pytest.raises(ValueError, match="does not support fork"):
+        replace(turn.request, operation="fork").validate()
+    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: True)
+    with pytest.raises(ValueError, match="requires one context source"):
+        replace(turn.request, operation="fork").validate()
+    source = replace(turn.request.session, context_source_binding_id="resident:source")
+    replace(turn.request, operation="fork", session=source).validate()
     # DSH compacts on demand (the bridge's session/compact runs DSH's own compactNow).
     replace(turn.request, operation="compact").validate()
 
@@ -217,12 +227,14 @@ def test_catalogs_use_common_account_adapter_without_exposing_secrets(monkeypatc
     catalog = {"backend_route_id": "deepseek", "label": "test", "models": ["m"], "default_model": "m"}
     monkeypatch.setattr(dsh_provider_catalog, "routes", lambda: [catalog])
     monkeypatch.setattr(dsh_provider_catalog, "catalog", lambda _: dict(catalog))
+    from management_portal.execution import provider_catalog
+    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: True)
     accounts = ExecutionAccounts((ConfiguredAccounts(AGENT_PROVIDERS["dsh"]),))
     account = accounts.resolve("dsh", "deepseek", {}, bound=True)
     result = accounts.runtime_catalog(account.account_id)
     assert result["provider"] == "dsh"
     assert result["runtime_settings"] == ["model", "reasoning_effort"]
-    assert result["operations"] == ["compact", "release", "turn"]
+    assert result["operations"] == ["compact", "fork", "release", "turn"]
     assert not {"api_key", "api_key_file", "api_key_env"} & result.keys()
 
 

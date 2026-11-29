@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 from management_portal.society_service import resident_backend
@@ -210,7 +213,8 @@ def _restart_domain(
     )
     record = {
         "resident_id": "resident_aaaaaaaaaaaa",
-        "backend": "codex",
+        "backend": source_provider,
+        "backend_route_id": source_route,
         "title": "Restart target",
         "intake_open": False,
         "workspace_path": str(load_instance().root / "restart-target-workspace"),
@@ -543,7 +547,7 @@ def test_restart_session_instruction_maps_arguments(
 ) -> None:
     """RestartSession 指令把参数映射到领域请求
 
-    RestartSession 把 Provider、账号、上下文策略和幂等键传给领域，不携带来源 Session 的版本前提。
+    RestartSession 根据 Provider 和账号选择生成切换操作，并把幂等键传给领域，不携带来源 Session 的版本前提。
 
     :module: resident.session
     :aspects: functional, behavior
@@ -566,15 +570,14 @@ def test_restart_session_instruction_maps_arguments(
         declaration=catalog.declaration("RestartSession"),
         call=InstructionCall.from_payload({
             "instruction": "RestartSession",
-            "arguments": {"resident_id": resident_id, "provider": provider, "account_id": "one",
-                          "context_strategy": "preserve", **settings},
+            "arguments": {"resident_id": resident_id, "provider": provider, "account_id": "one", **settings},
             "idempotency_key": "restart-one",
         }),
         context=InstructionContext(caller="alice", entry="web"),
         instruction_id="instruction_111111111111",
     )
     assert residents.restart_session(invocation)["restart_id"] == "restart_new"
-    body = {"target_provider": provider, "target_account": "one", "context_strategy": "preserve",
+    body = {"target_provider": provider, "target_account": "one", "operation": "switch_account",
             "idempotency_key": "restart-one", **settings}
     assert calls == [("restart", resident_id, "alice", body)]
 
@@ -846,4 +849,4 @@ def test_restart_isa_passes_explicit_auto_account_selection(monkeypatch):
     monkeypatch.setattr(resident_domain, "restart_resident_session",
                         lambda *args: calls.append(args) or {"status": "accepted"})
     residents.restart_session(SimpleNamespace(argument=payload.get, caller="alice", idempotency_key="same-request"))
-    assert calls == [("test", "alice", {"target_provider": "codex", "model": "target", "account_selection": "auto", "idempotency_key": "same-request"})]
+    assert calls == [("test", "alice", {"target_provider": "codex", "model": "target", "account_selection": "auto", "operation": "switch_account", "idempotency_key": "same-request"})]

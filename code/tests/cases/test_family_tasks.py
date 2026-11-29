@@ -20,7 +20,9 @@ from management_portal.society_service.resident_record_domain import find_reside
 from management_portal.society_service.templates import familize
 from management_portal.society_service import lineage_aggregate
 from management_portal.society_service import family_task_dispatches
-from tests.cases.isa_test_support import ACTOR, ok
+from tests.cases.isa_test_support import ACTOR, ok, run
+from management_portal.society_service.family_definition import family_elements
+from management_portal.society_service import family_roles
 from tests.cases.test_family_familize import lineage, charters, future_creation_store, resident, graph  # noqa: F401
 from tests.cases.test_resident_delivery_receipts import REAL_DELIVER_RESIDENT_INPUT
 
@@ -33,15 +35,40 @@ def configured_family(lineage, charters):
     return body, block
 
 
+def _task_duty(body, block, task):
+    return next(d for role in family_roles.role_blocks(body, block)
+                for d in family_roles.duties(body, role)
+                if d['duty']['parameters'].get('family_task') == task)
+
+
+def _edit_task(body, duty, **changes):
+    return run('ApplyLineageChanges', {'lineage_id': body['lineage_id'],
+        'function_block_id': duty['id'], 'operations': [], 'duty_changes': changes},
+        version=graph(body['lineage_id'])['revision'])
+
+
+@pytest.fixture
+def legacy_family(lineage, charters):
+    """Stored pre-role graph, for the still-supported legacy wire migration."""
+    source = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family')
+    recipe = {k: copy.deepcopy(source[k]) for k in ('kind', 'category', 'title', 'description', 'targets', 'parameters', 'body')}
+    recipe['body'].pop('role_templates', None)
+    saved = ok('CreateTemplate', {'template': recipe})['template']
+    result = ok('ApplyTemplate', {'lineage_id': lineage, 'template_id': saved['template_id'],
+        'target': {'kind': 'resident', 'resident_ids': [resident(lineage, 'Legacy A')]}})
+    body = graph(lineage)
+    block = next(b for b in body['function_blocks'] if b['id'] == result['family_id'])
+    assert not block['family'].get('role_bindings')
+    return body, block
+
+
 def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, monkeypatch):
     body, block = configured_family
-    ids = {e["key"]: e["id"] for e in block["elements"]}
-    route = next(w for w in body["program"]["wires"] if w["id"] == ids["route"])
-    profiles = copy.deepcopy(route["config"]["invoke_profiles"])
-    task = profiles["effect"]["arguments"]["family_tasks"]["value"]["route"]
-    task.update(guide="自定义路由指南", prompt="定制任务 ${facts} 阅读 ${guide_path} ${guide_version}")
+    ids = {e["key"]: e["id"] for e in family_elements(body, block)}
+    duty = _task_duty(body, block, 'route')
+    _edit_task(body, duty, prompt='自定义路由指南',
+               task_prompt='定制任务 ${facts} 阅读 ${guide_path} ${guide_version}').raise_for_error()
     ok("ApplyLineageChanges", {"lineage_id": body["lineage_id"], "operations": [
-        {"op": "update", "kind": "wire", "id": route["id"], "changes": {"config.invoke_profiles": profiles}},
         {"op": "update", "kind": "component", "id": ids["periodic_review"], "changes": {"config.interval_seconds": 7200}},
     ]})
     familize.sync_generated_structure(body["lineage_id"])
@@ -59,41 +86,69 @@ def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, mon
     assert next(c for c in refreshed["program"]["components"] if c["id"] == ids["periodic_review"])["config"]["interval_seconds"] == 3600
 
 
-def test_router_task_keeps_sender_original_media_and_request_binding(configured_family, monkeypatch):
+def _evaluate_task_effect(script, arguments, event, *, deliver_message, context_reader=None):
+    from management_portal.society_service.lineage_effect_script import CallResult, Interpreter, parse
+
+    def execute(call):
+        if call.instruction == "GetRelayContext" and context_reader:
+            return CallResult(True, context_reader(call.arguments))
+        assert call.instruction == "DeliverMessage"
+        return CallResult(True, deliver_message(call.arguments))
+
+    result = Interpreter(parse(script), {"arguments": arguments, "event": event}, execute).run()
+    assert result.status == "succeeded", result.error
+    return result.outputs
+
+
+def test_router_task_keeps_sender_original_media_and_request_binding(configured_family):
+    from management_portal.society_service.family_definition import FAMILY_ROUTER_SCRIPT
+
     _, block = configured_family
     family = block["family"]
     mid = "msg_0123456789abcdef0123456789abcdef"
-    message = resident_input_queue_domain.build_message("user", "本轮原文 ${facts}", "sample_admin", message_id=mid)
+    message = resident_input_queue_domain.build_message("user", "本轮原文 ${facts}", ACTOR, message_id=mid)
     message["content_parts"].append({"type": "file", "resource_id": "file_original"})
     quote = {"message_id": "msg_00000000000000000000000000000012",
              "author_id": family["facade"], "text": "已修好，引用原文 ${facts}"}
     message["quote"] = quote
-    resident_conversation_stream.get_repository().accept_user_message(family["facade"], message)
+    repository = resident_conversation_stream.get_repository()
+    repository.accept_user_message(family["facade"], message)
+    repository.set_input_state(family["facade"], mid, "queued")
     deliveries = []
-    def deliver(rid, actor, text, **options):
-        deliveries.append((rid, actor, text, options))
-        return {"message_id": "msg_1123456789abcdef0123456789abcdef"}
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver)
-    ok("DispatchFamilyTask", {"resident_id": family["facade"], "trigger": "route", "source_message_id": mid})
-    rid, actor, text, options = deliveries[0]
-    assert actor == family["facade"]
-    assert rid == family["router"] and "sample_admin" in text and "file_original" in text and "本轮原文 ${facts}" in text
-    assert options["business_ref"] == f"family-route/{family['facade']}/message/{mid}"
-    assert json.dumps(quote, ensure_ascii=False) in text
-    assert resident_conversation_stream.get_repository().message(family["facade"], mid)["quote"] == quote
-    assert "完整的 Family 资料" not in text and "成员摘要" not in text and "<packet>" not in text
-    assert "family-work-guide.md" in text
+    routed = "msg_1123456789abcdef0123456789abcdef"
+    event = {"id": "event_1234567890abcdef", "payload": {"resident_id": family["facade"],
+             "message_id": mid, "relay_depth": 0}}
+
+    def deliver(arguments):
+        deliveries.append(arguments)
+        return {"message_id": routed}
+
+    output = _evaluate_task_effect(FAMILY_ROUTER_SCRIPT, family, event, deliver_message=deliver,
+                                  context_reader=lambda arguments: ok("GetRelayContext", arguments))
+    delivery, = deliveries
+    assert output["request_message_id"] == routed
+    assert delivery["resident_id"] == family["router"]
+    assert delivery["business_ref"] == f"family-route/{family['facade']}/message/{mid}"
+    text = delivery["message"]["content_parts"][0]["text"]
+    _, separator, facts_json = text.partition("{")
+    assert separator
+    facts = json.loads(separator + facts_json)
+    assert facts["sender"] == ACTOR and facts["message_id"] == mid
+    assert facts["content"] == message["content_parts"]
+    assert facts["quote"] == quote
+    assert repository.message(family["facade"], mid)["quote"] == quote
     assert all(rid not in text for rid in [*family["members"], family["steward"]])
-    assert "previous_round" not in text and "routing" not in text
+    assert "previous_round" not in facts and "routing" not in facts
 
 
 def test_invalid_template_is_rejected_before_it_can_replace_current_task(configured_family):
     body, block = configured_family
-    wire_id = next(e["id"] for e in block["elements"] if e.get("key") == "route")
-    wire = next(w for w in body["program"]["wires"] if w["id"] == wire_id)
-    wire["config"]["invoke_profiles"]["effect"]["arguments"]["family_tasks"]["value"]["route"]["prompt"] = "${unknown}"
-    with pytest.raises(ValueError, match="仅支持"):
-        family_tasks.validate_routes(body, block)
+    duty = _task_duty(body, block, 'route')
+    before = graph(body['lineage_id'])
+    result = _edit_task(body, duty, task_prompt='${unknown}')
+    assert result.error['code'] == 'instruction.invalid_arguments'
+    assert '仅支持' in result.error['message']
+    assert graph(body['lineage_id']) == before
 
 
 def test_resumed_facade_event_delivers_fresh_request_to_real_router(configured_family, monkeypatch):
@@ -136,6 +191,8 @@ def test_resumed_facade_event_delivers_fresh_request_to_real_router(configured_f
 @pytest.mark.parametrize("delivery", ["restart", "terminal"])
 def test_router_failure_closes_original_without_trigger_path(configured_family, monkeypatch, initial, delivery):
     from management_portal.society_service import family_recovery
+    from management_portal.society_service import resident_protocol
+    monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     _, block = configured_family
     family = block["family"]
     repository = resident_conversation_stream.get_repository()
@@ -144,13 +201,32 @@ def test_router_failure_closes_original_without_trigger_path(configured_family, 
     repository.accept_user_message(family["facade"], original)
     repository.set_input_state(family["facade"], root, "queued")
     monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
-    dispatched = ok("DispatchFamilyTask", {"resident_id": family["facade"],
-        "trigger": "route", "source_message_id": root})
-    mid = dispatched["message_id"]
     router = family["router"]
+    # Admit the historical Router input through the real intake owner. The
+    # retired DispatchFamilyTask ISA is not needed to recover its receipt.
+    mid = "msg_0123456789abcdef0123456789abcd02"
+    deliver_resident_message_content(router, family['facade'], '为原请求选择成员',
+        message_id=mid, business_ref=f"family-route/{family['facade']}/message/{root}")
+    # This failure belongs to an entered turn. Terminalizing an undelivered
+    # Mailbox item removes that item; it cannot stand in for an executed input.
+    accepted = repository.stored_message(router, mid)
+    assert accepted['business_ref'] == f"family-route/{family['facade']}/message/{root}"
+    assert accepted['author_id'] == family['facade']
+    repository.commit_user_message(router, accepted)
     if initial == "cancelled":
         repository.set_input_state(family["facade"], root, "cancelled")
     repository.set_input_state(router, mid, "failed", error={"message": "Directory reserved"})
+    # With no Trigger Path, the reference alone is not proof of ownership.
+    family_recovery.route_task_failed(router, mid)
+    assert repository.input_state(family['facade'], root)['state'] == initial
+    # A surviving pre-cutover accepted receipt is the alternative authority.
+    ok('UpdateSharedState', {'lineage_id': _find_resident(router)['lineage_id'],
+        'key': f"family.{block['id']}.dispatch_receipts", 'value': {mid: {
+            'message_id': mid, 'target_id': router, 'facade_id': family['facade'],
+            'source_message_id': root, 'trigger': 'route', 'state': 'accepted'}}})
+    from management_portal.society_service import family_task_receipts
+    assert family_task_receipts.route_source(_find_resident(router)['lineage_id'], router, mid) == (family['facade'], root)
+    assert repository.message_business_ref(router, mid) == f"family-route/{family['facade']}/message/{root}"
     if delivery == "restart":
         from datetime import datetime, timezone
         from management_portal.society_service import server
@@ -174,87 +250,102 @@ def test_router_failure_closes_original_without_trigger_path(configured_family, 
     assert repository.input_state(family["facade"], root)["state"] == expected
 
 
-def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configured_family, monkeypatch):
+def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configured_family):
+    from management_portal.society_service.family_definition import FAMILY_QUEUE_NOTICE_SCRIPT
+
     _, block = configured_family
     family = block["family"]
+    member = family["members"][0]
+    event = {"id": "event_1234567890abcdef", "type": "resident.queue_pressure_exceeded",
+             "subject_resident_id": member,
+             "payload": {"pressure_value": 3, "member_summaries": "DO_NOT_INJECT"}}
     deliveries = []
-    def deliver(rid, actor, text, **options):
-        deliveries.append((rid, actor, text))
-        return {"message_id": "msg_1123456789abcdef0123456789abcdef"}
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver)
-    payload = {"message_id": "msg_waiting", "queue_count": 3, "pressure_metric": "queue_length",
-               "pressure_threshold": 1, "pressure_value": 3, "oldest_wait_seconds": 45}
-    event = {"id": "event_queue", "type": "resident.queue_pressure_exceeded",
-             "subject_resident_id": family["members"][0],
-             "payload": {**payload, "member_summaries": "DO_NOT_INJECT", "input_state": "running"}}
-    ok("DispatchFamilyTask", {"resident_id": family["facade"], "trigger": "queue", "event": event})
-    rid, actor, text = deliveries[0]
-    assert rid == family["steward"] and actor == family["facade"]
-    facts = json.loads(text.splitlines()[1])
-    assert facts["event"] == {**{k: event[k] for k in ("id", "type", "subject_resident_id")}, **payload}
-    assert "DO_NOT_INJECT" not in text and "family-work-guide.md" in text
+    message_id = "msg_1123456789abcdef0123456789abcdef"
+
+    def deliver(arguments):
+        deliveries.append(arguments)
+        return {"message_id": message_id}
+
+    arguments = {**family, "family_tasks": {"queue": {"prompt": "处理队列压力", "guide": "核对等待输入"}}}
+    output = _evaluate_task_effect(FAMILY_QUEUE_NOTICE_SCRIPT, arguments, event, deliver_message=deliver)
+    delivery, = deliveries
+    assert output == {"status": "requested", "message_id": message_id}
+    assert delivery["resident_id"] == family["steward"]
+    assert delivery["business_ref"] == "duty/family-queue"
+    text = delivery["message"]["content_parts"][0]["text"]
+    assert family["facade"] in text and member in text and "队列压力为 3" in text
+    assert "处理队列压力" in text and "核对等待输入" in text
+    assert "DO_NOT_INJECT" not in text
 
 
 @pytest.mark.parametrize("trigger", ["review", "summary", "queue"])
 def test_maintenance_dispatch_accepts_real_input_with_identity_only_admission(configured_family, monkeypatch, trigger):
-    """周期回顾及复用维护入口使用真实受理链，提交后可读取同一输入。"""
+    """维护职责经现行消息受理入口保存输入，不依赖已退役派发表。"""
     _, block = configured_family
-    family = block["family"]
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
-    result = ok("DispatchFamilyTask", {"resident_id": family["facade"], "trigger": trigger})
-    message = resident_conversation_stream.get_repository().message(family["steward"], result["message_id"])
-    assert message["author_id"] == family["facade"]
-    from management_portal.society_service import resident_execution_work
-    job = resident_execution_work.read(_find_resident(family["steward"]))
-    assert job["business_ref"] == "duty/family-" + trigger
-    assert resident_conversation_stream.get_repository().input_state(
-        family["steward"], result["message_id"],
-    )["state"] in {"queued", "running"}
+    family = block['family']
+    monkeypatch.setattr(resident_intake_domain, 'deliver_resident_message_content', deliver_resident_message_content)
+    text = family_tasks.render(_find_resident(family['steward']), trigger, {})
+    result = deliver_resident_message_content(family['steward'], family['facade'], text,
+        business_ref='duty/family-' + trigger)
+    repository = resident_conversation_stream.get_repository()
+    message = repository.message(family['steward'], result['message_id'])
+    assert message['author_id'] == family['facade']
+    assert message['content_parts'] == [{'type': 'text', 'text': text}]
+    assert repository.message_business_ref(family['steward'], result['message_id']) == 'duty/family-' + trigger
+    assert repository.input_state(family['steward'], result['message_id'])['state'] in {'queued', 'running'}
 
 
 def test_summary_repeated_notification_preserves_first_initiator(configured_family, monkeypatch):
-    """A member-triggered notification and its timer replay are one accepted task."""
+    """重复投递同一维护消息保留第一次受理的完整信封。"""
+    from management_common.operation_identity import operation_identity_scope
+    from management_common.principal import OperationIdentity
     _, block = configured_family
-    family = block["family"]
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
-    request = {"resident_id": family["facade"], "trigger": "summary",
-               "message_id": "msg_129c6e13c6668503136c9927dee976a3"}
-    first = ok("DispatchFamilyTask", request, actor=family["steward"])
+    family = block['family']
+    mid = 'msg_129c6e13c6668503136c9927dee976a3'
+    text = family_tasks.render(_find_resident(family['steward']), 'summary', {})
+    def deliver(initiator):
+        with operation_identity_scope(OperationIdentity.for_actor(family['facade'], initiated_by=initiator)):
+            return deliver_resident_message_content(family['steward'], family['facade'], text,
+                business_ref='duty/family-work-summary', message_id=mid)
+    first = deliver(family['steward'])
     repository = resident_conversation_stream.get_repository()
-    original = copy.deepcopy(repository.message(family["steward"], first["message_id"]))
-    again = ok("DispatchFamilyTask", request, actor=ACTOR)
-    assert again["message_id"] == first["message_id"]
-    assert repository.message(family["steward"], first["message_id"]) == original
-    assert original["origin"]["initiated_by"]["id"] == family["steward"]
+    original = copy.deepcopy(repository.message(family['steward'], mid))
+    from management_portal.society_service.resident_message_contract import MessageIdentityConflict
+    with pytest.raises(MessageIdentityConflict):
+        deliver(family['facade'])
+    assert repository.message(family['steward'], mid) == original
+    again = deliver(family['steward'])
+    assert again['message_id'] == first['message_id'] == mid
+    assert repository.message(family['steward'], mid) == original
+    assert original['origin']['initiated_by']['id'] == family['steward']
 
 
 def test_legacy_summary_replay_preserves_original_guide_version(configured_family, monkeypatch):
+    """历史已受理消息重放其原文；修改职责只改变后续新消息。"""
     body, block = configured_family
-    family = block["family"]
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
-    request = {"resident_id": family["facade"], "trigger": "summary",
-               "message_id": "msg_70000000000000000000000000000077"}
-    ok("DispatchFamilyTask", request, actor=family["steward"])
+    family = block['family']
+    target = _find_resident(family['steward'])
+    mid = 'msg_70000000000000000000000000000077'
+    text = family_tasks.render(target, 'summary', {})
+    def deliver(message_id, content):
+        return deliver_resident_message_content(family['steward'], family['facade'], content,
+            business_ref='duty/family-work-summary', message_id=message_id)
+    deliver(mid, text)
     repository = resident_conversation_stream.get_repository()
-    original = copy.deepcopy(repository.message(family["steward"], request["message_id"]))
-    repository.state_store.database.write(lambda connection: connection.execute(
-        "DELETE FROM family_task_dispatches WHERE lineage_id=%s AND message_id=%s",
-        (body["lineage_id"], request["message_id"]),
-    ))
-    wid = next(e["id"] for e in block["elements"] if e["key"] == "request_summary")
-    wire = next(w for w in body["program"]["wires"] if w["id"] == wid)
-    profiles = copy.deepcopy(wire["config"]["invoke_profiles"])
-    profiles["effect"]["arguments"]["family_tasks"]["value"]["summary"]["guide"] += "\nUpdated guide."
-    ok("ApplyLineageChanges", {"lineage_id": body["lineage_id"], "operations": [
-        {"op": "update", "kind": "wire", "id": wid, "changes": {"config.invoke_profiles": profiles}},
-    ]})
-    assert ok("DispatchFamilyTask", request, actor=ACTOR)["message_id"] == request["message_id"]
-    assert repository.message(family["steward"], request["message_id"]) == original
+    original = copy.deepcopy(repository.message(family['steward'], mid))
+    duty = _task_duty(body, block, 'summary')
+    _edit_task(body, duty, prompt='Updated summary guide.').raise_for_error()
+    assert deliver(mid, text)['message_id'] == mid
+    assert repository.message(family['steward'], mid) == original
+    new_text = family_tasks.render(target, 'summary', {})
+    assert new_text != text
+    newer = deliver('msg_70000000000000000000000000000078', new_text)
+    assert repository.message(family['steward'], newer['message_id'])['content_parts'] == [{'type': 'text', 'text': new_text}]
 
 
 @pytest.mark.parametrize("custom_guide,custom_prompt", [(False, False), (True, False), (False, True), (True, True)])
-def test_queue_default_migration_preserves_each_edited_field(configured_family, custom_guide, custom_prompt):
-    body, block = configured_family
+def test_queue_default_migration_preserves_each_edited_field(legacy_family, custom_guide, custom_prompt):
+    body, block = legacy_family
     wire_id = next(e["id"] for e in block["elements"] if e.get("key") == "notify_member_queue")
     wire = next(w for w in body["program"]["wires"] if w["id"] == wire_id)
     profiles = copy.deepcopy(wire["config"]["invoke_profiles"])
@@ -274,8 +365,8 @@ def test_queue_default_migration_preserves_each_edited_field(configured_family, 
 
 
 @pytest.mark.parametrize("custom", [False, True])
-def test_recovery_default_migration_preserves_edits(configured_family, custom):
-    body, block = configured_family
+def test_recovery_default_migration_preserves_edits(legacy_family, custom):
+    body, block = legacy_family
     wire_id = next(e["id"] for e in block["elements"] if e.get("key") == "recheck_recovery")
     wire = next(w for w in body["program"]["wires"] if w["id"] == wire_id)
     profiles = copy.deepcopy(wire["config"]["invoke_profiles"])
@@ -348,92 +439,8 @@ def test_account_policy_tracks_live_binding_for_any_resident(configured_family, 
         assert resident_account_policy.resident_account(record, accounts)["account_id"] == "codex_two"
 
 
-def test_quota_recovery_only_checks_roles_with_unadmitted_input(configured_family, monkeypatch):
-    from types import SimpleNamespace
-    from management_portal.society_service import family_quota
-    _, block = configured_family
-    family = block["family"]
-    records = [_find_resident(family[role]) for role in ("router", "steward", "facade")]
-    checked = []
-    reads = []
-    monkeypatch.setattr(family_quota.execution_port, "service", lambda: SimpleNamespace(accounts=lambda: reads.append(True) or {"accounts": []}))
-    monkeypatch.setattr(family_quota, "ensure_role_reserve", lambda record, accounts: checked.append(record["resident_id"]) or True)
-    jobs = {}
-    monkeypatch.setattr(family_quota.resident_execution_work, "read", lambda record: jobs.get(record["resident_id"], {}))
-    # A submitted job has already been admitted. Its real execution snapshot,
-    # rather than a submitted_at guess, establishes that it is running.
-    snapshot = {"status": "running"}
-    monkeypatch.setattr(family_quota.resident_execution_work, "execution_snapshot",
-                        lambda job: dict(snapshot) if job.get("submitted_at") else {})
-    assert family_quota.reconcile_role_reserves(records) == 0
-    assert reads == [] and checked == []  # Idle roles do not query accounts.
-    jobs[family["router"]] = {"execution_id": "waiting", "user_message_id": "original"}
-    jobs[family["steward"]] = {"execution_id": "running", "user_message_id": "other", "submitted_at": "2026-10-19T00:00:00Z"}
-    assert family_quota.reconcile_role_reserves(records) == 1
-    assert len(reads) == 1 and checked == [family["router"]]
-    snapshot.clear()
-    checked.clear()
-    assert family_quota.reconcile_role_reserves(records) == 1
-    assert checked == [family["router"]]  # Unknown is not proof of queued work.
-    snapshot["status"] = "queued"
-    checked.clear()
-    assert family_quota.reconcile_role_reserves(records) == 2
-    assert checked == [family["router"], family["steward"]]
-
-
-def test_stale_quota_retains_incident_and_funded_backend_resolves_it(configured_family, monkeypatch):
-    from management_portal.society_service import family_quota
-    _, block = configured_family
-    record = _find_resident(block["family"]["router"])
-    resident_input_queue_domain.commit_resident_intake_state(record, "open")
-    with family_quota.get_lineage_data_store().family_quota_migrations.transaction(record['lineage_id'], record['resident_id']) as state:
-        state.update(status="unavailable", reason="无备用后端")
-    account = {}
-    monkeypatch.setattr(family_quota, "resident_account", lambda record, accounts: account)
-    assert family_quota.ensure_role_reserve(record, []) is True
-    assert family_quota.role_availability(record)["status"] == "unavailable"
-    account.update(provider="claude", account_id="paid", backend_route_id="paid",
-                   quota_reserve={"fresh": True, "status": "available", "remaining": 15,
-                                  "remaining_balance": 15, "currency": "CNY"})
-    assert family_quota.ensure_role_reserve(record, []) is False
-    assert family_quota.role_availability(record)["status"] == "available"
-
-
-@pytest.mark.parametrize("role", ["router", "steward"])
-def test_both_roles_migrate_on_short_window_pressure_and_keep_context(configured_family, monkeypatch, role):
-    from management_portal.society_service import family_quota, resident_restart_domain
-    from tests.cases.test_family_quota import _account
-    _, block = configured_family
-    record = _find_resident(block["family"][role])
-    resident_input_queue_domain.commit_resident_intake_state(record, "open")
-    accounts = [_account("one", 90, short=4), _account("two", 90)]
-    # Familize configures the Router's model and effort. Both account
-    # observations must advertise those capabilities to be valid targets.
-    settings = record.get("execution_settings") or {}
-    model = settings.get("model") or "default"
-    effort = settings.get("reasoning_effort")
-    for account in accounts:
-        account["selection_catalog"].update(
-            default_model=model, models=[model],
-            efforts_by_model={model: [effort] if effort else []},
-        )
-    monkeypatch.setattr(family_quota, "resident_account", lambda record, accounts: accounts[0])
-    calls = []
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: calls.append((args, kwargs)))
-    before = _find_resident(record["resident_id"])
-    assert family_quota.ensure_role_reserve(_find_resident(record["resident_id"]), accounts)
-    assert len(calls) == 1
-    assert calls[0][0][:2] == (record["resident_id"], record["resident_id"])
-    assert calls[0][0][2]["target_provider"] == "codex"
-    assert calls[0][0][2]["target_account"] == "two"
-    assert calls[0][0][2]["context_strategy"] == "preserve"
-    assert calls[0][0][2]["active_execution_policy"] == "wait"
-    assert _find_resident(record["resident_id"]) == before
-    assert family_quota.role_availability(record)["status"] == "migrating"
-
-
-def test_sync_deletes_automatic_progress_and_steward_summary_watch(configured_family):
-    body, block = configured_family
+def test_sync_deletes_automatic_progress_and_steward_summary_watch(legacy_family):
+    body, block = legacy_family
     catalog = lineage_aggregate.lineage_catalog_store()
     body = catalog.get(body["lineage_id"])
     block = next(b for b in body["function_blocks"] if b["id"] == block["id"])
@@ -465,8 +472,10 @@ def test_sync_deletes_automatic_progress_and_steward_summary_watch(configured_fa
     assert "progress" not in family_tasks.configured(body, block)
     steward = _find_resident(block["family"]["steward"])
     assert "Steward 不维护自身工作摘要" in family_tasks.guide(steward)[2]
-    # Previously queued/manual batches remain publishable after leaving the automatic source.
-    assert "PublishFamilyProgress" in family_tasks.render(steward, "progress", {"batch_id": "old_batch"})
+    # Historical batch context remains readable after removal of its old ISA.
+    prompt = family_tasks.render(steward, "progress", {"batch_id": "old_batch"})
+    assert 'old_batch' in prompt and 'GetFacadeSummaryInputs' in prompt
+    assert 'PublishFamilyProgress' not in prompt
     assert familize.sync_generated_structure(body["lineage_id"])["status"] == "unchanged"
 
 
@@ -484,19 +493,21 @@ def test_unified_summary_default_migration_preserves_custom_guides(trigger, cust
 
 def test_quota_guide_preserves_context_and_migrates_only_shipped_defaults(configured_family):
     _, block = configured_family
-    for old in (family_tasks._PRE_SUBSCRIPTION_QUOTA_GUIDE, family_tasks._PRE_PRESERVE_QUOTA_GUIDE):
+    for old in (family_tasks._PRE_SUBSCRIPTION_QUOTA_GUIDE, family_tasks._PRE_PRESERVE_QUOTA_GUIDE,
+                "用 CheckRelayTarget 核对原选成员的接单状态。接单开放时用 RelayMessage 转交原请求。成员关闭接单时保留原请求，按职责寻找已开放接单的成员。"):
         assert family_tasks.saved_fields('quota', {'guide': old}) == {}
     custom = {'guide': '保留人工额度处理指南', 'prompt': '人工任务 ${facts}'}
     assert family_tasks.saved_fields('quota', custom) == custom
     steward = _find_resident(block['family']['steward'])
     guide = family_tasks.configured(*family_tasks._guide_family(steward))['quota']['guide']
-    assert '优先完整保留上下文' in guide
-    assert 'context_strategy=compact' in guide
-    assert '不等待用户选择，不空白重开' in guide
+    assert 'CheckRelayTarget' in guide and 'RelayMessage' in guide
+    assert '是否撤回' in guide and '已有副本只核验回执' in guide
+    assert '成员关闭接单时保留原请求' in guide
+    assert 'RestartSession' not in guide and 'context_strategy=compact' not in guide
     prompt = family_tasks.render(steward, 'quota', {})
-    assert '成员明确设置优先' in prompt
-    assert '空数组跟随站点默认排序' in prompt
-    assert '不支持时自动整理交接，不等待用户选择' in prompt
+    path, version, rendered = family_tasks.guide(steward)
+    assert path in prompt and version in prompt
+    assert guide in rendered
 
 def test_mute_limits_router_facts_and_solo_skips_model(configured_family, monkeypatch):
     from management_portal.society_service import family_chat_preferences as p, family_quota, family_task_dispatches
@@ -511,13 +522,13 @@ def test_mute_limits_router_facts_and_solo_skips_model(configured_family, monkey
     p.change(f['facade'], ACTOR, a, 'mute', True)
     assert p.allowed(facade, p.read(facade, ACTOR)) == [b]
     mid = 'msg_0000000000000221'; message(mid)
-    family_task_dispatches.dispatch(f['facade'], 'route', ACTOR, source_message_id=mid)
+    family_task_dispatches.dispatch(f['facade'], 'route', f['facade'], source_message_id=mid)
     assert deliveries[0]['routing']['members'] == [b]
     p.change(f['facade'], ACTOR, b, 'solo', True)
     mid2 = 'msg_0000000000000222'; message(mid2)
     relays = []
     monkeypatch.setattr(family_quota, 'relay_message', lambda *args: relays.append(args) or {'status':'relayed', 'message_id':'original-copy'})
-    result = family_task_dispatches.dispatch(f['facade'], 'route', ACTOR, source_message_id=mid2)
+    result = family_task_dispatches.dispatch(f['facade'], 'route', f['facade'], source_message_id=mid2)
     assert result['status'] == 'relayed' and relays[0][2] == b
     assert len(deliveries) == 1
     p.change(f['facade'], ACTOR, b, 'mute', True)
@@ -525,4 +536,4 @@ def test_mute_limits_router_facts_and_solo_skips_model(configured_family, monkey
     p.change(f['facade'], ACTOR, b, 'solo', False)
     mid3 = 'msg_0000000000000223'; message(mid3)
     with pytest.raises(ValueError, match='所有成员已 Mute'):
-        family_task_dispatches.dispatch(f['facade'], 'route', ACTOR, source_message_id=mid3)
+        family_task_dispatches.dispatch(f['facade'], 'route', f['facade'], source_message_id=mid3)

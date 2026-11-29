@@ -1,9 +1,12 @@
-"""A Router input keeps its graph identity across an unstarted session handoff."""
+"""A Router input keeps its graph identity across an unstarted session handoff.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service import (
-    resident_deferred_restart, resident_execution_work, resident_restart_domain,
+    resident_deferred_restart, resident_execution_work,
     trigger_paths,
 )
 from tests.cases.test_lineage_catalogs import LINEAGE_ID
@@ -23,25 +26,17 @@ def test_router_input_handoff_preserves_graph_until_replacement_finishes(residen
     trigger_paths.admit_resident(LINEAGE_ID, resident_id=RID, message_id=MID,
                                 trigger_path_id=path, source_wire_id="wire-router", event=event)
     trigger_paths.event_settled(path, "event-source", event["id"])
-    assert resident_deferred_restart.advance(store.resident_record(RID)) is True
+    assert resident_deferred_restart.advance(store.resident_record(RID)) is False
     assert scheduler.snapshot(request.execution_id)["status"] == "cancelled"
     # Internal withdrawal must not settle the graph or hide the pending input.
     assert trigger_paths.settle(path) is False
     pending = trigger_paths.resident_inputs(LINEAGE_ID, resident_id=RID, pending=True)
     assert [row["message_id"] for row in pending] == [MID]
     assert pending[0]["status"] == "queued"
-    if finish == "failed":
-        native.resume = lambda *a, **k: {"status": "failed", "result": {"status": "failed"},
-                                         "error": "native preparation failed"}
-    elif finish == "cancelled":
-        record = store.resident_record(RID)
-        record["session_restart"]["status"] = "cancelling"
-        store.put_resident_record(RID, record)
-    resident_restart_domain.resume_resident_session_restart(operations[-1]["step"])
-    resident_deferred_restart.advance(store.resident_record(RID))
     record = store.resident_record(RID)
     job = resident_execution_work.read(record)
-    assert record["session_restart"]["status"] == finish
+    assert record["session_restart"]["status"] == "completed"
+    assert record["session_restart"]["configuration_only"] and not operations
     assert not record["session_restart"].get("deferred")
     assert job["user_message_id"] == MID
     assert repo.input_state(RID, MID)["state"] == "queued"
@@ -52,8 +47,8 @@ def test_router_input_handoff_preserves_graph_until_replacement_finishes(residen
     assert graph["status"] == "active"
     assert {row["execution_id"] for row in graph["execution_links"]} == {
         request.execution_id, job["execution_id"]}
-    AgentDataStore().finish_execution(job["execution_id"], status="completed",
+    AgentDataStore().finish_execution(job["execution_id"], status=finish,
                                       finished_at="2026-10-19T00:30:00Z")
     assert trigger_paths.settle(path) is True
-    assert trigger_paths.get(LINEAGE_ID, path)["status"] == "completed"
+    assert trigger_paths.get(LINEAGE_ID, path)["status"] == finish
     assert trigger_paths.resident_inputs(LINEAGE_ID, resident_id=RID, pending=True) == []

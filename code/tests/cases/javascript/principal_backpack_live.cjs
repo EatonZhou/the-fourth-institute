@@ -28,6 +28,7 @@ const { chromium } = require('../../../management_portal/test_framework/tau_runt
         return { principal: { id: principal, title: principal, kind: 'resident', level: 'resident' }, possessions: structuredClone(holdings) };
       } };
     });
+    await page.addScriptTag({ path: path.resolve(__dirname, '../../../management_portal/static/portal_detail_surface.js') });
     await page.addScriptTag({ path: path.resolve(__dirname, '../../../management_portal/static/principal_backpack.js') });
     await page.evaluate(() => {
       window.backpack = PortalPrincipalBackpack.mount({ container: document.getElementById('package'), principalId: 'resident_aaaaaaaaaaaa' });

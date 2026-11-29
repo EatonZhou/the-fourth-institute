@@ -1,4 +1,7 @@
-"""New core envelopes and empty stores use TFI; historical inputs remain intact."""
+"""New core envelopes and empty stores use TFI; historical inputs remain intact.
+
+:module: platform.core
+"""
 from copy import deepcopy
 import hashlib
 import json
@@ -7,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common import principal
-from management_portal.hatg.contracts import InstructionCall, InstructionResult
+from management_portal.hatg.contracts import InstructionCall, InstructionResult, InstructionError
 from management_portal import service_invocation_contract as contract
 from management_portal.portal_passkeys import PortalPasskeyStore
 from management_portal.portal_password_reset import PortalPasswordResetStore
@@ -28,8 +31,17 @@ def test_new_envelopes_keep_actor_and_idempotency_fields():
     original = deepcopy(payload)
     new = InstructionCall.from_payload(payload).to_payload()
     assert new == {**payload, 'schema': 'tfi.hatg-instruction.v2'} and payload == original
-    with pytest.raises(Exception, match='不支持的调用格式'):
-        InstructionCall.from_payload({**payload, 'schema': 'archive.hatg-instruction.v2'})
+    archived = {**payload, 'schema': 'archive.hatg-instruction.v2'}
+    frozen = deepcopy(archived)
+    assert InstructionCall.from_payload(archived).to_payload() == new
+    assert archived == frozen
+    for changes in ({'arguments': []}, {'idempotency_key': 17}, {'caller': 'forged'}):
+        invalid = {**archived, **changes}
+        before_invalid = deepcopy(invalid)
+        with pytest.raises(InstructionError) as error:
+            InstructionCall.from_payload(invalid)
+        assert error.value.code == "instruction.invalid_arguments"
+        assert invalid == before_invalid
     result = InstructionResult('inst_test', 'GetResident', 'committed', {'value': 'unchanged'}, replayed=True).to_payload()
     assert result['schema'] == 'tfi.hatg-instruction-result.v2'
     assert result['replayed'] is True and result['result'] == {'value': 'unchanged'}
@@ -50,8 +62,15 @@ def test_empty_identity_store_uses_new_tag_and_existing_store_retains_bytes(cls,
     assert store._load() == record
     assert json.dumps(record, sort_keys=True) == before
     record['schema'] = f'archive.{tag}.v1'
-    with pytest.raises(RuntimeError):
-        store._load()
+    archived = deepcopy(record)
+    assert store._load() == archived and record == archived
+    for invalid in ([], {}, {'schema': record['schema'], field: []},
+                    {'schema': record['schema'], field: None}):
+        before_invalid = deepcopy(invalid)
+        store.state = SimpleNamespace(read=lambda default: invalid)
+        with pytest.raises(RuntimeError):
+            store._load()
+        assert invalid == before_invalid
 
 
 def test_default_plan_digest_uses_new_tag_and_accepts_frozen_old_preimage():

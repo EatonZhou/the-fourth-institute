@@ -1,5 +1,9 @@
-"""Shared synthetic graph publishers preserve canonical execution facts."""
+"""Shared synthetic graph publishers preserve canonical execution facts.
+
+:module: platform.core
+"""
 import copy
+import pytest
 
 from management_portal.execution.agent_data_store import get_agent_data_store
 from management_portal.society_service import lineage_lifecycle, lineage_reads, resident_catalog
@@ -50,3 +54,23 @@ def test_registered_member_wrapper_uses_the_v30_publisher(monkeypatch):
     current = lineage_reads.get_lineage(lineage["lineage_id"], "sample_admin")
     assert current["nodes"][0]["x"] == 3
     assert current["nodes"][0]["y"] == 4
+
+
+@pytest.fixture(autouse=True)
+def cold_registry_with_directory_guards():
+    """Retained guarded owner tables can precede registry startup/upgrade."""
+    from tests.cases.directory_fixture_support import install_directory_owners
+    from management_common import directory_dependencies
+    from management_portal.resources.registry_store import get_registry_store, reset_registry_store_for_tests
+
+    state = install_directory_owners()
+    registry = get_registry_store()
+    with state.database.read() as connection:
+        assert directory_dependencies.installed(connection)
+    # Historical retained registry with its ownership conversion still pending.
+    # Keep all real tables and directory guards; never mock either lock owner.
+    with registry.database.transaction() as connection:
+        connection.execute("DELETE FROM registry_meta WHERE key=ANY(%s)",
+                           (['directory_ownership_v1', 'directory_ownership_locations_v2'],))
+    reset_registry_store_for_tests()
+    assert not get_registry_store()._ready

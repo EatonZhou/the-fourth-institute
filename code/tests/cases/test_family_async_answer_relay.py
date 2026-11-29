@@ -23,6 +23,7 @@ def nested_answer(quota_family, monkeypatch):
     f = quota_family
     set_role(f.member, role="facade", family_id="fbi_inner", actor=ACTOR)
     set_role(f.spare, role="member", family_id="fbi_inner", actor=ACTOR)
+    run('UpdateFacadeMembers', {'resident_id': f.member, 'member_ids': [f.spare]}, actor=ACTOR).raise_for_error()
     monkeypatch.setattr(family_facade, "family_member_ids", lambda record:
                         {f.member} if record["resident_id"] == f.facade else {f.spare})
     repo = resident_conversation_stream.get_repository()
@@ -40,9 +41,20 @@ def nested_answer(quota_family, monkeypatch):
         {"type": "async_question_answer", "source_message_id": question["message_id"],
          "answers": [{"question_index": 0, "answer": "Only the requested scope"}]},
     ]}
-    run("DeliverMessage", {"resident_id": f.facade, "message": answer}, actor=ACTOR,
-        key="nested-answer").raise_for_error()
-    first = family_quota.relay_message(f.facade, answer_id, f.member, ACTOR)
+    # Start at accepted source admission, before automatic answer routing.
+    # DeliverMessage now routes directly to the original writer; it would
+    # consume the very before-second-hop boundary exercised below.
+    _, prepared = prepare_question_answer(f.facade, answer, repo)
+    original = _message('user', '', ACTOR, message_id=answer_id,
+                        content_parts=prepared['content_parts'])
+    original['quote'] = {'message_id': question['message_id'], 'author_id': f.facade, 'text': 'Choose scope'}
+    repo.accept_user_message(f.facade, original)
+    repo.set_input_state(f.facade, answer_id, 'queued')
+    from management_portal.society_service import family_direct_delivery
+    # Pause only the automatic next hop while admitting the inner facade.
+    with monkeypatch.context() as boundary:
+        boundary.setattr(family_direct_delivery, "resume", lambda *_: None)
+        first = family_quota.relay_message(f.facade, answer_id, f.member, ACTOR)
     assert first["message_id"] == answer_id
     assert family_facade.relay_source_of(f.member, answer_id) == (f.facade, answer_id)
     assert repo.message(f.member, question["message_id"]) is None

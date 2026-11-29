@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 55
+  number: 57
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:28:30Z"
+  updated_at: "2026-11-29T10:51:17Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -43,7 +43,9 @@ Portal 的测试框架（Python 包 `management_portal/test_framework`）把仓�
 - **Implementation（实现入口）**：把测试意图连接到可运行的 pytest 函数，或保留的 TAU 任务声明。一个 Test Case 可以有零个或多个 Implementation；没有 Implementation 的条目只登记测试意图。
 - **Catalog（测试目录）**：全部 Test Case 的集合。pytest 函数从源码自动发现，标题、说明和分类写在 docstring；TAU、SPEC Design 和设计点 Live 用例保存在各自 JSON。仓库不保存生成目录。
 - **runner（执行方式）**：`pytest` 是当前可运行的本地执行方式；`tau` 执行 Resident 真实页面验收；运行前须安装独立 TAU 浏览器运行时并配置 portal-test 状态。`browser-script` 不再注册。
-- **profile（运行配置）**：实现声明可以在哪种环境下运行。当前有 `local.fixture`（本地测试数据，风险 `isolated`）和 `live.controlled`（在显式选择的实例 Dev 上使用受控测试账号，风险 `live-account`）。
+- **profile（运行配置）**：实现声明可以在哪种环境下运行。当前有 `local.fixture`（本地测试数据，风险 `isolated`）、`live.controlled`（在显式选择的实例 Dev 上使用受控测试账号，风险 `live-account`）和 `provider.native-opt-in`（显式的独立 Provider 原生账号验收，风险 `live-account`）。
+- **外部 Provider 原生账号验收**使用 `provider.native-opt-in`。默认回归及发布选择均排除该 Profile 的实现，即使请求直接列出 Case ID 或 implementation ID。没有兼容实现时，计划返回 `native-provider-opt-in-required`。只有显式设置 `implementation.profile = "provider.native-opt-in"` 才选择对应实现；Case ID 不变，同文件其余离线实现继续参加默认回归。
+- 该 Profile 保持独立 pytest 隔离。运行方使用已有受控测试账号、路线、模型及隔离环境；目录和 Planner 不获取凭据，不转授配置管理权限。显式选择后遇到缺前提或真实失败，仍按原结果和证据报告。在默认计划中排除的用例没有执行结果，不记为跳过或通过。
 - **RunPlan（运行计划）**：一次请求选中的具体 Implementation 列表，固定每个实现的入口、配置和源码摘要。
 - **Run record（运行记录）**：一次执行的发起者、状态、输出、逐项结果、产物和报告。
 - **功能模块**：`module` 字段的取值来自测试分类表（`management_portal/test_framework/taxonomy.py`），它按 SPEC.md 的十一个顶层领域分组，每个模块列出相关的 Design ID。
@@ -87,6 +89,7 @@ Implementation 的字段：
 ### 测试目录
 
 - **每个 pytest 测试自动成为 Catalog 中的 Test Case。** `tests/cases/test_*.py` 的顶层 `test_` 函数和 `Test*` 类（或 `unittest.TestCase` 子类）的方法由 `catalog_source.py` 在加载时发现；pytest fixture 不生成用例。显式 JSON 声明的入口归相应用例所有。
+<!-- wall: {"key": "42b0749716d58c15"} -->
 - **测试的 docstring 是目录条目。** 第一段为标题，其余为说明；末尾可写 `:module:`、`:feature:`、`:importance:`、`:aspects:`、`:design:`、`:design-point:`、`:lifecycle:`、`:risk:`、`:profiles:`。文件 docstring 提供默认值，测试自身字段覆盖默认值，`:design:` 合并；未声明的字段由 `catalog_metadata.py` 推断。例如：
 
   ```python
@@ -100,7 +103,8 @@ Implementation 的字段：
       """
   ```
 - **保留的用例 ID 稳定，新测试的 ID 由入口派生。** 仍存在的旧 pytest 入口在 `tests/cases/case_ids.json` 中保留 ID；已删除的浏览器入口从该映射中清除。其他测试 ID 由入口摘要派生。测试移动、改名和显式 JSON 入口的冲突仍由目录同步校验。
-- **`sync_catalog` 只做检查和清理。** `python -m management_portal.test_framework.tools.sync_catalog` 报告被拒绝的字段和无法解析的源码、测试已经不存在的 `case_ids.json` 条目、按移动规则沿用的 ID，以及测试已经不存在的 `live_cases.json` Live 定义；有错误时以状态 1 退出。它还报告两类需要人处理、但不影响退出状态的问题：标题不含中文的测试（没有 docstring 标题，目录显示函数名），以及设计点已不在设计文档中的绑定。WALL 用设计点标签文字的哈希作点 ID，改写标签就会让绑定失效，除非该点带有 `<!-- wall: {"key": ...} -->` 显式 key。工具按 `<Projects>/<项目>/knowledge_base/<类型>/*__<ID>.md` 读取设计文档，读不到的绑定只计入“未检查”。`--apply` 把沿用的 ID 写入新入口并删除失效条目（在各文件的 `.lock` 文件锁内原子替换）；`--export <路径>` 把完整目录写成一份 `tfi.portal-test-catalog.v2` 文档，供留存证据。`live_cases.json` 继续按入口为自动发现的测试提供 Live 定义。
+<!-- wall: {"key": "db0d87294e8b4f9b"} -->
+- **`sync_catalog` 检查、固定和导出目录。** `python -m management_portal.test_framework.tools.sync_catalog` 报告被拒绝的字段和无法解析的源码、测试已经不存在的 `case_ids.json` 条目、按移动规则沿用的 ID，以及测试已经不存在的 `live_cases.json` Live 定义；有错误时以状态 1 退出。它还报告两类需要人处理、但不影响退出状态的问题：标题不含中文的测试（没有 docstring 标题，目录显示函数名），以及设计点已不在设计文档中的绑定。WALL 用设计点标签文字的哈希作点 ID，改写标签就会让绑定失效，除非该点带有 `<!-- wall: {"key": ...} -->` 显式 key。工具按 `<Projects>/<项目>/knowledge_base/<类型>/*__<ID>.md` 读取设计文档，读不到的绑定只计入“未检查”。`--apply` 把沿用的 ID 写入新入口并删除失效条目（在各文件的 `.lock` 文件锁内原子替换）；`--pin-derived` 将当前派生的用例 ID 固定到源码入口，保留已有登记；`--export <路径>` 把完整目录写成一份 `tfi.test-catalog.v2` 文档，供留存证据。`live_cases.json` 继续按入口为自动发现的测试提供 Live 定义。
 - **SPEC.md 索引的每份 Design 都要出现在测试分类表中。** `tests/cases/test_test_framework.py` 检查分类表覆盖 SPEC.md 的全部顶层领域和当前索引的每个 Design ID，并检查每个条目的 `module` 都来自分类表；在 SPEC.md 新增或移动 Design 时，同时把它的 ID 加入对应模块，否则该检查失败。
 - **目录校验在读取时进行。** 每个条目必须有合法 ID、`key`、标题和能识别的模块，说明可以为空；`is_design_point` 为真或含 `architecture-conformance` 的条目必须有非空 `design_refs`（含 `architecture-conformance` 而没有声明时默认为 SPEC.md）；Test Case 的 `id`、`key` 以及 Implementation 的 `id`、`entrypoint` 在目录内唯一。模块 ID 必须来自当前分类表；旧模块名没有别名映射。`tests/cases/test_catalog_from_code.py` 检查仓库目录没有错误。
 - **单个条目有错误时，其余条目照常可用。** docstring 中被拒绝的字段（未知字段、未知模块、无效等级）记入 `catalog_errors`，这个测试仍按其余字段和推断值留在目录中；无法解析的源码文件记一条错误，它的测试暂时不出现；重复的 ID、入口或设计点绑定使相关条目进入 `catalog_errors`，其他条目正常返回。
@@ -111,6 +115,8 @@ Implementation 的字段：
 - **Test Case 也是只读的标准资源。** 资源类型 `test` 的提供者把 Catalog 中的条目发布给 ResourceService，所有人可读；资源地址在 Portal 中打开为 `/wall?case=<id>`。`test` 类型没有修改提供者，`UpdateResource` 对它返回错误。
 
 ### 查询与运行计划
+
+默认 `implementation.profile` 为空。目录可展示所有用例；实现声明 `provider.native-opt-in` 时，计划仍要求上面的显式 Profile。
 
 - **筛选条件之间取交集，覆盖角度之内取并集。** 可以按条目 ID、模块、重要级别、覆盖角度、是否设计点、是否有 Live 演示、是否已绑定设计点、绑定的设计点、生命周期和搜索词筛选。搜索词不区分大小写，匹配 ID、标题、说明、模块、`key` 和实现入口。重要级别或覆盖角度取值不合法时返回错误；多选条件只有以列表形式传入才生效。
 - **预览计划只说明“现在会运行什么”，不执行任何测试。** 对每个命中的条目，计划选出与请求的执行方式、实现 ID 和运行配置都匹配、且执行方式当前可用的全部实现，并记录每个实现源码文件的 SHA-256 摘要；没有可运行实现的条目列入 `excluded`。
@@ -134,6 +140,7 @@ Implementation 的字段：
 - **只有运行的发起者可以取消运行。** 服务端比较认证身份与 `created_by`；已结束的运行原样返回，未结束的运行进入取消流程。取消请求不等于被测输入已终止。
 <!-- wall: {"key": "a215e09fc162cad9"} -->
 - **服务保留全部未结束的运行；已结束的运行记录与证据保留七天。** 期限从运行结束时间开始计算，不因创建新运行或报告数量超过 100 条而提前淘汰。已通过接口认证的调用者也可以批量删除已经结束的报告。证据与产物目录的删除和期限按《目录与路径协议》（decision_4aa13bc21e8e）处理。
+<!-- wall: {"key": "19a59be42ceae11a"} -->
 - **一次运行属于执行它的进程。** 本地运行和 TAU Campaign 都由各自的测试执行进程执行，Web 重启不影响它们。执行进程在运行结束前退出时，Web 在启动时或下一次读取这条运行时重新启动执行单元：已经开始的本地运行记为 `error`，TAU Campaign 由新的执行进程从已记录的 Resident 消息继续。仍在运行的执行进程继续拥有自己的运行，其他进程不抢占。
 
 ## 接口协议
@@ -237,13 +244,13 @@ Implementation 的字段：
 
 Windows 使用 `native_executor.py` 启动本站 Python 执行器：在运行前脱离 Web 的 Job，加入独立 Windows Job，以低于正常的进程优先级运行。每个运行的 `executor.lock` 由执行进程持有至退出，重复启动只返回已占用；`RunRecords` 仍是认领、取消、恢复和结果的唯一事实源。启动确认前完成依赖与运行记录读取，失败保留本次 `executor.log`；宿主不允许 Job 脱离时显式失败，不降级为会随 Web 被杀死的进程。Web 关闭不终止已启动执行器，崩溃释放原生锁后按现有进程身份规则恢复。Windows 本地运行保留八小时上限，TAU 不设整体运行时长上限。环境沿用原白名单，TAU 数据库设置由本站 PostgreSQL 环境文件加载到子进程环境，不写入命令行。
 
-Web 进程创建运行记录（`queued`）后，用 `systemd-run --user` 启动一个临时单元 `portal-testrun-<16 位十六进制>`，在 Web 所在代码目录中运行 `python -m management_portal.test_framework.executor --state-root <状态目录> <run_id>`。单元位于 Web 的 cgroup 之外，CPU 与 IO 权重为 20（默认 100）、nice 为 10。单元名称按运行 ID 确定，同一运行在同一时间只能有一个执行单元。启动失败时运行直接记为 `error`。
+Web 进程创建运行记录（`queued`）后，用 `systemd-run --user` 启动一个临时单元 `tfi-testrun-<16 位十六进制>`，在 Web 所在代码目录中运行 `python -m management_portal.test_framework.executor --state-root <状态目录> <run_id>`。单元位于 Web 的 cgroup 之外，CPU 与 IO 权重为 20（默认 100）、nice 为 10。单元名称按运行 ID 确定，同一运行在同一时间只能有一个执行单元。启动失败时运行直接记为 `error`。
 
 本地运行的单元最长运行 8 小时，只接收状态目录、实例名、`PATH`、portal-test 存储状态路径和名额目录这几个环境变量，不接收数据库地址或其他密钥。TAU Campaign 的单元不设运行时长上限，接收发起进程中全部不含密钥的 `PORTAL_*` 变量：服务套接字、ISA 套接字路由、SocietyService 与 ResourceService 的客户端模式、NATS 地址、实例目录和 TAU 测试设置，使它与 Web 用同一方式调用 Resident；数据库地址由单元从 PostgreSQL 环境文件（`PORTAL_POSTGRES_ENV_FILE`，默认 `~/.config/tfi/portal-postgres.env`）读取，不出现在命令行中。
 
 执行进程先在运行记录的锁内认领运行并写入自己的进程身份：`queued` 改为 `running`；尚未开始就被取消的运行直接记为 `cancelled`；已有存活执行进程或已经结束的运行不执行。原执行进程已经退出时，TAU Campaign 由本进程接管，保持 `running` 或 `cancelling`；已经开始的本地运行无法继续，记为 `error`。TAU Campaign 随后按模块执行（见 `decision_c953eab654cd`）；本地运行为计划中的每组启动一个线程，各组并发执行。组内进程的输出、逐项结果和分组状态先在内存中累积，每 2 秒合并成一次记录写入；同一次写入读回的状态是 `cancelling` 时开始停止。全部组结束后，执行进程按各组状态写入最终状态。
 
-pytest 和保留的 TAU 任务共用主机并发预算，默认 4 个名额，可用 `PORTAL_TEST_MAX_CONCURRENCY` 设为 1–32。pytest 分片每组 1 个；Live 组另受全主机 1 组限制。名额由文件锁持有，进程退出后释放。无空闲名额时分组保持 `queued`。
+pytest 和保留的 TAU 任务共用主机并发预算，默认 32 个名额，可用 `PORTAL_TEST_MAX_CONCURRENCY` 设为 1–32。pytest 分片每组 1 个；Live 组另受全主机 1 组限制。名额由文件锁持有，进程退出后释放。无空闲名额时分组保持 `queued`。
 
 ### 执行方式
 

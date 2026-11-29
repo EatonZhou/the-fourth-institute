@@ -1,3 +1,6 @@
+"""
+:module: workflow.repository
+"""
 from __future__ import annotations
 
 import shutil
@@ -100,7 +103,7 @@ def test_register_rejects_invalid_explicit_source_kind(tmp_path, kind):
 def test_exported_registration_cannot_initialize_or_replace_git(tmp_path):
     service = _service()
     fields = {"path": str(tmp_path), "project_ids": ["@public"], "source_kind": "exported_tree"}
-    with pytest.raises(ValueError, match="cannot initialize Git"):
+    with pytest.raises(ValueError, match="initialize_git"):
         service.register("repo", {**fields, "initialize_git": True}, actor="test-reader")
     assert not (tmp_path / ".git").exists()
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)

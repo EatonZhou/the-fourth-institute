@@ -1,4 +1,4 @@
-"""DeleteResident confirms deletion without building an unused full graph view.
+"""ApplyLineageChanges confirms deletion without building an unused full graph view.
 
 :module: lineage.team
 :design: decision_0f57656a2acd
@@ -22,7 +22,7 @@ from tests.cases.test_lineage_batch_deletion import deletion_set, future_creatio
 
 @pytest.mark.parametrize('delete_leader', [False, True])
 def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_set, monkeypatch, delete_leader):
-    """DeleteResident 返回精简回执并保留全部删除效果
+    """ApplyLineageChanges 返回精简回执并保留全部删除效果
 
     成员与Leader删除均不生成无用全图投影；提交删除状态、活动关系清理和持久生命周期工作，保留Agent与trace，Provider清理由worker执行。
 
@@ -38,14 +38,17 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     trace = agent_data.sequence_segment_ids(agent['trace_sequence_id'])
     confirmation = Mock(wraps=resident_workspace_domain._confirm_deleted_resident_resources)
     monkeypatch.setattr(resident_workspace_domain, '_confirm_deleted_resident_resources', confirmation)
-    view = Mock(side_effect=AssertionError('DeleteResident must not build a discarded full graph response'))
+    view = Mock(side_effect=AssertionError('ApplyLineageChanges must not build a discarded full graph response'))
     monkeypatch.setattr(lineage_state, '_verified_lineage_view', view)
     release = Mock(side_effect=AssertionError('Provider cleanup must remain in the durable lifecycle worker'))
     monkeypatch.setattr(resident_session_backend_domain, 'run_backend_session_operation', release)
 
-    result = run('DeleteResident', {"lineage_id": lineage_id, 'resident_id': target}, key='minimal-delete-response')
+    result = run('ApplyLineageChanges', {
+        'lineage_id': lineage_id,
+        'operations': [{'op': 'delete', 'kind': 'resident', 'id': target}],
+    }, key='minimal-delete-response')
     assert result.status == 'committed', result
-    assert result.result['resident_id'] == target
+    assert target in result.result['deleted_ids']
     assert 'lineage' not in result.result
     view.assert_not_called()
     release.assert_not_called()
@@ -57,11 +60,10 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     graph = store.lineage_definition(lineage_id)
     assert target not in {node['id'] for node in graph['nodes']}
     if delete_leader:
-        assert result.result['new_leader_resident_id'] in members
-        assert graph['leader_resident_id'] == result.result['new_leader_resident_id']
+        assert graph['leader_resident_id'] in members
     else:
         assert graph['leader_resident_id'] == leader
-        assert 'new_leader_resident_id' not in result.result
+    assert result.result['revision'] == graph['revision']
     assert agent_data.agent(target) == agent
     assert agent_data.sequence_segment_ids(agent['trace_sequence_id']) == trace
     with store.database.read() as connection:
@@ -79,7 +81,7 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
 def test_graph_deletion_still_returns_verified_lineage(deletion_set, monkeypatch):
     """图删除仍返回验证后的 Lineage
 
-    通用图删除接口仍返回当前已验证Lineage，不因DeleteResident精简回执而丢失其结果。
+    通用图删除接口仍返回当前已验证Lineage，不因ApplyLineageChanges精简回执而丢失其结果。
 
     :design: decision_4637ca4a69e2
     :design-point:

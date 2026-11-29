@@ -7,6 +7,8 @@ The declaration is not authorization, process availability, or proof of reading.
 
 ## Executable assessment
 
+Execution looks up the registered adapter declaration directly when assessing a prepared invocation. Assessment inspects the final native options in memory. Runtime activation markers, account discovery, and client construction belong to the selection or dispatch paths. An absolute path still requires independent native evidence before it can be reported as readable.
+
 ```python
 from management_portal.execution.local_file_read import assess_local_file_read
 

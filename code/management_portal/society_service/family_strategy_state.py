@@ -110,7 +110,7 @@ def _input_status(connection, resident_id, message_id):
     return row["state"] if row else None
 
 
-def _family_cells(connection, lineage_id):
+def _family_cells(connection, lineage_id, family_ids=None):
     """Plan from the caller's snapshot without initialization or mutation."""
     rows = connection.execute(
         """SELECT f.family_id, facade.resident_id AS facade_id, steward.resident_id AS steward_id,
@@ -125,8 +125,16 @@ def _family_cells(connection, lineage_id):
     ).fetchall()
     candidates = {}
     for row in rows:
+        if family_ids is not None and row["family_id"] not in family_ids:
+            continue
+        relay = json_value(row["relay_json"]) if row["relay_json"] else {}
+        pending = (relay.get("activity_review") or {}).get("pending")
+        if pending and not pending.get("envelope"):
+            expected = family_review.review_message_id(row["facade_id"], pending["steward"], pending["activity"])
+            if pending["message_id"] != expected:
+                raise ValueError("Historical Family review receipt does not match its frozen activity")
         candidates.update(plan_cells(
-            row["family_id"], json_value(row["relay_json"]) if row["relay_json"] else {},
+            row["family_id"], relay,
             json_value(row["review_json"]) if row["review_json"] else {},
             completed_cursor=lambda resident_id, message_id: _cursor(connection, resident_id, message_id),
             root_status=lambda message_id: _input_status(connection, row["facade_id"], message_id),
@@ -135,15 +143,15 @@ def _family_cells(connection, lineage_id):
     return candidates
 
 
-def migrate_family_state(connection, lineage_id):
+def migrate_family_state(connection, lineage_id, family_ids=None):
     """Copy verified facts in the caller's stopped-owner graph transaction."""
-    return _write_cells(connection, lineage_id, _family_cells(connection, lineage_id))
+    return _write_cells(connection, lineage_id, _family_cells(connection, lineage_id, family_ids))
 
 
-def check_family_state(connection, lineage_id):
+def check_family_state(connection, lineage_id, family_ids=None):
     """Validate the same merge and capacity within a read-only snapshot."""
     try:
-        candidates = _family_cells(connection, lineage_id)
+        candidates = _family_cells(connection, lineage_id, family_ids)
         if candidates:
             stored = connection.execute(
                 "SELECT cells_json FROM lineage_shared_state WHERE lineage_id=%s", (lineage_id,),
@@ -175,11 +183,16 @@ def _merge_cells(raw, candidates):
     changed = []
     for key, value in candidates.items():
         if key in state["cells"]:
-            if not _same_cell(state["cells"][key], value):
+            existing = state["cells"][key]
+            if _same_cell(existing, value):
+                continue
+            # The previous cutover may already have committed this exact cell.
+            # Add only the missing proof derived from the same frozen intent.
+            if not (key.endswith(".review") and "pending_checkpoint" in value
+                    and _same_cell(existing, {k: v for k, v in value.items() if k != "pending_checkpoint"})):
                 raise ValueError(f"Family policy migration conflicts with Shared State cell {key}")
-        else:
-            state["cells"][key] = value
-            changed.append(key)
+        state["cells"][key] = value
+        changed.append(key)
     if changed:
         state["revision"] += 1
         state["updated_at"] = lineage_primitives.now_iso()

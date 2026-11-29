@@ -77,7 +77,7 @@ const evidence = process.env.FUNCTION_BLOCK_MENU_EVIDENCE;
       await page.setViewportSize({ width, height: 960 });
       await page.evaluate(theme => document.documentElement.dataset.portalTheme = theme, theme);
       const metrics = await page.locator('.functionBlockMenuPanel').evaluate(panel => {
-        const body = panel.closest('.nodeSettingsBody');
+        const body = panel.closest('.portalMenuPanels');
         body.scrollTop = 0;
         const r = panel.getBoundingClientRect();
         const input = panel.querySelector('[data-function-block-title]').getBoundingClientRect();

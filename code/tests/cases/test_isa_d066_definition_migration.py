@@ -1,4 +1,7 @@
-"""society: static ISA contractions preserve calls; ambiguous workflows stop."""
+"""society: static ISA contractions preserve calls; ambiguous workflows stop.
+
+:module: platform.core
+"""
 
 from copy import deepcopy
 
@@ -317,6 +320,13 @@ def test_family_state_cutover_shares_graph_transaction_and_never_replays_old_fac
         connection.execute("INSERT INTO family_residents VALUES ('fbi_fixture', 'resident_facade', 'facade'), ('fbi_fixture', 'resident_steward', 'steward')")
         connection.execute("INSERT INTO family_relays VALUES (%s, 'resident_facade', %s)", (lineage_id, json_text(legacy)))
 
+        # A sibling which already switched writers must not replay its old ledger.
+        connection.execute("INSERT INTO families VALUES ('fbi_sibling', %s, NULL)", (lineage_id,))
+        connection.execute("INSERT INTO family_residents VALUES ('fbi_sibling','sibling_facade','facade'), "
+                           "('fbi_sibling','sibling_steward','steward')")
+        connection.execute("INSERT INTO family_relays VALUES (%s,'sibling_facade',%s)",
+                           (lineage_id, json_text({"activity_review": "obsolete"})))
+
         def write(callback):
             connection.execute("SAVEPOINT d066_graph_cutover")
             try:
@@ -337,10 +347,11 @@ def test_family_state_cutover_shares_graph_transaction_and_never_replays_old_fac
         state_calls = []
         owner_migrate = family_strategy_state.migrate_family_state
 
-        def state_migrate(actual, target):
+        def state_migrate(actual, target, family_ids):
             assert actual is connection and target == lineage_id
             state_calls.append(target)
-            return owner_migrate(actual, target)
+            assert family_ids == {"fbi_fixture"}
+            return owner_migrate(actual, target, family_ids)
 
         monkeypatch.setattr(family_strategy_state, "migrate_family_state", state_migrate)
         monkeypatch.setattr(migration, "_blockers", lambda *_: [{"kind": "pending_event_deliveries"}])
@@ -442,7 +453,10 @@ def test_stock_family_source_does_not_override_custom_graph_bindings(change, rea
     else:
         block["family"]["role_bindings"] = {"steward": "role_fixture"}
         graph["function_blocks"].extend([
-            {"id": "role_fixture", "role": {"key": "steward", "family_id": "fbi_fixture", "duties": {"summary": "duty_fixture"}}, "elements": []},
+            {"id": "role_fixture", "role": {
+                "key": "steward", "family_id": "fbi_fixture", "duties": {"summary": "duty_fixture"},
+                "generated": {}, "suppressed": [],
+            }, "elements": []},
             {"id": "duty_fixture", "title": "summary", "elements": [], "duty": {
                 "parameters": {"family_task": "summary", "prompt": "private edited instructions"},
                 "memory": {"prompt": "private edited instructions"},
@@ -541,7 +555,7 @@ def test_script_path_invalid_input_is_reported_without_echoing_it(path):
      "SearchResidentMessages", {"resident_ids": ["resident_x"], "query": "same"}),
     ("SetIntakeOpen", {"resident_id": "resident_x", "open": False},
      "SetIntakeOpen", {"resident_ids": ["resident_x"], "open": False}),
-    ("ForkResident", {"fork_mode": "recent-10"}, "ForkResident", {"fork_mode": "recent", "recent_rounds": 10}),
+    ("ForkResident", {"fork_mode": "recent", "recent_rounds": 10}, "ForkResident", {"fork_mode": "recent", "recent_rounds": 10}),
     ("UpdateResidentWorkSummary", {"resident_id": "resident_x", "consolidation": {"phase": {}}},
      "UpdateResidentSummaryConsolidation", {"resident_id": "resident_x", "consolidation": {"phase": {}}}),
     ("ReviewComponentScript", {"decision": "cancel", "component_id": "effect_x"},
@@ -591,11 +605,15 @@ def test_dynamic_selector_is_not_a_literal_but_reference_array_retains_types():
 
 
 def test_template_fork_metadata_preserves_counts_and_rejects_conflict():
-    assert contracts.normalize_fork_mode({"fork_mode": "recent-5", "name": "keep"}) == {
-        "fork_mode": "recent", "recent_rounds": 5, "name": "keep",
-    }
-    with pytest.raises(contracts.ContractConflict):
-        contracts.normalize_fork_mode({"fork_mode": "recent-5", "recent_rounds": 10})
+    from management_portal.society_service.resident_fork_modes import selection
+
+    assert selection("recent", 5) == ("recent", 5)
+    with pytest.raises(ValueError, match="正整数"):
+        selection("recent", 0)
+    with pytest.raises(ValueError, match="只用于"):
+        selection("full", 10)
+    with pytest.raises(ValueError, match="fork_mode 必须"):
+        selection("recent-5", 10)
 
 
 def test_user_changes_follow_legacy_schema_and_mixed_or_dynamic_updates_stop():
@@ -711,7 +729,7 @@ def test_script_modes_choose_per_call_names_preserve_references_and_output():
 first=$(InstallStoreTemplate store_id="s" mode="overwrite" target_template_id="t")
 second=$(InstallStoreTemplate store_id="s" mode="copy" target_template_id="t")
 SetIntakeOpen resident_id="${arguments.target}" open:=false
-ForkResident fork_mode="recent-5" source_resident_id="${arguments.target}"
+ForkResident fork_mode="recent" recent_rounds:=5 source_resident_id="${arguments.target}"
 SetMailboxItemRead key="resident:${arguments.target}"
 output result="${first.value}" literal="ForwardMessages"'''
     rewritten = migration.normalize_script(source)
@@ -737,7 +755,7 @@ output result="${first.value}" literal="ForwardMessages"'''
 
 def test_structured_template_and_wire_use_same_contract_without_touching_drafts():
     old = {"nested": [{"instruction": "SearchMessages", "arguments": {"chatroom_id": "chatroom_kept", "query": "private"}}],
-           "fork_mode": "recent-10", "script_draft": {"script": "MaintainFamilyReview", "hash": "original"}}
+           "fork_mode": "recent", "recent_rounds": 10, "script_draft": {"script": "MaintainFamilyReview", "hash": "original"}}
     before = deepcopy(old)
     normalized = migration.normalize_wire_config(old)
     assert normalized["nested"][0]["instruction"] == "SearchChatroomMessages"
@@ -947,3 +965,17 @@ def test_prompt_names_are_idempotent_and_invalid_boolean_mode_is_not_silently_re
     assert migration.normalize_prompt(new) == new
     with pytest.raises(contracts.ContractConflict):
         structured("CreateLineage", {"familize": 0})
+
+
+def test_exact_shipped_route_review_guide_after_isa_rewrite():
+    from management_portal.society_service import family_tasks
+
+    guide = ("读取原请求、Router 输出与当前名册。低置信度已转交的请求不重复派发；必要时用"
+             "RelayFamilyMessage(reassign=true, reason=理由) 改派。格式错误未转交时修复原路由，核定目标后用"
+             "RelayFamilyMessage(recover=true, member_id=核定成员, reason=理由) 恢复同一原请求，不另发副本。"
+             "组织成果若已在本复核输入完成，不再执行创建；本轮完成并有真实回复后，由授权恢复者"
+             "用 ResolveFamilyRequest 将既有成果归档到原失败请求，再 MaintainFamilyRecovery 核验。")
+    normalized = migration.normalize_prompt(guide)
+    assert family_tasks.saved_fields("route_review", {"guide": normalized}) == {}
+    custom = {"guide": normalized + "保留团队约定"}
+    assert family_tasks.saved_fields("route_review", custom) == custom

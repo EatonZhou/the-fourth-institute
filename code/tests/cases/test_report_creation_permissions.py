@@ -3,6 +3,8 @@
 Only source message contents and HTTP transport are fixtures; resource
 registration, report snapshots, registry transactions and permission decisions
 use their real owners against isolated PostgreSQL.
+
+:module: workflow.repository
 """
 from types import SimpleNamespace
 import json
@@ -79,7 +81,7 @@ def test_http_and_isa_creation_use_authenticated_creator_and_keep_source_checks(
     assert permission_system.allows(actor, 'RegisterResource', args)
     asked = requests(p.scheme, 'RegisterResource', args, caller=actor)
     assert [r.resource for r in asked] == [parent]
-    checked = p.implementation.manage('CheckPermission', {'principal_id': actor,
+    checked = p.implementation.manage('CheckInstructionPermission', {'principal_id': actor,
         'instruction': 'RegisterResource', 'arguments': args}, actor=actor, enforce=False)
     assert checked['allowed']
 

@@ -1,9 +1,14 @@
 """Duties: a template applied to a Resident becomes one of its duties.
 
 :importance: P2
+
+:module: platform.core
 """
-from management_portal.society_service import state_store
-from tests.cases.isa_test_support import ok, run
+import pytest
+from psycopg.errors import UndefinedColumn
+
+from management_portal.society_service import function_block_domain, state_store
+from tests.cases.isa_test_support import ACTOR, ok, run
 from tests.cases.test_isa_lineage_lifecycle import future_creation_store, graph, lineage, resident  # noqa: F401
 
 
@@ -29,6 +34,19 @@ def stored_duty_ids():
             "SELECT function_block_id FROM function_block_duties").fetchall()}
 
 
+def edit_duty(lineage_id, block_id, **changes):
+    return run("ApplyLineageChanges", {
+        "lineage_id": lineage_id, "operations": [], "function_block_id": block_id, "duty_changes": changes,
+    }, version={lineage_id: graph(lineage_id)["revision"]})
+
+
+def prompt_duty(lineage_id, holder_id, description, prompt, level="session"):
+    return function_block_domain.functionalize(lineage_id, [], ACTOR, title=description, duty={
+        "holder_id": holder_id, "description": description,
+        "memory": {"prompt": prompt, "level": level},
+    })
+
+
 def test_applied_template_is_a_duty_and_removal_leaves_the_rest(lineage):
     """施加到 Resident 的模板登记为职责，撤下一条只删它自己的元素"""
     worker, other = resident(lineage, "Worker"), resident(lineage, "Other")
@@ -37,8 +55,9 @@ def test_applied_template_is_a_duty_and_removal_leaves_the_rest(lineage):
     elsewhere = apply(lineage, "fixed_reminder", other)
     first, second = duties(lineage, worker)
     assert [first["id"], second["id"]] == [reminder, schedule]
+    reminder_template = ok("GetTemplate", {"template_id": template("fixed_reminder")["template_id"]})["template"]
     assert first["duty"] == {
-        "holder_id": worker, "description": template("fixed_reminder")["description"],
+        "holder_id": worker, "description": reminder_template["body"]["duty"]["description"],
         "category": "common", "position": 0, "parameters": {"message": "继续", "max_rounds": 3},
     }
     assert second["duty"]["position"] == 1
@@ -64,8 +83,8 @@ def test_order_and_update_duties(lineage):
     assert [b["id"] for b in duties(lineage, worker)] == [second, first]
     assert run("MoveDuties", {"lineage_id": lineage, "holder_id": worker,
                                "function_block_ids": [second]}).error
-    updated = ok("UpdateDuty", {"lineage_id": lineage, "function_block_id": first,
-                                "description": "  每轮结束提醒\n继续  ", "category": "custom"})["function_block"]
+    updated = edit_duty(lineage, first, description="  每轮结束提醒\n继续  ",
+                        category="custom").raise_for_error()["function_block"]
     assert updated["duty"]["description"] == "每轮结束提醒 继续"
     assert updated["duty"]["category"] == "custom"
     assert duties(lineage, worker)[1]["duty"]["description"] == "每轮结束提醒 继续"
@@ -81,13 +100,10 @@ def test_prompt_duty_enters_memory_and_leaves_with_removal(lineage):
 
     worker = resident(lineage, "Worker")
     assert "duty_memory" not in preview_parts(worker)
-    session = ok("CreateDuty", {"lineage_id": lineage, "holder_id": worker, "description": "看守发布",
-                                "prompt": "发布后检查服务日志。"})["function_block"]
+    session = prompt_duty(lineage, worker, "看守发布", "发布后检查服务日志。")
     assert session["elements"] == [] and session["duty"]["memory"] == {"level": "session", "prompt": "发布后检查服务日志。"}
-    turn = ok("CreateDuty", {"lineage_id": lineage, "holder_id": worker, "description": "用中文",
-                             "prompt": "回复使用中文。", "memory_level": "turn"})["function_block"]
-    manual = ok("CreateDuty", {"lineage_id": lineage, "holder_id": worker, "description": "备份流程",
-                               "prompt": "第一步：检查锁。", "memory_level": "on_demand"})["function_block"]
+    turn = prompt_duty(lineage, worker, "用中文", "回复使用中文。", "turn")
+    manual = prompt_duty(lineage, worker, "备份流程", "第一步：检查锁。", "on_demand")
     assert [b["id"] for b in duties(lineage, worker)] == [session["id"], turn["id"], manual["id"]]
 
     parts = preview_parts(worker)
@@ -100,11 +116,11 @@ def test_prompt_duty_enters_memory_and_leaves_with_removal(lineage):
     assert path.name == "duty-manuals.md" and "第一步：检查锁。" in path.read_text(encoding="utf-8")
     assert "第一步：检查锁。" not in listing["content"]
 
-    assert run("CreateDuty", {"lineage_id": lineage, "holder_id": worker, "description": "x",
-                              "prompt": "y", "memory_level": "trigger"}).error
-    assert run("UpdateDuty", {"lineage_id": lineage, "function_block_id": turn["id"], "prompt": ""}).error
-    ok("UpdateDuty", {"lineage_id": lineage, "function_block_id": turn["id"], "memory_level": "session",
-                      "prompt": "回复使用简体中文。"})
+    rejected = edit_duty(lineage, turn["id"], memory_level="trigger")
+    assert rejected.error["code"] == "instruction.invalid_arguments"
+    assert "trigger-time prompt needs a wire" in rejected.error["message"]
+    assert edit_duty(lineage, turn["id"], prompt="").error
+    edit_duty(lineage, turn["id"], memory_level="session", prompt="回复使用简体中文。").raise_for_error()
     for block in (session, turn, manual):
         ok("DeleteFunctionBlock", {"lineage_id": lineage, "function_block_id": block["id"]})
     parts = preview_parts(worker)
@@ -119,8 +135,8 @@ def test_trigger_prompt_joins_the_duty_wires(lineage):
 
     worker = resident(lineage, "Worker")
     block_id = apply(lineage, "scheduled_work", worker, task="Check work")
-    updated = ok("UpdateDuty", {"lineage_id": lineage, "function_block_id": block_id,
-                                "prompt": "先读昨天的记录。", "memory_level": "trigger"})["function_block"]
+    updated = edit_duty(lineage, block_id, prompt="先读昨天的记录。",
+                        memory_level="trigger").raise_for_error()["function_block"]
     body = graph(lineage)
     wires = {w["id"]: w for w in body["program"]["wires"]}
     owned = [e["id"] for e in updated["elements"] if e["kind"] == "wire" and wires[e["id"]]["target"] == worker]
@@ -133,19 +149,28 @@ def test_trigger_prompt_joins_the_duty_wires(lineage):
 
 
 def test_first_step_duty_table_gains_memory_columns(lineage):
-    """第一步建成的职责表在启动时补上提示词列，已有记录保留"""
+    """已有职责表保留到显式升级；实际读写报告缺列，升级后记录仍可用。"""
     from management_portal.society_service import duty_storage
 
     worker = resident(lineage, "Worker")
     block = apply(lineage, "scheduled_work", worker, task="Check work")
-
-    def downgrade_and_create(connection):
+    definition = graph(lineage)
+    database = state_store.get_lineage_data_store().database
+    with database.transaction() as connection:
         connection.execute("DROP INDEX IF EXISTS function_block_duties_holder_idx")
         connection.execute("ALTER TABLE function_block_duties DROP COLUMN memory_level, DROP COLUMN memory_prompt")
-        duty_storage.create_schema(connection)
-        duty_storage.create_schema(connection)
 
-    state_store.get_lineage_data_store().database.write(downgrade_and_create)
+    state_store.LineageDataStore(database)
+    with pytest.raises(UndefinedColumn, match="memory_level"):
+        with database.read() as connection:
+            duty_storage.held_by(connection, worker)
+    with pytest.raises(UndefinedColumn, match="memory_level"):
+        with database.transaction() as connection:
+            duty_storage.store_program(connection, lineage, definition)
+
+    with database.transaction() as connection:
+        duty_storage.create_schema(connection)
+        duty_storage.create_schema(connection)
     with state_store.get_lineage_data_store().database.read() as connection:
         columns = {row["column_name"] for row in connection.execute(
             "SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() "
@@ -160,6 +185,8 @@ def test_duty_goes_with_its_holder(lineage):
     """持有者被删除后，块不再是职责，记录随之清除"""
     worker = resident(lineage, "Worker")
     block = apply(lineage, "scheduled_work", worker, task="Check work")
-    ok("DeleteResident", {"lineage_id": lineage, "resident_id": worker})
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "delete", "kind": "resident", "id": worker},
+    ]})
     assert all("duty" not in b for b in graph(lineage)["function_blocks"])
     assert block not in stored_duty_ids()

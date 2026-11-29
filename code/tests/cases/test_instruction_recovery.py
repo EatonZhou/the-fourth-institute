@@ -1,4 +1,7 @@
-"""Owners settle recovery receipts without repeating their business handlers."""
+"""Owners settle recovery receipts without repeating their business handlers.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -220,7 +223,47 @@ def test_owner_worker_maintains_idle_store_and_stops(owner):
     assert effects == [first.instruction_id]
 
 
-def test_authorized_query_settles_fresh_owner_exit_without_repeating_business(owner, monkeypatch):
+@pytest.fixture
+def delayed_activity_disconnect(owner, monkeypatch):
+    """A real client close while PostgreSQL is still processing the session.
+
+    The independent gate makes backend teardown lag deterministic, without
+    sleeping, mocking advisory locks, or changing the receipt assertions.
+    """
+    import time
+    import psycopg
+
+    kernel, *_ = owner
+    database = kernel.store.database
+    discard = database._discard_lock_connection
+    gate_key = kernel.store._activity_key('disconnect-gate')
+    with psycopg.connect(database.dsn, autocommit=True) as gate:
+        gate.execute('SELECT pg_advisory_lock(%s)', (gate_key,))
+
+        def close_busy_backend(connection):
+            pid = connection.info.backend_pid
+            connection.pgconn.send_query(f'SELECT pg_advisory_lock({gate_key})'.encode())
+            assert connection.pgconn.flush() == 0
+            deadline = time.monotonic() + 5
+            def waiting():
+                with database.read() as observer:
+                    return observer.execute(
+                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=%s "
+                        "AND locktype='advisory' AND NOT granted)", (pid,),
+                    ).fetchone()[0]
+            while not waiting():
+                assert time.monotonic() < deadline, 'backend never reached the teardown gate'
+            discard(connection)
+            assert connection.closed
+
+        monkeypatch.setattr(database, '_discard_lock_connection', close_busy_backend)
+        try:
+            yield
+        finally:
+            gate.execute('SELECT pg_advisory_unlock(%s)', (gate_key,))
+
+
+def test_authorized_query_settles_fresh_owner_exit_without_repeating_business(owner, monkeypatch, delayed_activity_disconnect):
     """owner 刚退出留下的执行中记录，经有权查询结算为提交状态未知的失败，不重做业务"""
     kernel, call, effects, _ = owner
     business = {}
@@ -326,3 +369,34 @@ def test_windows_long_name_failure_remains_recoverable(owner, monkeypatch, trans
     replay = kernel.execute(call, InstructionContext('alice', 'web'))
     assert replay.status == 'committed' and replay.replayed
     assert effects == [first.instruction_id]
+
+
+@pytest.mark.parametrize('failure_type', [SystemExit, KeyboardInterrupt])
+def test_activity_exception_preserves_identity_and_releases_only_its_lock(monkeypatch, failure_type):
+    """Aborted or contending activity propagates its exception without unlocking another owner."""
+    store = ExecutionStore(portal_database(schema='instruction_lock_' + uuid.uuid4().hex[:8]))
+    pending = []
+    monkeypatch.setattr(store.database, '_discard_lock_connection', pending.append)
+    failure = failure_type('activity stopped')
+    key = store._activity_key('inst_exe_lock_boundary')
+
+    def can_lock(connection):
+        return connection.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,)).fetchone()[0]
+
+    try:
+        with pytest.raises(failure_type) as outer:
+            with store.active_execution('inst_exe_lock_boundary') as acquired:
+                assert acquired
+                assert store.database._current_connection() is None
+                with pytest.raises(failure_type) as inner:
+                    with store.active_execution('inst_exe_lock_boundary') as contending:
+                        assert not contending
+                        raise failure
+                assert inner.value is failure
+                assert not store.database.write(can_lock)
+                raise failure
+        assert outer.value is failure
+        assert store.database.write(can_lock)
+    finally:
+        for connection in pending:
+            connection.close()

@@ -231,7 +231,7 @@ DECLARATIONS = (
         R("settings_revision", description="与 runtime_settings_revision 相同"),
         R("always_provided_tools", "array", "始终提供的工具 ID 与名称"),
         R("missing_tool_refs", "array", "当前已删除的选中工具 ID"),
-        R("settings", "object", "当前运行设置"),
+        R("settings", "object", "当前运行设置；service_tier 为速度：空字符串对应 Standard，priority 对应 Fast；按目标 Provider 能力校验"),
         R("quota_switch", "object", "额度切换的有效策略与只读状态"),
         R("application", "object", "逐项配置生效时机与交付观察"),
         PROMPT_INJECTION_VIEW,
@@ -240,7 +240,7 @@ DECLARATIONS = (
        (
         R("resident_id", description="要修改运行设置的实际 Resident"),
         P("expected_revision", description="读取时的 runtime_settings_revision，过期时拒绝保存"),
-        R("changes", "object", "要修改的运行参数", properties=SETTINGS_FIELDS),
+        R("changes", "object", "非空运行参数对象；参数仅放在 changes 内，不接受顶层平铺。汇报策略使用 UpdateResidentReporting 修改", properties=SETTINGS_FIELDS),
     ), (
         R("runtime_settings_access", description="运行参数是否可读"),
         R("runtime_settings_resident_id", description="实际修改运行设置的 Resident"),

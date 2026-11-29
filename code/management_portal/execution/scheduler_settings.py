@@ -28,11 +28,7 @@ class SchedulerSettings:
         self.quota = quota
 
     def binding_quota_states(self, bindings: Mapping[str, str]) -> dict[str, Any]:
-        """Read dispatch protection for visible caller-resolved bindings, without work.
-
-        This is not admission or an intake mutation. Use the same durable quota
-        samples and acknowledged overrides as claim(), including idle bindings.
-        """
+        """Report account availability, quota observations and acknowledged credits consent."""
         if not isinstance(bindings, Mapping) or len(bindings) > 500:
             raise ValueError("bindings must be a mapping of at most 500 entries")
         if any(not isinstance(binding, str) or not BINDING_RE.fullmatch(binding)
@@ -63,11 +59,6 @@ class SchedulerSettings:
                 state, reason = 'unknown', 'account_unavailable'
             elif account_id in disabled:
                 state, reason = 'closed', 'account_disabled'
-            elif quota.get('automatic_paused') and not override:
-                state = 'closed'
-                reason = ('quota_recovery_unconfirmed' if quota.get('status') == 'reserved' and not quota.get('fresh')
-                          else 'quota_used_up' if quota.get('used_up')
-                          else 'quota_reserved' if quota.get('status') == 'reserved' else 'quota_unknown')
             result[binding] = {'state': state, 'reason': reason, 'account_id': account_id,
                                'override_enabled': override, 'quota_status': quota.get('status', ''),
                                'used_up': bool(quota.get('used_up')), 'sample_fresh': bool(quota.get('fresh')),

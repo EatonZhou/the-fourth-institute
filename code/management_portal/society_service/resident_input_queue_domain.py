@@ -502,7 +502,7 @@ def sync_resident_quota_overrides(residents: list[dict[str, Any]] | None = None)
 
 def commit_resident_intake_state(
     record: dict[str, Any], next_state: str, *,
-    commit_configuration: bool = False,
+    commit_configuration: bool = False, quota_close: bool = False,
 ) -> dict[str, Any]:
     now = resident_domain_common.now_iso()
     target_id = resident_domain_common.record_resident_id(record)
@@ -514,7 +514,7 @@ def commit_resident_intake_state(
         if resident_execution_work.is_active(job) and resident_execution_work.is_intake_held(job):
             record["session_state"] = resident_record_domain.record_backend_session_state(record)
     record["updated_at"] = now
-    record["intake_transition_id"] = secrets.token_hex(16)
+    record["intake_transition_id"] = ("quota:" if quota_close else "") + secrets.token_hex(16)
     record["intake_open"] = next_state == resident_state.INTAKE_OPEN
     resident_record_domain.save_resident_record(record, commit_configuration=commit_configuration, commit_intake=True)
     repository.set_state(target_id, {**current_state, "intake_state": next_state})

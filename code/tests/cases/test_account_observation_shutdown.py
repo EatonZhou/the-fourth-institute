@@ -190,8 +190,8 @@ def test_antigravity_initialize_cancel_reaps_native_child(tmp_path, monkeypatch)
         entered.set()
         return process
     monkeypatch.setattr(antigravity_client, "spawn_process", spawn)
-    monkeypatch.setattr(accounts, "command", lambda: [sys.executable, "-c", "import time;time.sleep(60)"])
-    monkeypatch.setattr(accounts, "environment", lambda *_: None)
+    monkeypatch.setattr(accounts, "command", lambda env: [sys.executable, "-c", "import time;time.sleep(60)"])
+    monkeypatch.setattr(accounts, "environment", lambda *_: {})
     owner = ObservationLifetime()
     def work():
         try:

@@ -77,3 +77,27 @@ def install_mutation_provider(service):
     service.register_mutation_provider("mailbox_todo", register=register, update=update,
                                       register_contract=REGISTER_CONTRACT, update_contract=UPDATE_CONTRACT,
                                       unregister=unregister, service_managed_registration=True)
+
+
+def permission_users(resource_ids):
+    """Owner-only permission projection: IDs and User scope, never Todo content."""
+    identifiers = list(dict.fromkeys(resource_ids))
+    if not identifiers:
+        return {}
+    if any(not isinstance(value, str) or not owner.ID_PATTERN.fullmatch(value) for value in identifiers):
+        raise ValueError("Invalid Todo resource identity")
+    with owner.database().database.read() as connection:
+        if connection.execute("SELECT to_regclass('mailbox_todos')").fetchone()[0] is None:
+            return {}
+        rows = connection.execute(
+            "SELECT todo_id,user_id FROM mailbox_todos WHERE todo_id = ANY(%s)",
+            (identifiers,),
+        ).fetchall()
+    return {row["todo_id"]: row["user_id"] for row in rows}
+
+
+def creation_user(caller, fields):
+    """Recipient validity and domain privacy are checked before the ISA ledger."""
+    recipient = owner.authorize(caller, fields.get("user_id"), operation="create")
+    owner._require_active_user(recipient)
+    return recipient

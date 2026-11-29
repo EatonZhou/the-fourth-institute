@@ -84,7 +84,7 @@ class ClaudeProviderCatalogTest(unittest.TestCase):
 
     def test_native_and_legacy_routes_remain_distinct_and_public(self):
         """原生登录路由和 API key 路由分别列出，公开信息不含密钥文件和配置目录"""
-        routes = catalog.routes()
+        routes = sorted(catalog.routes(), key=lambda route: route["authentication"])
         self.assertEqual([route["authentication"] for route in routes], ["api_key", "claude_login"])
         self.assertEqual(routes[0]["default_model"], "deepseek-v4-flash")
         self.assertEqual(routes[1]["default_model"], "sonnet")
@@ -253,8 +253,9 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                     else:
                         with self.assertRaisesRegex(RuntimeError, "without a ResultMessage"):
                             await daemon._run_turn_once({"prompt": "hello", "turn_id": "turn-a"}, emit)
-                text_event = next(event for event in events if event.get("method") == "item/completed")
-                self.assertEqual(text_event["params"]["item"]["id"], "turn-a:final" if has_result else "turn-a:1:text:0")
+                completed = [event for event in events if event.get("method") == "item/completed"]
+                text_event = completed[-1]
+                self.assertEqual(text_event["params"]["item"]["id"], "turn-a:1:text:0")
                 self.assertEqual(text_event["params"]["item"]["phase"], "final_answer" if has_result else "commentary")
                 self.assertEqual(text_event["params"]["item"]["text"], "final answer" if has_result else "working commentary")
                 self.assertEqual(text_event["params"]["turnId"], "turn-a")
@@ -296,7 +297,7 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                     ("final_answer", result_text or "Answer complete"),
                 ])
                 self.assertEqual(items[-1]["text"], result["response"])
-                self.assertEqual(items[-1]["id"], "turn:final")
+                self.assertEqual(items[-1]["id"], "turn:2:text:0")
                 self.assertEqual(events[-1]["method"], "turn/completed")
 
     async def test_uses_account_login_with_separate_native_session_identity(self):

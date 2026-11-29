@@ -1,4 +1,7 @@
-"""Paid Fork preparation keeps its frozen history, original input and consent scope."""
+"""Paid Fork preparation keeps its frozen history, original input and consent scope.
+
+:module: platform.core
+"""
 import copy
 
 import pytest
@@ -106,14 +109,11 @@ def test_resident_cannot_confirm_initialization(pending_child, consent_io):
     assert not consent_io
 
 
-def test_unavailable_credits_does_not_wake_or_change_work(pending_child, consent_io, monkeypatch):
-    before = resident_execution_work.read(pending_child)
-    monkeypatch.setattr(execution_port, 'health', lambda: {'scheduler': {'capacity_partitions': {
-        'codex:one': {'quota_reserve': paid_quota(balance=0)}}}})
-    with pytest.raises(ValueError, match='可用 credits'):
-        confirm(pending_child)
-    assert resident_execution_work.read(pending_child) == before
-    assert not consent_io
+def test_initialization_consent_is_independent_of_balance_observations(pending_child, consent_io, monkeypatch):
+    monkeypatch.setattr(execution_port, 'health', lambda: pytest.fail('initialization queried account quota'))
+    result = confirm(pending_child)
+    assert consent_io[-1]['credits_scope']['operation_id'] == 'initialization-credits:paid-fork'
+    assert result['initialization_id'] == resident_execution_work.read(pending_child)['execution_id']
 
 
 def test_created_session_promotes_consent_before_original_queue(pending_child, consent_io, monkeypatch):
@@ -167,7 +167,7 @@ def test_candidate_recovery_authorizes_each_step_and_then_resulting_session(
     assert [call['operation'] for call in calls] == ['create', 'compact']
 
 
-def test_completion_sync_retry_does_not_create_or_compact_again(pending_child, consent_io, monkeypatch):
+def test_completion_advances_when_consent_sync_is_pending(pending_child, consent_io, monkeypatch):
     confirm(pending_child)
     rid = pending_child['resident_id']
     register_session(pending_child, '01a00000-0000-7000-8000-000000000932', backend_route_id='one')
@@ -183,9 +183,6 @@ def test_completion_sync_retry_does_not_create_or_compact_again(pending_child, c
     monkeypatch.setattr(resident_input_queue_domain, 'acknowledge_execution', lambda _: True)
     monkeypatch.setattr(resident_input_queue_domain, 'sync_resident_quota_overrides', lambda _: False)
     monkeypatch.setattr(resident_execution_domain, '_created_session_thread', lambda *a: pytest.fail('must not recreate'))
-    assert not resident_execution_domain._create_resident_session(rid, prepared[1], record, job)
-    assert resident_execution_work.read(record)['execution_id'] == job['execution_id']
-    monkeypatch.setattr(resident_input_queue_domain, 'sync_resident_quota_overrides', lambda _: True)
     assert not resident_execution_domain._create_resident_session(rid, prepared[1], record, job)
     assert not resident_execution_work.read(record)
 

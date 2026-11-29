@@ -1,6 +1,8 @@
 """Synthetic retention deletion budgets; no real owners or filesystem cleanup.
 
 :design: decision_4aa13bc21e8e
+
+:module: platform.core
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,7 +49,8 @@ class CountReads:
 @pytest.fixture
 def location_map(tmp_path, monkeypatch):
     mapping = {area: tmp_path / area for area in AREAS}
-    instance = SimpleNamespace(area=mapping.__getitem__)
+    instance = SimpleNamespace(area=mapping.__getitem__,
+                               directory=lambda scope: tmp_path / scope)
     monkeypatch.setattr(paths, 'current_instance', lambda: instance)
     # Only present after the optimization. Keep the regression runnable on
     # the original product, with the very same synthetic instance mapping.

@@ -1,4 +1,7 @@
-"""A deferred migration must not stop another Resident's recovery scan."""
+"""A deferred migration must not stop another Resident's recovery scan.
+
+:module: platform.core
+"""
 from dataclasses import replace
 import secrets
 
@@ -44,8 +47,8 @@ def test_one_failed_handoff_does_not_starve_the_next_resident(resident, monkeypa
     resident_deferred_restart.reconcile([first, store.resident_record(RID)])
     current = store.resident_record(RID)['session_restart']
     assert current['restart_id'] == original['restart_id']
-    assert current['deferred']['phase'] == 'migrating'
-    assert len(operations) == 1
+    assert current['status'] == 'completed' and current['configuration_only']
+    assert not current.get('deferred') and not operations
     assert first['session_restart']['deferred'] == {'phase': 'waiting'}
     assert 'resident_000000000000' in caplog.text
     assert 'withdrawal receipt unavailable' in caplog.text

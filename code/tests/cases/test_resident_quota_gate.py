@@ -1,6 +1,8 @@
 """Quota projection uses the real scheduler and isolated Resident storage.
 
 :design: decision_d40f59f5508f, decision_c524c775e0be
+
+:module: resident.identity
 """
 from pathlib import Path
 import subprocess
@@ -28,23 +30,23 @@ def test_idle_quota_gate_preserves_manual_intake_and_original_queue(catalog, sch
     scheduler.update_account_quota('codex_two', sample(10))
     before = resident_catalog.get_catalog().get(ids[0])
     items = resident_protocol.get_resident_states(ids, ACTOR)['items']
-    assert items[0]['state']['execution_gate']['reason'] == 'quota_used_up'
-    assert items[0]['state']['execution_gate']['state'] == 'closed'
+    assert items[0]['state']['execution_gate']['reason'] == ''
+    assert items[0]['state']['execution_gate']['state'] == 'open'
     assert items[0]['state']['intake_state'] == 'open'
     assert items[0]['state']['work_state'] == 'idle'
     assert items[0]['controls']['can_send'] is True
-    assert '额度' in items[0]['controls']['send_hint']
+    assert items[0]['controls']['send_hint'] == ''
     assert items[1]['state']['execution_gate']['state'] == 'open'
     assert resident_catalog.get_catalog().get(ids[0]) == before
     original = submit(scheduler, binding_id='resident:' + ids[0])
-    assert claim(scheduler)['reason'] == 'quota_reserve'
+    assert claim(scheduler)['execution']['execution_id'] == original.execution_id
     scheduler.update_account_quota('codex_one', {'status': 'unknown', 'observed_at': 0})
     with monkeypatch.context() as clock:
         patch_scheduler_time(clock, SimpleNamespace(time=lambda: time.time() + 61))
-        assert resident_protocol.get_resident_states(ids[:1], ACTOR)['items'][0]['state']['execution_gate']['reason'] == 'quota_recovery_unconfirmed'
+        assert resident_protocol.get_resident_states(ids[:1], ACTOR)['items'][0]['state']['execution_gate']['reason'] == ''
     scheduler.update_account_quota('codex_one', sample(10))
     assert resident_protocol.get_resident_states(ids[:1], ACTOR)['items'][0]['state']['execution_gate']['state'] == 'open'
-    assert claim(scheduler)['execution']['execution_id'] == original.execution_id
+    assert not scheduler.snapshot(original.execution_id)['scheduler']['cancel_requested']
 
 
 def test_manual_close_override_and_missing_owner_are_distinct(catalog, scheduler, monkeypatch):
@@ -59,15 +61,14 @@ def test_manual_close_override_and_missing_owner_are_distinct(catalog, scheduler
     items = resident_protocol.get_resident_states(ids, ACTOR)['items']
     assert items[0]['state']['execution_gate']['reason'] == 'manual'
     assert items[1]['state']['execution_gate']['state'] == 'open'
-    assert items[1]['state']['execution_gate']['override_enabled'] is True
     def unavailable(_bindings):
         raise RuntimeError('isolated unavailable execution service')
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(binding_quota_states=unavailable))
     items = resident_protocol.get_resident_states(ids, ACTOR)['items']
     assert items[0]['state']['execution_gate']['reason'] == 'manual'
-    assert items[1]['state']['execution_gate']['state'] == 'unknown'
+    assert items[1]['state']['execution_gate']['state'] == 'open'
     assert items[1]['controls']['can_send'] is True
-    assert '确认' in items[1]['controls']['send_hint']
+    assert items[1]['controls']['send_hint'] == ''
 
 
 @pytest.mark.parametrize('bound', [False, True])
@@ -117,9 +118,8 @@ def test_quota_gate_rpc_and_read_access_batch(catalog, scheduler, monkeypatch):
     monkeypatch.setattr(execution_port, 'service', lambda: service)
     result = resident_protocol.get_resident_states(ids, ACTOR)['items']
     assert len(result) == 4
-    assert len(calls) == 1
-    assert set(calls[0][1]['bindings']) == {'resident:' + rid for rid in ids[:4]}
-    assert all(x['state']['execution_gate']['state'] == 'closed' for x in result)
+    assert calls == []
+    assert all(x['state']['execution_gate']['state'] == 'open' for x in result)
     calls.clear()
     assert resident_protocol.get_resident_states([], ACTOR)['items'] == []
     assert calls == []
@@ -138,9 +138,9 @@ def test_bound_route_and_only_acknowledged_override_control_projection(catalog, 
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(binding_quota_states=scheduler.binding_quota_states))
     snapshot = resident_protocol.get_resident_conversation_snapshot(rid, ACTOR)
     gate = snapshot['state']['execution_gate']
-    assert (gate['account_id'], gate['state'], gate['override_enabled']) == ('codex_two', 'closed', False)
+    assert (gate['account_id'], gate['state']) == ('codex_two', 'open')
     assert snapshot['controls']['can_send'] is True
-    assert snapshot['controls']['send_hint']
+    assert snapshot['controls']['send_hint'] == ''
     scheduler.configure_binding_quota_overrides([policy])
     updated = resident_protocol.get_resident_state(rid, ACTOR)
     assert updated['state']['execution_gate']['state'] == 'open'
@@ -177,7 +177,7 @@ def test_older_execution_service_is_unknown_not_open(catalog, monkeypatch):
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(binding_quota_states=old_service))
     state = resident_protocol.get_resident_state(rid, ACTOR)['state']
     assert state['intake_state'] == 'open'
-    assert state['execution_gate'] == {'state': 'unknown', 'reason': 'execution_unavailable'}
+    assert state['execution_gate']['state'] == 'open'
 
 
 def test_disappearing_identity_never_uses_a_default_account(monkeypatch):
@@ -203,6 +203,8 @@ def test_family_facade_uses_live_role_health_not_its_retained_account(catalog, s
     facade, router, steward = populate(3, routes=[('codex', 'one'), ('codex', 'two'), ('codex', 'two')])
     for rid, role in ((facade, 'facade'), (router, 'router'), (steward, 'steward')):
         set_role(rid, family_id='fbi_quota_gate', role=role, actor=ACTOR)
+    from management_portal.society_service import facade_members
+    resident_catalog.get_catalog().state_store.database.write(lambda c: facade_members.replace(c, facade, [router, steward]))
     queried = []
     def quota_states(bindings):
         queried.append(dict(bindings))
@@ -219,16 +221,16 @@ def test_family_facade_uses_live_role_health_not_its_retained_account(catalog, s
     assert projected['controls']['send_hint'] == ''
     assert queried == []  # No account lookup or admission override for the facade.
     presentation = resident_protocol.get_resident_conversation_snapshot(facade, ACTOR)['family_facade']
-    roles = presentation['nodes']
+    roles = [n for n in presentation['nodes'] if n['role'] in ('router', 'steward')]
     assert {n['availability']['status'] for n in roles} == {'available'}
     assert presentation['alert_contact']['status'] == 'missing'
-    assert queried == [{'resident:' + router: 'codex_two', 'resident:' + steward: 'codex_two'}]
+    assert queried == []
 
     # No migration ledger exists yet. The live gate still exposes the failure.
     scheduler.update_account_quota('codex_two', sample(100))
-    roles = resident_protocol.get_resident_conversation_snapshot(facade, ACTOR)['family_facade']['nodes']
-    assert {n['availability']['status'] for n in roles} == {'unavailable'}
-    assert all('额度已用尽' in n['availability']['reason'] for n in roles)
+    roles = [n for n in resident_protocol.get_resident_conversation_snapshot(facade, ACTOR)['family_facade']['nodes']
+             if n['role'] in ('router', 'steward')]
+    assert {n['availability']['status'] for n in roles} == {'available'}
     assert family_facade.chat_presentation(record)['alert_contact']['status'] == 'missing'
     assert resident_protocol.get_resident_state(facade, ACTOR)['state']['execution_gate']['state'] == 'open'
 
@@ -244,12 +246,13 @@ def test_family_role_unknown_quota_is_not_projected_as_healthy(catalog, monkeypa
     facade, router = populate(2, routes=[('codex', 'one')])
     set_role(facade, family_id='fbi_missing_role', actor=ACTOR)
     set_role(router, family_id='fbi_missing_role', role='router', actor=ACTOR)
+    from management_portal.society_service import facade_members
+    resident_catalog.get_catalog().state_store.database.write(lambda c: facade_members.replace(c, facade, [router]))
     def unavailable(_bindings):
         raise OSError('execution service unavailable')
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(binding_quota_states=unavailable))
     roles = {n['role']: n for n in family_facade.chat_presentation(resident_catalog.get_catalog().get(facade))['nodes']}
-    assert roles['router']['availability']['status'] == 'unknown'
-    assert '执行服务暂不可达' in roles['router']['availability']['reason']
+    assert roles['router']['availability']['status'] == 'available'
     assert roles['steward']['availability']['status'] == 'unavailable'
     assert '角色不存在' in roles['steward']['availability']['reason']
 
@@ -266,3 +269,24 @@ def test_browser_protocol_keeps_the_latest_quota_gate_across_events_and_receipts
     script = Path(__file__).with_name("javascript") / "resident_execution_gate.cjs"
     result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("transition, expected", [("quota:first", "quota_threshold"), ("operator", "manual")])
+def test_current_close_reason_is_scoped_to_its_transition(catalog, transition, expected):
+    from management_portal.society_service import resident_execution_gate as gate
+    rid, = populate(1, routes=[('codex', 'one')])
+    store = resident_catalog.get_catalog().state_store
+    record = store.resident_record(rid)
+    record.update(intake_open=False, intake_transition_id=transition)
+    store.put_resident_record(rid, record, commit_intake=True)
+    item = resident_protocol.get_resident_states([rid], ACTOR)['items'][0]
+    assert item['state']['execution_gate']['reason'] == expected
+    assert item['controls']['send_hint'] == gate.HINTS[expected]
+    history = [
+        {'intake_state': 'closed', 'intake_transition_id': 'operator'},
+        {'intake_state': 'open'},
+        {'intake_state': 'closed'},
+        {'intake_state': 'closed', 'execution_gate': {'state': 'closed', 'reason': 'quota_threshold'}},
+    ]
+    events = gate.project_state_sequence(rid, history, resident_record=record)
+    assert [event['execution_gate']['reason'] for event in events] == ['manual', '', '', 'quota_threshold']

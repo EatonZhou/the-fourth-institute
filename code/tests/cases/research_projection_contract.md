@@ -35,13 +35,15 @@
 ## 离线构建选测
 
 ```sh
+PORTAL_TEST_PROJECTION_TEMPLATE_CACHE=/absolute/npm-cache \
 PORTAL_RESEARCH_BUILD_REPORT=/absolute/existing-output-dir/build.json \
   .venv/bin/python -m pytest -q \
   tests/cases/test_research_projection.py::test_research_package_isolated_build
 ```
 
-原合同固定使用 `/home/example-user/.npm` 的离线缓存，必须已有应用锁文件所需 tarball
-（包括 `esbuild@0.25.12` 及当前平台包）。环境还需 Git、`/usr/bin/node`、
+使用 `PORTAL_TEST_PROJECTION_TEMPLATE_CACHE` 指定的离线缓存，与应用模板构建共用同一测试依赖输入。
+缓存必须包含 esbuild 登记元数据及其解析版本所需的 tarball（包括当前平台包）；
+构建仍通过生产解析入口生成临时完整性记录。环境还需 Git、`/usr/bin/node`、
 `/usr/bin/npm`、`/usr/bin/bwrap` 和可用的隔离用户/网络命名空间。
 不在线补依赖、不跳过缺失前置。报告路径省略时，适配器使用 pytest 临时目录。
 显式报告路径的父目录须预先存在。

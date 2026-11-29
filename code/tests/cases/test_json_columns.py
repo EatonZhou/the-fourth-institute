@@ -4,6 +4,8 @@ New schemas create JSONB columns.  Live schemas keep JSON text until their
 online conversion, so each store is also exercised after its columns are
 turned back into text.  The 0/1 integer flags that become BOOLEAN in the same
 conversion are exercised the same way.
+
+:module: platform.core
 """
 import uuid
 
@@ -25,6 +27,7 @@ from management_portal.execution.conversation_projection import CHAT_SEGMENT
 from management_portal.execution.harness_evolution_offline import TurnCalls, turn_calls_from_rows
 from management_portal.execution.scheduler_rows import row_payload
 from management_portal.hatg.contracts import InstructionCall
+from management_portal.hatg import store as instruction_store
 from management_portal.hatg.store import ExecutionStore
 from management_portal.society_service import (
     program_work_storage, relation_work_storage, resident_input_scope, trigger_path_storage,
@@ -87,6 +90,79 @@ def lineage_schema():
     return LineageDataStore().database
 
 
+@pytest.fixture
+def guarded_lineage_database():
+    """Use the installed directory guards, regardless of prior shard cases."""
+    from psycopg.errors import RaiseException
+    from management_common import directory_dependencies as deps
+    from scripts.migrate_identity_directory_dependencies import coordinated_upgrade
+
+    database = lineage_schema()
+    database.write(coordinated_upgrade)
+
+    def assert_legacy_writes_refused():
+        for table, key, value in (("lineages", "lineage_id", "lineage_000000000099"),
+                                  ("residents", "resident_id", "resident_000000000099")):
+            columns = key + (",deleted_at" if table == "residents" else "")
+            values = "%s,now()" if table == "residents" else "%s"
+            with pytest.raises(RaiseException, match="Directory dependency writer upgrade required"):
+                database.write(lambda c: c.execute(
+                    f"INSERT INTO {table}({columns}) VALUES ({values})", (value,)))
+            with database.read() as connection:
+                assert not connection.execute(f"SELECT 1 FROM {table} WHERE {key}=%s", (value,)).fetchone()
+                deps.require_ready(connection)
+
+    assert_legacy_writes_refused()
+    yield database
+    # The fixtures neither disable the trigger nor leak a transaction-local
+    # writer capability into the next caller.
+    assert_legacy_writes_refused()
+
+
+def _prepare_lineage_identity(connection):
+    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common import directory_dependencies as deps
+    from management_portal.society_service.directory_owner import record_lineage_directory
+
+    DirectoryCleanupStore(create=False).lock(connection)
+    deps.prepare_write(connection)
+    connection.execute("INSERT INTO lineages(lineage_id) VALUES (%s)", (LINEAGE,))
+    record_lineage_directory(connection, LINEAGE, "")
+
+
+def _prepare_retired_identity(connection):
+    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common import directory_dependencies as deps
+
+    DirectoryCleanupStore(create=False).lock(connection)
+    deps.prepare_write(connection)
+    connection.execute("INSERT INTO residents(resident_id, deleted_at) VALUES (%s, now())", (RESIDENT,))
+    # Retained grant history belongs to a tombstone, not a live directory.
+    deps.replace(connection, "identity", RESIDENT, [])
+
+
+@pytest.mark.parametrize("kind", ["lineage", "retired-resident"])
+def test_historical_identity_fixture_rolls_back_with_directory_projection(guarded_lineage_database, kind):
+    from management_common import directory_dependencies as deps
+    database = guarded_lineage_database
+    table, key, identity, prepare = (
+        ("lineages", "lineage_id", LINEAGE, _prepare_lineage_identity) if kind == "lineage"
+        else ("residents", "resident_id", RESIDENT, _prepare_retired_identity)
+    )
+    class RollbackProbe(Exception):
+        pass
+    with pytest.raises(RollbackProbe), database.transaction() as connection:
+        prepare(connection)
+        assert connection.execute(f"SELECT 1 FROM {table} WHERE {key}=%s", (identity,)).fetchone()
+        entries = connection.execute(f"SELECT * FROM {deps.schema()}.directory_dependencies WHERE kind='identity' AND object_id=%s", (identity,)).fetchall()
+        assert bool(entries) == (kind == "lineage")
+        raise RollbackProbe()
+    with database.read() as connection:
+        assert not connection.execute(f"SELECT 1 FROM {table} WHERE {key}=%s", (identity,)).fetchone()
+        assert not connection.execute(f"SELECT 1 FROM {deps.schema()}.directory_dependencies WHERE kind='identity' AND object_id=%s", (identity,)).fetchone()
+        deps.require_ready(connection)
+
+
 def test_json_text_stores_a_nul_character_as_the_replacement_character():
     """JSON 文本将空字符替换为替代字符"""
     assert json_text({"a\x00": ["b\x00", ("c",)]}, ensure_ascii=False) == '{"a�": ["b�", ["c"]]}'
@@ -103,7 +179,12 @@ def test_instruction_records_read_and_write_both_column_types(legacy):
     database = schema("json_hatg")
     store = ExecutionStore(database)
     if legacy:
-        database.write(lambda connection: as_json_text(connection, "instruction_executions", columns))
+        def create_legacy_schema(connection):
+            connection.execute(f"DROP INDEX {instruction_store.TABLE}_pending_idx")
+            as_json_text(connection, instruction_store.TABLE, columns)
+            instruction_store.create_schema(connection)
+
+        database.write(create_legacy_schema)
     for instruction_id, code in (("inst_a", "instruction.projection_pending"), ("inst_b", "instruction.failed")):
         store.begin(
             instruction_id=instruction_id,
@@ -128,7 +209,8 @@ def test_instruction_records_read_and_write_both_column_types(legacy):
 
 
 RESIDENT_CONTEXT_COLUMNS = {
-    "work_summaries": ("summary_json", "source_versions"),
+    "work_summaries": ("source_versions",),
+    "work_summary_layers": ("layers", "maintenance"),
     "snapshots": ("message_ids_json",),
     "summary_jobs": ("evidence_json",),
     "routing_eval_cases": ("ground_truth_json", "tags_json"),
@@ -154,7 +236,14 @@ def test_resident_context_documents_read_and_write_both_column_types(legacy):
     # The same summary, or none, leaves the revision where it is.
     assert store.write_work_summary(RESIDENT, RESIDENT, {"current_focus": "a\x00b"}, [], {"m": "2"})["revision"] == 1
     summary = store.write_work_summary(RESIDENT, RESIDENT, None, [], {"m": "3"})
-    assert (summary["revision"], summary["summary"], summary["source_versions"]) == (1, {"current_focus": "a�b"}, {"m": "3"})
+    expected_summary = {"current_focus": "a�b", "active_threads": [], "durable_expertise": [],
+                        "recent_results": [], "primary_ownership": [], "supporting_expertise": [],
+                        "branch_delta": "", "route_when": [], "avoid_when": []}
+    assert (summary["revision"], summary["summary"], summary["source_versions"]) == (1, expected_summary, {"m": "3"})
+    with store.read() as connection:
+        layers = json_value(connection.execute("SELECT layers FROM work_summary_layers WHERE resident_id=%s", (RESIDENT,)).fetchone()[0])
+        assert layers["recent"]["current_focus"] == "a�b"
+        assert "summary_json" not in column_types(connection, "work_summaries", ("summary_json",))
 
     store.enqueue(RESIDENT, mode="full", reason="test")
     [job] = store.take_jobs_to_prepare(5, lease_seconds=60)
@@ -168,7 +257,7 @@ def test_resident_context_documents_read_and_write_both_column_types(legacy):
         model_version="m", account_id="a", prompt_version="p",
     )
     resident = store.resident(RESIDENT)
-    assert (resident["summary"], resident["summary_revision"], resident["message_ids"]) == ({"current_focus": "c"}, 2, ["m1"])
+    assert (resident["summary"], resident["summary_revision"], resident["message_ids"]) == ({**expected_summary, "current_focus": "c"}, 2, ["m1"])
 
     store.enqueue(RESIDENT, mode="full", reason="again")
     store.take_jobs_to_prepare(5, lease_seconds=60)
@@ -249,12 +338,12 @@ MIXED_PROGRAM_COLUMNS = {
 
 
 @COLUMN_TYPES
-def test_program_and_relation_work_read_tables_of_both_column_types_together(legacy):
+def test_program_and_relation_work_read_tables_of_both_column_types_together(legacy, guarded_lineage_database):
     """Lineage 程序与关系运行数据在 text、jsonb 列混用的表中读写一致，未改动时不写回"""
-    database = lineage_schema()
+    database = guarded_lineage_database
 
     def prepare(connection):
-        connection.execute("INSERT INTO lineages(lineage_id) VALUES (%s)", (LINEAGE,))
+        _prepare_lineage_identity(connection)
         if legacy:
             for table, columns in MIXED_PROGRAM_COLUMNS["text"].items():
                 as_json_text(connection, table, columns)
@@ -335,12 +424,12 @@ def test_trigger_path_accepts_a_retried_occurrence_on_both_column_types(legacy):
 
 
 @COLUMN_TYPES
-def test_input_scope_accepts_the_same_grant_again_on_both_column_types(legacy, monkeypatch):
+def test_input_scope_accepts_the_same_grant_again_on_both_column_types(legacy, monkeypatch, guarded_lineage_database):
     """输入范围在 text 与 jsonb 列上接受重复的相同授权，内容不同则拒绝"""
-    database = lineage_schema()
+    database = guarded_lineage_database
 
     def prepare(connection):
-        connection.execute("INSERT INTO residents(resident_id, deleted_at) VALUES (%s, now())", (RESIDENT,))
+        _prepare_retired_identity(connection)
         if legacy:
             as_json_text(connection, "input_scopes", ("descriptor",))
 

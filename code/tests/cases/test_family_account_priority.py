@@ -34,7 +34,8 @@ def test_priority_same_kind_and_unavailable_accounts():
     assert pick([])==same
     assert pick(['claude_two'])==kimi
     kimi['quota_reserve']['windows'][0]['remaining_percent']=0
-    assert pick(['claude_two'])==codex
+    assert pick(['claude_two'])==kimi
+    assert pick(['claude_two', 'kimi_one'])==codex
 
 
 def test_old_family_recipe_discards_switch_options():
@@ -52,7 +53,8 @@ def test_family_custom_order_appends_subscriptions_without_new_billing_kinds():
     priority = ['missing:subscription_login', 'claude:subscription_login']
     def pick():
         return fallback_account(accounts, 'codex', 'source', [], priority=priority)
-    assert pick() == {}  # No unlisted subscription is appended.
+    assert pick() == claude
+    claude['enabled'] = False
     assert priority == ['missing:subscription_login', 'claude:subscription_login']
     kimi['enabled'] = False
     assert pick() == {}  # No implicit API or service authorization.
@@ -94,68 +96,6 @@ def test_family_updates_expose_no_account_switch_policy(lineage, charters):
     assert 'auto_migrate_priority' not in family and 'auto_migrate' not in family
     assert auto_migration_priority(find_resident(member)) == []
 
-from tests.cases.test_family_quota import quota_family, team, owners, _record
-
-
-def test_admission_uses_family_type_order(quota_family, monkeypatch):
-    from types import SimpleNamespace
-    from management_portal.society_service import family_quota, resident_input_queue_domain, resident_restart_domain
-    from management_portal.society_service import resident_account_policy as policy
-    from management_portal.society_service.state_store import get_lineage_data_store
-    f = quota_family
-    resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), 'open')
-    accounts = [account('codex','one', remaining=0), account('claude','claude_one'), account('kimi','kimi_one','service')]
-    get_lineage_data_store().database.write(lambda c: c.execute("UPDATE families SET auto_migrate_priority=%s WHERE family_id='fbi_test'", (['kimi:service','claude:subscription_login'],)))
-    accounts[2]['selection_catalog'] = {'fresh':True,'models':['kimi-default'],'default_model':'kimi-default'}
-    calls = []
-    monkeypatch.setattr(resident_restart_domain, 'restart_resident_session', lambda *a, **k: calls.append(a[2]))
-    assert not family_quota.ensure_role_reserve(_record(f.steward), accounts)
-    assert calls == []  # A Family order cannot enable emergency switching.
-
-
-
-@pytest.mark.parametrize('previous_failure', [False, True])
-def test_exhausted_family_tries_same_kind_before_preferred_provider(quota_family, monkeypatch, previous_failure):
-    from types import SimpleNamespace
-    from management_portal.society_service import family_quota, resident_restart_domain
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from management_portal.society_service.domain_ports import execution_port
-    f = quota_family
-    store = get_lineage_data_store()
-    priority = ['claude:subscription_login']
-    store.database.write(lambda c: c.execute(
-        "UPDATE families SET auto_migrate_priority=%s WHERE family_id='fbi_test'", (priority,)))
-    accounts = [account('codex', 'one', remaining=0), account('codex', 'two', remaining=80),
-                account('claude', 'claude_one', remaining=90)]
-    accounts[0]['quota_reserve']['used_up'] = True
-    record = _record(f.steward)
-    from management_portal.society_service import resident_record_domain
-    record["execution_settings"].update(auto_switch_on_quota=True, emergency_switch_on_quota=True,
-                                        emergency_switch_order=priority)
-    resident_record_domain.save_resident_record(record, commit_configuration=True)
-    if previous_failure:
-        windows = [(w.get('window'), w.get('resets_at')) for w in accounts[0]['quota_reserve']['windows']]
-        with store.family_quota_migrations.transaction(record['lineage_id'], f.steward) as state:
-            state.update(epoch=f"one:{windows}:{priority}:same-kind-first", source_account='one',
-                         attempts=1, tried_accounts=['claude_one'], status='unavailable',
-                         switch_reason='migration_failed', checked_at=0)
-    gate = {'state': 'closed', 'reason': 'quota_used_up', 'account_id': 'one'}
-    monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(
-        accounts=lambda: {'accounts': accounts}, binding_quota_states=lambda bindings: {
-            'resident:' + f.steward: gate}))
-    calls = []
-    monkeypatch.setattr(resident_restart_domain, 'restart_resident_session',
-                        lambda target, actor, payload, **kwargs: calls.append((target, actor, payload)))
-    assert family_quota.ensure_role_reserve(record, accounts)
-    assert len(calls) == 1
-    target, actor, payload = calls[0]
-    assert target == actor == f.steward
-    assert (payload['target_provider'], payload['target_account']) == ('codex', 'two')
-    assert payload['context_strategy'] == 'preserve'
-    assert payload['active_execution_policy'] == 'wait'
-    assert payload['resume_failed_input'] is False
-    assert _record(f.steward)['backend_route_id'] == 'one'
-    assert family_quota.auto_migration_priority(_record(f.steward)) == priority
 
 
 def test_configured_adapter_preserves_registration_kind(monkeypatch):

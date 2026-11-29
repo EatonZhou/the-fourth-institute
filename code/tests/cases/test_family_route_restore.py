@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.society_service import family_facade, family_recovery, resident_conversation_stream
+from management_portal.society_service import family_facade, family_recovery, lineage_message_events, resident_conversation_stream
 from management_portal.society_service.resident_record_domain import find_resident
 from management_portal.society_service.domain_ports import execution_port
 from tests.cases.isa_test_support import run
@@ -140,6 +140,15 @@ def test_saved_recovery_intent_survives_interruption_and_ignores_old_failure(fam
     family_recovery.routing_failed({"occurred_at": repo.message(family["facade"], root)["created_at"],
         "payload": {"resident_id": family["facade"], "message_id": root}}, "旧 Router 失败")
     assert repo.input_state(family['facade'], root)['state'] == 'queued'
+    retry = next(event for event in _events(repo, family['facade'], root) if event['payload'].get('routing_retry'))
+    # A fast reopen can advance the receipt beyond the event writer's wall clock.
+    arrival, = lineage_message_events.message_arrivals([{**retry, "occurred_at": repo.message(family["facade"], root)["created_at"]}])
+    assert arrival["occurred_at"] == retry["payload"]["input_state"]["updated_at"]
+    family_recovery.routing_failed({"occurred_at": arrival["occurred_at"],
+        "payload": {"resident_id": family["facade"], "message_id": root}}, "本次 Router 失败")
+    failed = repo.input_state(family["facade"], root)
+    assert failed["state"] == "failed" and failed["error"]["message"] == "本次 Router 失败"
+    assert _requeue(family, root).raise_for_error()["requeued"]
     assert _relay(family, root).raise_for_error()["status"] == "relayed"
 
 

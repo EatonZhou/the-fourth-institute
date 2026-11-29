@@ -962,10 +962,10 @@ def test_execution_maintenance_preserves_worker_terminal_fact_after_stale_scan(t
 
 
 def test_contract_rejects_unsupported_provider_operations(subtests, isolated_portal_case):
-    """执行请求拒绝 claude create、dsh fork 等 Provider 不支持的操作"""
+    """执行请求拒绝 claude create、dsh create 等 Provider 不支持的操作"""
     for provider, operation in [
         ("claude", "create"),
-        ("dsh", "fork"),
+        ("dsh", "create"),
     ]:
         with subtests.test(provider=provider, operation=operation), isolated_portal_case() as case_path:
             with pytest.raises(ValueError, match="does not support"):

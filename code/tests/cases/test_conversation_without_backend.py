@@ -1,4 +1,7 @@
-"""Historical conversation reads remain available before site Backend setup."""
+"""Historical conversation reads remain available before site Backend setup.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +19,8 @@ def test_get_conversation_retains_history_without_default_or_selected_account(ca
     for row in account_registrations.registrations('codex'):
         account_registrations.delete_registration(row['account_id'])
     record = resident_catalog.get_catalog().get(rid)
-    with pytest.raises(ValueError, match='No compatible account is available|unknown Codex account route'):
+    expected_error = f'unknown Codex account route: {route}' if route else '尚未选择执行账号'
+    with pytest.raises(ValueError, match=expected_error):
         resident_backend.execution_account(record)
     repository = resident_conversation_stream.get_repository()
     before = repository.snapshot(rid)
@@ -32,8 +36,8 @@ def test_get_conversation_retains_history_without_default_or_selected_account(ca
     assert result['messages'] == before['messages']
     assert result['resident']['provider'] == 'codex'
     assert result['resident']['account'] == ''
-    assert result['state']['execution_gate'] == {'state': 'unknown', 'reason': 'account_unavailable'}
-    assert result['controls']['send_hint']
+    assert result['state']['execution_gate'] == {'state': 'open', 'reason': ''}
+    assert result['controls']['send_hint'] == ''
     # The browser uses this additional native settings projection before it
     # renders history. It must have the same read-only missing-account policy.
     from management_portal.society_service.resident_directory_domain import get_resident_session_projection
@@ -45,5 +49,5 @@ def test_get_conversation_retains_history_without_default_or_selected_account(ca
     assert resident_catalog.get_catalog().get(rid) == record
     # Reading did not install a route or weaken the execution-side requirement.
     assert not account_registrations.registrations('codex')
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=expected_error):
         resident_backend.execution_account(record)

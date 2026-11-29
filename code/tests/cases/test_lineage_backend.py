@@ -1,3 +1,6 @@
+"""
+:module: lineage.service
+"""
 from __future__ import annotations
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import business_fact_views
@@ -39,6 +42,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.domain_ports import resident_terminal_port
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
+from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.resource_refs import extract_resource_addresses
 
 
@@ -1097,7 +1101,12 @@ def test_canonical_handoff_prepares_copy_binds_target_without_dispatch(
         "resident_0123456789ab": [source],
         "resident_222222222222": [target_default],
     }
-    copy_ids = {}
+    workspace_ids = {
+        source: "workspace_ca1100000001",
+        target_default: "workspace_ca1100000002",
+    }
+    for path, workspace_id in workspace_ids.items():
+        get_workspace_store().ensure(workspace_id, str(path))
     sent: list[tuple[str, str]] = []
     released: list[tuple[str, str]] = []
 
@@ -1105,7 +1114,7 @@ def test_canonical_handoff_prepares_copy_binds_target_without_dispatch(
         roots = []
         for index, path in enumerate(mounted[resident_id], start=1):
             roots.append({
-                "workspace_id": copy_ids.get(str(path), f"workspace_{resident_id[-4:]}_{index}"),
+                "workspace_id": workspace_ids[path],
                 "label": path.name,
                 "path": str(path),
                 "is_default_cwd": index == 1,
@@ -1125,7 +1134,7 @@ def test_canonical_handoff_prepares_copy_binds_target_without_dispatch(
         **_kwargs: object,
     ) -> dict:
         mounted[resident_id].append(Path(path))
-        copy_ids[path] = _kwargs['workspace_id']
+        workspace_ids[Path(path)] = _kwargs["workspace_id"]
         return {
             "workspace": workspace_view(lineage_id, resident_id, actor),
             "added": True,
@@ -1134,8 +1143,8 @@ def test_canonical_handoff_prepares_copy_binds_target_without_dispatch(
     monkeypatch.setattr(lineage_resident_workspaces, "get_node_workspaces", workspace_view)
     monkeypatch.setattr(lineage_resident_workspaces, "add_node_reference_workspace", add_workspace)
     monkeypatch.setattr(
-        lineage_test_support,
-        "NODE_MESSAGE_SENDER",
+        lineage_resident_controls,
+        "_send_node_message",
         lambda node, prompt, actor: (
             sent.append((str(node["id"]), prompt))
             or {"message_id": "job_handoff"}
@@ -1267,6 +1276,9 @@ def test_ready_handoff_keeps_items_but_accepts_explanation_changes(
     source.mkdir()
     (source / "README.md").write_text("handoff\n", encoding="utf-8")
 
+    source_id = "workspace_111111111111"
+    get_workspace_store().ensure(source_id, str(source))
+
     def workspace_view(lineage_id: str, resident_id: str, actor: str) -> dict:
         path = source if resident_id == "resident_0123456789ab" else tmp_path / "target"
         path.mkdir(exist_ok=True)
@@ -1275,7 +1287,7 @@ def test_ready_handoff_keeps_items_but_accepts_explanation_changes(
             "resident_id": resident_id,
             "default_cwd": str(path),
             "workspaces": [{
-                "workspace_id": f"workspace_{resident_id[-4:]}",
+                "workspace_id": source_id if path == source else "workspace_222222222222",
                 "label": "Workspace",
                 "path": str(path),
                 "is_default_cwd": True,
@@ -1644,17 +1656,22 @@ def test_existing_lineage_accepts_canonical_inheritance_edges(
 
 
 @pytest.mark.parametrize(
-    ("mode", "creator_name"),
+    ("selection", "creator_name"),
     [
-        ("full", "create_resident_full_context_fork"),
-        ("message", "create_resident_fork_from_message"),
-        ("compacted", "create_resident_compacted_context_fork"),
-        ("recent-5", "create_resident_context_fork"),
-        ("recent-10", "create_resident_context_fork"),
+        pytest.param({"mode": "full"}, "create_resident_full_context_fork",
+                     id="full-create_resident_full_context_fork"),
+        pytest.param({"mode": "message"}, "create_resident_fork_from_message",
+                     id="message-create_resident_fork_from_message"),
+        pytest.param({"mode": "compacted"}, "create_resident_compacted_context_fork",
+                     id="compacted-create_resident_compacted_context_fork"),
+        pytest.param({"mode": "recent", "recent_rounds": 5}, "create_resident_context_fork",
+                     id="recent-5-create_resident_context_fork"),
+        pytest.param({"mode": "recent", "recent_rounds": 10}, "create_resident_context_fork",
+                     id="recent-10-create_resident_context_fork"),
     ],
 )
 def test_lineage_branch_passes_selected_codex_account_to_every_fork_mode(
-    mode: str,
+    selection: dict,
     creator_name: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1677,7 +1694,7 @@ def test_lineage_branch_passes_selected_codex_account_to_every_fork_mode(
             "id": "resident_200000000099",
         },
         {
-            "mode": mode,
+            **selection,
             "backend_route_id": "ONE",
             "message": {},
         },
@@ -1689,6 +1706,8 @@ def test_lineage_branch_passes_selected_codex_account_to_every_fork_mode(
     # Lineage forwards opaque provider route IDs; validation belongs to the
     # selected provider's Fork authority (Model API routes may be case-sensitive).
     assert captured["kwargs"]["backend_route_id"] == "ONE"
+    if selection["mode"] == "recent":
+        assert captured["args"][2] == selection["recent_rounds"]
     assert "result_format" not in captured["kwargs"]
 
 
@@ -2042,8 +2061,8 @@ def test_absorption_edge_is_removed_when_target_turn_becomes_terminal(
     created = lineage_lifecycle.create_lineage(payload, "sample_admin")
     target_message_id = f"job_absorption_{terminal_status}"
     monkeypatch.setattr(
-        lineage_test_support,
-        "NODE_MESSAGE_SENDER",
+        lineage_resident_controls,
+        "_send_node_message",
         lambda _node, _prompt, _actor: {"message_id": target_message_id},
     )
 
@@ -2210,7 +2229,7 @@ def test_node_absorption_sends_plain_resource_reference_prompt_and_keeps_failure
         attempted_prompts.append(prompt)
         raise RuntimeError("target runtime unavailable")
 
-    monkeypatch.setattr(lineage_test_support, "NODE_MESSAGE_SENDER", fail_send)
+    monkeypatch.setattr(lineage_resident_controls, "_send_node_message", fail_send)
     result = lineage_branches.absorb_lineage_node_context(
             created["lineage_id"],
             {

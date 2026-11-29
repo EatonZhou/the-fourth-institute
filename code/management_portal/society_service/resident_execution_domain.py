@@ -85,6 +85,7 @@ def read_resident_runtime_settings(
         return {
             "resident_id": target.resident_id,
             "runtime_settings": runtime_settings,
+            "backend": record["backend"],
             "default_runtime_settings": default_runtime_settings,
             "settings_revision": revision,
             "quota_switch": quota_switch,
@@ -206,12 +207,12 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
             now = resident_domain_common.now_iso()
             next_settings = resident_runtime_settings.merge_settings(
                 current,
-                validated_updates,
+                validated_updates, backend=record["backend"],
                 actor=actor_id,
                 updated_at=now,
             )
             next_settings = resident_runtime_settings.mark_portal_manual_authority(
-                next_settings,
+                next_settings, backend=record["backend"],
                 actor=actor_id,
                 updated_at=now,
             )
@@ -1295,7 +1296,6 @@ def resume_pending_resident_executions() -> dict[str, int]:
     }
     jobs: list[tuple[str, str]] = []
     started["active"] = _active_resident_continuations()
-    resident_input_queue_domain.sync_resident_quota_overrides()
     from .resident_deferred_restart import reconcile as reconcile_deferred_restarts
     reconcile_deferred_restarts()
     from .resident_work_recovery import reconcile_failed_work
@@ -1372,7 +1372,6 @@ def resume_pending_resident_executions() -> dict[str, int]:
                 file=sys.stderr,
             )
     started["active"] = _active_resident_continuations()
-    started["steward_reserve_waits"] = resident_domain_port.reconcile_role_reserves()
     return started
 
 
@@ -2566,9 +2565,9 @@ def bind_before_execution(record, actor):
     if configured:
         current = resident_runtime_domain.read_resident_runtime_settings(record)
         candidate.update(backend=configured["backend"], backend_route_id=configured["backend_route_id"])
-        settings = merge_settings({**current, "backend": configured["backend"]},
+        settings = merge_settings(current,
                                   {"model": "", "reasoning_effort": "", "service_tier": "",
-                                   **configured["runtime_settings"]}, actor=actor, updated_at=resident_domain_common.now_iso())
+                                   **configured["runtime_settings"]}, backend=configured["backend"], actor=actor, updated_at=resident_domain_common.now_iso())
         stage_runtime_settings(candidate, settings)
     # Commit the Provider and settings together. The ordinary settings writer
     # correctly rejects changing backend before the Resident transition commits.

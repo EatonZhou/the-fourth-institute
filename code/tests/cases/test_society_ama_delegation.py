@@ -22,7 +22,7 @@ from tests.cases.test_personal_ama_delegation import (  # noqa: F401
 def test_handler_scope_retains_actual_read_control_and_delete_actions(world, monkeypatch, mode, grant, write):
     monkeypatch.setattr(permission_system, "configured_mode", lambda: mode)
     monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: True)
-    record = {"resident_id": AMA, "personal_owner_id": "owner"}
+    record = {"resident_id": AMA, "lineage_id": LINEAGE, "personal_owner_id": "owner"}
     lend(world, a=grant)
     if mode == permission_system.OPEN:
         monkeypatch.setattr(permission_system, "active", lambda: pytest.fail("Open loaded PAR"))
@@ -42,7 +42,7 @@ def test_handler_scope_retains_actual_read_control_and_delete_actions(world, mon
     assert not resident_access.can_manage_resident(record, CALLER)
     assert resident_access.resident_visible_to_actor(record, CALLER) is delegated
     allowed = resident_access.resident_allows(record, CALLER)
-    assert allowed["RestartSession"] is delegated_write and not allowed["DeleteResident"]
+    assert allowed["RestartSession"] is delegated_write and not allowed["ApplyLineageChanges"]
     from management_portal.society_service import resident_protocol
     monkeypatch.setattr(resident_protocol.resident_execution_provider, "provider_for", lambda record: SimpleNamespace(
         capabilities=SimpleNamespace(supports_active_turn_input=True, supports_media=True, local_tools=True)))
@@ -53,7 +53,7 @@ def test_handler_scope_retains_actual_read_control_and_delete_actions(world, mon
     assert not personal_ama.reaches(CALLER, "owner", WORKSPACE)
     if mode == permission_system.OPEN:
         assert resident_access.resident_visible_to_actor(record, "owner")
-        assert resident_access.resident_allows(record, "owner")["DeleteResident"]
+        assert resident_access.resident_allows(record, "owner")["ApplyLineageChanges"]
 
 
 @pytest.mark.parametrize("mode", [permission_system.PAR, permission_system.OPEN])

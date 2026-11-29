@@ -1,4 +1,7 @@
-"""Passive Codex policy regression; no account, native process, model or DB."""
+"""Passive Codex policy regression; no account, native process, model or DB.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from dataclasses import replace
 import unittest
@@ -23,7 +26,7 @@ def configured(config, **options):
 
 def prepared_call():
     call = CodexOptions().prepare(invocation(options={
-        "runtime_settings": {"sandbox": "danger-full-access"},
+        "runtime_settings": {"permission_preset": "full-access"},
         "resident_environment": dict(IDENTITY),
     }))
     # Run the real compaction transformation; only its model-window observation

@@ -787,14 +787,18 @@ def complete_upload(upload_id: str, data: bytes, *, actor: str) -> dict[str, Any
         with secure_paths.open_directory(_upload_dir(upload_id)) as directory:
             fd = secure_paths.open_child(directory, '.write.lock', os.O_CREAT | os.O_RDWR)
         with os.fdopen(fd, 'a+b') as stream, lock_stream(stream):
-            return _complete_upload_locked(upload_id, data)
+            return _complete_upload_locked(upload_id, data, actor=actor)
     except FileNotFoundError as error:
         raise not_found(f'上传不存在：{upload_id}') from error
 
 
-def _complete_upload_locked(upload_id: str, data: bytes) -> dict[str, Any]:
+def _complete_upload_locked(upload_id: str, data: bytes, *, actor: str) -> dict[str, Any]:
 
     meta = read_upload(upload_id)
+    # Authentication supplies stable principal IDs; recheck ownership under the
+    # write lock, including recovery after bytes were written but not published.
+    if not isinstance(actor, str) or not actor or actor != meta.get("created_by"):
+        raise InstructionError("instruction.forbidden", "只有创建上传的人能写入字节")
     if meta.get("ready"):
         raise InstructionError("instruction.conflict", "这个上传已经完成")
     if meta.get("expires_at") and meta["expires_at"] < _iso(_now()):

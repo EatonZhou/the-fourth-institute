@@ -40,8 +40,8 @@ def test_manager_retains_only_current_owner_lease(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(manager, "_handover", lambda w: {"blocked_execution_ids": []})
     monkeypatch.setattr(manager, "_unregister", lambda _: True)
     manager._reap()
-    assert worker.process.tree_stopped is (mode != "valid")
-    assert manager._draining == ([worker] if mode == "valid" else [])
+    assert worker.process.tree_stopped is (mode not in {"valid", "invalid_schema"})
+    assert manager._draining == ([worker] if mode in {"valid", "invalid_schema"} else [])
 
 
 @pytest.mark.parametrize("state", ["running", "expired", "fenced", "finished", "completed_receipt", "codex", "not_sent"])

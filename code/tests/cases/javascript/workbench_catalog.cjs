@@ -35,6 +35,7 @@ const TEAMS = {
   const errors = [];
   try {
     const page = await browser.newPage();
+    await page.clock.setFixedTime(new Date("2026-10-25T12:00:00Z"));
     page.on('pageerror', error => errors.push(error.message));
     await page.route(`${ORIGIN}/**`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
     await page.goto(`${ORIGIN}/workbenches`);

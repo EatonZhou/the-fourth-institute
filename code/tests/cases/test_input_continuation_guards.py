@@ -1,4 +1,7 @@
-"""Durable unstarted handoffs, not terminal status, authorize graph succession."""
+"""Durable unstarted handoffs, not terminal status, authorize graph succession.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.execution import execution_inputs, execution_lifecycle
@@ -23,7 +26,8 @@ def handoff(resident, execution):
     trigger_paths.admit_resident(lineage, resident_id=RID, message_id=MID,
         trigger_path_id=path, source_wire_id='wire', event=event)
     trigger_paths.event_settled(path, 'source', event['id'])
-    assert resident_deferred_restart.advance(store.resident_record(RID))
+    from management_portal.society_service import resident_restart_handoff
+    assert resident_restart_handoff.advance(store.resident_record(RID))
     record = store.resident_record(RID)
     receipt = record['session_restart']['deferred']['handoff']
     replacement = receipt['replacement_execution_id']
@@ -76,7 +80,6 @@ def test_business_outcome_and_failure_query_follow_designated_successor(handoff,
     pending = trigger_paths.resident_inputs(lineage, pending=True)
     assert pending[0]['status'] == 'queued' and pending[0]['completed_at'] == ''
     assert trigger_paths.find_event_paths(lineage, {'handoff_test': 'guards'})[0]['failures'] == []
-    resident_restart_domain.resume_resident_session_restart(operations[-1]['step'])
     resident_deferred_restart.advance(store.resident_record(RID))
     agent = AgentDataStore()
     agent.finish_execution(new, status=status)
@@ -91,7 +94,6 @@ def test_business_outcome_and_failure_query_follow_designated_successor(handoff,
 
 def test_failed_release_rolls_back_links_reservation_and_reenters_same_handoff(handoff, monkeypatch):
     store, repo, operations, old, new, lineage, path, _ = handoff
-    resident_restart_domain.resume_resident_session_restart(operations[-1]['step'])
     link = trigger_path_storage.link_execution
     def fail_after_link(c, step, execution_id):
         link(c, step, execution_id)
@@ -110,4 +112,4 @@ def test_failed_release_rolls_back_links_reservation_and_reenters_same_handoff(h
     resident_deferred_restart.advance(store.resident_record(RID))
     assert resident_execution_work.read(store.resident_record(RID))['execution_id'] == new
     assert not store.resident_record(RID)['session_restart'].get('deferred')
-    assert len(operations) == 1
+    assert operations == []

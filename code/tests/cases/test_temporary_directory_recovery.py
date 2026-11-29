@@ -1,4 +1,7 @@
-"""Temporary allocations use isolated PostgreSQL leases, never age guesses."""
+"""Temporary allocations use isolated PostgreSQL leases, never age guesses.
+
+:module: platform.core
+"""
 from pathlib import Path
 import os
 import subprocess
@@ -241,7 +244,14 @@ def test_queued_outer_cleanup_cannot_delete_active_temporary(tmp_path):
         assert store.queue.run_pending() == []
         assert Path(name).exists()
         assert files.recover_temporary_directories()['active'] == [name]
-    store.queue.run_pending()
+    pending = store.queue.status(owner_id='outer')
+    assert len(pending) == 1 and pending[0]['status'] == 'pending'
+    # The blocked lease schedules another observation; make that deadline due.
+    store.database.write(lambda conn: conn.execute(
+        f'UPDATE {store.queue.table} SET available_at=clock_timestamp() WHERE cleanup_id=%s',
+        (pending[0]['cleanup_id'],)))
+    outcomes = store.queue.run_pending(cleanup_id=pending[0]['cleanup_id'])
+    assert len(outcomes) == 1 and outcomes[0]['status'] == 'completed'
     assert not root.exists()
 
 

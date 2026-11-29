@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: workflow.wall
+"""
 from management_portal.society_service import resident_lineage
 from management_portal.society_service.domain_ports import resident_lineage_host_port
 import copy
@@ -71,7 +74,7 @@ def test_empty_lineage_instruction_persists_catalog_and_revision(isolated_instru
 
 
 def test_delete_effect_removes_its_wires_only(isolated_instruction_store):
-    """DeleteComponent 删除 effect 时只移除连到它的连线，保留其他连线"""
+    """原子图编辑删除 effect 时只移除连到它的连线，保留其他连线"""
     quiet = effect_config('ListComponentTypes', {}, [])
     created = lineage_lifecycle.create_lineage({
         'title': 'helper10 delete contained effect',
@@ -88,7 +91,8 @@ def test_delete_effect_removes_its_wires_only(isolated_instruction_store):
         },
     }, 'sample_admin')
     lineage_id = created['lineage_id']
-    receipt = run('DeleteComponent', {'lineage_id': lineage_id, 'component_id': 'effect_helper10_target'},
+    receipt = run('ApplyLineageChanges', {'lineage_id': lineage_id,
+                  'operations': [{'op': 'delete', 'kind': 'component', 'id': 'effect_helper10_target'}]},
                   key='helper10-delete', version=created['revision'])
     assert receipt.status == 'committed', receipt.to_payload()
     current = lineage_aggregate.read_lineage_state(lineage_id)

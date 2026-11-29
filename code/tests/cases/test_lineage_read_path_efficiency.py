@@ -1,4 +1,7 @@
-"""Focused regressions for read-heavy Lineage instructions."""
+"""Focused regressions for read-heavy Lineage instructions.
+
+:module: lineage.service
+"""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -24,10 +27,10 @@ def test_intake_transition_uses_committed_state(monkeypatch):
     monkeypatch.setattr(execution, "lineage_resident_controls", lambda: SimpleNamespace(
         change_lineage_resident_state=lambda *_args, **_kwargs: {"intake_state": "open"},
     ))
-    args = {"resident_id": "resident_123456789abc"}
+    args = {"resident_ids": ["resident_123456789abc"]}
     inv = SimpleNamespace(argument=args.get, caller="sample_admin", entry="web")
     result = execution._change_intake(inv, "open")
-    assert result["current"] == "open" and result["changed"] is True
+    assert result["changed_resident_ids"] == args["resident_ids"] and not result["failed"]
     assert reads == ["state"]
 
 
@@ -52,11 +55,11 @@ def test_open_intake_open_false_closes_one_resident(monkeypatch):
     resident_id = "resident_123456789abc"
     execution, transitions = _intake_fakes(monkeypatch, {resident_id: "open"})
     call = lambda opening: SimpleNamespace(  # noqa: E731
-        argument={"resident_id": resident_id, "open": opening}.get, caller="sample_admin", entry="web")
+        argument={"resident_ids": [resident_id], "open": opening}.get, caller="sample_admin", entry="web")
     closed = execution.open_intake(call(False))
-    assert closed["previous"] == "open" and closed["current"] == "closed" and closed["changed"] is True
+    assert closed["changed_resident_ids"] == [resident_id] and not closed["failed"]
     opened = execution.open_intake(call(True))
-    assert opened["current"] == "open" and opened["changed"] is True
+    assert opened["changed_resident_ids"] == [resident_id] and not opened["failed"]
     assert transitions == [(resident_id, "close"), (resident_id, "open")]
 
 
@@ -67,19 +70,14 @@ def test_open_intake_receipt_matches_published_schema(monkeypatch):
     fields = {field.name: field.schema() for field in instruction_catalog()["SetIntakeOpen"].result}
     resident_id = "resident_123456789abc"
     execution, transitions = _intake_fakes(monkeypatch, {resident_id: "open"})
-    for opening, expected in [(False, "closed"), (False, "closed"), (True, "open"), (True, "open")]:
-        inv = SimpleNamespace(argument={"resident_id": resident_id, "open": opening}.get,
+    for opening, changed in [(False, True), (False, False), (True, True), (True, False)]:
+        inv = SimpleNamespace(argument={"resident_ids": [resident_id], "open": opening}.get,
                               caller="sample_admin", entry="web")
         result = execution.open_intake(inv)
-        for name in ("previous", "current"):
-            assert fields[name]["type"] == "string"
-            assert isinstance(result[name], str)
-            assert result[name] in fields[name]["enum"]
-        assert result["current"] == expected
-        assert result["changed"] is (result["previous"] != result["current"])
-        if "state" in result:
-            assert fields["state"]["type"] == "object"
-            assert result["state"]["intake_state"] == result["current"]
+        assert set(result) == set(fields)
+        assert result["changed_resident_ids"] == ([resident_id] if changed else [])
+        assert result["unchanged_resident_ids"] == ([] if changed else [resident_id])
+        assert result["changed_count"] == int(changed) and not result["failed"]
     # A manual close still records the manual policy; an already-open switch is idempotent.
     assert transitions == [(resident_id, "close"), (resident_id, "close"), (resident_id, "open")]
 

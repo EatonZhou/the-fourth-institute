@@ -39,6 +39,10 @@ class InstanceProviderUpdateTests(unittest.TestCase):
         self.addCleanup(source.stop)
         document = json.loads((root / 'instance.json').read_text())
         document['services']['components'] += ['claude-code', 'kimi-code']
+        document['network']['listeners'] = {
+            'claude-code': {'bind': '127.0.0.1', 'port': 28101},
+            'kimi-code': {'bind': '127.0.0.1', 'port': 28102},
+        }
         (root / 'instance.json').write_text(json.dumps(document))
         environment = patch.dict(os.environ, {'PORTAL_INSTANCE_ROOT': str(root)})
         environment.start()
@@ -93,9 +97,11 @@ class InstanceProviderUpdateTests(unittest.TestCase):
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(old)
                 with patch.object(updates, "_active_executions", return_value=0), \
+                        patch.object(runtime, "activation_ready", return_value=True) as admitted, \
                         patch.object(runtime, "ensure_ready") as ready:
                     self.assertTrue(updates._activate_verified(provider, runtime, new))
                     ready.assert_called_once()
+                    admitted.assert_called_once_with(new)
                 self.assertIn(["systemctl", "--user", "restart", name], self.commands)
                 self.assertEqual(link.resolve(), new)
 

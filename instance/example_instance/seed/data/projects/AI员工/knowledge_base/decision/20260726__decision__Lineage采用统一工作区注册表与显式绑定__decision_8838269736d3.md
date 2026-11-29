@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 51
+  number: 52
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:28:30Z"
+  updated_at: "2026-11-29T07:40:01Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -161,7 +161,7 @@ Workspace 根地址统一导航到 `/lineage?workspace=<workspace_id>`。页面�
 
 ### 执行前的检查
 
-校验 Resident 活跃、自有引用存在、路径符合 Lineage 布局。Workspace 不存在或已删除时明确失败。启动时校验 Workspace 登记与绑定的结构，结构不完整时停止启动。
+校验 Resident 活跃、自有引用存在、路径符合 Lineage 布局。Workspace 不存在或已删除时明确失败。已有存储的读取只依赖该功能实际使用的字段；缺少其他绑定表或描述性元数据不阻断无关读取，也不隐式补建缺失的领域记录。绑定保护覆盖实际存在的关系表，缺少另一张表不能撤掉已有保护。Workspace 退役必须确认完整且启用的绑定栅栏；目录移动必须具有完整绑定关系、持久范围及并发 epoch，缺少任一实际前提均拒绝该操作。已有移动范围继续约束绑定写入，固定快照写入仍须读取真实 epoch；不得以元数据缺失为由放行竞争写入。
 
 ### 命令环境中的 Workspace 路径
 

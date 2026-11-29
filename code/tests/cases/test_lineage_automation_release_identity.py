@@ -1,4 +1,7 @@
-"""Publication facts carry the registered Leader through a real Effect."""
+"""Publication facts carry the registered Leader through a real Effect.
+
+:module: operations.deployment
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 import pytest
@@ -62,7 +65,8 @@ def test_publication_reaches_runscript_without_ambient_identity(lineage, monkeyp
     assert call["activation"]["trigger_type"] == "portal.release_published"
     assert call["identity"] == expected
     assert result["event_count"] == 1
-    assert result["events"][0]["event"]["identity"] == expected
+    from management_portal.society_service.lineage_primitives import read_event_identity
+    assert read_event_identity(result["events"][0]["event"]["identity"]).to_dict() == expected
     # A later Leader change does not re-run an accepted publication.
     ok("UpdateLineage", {"lineage_id": lineage, "changes": {"leader_resident_id": first if change_leader else second}})
     assert lineage_domain.reconcile_lineage_system_events(lineage, "sample_admin")["event_count"] == 0

@@ -117,53 +117,128 @@ id_migrations:
 # modules 列出承载该功能代码的模块；核对脚本要求功能的每个模块文件都在所列模块的 code_paths 中。
 features:
   - id: "workbench"
+    python_modules: ["management_portal.workbench_projections", "management_portal.workbench_projections.*"]
     title: "Workbench"
     modules: ["web.projections"]
   - id: "presentation"
+    python_modules: ["management_portal.presentation_project_deletion"]
     title: "Presentation preferences"
     modules: ["web.projections"]
   - id: "paper"
+    python_modules: ["management_portal.paper_*", "management_portal.http_paper", "management_portal.http_paper_*", "management_portal.resources.providers.paper"]
     title: "Paper"
     modules: ["web", "web.workflows", "resources.types"]
   - id: "projects"
+    python_modules: ["management_portal.http_projects", "management_portal.research_map_*", "management_portal.resources.providers.direction"]
     title: "Projects"
     modules: ["web.community"]
   - id: "project_resources"
+    python_modules: ["management_portal.project_resource_index"]
     title: "Project resources"
     modules: ["web.community"]
   - id: "deliverable_archive"
+    python_modules: ["management_portal.deliverable_index"]
     title: "Historical deliverable references (read-only)"
     modules: ["resources.types"]
   - id: "article"
+    python_modules: ["management_portal.article_*", "management_portal.http_articles", "management_portal.resources.providers.article"]
     title: "Article"
     modules: ["web", "resources.types"]
   - id: "repo"
+    python_modules: ["management_portal.http_repo", "management_portal.resources.providers.repo"]
     title: "Repo"
     modules: ["web", "resources.types"]
   - id: "backup"
+    python_modules: ["management_portal.resource_backup_*", "management_portal.backup_lineage", "management_portal.http_resource_backup"]
     title: "Resource Backup"
     modules: ["delivery.backup"]
   - id: "wall"
+    python_modules: ["management_portal.wall_*", "management_portal.http_wall"]
     title: "WALL"
     modules: ["web.workflows"]
   - id: "test_framework"
+    python_modules: ["management_portal.test_framework", "management_portal.test_framework.*", "management_portal.resources.providers.test"]
     title: "Test"
     modules: ["engineering.validation", "resources.types"]
   - id: "notice_board"
+    python_modules: ["management_portal.notice_*", "management_portal.http_notice_board", "management_portal.resources.providers.notice"]
     title: "Notice Board"
     modules: ["web", "web.community", "resources.types"]
   - id: "chatroom"
+    python_modules: ["management_portal.chatroom_*", "management_portal.resources.providers.chatroom"]
     title: "Chatroom"
     modules: ["web.community", "resources.types"]
   - id: "pulse"
+    python_modules: ["management_portal.portal_pulse_backend", "management_portal.pulse_*"]
     title: "Pulse"
     modules: ["web.community"]
   - id: "telepus"
+    python_modules: ["management_portal.watchboards.telepus", "management_portal.telepus", "management_portal.telepus.*"]
     title: "Telepus"
     modules: ["web.community"]
   - id: "home_report"
+    python_modules: ["management_portal.home_report*", "management_portal.resources.providers.report"]
     title: "Persistent Reports"
     modules: ["web.projections", "resources.types", "delivery.services"]
+# Ordered, pre-move fallback for tests without a module declaration.
+test_module_paths:
+  - ["test_agent_data_payload_migration", "platform.data"]
+  - ["scheduled_triggered", "execution.scheduled-triggered"]
+  - ["test_codex_handover_keeps_turn", "execution.service"]
+  - ["test_explicit_worker_restart", "execution.service"]
+  - ["test_portal_instance_storage", "operations.deployment"]
+  - ["test_authorization", "security.identity-access"]
+  - ["workbench_projections", "workbench.panels"]
+  - ["workbench_projection_live", "workbench.panels"]
+  - ["workbench_framework_live", "workbench.panels"]
+  - ["workbench_resources_live", "workbench.panels"]
+  - ["workbench_native_live", "workbench.panels"]
+  - ["wall", "workflow.wall"]
+  - ["test_test_framework", "operations.test-framework"]
+  - ["test_test_api_auth", "operations.test-framework"]
+  - ["test_tau_runtime", "operations.test-framework"]
+  - ["test_application_target_configuration", "lineage.service"]
+  - ["test_tau_admission", "operations.test-framework"]
+  - ["test_tau_observation_retention", "operations.test-framework"]
+  - ["tau_browser_observability", "operations.test-framework"]
+  - ["test_lab", "operations.test-workbench"]
+  - ["release", "operations.deployment"]
+  - ["runtime", "operations.runtime"]
+  - ["lineage_program", "lineage.hatg"]
+  - ["hatg", "lineage.hatg"]
+  - ["lineage", "lineage.service"]
+  - ["resident_conversation", "resident.conversation"]
+  - ["resident_context", "resident.workspace-memory"]
+  - ["resident_fork", "resident.fork-handoff"]
+  - ["resident", "resident.identity"]
+  - ["knowledge", "workflow.knowledge"]
+  - ["resource_id", "resource.identity"]
+  - ["resource", "resource.service"]
+  - ["search", "resource.index-search"]
+  - ["paper", "workflow.paper"]
+  - ["article", "workflow.article"]
+  - ["project", "workflow.project"]
+  - ["repo", "workflow.repository"]
+  - ["execution", "execution.service"]
+  - ["harness", "execution.harness"]
+  - ["agent", "execution.scheduled-triggered"]
+  - ["portal_access", "security.identity-access"]
+  - ["password", "security.identity-access"]
+  - ["passkey", "security.device-credentials"]
+  - ["two_factor", "security.device-credentials"]
+  - ["security", "security.network-boundary"]
+  - ["device", "security.device-credentials"]
+  - ["portal_workbench", "workbench.panels"]
+  - ["workspace_surface", "workbench.preview"]
+  - ["preview", "workbench.preview"]
+  - ["portal_chat", "workbench.chat"]
+  - ["portal_nav", "workbench.shell"]
+  - ["design_system", "workbench.components"]
+  - ["settings", "workbench.shell"]
+  - ["notification", "workbench.notifications"]
+  - ["skill", "execution.providers"]
+  - ["collaboration", "resident.conversation"]
+  - ["data", "platform.data"]
 modules:
   - id: "interface"
     title: "浏览器前端"
@@ -2515,8 +2590,8 @@ protocols:
       - "decision_4dea0db1f45a"
       - "decision_fc26f883773d"
       - "decision_3dd52c0692c1"
-    description: "Execution 按容量键持久保存可选 allow_credits（默认 false、省略保留），Codex 订阅声明 credits_supported；仅阈值 0 且已认证新鲜正 credits/unlimited 时解除原生耗尽的自动暂停，保留 used_up 与原始 headroom，人工 Closed 优先，正阈值及旧 Session scoped 授权独立。Home 经原 UpdateProviderAccount 权限保存并读取同一设置，后台刷新保留表单尺寸、原值与草稿，保留派发间隔和手动 Open/Close。Provider Adapter 产生原生调用用量及额度/余额观察；Execution 按账号、稳定调用标识、观察时间聚合，Lineage 投影 Resident 用量，Home 显示账号资源。原生 turn 用量、上下文用量、订阅窗口额度与货币余额保持不同字段和来源。适配器以非空 quota_group 声明共享额度池，Home 只在同组窗口之间显示明确零读数形成的约束，保留原始百分比；限制来源全部过期时显示待确认，不按名称、窗口时长或同账号猜测依赖。分组不修改 Scheduler 保护或恢复规则。 BillingObservations 按 account 锁与缓存采样；失败保留最后成功样本并标 stale/error，不填零。日用量与逐轮小时账本分开，模型目录不在该观察输出内。resident_execution_gate 根据当前 Session binding 批量读取 Scheduler quota_states，投影 open/closed/unknown 及保护原因和已确认豁免；人工 intake 和工作状态独立，查询失败不视为放行。原生状态视图消费同一保护事实和 send_hint，缺字段的工作事件不清空保护；正式批量读取刷新，不以 Conversation cursor 充当额度版本。"
-    example: "Codex/Claude/native request 观察 → provider_turn_usage/account_monitor → account_resources 按汇率快照换算展示 → resident_usage_projection/Home 重读。人类明确确认目标账号后，Society 经既有 Execution 控制端口提交本次候选 Execution 的 credits_scope；会话成功提升后改为实际 Provider Session 引用，Scheduler 在派发和运行保护中核验账号、范围及新鲜 credits 观察。Fork 初始化也由 Society 持有本次确认：RetryResidentInitialization 核对人类身份、当前初始化 ID、目标账号与幂等键，只授权当前创建或首轮前压缩步骤的唯一 Execution；完成后先同步实际 Session 授权，再恢复原队列。已提交结果只补授权同步，换用新候选须重新确认，确认不进入普通输入偏好。取消或失败只收尾候选授权，其他 Session 和 Family 角色不继承本次确认。"
+    description: "Execution 按容量键持久保存可选 allow_credits（默认 false、省略保留），Codex 订阅声明 credits_supported；支持账号允许 credits 且原生耗尽、认证和付费观测有效时记录 credits_active，保留 used_up 与原始 headroom。Society 观察任务只在新鲜完整读数严格低于正阈值且无有效放行时关闭关联 Resident；只可释放 quota: 来源的关闭。人工 Closed 与 scoped 授权保留。Home 经原 UpdateProviderAccount 权限保存并读取同一设置，后台刷新保留表单尺寸、原值与草稿，保留派发间隔和手动 Open/Close。Provider Adapter 产生原生调用用量及额度/余额观察；Execution 按账号、稳定调用标识、观察时间聚合，Lineage 投影 Resident 用量，Home 显示账号资源。原生 turn 用量、上下文用量、订阅窗口额度与货币余额保持不同字段和来源。适配器以非空 quota_group 声明共享额度池，Home 只在同组窗口之间显示明确零读数形成的约束，保留原始百分比；限制来源全部过期时显示待确认，不按名称、窗口时长或同账号猜测依赖。分组只影响窗口显示。 BillingObservations 按 account 锁与缓存采样；失败保留最后成功样本并标 stale/error，不填零。日用量与逐轮小时账本分开，模型目录不在该观察输出内。resident_execution_gate 投影持久 intake、关闭来源和实际绑定账号；身份不可读时保留未知。原生状态视图消费该投影和 send_hint；事件保留当次转换来源，迟到回执不覆盖较新状态。"
+    example: "Codex/Claude/native request 观察 → provider_turn_usage/account_monitor → account_resources 按汇率快照换算展示 → resident_usage_projection/Home 重读。人类明确确认目标账号后，Society 经既有 Execution 控制端口提交本次候选 Execution 的 credits_scope；会话成功提升后改为实际 Provider Session 引用，放行状态读取核验账号、范围及有效 credits 观察。Fork 初始化也由 Society 持有本次确认：RetryResidentInitialization 核对人类身份、当前初始化 ID、目标账号与幂等键，只授权当前创建或首轮前压缩步骤的唯一 Execution；完成后先同步实际 Session 授权，再恢复原队列。已提交结果只补授权同步，换用新候选须重新确认，确认不进入普通输入偏好。取消或失败只收尾候选授权，其他 Session 和 Family 角色不继承本次确认。"
 
   - id: "feature-authoritative-resource-records"
     title: "功能权威资源与索引表示贡献"

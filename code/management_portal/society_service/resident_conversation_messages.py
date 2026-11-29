@@ -313,16 +313,20 @@ class ConversationMessages:
             with self.agent_data.database.transaction():
                 for member in members:
                     self.agent_data.project_chat_message(stream_id, member, activated_at=activated_at)
-                persisted, _changed = self.agent_data.project_chat_message(
+                persisted, newly_appended = self.agent_data.project_chat_message(
                     stream_id,
                     payload,
                     activated_at=activated_at,
+                    project_body=True,
                 )
                 if members:
                     self.agent_data.merge_message_group(
                         stream_id, [member["message_id"] for member in members], persisted["segment_id"],
                     )
-            public = message_from_storage(persisted)
+                # Grouping determines the final shown position. Consumed group
+                # sources still have a receipt even when absent from the Chat.
+                shown = self.agent_data.appended_chat_message(stream_id, persisted, newly_appended=newly_appended)
+            public = message_from_storage(shown)
             asked = resident_domain_port.prepare_pending_questions(stream_id, public, self)
 
             def write(connection: Any) -> None:

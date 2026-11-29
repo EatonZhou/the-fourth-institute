@@ -1,4 +1,7 @@
-"""Deleted identity exports use retained facts, current authority and bounded pages."""
+"""Deleted identity exports use retained facts, current authority and bounded pages.
+
+:module: resident.identity
+"""
 import base64
 import json
 from types import SimpleNamespace
@@ -10,6 +13,16 @@ from tests.cases.test_resident_deleted_workspace_v31_integration import RID, spa
 
 
 OTHER = "resident_444444444444"
+
+
+def _insert_deleted_identity(store, title):
+    from tests.cases.directory_fixture_support import resident_identity_write
+    def insert(connection):
+        with resident_identity_write(connection, OTHER):
+            connection.execute(
+                "INSERT INTO residents(resident_id,title,deleted_at,deleted_by) VALUES (%s,%s,%s,%s)",
+                (OTHER, title, "2026-10-08T00:00:00Z", "fixture"))
+    store.database.write(insert)
 
 
 def _tool(retained, content=None, *, owner=RID, segment_type="tool", status="completed"):
@@ -102,9 +115,7 @@ def test_tool_evidence_target_trace_foreign_source_and_unsupported(retained, mon
     ordinal2 = _tool(retained, {"type": "native_turn", "diff": "not a tool body"})
     assert _evidence(ordinal2)["availability"]["gap"] == "no_supported_retained_tool_items"
     monkeypatch.setattr(history.permission_system, "allows", lambda *args: True)
-    retained.store.database.write(lambda c: c.execute(
-        "INSERT INTO residents(resident_id,title,deleted_at,deleted_by) VALUES (%s,%s,%s,%s)",
-        (OTHER, "Other", "2026-10-08T00:00:00Z", "fixture")))
+    _insert_deleted_identity(retained.store, "Other")
     with pytest.raises(KeyError):
         history.read_history(OTHER, "manager", section="tool_evidence", ordinal=ordinal2)
 
@@ -311,10 +322,7 @@ def test_no_read_from_viewer_creator_or_deleted_lineage_fact(retained, monkeypat
 
 
 def test_missing_active_empty_and_personal_ama_are_distinct(retained, monkeypatch):
-    retained.store.database.write(lambda connection: connection.execute(
-        "INSERT INTO residents(resident_id,title,deleted_at,deleted_by) VALUES (%s,%s,%s,%s)",
-        (OTHER, "Empty deleted identity", "2026-10-08T00:00:00Z", "fixture"),
-    ))
+    _insert_deleted_identity(retained.store, "Empty deleted identity")
     monkeypatch.setattr(history.permission_system, "allows", lambda *args: True)
     empty = history.read_history(OTHER, "manager", section="messages")
     assert empty["items"] == [] and empty["next_cursor"] == ""
@@ -334,10 +342,7 @@ def test_missing_active_empty_and_personal_ama_are_distinct(retained, monkeypatc
 def test_cursor_from_another_deleted_target_is_rejected_even_with_both_grants(retained, monkeypatch):
     _message(retained.agents, "Second", "a")
     cursor = _read("messages", limit=1)["next_cursor"]
-    retained.store.database.write(lambda connection: connection.execute(
-        "INSERT INTO residents(resident_id,title,deleted_at,deleted_by) VALUES (%s,%s,%s,%s)",
-        (OTHER, "Other deleted identity", "2026-10-08T00:00:00Z", "fixture"),
-    ))
+    _insert_deleted_identity(retained.store, "Other deleted identity")
     monkeypatch.setattr(history.permission_system, "allows", lambda *args: True)
     with pytest.raises(ValueError, match="cursor"):
         history.read_history(OTHER, "manager", section="messages", cursor=cursor)

@@ -1,4 +1,7 @@
-"""Automatic observations and saved activations have independent live authority."""
+"""Automatic observations and saved activations have independent live authority.
+
+:module: lineage.service
+"""
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
@@ -7,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity
+from management_common.principal import OperationIdentity, Principal
 from management_portal.society_service import (
     lineage_automation_identity as automation,
     lineage_instruction_context as contexts,
@@ -407,7 +410,8 @@ def test_derived_effect_and_runtime_events_retain_original_identity():
 
 def test_dispatch_denial_is_recorded_in_trigger_path(monkeypatch):
     """事件分发被权限拒绝时，触发路径记录原始身份和拒绝原因"""
-    original = event()
+    identity = replace(OperationIdentity.for_actor(USER, initiated_by=OTHER), producer=Principal("service", "ai-socket-relay"))
+    original = primitives.make_event("manual.triggered", identity=identity.to_dict())
     settled = []
     recorded = []
     monkeypatch.setattr(trigger_paths, "begin_event", lambda lineage_id, source, data, **kwargs: recorded.append(data) or "path")
@@ -418,7 +422,7 @@ def test_dispatch_denial_is_recorded_in_trigger_path(monkeypatch):
     monkeypatch.setattr(dispatch, "_dispatch_lineage_program_event_locked", deny)
     with pytest.raises(PermissionError, match="current permission denied"):
         dispatch.dispatch_program_event(LINEAGE, SOURCE, original, USER, cursor="test", authority=SimpleNamespace())
-    assert recorded[0]["identity"] == original.identity
+    assert primitives.read_event_identity(recorded[0]["identity"]) == identity
     assert settled == [{"error": "current permission denied"}]
 
 
@@ -455,10 +459,12 @@ def test_expired_deliveries_use_each_saved_identity_without_leaking_ambient_scop
     outer = OperationIdentity.for_actor(RESIDENT)
     with operation_identity_scope(outer):
         result = backlog.dispatch_expired_deliveries(LINEAGE, RESIDENT, authority=authority)
+        assert current_operation_identity() == outer
     assert reads == dispatched == ([USER] if denied else [USER, OTHER])
     if denied:
         assert [item["status"] for item in result[1:]] == ["failed", "failed"]
         assert "inactive" in settled[0] and "no verified identity" in settled[1]
-        assert recorded[0]["identity"] == second.identity and recorded[1]["identity"] == {}
+        assert primitives.read_event_identity(recorded[0]["identity"]) == OperationIdentity.for_actor(OTHER)
+        assert recorded[1]["identity"] == {}
     else:
         assert recorded == settled == []

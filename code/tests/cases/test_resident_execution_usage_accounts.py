@@ -437,7 +437,7 @@ def test_quota_override_survives_stale_record_saves(resident_record, monkeypatch
 
 
 def test_quota_override_repairs_failed_sync_and_releases_existing_execution(resident_record, monkeypatch, tmp_path):
-    """额度覆盖重试同步后释放既有执行且关闭时请求取消"""
+    """额度覆盖重试同步、手动关闭接单均保留已受理的执行"""
     import time
 
     from management_portal.execution.codex_quota import quota_sample
@@ -454,7 +454,7 @@ def test_quota_override_repairs_failed_sync_and_releases_existing_execution(resi
         session=SessionOptions(mode="persistent", binding_id=binding_id, backend_route_id="zero"),
     )
     scheduler.submit(request)
-    assert scheduler.snapshot(request.execution_id)["scheduler"]["queue_reason"] == "quota_reserve"
+    assert scheduler.snapshot(request.execution_id)["scheduler"]["queue_reason"] == "ready"
     sync = mock.Mock(side_effect=RuntimeError("offline"))
     monkeypatch.setattr(execution_client, "configure_binding_quota_overrides", sync)
     monkeypatch.setattr(execution_client, "health", lambda: {"scheduler": scheduler.health()})
@@ -470,7 +470,7 @@ def test_quota_override_repairs_failed_sync_and_releases_existing_execution(resi
     scheduler.update_account_quota("zero", quota_sample({"rateLimits": {"primary": {"usedPercent": 100}}}, observed_at=time.time()))
     assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
     resident_protocol.change_resident_state(resident_id, "CASE-A", state_domain="intake", transition="close")
-    assert scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
+    assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
 
 
 def test_quota_override_does_not_inherit_to_another_resident(resident_record):

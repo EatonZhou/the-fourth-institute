@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 74
+  number: 78
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T06:06:58Z"
+  updated_at: "2026-11-29T11:09:12Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -72,7 +72,8 @@ links:
 | `UpdateDeviceSshCredential` | 是 | 保存设备的 SSH 密码凭据，不回显内容 | 对 `resource_id` 有 @admin |
 | `DeleteDeviceSshCredential` | 是 | 删除设备的 SSH 密码凭据 | 对 `resource_id` 有 @admin |
 | `CheckDeviceSsh` | 否 | 测试到设备的 SSH 连接 | 对 `resource_id` 有 @viewer |
-| `RunDeviceCommand` | 是 | 用设备绑定的 SSH 身份在远端执行一条命令 | 对 `resource_id` 有 @use_device（默认所有 Resident 拥有） |
+| `RunDeviceCommand` | 是 | 用设备绑定的 SSH 身份在远端执行一条命令 | 对 `resource_id` 有 @use_device（默认全员拥有） |
+| `AuthorizeSshHost` | 否 | Resident shell 中 Portal 的 ssh 包装静默调用：按 ssh 目标找到设备，判断调用者有没有“使用设备”；未登记的目标放行 | 免检（处理器判定） |
 | `UpdateWorkbenchPage` | 是 | 保存一次页面生成结果 | 对 `resource_id` 有 @contributor |
 | `UpdateWorkbenchReversePlan` | 是 | 保存一份反向整理计划 | 对 `resource_id` 有 @contributor |
 | `CreateUpload` | 是 | 开始一次文件上传，返回上传句柄和写入字节的数据通道地址。 | 免检 |
@@ -241,9 +242,11 @@ CreateWorkspace 要求目标位置不存在；RegisterWorkspace 要求目标是�
 
 **撤销一个资源的登记。**
 
-- 参数：`resource_id`。
+- 参数：`resource_id`，可选 `preserve_files`（布尔，默认 false）。
 - 结果：被撤销的统一 ID。
 - 撤销登记后正文是否保留，由该资源类型的 Design 规定。
+
+`preserve_files=true` 仅用于 Workspace：调用者仍须有目标的 `@admin`，目标须持有目录所有权、无 Resident 绑定、无依赖其身份的其他目录产物及重叠占位。成功仅撤销目标登记，保留文件、软链接及链接目标；独立同址或嵌套资源及其绑定、归属保持。旧目标地址失效，不创建文件清理任务，也不自动回收讨论投影。不满足条件时拒绝，不退回普通删除。
 
 Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 Workspace 的 `@admin`，类型能力 `unregisterable=true`；个人 AMA 的私有边界仍先行适用，无权限返回 `instruction.forbidden`。目录生命周期遵循 decision_4aa13bc21e8e：绑定、自有引用或其他对象的引用不阻止注销；注销解除使用绑定，已删除身份不得复活，删除 Workspace 不终止其他 Resident 的执行。
 
@@ -270,6 +273,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 - `DeleteDeviceSshCredential(resource_id)`：删除凭据，结果含 `deleted`。
 - `CheckDeviceSsh(resource_id, timeout_seconds?)`：测试连接，结果为 `ok`、`error`。
 - `RunDeviceCommand(resource_id, command)`：用设备绑定的 SSH 身份在远端执行命令（30 秒），结果为 `exit_code`、`output`、`truncated`。
+- `AuthorizeSshHost(host, hostname?)`：按 SSH 目标别名和解析后的主机名查找登记设备，对所有匹配设备以当前调用者检查“使用设备”权限，返回 `allowed` 和可选 `device_id`；没有登记设备时放行。它只作本次访问判断，不授予权限、不签发凭证，也不发起 SSH 连接。
 
 ### 工具
 
@@ -350,7 +354,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `RegisterWorkspace` | `path`、`operation_id`、`owner_id`、`title` |
 | `GetDirectoryCleanup` | `resource_id` |
 | `UpdateResource` | `resource_id`、`changes` |
-| `UnregisterResource` | `resource_id` |
+| `UnregisterResource` | `resource_id`、`preserve_files` |
 | `CreateKnowledgeFile` | `resource_id`、`filename`、`text`、`expected_version` |
 | `UpdateKnowledgeFileName` | `resource_id`、`filename`、`expected_version`、`operation_id` |
 | `MoveKnowledgeItems` | `project_id`、`items`、`operation_id` |
@@ -358,6 +362,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `DeleteDeviceSshCredential` | `resource_id` |
 | `CheckDeviceSsh` | `resource_id`、`timeout_seconds` |
 | `RunDeviceCommand` | `resource_id`、`command` |
+| `AuthorizeSshHost` | `host`、`hostname` |
 | `UpdateWorkbenchPage` | `resource_id`、`job_id`、`base_revision`、`title`、`description`、`html` |
 | `UpdateWorkbenchReversePlan` | `resource_id`、`job_id`、`plan` |
 | `CreateUpload` | `purpose`、`target`、`file_name`、`media_type`、`size` |

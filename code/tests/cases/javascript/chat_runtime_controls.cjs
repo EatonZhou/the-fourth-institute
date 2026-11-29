@@ -71,7 +71,12 @@ const service = {
       runtime_settings: { ...residents[residentId].settings },
     };
   },
-  runtimeSettings: async id => ({ settings: { ...residents[id].settings } }),
+  runtimeSettings: async id => {
+    assert.notEqual(id, D, 'read-only Chat cannot fetch writable settings');
+    return ({
+    runtime_settings_access: 'available', runtime_settings_resident_id: id,
+    runtime_settings_revision: residents[id].revision || 'r1', settings: { ...residents[id].settings },
+  }); },
   runtimeCatalog: async () => ({ runtime_capabilities: { settings: ['model', 'reasoning_effort'] } }),
   observeSessionRestart(id, listener) {
     if (!listeners.has(id)) listeners.set(id, new Set());
@@ -79,10 +84,13 @@ const service = {
     return () => listeners.get(id).delete(listener);
   },
   sessionRestartOptions: async id => ({ resident_id: id }),
-  async updateRuntimeSettings(id, changes) {
+  async updateRuntimeSettings(id, changes, requestKey, revision) {
+    assert.ok(requestKey);
+    assert.equal(revision, residents[id].revision || "r1");
     await heldSave?.promise;
     Object.assign(residents[id].settings, changes);
-    return { settings: { ...residents[id].settings }, next_turn_fields: Object.keys(changes) };
+    residents[id].revision = "r2";
+    return { settings: { ...residents[id].settings }, runtime_settings_revision: "r2", next_turn_fields: Object.keys(changes) };
   },
   restartSession: async () => ({ status: 'accepted', restart_id: 'r9' }),
   cancelSessionRestart: async () => ({ status: 'cancelling' }),
@@ -274,7 +282,7 @@ const workspaces = [];
     assert.deepEqual({ ...contractFor(D).composer }, { ...contractFor(B).composer });
     workspace.applyContract(contractFor(D));
     await settle();
-    assert.equal(runtimeLabel(), 'gpt-z', 'a Resident the reader may only look at shows the settings its Backend names');
+    assert.equal(runtimeLabel(), 'Provider default', 'a read-only Chat does not display stale settings across Resident changes');
     assert.equal(runtimeButton().disabled, true, 'on a button that stays closed');
 
     workspace.applyContract(contractFor(A));

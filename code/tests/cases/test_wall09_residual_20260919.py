@@ -1,3 +1,6 @@
+"""
+:module: workflow.wall
+"""
 from pathlib import Path
 from contextlib import contextmanager
 import json
@@ -90,7 +93,7 @@ def test_project_deletion_cleans_owned_directory_inside_and_outside_areas(monkey
 
 @pytest.mark.parametrize("project_type", ["academic", "company", "personal", "other"])
 def test_project_seed_is_staged_before_atomic_registration(monkeypatch, tmp_path, project_type):
-    """种子在私有目录准备，完整目录发布后才登记，academic 另建 article 与 references。"""
+    """种子在私有目录准备，完整目录和 Workspace 发布后才登记；种类单独持久化。"""
     share = tmp_path / "share"
     projects = share / "Projects"
     projects.mkdir(parents=True)
@@ -109,7 +112,8 @@ def test_project_seed_is_staged_before_atomic_registration(monkeypatch, tmp_path
 
     @contextmanager
     def observe_lock(**options):
-        assert (projects / 'Fixture' / 'summary.md').is_file()
+        assert (projects / 'Fixture' / 'workspace' / 'README.md').is_file()
+        assert (projects / 'Fixture' / 'summary.md').read_text().startswith('# Fixture\n')
         with original_mutate(**options) as document:
             held.append(document)
             yield document
@@ -123,7 +127,11 @@ def test_project_seed_is_staged_before_atomic_registration(monkeypatch, tmp_path
         assert yaml.safe_load(registry.read_text())['projects'] == []
         stages.append(stage)
         assert not (share / ".history").exists()
-        return original_seed(stage, *args)
+        result = original_seed(stage, *args)
+        assert (stage / "summary.md").read_text().startswith("# Fixture\n")
+        assert not (projects / "Fixture").exists()
+        assert yaml.safe_load(registry.read_text())["projects"] == []
+        return result
 
     monkeypatch.setattr(project.project_registry, "mutate", observe_lock)
     monkeypatch.setattr(project, "_write_project_seed_files", observe_seed)
@@ -132,10 +140,10 @@ def test_project_seed_is_staged_before_atomic_registration(monkeypatch, tmp_path
     assert not held
     assert len(stages) == 1 and not stages[0].exists()
     root = projects / "Fixture"
-    for relative in ["agent_port/skills", "agent_port/tools", "agents", "knowledge_base/design", "src", "to_archive"]:
+    for relative in ["agents", "knowledge_base/design", "workspace/HDD"]:
         assert (root / relative).is_dir()
-    assert (root / "article").exists() == (project_type == "academic")
-    assert (root / "references").exists() == (project_type == "academic")
+    assert (root / "workspace/README.md").read_text().startswith("# Project Workspace")
+    assert not any((root / name).exists() for name in ("article", "references", "agent_port", "src", "to_archive"))
     assert yaml.safe_load(registry.read_text())["projects"][0]["project_type"] == project_type
 
 
@@ -179,7 +187,7 @@ def test_project_creation_retries_staged_or_published_files_after_failure(monkey
         assert (stages[0] / 'partial').read_text() == 'fixture'
     result = project.create_project(payload, operation_id='project-failure-retry')
     assert result['resource_id'] == 'Fixture'
-    assert (root / 'summary.md').is_file() and not (root / 'partial').exists()
+    assert (root / 'workspace' / 'README.md').is_file() and not (root / 'partial').exists()
     assert all(not stage.exists() for stage in stages)
     assert [item['id'] for item in yaml.safe_load(registry.read_text())['projects']] == ['Fixture']
     if failure == 'registry':

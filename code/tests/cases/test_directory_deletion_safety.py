@@ -1,12 +1,15 @@
 """Directory cleanup preserves entry identity across symlink replacements.
 
 :design: decision_4aa13bc21e8e
+
+:module: platform.core
 """
 from pathlib import Path
 import os
 
 import pytest
 
+from tests.cases.directory_fixture_support import directory_owners
 from tests.cases.test_workspace_unregistration import workspace
 from tests.cases.test_workspace_resource_rename import WID, workspace as resource_workspace
 
@@ -63,7 +66,7 @@ def test_area_cleanup_keeps_native_filename(name):
     assert not path.exists()
 
 
-def test_cleanup_waits_for_move_and_does_not_starve_other_locations(workspace):
+def test_cleanup_waits_for_move_and_does_not_starve_other_locations(workspace, directory_owners):
     from datetime import datetime, timedelta, timezone
     from management_common.directory_move_store import DirectoryMoveStore
     from management_common.directory_retention import RetentionStore
@@ -87,5 +90,10 @@ def test_cleanup_waits_for_move_and_does_not_starve_other_locations(workspace):
     assert not other.exists()
     mover.database.write(lambda connection: mover.commit(operation, connection=connection, update=relocate_nested))
     mover.finish(operation, dependencies=lambda *_: None)
+    # Move-blocked cleanup was explicitly deferred; make only the relocated
+    # expiry task due, rather than racing the owner's one-second retry clock.
+    with mover.cleanup.database.transaction() as connection:
+        connection.execute(f'UPDATE {mover.cleanup.table} SET available_at=clock_timestamp() '
+                           'WHERE owner_id=%s AND completed_at IS NULL', ('job',))
     mover.cleanup.run_pending()
     assert not (target / 'expired').exists()

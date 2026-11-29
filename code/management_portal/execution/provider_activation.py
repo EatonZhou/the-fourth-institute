@@ -55,7 +55,11 @@ def activation_window(provider, *, deadline=None):
                     return
                 reserved = True
             connection.commit()
-            yield reserved
+            try:
+                yield reserved
+            finally:
+                if reserved:
+                    connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
     finally:
         database.close()
 

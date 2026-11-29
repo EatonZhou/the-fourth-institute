@@ -117,13 +117,6 @@ if [ -n "$chosen" ]; then
     output target="$chosen" state="waiting_for_steward" confidence:=100 reason="$reason" gap="${target_state.reason}" steward_message_id="${held.message_id}"
     exit
   fi
-  if [ "${target_state.status}" = "quota_low" ]; then
-    quota_id="msg_d066000000000004${event.id:6}"
-    brief="为门面 $facade 原请求 $mid 核对额度。所选成员 $chosen，转交理由：$reason。剩余百分比 ${target_state.remaining_percent}。"
-    held=$(DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${quota_id},"content_parts":[{"type":"text","text":${brief}}]})
-    output target="$chosen" state="waiting_for_quota_review" confidence:=100 reason="$reason" steward_message_id="${held.message_id}"
-    exit
-  fi
   if [ "${target_state.status}" != "ready" ] && [ "${target_state.status}" != "unknown" ]; then
     fail "成员状态不可转交"
   fi
@@ -152,7 +145,6 @@ mid="${ref:43}"
 review_ref="family-review/$facade/message/$mid"
 review_id="msg_d066000000000002${event.id:6}"
 recruit_id="msg_d066000000000003${event.id:6}"
-quota_id="msg_d066000000000004${event.id:6}"
 raw_facts="${packet.message.data}"
 # Preserve the Packet value's JSON type: string "true" must never opt in.
 continuation="${packet.message.data.continue_previous}"
@@ -208,12 +200,6 @@ if [ "${packet.message.data.scope}" = "out" ] || [ "${target_state.status}" = "u
   brief="为门面 $facade 原请求 $mid 安排承接者。所选成员 $chosen，职责或可用性缺口：$gap。Router 输出：$raw_facts"
   held=$(DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${recruit_id},"content_parts":[{"type":"text","text":${brief}}]})
   output target="$chosen" state="waiting_for_steward" scope="out" gap="$gap" steward_message_id="${held.message_id}"
-  exit
-fi
-if [ "${target_state.status}" = "quota_low" ]; then
-  brief="为门面 $facade 原请求 $mid 核对额度。所选成员 $chosen，剩余百分比 ${target_state.remaining_percent}。Router 输出：$raw_facts"
-  held=$(DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${quota_id},"content_parts":[{"type":"text","text":${brief}}]})
-  output target="$chosen" state="waiting_for_quota_review" steward_message_id="${held.message_id}"
   exit
 fi
 if [ "${target_state.status}" != "ready" ] && [ "${target_state.status}" != "unknown" ]; then
@@ -311,7 +297,8 @@ fi
 for role in ${arguments.roles}; do
   state=$(ListResidentStates resident_ids:=[$role] include_viewer_state:=false)
   if [ "${state.states.0.state.intake_state}" = "closed" ]; then
-    SetIntakeOpen resident_ids:=[$role] open:=true
+    output status="paused" role="$role"
+    exit
   fi
 done
 output status="checked"'''
@@ -354,9 +341,24 @@ _ORIGINAL_BY_ROLE = {
 }
 
 
-def is_original_family_script(source: str) -> bool:
+# These revisions were emitted after the D066 Shared State cutover.
+# They change intake or notification behavior only.
+_SCRIPT_ONLY_UPDATES = {
+    "db1cdb3222d67d9e3b0b24b390384901137198f2c55c19a8c59a78303d4fe3b9": FAMILY_ROUTER_SCRIPT,
+    "71ac23bc20a00fee709699f3c088c2f8f392d85cafd3c47ed37842fe3a3f6690": FAMILY_ROUTE_RELAY_SCRIPT,
+    "599d06e74f7f9fdd05019082397840eb264d3fea83467e547d9e122b399f48f8": FAMILY_ROLE_AVAILABILITY_SCRIPT,
+    "01d300d5ecc6697a93e9be9765748448a4a3fd9d10dd745c06224992422aaa59": family_review_effects.NOTICE,
+}
+
+
+def needs_legacy_policy_state(source: str) -> bool:
     digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
     return digest in _ORIGINAL_SCRIPTS or digest in _ORIGINAL_BY_ROLE
+
+
+def is_original_family_script(source: str) -> bool:
+    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return digest in _SCRIPT_ONLY_UPDATES or digest in _ORIGINAL_SCRIPTS or digest in _ORIGINAL_BY_ROLE
 
 
 def migrate_original_script(source: str, *, role: str | None = None) -> str:
@@ -364,4 +366,4 @@ def migrate_original_script(source: str, *, role: str | None = None) -> str:
     digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
     if digest in _ORIGINAL_BY_ROLE:
         return _ORIGINAL_BY_ROLE[digest].get(role, source)
-    return _ORIGINAL_SCRIPTS.get(digest, source)
+    return _ORIGINAL_SCRIPTS.get(digest, _SCRIPT_ONLY_UPDATES.get(digest, source))

@@ -1,4 +1,7 @@
-"""Three-Plan permission retirement through the real isolated PostgreSQL owner."""
+"""Three-Plan permission retirement through the real isolated PostgreSQL owner.
+
+:module: platform.core
+"""
 import json
 import threading
 import time
@@ -128,7 +131,7 @@ def test_migration_failure_rolls_back_then_concurrent_owners_apply_once(monkeypa
         return repo.Schemes(Store()).get("custom")["version"]
     with ThreadPoolExecutor(max_workers=3) as pool:
         assert list(pool.map(run, range(3))) == [6, 6, 6]
-    assert len(snapshot(store)["scheme_migrations"]) == 2
+    assert [r["migration_id"] for r in snapshot(store)["scheme_migrations"]].count(repo.THREE_PLAN_MIGRATION) == 1
 
 
 def test_stale_basis_stays_stale_and_offline_has_no_migration():

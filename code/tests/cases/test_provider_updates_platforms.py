@@ -1,4 +1,7 @@
-"""Platform specific staging and activation decisions, without package installs."""
+"""Platform specific staging and activation decisions, without package installs.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import json
@@ -117,11 +120,24 @@ def test_dsh_stage_includes_commonjs_transport(isolated, monkeypatch):
     )
 
 
-def test_engineering_package_includes_dsh_wrapper_and_common_transport():
+def test_engineering_package_includes_dsh_wrapper_and_common_transport(tmp_path):
     from management_portal.distribution.engineering import source_files
     from management_portal.execution import provider_updates as updates
 
-    names = {path.as_posix() for path in source_files(updates.ROOT)}
+    # The full runner executes a frozen source snapshot without Git metadata.
+    # Package the actual transport sources from a disposable checkout.
+    import shutil
+    import subprocess
+    source = tmp_path / "checkout"
+    source.mkdir()
+    for name in ("management_common/local_ipc.cjs", "management_portal/dsh_runtime/local_ipc.cjs",
+                 "management_portal/dsh_runtime/bridge.mjs"):
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(updates.ROOT / name, target)
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    subprocess.run(["git", "-C", str(source), "add", "."], check=True)
+    names = {path.as_posix() for path in source_files(source)}
     assert "management_common/local_ipc.cjs" in names
     assert "management_portal/dsh_runtime/local_ipc.cjs" in names
     assert "management_portal/dsh_runtime/bridge.mjs" in names

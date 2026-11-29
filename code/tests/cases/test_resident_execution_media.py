@@ -45,6 +45,8 @@ def test_chat_attachments_use_the_exact_resident_identity(
     from management_portal.society_service import lineage_resident_nodes
     from management_portal.society_service import project_folders
     monkeypatch.setattr(project_folders, 'project_root_for_id', lambda _: tmp_path)
+    from tests.cases.directory_fixture_support import install_directory_owners
+    install_directory_owners()
     child = lineage_resident_nodes.create_lineage_resident(resident_record['lineage_id'], {
         "title": "Attachment child",
         "source_resident_id": root_id,
@@ -236,7 +238,10 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(resident_r
     projector = AgentDataProjector(store)
     projector.begin(request, session)
     projector.observe_invocation(request.execution_id, _invocation(request, session))
-    assert store.chat_message(resident_id, message_id)["content_parts"] == parts
+    expected = list(parts)
+    if media_type == "file":
+        expected[1] = {**parts[1], "source": str(attachment)}
+    assert store.chat_message(resident_id, message_id)["content_parts"] == expected
 
 
 def test_resident_workspace_image_marker_becomes_native_input_media(
@@ -310,6 +315,8 @@ def test_resident_input_media_rejects_another_residents_image(
     from management_portal.society_service import lineage_resident_nodes
     from management_portal.society_service import project_folders
     monkeypatch.setattr(project_folders, 'project_root_for_id', lambda _: tmp_path)
+    from tests.cases.directory_fixture_support import install_directory_owners
+    install_directory_owners()
     child = lineage_resident_nodes.create_lineage_resident(resident_record['lineage_id'], {
         "title": "Media child",
         "source_resident_id": root_id,

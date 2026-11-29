@@ -30,8 +30,11 @@ def relation_database():
     db.close()
 
 
-def test_relationships_are_extra_only_and_unchanged_save_does_no_writes(relation_database):
+def test_relationships_are_extra_only_and_unchanged_save_does_no_writes(relation_database, tmp_path):
     """Workspace 绑定表只存额外绑定，内容不变时保存不产生写入，事务中止时绑定保留"""
+    # New bindings require an active authoritative Workspace, even in this
+    # minimal relationship-table fixture.
+    get_workspace_store().ensure(EXTRA, str(tmp_path / 'code'))
     bindings=[dict(workspace_id=EXTRA,purpose='code')]
     relation_database.write(lambda c:storage.replace_bindings(c,RID,bindings))
     with relation_database.read() as c:

@@ -17,14 +17,14 @@
 - [人类与AI的统一操作面：共同使用与共同演化](/r/thinking_ab37a18be710)
 - [Portal 系统架构](/r/decision_463fd3e76150)
 - [HATG ISA：指令格式、调用入口与执行规则](/r/decision_898b8911a2ff)
-- [HATG ISA：指令设计规范](/r/decision_eeaf19569e4d)，新增指令与审查指令集的条件、形状规则、经验和检查清单。
+- [HATG ISA：指令设计规范、形状规则与审查清单](/r/decision_eeaf19569e4d)
 - [HATG ISA：资源指令与知识标签资源读写](/r/decision_ad3e21094f14)
 - [HATG ISA：用户指令](/r/decision_6eac174d85bf)
 - [HATG ISA：Resident 指令](/r/decision_d19b9909a674)
 - [HATG ISA：对话与上下文指令](/r/decision_2fe6fd5367fb)
 - [HATG ISA：Mailbox 指令](/r/decision_c54e68a82d7a)
 - [HATG ISA：Resident 执行与队列指令](/r/decision_2a3ff353165c)
-- [HATG ISA：Lineage 定义指令](/r/decision_4637ca4a69e2)，含逐项授权的 `ApplyLineageChanges` 与只读 `GetLineageChangesPreview`。
+- [HATG ISA：Lineage 定义指令、逐项授权图编辑与只读预览](/r/decision_4637ca4a69e2)
 - [HATG ISA：Lineage 共享状态指令](/r/decision_71ba0494b93e)
 - [黑板（Blackboard）：Lineage 内 Agent 共用的读写消息板](/r/decision_ed2c1ed5c245)
 - [HATG ISA：Lineage 运行指令](/r/decision_68215b3a825b)
@@ -189,7 +189,7 @@
 - [Portal 共享运行基础与 Dev 到 Release 的快速发布流程](/r/decision_08bb2d9141f9)
 - [Portal 运行维护：安装、检查、发布与恢复](/r/decision_ab9880dc4c9d)
 - [Portal Web 重启通知与服务恢复编排](/r/decision_37f98f8fcb4b)
-- [Portal Resource Backup 监控与历史恢复边界](/r/decision_b06ae321a668)，保留历史恢复资料，旧生产流程已下线。
+- [Portal Resource Backup 监控与历史恢复边界（旧生产流程已下线）](/r/decision_b06ae321a668)
 - [Portal Test Case、Catalog 与运行证据协议](/r/decision_8273271b67b1)
 - [共享代码实例的回归与 TAU 验收](docs/testing.md)
 - [Portal Test 页面：测试总览、用例目录、运行与 TAU](/r/decision_f2a6a5dd4646)

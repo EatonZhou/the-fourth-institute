@@ -30,7 +30,11 @@ LIVE_MODEL = os.getenv("PORTAL_TEST_CLAUDE_MODEL", "sonnet")
                      "explicit authenticated subscription smoke opt-in required")
 class ClaudeSubscriptionLiveTest(unittest.IsolatedAsyncioTestCase):
     async def test_live_socket_tool_roundtrip_and_sanitized_login_status(self):
-        """真实 Claude 订阅账户经 daemon socket 完成一次 Portal 工具调用往返"""
+        """真实 Claude 订阅账户经 daemon socket 完成一次 Portal 工具调用往返
+
+        :profiles: provider.native-opt-in
+        :risk: external-side-effects
+        """
         from management_portal.claude_code_client import ClaudeCodeClient
 
         account = Path(os.environ["PORTAL_TEST_CLAUDE_ACCOUNT_DIR"])
@@ -82,7 +86,11 @@ class ClaudeSubscriptionLiveTest(unittest.IsolatedAsyncioTestCase):
                     await asyncio.to_thread(child.wait)
 
     async def test_native_terminal_event_and_resume_after_daemon_recreation(self):
-        """真实 Claude 订阅账户每轮只发一个结束事件，重建 daemon 后可恢复同一会话"""
+        """真实 Claude 订阅账户每轮只发一个结束事件，重建 daemon 后可恢复同一会话
+
+        :profiles: provider.native-opt-in
+        :risk: external-side-effects
+        """
         from management_portal import claude_code_daemon as module
 
         account = Path(os.environ["PORTAL_TEST_CLAUDE_ACCOUNT_DIR"])

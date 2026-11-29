@@ -41,6 +41,7 @@ let rejection = null;
 let userCatalogReads = 0;
 w.PortalAPI = { get: async url => {
   if (url === '/static/lineage_primitive_definitions.json') return JSON.parse(read('lineage_primitive_definitions.json'));
+  if (url === '/lineage/api/lineages') return {lineages:[plain(server)]};
   throw new Error(`Unexpected read ${url}`);
 } };
 w.PortalLineageCatalogs = {
@@ -56,6 +57,7 @@ w.PortalInstructionClient = { execute: async (name, args, controls) => {
     return { lineage };
   }
   if (name === 'GetLineageDiagnostics') return { diagnostics: [] };
+  if (name === 'Familize') return {family_id:'fbi_0123456789ab'};
   if (name === 'CreateLineage') {
     assert.equal(Object.hasOwn(args, 'run_as_principal'), false);
     assert.equal(Object.hasOwn(args.definition || {}, 'run_as_principal'), false);
@@ -106,14 +108,14 @@ const submit = () => api.submitLineageForm({ preventDefault() {}, currentTarget:
   await submit();
   const created = calls.find(c => c.name === 'CreateLineage');
   assert.equal(created.args.title, 'Created without identity');
-  assert.equal(created.args.familize, false);
+  assert.equal(created.args.familize, undefined);
   assert.equal(created.args.definition, undefined);
   assert.equal(api.state.lineage.title, created.args.title, 'creation re-reads the saved graph');
 
   api.openCreateLineageModal('project_test');
   assert.equal($('lineageFamilizeInput').checked, true);
   await submit();
-  assert.equal(calls.filter(c => c.name === 'CreateLineage').at(-1).args.familize, true);
+  assert.equal(calls.filter(c => c.name === 'Familize').at(-1).args.scope, 'lineage');
 
   api.openEditLineageModal();
   await tick();

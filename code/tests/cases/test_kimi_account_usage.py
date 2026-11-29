@@ -73,7 +73,7 @@ def test_exhaustion_and_reset_boundaries_use_shared_quota_policy():
     assert sample["quota"]["valid_until"] == 1010
     state = quota_state(sample["quota"], now=1001,
         threshold={"metric": "percent", "unit": "%", "value": 0, "supported": True})
-    assert state["used_up"] and state["automatic_paused"]
+    assert state["used_up"] and state["status"] == "reserved"
 
 
 def test_monitor_keeps_last_windows_on_usage_failure_and_recovers(monkeypatch):

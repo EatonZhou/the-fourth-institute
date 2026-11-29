@@ -58,11 +58,11 @@ Resident 本身不含模型。它每次工作都要通过一个**执行账号**�
 
 **启用 Ask Me Anything**：保存接口之后，还需完成账号的“测试并完成”，并勾选“用作默认 AI”。已保存的账号可从“已接入的 AI”中点击“设为默认 AI”进入测试；只有测试通过才更新 `default` Backend 角色。页面会显示尚未配置默认 AI 的提示，并标记当前默认 AI。Codex 的“默认路线”与站点的默认 AI 是不同设置，设置路线不能代替配置 Backend 角色。首次配置后，已有但尚未绑定后端的 AMA 和 Resident 会使用默认 AI；已有会话绑定保持不变。
 
-自定义 API 无需提供余额查询接口就能作为默认 AI 自动使用。API 账号未设置 Close 余额保护（阈值为 0）时，自动选择会使用已配置的兼容账号和模型，余额保持显示为未知；停用、暂停或明确余额不足的账号仍不可选。选择范围限于该 API 和运行器，只有在后端顺序中明确加入其他 API 时才允许跨连接选择。订阅账号的额度检查，以及预防性迁移所需的剩余额度验证保持有效。
+自定义 API 可以在余额未知时作为默认 AI 使用。自动选择按账号启用状态、模型兼容性、容量和已配置的计费范围选择账号。切换到其他 API 需要在后端顺序中显式配置。Home 上勾选或取消“允许使用 credits”会立即保存该账号的偏好。
 
 Provider 区的“检查更新”调用 `ListProviders(refresh=true)`，只查询已安装和可用版本并保存观察；安装和激活由运行时更新器负责。
 
-配置完成后，打开 Home 的 AI Activity & Accounts 面板：每个执行账号一行，显示剩余额度或余额。管理员可以在这里设置每个账号的并发上限、两次派发之间的间隔，以及 Close 阈值（剩余额度低于它时暂停这个账号上的自动工作），对应指令 `ListProviderAccounts` 和 `UpdateProviderAccount`。
+配置完成后，打开 Home 的 AI Activity & Accounts 面板：每个执行账号一行，显示剩余额度或余额。管理员可以在这里设置每个账号的并发上限、两次派发之间的间隔，以及 Close 阈值（新鲜读数低于它时自动关闭关联 Resident 的接单开关），对应指令 `ListProviderAccounts` 和 `UpdateProviderAccount`。
 
 AI Backend 中登记的 `max_concurrency` 是初始值；Home 中的运行并发、派发间隔和阈值由 Scheduler 保存，更新登记不会覆盖它们。
 
@@ -236,7 +236,7 @@ Project Lineage 的每日整理在自己的 Lineage 运行 `research_map_digest`
 
 ### 用量与额度
 
-Home 的 Usage Attribution 面板统计 token 用量；AI Activity & Accounts 面板显示各执行账号的额度。额度低于 Close 阈值的账号会暂停自动工作，等额度恢复或调整阈值后继续。
+Home 的 Usage Attribution 面板统计 token 用量；AI Activity & Accounts 面板显示各执行账号的额度。Resident 按已保存的 Open／Close 接单。额度读数未知、过期或停采时，Open 的 Resident 照常工作。额度恢复、读数失效或关闭阈值后，系统可重新打开由额度触发的 Close。人工 Close 保持关闭，已开始的执行可继续完成。
 
 ## 6. 附：一套 Portal 由哪些部分组成
 

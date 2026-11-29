@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -94,7 +97,7 @@ def test_context_seed_requires_adapter_support_without_provider_branching():
 
 
 def test_context_seed_schema_and_segment_references_are_validated():
-    """种子按实际字段消费，数字标签不阻断；无关类型仍拒绝"""
+    """种子按实际字段消费，标签不影响读取，缺失的片段引用仍拒绝"""
     invocation = _invocation("codex")
     invalid = replace(
         invocation,
@@ -111,8 +114,10 @@ def test_context_seed_schema_and_segment_references_are_validated():
     assert context_seed(invalid.request)["schema"] == "tfi.provider-context-seed.v999"
     unrelated = replace(invalid.request, metadata={"fork_context_input":{
         "schema":"tfi.unrelated.v1","segments":[]}})
-    with pytest.raises(ValueError, match="Unsupported"):
-        context_seed(unrelated)
+    assert context_seed(unrelated)["schema"] == "tfi.unrelated.v1"
+    malformed = replace(unrelated, metadata={"fork_context_input": {"segments": [{}]}})
+    with pytest.raises(ValueError, match="invalid Segment reference"):
+        context_seed(malformed)
 
 
 @pytest.mark.parametrize(
@@ -123,7 +128,7 @@ def test_context_seed_schema_and_segment_references_are_validated():
     ("context_mode", "fork_mode"),
     (
         ("full", "full"),
-        ("5", "recent-5"),
+        ("recent", "recent"),
     ),
 )
 def test_registered_resident_derivation_uses_one_provider_neutral_seed(
@@ -183,6 +188,7 @@ def test_registered_resident_derivation_uses_one_provider_neutral_seed(
         context_mode,
         "sample_admin",
         preparation_id="preparation-source-registration",
+        recent_rounds=5 if fork_mode == "recent" else None,
     )
 
     assert target["source_resident_id"] == source["resident_id"]

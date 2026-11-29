@@ -92,7 +92,7 @@ async function readResidentMenuTitle(menu, {residentId, title}) {
       ready:root.matches('[role="dialog"].nodeSettingsSurface') && visible(root)
         && identities.length===1 && identities[0].visible && identities[0].text===expected.residentId
         && names.length===1 && names[0].visible && names[0].text===expected.title
-        && forms.length===1 && forms[0].hidden};
+        && forms.length===1 && !forms[0].visible};
   }),{residentId,title});
   return {observed_at_ms:Date.now(),resident_id:residentId,expected_title:title,candidates,
     ready:candidates.length===1 && candidates[0].ready};

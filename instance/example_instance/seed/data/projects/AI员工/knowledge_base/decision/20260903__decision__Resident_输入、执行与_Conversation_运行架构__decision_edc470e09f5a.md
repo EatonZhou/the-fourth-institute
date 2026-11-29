@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 41
+  number: 42
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T18:53:09Z"
+  updated_at: "2026-11-29T10:37:28Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -212,8 +212,8 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 ### 额度检查
 
-- **定期额度检查一次取得全部账号。** SocietyService 从 ExecutionService 一次取得账号清单：已有模型会话的 Resident 按 Provider 和实际账号路线 `backend_route_id` 对应到账号；还没有会话的 Resident 按 Provider 和 `provider_profile` 分组，每组只解析一次默认账号。账号请求数因此取决于不同配置的数量，而不是 Resident 的总数。
-- **额度等待由 Execution Scheduler 负责。** SocietyService 同步显式额度放行配置，不因额度改变人工输入开关。账号恢复额度时，Scheduler 继续原队列；人工关闭的 Resident 仍保持关闭。
+- **接单阈值观察由 Society 后台任务负责。** 一次读取缓存账号清单，以实际 Session 绑定优先，按稳定 Resident ID 对低额账号候选及先前由额度关闭的 Resident 分页核验；每次最多 128 个，回绕后覆盖新增、换绑及消失的观察。门面无模型 Session。
+- **接单转换使用原接单 owner。** 锁内核实绑定、放行、转换来源与生命周期后提交。只在有效读数严格低于正阈值时写入额度 Close，读数失效只释放该来源的关闭。人工 Closed 持久，Open 时继续同一队列。
 
 当前未完成协调状态在完成结果投递并确认 Execution 后清理；执行历史永久保留在 agent.executions，输入关系保留在 agent.execution_inputs。重启恢复从这些未完成工作继续，不从界面状态或旧进程内线程列表重建事实。
 

@@ -2,6 +2,8 @@
 
 :design: decision_ccbb1cac24aa
 Real isolated PostgreSQL/AgentData and domain owners; native Provider I/O is fake.
+
+:module: resident.identity
 """
 from unittest.mock import Mock
 import json
@@ -80,9 +82,9 @@ def test_registration_and_retry_do_not_start_a_model_turn(
     assert native_operations.call_count == submit.call_count == 0
 
 
-@pytest.mark.parametrize("context_mode", ["full", "5", "10"])
+@pytest.mark.parametrize("context_mode,options", [("full", {}), ("recent", {"recent_rounds": 1})])
 def test_registration_with_source_defers_native_creation_and_keeps_context(
-    future_creation_store, native_operations, context_mode,
+    future_creation_store, native_operations, context_mode, options,
 ):
     source = resident_domain.register_resident(_new_session_payload("Source"), "sample_admin")
     source = _activate_created_resident(source["resident_id"])
@@ -92,7 +94,8 @@ def test_registration_with_source_defers_native_creation_and_keeps_context(
         **_new_session_payload("Context registration"),
         "source_resident_id": source["resident_id"],
         "initialize_from_source": True,
-        "source_context_mode": context_mode,
+        "fork_mode": context_mode,
+        **options,
     }, "sample_admin")
     assert native_operations.call_count == 0
     assert not resident_backend.record_session_id(created)
@@ -211,8 +214,52 @@ def test_source_registration_freezes_effective_context_and_preserves_source_hist
     assert store.agent_context_snapshot(child["resident_id"]) == context
     prompt = resident_execution_domain._portable_context_execution(child, {"actor": "sample_admin", "message": "Real next task"})
     delivered = json.dumps(prompt["fork_context_input"], ensure_ascii=False)
-    assert "current question" in delivered and "current answer" in delivered
+    assert [item["segment_id"] for item in prompt["fork_context_input"]["segments"]] == [item["segment_id"] for item in context["segments"]]
     assert "Real next task" in delivered
     assert "obsolete" not in delivered and "later source" not in delivered
-    assert ("preserved summary" in delivered) == (boundary == "compact")
+    assert native_operations.call_count == 0
+
+
+@pytest.mark.parametrize("mode", ["compacted", "message"])
+def test_registration_supports_explicit_compaction_and_message_boundary(future_creation_store, native_operations, mode):
+    source = resident_domain.register_resident(_new_session_payload("Source"), "sample_admin")
+    source = _activate_created_resident(source["resident_id"])
+    store = get_agent_data_store()
+    message_id = "msg_" + "c1" * 16
+    store.display_chat_message(source["resident_id"], {"message_id": message_id, "role": "user",
+        "author_id": "sample_admin", "content_parts": [{"type": "text", "text": "selected"}],
+        "created_at": "2026-09-08T00:00:00Z"})
+    _, ids, _ = _record_provider_turn(store, source, 0, question="selected", answer="selected answer")
+    from tests.cases.test_resident_fork_context_delivery import _compose_fixture
+    _compose_fixture(store, source, store.chat_message(source["resident_id"], message_id), ids)
+    snapshot = store.agent_context_snapshot(source["resident_id"])
+    options = {"message": {"message_id": message_id}} if mode == "message" else {}
+    if mode == "message":
+        _record_provider_turn(store, source, 1, question="later", answer="later answer")
+    created = resident_domain.register_resident({**_new_session_payload("Derived"),
+        "source_resident_id": source["resident_id"], "initialize_from_source": True,
+        "fork_mode": mode, **options}, "sample_admin")
+    assert created["fork_mode"] == mode
+    actual = store.agent_context_snapshot(created["resident_id"])
+    assert [item["segment_id"] for item in actual["segments"]] == [item["segment_id"] for item in snapshot["segments"]]
+    assert native_operations.call_count == 0
+    if mode == "compacted":
+        assert created["context_compaction_state"] == "pending"
+        assert resident_initialization.blocked(created)
+        job = resident_execution_work.read(created)
+        assert job["operation"] == "context_fork_create"
+        assert job["initialization_recovery"]["id"]
+        assert created["session_state"] == "creating"
+    else:
+        assert created["source_message_id"] == message_id
+
+
+@pytest.mark.parametrize("extra", [{"source_context_mode": "5"}, {"fork_mode": "5"},
+    {"fork_mode": "recent-10"}, {"fork_mode": "recent", "recent_rounds": True}])
+def test_registration_rejects_legacy_or_invalid_fork_selection(future_creation_store, native_operations, extra):
+    source = resident_domain.register_resident(_new_session_payload("Source"), "sample_admin")
+    source = _activate_created_resident(source["resident_id"])
+    with pytest.raises(ValueError):
+        resident_domain.register_resident({**_new_session_payload("Invalid"),
+            "source_resident_id": source["resident_id"], "initialize_from_source": True, **extra}, "sample_admin")
     assert native_operations.call_count == 0

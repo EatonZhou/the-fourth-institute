@@ -1,6 +1,6 @@
 'use strict';
 // Global attempt-history controls were retired in f84aa87a; the authorized
-// ListMessages(attempts) transport remains available to domain consumers.
+// ListMessageAttempts transport remains available to domain consumers.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,8 +18,8 @@ async function main() {
     return result;
   }});
   const first = await client.businessHistory('resident_111111111111');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {name:'ListMessages',args:{
-    resident_id:'resident_111111111111',view:'attempts',cursor:'',limit:50}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {name:'ListMessageAttempts',args:{
+    resident_id:'resident_111111111111',limit:50}});
   assert.equal(first.next_page_token,'older');
   assert.equal(first.attempts[0].input_message_id,'input_one');
   result = {attempts:[], next_cursor:''};

@@ -1,4 +1,7 @@
-"""Society creation interruption and ownership regressions on isolated PostgreSQL."""
+"""Society creation interruption and ownership regressions on isolated PostgreSQL.
+
+:module: platform.core
+"""
 from pathlib import Path
 
 import pytest
@@ -163,14 +166,18 @@ def test_outbox_recovers_failure_before_cancellation_is_persisted(future_creatio
             raise RuntimeError('database unavailable before cancellation')
         return save(intent)
     kernel = build_kernel()
-    kernel.binding.handlers['CreateComponent'] = lambda inv: lineage_resident_nodes.create_lineage_resident(
-        parent['lineage_id'], {**_new_session_payload('Failed via kernel'),
-                              **({'creation_key': 'fixed-request'} if explicit_key else {})}, inv.caller)
-    call = InstructionCall('CreateComponent', {
-        'lineage_id': parent['lineage_id'], 'kind': 'seed', 'title': 'Pending'})
+    if explicit_key:
+        # Service callers can freeze a creation key below the public ISA boundary.
+        create_member = lineage_resident_nodes.create_lineage_resident
+        def create_with_key(lineage_id, payload, actor):
+            return create_member(lineage_id, {**payload, 'creation_key': 'fixed-request'}, actor)
+        monkeypatch.setattr(lineage_resident_nodes, 'create_lineage_resident', create_with_key)
+    call = InstructionCall('CreateResident', {
+        'lineage_id': parent['lineage_id'], 'provider': 'codex', 'title': 'Failed via kernel'})
     context = InstructionContext(caller='sample_admin', entry='web')
     if explicit_key == 'retry':
-        def retryable(*args, **kwargs):
+        def retryable(record, *args, **kwargs):
+            attempted.append(dict(record))
             raise InstructionError('instruction.conflict', 'Retry original allocation', retryable=True)
         with monkeypatch.context() as patch:
             patch.setattr(resident_registration_domain, '_commit_registration', retryable)
@@ -181,7 +188,9 @@ def test_outbox_recovers_failure_before_cancellation_is_persisted(future_creatio
         patch.setattr(CreationIntent, 'save', unavailable)
         result = kernel.execute(call, context)
     assert result.status == 'failed' and result.error['code'] == 'instruction.conflict', result.error
-    record = attempted[0]
+    if explicit_key == 'retry':
+        assert len(attempted) == 2 and attempted[0]['resident_id'] == attempted[1]['resident_id']
+    record = attempted[-1]
     assert not get_resource_creation(record['resident_id'])['aborted']
     with resident_creation_intent(record['resident_id']) as intent:
         assert not intent.snapshot.get('cancellation_requested')
@@ -244,11 +253,8 @@ def test_resident_recovers_published_files_after_transaction_failure(future_crea
         assert folder.is_dir()
         (folder / 'resident.md').write_text('user edited identity')
         (folder / 'diary.md').write_text('user diary')
-        # A root's separately committed Workspace remains associated with the
-        # creation intent while the Resident transaction is retried.
-        pending = scope_store.pending(scope)
-        assert len(pending) == (0 if member else 1)
-        assert all(identity.startswith("workspace_") for identity in pending)
+        # Workspace and Resident lifecycle allocations roll back together.
+        assert scope_store.pending(scope) == []
         assert resident_record_domain.find_resident(attempted['resident_id']) is None
         # Reconstruct the owner and intent stores, retaining only PostgreSQL/files.
         monkeypatch.setattr(state_store, '_STORE', state_store.LineageDataStore())

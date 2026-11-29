@@ -36,7 +36,7 @@ def message_contexts(connection: Any, segment_ids: list[str], message_ids: list[
         f"AND NOT ({TYPED_BY_USER.format(metadata='source.metadata_json')})) "
         "OR (NULLIF(source.execution_id,'') IS NULL AND ("
         "(position.segment_type='input' AND EXISTS (SELECT 1 FROM chat_message_positions receipt "
-        "WHERE receipt.sequence_id=position.sequence_id AND receipt.segment_type='harness' "
+        "WHERE receipt.sequence_id=position.sequence_id AND receipt.source_kind<>'sync' AND receipt.segment_type='harness' "
         "AND receipt.reply_to=position.message_id)) "
         "OR (position.segment_type='harness' AND position.reply_to IS NOT NULL)))) "
         "AND candidate.sequence_id=position.sequence_id AND candidate.source_kind='segment' "

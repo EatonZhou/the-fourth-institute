@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:47:44Z"
+  updated_at: "2026-11-29T10:37:25Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -235,7 +235,7 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 
 ### 领取、开始和续租
 
-- **`scheduler.claim.wait`**：按 Worker 状态、能力、延迟时间、同一会话串行、账号额度保护、容量、派发间隔、优先级和提交者公平性领取执行。等待时间限制在 0.1 到 30 秒，默认 15 秒；租约默认 90 秒，最短 15 秒。没有可领取执行时返回空结果和原因：`worker_not_registered`、`worker_not_active`、`quota_reserve`、`capacity`、`dispatch_interval`、`deferred`、`empty` 或 `service_closing`。后者表示本服务代次正在关闭，不开始新领取；Worker 资格和能力参数仍先校验。与关闭并发但已经提交的领取必须返回原 `claimed=true` 及完整领取回执，不得改为空结果或丢弃租约。
+- **`scheduler.claim.wait`**：按 Worker 状态、能力、延迟时间、同一会话串行、容量、派发间隔、优先级和提交者公平性领取执行。等待时间限制在 0.1 到 30 秒，默认 15 秒；租约默认 90 秒，最短 15 秒。没有可领取执行时返回空结果和原因：`worker_not_registered`、`worker_not_active`、`capacity`、`dispatch_interval`、`deferred`、`empty` 或 `service_closing`。后者表示本服务代次正在关闭，不开始新领取；Worker 资格和能力参数仍先校验。与关闭并发但已经提交的领取必须返回原 `claimed=true` 及完整领取回执，不得改为空结果或丢弃租约。
 - **`scheduler.start`**：当前 Worker 用领取令牌把 `claimed` 原子地改为 `running`。令牌已经失效的 Worker 收到“领取资格已变化”。
 - **`scheduler.heartbeat`**：当前持有者延长 Worker 和这次执行的租约，返回是否已请求取消（`cancel_requested`）。运行中输入和交接指示通过 `scheduler.control.wait` 获取。
 
@@ -279,7 +279,7 @@ Worker 得到 `ready=true` 后按 `interrupt_required` 解除跟随或中断，�
 
 | 字段 | 含义 |
 | --- | --- |
-| `queue_reason` | `ready`（可以领取）、`quota_reserve`（账号额度保护中）、`deferred`（延迟时间未到）、`capacity`（账号并发已满）、`dispatch_interval`（离上次派发太近）或 `session_binding`（同一会话已有执行在运行） |
+| `queue_reason` | `ready`（可以领取）、`deferred`（延迟时间未到）、`capacity`（账号并发已满）、`dispatch_interval`（离上次派发太近）或 `session_binding`（同一会话已有执行在运行） |
 | `queue_position` | 在当前可比较队列中的位置 |
 | `capacity_key`、`capacity_limit`、`active_capacity_count` | 所在容量分区、并发上限和当前占用 |
 | `last_dispatched_at`、`next_dispatch_at` | 分区最近一次和下一次允许派发的时间 |
@@ -350,7 +350,7 @@ Scheduler 工作已清理时，source=agent_data，保留长期执行状态及�
 
 ## 批量控制状态读取
 
-`execution.states` 接受至多 500 个 `execution_id` 到提交 `actor` 的映射，只为匹配提交者的执行返回状态。返回 `execution_id`、`status` 和 `scheduler.cancel_requested`；排队执行还返回 `queue_reason`。缺失或提交者不匹配的执行不返回。服务批量读取容量、会话绑定、额度和发送间隔，不加载提示词、结果正文或事件，也不计算完整队列排名。
+`execution.states` 接受至多 500 个 `execution_id` 到提交 `actor` 的映射，只为匹配提交者的执行返回状态。返回 `execution_id`、`status` 和 `scheduler.cancel_requested`；排队执行还返回 `queue_reason`。缺失或提交者不匹配的执行不返回。服务批量读取容量、会话绑定和发送间隔，不加载提示词、结果正文或事件，也不计算完整队列排名。
 
 输入控制与设置控制共用持久提交路径，统一校验幂等内容、支持能力、执行状态和精确轮次。状态批量查询与领取复用同一准入判断；完整快照另行计算队列位置。长期模型输入输出以 AgentData 为准，调度器清理不删除模型历史。
 

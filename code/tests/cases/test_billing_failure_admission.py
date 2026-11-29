@@ -1,4 +1,7 @@
-"""Billing failures must not become inference failures or implicit zero balances."""
+"""Billing failures must not become inference failures or implicit zero balances.
+
+:module: platform.core
+"""
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,7 +59,7 @@ def test_failed_billing_http_keeps_healthy_api_dispatchable(scheduler, monkeypat
         assert projected["balance"]["amount"] is None
         assert "private upstream diagnostic" not in json.dumps(projected)
         assert "fixture-key" not in json.dumps(projected)
-        assert not state(scheduler, "cny")["automatic_paused"]
+        assert state(scheduler, "cny")["remaining"] is None
         request = submit(scheduler, "cny")
         assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
     finally:

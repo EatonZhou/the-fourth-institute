@@ -115,7 +115,7 @@ def test_legacy_bound_api_reprepares_old_codex_input(pending):
     assert state["state"] != "cancelled"
 
 
-def test_unknown_automatic_quota_keeps_original_input_pending(pending, monkeypatch):
+def test_missing_compatible_account_keeps_original_input_pending(pending, monkeypatch):
     from management_portal.execution.accounts import DefaultAccountUnavailable
     record = pending
     before = deepcopy(resident_execution_work.read(record))

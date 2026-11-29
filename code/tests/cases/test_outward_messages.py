@@ -529,7 +529,29 @@ def _with_uploads(text, *uploads):
     return parts
 
 
-def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(delivery_resident, monkeypatch,
+def _familize_member(lineage_id, member_id, title):
+    family = run("Familize", {
+        "lineage_id": lineage_id, "resident_ids": [member_id], "title": title,
+    }).raise_for_error()
+    return family["facade_resident_id"]
+
+
+@pytest.fixture
+def upload_source(delivery_resident):
+    member = delivery_resident["resident_id"]
+    return member, _familize_member(delivery_resident["lineage_id"], member, "Source family")
+
+
+@pytest.fixture
+def nested_upload_route(upload_source):
+    worker = _register("Worker")
+    lineage = worker["lineage_id"]
+    inner = _familize_member(lineage, worker["resident_id"], "Inner family")
+    outer = _familize_member(lineage, inner, "Outer family")
+    return (*upload_source, outer, inner, worker["resident_id"])
+
+
+def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(upload_source, monkeypatch,
                                                                                 tmp_path, permissions):
     """Family 以门面对外发的消息按成员本人的权限核对附件
 
@@ -548,11 +570,8 @@ def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(
     from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 
     monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
-    member = delivery_resident["resident_id"]
-    facade = _register("Family 门面")["resident_id"]
+    member, facade = upload_source
     outsider = _register("外部协作者")["resident_id"]
-    monkeypatch.setattr(outward_messages, "speaking_identity",
-                        lambda sender, recipient: facade if sender == member else sender)
     permissions.place(Fact("resident", outsider))
     permissions.grant(member, outsider, "@contributor")
     image = _upload("shot.png", "image/png", PNG, owner=member)
@@ -570,8 +589,9 @@ def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(
     assert open(job["input_media"][0]["source"], "rb").read() == PNG
     from management_portal.society_service.resident_execution_domain import _prepare_resident_prompt
     job = _prepare_resident_prompt(_find_resident(outsider), job)
-    assert f"/{notes}/payload]" in job["actual_sent_prompt"]
-    assert (tmp_path / "uploads" / notes / "payload").read_bytes() == b"steps to reproduce"
+    file_path = tmp_path / "uploads" / notes / "files" / "notes.txt"
+    assert f"{file_path}]" in job["actual_sent_prompt"]
+    assert file_path.read_bytes() == b"steps to reproduce"
 
     for owner in (facade, "sample_admin"):
         foreign = _upload("other.png", "image/png", PNG, owner=owner)
@@ -584,7 +604,7 @@ def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(
 @pytest.mark.parametrize("mutation", ["none", "file", "revoked", "foreign-upload", "changed-original",
                                      "deleted-original", "cancelled-original", "unlinked", "target-removed",
                                      "changed-author"])
-def test_an_upload_crosses_real_nested_family_relays(delivery_resident, monkeypatch, tmp_path, permissions, mutation):
+def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkeypatch, tmp_path, permissions, mutation):
     """A checked upload follows two persisted Family relays without changing its owner."""
     from copy import deepcopy
     from management_portal.society_service import resident_message_contract
@@ -592,13 +612,7 @@ def test_an_upload_crosses_real_nested_family_relays(delivery_resident, monkeypa
 
     monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": []}))
-    uploader = delivery_resident["resident_id"]
-    sender, outer, inner, worker = [_register(name)["resident_id"] for name in
-                                  ("Source facade", "Outer facade", "Inner facade", "Worker")]
-    for rid, fid, role in ((sender, "fbi_uploadsrc", "facade"), (uploader, "fbi_uploadsrc", "member"),
-                           (outer, "fbi_uploadout", "facade"), (inner, "fbi_uploadout", "member"),
-                           (inner, "fbi_uploadin", "facade"), (worker, "fbi_uploadin", "member")):
-        set_role(rid, family_id=fid, role=role, actor="sample_admin")
+    uploader, sender, outer, inner, worker = nested_upload_route
     permissions.place(Fact("resident", outer))
     permissions.place(Fact("resident", inner))
     permissions.grant(uploader, outer, "@contributor")
@@ -614,16 +628,24 @@ def test_an_upload_crosses_real_nested_family_relays(delivery_resident, monkeypa
     original = repo.message(outer, sent["message_id"])
     assert original["author_id"] == sender
     assert original["origin"]["initiated_by"]["id"] == uploader
-    first = run("RelayFamilyMessage", {"resident_id": outer, "message_id": sent["message_id"],
+    first = run("RelayMessage", {"resident_id": outer, "message_id": sent["message_id"],
                                       "member_id": inner}, actor="sample_admin").raise_for_error()
     assert family_facade.relay_source_of(inner, first["message_id"]) == (outer, sent["message_id"])
     inner_message = repo.message(inner, first["message_id"])
     # The router remains the real initiator. Its operation is not the upload authority.
     assert inner_message["origin"]["initiated_by"]["id"] == "sample_admin"
-    if mutation == "revoked":
-        speaks_for = family_facade.speaks_for
-        monkeypatch.setattr(family_facade, "speaks_for", lambda facade, member:
-                            False if (facade, member) == (sender, uploader) else speaks_for(facade, member))
+    if mutation in {"revoked", "target-removed"}:
+        from management_portal.society_service.resident_record_domain import find_resident
+
+        facade = sender if mutation == "revoked" else outer
+        permissions.place(Fact("resident", facade))
+        permissions.grant("roster-editor", facade, "@admin")
+        # Disband the source facade, or remove only the outer-to-inner delegation.
+        targets = [] if mutation == "revoked" else [
+            rid for rid in family_facade.relay_target_ids(find_resident(outer)) if rid != inner
+        ]
+        run("UpdateFacadeMembers", {"resident_id": facade, "member_ids": targets},
+            actor="roster-editor").raise_for_error()
     elif mutation in {"foreign-upload", "changed-original", "deleted-original", "changed-author"}:
         message = repo.message
         altered = deepcopy(inner_message if mutation == "foreign-upload" else original)
@@ -646,12 +668,8 @@ def test_an_upload_crosses_real_nested_family_relays(delivery_resident, monkeypa
         links = family_facade.relay_links
         monkeypatch.setattr(family_facade, "relay_links", lambda record:
                             {} if record["resident_id"] == outer else links(record))
-    elif mutation == "target-removed":
-        members = family_facade.family_member_ids
-        monkeypatch.setattr(family_facade, "family_member_ids", lambda record:
-                            set() if record["resident_id"] == outer else members(record))
     args = {"resident_id": inner, "message_id": first["message_id"], "member_id": worker}
-    receipt = run("RelayFamilyMessage", args, actor="sample_admin")
+    receipt = run("RelayMessage", args, actor="sample_admin")
     if mutation not in {"none", "file"}:
         assert receipt.status == "failed"
         assert receipt.error["code"] == "instruction.forbidden"
@@ -664,7 +682,7 @@ def test_an_upload_crosses_real_nested_family_relays(delivery_resident, monkeypa
     assert delivered["author_id"] == sender
     assert family_facade.relay_sources_of(worker, second["message_id"]) == [
         (inner, first["message_id"]), (outer, sent["message_id"])]
-    assert run("RelayFamilyMessage", args, actor="sample_admin").raise_for_error() == second
+    assert run("RelayMessage", args, actor="sample_admin").raise_for_error() == second
 
 
 def test_only_a_familys_message_out_has_its_facade_send_a_members_uploads(delivery_resident, monkeypatch, tmp_path,

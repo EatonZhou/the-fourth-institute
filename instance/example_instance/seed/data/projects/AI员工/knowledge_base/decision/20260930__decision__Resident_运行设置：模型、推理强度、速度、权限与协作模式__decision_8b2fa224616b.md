@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 65
+  number: 67
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-29T06:29:58Z"
+  updated_at: "2026-11-29T17:45:18Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -55,7 +55,7 @@ links:
 
 每个 Resident 通过统一设置 owner 保存下一轮使用的模型、推理强度、速度、Provider 权限、协作模式，以及能力与 Prompt 配置。用户从聊天运行摘要或 Resident/Family 设置入口进入同一张运行设置面板，在一页内选择账号和修改运行参数；Agent 通过 GetResidentSettings 与 UpdateResidentSettings 读写同一份有版本的设置（decision_d19b9909a674）。
 
-汇报主动性和质量通过同一设置接口读写，由 Society 拥有独立的 `reporting` 策略，不属于模型或 Harness 参数。
+汇报主动性和质量通过 `GetResidentSettings` 读取、`UpdateResidentReporting` 修改，由 Society 拥有独立的 `reporting` 策略和 `reporting_revision`，不属于模型或 Harness 参数；运行设置通过 `UpdateResidentSettings` 修改，使用独立的 `settings_revision`。
 
 统一规范入口为 decision_ccbb1cac24aa。本篇细化配置字段、能力目录、并发保存与生效时机；会话切换见 decision_c47a13e8b962，上下文装配见 decision_c616d197abbb，聊天区域见 decision_f560803947c6。保存参数、保存能力配置、切换账号和显式重新开始会话分别提交，不把它们混成一次保存。
 
@@ -253,7 +253,7 @@ Codex 开始新一轮时，Provider 适配器把协作模式、模型和推理�
 
 ## 汇报主动性、质量与可信请求标准提示
 
-`settings.reporting` 与 `changes.reporting` 使用完整对象 `{initiative, quality}`。主动性 `off|low|medium|high` 与质量 `low|medium|high` 独立设置。普通 Resident 未配置时使用 off/medium；所有 User 的真实个人 AMA 门面未配置时使用 medium/high。AMA 默认由 canonical personal owner、实际 Lineage leader/成员及 Family 门面关系只读计算，创建、GetResidentSettings、effective 与实际注入共用同一入口，不按标题或消息文本推断，不批量回填 NULL；显式保存的值保持不变。Society 保存 `resident_execution_configuration.reporting_json`，统一版本校验覆盖本次可读运行参数、汇报策略及是否已配置。非法值和未知字段拒绝；显式保存默认值同样记录为配置。页面保存冲突时保留草稿，回读最新值，由用户选择采用最新内容或按新版本重试，不静默覆盖。
+`GetResidentSettings` 在结果顶层返回 `reporting`；`UpdateResidentReporting` 接收完整对象 `{initiative, quality}` 与可选的 `expected_revision`（已读的 `reporting_revision`）。`UpdateResidentSettings.changes` 不接受 `reporting`。主动性 `off|low|medium|high` 与质量 `low|medium|high` 独立设置。普通 Resident 未配置时使用 off/medium；所有 User 的真实个人 AMA 门面未配置时使用 medium/high。AMA 默认由 canonical personal owner、实际 Lineage leader/成员及 Family 门面关系只读计算，创建、GetResidentSettings、effective 与实际注入共用同一入口，不按标题或消息文本推断，不批量回填 NULL；显式保存的值保持不变。Society 保存 `resident_execution_configuration.reporting_json`，汇报版本校验覆盖策略及是否已配置，运行参数使用独立版本，二者互不影响。非法值和未知字段拒绝；显式保存默认值同样记录为配置。页面保存冲突时保留草稿，回读最新值，由用户选择采用最新内容或按新版本重试，不静默覆盖。
 
 Family 门面拥有自身汇报策略。调用者只需门面 viewer/contributor 即可读取或保存该策略；Router 模型参数另按原有权限核验，不因策略授权而泄露。没有 Router 读取权限时返回可读的 reporting，并明确运行设置与 Prompt 注入观察 unavailable。`reporting_effective` 保存来源 Resident、resident/family_facade 来源类型、known/unknown、configured 与 next_input 生效说明，默认不能冒充显式配置。
 
@@ -265,11 +265,11 @@ off 的展示名称为“不开启”，在当前可信 effective 的标准 Prom
 
 Society 按可信 effective 策略选择 `society_service/prompt_templates/reporting/` 下 initiative_off/low/medium/high、quality_low/medium/high、enabled 和 unknown 九份标准模板。`resident_prompt_domain.reporting_instructions(record, job)` 统一物化正式 SystemInstructions 的 `reporting_policy` part（every_turn、prompt_prefix），pure 不关闭。首轮、后续轮、压缩后、设置切换及 Preview 使用相同物化入口；运行中追加输入也使用同一 helper，正式请求正文不重复拼接。off 只物化关闭模板，unknown 不推断开启；Home 只提供声明性协议、已核配置和指南引用，不硬拼档位正文或以本地默认冒充已核策略。开启状态提供统一作者入口，独立于 Home 前端上下文、可选消息外壳和输入隔离模式。提示从当前代码根定位 management_portal/static/home_explanation_authoring.md，同时给出同源 /static/home_explanation_authoring.md；该指南拥有解释创作标准及三篇参考。构建入口 scripts/build_explanation_package.py 显式接收本次 --quality、作者自己的 --resident-id、正式 Workspace 地址和 --task，保存固定包，high 经正式入口送检。已有固定包由 scripts/submit_explanation_review.py 送检和 --read 回读；代码根随实际运行部署解析，不依赖某个实例绝对路径或 Home 注入。提示只指向这些既有 owner，不复制其媒体实现，不增加身份或资源权限。
 
-汇报配置及可信请求的继承只控制标准 Prompt 的指导内容。Web、Report、Media、Authoring、CLI 及其读写/创作路径均不以 initiative/quality、effective 或 active context 作为业务准入；不提供 reporting_creation_allowed RPC 或 creation_allowed 策略门禁。实际资源权限、认证身份、负责者 proof、摘要、固定版本与 CAS 继续由原 owner 校验，读取已有成果仍按原 ACL。Prompt 指导不授予权限，也不替代这些校验。
+汇报配置及可信请求的继承只控制标准 Prompt 的指导内容。Web、Report、Media、Authoring、CLI 及其读写/创作路径均不以 initiative/quality、effective 或 active context 作为业务准入；不提供 reporting_creation_allowed RPC 或 creation_allowed 策略检查。实际资源权限、认证身份、负责者 proof、摘要、固定版本与 CAS 继续由原 owner 校验，读取已有成果仍按原 ACL。Prompt 指导不授予权限，也不替代这些校验。
 
 high 检查者须独立于作者，按理解任务实际打开、操作和核对固定成果。changes_requested 要求作者实际修改为新固定版并以 --previous-review-id 关联前轮复审，直到当前版本正式记录 passed；submitted、可打开或媒体 ready 不等于通过。取消时停止；缺权限、无法实际验证等原因保留 blocked，不伪称达标。页面通过不能替代用户所请求视频的独立成片检查。模板、媒体、固定版本和审查记录仍由各业务 owner 保存；提示已经送达只能证明作者获得了指导，不能证明模型遵循或作品通过。
 
-新增 nullable reporting_json 列由 Society 正式升级入口处理。未升级的读取按相应 Resident/真实 AMA 的计算默认及 configured=false 解释，无汇报字段的普通设置写入继续工作；显式保存汇报策略缺列时返回真实错误，不能声称配置成功。非法非空值不默认化。`scripts/migrate_resident_reporting.py` 默认事务预演回滚，`--apply` 才提交；使用初始化锁和有界锁等待，按本次增列需要的表、字段和类型核对，不依赖描述性 schema 标签相等。增列入口兼容旧库增列使用的 nullable TEXT 与新安装 owner 创建的 nullable JSONB；已有这两种合法列时不再 ALTER 或转换类型，不重写已有策略。其他类型或非空约束不满足本项列合同，明确拒绝。旧安装转换与新安装 seed 使用同一 owner 结构，实例特殊策略通过正式 UpdateResidentSettings 设置，不硬编码本站 AMA 身份。
+汇报策略的独立可空字段随 Resident 配置表一次建立，运行启动和读取不补列、不重写策略。未配置时读取相应 Resident 或真实个人 AMA 的计算默认，configured=false；非法非空值明确拒绝，不默认化。配置 owner 接受可空 JSON 文本列或 JSON 对象列的同一策略合同，已有合法列不因存储表示不同而转换。缺少实际写入字段时显式保存必须失败，不能声称成功。已有安装的结构转换由显式维护负责，预演回滚全部变更，提交保留原策略；结构冲突中止，不依赖描述性 schema 标签。实例特殊策略通过 UpdateResidentReporting 设置，使用独立 reporting_revision，不硬编码本站 AMA 身份。
 
 
 ### Family 内的审核职责

@@ -1,4 +1,7 @@
-""":importance: P1"""
+""":importance: P1
+
+:module: resident.identity
+"""
 import pytest
 
 from tests.cases.resident_execution_test_support import resident_record
@@ -105,9 +108,10 @@ def test_router_completion_preserves_request_reference_through_event_storage(res
         "event": path["input"], "arguments": {"members": MEMBERS, "steward": STEWARD, "threshold": 60},
         "packet": {"key": "route", "message": {"text": "arithmetic", "data": {
             "target": MEMBERS[0], "confidence": 99, "scope": "in"}}}, "endpoint": {},
-    }, {"RelayFamilyMessage": {"status": "relayed"}})
+    }, {"CheckRelayTarget": {"status": "ready"}, "RelayMessage": {"status": "relayed"}})
     assert outcome.status == "succeeded"
-    assert calls == [("RelayFamilyMessage", {
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
+    assert calls[1:] == [("RelayMessage", {
         "resident_id": FACADE, "message_id": MESSAGE_ID, "member_id": MEMBERS[0]})]
 
 

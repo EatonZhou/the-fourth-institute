@@ -1,6 +1,8 @@
-"""Stop a precise input while a sessionless Resident waits for quota.
+"""Stop a precise input after a sessionless Resident has accepted it.
 
 :importance: P1
+
+:module: resident.identity
 """
 from dataclasses import replace
 import time
@@ -75,7 +77,7 @@ def deliver(record, text):
     ))["message_id"]
 
 
-def wait_for_quota(record, scheduler):
+def submit_before_worker_claim(record, scheduler, *, expected_input_state="running"):
     job = resident_execution_work.read(record)
     request = replace(ExecutionRequest.new(
         actor="CASE-A", agent_id=record["resident_id"], prompt="isolated quota wait", service_type="agent_session", provider="codex", operation="create",
@@ -83,19 +85,19 @@ def wait_for_quota(record, scheduler):
     ), execution_id=job["execution_id"])
     scheduler.submit(request)
     snapshot = scheduler.snapshot(request.execution_id)
-    assert snapshot["scheduler"]["queue_reason"] == "quota_reserve"
+    assert snapshot["scheduler"]["queue_reason"] == "ready"
     resident_execution_work.bind_execution(job, execution_id=request.execution_id, now="2026-10-19T12:00:00Z")
     resident_execution_work.write(record, job, snapshot=snapshot)
     assert not resident_backend.record_session_id(record)
     repository = resident_conversation_stream.get_repository()
-    assert repository.input_state(record["resident_id"], job["user_message_id"])["state"] == "queued"
+    assert repository.input_state(record["resident_id"], job["user_message_id"])["state"] == expected_input_state
     return request.execution_id
 
 
 def test_new_resident_quota_stop_is_repeatable_and_keeps_following(sessionless):
     record, scheduler = sessionless
     first = deliver(record, "first input")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     following = deliver(record, "leave queued")
     assert resident_execution_work.read(record)["user_message_id"] == first
     for _ in range(2):
@@ -112,7 +114,7 @@ def test_new_resident_quota_stop_is_repeatable_and_keeps_following(sessionless):
 def test_manual_close_does_not_need_a_session_or_stop_quota_execution(sessionless):
     record, scheduler = sessionless
     first = deliver(record, "first input")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     for _ in range(2):
         receipt = resident_protocol.change_resident_state(record["resident_id"], "CASE-A", state_domain="intake", transition="close")
         assert receipt["intake_state"] == "closed"
@@ -127,10 +129,10 @@ def test_manual_close_does_not_need_a_session_or_stop_quota_execution(sessionles
 def test_isa_cancel_stops_submitted_quota_waiting_bootstrap(sessionless):
     record, scheduler = sessionless
     first = deliver(record, "first input")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     following = deliver(record, "preserve following")
     repository = resident_conversation_stream.get_repository()
-    assert repository.input_state(record["resident_id"], first)["state"] == "queued"
+    assert repository.input_state(record["resident_id"], first)["state"] == "running"
     for _ in range(2):
         result = instruction("CancelInput", record, message_id=first)
         assert result.status == "committed", result.error
@@ -147,11 +149,13 @@ def test_isa_cancel_stops_submitted_quota_waiting_bootstrap(sessionless):
 def test_isa_manual_close_without_session_preserves_quota_waiting_input(sessionless):
     record, scheduler = sessionless
     first = deliver(record, "first input")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     for _ in range(2):
-        result = instruction("SetIntakeOpen", record, open=False)
+        result = run("SetIntakeOpen", {"resident_ids": [record["resident_id"]], "open": False}, actor="CASE-A", key=uuid.uuid4().hex)
         assert result.status == "committed", result.error
-        assert result.result["current"] == "closed"
+        assert result.result["failed"] == []
+        assert result.result["changed_resident_ids"] + result.result["unchanged_resident_ids"] == [record["resident_id"]]
+        assert resident_record_domain.find_resident(record["resident_id"])["intake_open"] is False
     job = resident_execution_work.read(record)
     assert job["user_message_id"] == first
     assert not job.get("stop_requested_at")
@@ -162,7 +166,7 @@ def test_isa_manual_close_without_session_preserves_quota_waiting_input(sessionl
 def test_isa_cancel_waiting_input_leaves_current_quota_execution_alone(sessionless):
     record, scheduler = sessionless
     first = deliver(record, "quota wait")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     target = deliver(record, "withdraw only me")
     following = deliver(record, "preserve me")
     for _ in range(2):
@@ -185,7 +189,7 @@ def test_isa_finished_input_preserves_result_and_new_work(sessionless, state):
         resident_input_queue_domain.build_message("user", "finished input", "CASE-A", message_id=target))
     repository.set_input_state(record["resident_id"], target, state)
     first = deliver(record, "new work")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     original = repository.input_state(record["resident_id"], target)
     for _ in range(2):
         result = instruction("CancelInput", record, message_id=target)
@@ -201,7 +205,7 @@ def test_isa_finished_input_preserves_result_and_new_work(sessionless, state):
 def test_isa_unauthorized_cancellation_does_not_write_stop_intent(sessionless, permissions):
     record, scheduler = sessionless
     target = deliver(record, "quota wait")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     permissions.users("CASE-A", "intruder")
     permissions.place(Fact("resident", record["resident_id"]))
     permissions.grant("CASE-A", record["resident_id"], "@admin")
@@ -215,7 +219,7 @@ def test_isa_unauthorized_cancellation_does_not_write_stop_intent(sessionless, p
 def test_isa_missing_input_is_not_reported_as_cancelled(sessionless):
     record, scheduler = sessionless
     target = deliver(record, "quota wait")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     result = instruction("CancelInput", record, message_id="msg_" + uuid.uuid4().hex)
     assert result.status == "failed"
     assert result.error["code"] == "instruction.not_found"
@@ -227,7 +231,7 @@ def test_isa_missing_input_is_not_reported_as_cancelled(sessionless):
 def test_cancel_does_not_swallow_queue_error_without_owner_change(sessionless, monkeypatch):
     record, scheduler = sessionless
     deliver(record, "quota wait")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     target = deliver(record, "still held in queue")
     before = resident_execution_work.read(record)
 
@@ -246,7 +250,7 @@ def test_cancel_does_not_swallow_queue_error_without_owner_change(sessionless, m
 def test_nested_family_cancel_resolves_member_owner_under_quota(sessionless, waiting):
     record, scheduler = sessionless
     first = deliver(record, "current quota wait")
-    execution_id = wait_for_quota(record, scheduler)
+    execution_id = submit_before_worker_claim(record, scheduler)
     target = deliver(record, "waiting target") if waiting else first
     following = deliver(record, "preserve following")
     facades = []
@@ -259,6 +263,11 @@ def test_nested_family_cancel_resolves_member_owner_under_quota(sessionless, wai
         set_role(facade_id, family_id=f"fbi_00000000000{index}", actor="CASE-A")
         facades.append(resident_record_domain.find_resident(facade_id))
     outer, inner = facades
+    from management_portal.society_service import facade_members
+    from management_portal.society_service.state_store import get_lineage_data_store
+    store = get_lineage_data_store()
+    store.database.write(lambda c: facade_members.replace(c, outer["resident_id"], [inner["resident_id"]]))
+    store.database.write(lambda c: facade_members.replace(c, inner["resident_id"], [record["resident_id"]]))
     outer_message = deliver(outer, "outer request")
     inner_message = deliver(inner, "inner request")
     family_facade.complete_relay((inner["resident_id"], inner_message), record["resident_id"], target)
@@ -281,10 +290,10 @@ def test_nested_family_cancel_resolves_member_owner_under_quota(sessionless, wai
 
 
 def test_cancel_input_rechecks_owner_when_queued_input_is_promoted(sessionless, monkeypatch):
-    """A queue-to-current handoff can keep the input queued under quota protection."""
+    """A promoted input may still have its queued receipt during cancellation."""
     record, scheduler = sessionless
     first = deliver(record, "prior input")
-    wait_for_quota(record, scheduler)
+    submit_before_worker_claim(record, scheduler)
     target = deliver(record, "cancel this input")
     following = deliver(record, "preserve this input")
     assert resident_execution_work.read(record)["user_message_id"] == first
@@ -298,7 +307,7 @@ def test_cancel_input_rechecks_owner_when_queued_input_is_promoted(sessionless, 
         resident_conversation_stream.get_repository().set_input_state(resident_id, first, "completed")
         resident_execution_work.promote_queue_item(job, queue.pop(0), queue, "2026-10-19T12:00:00Z")
         resident_execution_work.write(record, job)
-        execution_ids.append(wait_for_quota(record, scheduler))
+        execution_ids.append(submit_before_worker_claim(record, scheduler, expected_input_state="queued"))
         return cancel_queue(resident_id, actor, message_id)
 
     monkeypatch.setattr(resident_protocol, "cancel_resident_queue_item", promote_before_cancel)
