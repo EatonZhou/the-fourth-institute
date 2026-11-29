@@ -9,28 +9,25 @@ from .resident_capability_settings import desired_capability_config
 
 def tool_settings_projection(settings: Mapping[str, Any]) -> dict:
     """Resolve presentation metadata without opening a configured mount."""
-    from management_portal.resources.tool_store import get_tool, get_tool_by_key
+    from management_portal.resources.tool_store import get_tools, get_tool_by_key
 
     builtin = get_tool_by_key("portal:hatg_instruction")
-    missing = []
-    for selection in desired_capability_config(settings)["tools"]:
-        try:
-            get_tool(selection["ref"])
-        except KeyError:
-            missing.append(selection["ref"])
+    refs = [selection["ref"] for selection in desired_capability_config(settings)["tools"]]
+    records = get_tools(refs)
+    missing = [ref for ref in refs if ref not in records]
     return {"always_provided_tools": [{"ref": builtin["resource_id"], "name": builtin["title"]}],
             "missing_tool_refs": missing}
 
 
 def validate_selected_tools(selections, previous):
-    from management_portal.resources.tool_store import get_tool
+    from management_portal.resources.tool_store import get_tools
 
     existing = {entry["ref"]: entry for entry in previous}
+    records = get_tools(entry["ref"] for entry in selections)
     for entry in selections:
         ref = entry["ref"]
-        try:
-            record = get_tool(ref)
-        except KeyError:
+        record = records.get(ref)
+        if record is None:
             if existing.get(ref) == entry:
                 continue
             raise ValueError(f"Tool no longer exists: {ref}") from None

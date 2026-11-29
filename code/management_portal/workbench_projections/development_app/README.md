@@ -80,7 +80,7 @@ SPEC.md、IMPROVE.md 分别独立选择，替代附带文档中的“规范索�
 
 Workspace 基础支持固定包含，通用类型区不提供独立选择。每个已选 Lineage（包括投影依赖带入的 Lineage）展开“工作区与文件”，统一作用于全部 Resident。`lineages[].workspace` 保存 `own_outputs`（null/true/false：未设置/带出/不带自有成果）、`extra_bindings`（unset/exclude/all/partial：未设置/不带额外绑定/全部内容/部分内容）、`extra_scope` 部分范围原文和 `exclusions` 排除说明原文。初始未设置，不推断全带；切换范围选项保留文字，部分范围仅在 partial 时应用。`history` 独立控制上下文与经历。投影重新核实关联时保留已选 Lineage 的文件设置。
 
-基础 Resident Folder 文件（resident.md、diary.md、workspaces.md 等）与自有 workspace/ 目录、必要登记和绑定必带，排除范围不能移除它们。本地缓存和源凭据不带。任务要求在发行数据库移除未带出的额外绑定，安装路径映射后生成一致的 workspaces.md，源数据不变，共享 Workspace 去重。旧 resource_types 中的 workspace 类型、实例和说明原样转为 `pending_workspace_selections`，在 Society 的“Workspace 范围待核对”中可见，保存与任务原文保留，用户可明确移除；不会转成独立导出项或自动扩大项目及文件选择。页面只记录范围和任务语义，文件导出、数据库处理与安装器由后续执行能力承担。
+基础 Resident Folder 文件（resident.md、workspaces.md 等）与自有 workspace/ 目录、必要登记和绑定必带，排除范围不能移除它们。本地缓存和源凭据不带。任务要求在发行数据库移除未带出的额外绑定，安装路径映射后生成一致的 workspaces.md，源数据不变，共享 Workspace 去重。旧 resource_types 中的 workspace 类型、实例和说明原样转为 `pending_workspace_selections`，在 Society 的“Workspace 范围待核对”中可见，保存与任务原文保留，用户可明确移除；不会转成独立导出项或自动扩大项目及文件选择。页面只记录范围和任务语义，文件导出、数据库处理与安装器由后续执行能力承担。
 
 用户可命名保存多个配置、加载修改及另存。配置使用稳定 config_id 和修订；每次主动“发布”或“完整发布测试”创建独立 run_id 和不可变配置快照，版本名称不作为去重键。同次网络重试沿用持久化的原 run_id/payload，不因再次点击刷新创建新运行。配置/运行由唯一发布后端持久化，投影 state 保留当前编辑草稿、选中身份及待核实请求。页面通过宿主发布服务桥读写，不直接联网。完整测试的 TAU 验证开关与发行是否带出 TAU 功能独立；监督 Resident、阶段、产物、实例 URL 与失败/缺配置状态取自实际运行记录，受理、脚本 exit0 和 installed 都不表示完整测试成功。
 
@@ -118,7 +118,7 @@ CSS/SVG 使用公共主题变量和 currentColor。Canvas/WebGL 需要区域重�
 
 ## 区域合同
 
-投影读取侧的格式校验由 `src/shared/format-tags.js` 统一提供。`schemaMatches(actual, expected)` 的 expected 必须为完整 `tfi.<tag>.vN`，actual 仅按完整字符串精确匹配；历史前缀即使通过额外参数传入也不接受。`configuration` 固定返回空 `format_namespaces`，共享生命周期不读取它。各读取器只接受自身明确支持的格式版本，已有 canonical v1/v2 的版本语义保持不变。各区域其余字段、原始 schema 绑定关系及摘要校验不变。新页面定义、Execution 本地视图状态和组装的指令教学内容输出 `tfi`；读取不迁移存量状态、持久 ID 或历史内容。不同文档之间要求相等的 schema 仍按原字符串比较，不归一化标签后重算历史摘要。目录、地图、绑定和 registry 的冻结原文保持各自身份。测试使用 `archive.` 验证拒绝；仓库里的脱敏 fixture 是重新生成摘要与引用的隔离副本，不充当生产批次。
+投影读取按当前文档的字段、对象身份和引用关系验证结构。格式名与版本仅为描述标签，不决定文档或视图状态是否可读；`configuration.format_namespaces` 不参与读取。目录、地图、绑定和 registry 的冻结原文及其摘要仍按原始字节核验，不重算历史摘要来掩盖引用不一致。视图恢复验证实际状态及所指对象，读取不迁移持久 ID 或历史内容。
 
 `src/architecture`、`src/progress`、`src/evolution` 各自的 `index.js` 导出 `mount(root, context)`，可以返回 Promise。返回的运行对象可提供 `show()`、`hide()` 和 `destroy()`；unmount 通过 destroy 表达，不另导出卸载函数。首次挂载后按实际可见性调用 show/hide；隐藏保留实例；退出页面销毁。异步挂载完成时若页面已经销毁，立即销毁晚到对象。
 

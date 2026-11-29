@@ -31,6 +31,15 @@ def get_tool(resource_id):
     return record
 
 
+def get_tools(resource_ids):
+    """Read the requested Tool records together, after validating every ref."""
+    ids = list(resource_ids)
+    registry = get_resource_type_registry()
+    for resource_id in ids:
+        registry.validate(resource_id, "tool")
+    return get_registry_store().get_many(COLLECTION, ids)
+
+
 def get_tool_by_key(tool_key):
     store = get_registry_store()
     store._ensure()

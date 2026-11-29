@@ -29,10 +29,10 @@ def test_reject_invalid_tool_configuration(raw):
 
 def test_projection_reports_deleted_selection_and_preserves_config(monkeypatch):
     monkeypatch.setattr(tool_store, 'get_tool_by_key', lambda key: {'resource_id': HATG, 'title': 'hatg_instruction'})
-    def missing(ref):
-        assert ref == TOOL
-        raise KeyError(ref)
-    monkeypatch.setattr(tool_store, 'get_tool', missing)
+    def missing(refs):
+        assert list(refs) == [TOOL]
+        return {}
+    monkeypatch.setattr(tool_store, 'get_tools', missing)
     settings = {'capability_config': {'tools': [{'ref': TOOL}], 'skills': []}}
     assert tool_settings_projection(settings) == {
         'always_provided_tools': [{'ref': HATG, 'name': 'hatg_instruction'}], 'missing_tool_refs': [TOOL]}
@@ -71,3 +71,47 @@ def test_isa_reads_actual_target_and_omits_schema(monkeypatch, target):
     else:
         assert result["settings"] == {}
         assert result["always_provided_tools"] == []
+
+
+def test_projection_batches_tool_reads_and_refreshes_missing_refs(monkeypatch):
+    from management_common.postgres_database import PostgresConnection
+    from management_portal.resources.registry_store import get_registry_store
+    from management_portal.execution.resident_tool_settings_projection import validate_selected_tools
+
+    store = get_registry_store()
+    refs = [f'tool_{i:012x}' for i in range(100, 108)]
+    with store.writer(tool_store.COLLECTION) as writer:
+        writer.put(tool_store.COLLECTION, HATG,
+                   {'resource_id': HATG, 'title': 'hatg_instruction', 'tool_key': 'portal:hatg_instruction'})
+        for ref in refs:
+            writer.put(tool_store.COLLECTION, ref, {'resource_id': ref, 'title': ref, 'mount': {'type': 'portal'}})
+    queries = []
+    execute = PostgresConnection.execute
+    def counted(self, statement, parameters=None, **kwargs):
+        if str(statement).lstrip().upper().startswith('SELECT'):
+            queries.append(str(statement))
+        return execute(self, statement, parameters, **kwargs)
+    monkeypatch.setattr(PostgresConnection, 'execute', counted)
+    counts = []
+    for size in (0, 1, 8):
+        queries.clear()
+        result = tool_settings_projection({'capability_config': {'tools': [{'ref': r} for r in refs[:size]]}})
+        assert result['missing_tool_refs'] == []
+        counts.append(len(queries))
+    assert counts == [1, 2, 2]
+    print('TOOL_SELECT_BUDGET', counts)
+    missing = ['tool_999999999999', 'tool_888888888888']
+    selected = [{'ref': ref} for ref in [missing[0], refs[0], missing[1]]]
+    # The capability owner publishes selections in canonical ref order.
+    assert tool_settings_projection({'capability_config': {'tools': selected}})['missing_tool_refs'] == [missing[1], missing[0]]
+    validate_selected_tools(selected, selected)
+    with pytest.raises(ValueError, match='no longer exists'):
+        validate_selected_tools(selected, [])
+    with pytest.raises(ValueError, match='Only MCP'):
+        validate_selected_tools([{'ref': refs[0], 'capabilities': []}], [])
+    with pytest.raises(ValueError, match='always provided'):
+        validate_selected_tools([{'ref': HATG}], [])
+    queries.clear()
+    with pytest.raises(ValueError):
+        tool_store.get_tools([refs[0], 'resident_123456789abc'])
+    assert not queries
