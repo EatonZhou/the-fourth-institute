@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-04'
 version:
-  number: 48
+  number: 49
   created_at: "2026-11-04"
   created_by:
     user: ""
     agent: "resident_37dd0dcc31bf"
-  updated_at: "2026-11-28T19:17:53Z"
+  updated_at: "2026-11-29T05:31:12Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -123,7 +123,7 @@ HTML 汇报页面
 
 展示控制至少表达目标对象、视图用途、需要聚焦的位置、关联对话请求和结果版本。展示意图由当前个人门面对话的结构化结果传递，不增加独立的业务指令或事实服务。
 
-对话提交时附带本次展示请求标识；门面在 `portal-home-display` JSON 围栏中返回 `portal-home-display/v1` 协议、`request_id`、递增 `version`、`action`、`view` 和 `target`。容器仅接收当前对话中与已提交请求匹配的 Agent 输出，对动作、视图和领域目标做白名单校验。结果只声明展示意图，不执行返回的 HTML 或脚本。发送失败的请求不能消费后续成功提交的确认。
+对话提交时附带本次展示请求标识；门面在 `portal-home-display` JSON 围栏中返回 `request_id`、递增 `version`、`action`、`view` 和 `target`。可选的 `protocol` 字段只作描述，不参与解析和接收判定。`version` 是同一请求内用于拒绝重复及乱序结果的序号，须为正整数，不是协议格式版本。容器仅接收当前对话中与已提交请求匹配的 Agent 输出，对动作、视图和领域目标做白名单校验。结果只声明展示意图，不执行返回的 HTML 或脚本。发送失败的请求不能消费后续成功提交的确认。
 
 展示协议是容器与对话之间的内部数据，不能把其 JSON、请求标识或目标字段作为聊天正文直接展示。共享 Chat Workspace 在 Home、Society 等宿主中，将有效 Agent 展示结果呈现为明确命名、可用键盘操作的紧凑动作，例如“预览幻灯片”“查看汇报”或“打开研究地图”，点击后由共享 Preview 的展示职责打开对象。普通 Markdown 代码、用户粘贴的代码不转换成展示操作；未完成、无效或不支持的协议不能执行。协议识别和校验只有一个共享职责，Chat 拥有消息动作的呈现与手动打开，Preview 拥有成果类型的呈现、读取和生命周期。Home 组合这两个组件，仅拥有双栏布局、自动展示准入、固定和历史等容器状态，不保留另一套消息按钮或内容渲染实现。
 

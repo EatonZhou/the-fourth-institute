@@ -41,7 +41,7 @@
     if (!block?.complete || block.info !== "portal-home-display" || block.source.length > 8192) return null;
     try {
       const value = JSON.parse(block.source);
-      if (!value || value.protocol !== "portal-home-display/v1" || typeof value.request_id !== "string"
+      if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.request_id !== "string"
         || !value.request_id.trim() || value.request_id.length > 200 || /[\x00-\x1f]/.test(value.request_id)
         || !Number.isSafeInteger(value.version) || value.version < 1) return null;
       const intent = normalizeIntent(value);

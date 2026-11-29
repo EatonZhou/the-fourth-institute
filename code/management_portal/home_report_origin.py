@@ -39,7 +39,7 @@ def verified_source(actor, context, origin_key, target, *, read=None):
     if len(block.content)>8192 or not re.fullmatch(r' {0,3}'+re.escape(block.markup[0])+'{'+str(len(block.markup))+r',}[ \t]*',closing):
         raise ValueError('展示指令必须是完整围栏')
     value=json.loads(block.content)
-    if not isinstance(value,dict) or value.get('protocol')!='portal-home-display/v1' or value.get('view')!='report' or value.get('action','open') not in {'open','generate','focus'}:
+    if not isinstance(value,dict) or value.get('view')!='report' or value.get('action','open') not in {'open','generate','focus'}:
         raise ValueError('原消息不是正式报告展示指令')
     if not isinstance(value.get('request_id'),str) or not value['request_id'].strip() or len(value['request_id'])>200 or re.search(r'[\x00-\x1f]',value['request_id']):
         raise ValueError('展示请求身份无效')

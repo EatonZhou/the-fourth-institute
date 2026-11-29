@@ -306,6 +306,21 @@ def test_cancelled_media_cannot_be_published_by_a_late_renderer(reports,auditing
     with pytest.raises(FileNotFoundError):media.file(RID,1,'video.mp4','alice',quality='low')
 
 
+@pytest.mark.parametrize('label', [None, 'another-format-label', {'description': 'uninterpreted'}])
+def test_formal_author_source_uses_fields_not_protocol_label(reports, auditing, label):
+    from management_portal.home_report_origin import verified_source
+    store, state = reports
+    value = {'request_id': 'formal-request', 'version': 1, **INTENT}
+    if label is not None:
+        value['protocol'] = label
+    state['origin_text'] = '```portal-home-display\n' + json.dumps(value) + '\n```'
+    assert verified_source('alice', ORIGIN, KEY, TARGET, read=store.read)['resident_id'] == RESPONSIBLE
+    value['request_id'] = ''
+    state['origin_text'] = '```portal-home-display\n' + json.dumps(value) + '\n```'
+    with pytest.raises(ValueError, match='身份无效'):
+        verified_source('alice', ORIGIN, KEY, TARGET, read=store.read)
+
+
 def test_formal_author_source_rejects_user_code_wrong_key_and_changed_message(reports,auditing):
     from management_portal.home_report_origin import verified_source
     store,state=reports

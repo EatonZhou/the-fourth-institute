@@ -71,8 +71,15 @@ const results = text => api.results([{role:'assistant',message_id:'new',content_
 for (const literal of ['````markdown\n'+fenced+'\n````', '~~~markdown\n'+fenced+'\n~~~', fenced.split('\n').map(l=>'> '+l).join('\n'), fenced.split('\n').map(l=>'    '+l).join('\n'), '$$\n'+fenced+'\n$$', fenced.slice(0,-3)]) {
   assert.equal(results(literal).length,0,'examples and incomplete blocks cannot execute');
 }
-for (const invalid of [null, [], {...response(request),protocol:'portal-home-display/v2'}, {...response(request),version:0}, {...response(request),target:{kind:'task',id:'task_0123456789ab'}}, {...response(request),request_id:''}]) {
+for (const invalid of [null, [], {...response(request),version:0}, {...response(request),target:{kind:'task',id:'task_0123456789ab'}}, {...response(request),request_id:''}]) {
   assert.equal(results('```portal-home-display\n'+JSON.stringify(invalid)+'\n```').length,0);
+}
+for (const protocol of [undefined, null, 'another-format-label', {description:'uninterpreted'}]) {
+  const result={...response('label-test'),protocol};
+  assert.equal(results('```portal-home-display\n'+JSON.stringify(result)+'\n```').length,1);
+  const isolated=api.create({uuid:()=> 'label-test'});isolated.acknowledge(isolated.issue(residentId),residentId);
+  assert.equal(isolated.accept(result,{residentId,messageId:'label-message'}).present,true);
+  assert.equal(isolated.accept(result,{residentId,messageId:'label-message'}),null,'result sequence still rejects a duplicate');
 }
 assert.equal(results(fenced+'\n\n'+fenced).length,2,'each historical directive remains distinct');
 assert.equal(results('```portal-home-display\n'+JSON.stringify({...response(request),target:{kind:'report',id:'report_0123456789ab'}})+'\n```').length,0,'chat report references require a fixed revision');

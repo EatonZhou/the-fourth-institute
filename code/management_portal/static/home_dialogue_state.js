@@ -20,7 +20,7 @@
     function accept(value, { residentId, messageId, dirty = false } = {}) {
       const request = requests.get(value?.request_id);
       if (!request || !request.acknowledged || request.residentId !== residentId || request.baseline.has(messageId)
-        || value.protocol !== "portal-home-display/v1" || !Number.isSafeInteger(value.version) || value.version <= request.version) return null;
+        || !Number.isSafeInteger(value.version) || value.version <= request.version) return null;
       const intent = normalizeIntent(value);
       request.version = value.version;
       return { intent, present: request.id === latest && request.epoch === epoch && !pinned && !dirty };
