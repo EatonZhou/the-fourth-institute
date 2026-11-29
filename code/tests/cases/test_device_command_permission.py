@@ -1,7 +1,8 @@
 """RunDeviceCommand is judged by the permission scheme (decision_600ae27b0538, decision_d397f2d99f89).
 
-SSH to a device is not a permission operation: the default scheme exempts
-RunDeviceCommand, so every Resident and User runs commands on every device;
+The default scheme lets every principal use every device through the "使用设备"
+A node, so the check stays silent until a deny entry withdraws a device.  A
+Resident's own ``ssh`` asks the same question through AuthorizeSshHost;
 saving or deleting the device's SSH credential still needs its admin.
 
 
@@ -31,26 +32,47 @@ def run(monkeypatch, permissions):
     return run
 
 
-def test_scheme_exempts_device_commands(permissions):
-    """默认方案中 RunDeviceCommand 免检，不再有“使用设备”节点；凭据增删仍要设备 admin"""
+def test_scheme_declares_use_device_for_everyone(permissions):
+    """默认方案恢复“使用设备”节点，全员对“共享”放行；AuthorizeSshHost 免检，凭据增删仍要设备 admin"""
     from management_portal.permission_system.scheme.repository import builtin_documents
 
     document = builtin_documents()['default']
-    assert '@use_device' not in {node['id'] for node in document['trees']['A']['nodes']}
-    assert document['instructions']['RunDeviceCommand'] == {'a': '@free'}
-    assert document['instructions']['CheckDeviceSsh'] == {'a': '@viewer'}
+    nodes = {node['id']: node for node in document['trees']['A']['nodes']}
+    assert nodes['@use_device']['parent'] == '@contributor'
+    assert document['instructions']['RunDeviceCommand'] == {'a': '@use_device'}
+    assert document['instructions']['AuthorizeSshHost'] == {'a': '@free', 'r': '@portal'}
     assert document['instructions']['UpdateDeviceSshCredential'] == {'a': '@admin'}
-    assert document['instructions']['DeleteDeviceSshCredential'] == {'a': '@admin'}
+    rule = next(entry for entry in document['entries'] if entry['a'] == '@use_device')
+    assert (rule['effect'], rule['p'], rule['r']) == ('permit', '@principals', '@shared')
 
 
-def test_every_principal_uses_every_device(permissions, run):
-    """Resident 与一般用户都能在任一设备上执行命令，但不能保存或删除 SSH 凭据"""
+def test_every_principal_uses_every_device_until_denied(permissions, run):
+    """Resident 与一般用户默认都能在任一设备上执行命令；deny 收回一台设备"""
     permissions.users('member_user')
     service = ResourceService()
     for actor in (ACTOR, 'member_user'):
         for device in (DEVICE, OTHER_DEVICE):
             assert service.run_device_command(device, 'true', actor=actor)['exit_code'] == 0
-            assert permission_system.allows(actor, 'RunDeviceCommand', {'resource_id': device})
     assert run.call_count == 4
+    permissions.deny(ACTOR, DEVICE, '@use_device')
+    with pytest.raises(PermissionError):
+        service.run_device_command(DEVICE, 'true', actor=ACTOR)
     for instruction in ('UpdateDeviceSshCredential', 'DeleteDeviceSshCredential'):
         assert not permission_system.allows(ACTOR, instruction, {'resource_id': DEVICE})
+
+
+def test_ssh_host_is_judged_by_the_device_it_names(permissions, run, monkeypatch):
+    """AuthorizeSshHost 按 ssh 别名或其解析出的主机名找到设备再判定；未登记的目标放行"""
+    from management_portal.resources.providers.device import authorize_ssh_host
+
+    monkeypatch.setattr(backend, 'load_device_records', lambda: [
+        {'device_id': DEVICE, 'access_methods': {'ssh': {'host': 'gpu-a', 'config_path': ''}}},
+        {'device_id': OTHER_DEVICE, 'access_methods': {}},
+    ])
+    monkeypatch.setattr(backend, '_resolved_ssh_hostname', lambda alias, config: '10.0.0.5')
+    assert authorize_ssh_host('gpu-a', '10.0.0.5', actor=ACTOR) == {'allowed': True, 'device_id': DEVICE}
+    assert authorize_ssh_host('user@x', '10.0.0.5', actor=ACTOR)['device_id'] == DEVICE
+    assert authorize_ssh_host('elsewhere', 'example.org', actor=ACTOR) == {'allowed': True, 'device_id': ''}
+    permissions.deny(ACTOR, DEVICE, '@use_device')
+    assert authorize_ssh_host('GPU-A', '', actor=ACTOR) == {'allowed': False, 'device_id': DEVICE}
+    assert authorize_ssh_host('elsewhere', '', actor=ACTOR)['allowed']

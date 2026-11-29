@@ -1,4 +1,7 @@
-"""Native process environments carry only canonical PORTAL_* identity; no socket, database or model connection."""
+"""Native process environments carry only canonical PORTAL_* identity; no socket, database or model connection.
+
+:module: platform.core
+"""
 import asyncio
 import json
 import os
@@ -41,8 +44,9 @@ def test_shell_mirrors_identity_and_keeps_allowlist_proxy_boundary(monkeypatch):
     monkeypatch.setenv('UNRELATED_SECRET', 'fixture-only')
     env, actual = shell.resident_process_environment({'resident_environment': identity})
     assert actual == NEW
-    assert env == {'PORTAL_INSTANCE_ROOT': os.environ['PORTAL_INSTANCE_ROOT'], 'PATH': '/test/bin',
-                   **NEW}
+    # Portal's agent-shell commands (its ssh) come first on PATH.
+    assert env == {'PORTAL_INSTANCE_ROOT': os.environ['PORTAL_INSTANCE_ROOT'],
+                   'PATH': f'{shell.RESIDENT_BIN}:/test/bin', **NEW}
 
 
 INVALID = [

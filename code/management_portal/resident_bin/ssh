@@ -1,0 +1,129 @@
+#!/usr/bin/python3 -I
+"""Portal's ssh for Resident shells: ask Portal silently, then run the real ssh.
+
+Portal puts this directory first on the PATH of the agent processes it starts.
+In a Resident's shell the target is resolved with ``ssh -G``, and Portal's
+AuthorizeSshHost decides whether the Resident may use the device it names.
+Decisions are kept for five minutes (and never across executions), so only
+the first ssh to a target waits for Portal.  Without a Resident identity (a human's
+shell), for a target no device names, or when Portal cannot answer, the real
+ssh runs unchanged.  A refusal prints one line and exits 255, as ssh does.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RESIDENT = re.compile(r"resident_[0-9a-f]{12}")
+CACHE_SECONDS = 300
+
+
+def real_ssh() -> str:
+    for directory in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        candidate = Path(directory or ".") / "ssh"
+        try:
+            if candidate.resolve().parent == HERE or not os.access(candidate, os.X_OK) or candidate.is_dir():
+                continue
+        except OSError:
+            continue
+        return str(candidate)
+    return "/usr/bin/ssh"
+
+
+def resident_id() -> str:
+    for key in ("PORTAL_RESIDENT_ID", "PORTAL_SSH_GATE_RESIDENT"):
+        value = os.environ.get(key, "").strip()
+        if RESIDENT.fullmatch(value):
+            return value
+    return ""
+
+
+def target(ssh: str, arguments: list[str]) -> tuple[str, str]:
+    """The (host, hostname) ``ssh -G`` resolves for these arguments; empty when there is none."""
+    try:
+        result = subprocess.run([ssh, "-G", *arguments], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "", ""
+    if result.returncode != 0:
+        return "", ""
+    values = {}
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key in ("host", "hostname") and key not in values:
+            values[key] = value.strip()
+    return values.get("host", ""), values.get("hostname", "")
+
+
+def cache_path(resident: str) -> Path:
+    base = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/portal-ssh-{os.getuid()}")
+    return base / "portal-ssh-gate" / f"{resident}.json"
+
+
+def cached(resident: str, scope: str, key: str):
+    try:
+        data = json.loads(cache_path(resident).read_text())
+    except (OSError, ValueError):
+        return None
+    entry = data.get(key) if data.get("scope") == scope else None
+    if isinstance(entry, dict) and time.time() - float(entry.get("at", 0)) < CACHE_SECONDS:
+        return entry
+    return None
+
+
+def remember(resident: str, scope: str, key: str, entry: dict) -> None:
+    path = cache_path(resident)
+    try:
+        data = json.loads(path.read_text())
+        if data.get("scope") != scope:
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data.update({"scope": scope, key: {**entry, "at": time.time()}})
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.{os.getpid()}")
+        temporary.write_text(json.dumps(data))
+        temporary.replace(path)
+    except OSError:
+        pass
+
+
+def decide(resident: str, host: str, hostname: str) -> dict:
+    sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+    import resident_hatg_instruction as client
+
+    body = {"schema": client.SCHEMA, "instruction": "AuthorizeSshHost",
+            "arguments": {"host": host, "hostname": hostname}}
+    payload = client.execute(resident, body, request_timeout=5, max_attempts=1)
+    return dict(payload.get("result") or {})
+
+
+def main() -> None:
+    ssh = real_ssh()
+    arguments = sys.argv[1:]
+    resident = resident_id()
+    if resident:
+        host, hostname = target(ssh, arguments)
+        if host:
+            scope = os.environ.get("PORTAL_EXECUTION_ID", "")
+            key = f"{host}\n{hostname}"
+            entry = cached(resident, scope, key)
+            if entry is None:
+                try:
+                    entry = decide(resident, host, hostname)
+                except Exception:
+                    entry = None  # Portal unavailable: do not block ssh.
+                else:
+                    remember(resident, scope, key, entry)
+            if entry and entry.get("allowed") is False:
+                sys.stderr.write(f"ssh: Portal 权限方案不允许 {resident} 使用设备 {entry.get('device_id', '')}（{host}）\n")
+                sys.exit(255)
+    os.execv(ssh, [ssh, *arguments])
+
+
+if __name__ == "__main__":
+    main()

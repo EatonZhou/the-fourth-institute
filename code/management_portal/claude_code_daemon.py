@@ -42,7 +42,7 @@ from claude_agent_sdk import (
 )
 
 from management_common.product_environment import mirror_product_env
-from management_portal.resident_shell_environment import portal_database_environment, resident_session_environment
+from management_portal.resident_shell_environment import portal_database_environment, resident_path, resident_session_environment
 from management_portal.claude_tool_bridge import ClaudeToolBridge
 from management_portal.claude_account_usage import ClaudeAccountUsage
 from management_common.provider_subagent_runs import PROGRESS_METHOD, SubagentRuns
@@ -697,6 +697,7 @@ def _cli_environment(
         # Resident's shell gets it (below).
         "PORTAL_DATABASE_URL": "",
     }
+    env["PATH"] = resident_path(env.get("PATH") or os.environ.get("PATH"))
     # Mask both inherited identity aliases, including for a human session.
     for key in ("PORTAL_RESIDENT_ID", "PORTAL_LINEAGE_ID"):
         mirror_product_env(env, key, "")

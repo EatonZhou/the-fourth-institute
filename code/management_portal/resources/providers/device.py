@@ -164,6 +164,23 @@ def delete_device_ssh_credential(service, resource_id, *, actor):
             "credential_saved": bool(result["credential_saved"]), "deleted": bool(result["deleted"])}
 
 
+def authorize_ssh_host(host, hostname="", *, actor):
+    """Whether ``actor`` may ssh to ``host``: the "使用设备" of every registered device it names.
+
+    A device names a target by its SSH alias or the host name that alias
+    resolves to; a target no device names is not Portal's to judge.
+    """
+    from management_portal import device_identity_backend, permission_system
+    names = {str(item).strip().lower() for item in (host, hostname) if isinstance(item, str) and item.strip()}
+    if not names:
+        raise ValueError("Provide the ssh target host")
+    matched = device_identity_backend.devices_for_ssh_names(names)
+    for device_id in matched:
+        if not permission_system.allows(actor, "RunDeviceCommand", {"resource_id": device_id}):
+            return {"allowed": False, "device_id": device_id}
+    return {"allowed": True, "device_id": matched[0] if matched else ""}
+
+
 def run_device_command(service, resource_id, command, *, actor):
     from management_portal import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,

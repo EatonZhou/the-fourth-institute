@@ -415,6 +415,11 @@ def delete_device_ssh_credential(inv: Invocation) -> dict[str, Any]:
     return _service().delete_device_ssh_credential(inv.argument("resource_id"), actor=inv.caller)
 
 
+def authorize_ssh_host(inv: Invocation) -> dict[str, Any]:
+    from .providers.device import authorize_ssh_host as authorize
+    return authorize(inv.argument("host"), inv.argument("hostname") or "", actor=inv.caller)
+
+
 def run_device_command(inv: Invocation) -> dict[str, Any]:
     return _service().run_device_command(inv.argument("resource_id"), inv.argument("command"), actor=inv.caller)
 
@@ -1197,6 +1202,7 @@ HANDLERS = {
     "UpdateDeviceSshCredential": update_device_ssh_credential,
     "DeleteDeviceSshCredential": delete_device_ssh_credential,
     "RunDeviceCommand": run_device_command,
+    "AuthorizeSshHost": authorize_ssh_host,
     "UpdateWorkbenchPage": update_workbench_page,
     "UpdateWorkbenchReversePlan": update_workbench_reverse_plan,
     "CreateUpload": create_upload,

@@ -147,10 +147,13 @@ DECLARATIONS = (
     _d("CheckDeviceSsh", (On("resource_id", "device"),), "测试设备 SSH 连接；需要设备 viewer，不保存凭据。", (
         R("resource_id", description="要检测 SSH 连接的设备统一 ID"), P("timeout_seconds", "integer", "超时秒数，默认15", minimum=1, maximum=45),
     ), (R("ok", "boolean", "SSH 连接检测是否成功"), P("error", description="连接检测失败的原因")), target="resource_id"),
-    _d("RunDeviceCommand", (On("resource_id", "device"),), "使用设备绑定 SSH 身份执行远端命令（30秒）；默认方案下免检。", (
+    _d("RunDeviceCommand", (On("resource_id", "device"),), "使用设备绑定 SSH 身份执行远端命令（30秒）；需要对设备有“使用设备”权限，默认方案下全员可用。", (
         R("resource_id", description="执行远端命令的设备统一 ID"), R("command", description="远端命令，最多8192字符", max_length=8192),
     ), (R("exit_code", "integer", "远端命令的退出码"), R("output", description="合并输出，最多32KiB"),
         R("truncated", "boolean", "输出是否因长度限制被截断")), mutates=True, target="resource_id"),
+    _d("AuthorizeSshHost", FIXED, "Resident 执行 ssh 时由 Portal 的 ssh 包装静默调用：按 ssh 目标找到登记的设备，判断调用者对它有没有“使用设备”权限；未登记的目标放行。", (
+        R("host", description="ssh 命令里的目标（别名或主机名）"), P("hostname", description="ssh 配置解析出的实际主机名或地址"),
+    ), (R("allowed", "boolean", "是否放行"), P("device_id", description="匹配到的设备 ID；未登记时为空")), target=""),
     _d("UpdateDeviceSshCredential", (On("resource_id", "device"),), "保存设备 SSH 密码，需要设备 admin，结果不回显凭据。", (
         R("resource_id", description="要保存 SSH 凭据的设备统一 ID"), R("password", description="SSH密码"),
     ), (R("resource_id", description="本次请求的设备统一 ID"), R("via_resource_id", description="实际承载 SSH 凭据的设备资源 ID"),

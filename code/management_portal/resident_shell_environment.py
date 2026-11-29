@@ -19,6 +19,16 @@ PROCESS_ENVIRONMENT_KEYS = frozenset({
 })
 
 
+# Portal's commands for agent shells (``ssh`` asks Portal before connecting).
+RESIDENT_BIN = Path(__file__).with_name("resident_bin")
+
+
+def resident_path(path: str | None) -> str:
+    """``path`` with Portal's agent-shell commands first, once."""
+    parts = [item for item in (path or os.defpath).split(os.pathsep) if item and item != str(RESIDENT_BIN)]
+    return os.pathsep.join([str(RESIDENT_BIN), *parts])
+
+
 def may_inherit_portal_database(request: Any) -> bool:
     metadata = getattr(request, "metadata", {}) or {}
     scope = metadata.get("filesystem_scope") or {}
@@ -128,7 +138,7 @@ def write_shared_workspace_environment(value: Mapping[str, str] | None, *, sessi
     """Replace the Workspace variables a shared server's shells source for this Resident (and native session).
 
     Each turn rewrites the whole file, so unbound Workspaces disappear from the
-    next command on. The file holds paths only.
+    next command on. The file holds paths and the Resident ID for Portal's ssh.
     """
     import shlex
     import time
@@ -141,7 +151,10 @@ def write_shared_workspace_environment(value: Mapping[str, str] | None, *, sessi
     resident = read_product_env("PORTAL_RESIDENT_ID", "", environ=environment)
     if not re.fullmatch(r"resident_[0-9a-f]{12}", resident):
         return
-    text = "".join(f"export {key}={shlex.quote(item)}\n" for key, item in sorted(workspace_fields(environment).items()))
+    # PORTAL_SSH_GATE_RESIDENT names the Resident only to Portal's ssh, which
+    # asks Portal before connecting; it is not an identity for other clients.
+    fields = {**workspace_fields(environment), "PORTAL_SSH_GATE_RESIDENT": resident}
+    text = "".join(f"export {key}={shlex.quote(item)}\n" for key, item in sorted(fields.items()))
     directory = shared_workspace_environment_dir()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     atomic_write_private_bytes(directory / f"{resident}.sh", text.encode())
@@ -181,6 +194,8 @@ def resident_process_environment(params: Mapping[str, Any]) -> tuple[dict[str, s
     """
 
     environment = {key: value for key, value in os.environ.items() if key in PROCESS_ENVIRONMENT_KEYS}
+    if "PATH" in environment:
+        environment["PATH"] = resident_path(environment["PATH"])
     identity = resident_identity_fingerprint(params.get("resident_environment"))
     environment.update(identity)
     if params.get("inherit_portal_database"):

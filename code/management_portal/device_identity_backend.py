@@ -534,6 +534,46 @@ def ssh_access_for_record(record: dict[str, Any]) -> dict[str, Any]:
     return copy.deepcopy((record.get('access_methods') or {}).get('ssh') or {})
 
 
+def devices_for_ssh_names(names: set[str]) -> list[str]:
+    """Devices whose own SSH alias, or the host name it resolves to, is one of ``names`` (lower case)."""
+    matched = []
+    for record in load_device_records():
+        ssh = ssh_access_for_record(record)
+        alias = stripped_text(ssh.get("host"))
+        if not alias:
+            continue
+        candidates = {alias.lower()}
+        resolved = _resolved_ssh_hostname(alias, stripped_text(ssh.get("config_path")))
+        if resolved:
+            candidates.add(resolved.lower())
+        if candidates & names:
+            matched.append(record["device_id"])
+    return matched
+
+
+_RESOLVED_HOSTNAMES: dict[tuple[str, str, float], str] = {}
+
+
+def _resolved_ssh_hostname(alias: str, config_path: str) -> str:
+    """The HostName ``ssh -G`` gives for ``alias``, remembered until its config file changes."""
+    try:
+        mtime = Path(config_path).stat().st_mtime if config_path else 0.0
+    except OSError:
+        mtime = -1.0
+    key = (alias, config_path, mtime)
+    if key not in _RESOLVED_HOSTNAMES:
+        command = [ssh_executable(needs_askpass=False), "-G"]
+        if config_path and mtime >= 0:
+            command += ["-F", config_path]
+        try:
+            output = subprocess.run([*command, "--", alias], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            output = ""
+        _RESOLVED_HOSTNAMES[key] = next((line.split(None, 1)[1].strip() for line in output.splitlines()
+                                         if line.startswith("hostname ") and len(line.split(None, 1)) == 2), "")
+    return _RESOLVED_HOSTNAMES[key]
+
+
 def effective_ssh_access(
     device_id: str,
     *,
@@ -576,6 +616,13 @@ def managed_ssh_profile(device_id: str) -> Path | None:
     if ssh["via_resource_id"] == device_id and ssh.get("config_path") == str(path) and ssh.get("host") == "portal-device":
         return path
     return None
+
+
+def allows_device_ssh(actor: str, device_id: str) -> bool:
+    """Whether ``actor`` may use the device: the same question as RunDeviceCommand and AuthorizeSshHost."""
+    from management_portal import permission_system
+
+    return permission_system.allows(actor, "RunDeviceCommand", {"resource_id": device_id})
 
 
 def managed_ssh_command(profile: Path) -> list[str]:
@@ -883,7 +930,7 @@ def resolve_device_address(
         )
         access_methods = {"ssh": copy.deepcopy(ssh)}
         if actor and managed_ssh_profile(target_id):
-            access_methods["ssh"]["can_open_terminal"] = True
+            access_methods["ssh"]["can_open_terminal"] = allows_device_ssh(actor, target_id)
     except ValueError:
         access_methods = {}
     from management_portal import google_cloud_devices

@@ -113,6 +113,8 @@ def run_host(path, binary, account_home, stop_event, *, platform=None, startup_t
     command += ["--ws-auth", "capability-token", "--ws-token-sha256", hashlib.sha256(token.encode()).hexdigest()]
     env = dict(os.environ, CODEX_HOME=str(account_home))
     env.update(extra_env or {})
+    from .resident_shell_environment import resident_path
+    env["PATH"] = resident_path(env.get("PATH"))
     from management_common.portal_network import host_routed_environment
     process = spawn_process(command, cwd=str(account_home), env=host_routed_environment(env), stdin=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")

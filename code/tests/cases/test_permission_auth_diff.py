@@ -64,7 +64,7 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
     """来源把 Workbench 移到所属 Project 下，合并的 预览、保存结果和 last_merge 都报告同一份授权差
 
     原来没有 Lineage 的 Workbench 在“公共内容”下，人人可管理；移到 Project 下以后，sample_intern 凭实例中加的表项保留协作，
-    不属于该 Project 的其他主体降级：实习用户 bob 与别的 Project 的 Resident 都降为查看与发消息，合成一组“全部主体（除外……）”；Portal 管理员、一般用户和 Project 内的 Resident 不变。报告按盒子汇总，不展开到三元组，每组带主体数和资源数；diff_limit 限制列出的组数。
+    不属于该 Project 的其他主体降级：实习用户 bob 与别的 Project 的 Resident 都降为查看、发消息与使用设备，合成一组“全部主体（除外……）”；Portal 管理员、一般用户和 Project 内的 Resident 不变。报告按盒子汇总，不展开到三元组，每组带主体数和资源数；diff_limit 限制列出的组数。
     """
     from management_portal.permission_system.scheme.merge import merge
 
@@ -81,7 +81,7 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
     assert boxes(preview) == [
         ("tightening", {"node": "@principals", "title": "全部主体",
                         "except": ["@members", "@portal_admins", "Team", "sample_intern"], "except_total": 4},
-         team_workbenches, ["@admin"], ["@viewer", "@message"], 2, 5),
+         team_workbenches, ["@admin"], ["@viewer", "@message", "@use_device"], 2, 5),
         ("tightening", {"node": "sample_intern"}, team_workbenches, ["@admin"], ["@contributor"], 1, 5),
     ]
     assert [item["lost"] for item in preview["groups"]["items"]] == [
@@ -111,7 +111,7 @@ def test_saving_and_activating_report_against_the_instance_they_replace(off):
     call("ActivatePermissionScheme", scheme_id="team")
     call("CreatePermissionScheme", scheme_id="strict", rules=rules("strict"))
     strict = rules("strict", without={"members_manage_projects"})
-    projects = ("tightening", {"node": "alice"}, {"node": "@projects", "title": "全部 Project"}, ["@admin"], ["@viewer", "@message"])
+    projects = ("tightening", {"node": "alice"}, {"node": "@projects", "title": "全部 Project"}, ["@admin"], ["@viewer", "@message", "@use_device"])
 
     preview = call("GetPermissionSchemeUpdatePreview", scheme_id="strict", rules=strict)["auth_diff"]
     assert [item[:5] for item in boxes(preview)] == [projects] and preview["kind"] == "tightening"
