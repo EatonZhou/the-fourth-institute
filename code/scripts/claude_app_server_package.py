@@ -13,7 +13,7 @@ import sys
 MODULES = {
     "management_portal": (
         "claude_code_daemon", "claude_provider_catalog", "claude_input_media", "claude_tool_bridge",
-        "claude_account_usage", "claude_message_identity", "claude_runtime", "ai_provider_registry", "model_api_store",
+        "claude_account_usage", "claude_message_identity", "claude_runtime", "tool_names", "ai_provider_registry", "model_api_store",
         "model_api_wire", "model_api_stream", "model_api_bridge",
         "provider_transport_diagnostics", "resident_shell_environment", "jev_provider",
     ),

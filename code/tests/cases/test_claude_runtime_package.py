@@ -1,4 +1,7 @@
-"""The installed daemon must read registrations without importing the source tree."""
+"""The installed daemon must read registrations without importing the source tree.
+
+:module: operations.runtime
+"""
 import json
 import os
 from pathlib import Path
@@ -34,6 +37,7 @@ for name in (
     'management_portal.model_api_bridge',
     'management_portal.jev_provider',
     'management_portal.claude_message_identity',
+    'management_portal.tool_names',
 ):
     module = importlib.import_module(name)
     assert Path(module.__file__).resolve().is_relative_to(package), name
