@@ -9,7 +9,9 @@ row lock. A database lock alone therefore does not establish this window.
 After draining, run --apply and then --check with the same ID selection before
 releasing the fence. Unrelated Lineages and PostgreSQL may remain available.
 The report lists pending repairs, conflicts and descriptions without creation evidence.
-Each Lineage commits separately. Missing entries can be repaired again after interruption.
+Keep the ResourceService projection endpoint available during the scoped window.
+A committed description with an outstanding publication is retried by --apply
+without rewriting its definition. Each Lineage commits separately. Missing entries can be repaired again after interruption.
 """
 import argparse
 from collections import defaultdict
@@ -161,6 +163,17 @@ def repair(connection, row, evidence, *, apply):
         result['replace_description'] = True
     elif (row['description'] or '').startswith(OLD_PREFIX):
         result['preserve_description'] = True
+    # Publication receipts advance only after both the descriptor and index
+    # have been acknowledged. This also recovers older, source-only applies.
+    if change is None and len(evidence) == 1:
+        title, personal = evidence[0]
+        if title and row['description'] == ('' if personal else 'Resident Lineage：' + title):
+            receipt = connection.execute(
+                'SELECT projection_json FROM lineage_resource_projection WHERE lineage_id=%s',
+                (lid,)).fetchone()
+            published = json_value(receipt['projection_json']) if receipt else {}
+            if int(published.get('revision') or 0) < row['revision']:
+                result['publish_description'] = True
     if apply:
         if not owner:
             get_workspace_store().ensure(creation_candidate_id('workspace'), str(workspace),
@@ -176,7 +189,7 @@ def repair(connection, row, evidence, *, apply):
 
 def migrate(database, *, apply=False, lineage_ids=()):
     report = {}
-    query = ('SELECT lineage_id, project_id, title, description, directory_json '
+    query = ('SELECT lineage_id, project_id, title, description, directory_json, revision '
              'FROM lineages WHERE deleted_at IS NULL')
     params = ()
     if lineage_ids:
@@ -209,6 +222,23 @@ def migrate(database, *, apply=False, lineage_ids=()):
                         queue.assert_available(lineage_folder_for_project(lid, current['project_id']),
                                                connection=writer)
                         result = repair(writer, current, evidence[lid], apply=True)
+                    if result.get('replace_description') or result.get('publish_description'):
+                        from management_portal.society_service import lineage_state
+                        # The publisher takes the canonical lock file. Verify it
+                        # inside the same fenced maintenance window as the repair.
+                        folder = lineage_folder_for_project(lid, current['project_id'])
+                        try:
+                            with secure_paths.open_directory(folder, ('runtime',)) as runtime:
+                                try:
+                                    info = secure_paths.stat_child(runtime, 'resource-projection.lock')
+                                except FileNotFoundError:
+                                    pass
+                                else:
+                                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                                        raise ValueError('Unsafe resource projection lock file')
+                            lineage_state._publish_lineage_resource_projection(lid, None)
+                        except Exception as exc:
+                            result['conflict'] = f'Source committed, resource projection pending: {exc}'
                 else:
                     result = repair(conn, row, evidence[lid], apply=False)
             except (ValueError, OSError, RuntimeError) as exc:

@@ -1,6 +1,9 @@
 import pytest
 
 from scripts import migrate_lineage_creation as migration
+from management_portal.society_service.lineage_state import _sync_lineage_resource_identity
+from management_portal.society_service.resource_client import sync_lineage
+from tests.cases.test_domain_tombstone_and_restore import projection  # noqa: F401
 from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
 
 
@@ -110,3 +113,54 @@ def test_scoped_repair_refuses_reserved_tree(future_creation_store, monkeypatch)
     missing = 'lineage_000000000001'
     result = migration.migrate(db, lineage_ids=[missing])
     assert result['inspected'] == 0 and set(result['lineages']) == {missing}
+
+@pytest.mark.parametrize('failure', ['descriptor', 'index'])
+def test_committed_description_replays_through_resource_owner(
+        future_creation_store, projection, monkeypatch, failure):
+    from management_portal.society_service import (
+        lineage_aggregate, lineage_state, lineage_storage, resident_catalog,
+        resident_domain, resource_client,
+    )
+    monkeypatch.setattr(lineage_storage, 'lineage_folder_for_project', migration.lineage_folder_for_project)
+    lid = resident_domain.register_resident({'title': 'Replay', 'project_id': 'project_test'},
+                                           'sample_admin')['lineage_id']
+    db = resident_catalog.get_catalog().state_store.database
+    old = migration.OLD_PREFIX + 'Replay'
+    new = 'Resident Lineage：Replay'
+    with db.transaction() as conn:
+        conn.execute('UPDATE lineages SET description=%s WHERE lineage_id=%s', (old, lid))
+
+    # Replace the registration fixture's synthetic ResourceService with the
+    # real descriptor, registry and index owners in this disposable database.
+    monkeypatch.setattr(resource_client, 'get_resource_service', lambda: projection.service)
+    monkeypatch.setattr(resource_client, 'sync_lineage', sync_lineage)
+    monkeypatch.setattr(lineage_state, '_sync_lineage_resource_identity', _sync_lineage_resource_identity)
+    _sync_lineage_resource_identity(lineage_aggregate.read_lineage_state(lid))
+    index = projection.service._index()
+    assert index.store.internal_get(lid)['summary'] == old
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError('injected resource outage')
+
+    with monkeypatch.context() as patch:
+        if failure == 'index':
+            patch.setattr(index, 'project_updated', unavailable)
+        else:
+            patch.setattr(projection.service, 'sync_collaboration_resources', unavailable)
+        first = migration.migrate(db, apply=True, lineage_ids=[lid])['lineages'][lid]
+    assert first['replace_description'] and 'pending' in first['conflict']
+    committed = lineage_aggregate.read_lineage_state(lid)
+    assert committed['description'] == new
+    assert index.store.internal_get(lid)['summary'] == old
+    expected = new if failure == 'index' else old
+    assert projection.descriptors.get(lid)['summary'] == expected
+    assert projection.registry.get('domain_live_sources', lid)['summary'] == expected
+
+    for apply in (False, True):
+        assert migration.migrate(db, apply=apply, lineage_ids=[lid])['lineages'][lid] == {'publish_description': True}
+    assert lineage_aggregate.read_lineage_state(lid)['revision'] == committed['revision']
+    assert projection.registry.get('domain_live_sources', lid)['summary'] == new
+    assert projection.descriptors.get(lid)['summary'] == new
+    assert index.store.internal_get(lid)['summary'] == new
+    assert projection.service.get(lid, actor='sample_admin')['summary'] == new
+    assert migration.migrate(db, lineage_ids=[lid])['lineages'] == {}
