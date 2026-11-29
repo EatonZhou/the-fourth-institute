@@ -20,11 +20,11 @@ export { graphForScope } from './model.js';
 
 export function scopeSnapshotKey(data) {
   readableMap(data);
-  const pin = data.manifest?.pinned?.sha256;
-  if (!data.mapHash || !pin || data.mode !== 'current') {
+  const source = data.manifest?.pinned || data.manifest?.navigationSource;
+  if (!data.mapHash || !source?.sha256 || data.mode !== 'current') {
     throw new Error('层级视野缺少固定事实版本');
   }
-  return JSON.stringify([data.mode, data.mapHash, batchIdentity(data.manifest)]);
+  return JSON.stringify([data.mode, data.mapRef, data.mapHash, source, batchIdentity(data.manifest)]);
 }
 
 function validSelection(data, id, root, resolveIdentity) {

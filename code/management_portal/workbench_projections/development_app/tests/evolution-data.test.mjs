@@ -33,8 +33,8 @@ test('torn YAML/text pair rereads both; repeated torn pairs fail',async()=>{
  assert.equal((await loadFacts(f.resources)).validity,'ready');assert.equal(f.calls.filter(([r])=>r===REFS.evolution).length,4);
  f.resources.read=async(ref,format)=>{const r=await normal(ref,format);if(ref===REFS.evolution&&format==='text')r.metadata.content_sha256='torn';return r;};await assert.rejects(loadFacts(f.resources),/不同/);
 });
-test('model mismatch preserves narrative and never attempts even available historical map',async()=>{
- const f=fixture();f.sources[REFS.modules].data.model_version=2;
+test('foreign map preserves narrative and never attempts even available historical map',async()=>{
+ const f=fixture();f.sources[REFS.evolution].data.module_map.ref='other-map';
  const facts=await loadFacts(f.resources);assert.equal(facts.validity,'ready');assert.equal(facts.directions.length,2);assert.equal(facts.mapMatches,false);
  assert.equal(f.calls.some(([ref])=>ref==='snapshot'),false);assert.equal(semanticObject({kind:'module',id:'direct'},facts),null);
 });

@@ -124,10 +124,10 @@ function fixture(schema, options = {}) {
     }
   });
 
-  test(`${prefix} binding ref and model mismatches disable current-map navigation`, async () => {
+  test(`${prefix} missing and foreign binding refs disable current-map navigation`, async () => {
     for (const schema of ['tfi.portal-evolution.v2']) {
       for (const mapping of [
-        { ref: 'other-map' }, { model_version: 2 },
+        { ref: 'other-map' }, { ref: undefined },
       ]) {
         const f = fixture(schema, { mapping });
         const facts = await loadFacts(f.resources);

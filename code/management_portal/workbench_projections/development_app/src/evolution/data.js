@@ -80,9 +80,7 @@ export async function loadFacts(resources) {
   if (!Array.isArray(raw?.directions)) throw new Error('演化图缺少方向列表。');
   const mapping = raw.module_map;
   const supportedMap = Array.isArray(map?.data?.modules);
-  const mapMatches = supportedMap && matchesCurrentModuleMap(mapping, {
-    ref: REFS.modules, modelVersion: map.data.model_version ?? 1,
-  });
+  const mapMatches = supportedMap && matchesCurrentModuleMap(mapping, { ref: REFS.modules });
   const directions = raw.directions.filter(d => d?.id && d.status === 'proposed');
   const ids = [...new Set(directions.flatMap(d => d.plans || []))];
   const plans = [], documents = {}, deniedRefs = map ? [] : [REFS.modules];

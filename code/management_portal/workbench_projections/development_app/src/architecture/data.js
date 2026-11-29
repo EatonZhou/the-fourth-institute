@@ -42,28 +42,35 @@ export function createEvidenceLoader({ resources, sdk, signal }) {
   async function manifest(pin) {
     const read = createArchitectureReader(resources, signal);
     const input = pin || await read.json(MANIFEST_REF);
-    return loadDiscoveredBatch(input, {
+    const batch = await loadDiscoveredBatch(input, {
       readJSON: read.json,
     }).catch(error => { error.code ||= 'architecture.invalid_batch'; throw error; });
+    // A standalone current map can save its camera against the index actually read.
+    // The reader retains these bytes for this invocation.
+    if (!batch.pinned && !batch.exploration && !pin) {
+      batch.navigationSource = { address: MANIFEST_REF, sha256: await sha256(await read.text(MANIFEST_REF)) };
+    } else {
+      delete batch.navigationSource;
+    }
+    return batch;
   }
 
   async function normalize(mapResult, evolutionResult, context) {
     const map = validateMap(mapResult.data);
-    const modelVersion = map.model_version ?? 1;
     const evolution = evolutionResult?.data;
     if (evolutionResult && (!evolution || (!Array.isArray(evolution.directions) && !Array.isArray(evolution.plans))))
       throw new Error('演化图缺少方向和计划列表');
-    const model = { modelVersion, model_version: modelVersion, mapSchema: map.schema,
+    const model = { mapSchema: map.schema,
       evolutionSchema: evolution?.schema || null, moduleMap: evolution?.module_map || null,
       mapHash: mapResult.hash, evolutionAvailable: !!evolutionResult };
     const binding = evolutionBinding(model);
-    const designs = unique([...map.modules.flatMap(m => m.designs || []), ...map.protocols.flatMap(p => [...(p.designs || []), ...(modelVersion === 2 ? p.related_designs || [] : [])])]);
+    const designs = unique([...(map.system?.designs || []), ...map.modules.flatMap(m => m.designs || []), ...map.protocols.flatMap(p => [...(p.designs || []), ...(p.related_designs || [])])]);
     const designMeta = {};
     await limitedMap(designs, async ref => { const permission = await access(ref); if (permission.readable) designMeta[ref] = { ref, title: permission.title || ref }; });
-    for (const [type, items] of [['module', map.modules], ['protocol', modelVersion === 2 ? map.protocols : []]]) {
+    for (const [type, items] of [['system', map.system ? [map.system] : []], ['module', map.modules], ['protocol', map.protocols]]) {
       for (const item of items) for (const ref of item.designs || []) if (designMeta[ref]) designMeta[ref].owner = { type, id: item.id };
     }
-    for (const p of map.protocols) for (const ref of (modelVersion === 2 ? p.related_designs : p.designs) || []) {
+    for (const p of map.protocols) for (const ref of p.related_designs || []) {
       if (designMeta[ref]) (designMeta[ref].relatedProtocols ||= []).push(p.id);
     }
     const plans = [];
@@ -76,7 +83,7 @@ export function createEvidenceLoader({ resources, sdk, signal }) {
     plans.sort((a, b) => a.id.localeCompare(b.id));
     const modules = map.modules.map(m => ({ ...m, designs: (m.designs || []).filter(ref => designMeta[ref]), code_paths: m.code_paths || [], instruction_owners: m.instruction_owners || [] }));
     const protocols = map.protocols.map(p => ({ ...p, modules: (p.modules || []).filter(id => modules.some(m => m.id === id)), designs: (p.designs || []).filter(ref => designMeta[ref]),
-      ...(modelVersion === 2 ? { related_designs: (p.related_designs || []).filter(ref => designMeta[ref]) } : {}) }));
+      related_designs: (p.related_designs || []).filter(ref => designMeta[ref]) }));
     return { ...context, ...model, modules, protocols, plans, directions: evolution?.directions || [], deletedDirections: evolution?.deleted_directions || [],
       evolutionMappingValid: binding.valid, evolutionMappingReason: binding.reason,
       evolutionAnchors: sourceAnchors(evolutionResult?.text || ''), designMeta, anchors: sourceAnchors(mapResult.text), mapText: mapResult.text,

@@ -29,10 +29,10 @@ semantics:
   modules: >-
     方向与 Plan 的 modules 均引用 module_map.ref 指向的当前地图中的真实模块 ID。
     方向直接声明将拓展的架构部分，即使 plans 为空也能联动；module_roles 解释拓展位置。
-    module_map.model_version 表示地图的建模版本；本次为运行单元与内部组件模型，schema 仍为 v1。
-    当前地图的来源、schema 与建模版本一致且模块 ID 仍存在时，可以联动；
+    module_map.model_version 与 schema 仅说明写出时采用的格式，不参与地图准入或模块关联。
+    当前地图的资源身份与 module_map.ref 一致、实际结构有效且模块 ID 仍存在时，可以联动；
     文本或协议说明的变化不改变模块身份，不按 Git 提交或文件摘要冻结地图。
-    来源或建模版本改变、模块 ID 删除时，保留方向叙事并由演化成员更新绑定及引用；
+    来源身份改变或模块 ID 删除时，保留方向叙事并由演化成员更新绑定及引用；
     不读取历史地图，不按旧名称猜新 ID。
     module_mapping=needs_review 表示原入口已失效、当前映射仅为拟议承接位置。
   visuals: >-

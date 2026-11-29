@@ -1,3 +1,4 @@
+import {MAP_REF, EVOLUTION_REF} from '../src/shared/current-sources.js';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
@@ -17,20 +18,19 @@ try {
  await page.goto(`http://127.0.0.1:${server.address().port}`);
  await page.addStyleTag({content:built.outputFiles.find(f=>f.path.endsWith('.css')).text});
  await page.addScriptTag({content:built.outputFiles.find(f=>f.path.endsWith('.js')).text});
- await page.evaluate(async()=>{
+ await page.evaluate(async({mapRef,evolution})=>{
   window.reads=[];window.title='当前模块';
-  const repo='repo_711b6ab6d5c8',mapRef=repo+'/file/architecture/modules.yaml',evolution=repo+'/file/architecture/evolution.yaml';
   const resources={resolve:async()=>({readable:true}),read:async(ref,format)=>{
    window.reads.push(ref);
    let data;
    if(ref.includes('architecture-evidence/manifest.json'))data={schema:'tfi.portal-architecture-evidence.v1',snapshots:[{commit:'obsolete',files:{'architecture/modules.yaml':{address:'archive:must-not-read'}}}],audits:[],scenario_catalog:[]};
-   else if(ref===mapRef)data={schema:'tfi.portal-architecture.v1',modules:[{id:'root',title:window.title,responsibility:'当前职责',designs:[],code_paths:[],instruction_owners:[]}],protocols:[{id:'p',title:'当前协议',description:'当前协议说明',modules:['root'],designs:[]}]};
+   else if(ref===mapRef)data={model_version:91,modules:[{id:'root',title:window.title,responsibility:'当前职责',designs:[],code_paths:[],instruction_owners:[]}],protocols:[{id:'p',title:'当前协议',description:'当前协议说明',modules:['root'],designs:[]}]};
    else if(ref===evolution)data={schema:'tfi.portal-evolution.v1',plans:[],directions:[]};
    else throw Error('Unexpected source: '+ref);
    return {readable:true,data:format==='yaml'?data:JSON.stringify(data),metadata:{}};
   }};
   window.view=await window.mountArchitecture(document.querySelector('#app'),{resources,sdk:{createWorker:async()=>{throw Error('no worker');},cancelFeedback:async()=>{},focus:async()=>{},hatg:async()=>({instructions:[]})}});
- });
+ },{mapRef:MAP_REF,evolution:EVOLUTION_REF});
  await page.locator('[data-testid="architecture-state"]').filter({hasText:'当前'}).waitFor({state:'attached'});
  await page.getByText('图层与导航',{exact:true}).click();
  assert.equal(await page.getByLabel('历史提交').count(),0);
@@ -40,7 +40,9 @@ try {
  assert.match(await page.locator('.arch-tree').innerText(),/当前模块/);
  await page.evaluate(()=>{window.title='更新的当前模块';});
  await page.getByRole('button',{name:'刷新可读事实'}).click();
- await page.waitForFunction(()=>document.querySelector('.arch-tree')?.textContent.includes('更新的当前模块'));
+ await page.waitForFunction(()=>document.querySelector('.arch-tree')?.textContent.includes('更新的当前模块')).catch(async error=>{
+   throw Error(JSON.stringify({notice:await page.locator('.arch-notice').textContent(),errors,reads:await page.evaluate(()=>window.reads.slice(-6))}),{cause:error});
+ });
  await page.getByRole('button',{name:'搜索 ⌘K'}).click();
  await page.locator('.arch-search-panel input').fill('p');
  await page.getByRole('button',{name:'查找',exact:true}).click();

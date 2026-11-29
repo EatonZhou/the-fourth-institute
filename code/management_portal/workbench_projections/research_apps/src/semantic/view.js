@@ -1,6 +1,15 @@
 import {decode} from '../session.js';
 import {readableIndex} from '../index-access.js';
 import {createCatalog} from './catalog.js';
+export function readExplorationIndex(content, session, lineage, workbench) {
+  const match = String(content || '').match(/```semantic-exploration-index\s*\n([\s\S]*?)\n```/);
+  if (!match) throw Error('实验索引缺少可读取的数据段');
+  const index = JSON.parse(match[1]);
+  if (!index || index.lineage_id !== lineage || index.workbench_id !== workbench) throw Error('实验索引与当前团队不匹配');
+  if (!index.cells || typeof index.cells !== 'object' || Array.isArray(index.cells)) throw Error('实验索引缺少模型与平台记录');
+  return readableIndex(index, session);
+}
+
 export function mount(root, {session, snapshotRef, snapshotHash}) {
 const sdk=session.sdk,byId=id=>root.querySelector("#"+id);
 let data=createCatalog({snapshot:[],snapshotEvidence:{}});
@@ -137,13 +146,8 @@ const explorationAddress='information_6d772dbfa65b';
 let explorationPromise=null;
 async function loadExploration(){
  if(!explorationPromise){
-   const pending=sdk.resource('read',{address:explorationAddress}).then(async payload=>{
-   const match=String(payload.content||'').match(/```semantic-exploration-index\s*\n([\s\S]*?)\n```/);
-   if(!match)throw Error('实验索引缺少可读取的数据段');
-   const index=await readableIndex(JSON.parse(match[1]),session);
-   if(index.schema!=='semantic.exploration.index.v1'||index.lineage_id!==lineage||index.workbench_id!==target)throw Error('实验索引与当前团队不匹配');
-   return index;
-  });
+   const pending=sdk.resource('read',{address:explorationAddress}).then(payload =>
+     readExplorationIndex(payload.content, session, lineage, target));
   explorationPromise=pending;
   pending.catch(()=>{if(explorationPromise===pending)explorationPromise=null;});
  }

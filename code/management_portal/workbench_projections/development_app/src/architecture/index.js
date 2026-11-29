@@ -33,7 +33,6 @@ async function mountLegacy(root, context, initial = {}) {
   let refreshInFlight = null, refreshAgain = false, returnFocus = null;
   const navigation = createScopeNavigation({ resolveIdentity: (target, id, scopeRoot) => fromIdentity(id, target, scopeRoot) }), floating = createFloatingPanels(root);
   let relationState = null, mapBeforeProtocol = null;
-  const runtime = target => target?.modelVersion === 2 || target?.model_version === 2;
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, action, parent, cls = '') => {
     const n = el('button', text, 'portalButton ' + cls); n.type = 'button';
@@ -174,7 +173,7 @@ async function mountLegacy(root, context, initial = {}) {
       camera: graph?.getCamera(), filters: { parentContext: view.parentContext, showPlans: view.showPlans, query: view.query },
       returnFocusId: root.ownerDocument.activeElement?.closest?.('[data-node-id]')?.dataset.nodeId || selected?.id || null };
   }
-  function saveScope() { if (data && runtime(data)) navigation.save(data, frame()); }
+  function saveScope() { if (data) navigation.save(data, frame()); }
   function fromIdentity(id, target = data, scopeRoot = view.scopeRoot) {
     if (!id) return null;
     if (id.startsWith('relation:')) {
@@ -196,7 +195,7 @@ async function mountLegacy(root, context, initial = {}) {
     return ancestors(previous?.modules || [], id).reverse().find(id => target.modules.some(m => m.id === id)) || null;
   }
   async function prepareRelations(target) {
-    const result = runtime(target) ? await loader.componentRelations(target) : { status: 'unavailable', reason: 'legacy_map', relations: [] };
+    const result = await loader.componentRelations(target);
     const candidate = !data || batchIdentity(target.manifest) !== batchIdentity(data.manifest);
     if (candidate && target.mode === 'current' && target.manifest.discoveryPin?.component_relations?.status === 'available' && result.status !== 'available') {
       throw Object.assign(new Error('候选批次的组件关系未通过核验：' + result.reason), { code: 'architecture.invalid_batch' });
@@ -212,44 +211,37 @@ async function mountLegacy(root, context, initial = {}) {
     const saved = mapBeforeProtocol; mapBeforeProtocol = null; stopPlayer(); detailRevision++;
     inspector.querySelector('.arch-source')?.remove(); detail.hidden = false;
     shell.classList.remove('arch-detail-open');
-    if (saved && runtime(data)) applyScope(saved); else render();
+    if (saved) applyScope(saved); else render();
     if (selected) graph.focusObject?.(selected.id, false);
   }
   async function locate(item, publish = true) {
     if (!item) return;
-    if (runtime(data)) {
-      const owner = item.type === 'module' ? item.data : item.type === 'design' ? data.modules.find(m => m.designs.includes(item.ref)) : null;
-      if (owner) await enter(owner.parent || null);
-    }
+    const owner = item.type === 'module' ? item.data : item.type === 'design' ? data.modules.find(m => m.designs.includes(item.ref)) : null;
+    if (owner) await enter(owner.parent || null);
     await choose(item, publish); graph.focusObject?.(item.id);
   }
   function render() {
     if (!data || disposed) return;
     const scopeModules = data.mode === 'current' && selected?.type === 'direction' ? selected.data.modules : [];
-    diagram = graphForView(data, { ...view, scopeModules });
-    if (diagram.runtime) {
-      const projected = relationView(); diagram.componentRelations = projected.componentRelations;
-      for (const id of projected.contextModuleIds) {
-        const item = nodeFor('module', id);
-        if (item && !diagram.nodes.some(n => n.id === item.id) && diagram.boundary?.id !== item.id && !diagram.context.some(n => n.id === item.id)) diagram.context.push(item);
-      }
-      diagram.relationsStatus = projected.status;
-      scopeStatus.hidden = !view.scopeRoot || (projected.status === 'available' && projected.componentRelations.length > 0);
-      scopeStatus.textContent = projected.status === 'error' ? '组件关系读取或校验失败；基础模块仍可浏览。' : projected.reason === 'binding_mismatch' ? '本批未匹配组件关系补充；不使用其他批次关系。' : '本层尚无可读的已核实组件关系；不表示组件之间没有交互。';
-      if (projected.status === 'error') button('重试组件关系', () => revalidatePermissions(true), scopeStatus);
+    diagram = graphForView(data, view);
+    const projected = relationView(); diagram.componentRelations = projected.componentRelations;
+    for (const id of projected.contextModuleIds) {
+      const item = nodeFor('module', id);
+      if (item && !diagram.nodes.some(n => n.id === item.id) && diagram.boundary?.id !== item.id && !diagram.context.some(n => n.id === item.id)) diagram.context.push(item);
     }
-    if (!diagram.runtime) scopeStatus.hidden = true;
+    diagram.relationsStatus = projected.status;
+    scopeStatus.hidden = !view.scopeRoot || (projected.status === 'available' && projected.componentRelations.length > 0);
+    scopeStatus.textContent = projected.status === 'error' ? '组件关系读取或校验失败；基础模块仍可浏览。' : projected.reason === 'binding_mismatch' ? '本批未匹配组件关系补充；不使用其他批次关系。' : '本层尚无可读的已核实组件关系；不表示组件之间没有交互。';
+    if (projected.status === 'error') button('重试组件关系', () => revalidatePermissions(true), scopeStatus);
     shell.dataset.scopeRoot = view.scopeRoot || '';
     const highlighted = analyzing && selected ? impactOf(data, selected, expanded).highlighted : new Set();
     for (const id of scopeModules) highlighted.add(key('module', id));
     if (view.showPlans) for (const plan of data.plans.filter(p => p.module_mapping !== 'needs_review')) for (const id of plan.modules) highlighted.add(key('module', id));
     if (auditOn && data.audit) for (const f of data.audit.findings) if (f.module) highlighted.add(key('module', f.module));
-    if (diagram.runtime) {
-      const moduleIds = [...highlighted].filter(id => id.startsWith('module:')).map(id => id.slice(7));
-      for (const { visibleId } of visibleModuleAssociations(data, diagram, moduleIds)) highlighted.add(key('module', visibleId));
-    }
-    graph.render({ ...diagram, expanded: view.expanded, overview: runtime(data) ? !view.scopeRoot : !view.branch && view.level === 0,
-      selected: selected?.id, highlighted, scopeKey: runtime(data) ? view.scopeRoot || 'overview' : view.branch || 'overview' });
+    const moduleIds = [...highlighted].filter(id => id.startsWith('module:')).map(id => id.slice(7));
+    for (const { visibleId } of visibleModuleAssociations(data, diagram, moduleIds)) highlighted.add(key('module', visibleId));
+    graph.render({ ...diagram, expanded: view.expanded, overview: !view.scopeRoot,
+      selected: selected?.id, highlighted, scopeKey: view.scopeRoot || 'overview' });
     stateLabel.textContent = badge();
     stateLabel.hidden = data.mode === 'current';
     stateLabel.title = '当前读取时间 ' + data.observedAt;
@@ -261,7 +253,7 @@ async function mountLegacy(root, context, initial = {}) {
     auditLabel.title = auditCheck.disabled ? '尚无此版本核对报告，或当前提交未核实；不按零条计数' : '目标 commit 与全部输入 hash 匹配';
     breadcrumb.hidden = false; parentCheck.checked = view.parentContext; parentCheck.disabled = !view.scopeRoot;
     breadcrumb.replaceChildren(); button('地图总览', () => enter(null), breadcrumb);
-    for (const id of ancestors(data.modules, runtime(data) ? view.scopeRoot : view.branch)) button(data.modules.find(m => m.id === id).title, () => enter(id), breadcrumb);
+    for (const id of ancestors(data.modules, view.scopeRoot)) button(data.modules.find(m => m.id === id).title, () => enter(id), breadcrumb);
     tree.replaceChildren();
     const ul = el('ul');
     for (const item of [...diagram.nodes, ...(diagram.protocols || [])]) { const li = el('li'); button(item.label, () => choose(item), li); li.append(document.createTextNode(' · ' + (item.type === 'module' ? item.data.responsibility : item.subtitle))); ul.append(li); }
@@ -290,21 +282,16 @@ async function mountLegacy(root, context, initial = {}) {
   async function enter(id) {
     if (!data || locating !== null) return;
     floating.closeAll();
-    if (runtime(data)) {
-      const saved = navigation.enter(data, id, frame());
-      guard.start(); detailRevision++; fileRevision++; mapBeforeProtocol = null;
-      stopPlayer(); analyzing = false; retainedScene = null;
-      inspector.querySelector('.arch-source')?.remove(); detail.hidden = false;
-      shell.classList.remove('arch-detail-open'); search.value = saved.filters.query || '';
-      applyScope(saved); return;
-    }
-    stopPlayer(); view.branch = id; view.query = ''; search.value = ''; view.files = []; fileCursor = null;
-    view.level = id ? Math.max(1, view.level) : 0; render();
-    if (id) { await choose(nodeFor('module', id), false); await designLevels(); if (view.level >= 2) await loadFiles(); }
+    const saved = navigation.enter(data, id, frame());
+    guard.start(); detailRevision++; fileRevision++; mapBeforeProtocol = null;
+    stopPlayer(); analyzing = false; retainedScene = null;
+    inspector.querySelector('.arch-source')?.remove(); detail.hidden = false;
+    shell.classList.remove('arch-detail-open'); search.value = saved.filters.query || '';
+    applyScope(saved);
   }
   async function setLevel(next) {
     if (!data) return;
-    if (runtime(data) && next < 2) { await enter(next ? selected?.type === 'module' ? selected.localId : view.scopeRoot : null); return; }
+    if (next < 2) { await enter(next ? selected?.type === 'module' ? selected.localId : view.scopeRoot : null); return; }
     if (next && !view.branch) {
       if (selected?.type === 'module') view.branch = selected.localId;
       else { notify('先选择一个模块分支，再展开 Design、文件与指令。'); level.value = view.level; return; }
@@ -312,17 +299,7 @@ async function mountLegacy(root, context, initial = {}) {
     view.level = next;
     if (next && view.branch && !view.expanded.includes(view.branch)) view.expanded.push(view.branch);
     if (!next) view.expanded = [];
-    render(); if (next >= 1 && data.modelVersion !== 2) await designLevels(); if (next >= 2) await loadFiles();
-  }
-  async function designLevels() {
-    if (data?.mode !== 'current' || !view.branch) return;
-    const target = data, branch = view.branch;
-    const refs = [...new Set(data.modules.filter(m => m.id === branch || m.parent === branch).flatMap(m => m.designs))];
-    await limitedMap(refs.filter(ref => !target.designMeta[ref]?.bodyChecked), async ref => {
-      try { const body = await loader.body(ref); Object.assign(target.designMeta[ref], { metaness: body.metaness, bodyVersion: body.version, bodyChecked: true }); }
-      catch { if (target.designMeta[ref]) target.designMeta[ref].bodyChecked = true; }
-    });
-    if (target === data && view.branch === branch && !disposed) render();
+    render(); if (next >= 2) await loadFiles();
   }
   async function loadFiles(append = false, query = '') {
     const token = ++fileRevision, target = data, branch = view.branch;
@@ -392,7 +369,7 @@ async function mountLegacy(root, context, initial = {}) {
     }
     if (item.type === 'module') {
       button('进入此模块', () => enter(item.localId), actions);
-      if (runtime(data) && item.data.parent !== view.scopeRoot && (item.data.parent || view.scopeRoot)) button('定位到所属层', () => locate(item, false), actions);
+      if (item.data.parent !== view.scopeRoot && (item.data.parent || view.scopeRoot)) button('定位到所属层', () => locate(item, false), actions);
       button('展开文件与指令', () => { view.branch = item.localId; return setLevel(2); }, actions);
       if (item.data.runtime || item.data.deployment) p(detail, [item.data.runtime, item.data.deployment].filter(Boolean).join(' · '), 'arch-runtime-note');
       if (item.data.deployed_in?.length) p(detail, '运行于：' + item.data.deployed_in.map(id => data.modules.find(m => m.id === id)?.title || id).join('、'));
@@ -570,14 +547,14 @@ async function mountLegacy(root, context, initial = {}) {
       saveScope(); stopPlayer(); mapBeforeProtocol = null; selected = null; analyzing = false; auditOn = false;
       const root = existingRoot(next);
       evidence = nextEvidence; data = next; setRelations(next, relations); view.files = []; fileCursor = null;
-      if (runtime(next)) view.scopeRoot = root;
+      view.scopeRoot = root;
       searchResults.replaceChildren(); searchPanel.hidden = true;
       void sdk.cancelFeedback?.().catch(() => {});
       if (!data.modules.some(m => m.id === view.branch)) view.branch = null;
       if (!view.branch) view.level = 0; view.showPlans = view.showPlans && data.evolutionAvailable;
       inspector.querySelector('.arch-source')?.remove(); detail.hidden = false;
       detail.replaceChildren(); closeDetail();
-      if (runtime(data)) applyScope(navigation.restore(data, view.scopeRoot)); else render();
+      applyScope(navigation.restore(data, view.scopeRoot));
       updateAvailable = false; clearNotice();
       if (view.level >= 2) await loadFiles(); await subscribe();
     });
@@ -649,12 +626,10 @@ async function mountLegacy(root, context, initial = {}) {
       else if (type === 'direction') { view.branch = null; view.level = 0; }
       else if (type === 'design') { view.branch = next.modules.find(m => m.designs.includes(object.ref))?.id; view.level = 1; }
       else if (incomingFile) { view.branch = incomingFile.module_matches[0]?.module_id || null; view.level = 2; view.files = [incomingFile]; }
-      if (runtime(next)) {
-        const owner = type === 'module' ? candidate?.data : type === 'design' ? next.modules.find(m => m.designs.includes(object.ref)) : null;
-        const scopeRoot = type === 'direction' ? null : owner ? owner.parent || null : existingRoot(next, old);
-        const saved = navigation.restore(next, scopeRoot); view.scopeRoot = scopeRoot;
-        if (saved.camera) graph.setCamera(saved.camera);
-      }
+      const owner = type === 'module' ? candidate?.data : type === 'design' ? next.modules.find(m => m.designs.includes(object.ref)) : null;
+      const scopeRoot = type === 'direction' ? null : owner ? owner.parent || null : existingRoot(next, old);
+      const saved = navigation.restore(next, scopeRoot); view.scopeRoot = scopeRoot;
+      if (saved.camera) graph.setCamera(saved.camera);
       selected = candidate; detail.hidden = false; inspector.querySelector('.arch-source')?.remove();
       if (pendingFocus === object) pendingFocus = null;
       endLocating(token); clearNotice(); render();
@@ -722,7 +697,7 @@ async function mountLegacy(root, context, initial = {}) {
     if (denied.has(target.evolutionRef)) { data.plans = []; data.directions = []; data.evolutionAvailable = false; view.showPlans = false; }
     if (denied.has(target.indexRef)) { data.fileIndex = null; view.files = []; }
     detail.replaceChildren(el('p', '权限已变化；不可读对象及其关联已移除。'));
-    if (runtime(data)) { view.scopeRoot = existingRoot(data); navigation.restore(data, view.scopeRoot); }
+    view.scopeRoot = existingRoot(data); navigation.restore(data, view.scopeRoot);
     render();
   }
   async function refreshCurrentQuietly() {
@@ -787,15 +762,7 @@ async function mountLegacy(root, context, initial = {}) {
   graph = createGraph(mapRoot, { worker, onSelect: item => choose(item).catch(fail),
     onEnter: item => (item.type === 'module' ? enter(item.localId) : choose(item)).catch(fail),
     onHome: () => enter(null).catch(fail),
-    onEscape: () => { if (simulation) returnMap(); else enter(data?.modules.find(m => m.id === (runtime(data) ? view.scopeRoot : view.branch))?.parent || null).catch(fail); },
-    onZoom: scale => {
-      if (!data || !view.branch || simulation || locating !== null) return;
-      if (data.modelVersion === 2 || data.model_version === 2) {
-        return; // Zoom never silently changes the semantic root.
-      }
-      const next = view.level === 2 ? (scale < 0.9 ? 1 : 2) : view.level === 1 ? (scale > 1.7 ? 2 : scale < 0.4 ? 0 : 1) : (scale > 0.65 ? 1 : 0);
-      if (next !== view.level) setLevel(next).catch(fail);
-    } });
+    onEscape: () => { if (simulation) returnMap(); else enter(data?.modules.find(m => m.id === view.scopeRoot)?.parent || null).catch(fail); } });
   context.onFocus?.((object, metadata) => receiveFocus(object, metadata).catch(fail));
   try { await initialize(); } catch (error) { fail(error); }
   return {

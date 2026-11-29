@@ -19,7 +19,6 @@ export function sourceAnchors(text) {
 
 export function validateMap(map) {
   if (!map || !Array.isArray(map.modules) || !Array.isArray(map.protocols)) throw new Error('模块地图格式不受支持');
-  if (map.model_version != null && ![1, 2].includes(map.model_version)) throw new Error('模块建模版本不受支持');
   for (const items of [map.modules, map.protocols]) {
     if (items.some(x => !x || typeof x.id !== 'string') || unique(items.map(x => x.id)).length !== items.length) throw new Error('地图包含无效或重复身份');
   }
@@ -29,9 +28,12 @@ export function validateMap(map) {
     const chain = new Set([m.id]); let parent = m.parent;
     while (parent) { if (chain.has(parent)) throw new Error('模块父级形成循环'); chain.add(parent); parent = map.modules.find(x => x.id === parent)?.parent; }
   }
-  if (map.model_version === 2) {
-    const owned = new Set();
-    for (const item of [...map.modules, ...map.protocols]) for (const ref of item.designs || []) {
+  const owned = new Set();
+  for (const item of [map.system, ...map.modules, ...map.protocols].filter(Boolean)) {
+    if (item.designs == null) continue;
+    if (!Array.isArray(item.designs)) throw new Error('Design 主归属列表无效');
+    for (const ref of item.designs) {
+      if (typeof ref !== 'string' || !ref.trim()) throw new Error('Design 身份无效');
       if (owned.has(ref)) throw new Error('Design 主归属不唯一');
       owned.add(ref);
     }
@@ -39,14 +41,12 @@ export function validateMap(map) {
   return map;
 }
 
-export const modelVersion = data => data.modelVersion ?? data.model_version ?? 1;
-
-// The shared current-map contract checks source identity and model semantics.
+// The shared current-map contract checks the authoritative resource identity.
 export function evolutionBinding(data) {
   if (!data.evolutionAvailable) return { valid: false, reason: '演化来源不可读或缺失' };
   const binding = data.moduleMap;
-  if (!matchesCurrentModuleMap(binding, { ref: MAP_REF, modelVersion: modelVersion(data) })) {
-    return { valid: false, reason: '方向模块映射与当前地图版本不一致，待重新映射' };
+  if (!matchesCurrentModuleMap(binding, { ref: MAP_REF })) {
+    return { valid: false, reason: '方向模块映射未绑定当前地图，待重新映射' };
   }
   return { valid: true, reason: '' };
 }
@@ -124,17 +124,16 @@ export function auditMatches(snapshot, audit) {
 
 export function impactOf(data, node, expanded = false) {
   const modules = new Set(); const paths = []; const protocols = new Set();
-  const runtime = modelVersion(data) === 2;
   const add = (id, relation, evidence) => { if (data.modules.some(m => m.id === id)) { modules.add(id); paths.push({ module: id, relation, evidence }); } };
   if (node.type === 'module') add(node.localId, '起点模块', data.mapRef);
   if (node.type === 'design') {
     for (const m of data.modules) if (m.designs?.includes(node.ref)) add(m.id, 'Design 归属', data.mapRef);
     for (const p of data.protocols) {
-      if (runtime && p.designs?.includes(node.ref)) {
+      if (p.designs?.includes(node.ref)) {
         protocols.add(p.id);
         for (const id of p.modules) add(id, 'Design 归属协议的参与端点', data.mapRef);
       }
-      if ((runtime ? p.related_designs : p.designs)?.includes(node.ref)) {
+      if (p.related_designs?.includes(node.ref)) {
         protocols.add(p.id);
         paths.push({ protocol: p.id, relation: '协议依据（非归属）', evidence: node.ref });
       }
@@ -145,80 +144,25 @@ export function impactOf(data, node, expanded = false) {
     if (data.protocols.some(p => p.id === node.localId)) protocols.add(node.localId);
     for (const id of node.data.modules) add(id, '协议参与', data.mapRef);
   }
-  const mappingValid = !runtime || evolutionBinding(data).valid;
-  if (node.type === 'plan' && mappingValid && (!runtime || node.data.module_mapping !== 'needs_review')) for (const id of node.data.modules) add(id, '拟议影响', data.evolutionRef);
-  if (node.type === 'direction' && mappingValid) for (const id of node.data.modules) add(id, runtime ? '方向声明的已核实模块范围' : '方向经可读 Plan 的已核实模块关联', data.evolutionRef);
-  const endpointCovers = (endpoint, id) => runtime ? ancestors(data.modules, id).includes(endpoint) : endpoint === id;
+  const mappingValid = evolutionBinding(data).valid;
+  if (node.type === 'plan' && mappingValid && node.data.module_mapping !== 'needs_review') for (const id of node.data.modules) add(id, '拟议影响', data.evolutionRef);
+  if (node.type === 'direction' && mappingValid) for (const id of node.data.modules) add(id, '方向声明的已核实模块范围', data.evolutionRef);
+  const endpointCovers = (endpoint, id) => ancestors(data.modules, id).includes(endpoint);
   const collect = () => {
     let changed = false;
-    if (expanded && !runtime) for (const id of [...modules]) {
-      const parent = data.modules.find(m => m.id === id)?.parent;
-      if (parent && !modules.has(parent)) { add(parent, '父模块归属（关联扩展）', data.mapRef); changed = true; }
-    }
-    for (const p of data.protocols) if (p.modules.some(endpoint => [...modules].some(id => endpointCovers(endpoint, id))) || (!runtime && node.type === 'design' && p.designs?.includes(node.ref))) {
+    for (const p of data.protocols) if (p.modules.some(endpoint => [...modules].some(id => endpointCovers(endpoint, id)))) {
       protocols.add(p.id);
       if (expanded) for (const id of p.modules) if (!modules.has(id) && data.modules.some(m => m.id === id)) { add(id, '协议关联扩展（非调用依赖）', data.mapRef); changed = true; }
     }
     return changed;
   };
   if (expanded) { while (collect()) { /* finite authorized module set */ } } else collect();
-  const plans = mappingValid ? data.plans.filter(p => (!runtime || p.module_mapping !== 'needs_review') && p.modules.some(endpoint => [...modules].some(id => endpointCovers(endpoint, id)))) : [];
+  const plans = mappingValid ? data.plans.filter(p => p.module_mapping !== 'needs_review' && p.modules.some(endpoint => [...modules].some(id => endpointCovers(endpoint, id)))) : [];
   return { modules: [...modules], protocols: [...protocols], plans: plans.map(p => p.id), paths,
-    unknown: modules.size === 0 && (!runtime || protocols.size === 0), highlighted: new Set([...modules].map(id => key('module', id)).concat([...protocols].map(id => key('protocol', id)), plans.map(p => key('plan', p.id)))) };
+    unknown: modules.size === 0 && protocols.size === 0, highlighted: new Set([...modules].map(id => key('module', id)).concat([...protocols].map(id => key('protocol', id)), plans.map(p => key('plan', p.id)))) };
 }
 
-export function graphForView(data, view) {
-  if (modelVersion(data) === 2) return graphForScope(data, view);
-  const nodes = [], edges = [], visible = new Set();
-  const status = '当前';
-  const branchPath = ancestors(data.modules, view.branch);
-  const branch = data.modules.find(m => m.id === view.branch);
-  for (const m of data.modules) if (!m.parent || branchPath.includes(m.parent) || branchPath.includes(m.id)) visible.add(m.id);
-  for (const id of view.scopeModules || []) for (const ancestor of ancestors(data.modules, id)) visible.add(ancestor);
-  const represent = id => { let m = data.modules.find(x => x.id === id); while (m && !visible.has(m.id)) m = data.modules.find(x => x.id === m.parent); return m?.id; };
-  for (const m of data.modules.filter(m => visible.has(m.id))) {
-    nodes.push({ id: key('module', m.id), type: 'module', localId: m.id, label: m.title, subtitle: `${status} · ${m.designs.length} Design`, parent: m.parent ? key('module', m.parent) : undefined,
-      ref: `${data.mapRef}#L${data.anchors.modules[m.id] || 1}`, source: data.mapRef, data: m });
-    if (m.parent && visible.has(m.parent)) edges.push({ id: `contains:${m.id}`, source: key('module', m.parent), target: key('module', m.id), type: 'membership', label: '子模块' });
-  }
-  for (const p of data.protocols) {
-    const participants = unique(p.modules.map(represent).filter(Boolean));
-    if (!participants.length) continue;
-    nodes.push({ id: key('protocol', p.id), type: 'protocol', localId: p.id, label: p.id, subtitle: p.description || '', ref: `${data.mapRef}#L${data.anchors.protocols[p.id] || 1}`, source: data.mapRef, data: p });
-    for (const id of participants) edges.push({ id: `participates:${p.id}:${id}`, source: key('module', id), target: key('protocol', p.id), type: 'participation', label: '协议参与（无方向）' });
-  }
-  const addDetail = (node, owner, relation) => { if (!nodes.some(n => n.id === node.id)) nodes.push(node); edges.push({ id: `${relation}:${owner}:${node.id}`, source: key('module', owner), target: node.id, type: 'association', label: relation }); };
-  const detailModules = branch ? data.modules.filter(m => m.id === branch.id || m.parent === branch.id) : [];
-  if (view.level >= 1) for (const m of detailModules) {
-    const designs = m.designs.map(ref => ({ ref, ...(data.designMeta[ref] || {}) })).sort((a, b) => (a.metaness ?? Infinity) - (b.metaness ?? Infinity) || a.ref.localeCompare(b.ref));
-    for (const d of designs) addDetail({ id: key('design', d.ref), type: 'design', label: d.title || d.ref, subtitle: d.metaness == null ? 'Design · 未分级' : `Design · metaness ${d.metaness}`, ref: d.ref, source: data.mapRef, data: d }, m.id, 'Design归属');
-  }
-  if (view.level >= 2) {
-    for (const f of view.files || []) {
-      const fileNode = { id: key('file', f.path), type: 'file', label: f.path.split('/').pop(), subtitle: f.path, ref: data.mode === 'current' ? `${REPOSITORY}/file/code/${f.path}` : f.content_address, source: data.indexRef, data: f };
-      if (!f.module_matches.length) nodes.push(fileNode);
-      for (const match of f.module_matches) if (detailModules.some(m => m.id === match.module_id)) addDetail(fileNode, match.module_id, '代码匹配');
-    }
-    if (data.mode === 'current') for (const m of detailModules) for (const instruction of data.instructions.filter(x => m.instruction_owners.includes(x.owner))) addDetail({ id: key('instruction', instruction.instruction || instruction.name), type: 'instruction', localId: instruction.instruction || instruction.name, label: instruction.instruction || instruction.name, subtitle: `owner · ${instruction.owner}`, ref: `${data.mapRef}#L${data.anchors.modules[m.id] || 1}`, source: data.mapRef, data: instruction }, m.id, '指令owner');
-  }
-  if (view.showPlans) for (const p of data.plans) {
-    const participants = unique(p.modules.map(represent).filter(Boolean));
-    if (!participants.length) continue;
-    nodes.push({ id: key('plan', p.id), type: 'plan', label: p.title, subtitle: '拟议关联', status: 'proposed', ref: p.id, source: data.evolutionRef, data: p });
-    for (const id of participants) edges.push({ id: `plan:${p.id}:${id}`, source: key('module', id), target: key('plan', p.id), type: 'proposed', label: '拟议影响' });
-  }
-  for (const node of nodes) {
-    node.status = node.status || 'current';
-  }
-  if (view.query) {
-    const term = view.query.toLocaleLowerCase();
-    const matches = new Set(nodes.filter(n => `${n.label} ${n.subtitle} ${n.localId || ''}`.toLocaleLowerCase().includes(term)).map(n => n.id));
-    const seeds = new Set(matches);
-    for (const e of edges) if (seeds.has(e.source) || seeds.has(e.target)) { matches.add(e.source); matches.add(e.target); }
-    return { nodes: nodes.filter(n => matches.has(n.id)), edges: edges.filter(e => matches.has(e.source) && matches.has(e.target)) };
-  }
-  return { nodes, edges };
-}
+export { graphForScope as graphForView };
 
 /** Direct children and explicit protocol participation, without inferred calls. */
 // Project exact semantic module identities onto the closest visible boundary.

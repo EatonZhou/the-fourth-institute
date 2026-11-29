@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEvidenceLoader, sha256 } from '../src/architecture/data.js';
-import { MAP_REF, EVOLUTION_REF, REPOSITORY, sourceAnchors, graphForView, impactOf, semanticObject, directionSelection, auditMatches, RevisionGuard } from '../src/architecture/model.js';
+import { MANIFEST_REF, MAP_REF, EVOLUTION_REF, REPOSITORY, sourceAnchors, graphForView, impactOf, semanticObject, directionSelection, auditMatches, RevisionGuard } from '../src/architecture/model.js';
 
 function map() {
   return { schema: 'tfi.portal-architecture.v1', modules: [
     { id:'root',title:'Root',responsibility:'Boundary',designs:[],code_paths:[],instruction_owners:[] },
     { id:'a',title:'A',parent:'root',designs:['decision_111111111111'],code_paths:['src'],instruction_owners:['entry'] },
     { id:'b',title:'B',parent:'root',designs:['decision_222222222222'],code_paths:['src/shared.js'],instruction_owners:[] },
-  ],protocols:[{id:'shared',modules:['a','b'],designs:['decision_111111111111'],description:'participation',example:'conditional'}] };
+  ],protocols:[{id:'shared',modules:['a','b'],designs:[],related_designs:['decision_111111111111'],description:'participation',example:'conditional'}] };
 }
 async function fixture({ denied = [], race = false, evolution } = {}) {
   const m = map(), evo = {module_map:{ref:MAP_REF,model_version:1},schema:'tfi.portal-evolution.v1', ...(evolution || {plans:[{id:'plan_111111111111',title:'Frozen title',modules:['b']}]})};
@@ -44,7 +44,7 @@ test('denied knowledge is removed before graph nodes, protocol evidence and Plan
   const f=await fixture({denied:['decision_111111111111','plan_111111111111']});
   const d=await f.loader.current(f.evidence);
   assert.deepEqual(d.modules.find(m=>m.id==='a').designs,[]);
-  assert.deepEqual(d.protocols[0].designs,[]);assert.equal(d.plans.length,0);
+  assert.deepEqual(d.protocols[0].related_designs,[]);assert.equal(d.plans.length,0);
   const graph=graphForView(d,{branch:'a',level:1,files:[],showPlans:true});
   assert(!graph.nodes.some(n=>n.ref==='decision_111111111111'));
   assert(graph.edges.every(e=>graph.nodes.some(n=>n.id===e.source)&&graph.nodes.some(n=>n.id===e.target)));
@@ -67,12 +67,12 @@ test('a multi-owner file retains both associations; unregistered file stays unkn
   const direct=impactOf(d,file);
   assert.deepEqual(direct.modules,['a','b']);assert.deepEqual(direct.protocols,['shared']);assert.deepEqual(direct.plans,['plan_111111111111']);
   assert.equal(impactOf(d,{type:'file',data:{module_matches:[]}}).unknown,true);
-  const graph=graphForView(d,{branch:'a',level:1});
-  assert(graph.edges.filter(e=>e.type==='participation').every(e=>e.target==='protocol:shared'));
+  const graph=graphForView(d,{scopeRoot:'root'});
+  assert.deepEqual(graph.protocols.find(p=>p.id==='protocol:shared').participants,['module:a','module:b']);
 });
 test('five field current semantic object preserves the actual map line, revision is channel-only',async()=>{
   const f=await fixture(),d=await f.loader.current(f.evidence);
-  const n=graphForView(d,{branch:'a',level:1}).nodes.find(n=>n.id==='module:a');
+  const n=graphForView(d,{scopeRoot:'root'}).nodes.find(n=>n.id==='module:a');
   const object=semanticObject(d,n);
   assert.deepEqual(Object.keys(object).sort(),['kind','observed_at','ref','source','status']);
   assert.equal(object.kind,'module:a');assert.equal(object.ref,MAP_REF+'#L4');
@@ -108,8 +108,8 @@ test('direction keeps its identity and shows every verified readable Plan module
   assert.equal(semantic.kind,'direction:change');assert.equal(semantic.status,'proposed');
   assert.equal(semantic.ref,EVOLUTION_REF+'#L3');assert.equal(semantic.source,EVOLUTION_REF);
   assert.deepEqual(Object.keys(semantic).sort(),['kind','observed_at','ref','source','status']);
-  const graph=graphForView(d,{branch:null,level:0,scopeModules:selection.data.modules});
-  assert(selection.data.modules.every(id=>graph.nodes.some(n=>n.id==='module:'+id)));
+  assert.deepEqual(graphForView(d,{}).nodes.map(n=>n.id),['module:root']);
+  assert.deepEqual(graphForView(d,{scopeRoot:'root'}).nodes.map(n=>n.id),['module:a','module:b']);
   assert.deepEqual(impactOf(d,selection).modules,['a','b','root']);
 });
 test('direction keeps its explicit scope while denied Plan details are omitted',async()=>{
@@ -162,4 +162,20 @@ test('discovery and immutable failures never fall back to a remembered batch', a
   denied.push(address);await assert.rejects(f.loader.manifest(),/暂不可用/);denied.length=0;
   f.entries[address].text=JSON.stringify({schema:'unsupported'});
   await assert.rejects(f.loader.manifest(),/架构证据缺少来源/);
+});
+
+test('standalone navigation uses the authorized index bytes and shares the current read', async () => {
+  let content = JSON.stringify({current_commit:'a', navigationSource:{sha256:'untrusted'}});
+  const reads = [];
+  const loader = createEvidenceLoader({resources:{
+    resolve:async () => ({readable:true}),
+    read:async ref => { reads.push(ref); return {readable:true, data:content}; },
+  }});
+  const first = await loader.manifest();
+  assert.deepEqual(first.navigationSource, {address:MANIFEST_REF, sha256:await sha256(content)});
+  content = JSON.stringify({current_commit:'b'});
+  const second = await loader.manifest();
+  assert.notEqual(second.navigationSource.sha256, first.navigationSource.sha256);
+  assert.equal(second.navigationSource.sha256, await sha256(content));
+  assert.deepEqual(reads, [MANIFEST_REF, MANIFEST_REF]);
 });

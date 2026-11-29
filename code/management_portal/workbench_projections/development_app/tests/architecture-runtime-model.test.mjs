@@ -89,7 +89,10 @@ test('primary Design ownership is unique across modules/protocols; related refer
   f.map.protocols[0].designs.push(owned);
   assert.throws(() => validateMap(f.map), /主归属不唯一/);
   delete f.map.model_version;
-  assert.doesNotThrow(() => validateMap(f.map));
+  assert.throws(() => validateMap(f.map), /主归属不唯一/);
+  f.map.protocols[0].designs.pop();
+  f.map.system = {id:'portal', designs:[owned]};
+  assert.throws(() => validateMap(f.map), /主归属不唯一/);
 });
 
 test('protocol Design ownership and inherited endpoints preserve component boundaries', async () => {
@@ -129,13 +132,13 @@ test('current-only binding keeps module identity without revision, commit or sna
   assert.equal(d.evolutionMappingValid, true);
   assert.deepEqual(directionSelection(d, object('without-plan')).data.modules, ['worker.session', 'web.component']);
 });
-test('wrong map model or ref retains direction narrative and identity but no verified scope or Plan highlights', async () => {
-  for (const change of [{ model_version: 1 }, { ref: 'wrong' }]) {
+test('wrong or missing map ref retains direction narrative and identity but no verified scope or Plan highlights', async () => {
+  for (const change of [{ ref: undefined }, { ref: 'wrong' }]) {
     const f = await fixture(); Object.assign(f.evolution.module_map, change); f.refreshEvolution();
     const d = await f.loader.current(f.evidence), selection = directionSelection(d, object('without-plan'));
     assert.deepEqual(selection.data.modules, []); assert.deepEqual(selection.data.module_roles, {});
     assert.equal(selection.data.concept, 'Keep the narrative'); assert.equal(selection.data.incomplete, true);
-    assert.match(selection.data.mappingIssue, /版本不一致/);
+    assert.match(selection.data.mappingIssue, /未绑定当前地图/);
     assert.equal(semanticObject(d, selection).kind, 'direction:without-plan');
     assert.deepEqual(d.plans[0].modules, []);
     assert.deepEqual(impactOf(d, semanticNode(d, 'module', 'web')).plans, []);
@@ -145,7 +148,7 @@ test('wrong map model or ref retains direction narrative and identity but no ver
 test('denied Design ownership, related evidence and Plans are filtered before model exposure', async () => {
   const f = await fixture(); f.denied.add(protocolOwned); f.denied.add(related); f.denied.add(planId);
   const d = await f.loader.current(f.evidence);
-  assert.equal(d.modelVersion, 2); assert.equal(d.evolutionMappingValid, true);
+  assert.equal(d.evolutionMappingValid, true);
   assert.deepEqual(d.protocols[0].designs, []); assert.deepEqual(d.protocols[0].related_designs, [owned]);
   assert.equal(semanticNode(d, 'design', related), null); assert.equal(semanticNode(d, 'plan', planId), null);
   assert.deepEqual(directionSelection(d, object('with-plan')).data.plans, []);
@@ -178,15 +181,21 @@ test('v2 current reuse checks binding bytes; watch forces fresh related-Design a
   assert(initial.protocols[0].related_designs.includes(related));
 });
 
-test('a current v1 map retains module-owned Designs and the legacy graph', async () => {
-  const f = await fixture(), oldMap = structuredClone(f.map); delete oldMap.model_version;
-  oldMap.protocols[0].designs = [owned];
-  const oldText = f.entries[MAP_REF].text.replace('model_version: 2\n', '');
-  f.entries[MAP_REF] = { text: oldText, data: oldMap };
-  const current = await f.loader.current(f.evidence);
-  assert.equal(current.modelVersion, 1); assert.equal(current.designMeta[owned].owner.type, 'module');
-  const graph = graphForView(current, { branch: 'worker.session', level: 1 });
-  assert(graph.nodes.some(n => n.type === 'protocol')); assert(graph.nodes.some(n => n.type === 'design'));
-  assert(graph.edges.some(e => e.type === 'participation')); assert.equal(graph.runtime, undefined);
-  assert.equal(semanticObject(current, semanticNode(current, 'module', 'worker.session')).status, 'current');
+test('scope, primary ownership and permissions use current facts under any map label', async () => {
+  const overview = 'decision_444444444444';
+  for (const version of [undefined, 1, 77]) {
+    const f = await fixture();
+    const entry = f.entries[MAP_REF];
+    entry.data.system = {id:'portal', designs:[overview]};
+    entry.data.model_version = version;
+    entry.text = JSON.stringify(entry.data);
+    const current = await f.loader.current(f.evidence);
+    assert.deepEqual(current.designMeta[overview].owner, {type:'system',id:'portal'});
+    assert.equal(current.designMeta[owned].owner.type, 'module');
+    assert.equal(current.designMeta[protocolOwned].owner.type, 'protocol');
+    assert.equal(current.evolutionMappingValid, true);
+    assert.deepEqual(graphForView(current, {scopeRoot:'worker.session'}).nodes.map(n => n.localId), ['session.detail']);
+    f.denied.add(overview);
+    assert.equal((await f.loader.current(f.evidence)).designMeta[overview], undefined);
+  }
 });
