@@ -1,9 +1,7 @@
 """Family admission reviews and automatic account availability.
 
-The facade retains a request until its steward explicitly releases it in two
-cases: the chosen member's limiting quota is low, or the Router found that no
-member's duties cover it - then the steward decides whether a new
-member takes it. Platform supervision restores Router/Steward intake and
+The facade retains a request for its steward when the Router finds a gap
+in member duties. Execution owns the account quota policy. Platform supervision restores Router/Steward intake and
 migrates Family executors' accounts before admitting the next turn.
 """
 from __future__ import annotations
@@ -22,8 +20,8 @@ from . import family_facade, family_role_quota_questions, family_storage, reside
 from .resident_session_credits import override_enabled
 from .domain_ports import execution_port
 from .resident_account_policy import (
-    MIGRATION_RESERVE_PERCENT, fallback_account, resident_account, sufficient_reserve, migration_target_options,
-    reserve_remaining, account_credits_active,
+    MIGRATION_RESERVE_PERCENT, fallback_account, resident_account, migration_target_options,
+    reserve_remaining,
 )
 from .state_store import get_lineage_data_store
 from management_common.clock import utc_now_iso
@@ -167,7 +165,7 @@ def _relay_owned(facade_id: str, message_id: str, member_id: str, actor: str,
     result = _relay_message(facade_id, message_id, member_id, actor, quota_reviewed=quota_reviewed,
                             reason=reason, scope_gap=scope_gap, scope_reviewed=scope_reviewed,
                             continue_previous=continue_previous)
-    if result["status"] in {"waiting_for_quota_review", "waiting_for_steward"}:
+    if result["status"] == "waiting_for_steward":
         from . import changes
         changes.resident_changed(facade_id)
     return result
@@ -287,9 +285,7 @@ def _relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
     message = repository.message(facade_id, message_id)
     if not message:
         raise KeyError("门面消息不存在")
-    # An inner facade routes without running a model; its final member owns quota admission.
     to_steward = bool(steward_id) and member_id == steward_id
-    to_facade = family_facade.is_facade(resident_record_domain.find_resident_for_admission(member_id))
     if not family_facade.is_relay_target(facade, member_id):
         raise ValueError("所选 Resident 已不属于这个 Family")
     state = repository.input_state(facade_id, message_id)
@@ -340,11 +336,6 @@ def _relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
     from management_common.principal import OperationIdentity
 
     pending_notices = []
-    existing_review = (get_lineage_data_store().family_quota_reviews.get(facade['lineage_id'], facade_id)
-                       .get("requests") or {}).get(message_id)
-    needs_accounts = not existing_review or existing_review.get("status") == "waiting"
-    accounts = list(execution_port.service().accounts().get("accounts") or []) if needs_accounts and not to_facade else []
-
     def prepare(reviews):
         state = repository.input_state(facade_id, message_id).get("state")
         if state == "cancelled":
@@ -406,38 +397,8 @@ def _relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
         if approved and review.get("status") not in {"waiting", "delivering"}:
             raise ValueError("该请求没有待放行的额度复核")
         if not review:
-            account = resident_account(resident_record_domain.find_resident_for_admission(member_id) or {}, accounts)
-            # The steward keeps its own reserve (ensure_role_reserve) and does not review itself.
-            remaining = None if to_steward or to_facade else reserve_remaining(account)
-            review = {"member_id": member_id, "account_id": account.get("account_id", ""),
-                      "quota_remaining_percent": remaining, "created_at": utc_now_iso()}
+            review = {"member_id": member_id, "created_at": utc_now_iso()}
             entries[message_id] = review
-            if remaining is not None and remaining < MIGRATION_RESERVE_PERCENT and not account_credits_active(account):
-                review["status"] = "waiting"
-        if review.get("status") == "waiting" and account_credits_active(
-                resident_account(resident_record_domain.find_resident_for_admission(member_id) or {}, accounts)):
-            review.update(status="delivering", quota_credits_active=True)
-        if to_facade and review.get("status") == "waiting":
-            # Close an earlier review of a facade's unused account, retaining
-            # its original observation; the inner Family still checks its worker.
-            review.update(status="delivering", quota_not_applicable="family_facade")
-        if review.get("status") == "waiting" and not approved:
-            if not steward_id:
-                raise ValueError("低周额度请求需要 Family steward 复核")
-            review_id = resident_message_contract.derived_message_identity(
-                "family-quota-review", facade_id, message_id,
-            )
-            if not repository.message(steward_id, review_id):
-                pending_notices.append(dict(
-                    facade_id=facade_id, steward_id=steward_id, initiated_by=actor,
-                    content="", task_trigger="quota", task_facts={"facade": facade_id,
-                        "message_id": message_id, "member_id": member_id, "account_id": review["account_id"],
-                        "quota_remaining_percent": review.get("quota_remaining_percent")},
-                    message_id=review_id, business_ref=f"{facade_id}/quota-review/{message_id}",
-                ))
-            return {"status": "waiting_for_quota_review", "resident_id": facade_id,
-                    "message_id": message_id, "member_id": member_id,
-                    "steward_message_id": review_id}
         if approved:
             review["reviewed_by"] = actor
             review["reason"] = reason.strip()
@@ -666,6 +627,33 @@ def definitive_migration_failure(error: Exception) -> bool:
             else isinstance(error, (KeyError, ValueError, PermissionError)))
 
 
+def _notify_unsatisfied_family_quota(record, account, remaining, epoch, quota_window):
+    from . import lineage_human_notifications, outward_messages, resident_record_domain
+    from .family_owners import recipients
+
+    lineage_id, rid = record["lineage_id"], record["resident_id"]
+    owners = recipients(record, creator_only=True)
+    title = record.get("title") or rid
+    identity = f"steward-reserve:{rid}:{quota_window}"
+    reason = f"当前账号额度剩余 {remaining:g}%，{NO_DEFAULT_BACKEND}"
+    if owners:
+        lineage_human_notifications.create_notification(
+            lineage_id, title=f"Resident 需要可用后端：{title}", message=reason,
+            recipients=owners, severity="warning", created_by="portal", notification_id=identity,
+        )
+    facade = _facade_of(record) if family_facade.is_operating_role(record) else None
+    if facade:
+        asked = family_role_quota_questions.ask(record, facade, account, remaining, quota_window)
+    else:
+        outward_messages.message_creator(record, identity=identity, text=f"Resident {title} 暂不可用。{reason}")
+        asked = ""
+    with resident_record_domain.state_lock(rid), get_lineage_data_store().family_quota_migrations.transaction(lineage_id, rid) as state:
+        if state.get("epoch") == epoch:
+            state["owner_notified"] = True
+            if asked:
+                state.update(question_facade_id=facade["resident_id"], question_message_id=asked)
+
+
 def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] | None) -> bool:
     """Explicit quota fallback, with the Scheduler and RestartSession as owners.
 
@@ -692,7 +680,9 @@ def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] 
     if gate.get("state") == "open":
         if role_migration(record):
             with get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:
+                question = (state.get("question_facade_id"), state.get("question_message_id"))
                 state.clear()
+            family_role_quota_questions.close(*question)
             _publish_quota_switch(record, gate, previous)
         return False
     if gate.get("state") != "closed" or gate.get("reason") not in QUOTA_REASONS:
@@ -703,12 +693,15 @@ def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] 
     priority = auto_migration_priority(record)
     explicit_switch = (record.get("execution_settings") or {}).get("auto_switch_on_quota") is True
     windows = [(w.get("window"), w.get("resets_at")) for w in (account.get("quota_reserve") or {}).get("windows") or []]
-    epoch = f"{account['account_id']}:{windows}:{explicit_switch}:{priority}:resident-quota-v2"
+    quota_window = f"{account['account_id']}:{windows}"
+    epoch = f"{quota_window}:{explicit_switch}:{priority}:resident-quota-v2"
     now = time.time()
     payload = None
+    expired_question = None
+    should_notify = False
     with resident_record_domain.state_lock(rid), get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:
         current = resident_record_domain.find_resident(rid)
-        if (not current or not _intake_allows_recovery(current)
+        if (not current or current["lineage_id"] != record["lineage_id"] or not _intake_allows_recovery(current)
                 or quota_switch_policy(current) is not True
                 or resident_account(current, accounts).get("account_id") != account["account_id"]
                 or ((current.get("execution_settings") or {}).get("auto_switch_on_quota") is True) != explicit_switch
@@ -719,8 +712,14 @@ def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] 
                 or resident_execution_work.submitted_execution_id(current_job) != submitted):
             return False
         if state.get("epoch") != epoch:
+            if str(state.get("epoch") or "").startswith(quota_window + ":"):
+                notice = {key: state[key] for key in ("owner_notified", "question_facade_id", "question_message_id")
+                          if key in state}
+            else:
+                notice = {}
+                expired_question = (state.get("question_facade_id"), state.get("question_message_id"))
             state.clear()
-            state.update(epoch=epoch, attempts=0, tried_accounts=[], source_account=account["account_id"])
+            state.update(notice, epoch=epoch, attempts=0, tried_accounts=[], source_account=account["account_id"])
         restart = current.get("session_restart") or {}
         if state.get("request_id") and state["request_id"] == restart.get("request_id"):
             if restart.get("status") in {"failed", "cancelled"}:
@@ -752,6 +751,12 @@ def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] 
                                      status="migrating", switch_reason="")
                 else:
                     state.update(status="unavailable", switch_reason="default_backends_unavailable")
+                    should_notify = bool(current.get("family")) and not state.get("owner_notified")
+    if expired_question:
+        family_role_quota_questions.close(*expired_question)
+    remaining = reserve_remaining(account) if should_notify else None
+    if remaining is not None:
+        _notify_unsatisfied_family_quota(current, account, remaining, epoch, quota_window)
     previous = _publish_quota_switch(current, gate, previous)
     if not payload:
         return True
@@ -763,8 +768,14 @@ def _ensure_quota_switch(record: dict[str, Any], accounts: list[dict[str, Any]] 
         # never an unbounded retry or a replacement of the original input.
         if not definitive_migration_failure(error):
             raise
-        with get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:
-            if state.get("pending_restart") == payload:
+        with resident_record_domain.state_lock(rid), get_lineage_data_store().family_quota_migrations.transaction(
+            record["lineage_id"], rid,
+        ) as state:
+            current = resident_record_domain.find_resident(rid) or {}
+            restart = current.get("session_restart") or {}
+            admitted = (restart.get("request_id") == payload["idempotency_key"]
+                        and restart.get("status") in {"accepted", "cancelling", "completed"})
+            if not admitted and state.get("pending_restart") == payload:
                 state.update(pending_restart=None, status="unavailable", switch_reason="migration_failed")
     else:
         with get_lineage_data_store().family_quota_migrations.transaction(record["lineage_id"], rid) as state:

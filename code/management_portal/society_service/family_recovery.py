@@ -326,6 +326,8 @@ def routing_failed(event, error: str, *, node_id: str = ""):
         repository = resident_conversation_stream.get_repository()
         if request_id in family_facade.relay_links(facade) or _state(repository, facade_id, request_id)["state"] != "queued":
             return
+        if _instant(repository.routing_retry_at(facade_id, request_id)) > _instant(event.get("occurred_at")):
+            return
         repository.set_input_state(facade_id, request_id, "failed", error={"message": error})
         for mid, _ in related:
             if _state(repository, facade_id, mid)["state"] == "queued":

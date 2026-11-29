@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: platform.core
+"""
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -87,14 +90,15 @@ def claim(scheduler):
     return scheduler.claim(worker_id="quota-worker", capabilities=["agent_session:codex"])
 
 
-def test_unknown_blocks_even_requests_claiming_human_origin(scheduler):
-    """额度未知时连标为人工发起的请求也不调度"""
-    automatic = submit(scheduler)
-    assert claim(scheduler)["reason"] == "quota_reserve"
-    assert scheduler.snapshot(automatic.execution_id)["scheduler"]["queue_reason"] == "quota_reserve"
-    human = submit(scheduler, human=True)
-    assert claim(scheduler)["reason"] == "quota_reserve"
-    assert scheduler.snapshot(human.execution_id)["status"] == "queued"
+def test_unknown_quota_does_not_block_normal_claims(scheduler):
+    """缺少额度观测时自动工作和人工工作都能派发。"""
+    for human in (False, True):
+        request = submit(scheduler, human=human)
+        view = scheduler.snapshot(request.execution_id)["scheduler"]
+        assert view["quota_reserve"]["status"] == "unknown"
+        assert view["queue_reason"] == "ready"
+        assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
+
 
 
 def test_other_accounts_continue_and_fresh_recovery_releases_original_queue(scheduler):
@@ -114,7 +118,7 @@ def test_queue_snapshot_uses_its_own_account_quota(scheduler):
     scheduler.update_account_quota("two", sample(100))
     request = submit(scheduler, account="one")
     waiting = scheduler.snapshot(request.execution_id)["scheduler"]
-    assert waiting["queue_reason"] == "quota_reserve"
+    assert waiting["queue_reason"] == "ready"
     assert waiting["quota_reserve"]["status"] == "unknown"
     assert not waiting["quota_reserve"]["fresh"]
     scheduler.update_account_quota("one", sample(8))
@@ -124,20 +128,48 @@ def test_queue_snapshot_uses_its_own_account_quota(scheduler):
     assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
 
 
-def test_running_requests_stop_regardless_of_actor_and_cancellation_is_idempotent(scheduler):
-    """进入额度保留时停止所有进行中的执行，不论发起者，取消只记录一次"""
+def test_running_requests_keep_claims_when_quota_changes(scheduler):
+    """采样进入确认的保留状态后，只有下一次派发受影响。"""
     scheduler.update_account_quota("one", sample(10))
     automatic = submit(scheduler)
-    claim(scheduler)
+    active = claim(scheduler)
     human = submit(scheduler, human=True)
-    claim(scheduler)
+    assert claim(scheduler)["execution"]["execution_id"] == human.execution_id
     scheduler.update_account_quota("one", sample(98))
+    scheduler.update_account_quota("one", sample(100))
+    for request in (automatic, human):
+        result = scheduler.snapshot(request.execution_id)
+        assert not result["scheduler"]["cancel_requested"]
+        assert not [event for event in result["events"] if event["type"] == "cancellation_requested"]
+    same_account = scheduler.reassign_capacity(
+        automatic.execution_id, worker_id="quota-worker",
+        claim_token=active["claim_token"], backend_route_id="one",
+    )
+    assert same_account == {"accepted": True, "capacity_key": "codex:one", "changed": False}
+    submit(scheduler)
+    assert claim(scheduler)["reason"] == "quota_reserve"
+
+
+
+def test_claim_reconnects_an_existing_provider_turn_under_quota_hold(scheduler):
+    """已开始的 Provider turn 恢复时沿用同一执行。"""
+    scheduler.update_account_quota("one", sample(30))
+    request = submit(scheduler, binding_id="resident:resume")
+    taken = claim(scheduler)
+    ownership = {"worker_id": "quota-worker", "claim_token": taken["claim_token"]}
+    scheduler.start(request.execution_id, **ownership)
+    scheduler.checkpoint(
+        request.execution_id, **ownership,
+        checkpoint={"backend_session_id": "thread-existing", "turn_id": "turn-existing", "resumable": True},
+    )
     scheduler.update_account_quota("one", sample(99))
-    result = scheduler.snapshot(automatic.execution_id)
-    assert result["scheduler"]["cancel_requested"]
-    assert scheduler.snapshot(human.execution_id)["scheduler"]["cancel_requested"]
-    events = [event for event in result["events"] if event["type"] == "cancellation_requested"]
-    assert len(events) == 1
+    scheduler.requeue_claim(request.execution_id, reason="reconnect", **ownership)
+    queued = submit(scheduler)
+    assert scheduler.snapshot(request.execution_id)["scheduler"]["queue_reason"] == "ready"
+    reattached = claim(scheduler)["execution"]
+    assert reattached["execution_id"] == request.execution_id
+    assert reattached["checkpoint"]["turn_id"] == "turn-existing"
+    assert scheduler.snapshot(queued.execution_id)["scheduler"]["queue_reason"] == "quota_reserve"
 
 
 def test_quota_survives_service_restart_and_unknown_refresh(scheduler):
@@ -268,26 +300,25 @@ def test_quota_override_persists_for_future_messages_and_service_restarts(schedu
     assert not restored.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
 
 
-def test_quota_override_revocation_stops_active_work_once_and_cannot_replay_it(scheduler):
-    """撤销额度例外时只取消一次进行中的执行，旧版本设置不能重新启用"""
+def test_quota_override_revocation_applies_to_next_claim(scheduler):
+    """撤销额度例外只影响后续执行，旧版本设置不能重新启用。"""
     scheduler.configure_binding_quota_overrides([quota_override()])
     scheduler.update_account_quota("one", sample(100))
     request = submit(scheduler, binding_id="resident:manual")
     assert claim(scheduler)["claimed"]
-    scheduler.update_account_quota("one", sample(100))
-    assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
     revoked = quota_override(revision=2, enabled=False)
     assert scheduler.configure_binding_quota_overrides([revoked]) == {"updated": 1}
     assert scheduler.configure_binding_quota_overrides([revoked]) == {"updated": 0}
     assert scheduler.configure_binding_quota_overrides([quota_override()]) == {"updated": 0}
-    scheduler.configure_binding_quota_overrides([quota_override(revision=3)])
-    result = scheduler.snapshot(request.execution_id)
-    assert result["scheduler"]["cancel_requested"]
-    assert len([event for event in result["events"] if event["type"] == "cancellation_requested"]) == 1
+    assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
+    submit(scheduler, binding_id="resident:manual")
+    assert claim(scheduler)["reason"] == "quota_reserve"
+
 
 
 def test_quota_override_revision_conflicts_are_atomic(scheduler):
     """额度例外版本冲突时整批设置都不生效"""
+    scheduler.update_account_quota("one", sample(99))
     scheduler.configure_binding_quota_overrides([quota_override(revision=2, enabled=False)])
     with pytest.raises(ValueError, match="revision conflict"):
         scheduler.configure_binding_quota_overrides([

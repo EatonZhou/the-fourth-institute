@@ -5,30 +5,18 @@ import time
 from typing import Any
 
 from .account_quota import close_threshold as account_close_threshold, quota_state, supports_credits, credits_available
-from .contracts import execution_timestamp
-from .scheduler_capacity import ActiveRequests, SchedulerCapacity
-from .scheduler_changes import SchedulerChanges
-from .scheduler_rows import compact_json, json_object
+from .scheduler_capacity import SchedulerCapacity
+from .scheduler_rows import json_object
 from .account_session_credits import override_allows
-
-
-def _threshold_exempt_ids(connection, capacity_key: str) -> set[str]:
-    row = connection.execute(
-        'SELECT value FROM execution_store_meta WHERE key=%s',
-        (f"quota_threshold_exempt:{capacity_key}",),
-    ).fetchone()
-    return {str(item) for item in (json_object(row["value"]).get("execution_ids") or [])} if row else set()
 
 
 class SchedulerQuota:
     """Account quota states and the quota reserve policy."""
 
-    def __init__(self, accounts: Any, *, changes: SchedulerChanges, capacity: SchedulerCapacity,
-                 active_requests: ActiveRequests, quota_reserve_enabled: bool) -> None:
+    def __init__(self, accounts: Any, *, capacity: SchedulerCapacity,
+                 quota_reserve_enabled: bool) -> None:
         self.accounts = accounts
-        self.changes = changes
         self.capacity = capacity
-        self.active_requests = active_requests
         self.quota_reserve_enabled = quota_reserve_enabled
 
     @property
@@ -99,53 +87,3 @@ class SchedulerQuota:
         account = self.accounts.for_request(request)
         return (quotas[capacity_key]["automatic_paused"] and not override_allows(
             overrides, binding_id, account.account_id if account else "", request.get("execution_id", "")))
-
-    def exempt_running_from_threshold_change(self, connection, capacity_key: str) -> None:
-        """Work already claimed or running when a Close threshold changes runs to completion.
-
-        The new threshold applies to later dispatches; quota protection skips the
-        executions recorded here (decision_d40f59f5508f).
-        """
-        running = {
-            execution_id
-            for execution_id, request in self.active_requests.scheduling_requests(connection, uncancelled=True)
-            if self.capacity.capacity_key(request) == capacity_key
-        }
-        kept = _threshold_exempt_ids(connection, capacity_key) & {
-            execution_id for execution_id, _request in self.active_requests.scheduling_requests(connection)
-        }
-        connection.execute(
-            'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-            (f"quota_threshold_exempt:{capacity_key}", compact_json({"execution_ids": sorted(running | kept)})),
-        )
-
-    def enforce_quota_reserve(self, connection, capacity_key: str = "") -> None:
-        if not self.quota_reserve_enabled:
-            return
-        active = self.active_requests.scheduling_requests(connection, uncancelled=True)
-        requests = [request for _, request in active]
-        keys = {self.capacity.capacity_key(request) for request in requests} & self.quota_capacity_keys
-        bindings = {str((request.get("session") or {}).get("binding_id") or "") for request in requests}
-        quotas, overrides = self.quota_states(connection, keys, bindings, now=time.time())
-        exempt = {key: _threshold_exempt_ids(connection, key) for key in keys}
-        account_ids = {account.capacity_key: account.account_id for account in self.accounts.accounts()}
-        for execution_id, request in active:
-            key = self.capacity.capacity_key(request)
-            if key not in quotas or (capacity_key and key != capacity_key):
-                continue
-            binding = str((request.get("session") or {}).get("binding_id") or "")
-            quota = quotas[key]
-            # Work kept through a threshold change still stops once the quota is
-            # used up unless the effective account or binding policy permits it.
-            if ((execution_id in exempt[key] and not quota.get("used_up"))
-                    or override_allows(overrides, binding, account_ids[key], execution_id)
-                    or not quota["automatic_paused"] or quota["status"] != "reserved"):
-                continue
-            connection.execute(
-                "UPDATE executions SET cancel_requested='1', updated_at=%s WHERE execution_id=%s",
-                (execution_timestamp(), execution_id),
-            )
-            self.changes.event(connection, execution_id, "cancellation_requested", {
-                "reason": "quota_reserve", "account_id": account_ids[key],
-                "close_threshold": quota["close_threshold"], "reserve_percent": quota["reserve_percent"],
-            })

@@ -10,7 +10,7 @@ from management_common.database_time import epoch_seconds, iso_time
 from .contracts import TERMINAL_STATUSES, ExecutionSnapshot
 from .scheduler_admission import Admission
 from .scheduler_changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .scheduler_rows import row_payload
+from .scheduler_rows import json_object, row_payload
 
 
 class SchedulerViews:
@@ -138,7 +138,9 @@ class SchedulerViews:
             rows = connection.execute(
                 "SELECT execution_id,actor,status,cancel_requested,available_at,"
                 "NULLIF(checkpoint_json::text,'')::jsonb #>> '{abandoned,status}' AS abandoned_status,"
+                "CASE WHEN status='queued' THEN checkpoint_json END AS scheduling_checkpoint,"
                 "CASE WHEN status='queued' THEN jsonb_build_object("
+                "'execution_id',execution_id,"
                 "'service_type',request_json::jsonb->'service_type',"
                 "'operation',request_json::jsonb->'operation',"
                 "'provider',request_json::jsonb->'provider',"
@@ -154,7 +156,8 @@ class SchedulerViews:
                 admission = self.admission.admission_snapshot(connection, list(requests.values()))
                 for row in queued:
                     reasons[row["execution_id"]] = self.admission.admission_reason(
-                        requests[row["execution_id"]], epoch_seconds(row["available_at"]), bool(row["abandoned_status"]), admission,
+                        requests[row["execution_id"]], epoch_seconds(row["available_at"]), admission,
+                        checkpoint=json_object(row["scheduling_checkpoint"]),
                     )
         return {row['execution_id']: {
             'execution_id': row['execution_id'], 'status': row['status'],

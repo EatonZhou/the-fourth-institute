@@ -118,7 +118,7 @@ TASKS = {
     "quota": ("recheck_recovery", "steward", "业务成员额度不足",
         "先用 GetResidentSettings 核对目标 Resident 的两个换号开关。额度关闭后，由平台从同类型同模型账号中优先选余量超过 20% 且最空闲的账号，否则选正余量最高的可用账号。仅在没有同类目标且该 Resident 已开启应急替换时使用其应急顺序。两个开关都关闭时等待额度恢复或用户明确授权。"
         "用 ListProviderAccounts.migration_type 区分订阅、服务账号及不同 API 接入，不能只按 harness 选择。检查五小时、周等所有窗口，自动迁移优先完整保留上下文；不支持完整导入时自动在目标账号整理交接，不等待用户选择，不空白重开；旧会话和历史保留，目标准备好后继续原任务。Steward 必要时使用 RestartSession 指定目标账号并核验跨后端交接；跨 Provider 须明确目标账号的默认 model，"
-        "用 CheckRelayTarget 核对拟转交对象的接单状态和额度，再用 RelayMessage(reason=理由) 继续原请求。"
+        "用 CheckRelayTarget 核对拟转交对象的接单状态，再用 RelayMessage(reason=理由) 继续原请求。"
         "Router 和 Steward 自身的可用性由运行时保障；无可用后端时通知实际创建人。",
         "评估额度受限成员，安排原请求继续执行。"),
     "organization": ("recheck_recovery", "steward", "Family 初始化或名册变化",

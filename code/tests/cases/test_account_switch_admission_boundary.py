@@ -1,4 +1,7 @@
-"""Global Resident policy and authoritative admission, not snapshot ACL proof."""
+"""Global Resident policy and authoritative admission, not snapshot ACL proof.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 import pytest
 from management_portal.execution.scheduler_admission import Admission
@@ -9,7 +12,7 @@ from management_portal.execution.scheduler_admission import Admission
 def test_actual_admission_blocks_even_after_candidate_selection(disabled,paused,dispatch,expected):
     owner=Admission(SimpleNamespace(for_request=lambda request:SimpleNamespace(account_id='chosen')),capacity=SimpleNamespace(capacity_key=lambda request:'account:chosen'),quota=None,active_requests=None)
     data={'now':100,'disabled_accounts':{'chosen'} if disabled else set(),'quotas':{'account:chosen':{'automatic_paused':paused}},'overrides':{},'limits':{'account:chosen':2},'active_counts':{'account:chosen':0},'dispatch':{'account:chosen':{'next_dispatch_at':dispatch}},'active_bindings':set()}
-    assert owner.admission_reason({'session':{'binding_id':'resident:any-business'}},0,False,data)==expected
+    assert owner.admission_reason({'session':{'binding_id':'resident:any-business'}},0,data,checkpoint={})==expected
 
 @pytest.mark.parametrize('role',['general-research','non-paper-custom-role'])
 def test_fixed_true_is_global_and_ignores_site_and_family_order(monkeypatch,role):

@@ -629,8 +629,6 @@ def _run_claimed_job(resident_id: str, continuation_id: str, claimed: _Continuat
     if _recover_completed_turn(resident_id, continuation_id, claimed):
         return False
     resident_catalog.ensure_resident_agent(record_snapshot, actor=str(current_job.get("actor") or ""))
-    if resident_domain_port.ensure_role_reserve(record_snapshot):
-        return False
     if str(current_job.get("operation") or "") in {
         "context_fork_create",
     }:
@@ -1185,19 +1183,11 @@ def _active_resident_continuations() -> int:
     return resident_execution_work.active_continuation_count()
 
 
-def _prepare_resident_continuation(
-    record: dict[str, Any],
-    *,
-    steward_reserve_checked: bool = False,
-) -> tuple[str, str] | None:
+def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | None:
     resident_id = str(record.get("resident_id") or "")
     if not resident_id:
         return None
     if resident_record_domain.lifecycle_operations().pending(resident_id):
-        return None
-    # The reserve check may ask the Execution service for account quota.
-    # Callers holding the Resident state scope run it before taking it.
-    if not steward_reserve_checked and resident_domain_port.ensure_role_reserve(record):
         return None
     job = resident_execution_work.read(record)
     clear_stale_error = bool(
@@ -1279,14 +1269,12 @@ def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int]:
         resident_execution_work.is_active(control) and str(record.get("last_error") or "")
     ):
         return started
-    if resident_domain_port.ensure_role_reserve(record):
-        return started
     with resident_record_domain.state_lock(resident_id):
         record = resident_execution_engine_domain.resident_record_for_execution(target_id)
         if record is None:
             raise KeyError("resident not found")
         # Ordinary inputs keep their current session, regardless of tool metadata.
-        job = _prepare_resident_continuation(record, steward_reserve_checked=True)
+        job = _prepare_resident_continuation(record)
     if job:
         current_id, continuation_id = job
         start_resident_continuation(
@@ -1310,7 +1298,6 @@ def resume_pending_resident_executions() -> dict[str, int]:
     resident_input_queue_domain.sync_resident_quota_overrides()
     from .resident_deferred_restart import reconcile as reconcile_deferred_restarts
     reconcile_deferred_restarts()
-    started["steward_reserve_waits"] = resident_domain_port.reconcile_role_reserves()
     from .resident_work_recovery import reconcile_failed_work
     from .resident_released_executions import reconcile as reconcile_released_executions
     started["released_executions"] = reconcile_released_executions()
@@ -1359,13 +1346,9 @@ def resume_pending_resident_executions() -> dict[str, int]:
                 resident_id,
                 "resident.recovery_prepare",
             ):
-                if resident_domain_port.ensure_role_reserve(record):
-                    continue
                 with resident_record_domain.state_lock(resident_id):
                     current_record = resident_record_domain.find_resident(resident_id) or {}
-                    prepared = _prepare_resident_continuation(
-                        current_record, steward_reserve_checked=True,
-                    )
+                    prepared = _prepare_resident_continuation(current_record)
                     if prepared:
                         jobs.append(prepared)
         except Exception as exc:
@@ -1389,6 +1372,7 @@ def resume_pending_resident_executions() -> dict[str, int]:
                 file=sys.stderr,
             )
     started["active"] = _active_resident_continuations()
+    started["steward_reserve_waits"] = resident_domain_port.reconcile_role_reserves()
     return started
 
 

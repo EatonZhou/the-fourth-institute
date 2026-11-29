@@ -1,4 +1,7 @@
-"""Family template strategies composed of public Effect calls."""
+"""Family template strategies composed of public Effect calls.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -96,23 +99,17 @@ def test_router_delivers_once_per_event_with_original_reference_and_request():
     assert run(script, results, event=event)[1] == calls
 
 
-def test_unknown_quota_continues_relay_and_low_quota_stops_for_review():
+def test_relay_preserves_continuation_for_ready_member():
     event = {"id": "event_1234567890abcdef",
              "payload": {"input_business_ref": f"family-route/{FACADE}/message/{COMPLETED}"}}
     packet = {"message": {"data": {"target": MEMBER, "confidence": 90, "scope": "in",
                                     "continue_previous": True}}}
-    script = family_definition.FAMILY_ROUTE_RELAY_SCRIPT
-    for status, wanted in (("unknown", "RelayMessage"), ("quota_low", "DeliverMessage")):
-        results = {"CheckRelayTarget": {"status": status, "remaining_percent": 3},
-                   "RelayMessage": {"status": "relayed"}, "DeliverMessage": {"message_id": ROLLUP}}
-        output, calls = run(script, results, event=event, packet=packet)
-        assert calls[0] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER})
-        assert [name for name, _ in calls] == ["CheckRelayTarget", wanted]
-        if status == "unknown":
-            assert calls[1][1]["continue_previous"] is True
-        else:
-            assert output["state"] == "waiting_for_quota_review"
-            assert calls[1][1]["resident_id"] == STEWARD
+    results = {"CheckRelayTarget": {"status": "ready"}, "RelayMessage": {"status": "relayed"}}
+    output, calls = run(family_definition.FAMILY_ROUTE_RELAY_SCRIPT, results, event=event, packet=packet)
+    assert calls[0] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER})
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
+    assert calls[1][1]["continue_previous"] is True
+    assert output["target"] == MEMBER
 
 
 def test_migration_keeps_unfinished_intents_and_historical_completed_cursors():
@@ -143,7 +140,10 @@ def test_migration_keeps_unfinished_intents_and_historical_completed_cursors():
     assert review["pending"] == pending
     assert list(cells[f"family.{family_id}.progress"]["batches"]) == ["40"]
     recovery = cells[f"family.{family_id}.recovery"]
-    assert list(recovery["incidents"]) == ["old", "active"]
+    assert recovery["incidents"] == {
+        'active': {'status': 'open', 'previous': None},
+        'old': {'status': 'resolved', 'previous': 'active'},
+    }
     assert recovery["notice"]["message_id"] == REMINDER
     assert list(cells[f"family.{family_id}.routing"]["requests"]) == [COMPLETED]
     assert (relay, reviews) == before

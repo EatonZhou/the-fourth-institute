@@ -7,12 +7,11 @@ from management_common.async_questions import answered_set
 from management_common.operation_identity import operation_identity_scope
 from management_common.principal import OperationIdentity
 from management_common.resident_handoff_cards import selected_card
-from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 from management_portal.hatg.contracts import InstructionError
 
 from . import facade_members, family_facade, invariant_locks, resident_access
 from . import resident_conversation_stream, resident_record_domain
-from .domain_ports import execution_port, resident_domain_port
+from .domain_ports import resident_domain_port
 from .state_store import get_lineage_data_store
 
 
@@ -66,10 +65,6 @@ def check_target(resident_id, member_id, actor):
 def target_status(facade, member_id):
     """Check a target for a facade whose caller or admission is already verified."""
     from . import resident_deferred_restart
-    from .resident_account_policy import (
-        MIGRATION_RESERVE_PERCENT, account_available, account_credits_active, resident_account, reserve_remaining,
-    )
-
     if not family_facade.is_relay_target(facade, member_id):
         raise ValueError("所选 Resident 不在门面转交成员中")
     member = resident_record_domain.find_resident_for_admission(member_id)
@@ -82,31 +77,11 @@ def target_status(facade, member_id):
         return _readiness("unavailable", "intake_closed")
     if family_facade.is_facade(member):
         return _readiness("ready", "facade")
-    try:
-        accounts = list(execution_port.service().accounts().get("accounts") or [])
-        account = resident_account(member, accounts)
-    except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError):
-        return _readiness("unknown", "execution_unavailable")
-    if not account:
-        return _readiness("unknown", "account_unavailable")
-    if account.get("enabled") is False:
-        return _readiness("unavailable", "account_disabled")
-    if account.get("kind") == "subscription_login" and account.get("login_state") in {"logged_out", "login_expired"}:
-        return _readiness("unavailable", "account_login_required")
-    remaining = reserve_remaining(account)
-    if account_credits_active(account):
-        return _readiness("ready", "credits_active", remaining)
-    if remaining is None:
-        return _readiness("unknown", "quota_unknown")
-    if remaining < MIGRATION_RESERVE_PERCENT:
-        return _readiness("quota_low", "quota_reserve", remaining)
-    if not account_available(account):
-        return _readiness("unavailable", "account_protected", remaining)
-    return _readiness("ready", "", remaining)
+    return _readiness("ready", "")
 
 
-def _readiness(status, reason, remaining=None):
-    return {"status": status, "reason": reason, "remaining_percent": remaining}
+def _readiness(status, reason):
+    return {"status": status, "reason": reason, "remaining_percent": None}
 
 
 def relay_message(resident_id, message_id, member_id, actor, *, notice=False,

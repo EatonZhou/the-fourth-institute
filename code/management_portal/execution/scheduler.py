@@ -68,7 +68,7 @@ class Scheduler:
         )
         lease_seconds = max(15, int(default_lease_seconds))
         self.quota = SchedulerQuota(
-            self.accounts, changes=self.changes, capacity=self.capacity, active_requests=self.active_requests,
+            self.accounts, capacity=self.capacity,
             quota_reserve_enabled=quota_reserve_enabled,
         )
         self.settings = SchedulerSettings(self.accounts, changes=self.changes, capacity=self.capacity,

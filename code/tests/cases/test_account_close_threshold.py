@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: platform.core
+"""
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -88,15 +91,15 @@ def test_per_account_threshold_persists_and_does_not_change_other_accounts(sched
     assert state(restored, 'pct_a')['close_threshold']['value'] == 5
 
 
-def test_saving_unchanged_threshold_does_not_exempt_running_work(scheduler):
-    """重新保存未改变的关闭阈值不会让运行中的执行免于取消"""
+def test_saving_unchanged_threshold_leaves_running_work(scheduler):
+    """重新保存关闭阈值后，额度变化只影响后续派发"""
     update(scheduler, 'pct_a', 10)
     item = submit(scheduler, 'pct_a')
     assert claim(scheduler)['claimed']
     scheduler.configure_capacity('account:pct_a', 12, 0, 0, actor='test',
                                  close_threshold={'value': 2, 'unit': '%'})
     update(scheduler, 'pct_a', 1)
-    assert scheduler.snapshot(item.execution_id)['scheduler']['cancel_requested']
+    assert not scheduler.snapshot(item.execution_id)['scheduler']['cancel_requested']
 
 
 def test_threshold_change_lets_running_execution_finish(scheduler):
@@ -115,17 +118,17 @@ def test_threshold_change_lets_running_execution_finish(scheduler):
     assert claim(scheduler)['reason'] == 'quota_reserve'
 
 
-def test_work_started_after_a_threshold_change_is_still_protected(scheduler):
-    """阈值修改后才开始的执行在余量低于新阈值时被请求取消"""
+def test_work_started_after_a_threshold_change_keeps_running(scheduler):
+    """低余量采样拦下后续任务，已经领取的任务可以继续。"""
     update(scheduler, 'pct_a', 50)
     configure(scheduler, 'pct_a', 5, '%')
     request = submit(scheduler, 'pct_a')
     assert claim(scheduler)['claimed']
     update(scheduler, 'pct_a', 4)
-    snapshot = scheduler.snapshot(request.execution_id)
-    assert snapshot['scheduler']['cancel_requested']
-    event = next(e for e in snapshot['events'] if e['type'] == 'cancellation_requested')
-    assert event['details']['close_threshold']['value'] == 5
+    assert not scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
+    submit(scheduler, 'pct_a')
+    assert claim(scheduler)['reason'] == 'quota_reserve'
+
 
 
 def test_lower_threshold_releases_original_queue_on_fresh_observation(scheduler):
@@ -277,18 +280,17 @@ def test_exhausted_quota_pauses_until_a_fresh_reading_shows_quota(threshold):
     assert restored['status'] == 'available' and not restored['used_up'] and not restored['automatic_paused']
 
 
-def test_used_up_account_cancels_running_work_and_unreadable_samples_keep_the_hold(scheduler):
-    """阈值为 0 的额度账号用完时取消运行中的执行，读不到额度时不解除暂停"""
+def test_used_up_account_keeps_running_work_and_unreadable_samples_keep_the_hold(scheduler):
+    """阈值为 0 的额度账号耗尽时也保留在途执行，读不到新额度时保持已有的派发保护"""
     configure(scheduler, 'pct_a', 0, '%')
     update(scheduler, 'pct_a', 50)
     running = submit(scheduler, 'pct_a')
     assert claim(scheduler)['execution']['execution_id'] == running.execution_id
-    # Work kept through a threshold change stops too once the quota is used up.
     configure(scheduler, 'pct_a', 1, '%')
     configure(scheduler, 'pct_a', 0, '%')
     scheduler.update_account_quota('pct_a', {'status': 'available', 'complete': True, 'observed_at': time.time(),
                                              'remaining_percent': 30, 'exhausted': True})
-    assert scheduler.snapshot(running.execution_id)['scheduler']['cancel_requested']
+    assert not scheduler.snapshot(running.execution_id)['scheduler']['cancel_requested']
     queued = submit(scheduler, 'pct_a')
     assert claim(scheduler)['reason'] == 'quota_reserve'
     scheduler.update_account_quota('pct_a', {'status': 'unknown'})
@@ -318,7 +320,7 @@ def test_zero_releases_queued_work_and_does_not_cancel_on_empty_balance(schedule
     configure(scheduler, account, 0, unit)
     assert claim(scheduler)['execution']['execution_id'] == pending.execution_id
     # A balance account runs out naturally; a used-up percent account pauses
-    # (test_used_up_account_cancels_running_work_and_unreadable_samples_keep_the_hold).
+    # (test_used_up_account_keeps_running_work_and_unreadable_samples_keep_the_hold).
     update(scheduler, account, 1 if unit == '%' else 0)
     assert not scheduler.snapshot(pending.execution_id)['scheduler']['cancel_requested']
     following = submit(scheduler, account)

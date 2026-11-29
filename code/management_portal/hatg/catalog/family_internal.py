@@ -17,13 +17,13 @@ DECLARATIONS = (
         R("resident_id", description="门面 Resident"),
         R("member_ids", "array", "保存后的转交对象集合"),
     )),
-    _d("CheckRelayTarget", ON_RESIDENT, "读取门面可转交成员的接单状态和额度。", (
+    _d("CheckRelayTarget", ON_RESIDENT, "读取门面可转交成员的接单与生命周期状态。", (
         R("resident_id", description="门面 Resident"),
         R("member_id", description="候选成员"),
     ), (
-        R("status", description="候选状态", enum=("ready", "quota_low", "unavailable", "unknown")),
+        R("status", description="候选状态", enum=("ready", "unavailable")),
         P("reason", description="状态原因"),
-        P("remaining_percent", "number", "已知的可用额度百分比"),
+        P("remaining_percent", "number", "历史兼容字段，当前为空"),
     ), mutates=False),
     _d("GetRelayContext", ON_RESIDENT, "按需读取门面请求、候选成员或受理时冻结的上一轮问答。", (
         R("resident_id", description="门面 Resident"),

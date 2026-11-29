@@ -1,4 +1,7 @@
-"""Account-scoped paid consent uses isolated Scheduler storage and synthetic observations."""
+"""Account-scoped paid consent uses isolated Scheduler storage and synthetic observations.
+
+:module: platform.core
+"""
 import time
 from types import SimpleNamespace
 
@@ -95,7 +98,7 @@ def test_positive_threshold_revocation_and_failed_refresh_protect(scheduler):
     assert quota(scheduler)['used_up'] and quota(scheduler)['automatic_paused']
 
 
-def test_scheduler_releases_original_queue_and_stops_when_credits_fail(scheduler):
+def test_scheduler_releases_original_queue_and_limits_new_claims_when_credits_fail(scheduler):
     scheduler.update_account_quota('paid_test', observation())
     request = ExecutionRequest.new(actor='fixture', prompt='synthetic queued input', service_type='agent_session',
         provider='codex', operation='turn', session=SessionOptions(mode='stateless', backend_route_id='paid_test'))
@@ -107,7 +110,7 @@ def test_scheduler_releases_original_queue_and_stops_when_credits_fail(scheduler
     scheduler.update_account_quota('paid_test', observation())
     assert not scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
     scheduler.update_account_quota('paid_test', observation(balance=0))
-    assert scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
+    assert not scheduler.snapshot(request.execution_id)['scheduler']['cancel_requested']
 
 
 def test_expiry_and_disabled_account_still_close_gate(scheduler, monkeypatch):
@@ -145,7 +148,12 @@ def test_family_member_paid_account_releases_existing_review_without_replay(quot
     from management_portal.society_service import family_quota
     f = quota_family
     if already_waiting:
-        assert family_quota.relay_message(f.facade, f.message, f.member, ACTOR)['status'] == 'waiting_for_quota_review'
+        from management_portal.society_service.resident_record_domain import find_resident
+        from management_portal.society_service.state_store import get_lineage_data_store
+
+        ledger = get_lineage_data_store().family_quota_reviews
+        with ledger.transaction(find_resident(f.facade)['lineage_id'], f.facade) as state:
+            state.setdefault('requests', {})[f.message] = {'member_id': f.member, 'status': 'waiting'}
     f.accounts[0]['quota_reserve'].update(status='reserved', used_up=True, remaining=0,
                                          credits_active=True, automatic_paused=False)
     result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
@@ -224,5 +232,6 @@ def test_family_fixed_paid_account_does_not_trigger_migration(scheduler, monkeyp
     monkeypatch.setattr(resident_default_backend, 'selection_mode', lambda record: 'fixed')
     def forbidden(*args):
         raise AssertionError('paid account must not migrate')
-    monkeypatch.setattr(f, '_ensure_quota_switch', forbidden)
+    monkeypatch.setattr(f.execution_port, 'service', lambda: scheduler)
+    monkeypatch.setattr(f.resident_domain_port, 'restart_resident_session', forbidden)
     assert f.ensure_role_reserve(record, [account]) is False

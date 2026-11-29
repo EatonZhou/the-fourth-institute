@@ -219,18 +219,10 @@ def test_relay_reply_uses_received_source_and_retains_message_only_permission(te
         assert denied.error["code"] == "instruction.forbidden"
 
 
-def test_check_target_keeps_unknown_quota_distinct_from_zero(team, monkeypatch):
+def test_check_target_checks_membership_and_lifecycle_without_account_queries(team, monkeypatch):
     facade, store = team
     store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER]))
-    account = {"provider": "codex", "enabled": True}
-    monkeypatch.setattr(resident_account_policy, "resident_account", lambda *_: account)
-    assert relay_domain.check_target(facade, MEMBER, ACTOR) == {
-        "status": "unknown", "reason": "quota_unknown", "remaining_percent": None,
-    }
-    account["quota_reserve"] = {"fresh": True, "remaining": 0, "windows": [{"remaining_percent": 0}]}
-    assert relay_domain.check_target(facade, MEMBER, ACTOR)["status"] == "quota_low"
-    account["quota_reserve"]["windows"][0]["remaining_percent"] = 90
-    account["quota_reserve"]["remaining"] = 90
+    monkeypatch.setattr(resident_account_policy, "resident_account", lambda *_: pytest.fail("relay consulted account state"))
     assert relay_domain.check_target(facade, MEMBER, ACTOR)["status"] == "ready"
     monkeypatch.setattr(resident_record_domain, "lifecycle_operations", lambda: type(
         "Lifecycle", (), {"pending": lambda self, rid: rid == MEMBER},

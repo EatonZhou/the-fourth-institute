@@ -330,10 +330,6 @@ class Leases:
                 request_payload
             ).to_payload()
             next_key = self.capacity.capacity_key(normalized)
-            if self.quota.quota_paused(connection, normalized):
-                connection.rollback()
-                return {"accepted": False, "capacity_key": current_key,
-                        "changed": False, "reason": "quota_reserve"}
             if next_key == current_key:
                 connection.commit()
                 return {
@@ -341,6 +337,10 @@ class Leases:
                     "capacity_key": current_key,
                     "changed": False,
                 }
+            if self.quota.quota_paused(connection, normalized):
+                connection.rollback()
+                return {"accepted": False, "capacity_key": current_key,
+                        "changed": False, "reason": "quota_reserve"}
             destination_count = 0
             for _active_id, active_request in self.active_requests.scheduling_requests(
                 connection, exclude=execution_id,

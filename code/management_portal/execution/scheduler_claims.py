@@ -141,8 +141,9 @@ class Claims:
             admission = self.admission.admission_snapshot(connection, list(requests.values()), now=now_epoch)
             blocked = set()
             for row in candidates:
-                interrupt_only = isinstance(json_object(row["checkpoint_json"]).get("abandoned"), dict)
-                reason = self.admission.admission_reason(requests[row["execution_id"]], 0, interrupt_only, admission)
+                checkpoint = json_object(row["checkpoint_json"])
+                interrupt_only = isinstance(checkpoint.get("abandoned"), dict)
+                reason = self.admission.admission_reason(requests[row["execution_id"]], 0, admission, checkpoint=checkpoint)
                 if reason != "ready":
                     blocked.add(reason)
                     continue

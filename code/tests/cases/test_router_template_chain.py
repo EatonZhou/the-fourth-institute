@@ -1,4 +1,7 @@
-"""Router's view is complete; routing handoffs use the actual Family binding."""
+"""Router's view is complete; routing handoffs use the actual Family binding.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
@@ -11,8 +14,8 @@ from tests.cases.test_family_familize import lineage, charters, future_creation_
 from tests.cases.test_family_router_script import _run
 
 
-@pytest.mark.parametrize('status,state', [('unavailable','waiting_for_steward'),('quota_low','waiting_for_quota_review')])
-def test_actual_route_arguments_reach_steward_in_direct_target_branches(lineage,status,state):
+def test_actual_route_arguments_reach_steward_when_target_unavailable(lineage):
+    status, state = 'unavailable', 'waiting_for_steward'
     body,parent,roles=family_graph.generate({})
     body=normalize_definition(body)
     by_key={e['key']:e['id'] for e in parent['elements']}

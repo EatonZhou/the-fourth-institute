@@ -165,29 +165,23 @@ def test_external_unquoted_arrival_can_only_ask_its_own_router_to_choose(reply, 
 
 
 @pytest.mark.parametrize("old_review", [False, True])
-def test_nested_facade_does_not_spend_model_quota_and_deletes_old_review(relay_family, old_review, monkeypatch):
+def test_nested_facade_retries_legacy_review_without_account_service(relay_family, old_review, monkeypatch):
     from tests.cases.test_cross_owner_storage_integration import ACTOR
     from management_portal.society_service import family_quota
 
     f = relay_family
     repo = resident_conversation_stream.get_repository()
+    from management_portal.society_service.state_store import get_lineage_data_store
     if old_review:
-        notices = []
-        # The fixture stores the roster, without installing the generated
-        # guide. Exercise the legacy review state and observe its notice.
-        with monkeypatch.context() as capture:
-            capture.setattr(family_facade, "tell_steward", lambda **notice: notices.append(notice))
-            waiting = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
-        assert waiting["status"] == "waiting_for_quota_review"
-        notice, = notices
-        assert notice["task_trigger"] == "quota"
-        assert notice["steward_id"] == f.steward
-        assert notice["task_facts"]["message_id"] == f.message
+        ledger = get_lineage_data_store().family_quota_reviews
+        with ledger.transaction(_find_resident(f.facade)["lineage_id"], f.facade) as state:
+            state.setdefault("requests", {})[f.message] = {
+                "member_id": f.member, "status": "waiting", "quota_remaining_percent": 4,
+            }
     f.nest()
-    if not old_review:
-        def unexpected_account_query():
-            raise AssertionError("A non-executing facade must not depend on account service availability")
-        monkeypatch.setattr(family_quota.execution_port, "service", unexpected_account_query)
+    def unexpected_account_query():
+        pytest.fail("relay consulted the account service")
+    monkeypatch.setattr(family_quota.execution_port, "service", unexpected_account_query)
     result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
     assert result["status"] == "relayed"
     assert result["member_id"] == f.member
@@ -201,7 +195,7 @@ def test_nested_facade_does_not_spend_model_quota_and_deletes_old_review(relay_f
         review = get_lineage_data_store().family_quota_reviews.get(
             _find_resident(f.facade)["lineage_id"], f.facade)["requests"][f.message]
         assert review["quota_remaining_percent"] == 4
-        assert review["quota_not_applicable"] == "family_facade"
+        assert review["status"] == "relayed"
 
 
 def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_excerpt(relay_family):

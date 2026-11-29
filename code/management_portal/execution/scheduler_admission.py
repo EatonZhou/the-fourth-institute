@@ -17,6 +17,7 @@ from .scheduler_capacity import (
 from .scheduler_quota import SchedulerQuota
 from .scheduler_rows import json_object
 from .provider_activation import admitting_providers
+from .recovery_checkpoint import checkpoint_resumable
 
 
 def _queue_reason(*, paused, deferred, capacity, dispatch_wait, binding_busy):
@@ -101,7 +102,8 @@ class Admission:
                 "disabled_accounts": disabled, "updating_providers": updating,
                 "updating_routes": {key for key, locks in request_locks.items() if updating.intersection(locks)}}
 
-    def admission_reason(self, request, available_at, interrupt_only, admission):
+    def admission_reason(self, request, available_at, admission, *, checkpoint):
+        interrupt_only = isinstance(checkpoint.get("abandoned"), dict)
         if (request.get("provider") in admission.get("updating_providers", set())
                 or (request.get("provider"), (request.get("session") or {}).get("backend_route_id"))
                 in admission.get("updating_routes", set())):
@@ -112,8 +114,12 @@ class Admission:
         capacity = self.capacity.capacity_key(request)
         binding = str((request.get("session") or {}).get("binding_id") or "")
         paused = admission["quotas"].get(capacity, {}).get("automatic_paused", False)
+        continuing = (
+            paused and bool(checkpoint.get("provider_completed") or checkpoint.get("turn_id"))
+            and checkpoint_resumable(checkpoint, request)
+        )
         return _queue_reason(
-            paused=not interrupt_only and paused and not self.quota_override_allows(request, account, binding, admission),
+            paused=paused and not (interrupt_only or continuing or self.quota_override_allows(request, account, binding, admission)),
             deferred=float(available_at) > admission["now"],
             capacity=interrupt_only or admission["limits"][capacity] > admission["active_counts"][capacity],
             dispatch_wait=not interrupt_only and admission["dispatch"].get(capacity, {}).get("next_dispatch_at", 0) > admission["now"],
@@ -235,8 +241,7 @@ class Admission:
             (epoch_seconds(row["available_at"]) or 0.0) - now_epoch,
         )
         reason = self.admission_reason(
-            request, epoch_seconds(row["available_at"]),
-            isinstance(json_object(row["checkpoint_json"]).get("abandoned"), dict), admission,
+            request, epoch_seconds(row["available_at"]), admission, checkpoint=json_object(row["checkpoint_json"]),
         )
 
         return {

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.society_service import family_facade, family_quota, family_recovery, resident_conversation_stream
+from management_portal.society_service import family_facade, family_recovery, resident_conversation_stream
 from management_portal.society_service.resident_record_domain import find_resident
 from management_portal.society_service.domain_ports import execution_port
 from tests.cases.isa_test_support import run
@@ -28,9 +28,18 @@ def failed_route(family, monkeypatch):
     return root, repo
 
 
-def _recover(family, root, **extra):
-    return run("RelayFamilyMessage", {"resident_id": family["facade"], "message_id": root,
-        "member_id": family["right"], "recover": True, "reason": "Router 复核已核定目标", **extra})
+def _requeue(family, root, *, actor="sample_admin", **extra):
+    return run("RequeueMessage", {"resident_id": family["facade"], "message_id": root, **extra}, actor=actor)
+
+
+def _relay(family, root, *, actor="sample_admin", **extra):
+    return run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
+        "member_id": family["right"], "reason": "Router 复核已核定目标", **extra}, actor=actor)
+
+
+def _events(repo, facade, root):
+    return [e for e in repo.events_after(facade, 0)['events']
+            if (e['payload'].get('input_state') or {}).get('message_id') == root]
 
 
 @pytest.mark.parametrize('envelope', ['current', 'legacy', 'empty'])
@@ -48,25 +57,30 @@ def test_failed_route_restores_original_once_with_failure_audit(family, failed_r
     root, repo = failed_route
     before = repo.message(family["facade"], root)
     failure = repo.input_state(family["facade"], root)
-    first = _recover(family, root).raise_for_error()
+    before_events = _events(repo, family['facade'], root)
+    queued = _requeue(family, root).raise_for_error()
+    assert queued['requeued'] and queued['message_id'] == root and queued['status'] == 'queued'
+    assert repo.input_state(family['facade'], root)['updated_at'] > failure['updated_at']
+    assert _events(repo, family['facade'], root)[:-1] == before_events
+    assert _events(repo, family['facade'], root)[-1]['payload']['routing_retry'] is True
+    first = _relay(family, root).raise_for_error()
     assert first["status"] == "relayed"
-    assert first["recovery"]["failed_receipt"] == failure
-    assert first["recovery"]["actor"] == "sample_admin"
     assert repo.message(family["facade"], root) == before
     delivered = repo.message(family["right"], first["message_id"])
     assert delivered["author_id"] == before["author_id"]
     assert delivered["content_parts"] == before["content_parts"]
     assert family_facade.relay_links(_record(family))[root]["message_id"] == first["message_id"]
-    second = _recover(family, root).raise_for_error()
+    after_events = _events(repo, family['facade'], root)
+    assert _requeue(family, root).raise_for_error()['status'] == 'relayed'
+    second = _relay(family, root).raise_for_error()
     assert second["message_id"] == first["message_id"]
-    assert len(family_recovery.route_restorations(_record(family))[root]) == 1
-    assert family_recovery.arrival(_record(family), root) is None
+    assert _events(repo, family['facade'], root) == after_events
     assert sum(m["message_id"] == first["message_id"] for m in repo.input_states(family["right"])) == 1
-    assert _recover(family, root, member_id=family["wrong"]).status == "failed"
-    reassigned = run("RelayFamilyMessage", {"resident_id": family["facade"], "message_id": root,
+    assert _relay(family, root, member_id=family["wrong"]).status == "failed"
+    reassigned = run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["wrong"], "reassign": True, "reason": "后续正常改派"}).raise_for_error()
     assert reassigned["status"] == "reassigned"
-    assert run("RelayFamilyMessage", {"resident_id": family["facade"], "message_id": root,
+    assert run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["wrong"]}).raise_for_error()["message_id"] == reassigned["message_id"]
 
 
@@ -75,8 +89,9 @@ def test_routing_envelope_compatibility_keeps_exclusion_guard(family, failed_rou
     from management_portal.society_service import family_chat_storage
     root, repo = failed_route
     monkeypatch.setattr(family_chat_storage, 'capture', lambda *_: {key: [family['right']], 'solo_member_id': ''})
-    assert _recover(family, root).status == 'failed'
-    assert repo.input_state(family['facade'], root)['state'] == 'failed'
+    _requeue(family, root).raise_for_error()
+    assert _relay(family, root).status == 'failed'
+    assert repo.input_state(family['facade'], root)['state'] == 'queued'
     assert not family_facade.relay_links(_record(family)).get(root)
 
 
@@ -84,8 +99,9 @@ def test_invalid_routing_envelope_is_not_treated_as_empty(family, failed_route, 
     from management_portal.society_service import family_chat_storage
     root, repo = failed_route
     monkeypatch.setattr(family_chat_storage, 'capture', lambda *_: {'muted_member_ids': 'invalid'})
-    assert _recover(family, root).status == 'failed'
-    assert repo.input_state(family['facade'], root)['state'] == 'failed'
+    _requeue(family, root).raise_for_error()
+    assert _relay(family, root).status == 'failed'
+    assert repo.input_state(family['facade'], root)['state'] == 'queued'
 
 
 @pytest.mark.parametrize("state", ["queued", "running", "completed", "cancelled"])
@@ -94,72 +110,101 @@ def test_recovery_never_restarts_other_states(family, monkeypatch, state):
     root = _send(family, "不可重复执行")
     repo = resident_conversation_stream.get_repository()
     repo.set_input_state(family["facade"], root, state)
-    result = _recover(family, root)
+    before = _events(repo, family['facade'], root)
+    result = _requeue(family, root)
     if state == "cancelled":
-        assert result.raise_for_error()["status"] == "withdrawn"
+        assert result.status == 'failed' and result.error['code'] == 'instruction.conflict'
     else:
-        assert result.status == "failed"
+        assert result.raise_for_error()['status'] == state
+        assert not result.raise_for_error().get('requeued')
     assert repo.input_state(family["facade"], root)["state"] == state
     assert not family_recovery.route_restorations(_record(family))
     assert root not in family_facade.relay_links(_record(family))
+    assert _events(repo, family['facade'], root) == before
 
 
 def test_saved_recovery_intent_survives_interruption_and_ignores_old_failure(family, failed_route, monkeypatch):
+    from management_portal.society_service import outward_messages
     root, repo = failed_route
     def interrupted(*args, **kwargs):
         raise RuntimeError("interrupted after reopen")
+    _requeue(family, root).raise_for_error()
     with monkeypatch.context() as patch:
-        patch.setattr(family_quota, "_relay_message", interrupted)
+        patch.setattr(outward_messages, "deliver_to_resident", interrupted)
         with pytest.raises(RuntimeError):
-            family_quota.relay_message(family["facade"], root, family["right"], "sample_admin", recover=True, reason="核定恢复")
+            _relay(family, root).raise_for_error()
     assert repo.input_state(family["facade"], root)["state"] == "queued"
-    stale_route = run("RelayFamilyMessage", {"resident_id": family["facade"], "message_id": root,
+    stale_route = run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["wrong"]})
     assert stale_route.status == "failed"
     family_recovery.routing_failed({"occurred_at": repo.message(family["facade"], root)["created_at"],
         "payload": {"resident_id": family["facade"], "message_id": root}}, "旧 Router 失败")
-    assert family_recovery.request_status(_record(family), root)["state"] == "routing"
-    assert _recover(family, root).raise_for_error()["status"] == "relayed"
+    assert repo.input_state(family['facade'], root)['state'] == 'queued'
+    assert _relay(family, root).raise_for_error()["status"] == "relayed"
 
 
 def test_recovery_requires_authority_and_reason_before_reopening(family, failed_route, monkeypatch):
+    from management_portal.society_service import resident_access
     root, repo = failed_route
-    monkeypatch.setattr(family_recovery, "can_recover", lambda *_: False)
-    monkeypatch.setattr(family_facade, "is_own_steward", lambda *_: False)
-    assert _recover(family, root).status == "failed"
+    before = _events(repo, family['facade'], root)
+    with monkeypatch.context() as patch:
+        patch.setattr(resident_access, 'can_manage', lambda *_: False)
+        assert _requeue(family, root).status == 'failed'
     assert repo.input_state(family["facade"], root)["state"] == "failed"
-    monkeypatch.setattr(family_recovery, "can_recover", lambda *_: True)
-    assert _recover(family, root, reason="").status == "failed"
-    assert _recover(family, root, reassign=True).status == "failed"
-    assert _recover(family, root, notice=True).status == "failed"
+    # Requeue owns only reopening. Routing flags/reasons cannot smuggle a
+    # second action into this call, and the retired recover flag has no alias.
+    for extra in ({'reason': ''}, {'reassign': True}, {'notice': True}):
+        assert _requeue(family, root, **extra).status == 'failed'
+    assert _relay(family, root, recover=True).status == 'failed'
+    assert _events(repo, family['facade'], root) == before
     assert not family_recovery.route_restorations(_record(family))
 
 
-def test_recovered_request_still_waits_for_quota_review(quota_family):
+def test_recovered_request_routes_once_despite_low_quota(quota_family):
+    from management_portal.society_service import resident_input_queue_domain
+    from management_portal.society_service.family_definition import FAMILY_ROUTE_RELAY_SCRIPT
+    from management_portal.society_service.lineage_effect_script import CallResult, Interpreter, parse
     f = quota_family
     repo = resident_conversation_stream.get_repository()
+    # The shared quota fixture closes recipients to prevent provider work.
+    # This route must first satisfy intake readiness to reach the quota branch.
+    resident_input_queue_domain.commit_resident_intake_state(find_resident(f.member), 'open')
     repo.set_input_state(f.facade, f.message, "failed", error={"message": "Router failed"})
-    result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR, recover=True, reason="核定恢复")
-    assert result["status"] == "waiting_for_quota_review"
-    assert not family_facade.relay_links(find_resident(f.facade)).get(f.message)
-    assert family_quota.relay_message(f.facade, f.message, f.member, ACTOR, recover=True,
-                                     reason="重复恢复")["steward_message_id"] == result["steward_message_id"]
-    approved = family_quota.relay_message(f.facade, f.message, f.member, f.steward,
-                                         quota_reviewed=True, reason="轻量任务允许")
-    assert approved["status"] == "relayed"
-    assert family_recovery.route_restorations(find_resident(f.facade))[f.message][-1]["status"] == "relayed"
+    run('RequeueMessage', {'resident_id': f.facade, 'message_id': f.message}, actor=ACTOR).raise_for_error()
+    env = {'arguments': {'steward': f.steward, 'members': [f.member], 'threshold': 80},
+           'event': {'id': 'event_1234567890abcdef', 'payload': {
+               'input_business_ref': 'family-route/' + family_facade.relay_mark(f.facade, f.message)}},
+           'packet': {'message': {'text': '已核定目标', 'data': {
+               'target': f.member, 'scope': 'in', 'confidence': 90, 'continue_previous': False}}}}
+    calls = []
+    def execute(request):
+        calls.append(request.instruction)
+        return CallResult(True, run(request.instruction, request.arguments, actor=ACTOR).raise_for_error())
+    def route():
+        value = Interpreter(parse(FAMILY_ROUTE_RELAY_SCRIPT), env, execute).run()
+        assert value.status == 'succeeded', value.error
+        return value.outputs
+    result = route()
+    assert result["target"] == f.member
+    link = family_facade.relay_links(find_resident(f.facade))[f.message]
+    assert repo.message(f.member, link['message_id'])['author_id'] == ACTOR
+    assert route() == result
+    assert calls == ['CheckRelayTarget', 'RelayMessage'] * 2
 
 
 def test_withdrawal_after_saved_recovery_intent_wins(family, failed_route, monkeypatch):
+    from management_portal.society_service import outward_messages
     root, repo = failed_route
     def interrupted(*args, **kwargs):
         raise RuntimeError("interrupted")
+    _requeue(family, root).raise_for_error()
     with monkeypatch.context() as patch:
-        patch.setattr(family_quota, "_relay_message", interrupted)
+        patch.setattr(outward_messages, "deliver_to_resident", interrupted)
         with pytest.raises(RuntimeError):
-            family_quota.relay_message(family["facade"], root, family["right"], "sample_admin", recover=True, reason="恢复")
+            _relay(family, root).raise_for_error()
     repo.set_input_state(family["facade"], root, "cancelled")
-    assert _recover(family, root).raise_for_error()["status"] == "withdrawn"
+    assert _requeue(family, root).status == 'failed'
+    assert _relay(family, root).raise_for_error()["status"] == "withdrawn"
     assert root not in family_facade.relay_links(_record(family))
 
 
@@ -167,23 +212,25 @@ def test_slow_recovery_keeps_request_ownership_but_releases_facade_state(family,
     """慢转交保留单消息归属，取消仍可取得门面短锁并提交，不重新领取自己。"""
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    from management_portal.society_service import invariant_locks, resident_record_domain
+    from management_portal.society_service import invariant_locks, resident_record_domain, outward_messages
     root, repo = failed_route
     started, release = Event(), Event()
 
+    real_deliver = outward_messages.deliver_to_resident
     def deliver(*args, **kwargs):
         started.set()
         assert release.wait(5)
         assert repo.input_state(family['facade'], root)['state'] == 'cancelled'
-        return {'status': 'withdrawn', 'member_id': family['right']}
+        return real_deliver(*args, **kwargs)
 
     def withdraw():
         with resident_record_domain.state_lock(family['facade']):
             repo.set_input_state(family['facade'], root, 'cancelled')
 
-    monkeypatch.setattr(family_quota, '_relay_message', deliver)
+    _requeue(family, root).raise_for_error()
+    monkeypatch.setattr(outward_messages, 'deliver_to_resident', deliver)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        recovery = pool.submit(_recover, family, root)
+        recovery = pool.submit(_relay, family, root)
         try:
             assert started.wait(5)
             with invariant_locks.family_reassignment_lock(family['facade'], root) as owned:
@@ -191,19 +238,30 @@ def test_slow_recovery_keeps_request_ownership_but_releases_facade_state(family,
             pool.submit(withdraw).result(timeout=2)
         finally:
             release.set()
-        assert recovery.result(timeout=5).raise_for_error()['status'] == 'withdrawn'
+        result = recovery.result(timeout=5)
+        # Cancellation after preflight is rejected by the real intake boundary.
+        assert result.status == 'failed'
+        assert result.error['message'] == 'Family 附件转交来源已撤回'
     assert root not in family_facade.relay_links(_record(family))
+    assert repo.input_state(family['facade'], root)['state'] == 'cancelled'
+    assert repo.input_states(family['right']) == []
 
 
 def test_own_steward_can_recover_without_being_original_author(family, failed_route, monkeypatch):
+    from management_portal.society_service import resident_access
     root, repo = failed_route
-    monkeypatch.setattr(family_recovery, "can_recover", lambda *_: False)
     monkeypatch.setattr(family_facade, "is_own_steward", lambda facade, actor: actor == family["steward"])
-    restored = family_quota.relay_message(family["facade"], root, family["right"], family["steward"],
-                                         recover=True, reason="本层 Steward 复核目标")
+    # Reopening explicitly requires manager authority; being a relay delegate
+    # alone is insufficient. The permission engine's granted manager fact is
+    # controlled here, while authorization and both ISA calls remain real.
+    can_manage = resident_access.can_manage
+    monkeypatch.setattr(resident_access, 'can_manage', lambda record, actor:
+        actor == family['steward'] or can_manage(record, actor))
+    _requeue(family, root, actor=family['steward']).raise_for_error()
+    restored = _relay(family, root, actor=family['steward']).raise_for_error()
     assert restored["status"] == "relayed"
     assert repo.message(family["right"], restored["message_id"])["author_id"] == "sample_admin"
-    assert restored["recovery"]["actor"] == family["steward"]
+    assert repo.message(family['right'], restored['message_id'])['origin']['initiated_by']['id'] == family['steward']
 
 
 def test_shipped_recovery_guides_upgrade_but_custom_guides_remain():
@@ -211,5 +269,7 @@ def test_shipped_recovery_guides_upgrade_but_custom_guides_remain():
     for trigger, previous in (("route_review", family_tasks._PRE_DIRECT_RECOVERY_ROUTE_REVIEW_GUIDE),
                               ("recovery", family_tasks._PRE_DIRECT_RECOVERY_GUIDE)):
         assert family_tasks.saved_fields(trigger, {"guide": previous}) == {}
-        assert "recover=true" in family_tasks.TASKS[trigger][3]
+        guide = family_tasks.TASKS[trigger][3]
+        assert 'RequeueMessage' in guide and 'RelayMessage' in guide
+        assert 'recover=true' not in guide and 'RelayFamilyMessage' not in guide
         assert family_tasks.saved_fields(trigger, {"guide": "custom"}) == {"guide": "custom"}

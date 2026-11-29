@@ -112,4 +112,4 @@ def quota_state(sample: dict[str, Any], *, now: float, threshold=None,
             "credits_active": credits_active,
             "threshold_enabled": threshold_enabled, "used_up": used_up and status == "reserved",
             "reserve_percent": threshold["value"] if metric == "percent" else None,
-            "automatic_paused": not credits_active and (status == "reserved" or (threshold_enabled and metric == "percent" and status != "available"))}
+            "automatic_paused": not credits_active and status == "reserved"}

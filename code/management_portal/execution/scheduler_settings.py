@@ -102,8 +102,6 @@ class SchedulerSettings:
                     (key, compact_json(policy)),
                 )
                 updated += 1
-            if updated:
-                self.quota.enforce_quota_reserve(connection)
             connection.commit()
         if updated:
             self.changes.notify("execution", "control")
@@ -139,8 +137,6 @@ class SchedulerSettings:
                 'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                 (f"quota:{capacity_key}", compact_json(sample)),
             )
-            if sample.get("status") == "reserved":
-                self.quota.enforce_quota_reserve(connection, capacity_key)
             connection.commit()
         self.changes.notify("execution", "control")
 
@@ -192,7 +188,6 @@ class SchedulerSettings:
             if close_threshold is not None:
                 if threshold is None:
                     raise ValueError("This account does not provide a Close metric")
-                previous_threshold = threshold
                 threshold = validate_threshold(close_threshold, threshold)
                 connection.execute(
                     'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
@@ -203,8 +198,6 @@ class SchedulerSettings:
                     'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                     (f"quota:{clean_key}", compact_json(state)),
                 )
-                if any(threshold.get(key) != previous_threshold.get(key) for key in ("value", "unit")):
-                    self.quota.exempt_running_from_threshold_change(connection, clean_key)
             initial_limit = (self.capacity.default_capacity_limits.get(clean_key, self.capacity.max_concurrency)
                              if limit is None else limit)
             clean_limit = connection.execute(
@@ -254,8 +247,6 @@ class SchedulerSettings:
                         clean_key,
                     ),
                 )
-            if allow_credits is not None:
-                self.quota.enforce_quota_reserve(connection, clean_key)
         self.changes.notify("execution", "control")
         return {
             "capacity_key": clean_key,

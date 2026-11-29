@@ -54,7 +54,7 @@ def run_route(branch, status, *, cancelled=False, denied=False):
 
 
 @pytest.mark.parametrize("branch", REASONS)
-@pytest.mark.parametrize("status", ["quota_low", "unavailable", "ready", "unknown"])
+@pytest.mark.parametrize("status", ["unavailable", "ready", "unknown"])
 def test_addressed_request_checks_gate_before_relay_or_steward(branch, status):
     result, calls = run_route(branch, status)
     assert result.status == "succeeded", result.error
@@ -75,15 +75,14 @@ def test_addressed_request_checks_gate_before_relay_or_steward(branch, status):
         assert args["business_ref"] == f"family-review/{FACADE}/message/{MESSAGE}"
         text = args["message"]["content_parts"][0]["text"]
         assert all(value in text for value in (FACADE, MEMBER, MESSAGE, REASONS[branch]))
-        assert ("3" if status == "quota_low" else "没有可用账号") in text
-        assert result.outputs["state"] == (
-            "waiting_for_quota_review" if status == "quota_low" else "waiting_for_steward")
+        assert "没有可用账号" in text
+        assert result.outputs["state"] == "waiting_for_steward"
         assert run_route(branch, status)[1] == calls  # Same Event, same reminder identity.
 
 
 @pytest.mark.parametrize("branch", REASONS)
 def test_cancelled_addressed_request_does_not_relay_or_create_review(branch):
-    result, calls = run_route(branch, "quota_low", cancelled=True)
+    result, calls = run_route(branch, "unavailable", cancelled=True)
     assert result.status == "succeeded", result.error
     assert result.outputs == {"state": "withdrawn"}
     assert [name for name, _ in calls] == ["GetRelayContext"]

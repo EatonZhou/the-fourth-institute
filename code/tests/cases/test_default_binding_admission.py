@@ -1,4 +1,7 @@
-"""First API binding preserves immutable admission and pending business input."""
+"""First API binding preserves immutable admission and pending business input.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from dataclasses import replace
 
@@ -120,5 +123,5 @@ def test_unknown_automatic_quota_keeps_original_input_pending(pending, monkeypat
     def waiting(*args):
         raise DefaultAccountUnavailable('No verified candidate')
     monkeypatch.setattr(resident_execution_domain, 'bind_before_execution', waiting)
-    assert resident_execution_domain._prepare_resident_continuation(record, steward_reserve_checked=True) is None
+    assert resident_execution_domain._prepare_resident_continuation(record) is None
     assert resident_execution_work.read(record) == before
