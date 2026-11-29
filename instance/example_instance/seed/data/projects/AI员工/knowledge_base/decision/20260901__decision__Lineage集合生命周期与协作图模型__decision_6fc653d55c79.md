@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T18:53:07Z"
+  updated_at: "2026-11-29T03:22:54Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -158,6 +158,34 @@ HATG 页面的画布把 Resident 和 Program 组件都画成卡片。Resident �
 **运行以运行快照为准。** 读取接口返回可编辑的定义。实际运行使用当前定义的编译结果及调用、Event、claim、lease 等运行身份。迟到结果提交时核对当前目标仍有效以及运行状态，失效结果不能推进 Program。
 
 **集合没有统一的数量上限。** 成员、语义边和编排定义都没有聚合级的总数上限，但各对象仍受自己的结构、负载、队列、预算和历史限制。
+
+### 组成与创建路径
+
+**一个 Lineage 由下面几部分组成，各有自己的修改入口：**
+
+| 部分 | 内容 | 修改入口 |
+| --- | --- | --- |
+| 登记记录 | 名称、说明、头像、Leader、所属 Project、成员类别 | `UpdateLineage` |
+| 成员 | 属于这个 Lineage 的 Resident | 创建与 Fork 随身份提交，离开只有迁移和删除（见“成员资格”） |
+| 协作图 | Resident 节点、组件、连线、职责 | `ApplyLineageChanges` |
+| 黑板与共享状态 | 黑板、键值状态 | 各自的指令（decision_ed2c1ed5c245、decision_71ba0494b93e） |
+| 目录与自有 Workspace | Lineage Folder 与它的 `workspace/` | 随创建建立，随 Lineage 删除 |
+
+Lineage 本身没有“成员默认配置”：新建成员的初始设置按 Resident 构成与配置协议（decision_80631c81d464）取值，不由 Lineage 提供默认值。
+
+**创建一个 Lineage 有四条路径，每条的规则由它的用途决定：**
+
+| 路径 | 入口 | 标题 | Project | Leader | 初始的图 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 显式创建 | `CreateLineage` | 调用给出的，为空用“未命名 Lineage” | 调用给出的 `project_id`；正式 Lineage 必须有 | 调用给出的 `leader_resident_id`，必须是图里的节点；不给则按 Leader 规则（有 Resident 就有 Leader，加入第一个 Resident 时得到） | `definition`（只含 nodes、edges、program），不给就是空图 | 调用给出的，默认空 |
+| 随 Resident 创建 | Resident 登记时没有指定已有 Lineage | Lineage 标题，没有就取 Resident 标题 | 取 Resident 的 Project；正式 Lineage 必须有 | 这个 Resident | 只有这个 Resident 一个节点 | 自动写成“Resident Lineage：<名称>” |
+| 迁出 | 迁移成员或选区时没有给目标 | “<源标题> · 迁出” | 沿用源 Lineage 的 Project 与成员类别 | 空 Lineage 没有 Leader，迁入第一个 Resident 时按 Leader 规则得到 | 先空，再把选中的子图移进去；移动失败且目标仍为空时，删除这个目标 | 空 |
+| 个人 AMA | SocietyService 为用户创建个人入口 | 个人入口名称 | 无 Project，成员类别 `personal`，所有者是该用户 | 个人 Leader Resident | 个人入口需要的成员 | 空 |
+
+- **成员类别只有 `formal` 和 `personal`。**`CreateLineage` 不接受成员类别，创建出来的一律是 `formal`；`personal` 只由个人 AMA 路径创建。
+- **正式 Lineage 必须属于 Project**，四条路径都如此；`personal` 可以不绑定 Project。
+- **四条路径建出的 Lineage Folder 相同：**`workspace/`（登记为 Lineage 自有 Workspace）、`residents/`、`runtime/`、空的 `LINEAGE.md` 和 `README.md`，并且都以同样的幂等方式创建：同一次创建重试得到同一个 Lineage。
+- **自动写入的说明文字不使用界面或工作台的名称，**只描述这个 Lineage 的来源。
 
 ## 实现说明
 
