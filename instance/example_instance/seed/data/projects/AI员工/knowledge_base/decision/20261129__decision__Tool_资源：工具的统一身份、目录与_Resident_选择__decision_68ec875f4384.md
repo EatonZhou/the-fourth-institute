@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 19
+  number: 21
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T06:06:54Z"
+  updated_at: "2026-11-29T06:29:57Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -40,7 +40,7 @@ links:
 
 - **工具（tool）**：一个模块级的能力包，对应一个 `tool` 资源，ID 为 `tool_<12 位小写十六进制码>`。一个模块的各种功能属于同一个工具：一个 MCP 服务器是一个工具（它的各个工具由后端自己管理），Telepus 是一个工具，Paper 的各项操作是一个工具，不为每个操作单独登记。
 - **能力（capability）**：内置工具里的一个具体操作，有名称、说明和输入参数，由对应模块声明；Resident 选择内置工具时按能力勾选。MCP 工具和没有接入方式的纯说明性工具没有 Portal 一侧的能力列表，MCP 服务器的各个工具由后端自己发现和管理，Resident 按整个服务器选择。
-- **工具名（name）**：工具在一个部署里唯一的短名称，`[A-Za-z0-9_-]`，1 到 32 个字符，不含连续两个下划线，`portal` 保留给 Portal 自己的桥；内置工具的函数名由它和能力名组成，MCP 工具的工具名是它在后端里的服务器名（decision_21c09c81ae3e）。
+- **工具名（name）**：带 `mount` 的工具在一个部署里唯一的短名称，只含字母、数字和下划线，1 到 20 个字符，不含连续两个下划线，`portal`、以 `ptl` 开头的名字和内置模块名保留；纯说明性工具不需要工具名。内置工具的函数名由它和能力名组成，MCP 工具的工具名是它在后端里的服务器名（decision_21c09c81ae3e）。
 - **说明（description）**：这个工具做什么，一两句话到一段话。
 - **使用方式（usage）**：怎样使用它的文字：命令、参数约定、调用示例、注意事项。对没有接入方式的工具，这段文字就是模型使用它的依据。
 - **接入方式（`mount`，可选）**：说明 Portal 怎样把这个工具接成模型可直接调用的函数。没有这一项的工具是纯说明性的：模型按使用方式，用自己的 shell 或其他手段使用它，Portal 不介入。接入方式带一个 `type`，由对应的接入适配器解释：
@@ -62,7 +62,7 @@ links:
 - **所有工具都有：** `name`、`title`、`description`、`usage`，可选 `mount`。`name` 在一个部署里唯一，内置工具的 `name` 是模块名。
 - **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `name`、`title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式合计不超过 256 KiB。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
 - **挂载内容有明确的传递形式。** 内置接入为 `{type: "builtin", name: "实际模块名"}`；MCP 挂载为 `{type: "mcp", connection: <连接文档>}`。没有挂载时省略 `mount`。
-- **`mount` 的校验由对应适配器负责。** `builtin` 的 `name` 必须是 Portal 实际提供的模块名；`mcp` 的连接按连接文档的格式校验（文档里没有协议版本字段，可选 `startup_timeout_seconds`、`tool_timeout_seconds` 与 stdio 的 `cwd`）：`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
+- **`mount` 的校验由对应适配器负责。** `builtin` 的 `name` 必须是 Portal 实际提供的模块名；`mcp` 的连接按连接文档的格式校验（文档里没有协议版本字段，可选 `startup_timeout_seconds`、`tool_timeout_seconds` 与 stdio 的 `cwd`），只校验形状：`stdio` 给出命令，`streamable_http` 给出 URL，地址中不带凭据与查询，`env` 与请求头的取值只写成对凭据资源的引用，超时大于 0；命令是否绝对路径、HTTP 还是 HTTPS 都不限制，由后端按自己的规则运行。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `builtin`，其 `name`（模块名）、说明和使用方式由代码声明；使用方式只写这个模块的整体用法，各项能力的参数 schema 来自能力声明，不重复写进使用方式。用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
 - **Portal 的功能模块随系统带来的能力都是 Portal 自带的工具，没有“应用工具”这一类；一个模块是一个工具，它的各个操作是这个工具的能力。**现有的自带工具：`builtin:paper`（导出 BibTeX、翻译绑定）、`builtin:pulse`（读取、发布、取消发布）、`builtin:telepus`（微信绑定与通知、Telegram 绑定、状态与启停）、`builtin:notice_board`（帖子与回复）、`builtin:research_map`（研究地图）、`builtin:template_store`（Society 模板商店）和 `builtin:hatg_instruction`。工具键为 `builtin:<模块>`，各功能通过 `tools.handlers`、`tools.declarations` 贡献。页面和 Resident 通过同一个工具调用通道（`/api/tools/execute`）调用，请求给出工具（键或 ID）、操作名和参数；页面代码用工具键，服务端解析成工具 ID。以后 Portal 扩展出来的新功能同样以一个工具的形式提供。指令与工具的分界见 decision_898b8911a2ff。
 

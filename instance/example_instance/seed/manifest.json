@@ -15116,8 +15116,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Agent_Harness_的可组合插件与自适应运行管线__decision_5c62deb8253a.md",
-      "sha256": "3ec0b7c118065483d13d5e4c77c5d678dd23d048267a450a9aa060c933dfb57d",
-      "size": 43687
+      "sha256": "b4e99442eeb17eb75c5350dc7e0897bae2d2d3ab6a2a46453f0b0ebad7281b2c",
+      "size": 43912
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Portal采用协议化Panel工作台与跨页面复用架构__decision_538e155e1102.md",
@@ -15761,8 +15761,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "9963df1d07c27d551a25eb78e146d00e5fa0bdb28c24f7649756d68e060658e2",
-      "size": 53542
+      "sha256": "6d94908cdcffd5520050f2b36c58db769bcd75df53e72d28ebc594254ecec9e4",
+      "size": 53633
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
@@ -15981,13 +15981,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "4c3a617c627625ca8dd423e4b0f96f28595eb3eda4ca1d5116680423419b1b19",
-      "size": 16325
+      "sha256": "4a2a20b6d3a8a3145479da41ae6c947a64f12688729f6924ad5d3aa12932ef5b",
+      "size": 16521
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_运行时：函数名、统一调用入口、结果格式、MCP_连接与发现快照、按需载入__decision_21c09c81ae3e.md",
-      "sha256": "2fd0a29e872b608f801db11e609f083aacb31558f79864f8dfbd1c836f25e6c2",
-      "size": 11272
+      "sha256": "d7ab37ab767e7f67b15dffaa90d7372836096cbee9cf0343a38213dc432d0903",
+      "size": 16460
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",

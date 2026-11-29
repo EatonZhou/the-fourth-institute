@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 43
+  number: 44
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:49:12Z"
+  updated_at: "2026-11-29T06:29:59Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -133,6 +133,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 | 能力 | 含义 | Codex | Claude Code | Kimi Code | DSH |
 | --- | --- | --- | --- | --- | --- |
 | `portal_tools` | Adapter 把 Portal 执行的工具提供给模型，并在模型读到结果之前把每个结果交给 Harness | 有 | 有 | 有 | 有 |
+| `native_mcp` | Adapter 能把 Portal 选中的第三方 MCP 服务器写进 Provider 的原生 MCP 配置，由 Provider 自己连接和调用（decision_21c09c81ae3e） | 有 | 有 | 无 | 有（OpenCode 同样具备） |
 | `native_tool_events` | Adapter 把 Provider 自己的工具调用和结果，以通用形状报告给 Harness | 有（运行中） | 有（运行中） | 有（运行中） | 有（运行中） |
 | `active_turn_input`（推出） | Provider 在 turn 运行中接收新的输入 | 有 | 有 | 有 | 有 |
 | `auto_compact_threshold` | Provider 自己压缩上下文，Adapter 能设置触发压缩的位置 | 有 | 有 | 无 | 有 |
