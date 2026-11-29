@@ -1,12 +1,10 @@
 """Tool records and transactional revision audit owned by ResourceService."""
 from __future__ import annotations
 
-import re
 from functools import lru_cache
 from datetime import datetime, timezone
 
 from management_common.resource_identity import get_resource_type_registry
-from management_portal.tool_mounts import valid_tool_name
 from .registry_store import get_registry_store
 from .errors import ResourceOperationError, ResourceVersionConflict
 
@@ -14,35 +12,9 @@ COLLECTION = "tool"
 AUDIT_COLLECTION = "tool_versions"
 
 
-def missing_user_names(records):
-    used = {record["name"] for record in records.values() if record.get("name")}
-    fallback = {"tool" + rid.split("_")[1]: rid for rid, record in records.items()
-                if record.get("mount") and not record.get("name") and not record.get("tool_key")}
-    names = {}
-    for rid in sorted(fallback.values()):
-        record = records[rid]
-        name = record["mount"].get("name") or re.sub(r"[^a-zA-Z0-9]", "_", record["title"])
-        if not valid_tool_name(name) or name in used or fallback.get(name, rid) != rid:
-            name = "tool" + rid.split("_")[1]
-        if name in used:
-            raise ValueError(f"Tool migration fallback name is occupied: {rid}")
-        names[rid] = name
-        used.add(name)
-    return names
-
-
 def initialize_tool_indexes():
     store = get_registry_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
-        records = writer.documents(COLLECTION)
-        if any((r.get("mount") or {}).get("type") == "portal" for r in records.values()):
-            raise RuntimeError("Legacy mounts require the explicit Tool activation migration")
-        for rid, name in missing_user_names(records).items():
-            old = records[rid]
-            record = dict(old, name=name, version=old["version"] + 1,
-                          updated_at=datetime.now(timezone.utc).isoformat())
-            writer.put(COLLECTION, rid, record)
-            _audit(writer, record, actor="system:migration", operation="migrate_name")
         for field, index in (("tool_key", "tool_key_unique"), ("name", "tool_name_unique")):
             # Keep the name index valid across retained TEXT / JSONB registry upgrades.
             document = "document_json::text::jsonb" if field == "name" else "document_json::jsonb"

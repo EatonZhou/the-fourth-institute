@@ -1,8 +1,6 @@
 """Shared steps of the one-time storage migration of an old-layout instance.
 
-The migration commands (``migrate_instance_home``, ``migrate_instance_staging``,
-``migrate_instance_lineages``, ``migrate_instance_database_paths`` and
-``migrate_instance_old_directories``) plan by default and change files only with
+The retained migration commands plan by default and change files only with
 ``--apply``. Apply runs while the instance's services are stopped; every check
 of the live state happens in the same command, immediately before the change.
 

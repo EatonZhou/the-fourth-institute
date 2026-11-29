@@ -20,7 +20,6 @@
 
 `instance.json` 的 `dependencies` 登记 `rclone`、`direct_rclone_program`、`colab_cli`、`drive_archive` 和可选的 `disk_resources`。工具可使用区域引用或规范绝对路径。磁盘监控的本机路径和 SSH 配置使用相同的规则，远端磁盘路径按远端主机的路径填写。站点功能开关、Colab 会话名和传输网络路由保留在 `site.json`。
 
-升级有旧配置的实例时，先让运行组件加载支持这些字段的清单校验代码，再运行 `scripts/migrate_site_dependencies.py prepare`。可用 `--colab-cli` 和 `--drive-archive` 指定已就绪的程序。切换到读取清单的新版本后，运行同一脚本的 `finish` 清除 `site.json` 中迁移过的字段。两阶段都可重试。
 
 Article 排版依赖属于代码层。运行目标部署的 `scripts/install_article_tooling` 安装 TeX 和 TexLab，安装器把两者分别放在该代码目录的 `dependencies/article/` 下的版本目录中。可用 `scripts/bootstrap_portal doctor article --tools-only` 检查。Dev 与 Release 分别准备其代码目录的依赖。
 
@@ -98,9 +97,3 @@ Codex 各账号的主机目录保存凭据和会话，共用 `codex_binary`；so
 指定目录不存在时创建空目录后登录；接入现有账号直接登记其路径。Portal 不复制凭据，不移动或改名目录，删除登记保留 Provider 数据。运行时必须使用登记路径，缺失目录或登记路径时直接报错。更改目录需要账号无绑定会话、执行或登录，随后按新登记重建常驻进程。
 
 每个 Codex 服务通过 `--account-id` 指定账号，启动入口从正式账号登记解析并校验 `CODEX_HOME`。实例 runtime 可以清理重建，账号目录始终从登记取得。Kimi 按账号使用实例 runtime 下的控制目录。每个实例运行自己的常驻进程，多个实例与终端 CLI 共享同一目录里的登录与会话，由 Provider 自己协调登录刷新。进程控制记录、socket 和 Windows Job 身份归各实例所有。索引备份、启动锁、作业状态与日志保存在实例 runtime。
-
-## 旧 Windows 配置的一次性转换
-
-`migrate_instance_manifest.py` 支持旧版 Windows 当前用户服务的离线转换。转换前核对旧服务定义的实例根、程序和组件归属，确认核心服务及 Provider 子进程均已退出；SCM 服务尚不支持这条转换入口。转换失败恢复已移动的配置和服务定义。旧程序包含实例数据时，可用 `--code-root` 指向独立安装的新程序，保留旧程序和数据。
-
-数据库路径转换同时扫描正斜杠与反斜杠形式的文本和 JSON，只转换位置字段，保留消息正文。旧订阅账号缺少 `account_dir` 时，`migrate_instance_registrations.py --account-directories` 接收经核对的账号到现有目录映射；映射必须完整，目录必须存在且互不重复。写入前仅允许 PostgreSQL 运行，转换不复制登录凭据。配置、数据库位置和账号登记是分别验证的阶段，单项转换通过不能作为完整迁移验收。

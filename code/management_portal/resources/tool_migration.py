@@ -1,10 +1,29 @@
 """Explicit activation-time conversion of per-operation Tool resources."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
+from management_portal.tool_mounts import valid_tool_name
 
 from management_common.resource_identity import get_resource_type_registry
 from . import tool_store
+
+
+def missing_user_names(records):
+    used = {record["name"] for record in records.values() if record.get("name")}
+    fallback = {"tool" + rid.split("_")[1]: rid for rid, record in records.items()
+                if record.get("mount") and not record.get("name") and not record.get("tool_key")}
+    names = {}
+    for rid in sorted(fallback.values()):
+        record = records[rid]
+        name = record["mount"].get("name") or re.sub(r"[^a-zA-Z0-9]", "_", record["title"])
+        if not valid_tool_name(name) or name in used or fallback.get(name, rid) != rid:
+            name = "tool" + rid.split("_")[1]
+        if name in used:
+            raise ValueError(f"Tool migration fallback name is occupied: {rid}")
+        names[rid] = name
+        used.add(name)
+    return names
 
 
 # Persisted key suffixes are historical data; feature modules no longer declare them.
@@ -76,7 +95,7 @@ def plan_resources(records, definitions, *, apply):
         if key in targets and op in modules[key]["capabilities"]:
             mappings["application:" + suffix] = (targets[key], op)
 
-    names = tool_store.missing_user_names(records)
+    names = missing_user_names(records)
     aliases = {op: suffix for suffix, op in OLD_OPERATIONS.items()}
     mcp = set()
     for rid, record in records.items():

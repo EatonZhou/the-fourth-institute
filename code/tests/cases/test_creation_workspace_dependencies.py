@@ -1,4 +1,7 @@
-"""Creation owns complete immutable declarations and target/staging correlation."""
+"""Creation owns complete immutable declarations and target/staging correlation.
+
+:module: platform.core
+"""
 import json
 
 import pytest
@@ -181,77 +184,81 @@ def test_malformed_staging_correlation_is_unknown(workspace):
             creation_dependency_record(creation.key, connection=connection)
 
 
-@pytest.mark.parametrize('cold_schema', [False, True])
-def test_workspace_legacy_copy_recovers_original_null_without_backfill(workspace, cold_schema):
+def test_workspace_unknown_copy_cannot_resume_without_declaration(workspace):
     from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
     from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
-    arguments = dict(path=workspace.root / 'legacy-copy', actor='alice',
-                     operation_id='legacy-copy', contents={'source': WID})
+    arguments = dict(path=workspace.root / 'unknown-copy', actor='alice',
+                     operation_id='unknown-copy', contents={'source': WID})
     def interrupted(stage, effects):
-        raise RuntimeError('interrupted old copy')
-    with pytest.raises(RuntimeError, match='interrupted old copy'):
+        (stage / 'original.txt').write_text('preserve staged contents')
+        raise RuntimeError('interrupted copy')
+    with pytest.raises(RuntimeError, match='interrupted copy'):
         store.materialize(**arguments, initialize=interrupted)
     creation = operation()
-    key = creation_operation_key('alice', 'workspace:legacy-copy')
-    with creation.db.transaction() as connection:
+    key = creation_operation_key('alice', 'workspace:unknown-copy')
+    with creation.db.read() as connection:
         before = creation_dependency_record(key, connection=connection)
-        assert before['workspace_dependencies'] is None
-        if cold_schema:
-            connection.execute(f'ALTER TABLE {creation.table} DROP COLUMN workspace_dependencies')
-    row, _ = store.materialize(**arguments,
-        initialize=lambda stage, effects: (stage / 'copied.txt').write_text('old request'),
-        workspace_dependencies=[WID], resolve_workspace_dependencies=recoverable_workspace_dependencies)
-    with creation.db.transaction() as connection:
-        after = creation_dependency_record(key, connection=connection)
-        assert after['completed'] and after['workspace_dependencies'] is None
-        assert after['payload'] == before['payload'] and after['resource_id'] == row['workspace_id']
-    assert (arguments['path'] / 'copied.txt').read_text() == 'old request'
-
-
-def test_workspace_legacy_recovery_flag_cannot_change_original_payload(workspace):
-    from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
-    from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
-    prepare(workspace)
-    store = WorkspaceCreationStore()
-    arguments = dict(path=workspace.root / 'legacy-copy', actor='alice', operation_id='legacy-copy')
-    def interrupted(stage, effects):
-        raise RuntimeError('interrupted old copy')
-    with pytest.raises(RuntimeError, match='interrupted old copy'):
-        store.materialize(**arguments, contents={'source': WID}, initialize=interrupted)
-    with pytest.raises(ValueError, match='different arguments'):
-        store.materialize(**arguments, contents={'source': CHILD}, initialize=interrupted,
+    assert before['workspace_dependencies'] is None
+    with pytest.raises(ValueError, match='changed the proposed dependencies'):
+        store.materialize(**arguments,
+            initialize=lambda *args: pytest.fail('unknown copy must not publish'),
             workspace_dependencies=[WID], resolve_workspace_dependencies=recoverable_workspace_dependencies)
+    with creation.db.read() as connection:
+        assert creation_dependency_record(key, connection=connection) == before
+    assert not arguments['path'].exists()
 
 
-def test_workspace_legacy_commit_rechecks_original_unknown_proof(workspace, monkeypatch):
-    from contextlib import contextmanager
+def test_workspace_declared_copy_resumes_and_completed_retry_keeps_identity(workspace):
     from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
     from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
-    arguments = dict(path=workspace.root / 'legacy-copy', actor='alice',
-                     operation_id='legacy-copy', contents={'source': WID})
+    arguments = dict(path=workspace.root / 'declared-copy', actor='alice',
+                     operation_id='declared-copy', contents={'source': WID},
+                     workspace_dependencies=[WID],
+                     resolve_workspace_dependencies=recoverable_workspace_dependencies)
     def interrupted(stage, effects):
-        raise RuntimeError('interrupted old copy')
-    with pytest.raises(RuntimeError, match='interrupted old copy'):
+        raise RuntimeError('interrupted declared copy')
+    with pytest.raises(RuntimeError, match='interrupted declared copy'):
         store.materialize(**arguments, initialize=interrupted)
-    original = Creation.registration
-    @contextmanager
-    def changed(creation, connection):
-        connection.execute(f'UPDATE {creation.table} SET workspace_dependencies=%s::jsonb '
-            'WHERE operation_id=%s', (json.dumps({'version': 1, 'workspace_ids': []}), creation.key))
-        with original(creation, connection):
-            yield
-    monkeypatch.setattr(Creation, 'registration', changed)
-    with pytest.raises(ValueError, match='Legacy Workspace creation proof changed'):
-        store.materialize(**arguments, initialize=lambda stage, effects: None,
-            workspace_dependencies=[WID], resolve_workspace_dependencies=recoverable_workspace_dependencies)
+    row, _ = store.materialize(**arguments,
+        initialize=lambda stage, effects: (stage / 'copied.txt').write_text('same request'))
+    again, _ = store.materialize(**arguments,
+        initialize=lambda *args: pytest.fail('completed copy must not run twice'))
+    assert again == row
+    assert (arguments['path'] / 'copied.txt').read_text() == 'same request'
+    with pytest.raises(ValueError, match='different arguments'):
+        store.materialize(**{**arguments, 'contents': {'source': CHILD}}, initialize=interrupted)
     creation = operation()
-    with creation.db.transaction() as connection:
-        row = creation_dependency_record(creation_operation_key('alice', 'workspace:legacy-copy'), connection=connection)
-        assert row['workspace_dependencies'] is None and not row['completed']
+    with creation.db.read() as connection:
+        evidence = creation_dependency_record(creation_operation_key('alice', 'workspace:declared-copy'), connection=connection)
+    assert evidence['completed']
+    assert evidence['workspace_dependencies'] == {'version': 1, 'workspace_ids': [WID]}
+
+
+def test_completed_workspace_with_null_declaration_remains_idempotent(workspace):
+    from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
+    from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
+    prepare(workspace)
+    store = WorkspaceCreationStore()
+    arguments = dict(path=workspace.root / 'completed-copy', actor='alice',
+                     operation_id='completed-copy', contents={'source': WID})
+    row, _ = store.materialize(**arguments,
+        initialize=lambda stage, effects: (stage / 'copied.txt').write_text('retained'))
+    creation = operation()
+    key = creation_operation_key('alice', 'workspace:completed-copy')
+    with creation.db.read() as connection:
+        before = creation_dependency_record(key, connection=connection)
+    assert before['completed'] and before['workspace_dependencies'] is None
+    again, _ = store.materialize(**arguments, workspace_dependencies=[WID],
+        resolve_workspace_dependencies=recoverable_workspace_dependencies,
+        initialize=lambda *args: pytest.fail('completed original must not run again'))
+    assert again == row
+    with creation.db.read() as connection:
+        assert creation_dependency_record(key, connection=connection) == before
+    assert (arguments['path'] / 'copied.txt').read_text() == 'retained'
 
 
 @pytest.mark.parametrize('resolved', [None, []])
@@ -259,7 +266,7 @@ def test_resolver_cannot_erase_new_request_dependencies(workspace, resolved):
     from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
     prepare(workspace)
     target = workspace.root / 'new-copy'
-    with pytest.raises(ValueError, match='Legacy Workspace creation recovery|changed the proposed dependencies'):
+    with pytest.raises(ValueError, match='changed the proposed dependencies'):
         WorkspaceCreationStore().materialize(path=target, actor='alice', operation_id='new-copy',
             contents={'source': WID}, initialize=lambda stage, effects: None,
             workspace_dependencies=[WID], resolve_workspace_dependencies=lambda *a, **kw: resolved)

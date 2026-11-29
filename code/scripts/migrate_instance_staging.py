@@ -115,7 +115,7 @@ INSTANCE_RULES = (
          "(a program kept in runtime/)", True),
 )
 # Files of the old deployment layout that nothing reads any more; deleted by
-# migrate_instance_old_directories once the moves are done.
+# the maintenance owner once the moves are done.
 OBSOLETE_INSTANCE_ENTRIES = {
     "deployments.json": "deployments are in instance.json",
     "user-router-source.json": "the old user router is replaced by the gateway service",

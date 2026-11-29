@@ -95,6 +95,21 @@ def test_mount_update_removal_and_builtin_protection(service):
     assert tool_store.get_tool(first['resource_id']) == builtin
 
 
+def test_index_initialization_does_not_migrate_documents_or_audit(service):
+    first = service.register('tool', FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': MCP}}, actor='alice')
+    store = tool_store.get_registry_store()
+    retained = dict(first)
+    retained.pop('name')
+    with store.writer('tool') as writer:
+        writer.put('tool', first['resource_id'], retained)
+    before = store.documents('tool')
+    audit = store.documents(tool_store.AUDIT_COLLECTION)
+    tool_store.initialize_tool_indexes()
+    tool_store.initialize_tool_indexes()
+    assert store.documents('tool') == before
+    assert store.documents(tool_store.AUDIT_COLLECTION) == audit
+
+
 def test_database_enforces_unique_builtin_key(service):
     import psycopg
     tool_store.initialize_tool_indexes()
