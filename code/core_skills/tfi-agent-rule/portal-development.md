@@ -52,7 +52,7 @@ Design 正文必须面向需要理解和修改系统的人，先讲清要解决�
 
 ### 依赖与边界
 
-动手前，用 `SPEC.md`、对应的 Design 和 `architecture/modules.yaml` 找到这项职责的 owner；交付说明里用一两句话写出权威归属和影响范围，便于审阅的人核对。需要从低层调用高层、或两个模块互相需要对方时，倾向于用端口（低层定义、高层在启动时注入）、把共用契约下沉到共同依赖的一层，或由核心提供挂接点让功能注册；不要用函数内导入把依赖方向的问题藏起来。交付前可运行 `scripts/check_portal_architecture.py` 对照它的报告。判断标准和常见的耦合信号见 `skills:architecture-by-change-propagation`（用 `signals.md`、`practice.md`、`examples.md` 按需阅读）。
+Portal 的目标结构是：依赖沿一个方向向下流动；每项职责的 owner 记录在 `SPEC.md`、对应的 Design 和 `architecture/modules.yaml` 里；低层与高层需要配合时，常见的形状是端口（低层定义、高层在启动时注入）、共用契约下沉到共同依赖的一层，以及由核心提供挂接点、功能去注册；函数内导入不用来遮盖依赖方向的问题。`scripts/check_portal_architecture.py` 记录目前已有的结构规则。通用的判断标准见 `skills:architecture-by-change-propagation`。
 
 ### 测试预算
 
