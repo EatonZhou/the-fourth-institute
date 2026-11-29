@@ -258,12 +258,23 @@ const { chromium } = require(path.join(STATIC, '../test_framework/tau_runtime/no
       disk['README.md'] = { ...disk['README.md'], content: '# Changed while away\n', hash: 'away' };
       const target = document.getElementById('workbench');
       window.restored = PortalWorkbench.createPanel('source-editor', { ...adapter, root: target });
+      const beforeRestore = reads.length;
+      await restored.restore({...snapshot, scopeKey: 'other-workbench'});
+      await restored.restore({...snapshot, documents: {}});
+      if (restored.activeDocument() || reads.length !== beforeRestore) throw Error('Invalid source state opened a file');
+      snapshot.documents = snapshot.documents.filter(doc => doc.path !== 'readonly.txt');
+      snapshot.documents.push({path: 'readonly.txt', draft: 'Untrusted draft', baseContent: 'Read me'});
+      delete snapshot.schemaVersion;
       await restored.restore(snapshot);
+      window.restoredReads = reads.slice(beforeRestore);
+      window.restoredDrafts = restored.snapshot().documents;
     });
     assert.equal(await page.evaluate(() => remainingModels), 0, 'all editor and diff models disposed');
     assert.equal(await page.evaluate(() => restored.activeDocument().content), '# Keep this\n');
     assert.equal(await page.evaluate(() => restored.activeDocument().conflict), true);
     assert.equal(await page.evaluate(() => restored.hasDirty()), true);
+    assert.deepEqual(await page.evaluate(() => restoredReads), await page.evaluate(() => snapshot.documents.map(doc => doc.path)));
+    assert.equal(await page.evaluate(() => restoredDrafts.find(doc => doc.path === 'readonly.txt').draft), undefined);
     // Destroy while a file is in flight must not append late editors.
     await page.evaluate(async () => {
       restored.destroy();

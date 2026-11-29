@@ -498,17 +498,18 @@
     }
 
     async function restore(value) {
-      if (!value || value.schemaVersion !== 1 || value.scopeKey !== String(options.scopeKey || "") || destroyed) return;
+      if (!Array.isArray(value?.documents) || value.scopeKey !== String(options.scopeKey || "") || destroyed) return;
       restoring += 1;
-      for (const saved of value.documents || []) {
+      for (const saved of value.documents) {
         if (typeof saved?.path !== "string" || documents.has(saved.path) || destroyed) continue;
         try {
           await openFile(saved.path, { focus: false, background: true });
           const doc = documents.get(saved.path);
           if (!doc) continue;
-          if (typeof saved.draft === "string") {
+          if (typeof saved.draft === "string" && typeof saved.baseContent === "string"
+            && typeof saved.hash === "string" && saved.hash) {
             const remote = { path: doc.path, content: doc.content, hash: doc.hash, editable: doc.editable };
-            doc.baseContent = typeof saved.baseContent === "string" ? saved.baseContent : doc.baseContent;
+            doc.baseContent = saved.baseContent;
             doc.hash = saved.hash;
             replaceContent(doc, saved.draft);
             if (remote.content === doc.content) { doc.baseContent = remote.content; doc.hash = remote.hash; }

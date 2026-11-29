@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const test = require('node:test');
 const source = fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_workbench_storage.js'), 'utf8');
 const clone = value => JSON.parse(JSON.stringify(value));
-const preset = id => ({id:'workspace-'+id,name:id,layout:{type:'stack',tabs:['a','b'],active:'b'},hidden:['c'],collapsed:['a']});
+const preset = id => ({id:'workspace-'+id,name:id,layout:{type:'stack',children:[{type:'panel',panelId:'a'},{type:'panel',panelId:'b'}],active:'b'},hidden:['c'],collapsed:['a']});
 
 function device(server, user='alice', id='projection-demo-published', initial={}) {
   const state = {storageUser:user,destroyed:false};
@@ -94,4 +94,58 @@ test('identity changes, destruction and temporary transactions fence asynchronou
   await assert.rejects(c.service.refresh(),/状态已变化/);assert.deepEqual(c.saved,{});
   const d=device(server);d.hooks.transaction='demo';
   await assert.rejects(d.service.save(preset('demo')),/临时演示/);assert.equal(server.get('alice').get('workbench.saved-layouts').size,1);
+});
+
+test('layout lock follows the explicit boolean without a format tag', () => {
+  const window = {};
+  vm.runInNewContext(source, {window});
+  for (const [state, locked] of [
+    [{layoutLocked: true}, true],
+    [{schemaVersion: 900, layoutLocked: true}, true],
+    [{layoutLocked: 'true'}, false],
+  ]) {
+    const shellState = {};
+    window.PortalWorkbenchStorage.createStorage({
+      id: 'fixture', options: {}, shellState, defaultWorkbenchStore: () => ({read: () => state}),
+    });
+    assert.equal(shellState.layoutLocked, locked);
+  }
+});
+
+test('account presets match their Workbench and association identity across label changes', async () => {
+  const scope = 'projection-demo-published';
+  const value = (id, schemaVersion, overrides = {}) => ({
+    key: JSON.stringify([scope, 'workspace-' + id]),
+    value: {schemaVersion, workbenchId: scope, workspace: preset(id), ...overrides},
+  });
+  const rows = [value('missing', undefined), value('different', 77),
+    value('wrong', 1, {workbenchId: 'another'}),
+    value('bad', 1, {workspace: {...preset('bad'), hidden: 'a'}}),
+    value('missing-tree', 1, {workspace: {...preset('missing-tree'), layout: {type:'stack'}}})];
+  const server = new Map([['alice', new Map([['workbench.saved-layouts',
+    new Map(rows.map(row => [row.key, row.value]))]])]]);
+  const client = device(server);
+  await client.service.refresh();
+  assert.deepEqual([...Object.keys(client.saved)].sort(), ['workspace-different', 'workspace-missing']);
+});
+
+test('panel state follows panel identity, package type, and restore capability', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_workbench_snapshot.js'), 'utf8'), {window, console});
+  const restored = [];
+  const descriptor = {id: 'source', capabilities: ['restore'], panelPackage: {
+    type: 'source-editor', persistence: {schemaVersion: 1, restore: value => value?.path ? value : undefined},
+  }, contextScope: {}};
+  const snapshot = window.PortalWorkbenchSnapshot.createSnapshot({
+    SCHEMA_VERSION: 42, id: 'fixture', callPanelLifecycle: (_panel, op, value) => restored.push([op, value.path]),
+    clone: structuredClone, descriptors: new Map(), initialPanelStates: new Map(), options: {}, panelIds: [],
+    placements: {}, runtimeContext: {}, savedWorkspaces: {}, shellState: {}, unavailableBindings: new Set(),
+  });
+  snapshot.restorePanelState(descriptor, {panelStates: {source: {packageType: 'source-editor', value: {path: 'a'}}}});
+  snapshot.restorePanelState(descriptor, {schemaVersion: 9, panelStates: {source: {schemaVersion: 9, packageType: 'source-editor', value: {path: 'b'}}}});
+  snapshot.restorePanelState(descriptor, {panelStates: {another: {packageType: 'source-editor', value: {path: 'no'}}}});
+  snapshot.restorePanelState(descriptor, {panelStates: {source: {packageType: 'other', value: {path: 'no'}}}});
+  snapshot.restorePanelState(descriptor, {panelStates: {source: {packageType: 'source-editor', value: {}}}});
+  snapshot.restorePanelState({...descriptor, capabilities: []}, {panelStates: {source: {packageType: 'source-editor', value: {path: 'no'}}}});
+  assert.deepEqual(restored, [['restore','a'], ['restore','b']]);
 });

@@ -8,14 +8,14 @@
   // and the Panel states the page passes.
 
   const DEPENDENCIES = Object.freeze([
-    "SCHEMA_VERSION", "defaultWorkbenchStore", "id", "options", "shellState",
+    "defaultWorkbenchStore", "id", "options", "shellState",
   ]);
 
   function createStorage(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalWorkbenchStorage is missing: ${missing.join(", ")}`);
     const {
-      SCHEMA_VERSION, defaultWorkbenchStore, id, options, shellState,
+      defaultWorkbenchStore, id, options, shellState,
     } = dependencies;
 
     shellState.storageUser = global.PortalIdentity?.username?.() || "";
@@ -27,7 +27,7 @@
       return migrated;
     }
     const stored = readStoredState();
-    shellState.layoutLocked = stored.schemaVersion === SCHEMA_VERSION && stored.layoutLocked === true;
+    shellState.layoutLocked = stored?.layoutLocked === true;
 
     const initialPanelStates = new Map(Object.entries(options.initialPanelStates || {}));
 
@@ -80,11 +80,18 @@
         if (!Array.isArray(result.items)) throw new Error("账户布局读取结果无效，请重试。");
         const remote = Object.create(null);
         for (const item of result.items || []) {
-          const value = item.value;
+          const value = item?.value;
           const workspace = value?.workspace;
-          if (value?.schemaVersion !== 1 || value.workbenchId !== id
+          const layout = workspace?.layout;
+          const hasLayout = layout?.type === "panel"
+            ? typeof layout.panelId === "string" && !!layout.panelId
+            : (layout?.type === "stack" || layout?.type === "split") && Array.isArray(layout.children);
+          if (value?.workbenchId !== id
             || !/^workspace-[\w-]+$/.test(workspace?.id || "")
-            || item.key !== key(workspace.id) || typeof workspace.name !== "string" || !workspace.layout) continue;
+            || item.key !== key(workspace.id) || typeof workspace.name !== "string"
+            || !hasLayout
+            || [workspace.hidden, workspace.collapsed].some(list =>
+              list !== undefined && (!Array.isArray(list) || list.some(value => typeof value !== "string")))) continue;
           remote[workspace.id] = { ...fields(workspace), accountSynced: true };
         }
         // Import only legacy local records. A formerly synced record absent

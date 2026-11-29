@@ -91,14 +91,12 @@
         callPanelLifecycle(descriptor, "restore", clone(initialState), runtimeContext);
         return;
       }
-      const storedPanelState = state.schemaVersion === SCHEMA_VERSION
-        ? state.panelStates?.[descriptor.id]
-        : undefined;
+      const states = state?.panelStates;
+      const storedPanelState = states && typeof states === "object" && !Array.isArray(states)
+        && Object.hasOwn(states, descriptor.id) ? states[descriptor.id] : undefined;
       if (
         descriptor.capabilities.includes("restore")
-        &&
-        storedPanelState?.packageType === descriptor.panelPackage.type
-        && storedPanelState.schemaVersion === descriptor.panelPackage.persistence.schemaVersion
+        && storedPanelState?.packageType === descriptor.panelPackage.type
       ) {
         const persistence = descriptor.panelPackage.persistence;
         const panelState = clone(storedPanelState.value);
