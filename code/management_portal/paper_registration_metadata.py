@@ -19,7 +19,6 @@ from management_portal.paper_records import (
 )
 from management_portal.paper_references import _guess_ref_title
 from management_portal.paper_resident import _parse_json_object_from_text, _resident_reply
-from management_portal.paper_store import WORKSPACE_ROOT
 
 LOGGER = logging.getLogger(__name__)
 
@@ -510,7 +509,6 @@ PDF text:
         f"{system_prompt}\n\n{user_prompt}",
         actor=actor,
         resident_scope="paper:registration-metadata",
-        cwd=str(WORKSPACE_ROOT),
         metadata={"business_type": "paper_registration_metadata", **({"material_subject":"draft:"+upload_id,"material_attempt":"paper-registration:"+upload_id} if upload_id else {})},
     )
     extracted = _coerce_paper_registration_metadata(_parse_json_object_from_text(content))
