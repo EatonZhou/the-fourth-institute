@@ -33,6 +33,7 @@ def setup_work(context, monkeypatch):
                for role, ids in roles.items() for rid in ids}
     monkeypatch.setattr(work, "resident_context", lambda: context)
     monkeypatch.setattr(work, "_record", lambda rid: records[rid])
+    monkeypatch.setattr(work, "_records", lambda ids: {rid: records[rid] for rid in ids if rid in records})
     monkeypatch.setattr(work, "_visible", lambda actor, rid: records[rid])
     monkeypatch.setattr(work, "_family", lambda record: ({"title": "登录组", "goal": "维护登录"}, roles))
     monkeypatch.setattr(family_facade, "relay_target_ids", lambda record: roles["member"] + roles["steward"]
@@ -43,7 +44,8 @@ def setup_work(context, monkeypatch):
     completed_at = {"one": "2026-11-26T10:01:00Z", "two": "2026-11-26T10:00:00Z"}
     refs = {}
     pending, sent = [], []
-    repo = SimpleNamespace(messages=SimpleNamespace(stored_messages_many=lambda _requests: {}),
+    repo = SimpleNamespace(messages=SimpleNamespace(stored_messages_many=lambda requests: {
+                               (rid, mid): {'business_ref': refs[mid]} for rid, mid in requests if mid in refs}),
                            input_state=lambda rid, mid: {"state": states[mid]} if mid in states else None,
                            input_statuses_by_id=lambda requests: {
                                (rid, mid): {"state": states[mid], "updated_at": completed_at.get(mid, "")}
@@ -52,6 +54,8 @@ def setup_work(context, monkeypatch):
                            message_business_ref=lambda rid, mid: refs.get(mid, ""))
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: repo)
     monkeypatch.setattr(resident_held_infos, "peek", lambda record: list(pending))
+    monkeypatch.setattr(resident_held_infos, "peek_many", lambda batch: {
+        record['resident_id']: list(pending) for record in batch})
     monkeypatch.setattr(resident_held_infos, "is_info", lambda record, mid: mid == "info")
     def deliver(rid, actor, text, **kwargs):
         from management_portal.society_service.resident_message_contract import message_identity

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 63
+  number: 64
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T14:48:13Z"
+  updated_at: "2026-11-29T03:57:17Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -155,7 +155,7 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 | `workspace_bindings` | `resident_workspace_bindings`；Workspace 领域。关系只保存 `resident_id`、`workspace_id`、`purpose`；路径由 Workspace 资源解析。自有归属单独保存在 `residents.owned_workspace_id`，默认 cwd 从自有 Workspace 推导。 |
 | Watchboard 页面投影 | 安装事实来自所属 Lineage 的面板标识组件，清单、配置和状态读取 Resident 自有工作区；Watchboard 领域按需投影，不写入 Resident 记录。Fork 复制独立文件，目标显式安装自己的组件。 |
 | `family` | `families` 与 `family_residents` 的只读角色投影；Family 仍由 Function Block 领域创建、调整和解散。内部角色与作为外层成员的归属可同时存在。 |
-| `project_id`、`lineage_project_id`、`lineage_title` | 从所属 Lineage 读取；Project / Lineage 领域负责归属与名称。HATG `UpdateResident` 只接受 `resident_id` 与 `title`；Project 归属通过 `UpdateLineage` 更新。 |
+| `project_id`、`lineage_project_id`、`lineage_title` | 从所属 Lineage 读取；Project / Lineage 领域负责归属与名称。HATG `UpdateResident` 用 `lineage_id` 和 `resident_id` 定位身份，接受 `title` 或 `avatar`，至少提供一项；Project 归属通过 `UpdateLineage` 更新。 |
 | `workspace_path`、`workspace_root`、`owned_workspace`、`default_cwd`、`workspace_paths`、`workspace_roots` | 从 Lineage 目录、自有引用、额外绑定与 Workspace 资源派生。读取投影不会创建绑定；绑定写入走显式接口并检查目录存在。 |
 | Provider Session、Binding、Execution、Agent、trace 与消息 Segment | 执行领域与 AgentData；按 Resident ID 关联。Provider Session 可以替换，执行历史和轨迹独立于 Resident 配置。 |
 
@@ -268,4 +268,4 @@ Resident 删除后，资源目录保留其描述符并标记为已删除。若�
 
 Resident 的公开聚合入口为 `resident_domain.py`，该文件重导出领域函数。注册实现定位到 `resident_registration_domain.py#register_resident`，生命周期推进位于 `resident_lifecycle_domain.py`，删除身份位于 `resident_workspace_domain.py#delete_resident_identities`。上方实现来源列具体实现文件，聚合入口在此保留为调用定位。
 
-格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。
+按实际字段、身份与引用关系验证结构；格式名和版本仅为描述标签，不单独决定是否接受。

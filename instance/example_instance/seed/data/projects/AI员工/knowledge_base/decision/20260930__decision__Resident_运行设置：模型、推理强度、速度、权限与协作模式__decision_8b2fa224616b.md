@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 62
+  number: 63
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-29T03:56:04Z"
+  updated_at: "2026-11-29T03:58:29Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -138,7 +138,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 `execution_settings` 包含模型与执行选项，以及两个受约束结构：
 
 - `prompt_context`：system_prompt 是业务指令，经统一物化成为每轮的 business_instructions；messages 是直接 API 的预置文本上下文，最多 200 条，只接受 system/user/assistant 和文本 content。原生 Agent 不接受该预置 messages 字段；其既有历史由会话与 Fork 上下文 owner 管理。注册或保存这些内容不会执行初始化模型轮次。
-- `backend_options`：按后端校验的专用参数。直接 API 支持 `parameters`、`timeout_seconds`（1–86400 秒）、`max_retries`（0–10）。parameters 只接受已声明的采样、输出长度、停止条件、种子、响应格式和 thinking 参数；不得覆盖模型、路由、消息或认证。原生后端目前没有在该结构中登记额外参数，非空未知参数拒绝。
+- `backend_options`：按后端校验的专用参数。直接 API 支持 `parameters`、`timeout_seconds`（1–259200 秒，仍受所选协议的实际超时上限约束）、`max_retries`（0–10）。parameters 只接受已声明的采样、输出长度、停止条件、种子、响应格式和 thinking 参数；不得覆盖模型、路由、消息或认证。原生后端目前没有在该结构中登记额外参数，非空未知参数拒绝。
 
 Prompt 注入策略 prompt_injection 决定 Portal 各类上下文的发送时机，prompt_context 保存业务指令与预置内容。capability_config 只保存 tools 与 skills 两组结构化选择，二者属于 execution_settings，由同一个设置 owner 管理；Harness 继续独立存于 harness_config，额度保留策略仍由调度 owner 管理。
 

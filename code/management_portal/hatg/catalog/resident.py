@@ -41,7 +41,7 @@ SETTINGS_FIELDS = {
     "model": {"type": "string"},
     "backend_route_id": {"type": "string", "description": "仅 Model API：切换登记的 API 账号，从下一轮生效"},
     "reasoning_effort": {"type": "string"},
-    "service_tier": {"type": "string"},
+    "service_tier": {"type": "string", "description": "速度：空字符串为 Standard，priority 为 Fast；按目标 Provider 能力校验"},
     "permission_preset": {"type": "string"},
     "prompt_injection": {
         "type": "object",
@@ -220,7 +220,7 @@ DECLARATIONS = (
         R("summary", "object", "九个语义字段组成的门面摘要"),
         R("source_versions", "object", "GetFacadeSummaryInputs 返回的来源版本"),
     ), WORK_SUMMARY_RESULT, mutates=True, target="resident_id"),
-    _d("GetResidentSettings", ON_RESIDENT, "读取目标 Resident 的汇报策略和独立版本。Family 门面的运行设置仅在可读取 Router 时返回。",
+    _d("GetResidentSettings", ON_RESIDENT, "读取目标 Resident 的汇报策略、运行设置、Prompt 注入配置、能力和生效状态及各自版本。Family 门面的运行设置仅在可读取 Router 时返回。",
        (R("resident_id", description="要读取设置的 Resident"),), (
         R("reporting", "object", "该 Resident 的汇报策略", properties=REPORTING_PROPERTIES),
         R("reporting_effective", "object", "汇报策略、来源及下一次输入生效信息"),

@@ -38,6 +38,14 @@ def _record(resident_id: str) -> dict:
     return record
 
 
+def _records(resident_ids: list[str]) -> dict[str, dict]:
+    from .. import resident_catalog
+    # Summary eligibility needs identity/Family facts, not Workspace projections.
+    return {record['resident_id']: record
+            for record in resident_catalog.get_catalog().get_identity_records(resident_ids)
+            if not record.get('deleted_at')}
+
+
 def _visible(actor: str, resident_id: str) -> dict:
     context = resident_context()
     if resident_id not in context.source.authorized_resident_ids(actor, [resident_id]):
@@ -76,25 +84,22 @@ def maintenance_views(actor: str, resident_ids: list[str], *, visible: set[str] 
     ids = list(dict.fromkeys(resident_ids))
     unchecked = [rid for rid in ids if rid not in visible]
     allowed = set(visible) | (context.source.authorized_resident_ids(actor, unchecked) if unchecked else set())
-    records: dict[str, dict] = {}
-    for resident_id in ids:
-        if resident_id not in allowed:
-            if strict:
-                raise PermissionError("无权读取这个 Resident")
-            continue
-        try:
-            records[resident_id] = _record(resident_id)
-        except KeyError:
-            if strict:
-                raise
+    if strict and any(rid not in allowed for rid in ids):
+        raise PermissionError("无权读取这个 Resident")
+    records = _records([rid for rid in ids if rid in allowed])
+    if strict and any(rid not in records for rid in ids):
+        raise KeyError("Resident 不存在")
     items = context.store.work_summaries(list(records))
+    from .. import family_facade
+    candidates = {rid: record for rid, record in records.items() if items[rid]['missing_message_ids']}
+    with family_facade.membership_projection(candidates):
+        candidates = {rid: record for rid, record in candidates.items() if _tracks_work_rounds(record)}
+    reminders = _work_summary_reminders(candidates, {rid: items[rid]['missing_message_ids'] for rid in candidates})
     views: dict[str, dict] = {}
     for resident_id, record in records.items():
         item = items[resident_id]
-        if item["missing_message_ids"] and _tracks_work_rounds(record):
-            reminder = _work_summary_reminder(record, resident_id, item["missing_message_ids"])
-            if reminder is not None:
-                item["reminder"] = reminder
+        if resident_id in reminders:
+            item['reminder'] = reminders[resident_id]
         views[resident_id] = {**item, "title": str(record.get("title") or ""), "lineage_id": str(record.get("lineage_id") or "")}
     return views
 
@@ -124,41 +129,54 @@ def record_completed_work_round(resident_id: str, message_id: str) -> None:
 
 
 def _work_summary_reminder(record: dict, resident_id: str, missing_ids: list[str]) -> dict | None:
+    from .. import resident_held_infos
+    return _work_summary_reminders({resident_id: record}, {resident_id: missing_ids},
+                                  held={resident_id: resident_held_infos.peek(record)}).get(resident_id)
+
+
+def _work_summary_reminders(records: dict[str, dict], missing: dict[str, list[str]], *, held=None) -> dict[str, dict]:
+    """Request-local batches; canonical message holders still decide acceptance."""
     from .. import resident_conversation_stream, resident_held_infos
+    if not records:
+        return {}
     repo = resident_conversation_stream.get_repository()
-    if any(repo.message_business_ref(resident_id, entry["message_id"]) == REMINDER_REF
-           for entry in resident_held_infos.peek(record)):
-        return None
-    states = repo.input_statuses_by_id([(resident_id, mid) for mid in missing_ids])
-    completed = [
-        (datetime.fromisoformat(state["updated_at"]).astimezone(timezone.utc), mid)
-        for (_, mid), state in states.items()
-        if state.get("state") == "completed" and state.get("updated_at")
-    ]
-    if not completed:
-        return None
-    _, oldest_id = min(completed)
-    message_id = derived_message_identity(REMINDER_REF, resident_id, oldest_id)
-    key = (resident_id, message_id)
-    accepted = repo.messages.stored_messages_many([key]).get(key)
-    if accepted is not None:
+    if held is None:
+        held = resident_held_infos.peek_many(records.values())
+    held_keys = [(rid, entry['message_id']) for rid in records for entry in held.get(rid, [])]
+    held_messages = repo.messages.stored_messages_many(held_keys) if held_keys else {}
+    waiting = {rid for (rid, _), message in held_messages.items()
+               if str(message.get('business_ref') or '').strip() == REMINDER_REF}
+    keys = [(rid, mid) for rid in records if rid not in waiting for mid in missing[rid]]
+    states = repo.input_statuses_by_id(keys) if keys else {}
+    oldest = {}
+    for (rid, mid), state in states.items():
+        if state.get('state') == 'completed' and state.get('updated_at'):
+            candidate = (datetime.fromisoformat(state['updated_at']).astimezone(timezone.utc), mid)
+            oldest[rid] = min(oldest.get(rid, candidate), candidate)
+    candidates = [(rid, derived_message_identity(REMINDER_REF, rid, mid)) for rid, (_, mid) in oldest.items()]
+    accepted = repo.messages.stored_messages_many(candidates) if candidates else {}
+    absent = [key for key in candidates if key not in accepted]
+    receipts = repo.input_statuses_by_id(absent) if absent else {}
+    reminders = {}
+    for key in candidates:
+        resident_id, message_id = key
+        message = accepted.get(key)
         # The trace, Mailbox or consumed group is the acceptance authority.
         # A delivered info is no longer held, but its ID still belongs to that
         # immutable message. Template updates must not rebuild its old body.
-        if (accepted.get("message_id") != message_id or accepted.get("role") != "user"
-                or accepted.get("business_ref") != REMINDER_REF
-                or not isinstance(accepted.get("content_parts"), list) or not accepted["content_parts"]):
+        if message is not None:
+            if (message.get('message_id') != message_id or message.get('role') != 'user'
+                    or message.get('business_ref') != REMINDER_REF
+                    or not isinstance(message.get('content_parts'), list) or not message['content_parts']):
+                from ..resident_message_contract import MessageIdentityConflict
+                raise MessageIdentityConflict(f"Summary reminder identity has conflicting acceptance: {message_id}")
+            continue
+        if key in receipts:
+            # Missing content is not proof that this ID has never been accepted.
             from ..resident_message_contract import MessageIdentityConflict
-            raise MessageIdentityConflict(f"Summary reminder identity has conflicting acceptance: {message_id}")
-        return None
-    if repo.input_statuses_by_id([key]).get(key) is not None:
-        # Missing content is not proof that this ID has never been accepted.
-        from ..resident_message_contract import MessageIdentityConflict
-        raise MessageIdentityConflict(f"Summary reminder acceptance content is unavailable: {message_id}")
-    return {
-        "message_id": message_id,
-        "content_parts": [{"type": "text", "text": REMINDER}],
-    }
+            raise MessageIdentityConflict(f"Summary reminder acceptance content is unavailable: {message_id}")
+        reminders[resident_id] = {'message_id': message_id, 'content_parts': [{'type': 'text', 'text': REMINDER}]}
+    return reminders
 
 
 def update_resident_work_summary(actor: str, resident_id: str,

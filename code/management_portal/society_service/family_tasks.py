@@ -91,7 +91,7 @@ TASKS = {
         "按需归纳业务成员摘要并更新 Family 门面，保留有效认知。"),
     "progress": ("request_progress", "steward", "达到进展简报轮次",
         "用 GetFacadeSummaryInputs 读取当前材料。按批次把简报记入 Family 工作记录，"
-        "门面汇总用 UpdateFacadeSummary 和返回的 source_versions 提交。简报正文和门面九字段摘要分别不超过 500 字。"
+        "门面汇总用 UpdateFacadeSummary 和返回的 source_versions 提交。简报正文不超过 500 字；门面摘要遵守 summary_policy.total_chars 的合计字符上限（默认 5000）。"
         "区分已完成、进行中、阻塞及未覆盖，不代写成员事实，不群发。",
         "为指定批次整理 Family 进展简报。"),
     "recruit": ("relay", "steward", "Router 发现职责缺口",
@@ -227,7 +227,7 @@ _SHIPPED_BINDING_DIGESTS = {
         # The summary objective and standard suffix shipped in ab6229dd.
         "cf48802dec533aac5ab7491cf3c1469a37a1173316167850583eaf330ff733c9",
     ),
-    ("progress", "guide"): ("0318a2101d8c60013787d2bd8bfb3310a7229f4a537c1c8a257084422ca1bc1a",),
+    ("progress", "guide"): ("8c18e0dfdaf37573387f32de12f42761eb5344258ab445b906097de6621ae1e4", "0318a2101d8c60013787d2bd8bfb3310a7229f4a537c1c8a257084422ca1bc1a",),
     ("recruit", "guide"): ("7c99e59499a54761bd6cd712dcdd0f2ca81e7da246720f7d84146c401c9c4e54",),
     ("route_review", "guide"): ("9ee60c39b6cde3e49c21a86e113b92b99f45885d8c27d1151480c1ad3f7428d6",),
     ("recovery", "guide"): ("05cc7be73850370df7aa9f321832015fa167e8df6ed9f0fa3087bdd22cf0ceec",),

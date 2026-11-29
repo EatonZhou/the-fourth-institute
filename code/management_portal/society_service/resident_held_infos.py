@@ -60,11 +60,24 @@ def peek(record: Mapping[str, Any]) -> list[dict[str, Any]]:
         resident_id = _resident(record)
     except (KeyError, ValueError):
         return []
-    return [
-        {"message_id": entry["message_id"], "author_id": entry["author_id"],
-         "held_at": str(entry["item"].get("held_at") or entry["accepted_at"])}
-        for entry in get_lineage_data_store().mailbox_entries([resident_id], places=("info",))
-    ]
+    return peek_many([record]).get(resident_id, [])
+
+
+def peek_many(records) -> dict[str, list[dict[str, Any]]]:
+    """Waiting infos for a caller-authorized batch, preserving each Mailbox order."""
+    result = {}
+    for record in records:
+        try:
+            result.setdefault(_resident(record), [])
+        except (KeyError, ValueError):
+            continue
+    if result:
+        for entry in get_lineage_data_store().mailbox_entries(result, places=('info',)):
+            result[entry['resident_id']].append({
+                'message_id': entry['message_id'], 'author_id': entry['author_id'],
+                'held_at': str(entry['item'].get('held_at') or entry['accepted_at']),
+            })
+    return result
 
 
 def is_info(record: Mapping[str, Any], message_id: str) -> bool:
