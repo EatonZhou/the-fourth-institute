@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import re
 
 from typing import Any, Mapping, Protocol, Sequence, TypeVar
 
@@ -70,9 +69,7 @@ def context_seed(request: Any) -> dict[str, Any]:
         return {}
     if not isinstance(value, Mapping):
         raise ValueError("Provider context seed must be an object")
-    schema = str(value.get("schema") or CONTEXT_SEED_SCHEMA)
-    if not re.fullmatch(r"tfi\.provider-context-seed\.v\d+", schema):
-        raise ValueError("Unsupported Provider context seed schema")
+    schema = value.get("schema", CONTEXT_SEED_SCHEMA)
     references = value.get("segments")
     if not isinstance(references, list):
         raise ValueError("Provider context seed segments must be an array")

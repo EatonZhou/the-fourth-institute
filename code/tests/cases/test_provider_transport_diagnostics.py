@@ -60,14 +60,16 @@ SECRET = "PRIVATE-PROMPT-KEY-RESPONSE-CANARY"
 @pytest.fixture(autouse=True)
 def local_only(monkeypatch):
     original = socket.socket.connect
+    allowed_ipc = set()
 
     def connect(sock, address):
-        if sock.family != socket.AF_UNIX:
+        if sock.family != socket.AF_UNIX and address not in allowed_ipc:
             raise AssertionError("real Provider network is forbidden")
         return original(sock, address)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(urllib.request, "urlopen", Mock(side_effect=AssertionError("unapproved opener")))
+    yield allowed_ipc
 
 
 def install(configured, monkeypatch, *, opening_error=None, body_error=None, body=None):
@@ -208,8 +210,17 @@ def test_response_validation_failure_retains_successful_http_observation(configu
     assert transport["outcome"] == "completed"
 
 
-def test_worker_persists_failed_transport(configured, monkeypatch, control_plane, tmp_path):
+def test_worker_persists_failed_transport(configured, monkeypatch, control_plane, tmp_path, local_only):
     """Worker 把读取响应体超时的传输观测随失败结果持久保存"""
+    from management_common.service_endpoint import service_endpoint
+    from management_common.local_ipc import rendezvous_path
+    endpoint = service_endpoint(control_plane.service.client.socket_path)
+    assert endpoint.logical_path.is_relative_to(tmp_path)
+    if endpoint.private_local:
+        # A long isolated path uses authenticated local TCP, just as Windows does.
+        record = json.loads(rendezvous_path(endpoint.logical_path).read_text())
+        assert record["host"] == "127.0.0.1"
+        local_only.add((record["host"], record["port"]))
     opener, _ = install(configured, monkeypatch, body_error=TimeoutError("The read operation timed out"))
     runtime = ExecutionRuntime(services={"chat_completion": ChatCompletionService(configured.registry)}, state_root=tmp_path / "state")
     worker = ExecutionWorker(build_id="test", worker_id=control_plane.worker, state_root=tmp_path / "worker",
@@ -250,3 +261,10 @@ def test_transport_observation_uses_phase_and_outcome_independently_of_label(tag
     assert clean["phase"] == "reading_response_body"
     assert clean["error_kind"] == "read_timeout"
     assert sanitize_transport_observation({**observation, "phase": "unrecognized"}) is None
+
+
+def test_network_guard_still_rejects_unregistered_endpoints(local_only):
+    for address in (("127.0.0.1", 9), ("203.0.113.1", 443)):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+            with pytest.raises(AssertionError, match="real Provider network"):
+                connection.connect(address)

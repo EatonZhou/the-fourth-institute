@@ -96,9 +96,6 @@ def conversation_event_notification(
 ) -> dict[str, Any]:
     """Build the bounded realtime envelope for one durable event."""
 
-    schema = str(event.get("schema") or "")
-    if not re.fullmatch(r"tfi\.resident-messages-state\.v\d+", schema):
-        raise ValueError("unsupported Resident Conversation event schema")
     live = event.get("live") is True
     limit = MAX_INLINE_LIVE_NOTIFICATION_BYTES if live else MAX_INLINE_NOTIFICATION_BYTES
     if (
@@ -107,7 +104,7 @@ def conversation_event_notification(
     ):
         return copy.deepcopy(dict(event))
     omitted = {
-        "schema": schema,
+        **({"schema": event["schema"]} if "schema" in event else {}),
         "event_type": str(event.get("event_type") or ""),
         "resident_id": str(event.get("resident_id") or ""),
         "cursor": int(event.get("cursor") or 0),

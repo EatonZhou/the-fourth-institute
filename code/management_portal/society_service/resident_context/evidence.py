@@ -399,8 +399,8 @@ def project_conversation_messages(
     state that was not confirmed absent is a contract failure.
     """
 
-    if not re.fullmatch(r"tfi\.resident-messages-state\.v\d+", str(payload.get("schema") or "")):
-        raise ValueError("Unsupported conversation snapshot schema")
+    if not isinstance(payload, dict):
+        raise ValueError("Conversation snapshot must be an object")
     messages = payload.get("messages")
     input_states = payload.get("input_states")
     if not isinstance(messages, list) or not isinstance(input_states, list):

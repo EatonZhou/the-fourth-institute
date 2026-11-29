@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 from copy import deepcopy
 from typing import Any, Callable, Mapping
 
@@ -477,8 +475,6 @@ def validate_runtime_state(
             "Lineage runtime state contains unsupported fields: "
             + ", ".join(sorted(unknown))
         )
-    if not re.fullmatch(r"tfi\.lineage-runtime-state\.v\d+", str(state.get("schema") or "")):
-        raise ValueError("Lineage runtime state schema is invalid")
     lineage_id = str(state.get("lineage_id") or "")
     if not lineage_id:
         raise ValueError("Lineage runtime state requires lineage_id")

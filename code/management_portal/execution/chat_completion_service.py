@@ -130,7 +130,7 @@ class ChatCompletionService:
             resident_tool_prompt.delivered(invocation, result, tool_prompt_receipt)
             return input_variant_result(invocation, context, result)
         except Exception as exc:
-            if transport.get("schema"):
+            if transport:
                 existing = getattr(exc, "error_details", {})
                 exc.error_details = {**(existing if isinstance(existing, dict) else {}), "provider_transport": transport}
             raise
@@ -220,7 +220,7 @@ class ChatCompletionService:
                 "provider": provider_id,
                 "response": response,
                 **({"structured": structured} if structured is not None else {}),
-                **({"provider_transport": transport} if transport.get("schema") else {}),
+                **({"provider_transport": transport} if transport else {}),
             },
             usage=usage,
         )

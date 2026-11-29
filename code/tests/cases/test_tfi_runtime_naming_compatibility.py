@@ -74,7 +74,7 @@ def test_seed_preserves_payload_and_validates_references(namespace):
             'segments': [{'segment_id': 'segment_fixture'}], 'prompt': 'frozen'}
     request = SimpleNamespace(metadata={'fork_context_input': seed})
     before = deepcopy(seed)
-    result = checked(namespace, lambda: context_seed(request), numeric_versions=True)
+    result = context_seed(request)
     if result is not None:
         assert result == before
         request.metadata['fork_context_input'] = {**seed, 'segments': [{}]}
@@ -90,7 +90,7 @@ def test_artifact_reads_preserve_digest_and_scope(tmp_path, namespace):
     ref = store.put('lineage_fixture', 'activation_fixture', value, purpose='recovery')
     original = deepcopy(ref)
     ref['schema'] = tagged(original['schema'], namespace)
-    result = checked(namespace, lambda: store.read('lineage_fixture', 'activation_fixture', ref))
+    result = store.read('lineage_fixture', 'activation_fixture', ref)
     if result is not None:
         assert result == value
         with pytest.raises(ValueError, match='foreign'):
@@ -106,12 +106,9 @@ def test_transport_sanitizer_alias_and_privacy(namespace):
              'phase': 'opening_response', 'outcome': 'failed', 'prompt': 'private-fixture',
              'request': {'characters': 7, 'authorization': 'private-fixture'}}
     result = sanitize_transport_observation(value)
-    if namespace != 'tfi':
-        assert result is None
-    else:
-        assert result['schema'] == 'tfi.provider-transport.v1'
-        assert result['request']['characters'] == 7
-        assert 'private-fixture' not in json.dumps(result)
+    assert result['schema'] == 'tfi.provider-transport.v1'
+    assert result['request']['characters'] == 7
+    assert 'private-fixture' not in json.dumps(result)
 
 
 @pytest.mark.parametrize('kind', ['packet', 'operator', 'runtime', 'definitions', 'resident'])
@@ -148,7 +145,7 @@ def test_society_readers_keep_non_schema_validation(tmp_path, monkeypatch, names
         catalog = resident_catalog.ResidentCatalog(tmp_path, LineageDataStore())
         read = lambda: catalog._normalize(value)
     before = deepcopy(value)
-    result = read() if kind == "packet" else checked(namespace, read, numeric_versions=kind == 'runtime')
+    result = read()
     assert value == before
     if result is not None:
         assert result
@@ -174,9 +171,8 @@ def test_conversation_readers(namespace, reader):
              'messages': [], 'input_states': [], 'event_type': 'message.appended',
              'resident_id': 'resident_aaaaaaaaaaaa', 'cursor': 5}
     before = deepcopy(value)
-    result = checked(namespace, lambda: (project_conversation_messages(value)
-        if reader == 'evidence' else resident_conversation_records.conversation_event_notification(value)),
-        numeric_versions=True)
+    result = (project_conversation_messages(value)
+        if reader == 'evidence' else resident_conversation_records.conversation_event_notification(value))
     if result is not None:
         assert result == ([] if reader == 'evidence' else value)
     assert value == before
