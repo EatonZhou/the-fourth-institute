@@ -1,4 +1,7 @@
-"""Named domain operations retain their author, version and authorization boundaries."""
+"""Named domain operations retain their author, version and authorization boundaries.
+
+:module: resource.service
+"""
 from unittest.mock import Mock
 
 import pytest
@@ -149,7 +152,7 @@ def test_ssh_checks_use_named_permissions_and_recheck_revocation(named_service, 
     assert [c[1] for c in checks] == ['CheckDeviceSsh', 'UpdateDeviceSshCredential',
                                      'DeleteDeviceSshCredential', 'RunDeviceCommand']
     ssh_test.assert_called_once_with(DEVICE, timeout_seconds=7)
-    run.assert_called_once_with(DEVICE, 'true', actor=ACTOR)
+    run.assert_called_once_with(DEVICE, 'true')
     allowed['value'] = False
     for method, args in ((service.check_device_ssh, (DEVICE,)),
                          (service.update_device_ssh_credential, (DEVICE, 'blocked')),

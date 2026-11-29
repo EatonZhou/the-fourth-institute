@@ -168,4 +168,4 @@ def run_device_command(service, resource_id, command, *, actor):
     from management_portal import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="RunDeviceCommand")
-    return device_identity_backend.run_device_ssh(resource_id, command, actor=actor)
+    return device_identity_backend.run_device_ssh(resource_id, command)

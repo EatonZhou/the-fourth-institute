@@ -1,6 +1,9 @@
 """Opening a Terminal is the CreateTerminal instruction; Users fall into three categories.
 
 :design: decision_600ae27b0538
+
+
+:module: platform.core
 """
 from __future__ import annotations
 
@@ -205,13 +208,13 @@ def test_managed_device_access_is_bound_to_the_target(permissions, monkeypatch, 
     monkeypatch.setattr(devices, "DEFAULT_DEVICE_SECRET_ROOT", tmp_path)
     monkeypatch.setattr(devices, "effective_ssh_access", lambda rid: {
         "via_resource_id": rid, "host": "portal-device", "config_path": str(profile)})
-    monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, args:
-                        actor == "alice" and instruction == "RunDeviceCommand" and args["resource_id"] == device)
+    monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, args: False)
     monkeypatch.setattr(local_terminal_backend, "_start_device_process", lambda *args: args[-1])
 
-    assert local_terminal_backend.open_terminal("alice", device_id=device) == devices.managed_ssh_command(profile)
-    for actor, rid in [("alice", other), ("bob", device), ("alice", "")]:
+    # SSH to a managed device is not a permission operation; anyone opens it.
+    for actor in ("alice", "bob"):
+        assert local_terminal_backend.open_terminal(actor, device_id=device) == devices.managed_ssh_command(profile)
+    # Without a managed profile, or on the host, the Terminal still needs CreateTerminal.
+    for rid in (other, ""):
         with pytest.raises(PermissionError):
-            local_terminal_backend.open_terminal(actor, device_id=rid)
-    with pytest.raises(PermissionError):
-        devices.run_device_ssh(device, "hostname", actor="bob")
+            local_terminal_backend.open_terminal("alice", device_id=rid)

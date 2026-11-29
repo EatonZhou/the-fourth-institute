@@ -1,3 +1,6 @@
+"""
+:module: security.device-credentials
+"""
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
@@ -89,6 +92,6 @@ def test_colab_actions_share_session_and_respect_device_permission(monkeypatch, 
         kwargs["stdout"].write(b"GPU 0")
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(device_identity_backend.subprocess, "run", run)
-    assert device_identity_backend.run_device_ssh(device, "nvidia-smi -L", actor="bob")["output"] == "GPU 0"
+    assert device_identity_backend.run_device_ssh(device, "nvidia-smi -L")["output"] == "GPU 0"
     assert call("bob", "colab.stop")["changed"]
     assert not call("alice", "colab.stop")["changed"]

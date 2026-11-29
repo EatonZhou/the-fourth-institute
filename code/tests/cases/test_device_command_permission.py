@@ -1,7 +1,11 @@
 """RunDeviceCommand is judged by the permission scheme (decision_600ae27b0538, decision_d397f2d99f89).
 
-The default scheme lets every Resident use every device through the "使用设备"
-A node; a deny entry withdraws it, and Users hold it only by grant or as admin.
+SSH to a device is not a permission operation: the default scheme exempts
+RunDeviceCommand, so every Resident and User runs commands on every device;
+saving or deleting the device's SSH credential still needs its admin.
+
+
+:module: security.device-credentials
 """
 from unittest.mock import Mock
 
@@ -27,50 +31,26 @@ def run(monkeypatch, permissions):
     return run
 
 
-def test_scheme_declares_use_device_node_and_resident_rule(permissions):
+def test_scheme_exempts_device_commands(permissions):
+    """默认方案中 RunDeviceCommand 免检，不再有“使用设备”节点；凭据增删仍要设备 admin"""
     from management_portal.permission_system.scheme.repository import builtin_documents
 
     document = builtin_documents()['default']
-    nodes = {node['id']: node for node in document['trees']['A']['nodes']}
-    assert nodes['@use_device']['parent'] == '@contributor'
-    assert document['instructions']['RunDeviceCommand'] == {'a': '@use_device'}
+    assert '@use_device' not in {node['id'] for node in document['trees']['A']['nodes']}
+    assert document['instructions']['RunDeviceCommand'] == {'a': '@free'}
     assert document['instructions']['CheckDeviceSsh'] == {'a': '@viewer'}
     assert document['instructions']['UpdateDeviceSshCredential'] == {'a': '@admin'}
     assert document['instructions']['DeleteDeviceSshCredential'] == {'a': '@admin'}
-    rule = next(entry for entry in document['entries'] if entry['a'] == '@use_device')
-    assert (rule['effect'], rule['p'], rule['r']) == ('permit', '@residents', '@shared')
 
 
-def test_every_resident_uses_every_device_by_default(permissions, run):
-    service = ResourceService()
-    for device in (DEVICE, OTHER_DEVICE):
-        assert service.run_device_command(device, 'true', actor=ACTOR)['exit_code'] == 0
-        assert permission_system.allows(ACTOR, 'RunDeviceCommand', {'resource_id': device})
-    assert run.call_count == 2
-    for instruction in ('UpdateDeviceSshCredential', 'DeleteDeviceSshCredential'):
-        assert not permission_system.allows(ACTOR, instruction, {'resource_id': DEVICE})
-
-
-def test_deny_withdraws_one_resident_or_one_device(permissions, run):
-    service = ResourceService()
-    permissions.deny(ACTOR, DEVICE, '@use_device')
-    with pytest.raises(PermissionError):
-        service.run_device_command(DEVICE, 'true', actor=ACTOR)
-    assert service.run_device_command(OTHER_DEVICE, 'true', actor=ACTOR)['exit_code'] == 0
-    assert run.call_count == 1
-
-
-def test_unauthorized_member_is_refused_until_granted(permissions, run):
+def test_every_principal_uses_every_device(permissions, run):
+    """Resident 与一般用户都能在任一设备上执行命令，但不能保存或删除 SSH 凭据"""
     permissions.users('member_user')
     service = ResourceService()
-    with pytest.raises(PermissionError):
-        service.run_device_command(DEVICE, 'true', actor='member_user')
-    permissions.grant('member_user', DEVICE, '@use_device')
-    assert service.run_device_command(DEVICE, 'true', actor='member_user')['exit_code'] == 0
-    assert run.call_count == 1
-
-
-def test_administrator_may_run_commands(permissions, run):
-    permissions.administrator('device_admin')
-    assert ResourceService().run_device_command(DEVICE, 'true', actor='device_admin')['exit_code'] == 0
-    assert run.call_count == 1
+    for actor in (ACTOR, 'member_user'):
+        for device in (DEVICE, OTHER_DEVICE):
+            assert service.run_device_command(device, 'true', actor=actor)['exit_code'] == 0
+            assert permission_system.allows(actor, 'RunDeviceCommand', {'resource_id': device})
+    assert run.call_count == 4
+    for instruction in ('UpdateDeviceSshCredential', 'DeleteDeviceSshCredential'):
+        assert not permission_system.allows(ACTOR, instruction, {'resource_id': DEVICE})

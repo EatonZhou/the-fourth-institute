@@ -280,14 +280,12 @@ def open_terminal(
     rows: object = None,
     cwd: object = None,
 ) -> dict:
-    """A host shell, or an SSH terminal on ``device_id``, for an actor that may run CreateTerminal."""
+    """An SSH terminal on a device with a managed profile, for anyone; otherwise a terminal for an actor that may run CreateTerminal."""
     if device_id:
         from management_portal import device_identity_backend as devices
 
         profile = devices.managed_ssh_profile(device_id)
         if profile is not None:
-            if not devices.allows_device_ssh(actor, device_id):
-                require_open_terminal(actor, {"device_id": device_id})
             return _start_device_process(actor, device_id, device_id, session_id, cols, rows,
                                          devices.managed_ssh_command(profile))
     require_open_terminal(actor, {"device_id": device_id} if device_id else {})

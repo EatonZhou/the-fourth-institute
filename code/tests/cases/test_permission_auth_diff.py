@@ -4,6 +4,9 @@ Saving rules, merging a source's changes and activating a scheme report what
 principals gain and lose on the current objects, summed up into boxes of
 (P node, A levels, R node) with the number of principals and resources each
 holds.  The report only informs; nothing is refused.
+
+
+:module: platform.core
 """
 import copy
 
@@ -43,9 +46,6 @@ def call(name, expected_version=None, **arguments):
     return permission_system.manage(name, arguments, actor="alice", collect_facts=facts, expected_version=expected_version)
 
 
-NO_RESIDENT_RULES = ("residents_use_devices",)
-
-
 def rules(scheme_id, *, workbench_under_project=True, without=()):
     document = copy.deepcopy(builtin_documents()["default"])
     document.update({"scheme_id": scheme_id, "title": scheme_id})
@@ -64,8 +64,7 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
     """来源把 Workbench 移到所属 Project 下，合并的 预览、保存结果和 last_merge 都报告同一份授权差
 
     原来没有 Lineage 的 Workbench 在“公共内容”下，人人可管理；移到 Project 下以后，sample_intern 凭实例中加的表项保留协作，
-    不属于该 Project 的其他主体降级：实习用户 bob 降为查看与发消息，别的 Project 的 Resident 另凭“所有 Resident 可使用所有设备”
-    保留使用设备，因此各成一组；Portal 管理员、一般用户和 Project 内的 Resident 不变。报告按盒子汇总，不展开到三元组，每组带主体数和资源数；diff_limit 限制列出的组数。
+    不属于该 Project 的其他主体降级：实习用户 bob 与别的 Project 的 Resident 都降为查看与发消息，合成一组“全部主体（除外……）”；Portal 管理员、一般用户和 Project 内的 Resident 不变。报告按盒子汇总，不展开到三元组，每组带主体数和资源数；diff_limit 限制列出的组数。
     """
     from management_portal.permission_system.scheme.merge import merge
 
@@ -80,22 +79,22 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
     preview = call("GetPermissionSchemeUpdatePreview", **arguments)["auth_diff"]
     team_workbenches = {"node": TEAM, "kinds": ["workbench"]}
     assert boxes(preview) == [
-        ("tightening", {"node": "bob"}, team_workbenches, ["@admin"], ["@viewer", "@message"], 1, 5),
-        ("tightening", {"node": "resident_000000000002"}, team_workbenches, ["@admin"],
-         ["@viewer", "@message", "@use_device"], 1, 5),
+        ("tightening", {"node": "@principals", "title": "全部主体",
+                        "except": ["@members", "@portal_admins", "Team", "sample_intern"], "except_total": 4},
+         team_workbenches, ["@admin"], ["@viewer", "@message"], 2, 5),
         ("tightening", {"node": "sample_intern"}, team_workbenches, ["@admin"], ["@contributor"], 1, 5),
     ]
     assert [item["lost"] for item in preview["groups"]["items"]] == [
-        ["@admin", "@contributor", "@use_device"], ["@admin", "@contributor"], ["@admin"]]
+        ["@admin", "@contributor"], ["@admin"]]
     assert all(item["gained"] == [] for item in preview["groups"]["items"])
-    assert (preview["kind"], preview["complete"], preview["groups"]["total"]) == ("tightening", True, 3)
+    assert (preview["kind"], preview["complete"], preview["groups"]["total"]) == ("tightening", True, 2)
     assert preview["gained"] == {"triples": 0, "principals": 0, "resources": 0}
     assert preview["lost"]["principals"] == 3 and preview["lost"]["resources"] == 5
-    # Per Workbench: bob loses three elements, the other Project's Resident two (it keeps @use_device), sample_intern one.
-    assert preview["lost"]["triples"] == (3 + 2 + 1) * 5
+    # Per Workbench: bob and the other Project's Resident lose two elements each, sample_intern one.
+    assert preview["lost"]["triples"] == (2 + 2 + 1) * 5
 
     limited = call("GetPermissionSchemeUpdatePreview", diff_limit=1, **arguments)["auth_diff"]
-    assert limited["groups"]["total"] == 3 and boxes(limited) == boxes(preview)[:1]
+    assert limited["groups"]["total"] == 2 and boxes(limited) == boxes(preview)[:1]
 
     saved = call("UpdatePermissionScheme", expected_version=found["version"], **arguments)
     assert saved["auth_diff"] == preview
@@ -396,7 +395,7 @@ def test_moving_a_personal_ama_in_the_p_tree_alone_changes_nothing(off):
         return [*facts(), Fact("lineage", ama, {"personal_space": "personal_space:alice", "user": "alice"}),
                 Fact("resident", member, {"lineage": ama})]
 
-    placed = rules("placed", without=NO_RESIDENT_RULES)
+    placed = rules("placed")
     placed["trees"]["P"]["nodes"].append({"id": "@personal_ama", "parent": "@users", "title": "个人 AMA（在所有者名下）",
                                           "each": "lineage", "under": "user"})
     permission_system.manage("CreatePermissionScheme", {"scheme_id": "placed", "rules": placed}, actor="alice",
@@ -404,7 +403,7 @@ def test_moving_a_personal_ama_in_the_p_tree_alone_changes_nothing(off):
     store = off.store.scoped("placed")
     before = authdiff.View.stored(off.schemes.compiled("placed"), store)
     assert before.path("P", member) == ("@principals", "@users", "@members", "alice", ama, member)
-    after = authdiff.View.generated(off.schemes.compile(rules("placed", without=NO_RESIDENT_RULES)), store,
+    after = authdiff.View.generated(off.schemes.compile(rules("placed")), store,
                                     permission_system.facts.flatten(ama_facts()))
     assert after.path("P", member) == ("@principals", "@residents", ama, member)
 
