@@ -15121,8 +15121,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Portal采用协议化Panel工作台与跨页面复用架构__decision_538e155e1102.md",
-      "sha256": "dd40024af95ab5120b83c1d7ec5aed5b15e06ada7a3675cd9dd8a89bc2c6a9b1",
-      "size": 20855
+      "sha256": "72629c772e0927b82c10b41ec58f57518d5aa8b71e5242125c608f848f63bb11",
+      "size": 21086
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260815__decision__PortalLineageWorkbench采用多实例Editor与统一打开语义__decision_79de71d9890d.md",
@@ -15926,8 +15926,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261104__decision__对话驱动的_Portal_主页与右侧展示区（目标设计）__decision_b12782e7f490.md",
-      "sha256": "eff31268cd2e162b33f39fb5b381ce3dee931501df3ac6cf5be79018769c39fd",
-      "size": 50257
+      "sha256": "941c9b8fa13b952bb2fb8a689bb633b2e8963dd1b97e9c866456151ba67095ef",
+      "size": 50416
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261104__decision__汇报资源、版本与成果目录__decision_e3ced6d30f6b.md",
@@ -15986,8 +15986,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_运行时：函数名、统一调用入口、结果格式、MCP_连接与发现快照、按需载入__decision_21c09c81ae3e.md",
-      "sha256": "97e54d5baca3cf1bdd76facbd1c65ecc30ee2728b2877d5a9ab6e4564885dfd8",
-      "size": 16574
+      "sha256": "87177f52675f387e4f3c857b3f59784a01b9890ac22c050a4e9a683cf643294c",
+      "size": 20533
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",
