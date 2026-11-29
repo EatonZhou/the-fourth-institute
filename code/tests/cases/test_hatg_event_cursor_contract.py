@@ -1,4 +1,7 @@
-"""WatchConversationEvents: the returned cursor resumes a Resident's event stream without loss."""
+"""WatchConversationEvents: the returned cursor resumes a Resident's event stream without loss.
+
+:module: lineage.hatg
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -148,3 +151,50 @@ def test_internal_high_watermark_and_invocation_backlog_stay_compatible(event_st
     assert gap is False
     assert cursor == 503
     assert [event['cursor'] for event in events] == list(range(1, 504))
+
+
+
+def test_state_events_share_action_checks_only_within_one_batch(monkeypatch):
+    record = {"resident_id": RESIDENT, "personal_owner_id": "owner", "backend": "codex"}
+    checked = []
+    viewer = True
+    may_stop = True
+
+    def visible(resident_id, actor, *, require_visible):
+        assert require_visible and resident_id == RESIDENT
+        if not viewer:
+            raise KeyError("resident not found")
+        return SimpleNamespace(resident_id=RESIDENT, record=record)
+
+    def can_manage(record, actor, *, operation="manage"):
+        checked.append(operation)
+        return may_stop if operation == "CancelInput" else True
+
+    def events_after(resident_id, cursor, *, limit):
+        states = ({"active_message_id": ""}, {"active_message_id": "running"})
+        return {"cursor": cursor + 2, "events": [
+            {"event_type": resident_protocol.resident_conversation_records.STATE_CHANGED,
+             "payload": {"state": state}} for state in states
+        ]}
+
+    monkeypatch.setattr(resident_record_domain, "resolve_resident_runtime_target", visible)
+    monkeypatch.setattr(resident_protocol.resident_access, "can_manage_resident", can_manage)
+    monkeypatch.setattr(resident_protocol.family_facade, "is_facade", lambda _: False)
+    monkeypatch.setattr(resident_protocol.resident_execution_gate, "project_state_sequence",
+                        lambda _rid, states, **kwargs: list(states))
+    monkeypatch.setattr(resident_conversation_stream, "get_repository",
+                        lambda: SimpleNamespace(events_after=events_after))
+
+    def buttons(cursor):
+        batch = resident_protocol.get_resident_events(RESIDENT, "owner", cursor)
+        return [event["payload"]["controls"]["can_stop"] for event in batch["events"]]
+
+    assert buttons(0) == [False, True]
+    assert checked == ["manage", "CancelInput"]
+    may_stop = False
+    assert buttons(2) == [False, False]
+    assert checked == ["manage", "CancelInput"] * 2
+    viewer = False
+    with pytest.raises(KeyError, match="resident not found"):
+        buttons(4)
+    assert checked == ["manage", "CancelInput"] * 2

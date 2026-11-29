@@ -119,6 +119,6 @@ def quota_switch(record, actor):
         targets.append({**value, "target_resident_id": rid,
                         "target_title": target.get('title') or rid, "target_role": role,
                         "target_role_label": {"router": "Router", "steward": "Steward", "member": "成员"}.get(role, role),
-                        "can_manage": resident_access.resident_allows(target, actor).get('RestartSession') is True,
+                        "can_manage": resident_access.resident_allows(target, actor, actions=('RestartSession',)).get('RestartSession') is True,
                         "request_message_ids": sorted(candidates[rid])})
     return {"targets": sorted(targets, key=lambda item: item['target_resident_id'])}

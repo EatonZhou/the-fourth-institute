@@ -46,7 +46,10 @@ def view(monkeypatch):
                         if task['facade'] == fid and task['facts']['message_id'] in mids])
     monkeypatch.setattr(projection, 'get_lineage_data_store', lambda: SimpleNamespace(family_quota_reviews=SimpleNamespace(by_keys=lambda ids: reviews)))
     monkeypatch.setattr(projection.resident_access, 'resident_visible_to_actor', lambda record, actor: record['resident_id'] not in hidden)
-    monkeypatch.setattr(projection.resident_access, 'resident_allows', lambda record, actor: {'RestartSession': record['resident_id'] not in denied})
+    def restart_permission(record, actor, *, actions):
+        assert actions == ('RestartSession',)
+        return {'RestartSession': record['resident_id'] not in denied}
+    monkeypatch.setattr(projection.resident_access, 'resident_allows', restart_permission)
     monkeypatch.setattr(projection.family_quota, 'auto_migration_enabled', lambda record: False)
     def project(snapshots, *, resident_records):
         queried.append(set(snapshots))

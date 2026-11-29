@@ -64,31 +64,34 @@ RESIDENT_ACTIONS = (
 )
 
 
-def resident_allows(record: dict[str, Any], actor: str) -> dict[str, bool]:
+def resident_allows(
+    record: dict[str, Any], actor: str, *, actions: tuple[str, ...] = RESIDENT_ACTIONS,
+) -> dict[str, bool]:
     """``{instruction: bool}`` for the Resident's buttons, each asking only its own instruction (decision_b820faf42218 §3.1)."""
     from management_portal import permission_system
 
     resident_id = str(record.get("resident_id") or "").strip()
     if not resident_id or not actor_can_manage_residents(actor):
-        allowed = dict.fromkeys(RESIDENT_ACTIONS, False)
-        if resident_id and resident_deliverable_to_actor(record, actor):
+        allowed = dict.fromkeys(actions, False)
+        if "DeliverMessage" in actions and resident_id and resident_deliverable_to_actor(record, actor):
             allowed["DeliverMessage"] = permission_system.allows(actor, "DeliverMessage", {"resident_id": resident_id})
         return allowed
     # ForkResident is asked for a fork in this Resident's own Lineage.
     arguments = {"resident_id": resident_id, "lineage_id": str(record.get("lineage_id") or "").strip(),
                  "source_resident_id": resident_id}
     allowed = permission_system.allows_each(
-        actor, tuple(name for name in RESIDENT_ACTIONS if name != "ApplyLineageChanges"), arguments,
+        actor, tuple(name for name in actions if name != "ApplyLineageChanges"), arguments,
     )
-    allowed["ApplyLineageChanges"] = False
-    if arguments["lineage_id"]:
+    if "ApplyLineageChanges" in actions:
+        allowed["ApplyLineageChanges"] = False
+    if "ApplyLineageChanges" in actions and arguments["lineage_id"]:
         # The delete button submits one operation, with both the Lineage and
         # Resident checks derived by the same owner as the actual Apply call.
         delete_arguments = resident_lineage_host_port.resident_delete_permission_arguments(
             arguments["lineage_id"], resident_id,
         )
         allowed["ApplyLineageChanges"] = permission_system.allows(actor, "ApplyLineageChanges", delete_arguments)
-    for instruction in RESIDENT_ACTIONS:
+    for instruction in actions:
         action = instruction
         if record.get("personal_owner_id") and not personal_ama.acts_for(actor, record.get("personal_owner_id")):
             from .resident_access_scope import action_for_parameter

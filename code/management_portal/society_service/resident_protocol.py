@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import copy
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import cache
 from itertools import islice
 from typing import Any
 
@@ -100,46 +101,61 @@ def _conversation_controls(
     *,
     allowed: bool | None = None,
 ) -> dict[str, Any]:
-    allowed, problem = _send_problem(target.record, actor, allowed=allowed)
-    active_message_id = str(state.get("active_message_id") or "")
-    closed = state.get("intake_state") == "closed"
+    return _conversation_control_projection(target, actor, allowed=allowed)(state)
+
+
+def _conversation_control_projection(
+    target: resident_domain_common.ResidentRuntimeTarget,
+    actor: str,
+    *,
+    allowed: bool | None = None,
+) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
+    """Resolve action permissions once for this response, never for the lifetime of a subscription."""
     from .domain_ports import resident_domain_port
+    from . import family_quota_projection
+
+    allowed, problem = _send_problem(target.record, actor, allowed=allowed)
     facade = family_facade.is_facade(target.record)
-    if facade:
-        from . import family_quota_projection
-        quota_switch = {"targets": []} if closed or not allowed else family_quota_projection.quota_switch(target.record, actor)
-    else:
-        quota_switch = resident_domain_port.quota_switch_state(
-            target.record, execution_gate=state.get("execution_gate") or {},
-        )
-    if (closed or not allowed) and not facade:
-        quota_switch = {**quota_switch, "state": "unavailable", "reason": "manual" if closed else "forbidden", "message": ""}
     stop_allowed = allowed
     if target.record.get("personal_owner_id"):
         stop_allowed = allowed and resident_access.can_manage_resident(target.record, actor, operation="CancelInput")
     capabilities = resident_execution_provider.provider_for(target.record).capabilities
-    send_hint = resident_execution_gate.HINTS.get(
-        'manual' if closed else (state.get('execution_gate') or {}).get('reason'), '',
-    ) if not problem else ""
-    if (allowed and not closed and not problem and quota_switch.get('auto_switch_on_quota') is True
-            and (state.get('execution_gate') or {}).get('reason') in {'quota_used_up', 'quota_reserved'}):
-        send_hint = quota_switch.get('message') or "账号额度受限；发送的消息将排队，系统会按自动切换策略处理，请勿重复发送。"
-    return {
-        "can_send": allowed and not problem,
-        "input_read_only": bool(problem) and not bool(target.record.get("deleted_at")),
-        # A facade routing a request has nothing running yet; its Stop withdraws that request.
-        "can_stop": stop_allowed and (bool(active_message_id) or state.get("work_phase") == family_facade.ROUTING_PHASE),
-        "active_turn_input": capabilities.supports_active_turn_input,
-        # What a message to it may carry; the Family Router gives a request with
-        # images or files only to a member that reads them.
-        "accepts_images": capabilities.supports_media,
-        "accepts_files": capabilities.local_tools,
-        "disabled_reason": problem or ("" if allowed else "当前对话无发送权限。"),
-        "quota_switch": quota_switch,
-        "send_hint": problem or send_hint,
-    }
 
+    @cache
+    def facade_quota_switch() -> dict[str, Any]:
+        return family_quota_projection.quota_switch(target.record, actor)
 
+    def controls(state: Mapping[str, Any]) -> dict[str, Any]:
+        active_message_id = str(state.get("active_message_id") or "")
+        closed = state.get("intake_state") == "closed"
+        if facade:
+            quota_switch = {"targets": []} if closed or not allowed else facade_quota_switch()
+        else:
+            quota_switch = resident_domain_port.quota_switch_state(
+                target.record, execution_gate=state.get("execution_gate") or {},
+            )
+            if closed or not allowed:
+                quota_switch = {**quota_switch, "state": "unavailable", "reason": "manual" if closed else "forbidden", "message": ""}
+        send_hint = resident_execution_gate.HINTS.get(
+            'manual' if closed else (state.get('execution_gate') or {}).get('reason'), '',
+        ) if not problem else ""
+        if (allowed and not closed and not problem and quota_switch.get('auto_switch_on_quota') is True
+                and (state.get('execution_gate') or {}).get('reason') in {'quota_used_up', 'quota_reserved'}):
+            send_hint = quota_switch.get('message') or "账号额度受限；发送的消息将排队，系统会按自动切换策略处理，请勿重复发送。"
+        return {
+            "can_send": allowed and not problem,
+            "input_read_only": bool(problem) and not bool(target.record.get("deleted_at")),
+            # A facade routing a request can withdraw it before any member starts work.
+            "can_stop": stop_allowed and (bool(active_message_id) or state.get("work_phase") == family_facade.ROUTING_PHASE),
+            "active_turn_input": capabilities.supports_active_turn_input,
+            "accepts_images": capabilities.supports_media,
+            "accepts_files": capabilities.local_tools,
+            "disabled_reason": problem or ("" if allowed else "当前对话无发送权限。"),
+            "quota_switch": quota_switch,
+            "send_hint": problem or send_hint,
+        }
+
+    return controls
 
 
 def _request_source(target, message_id: str) -> tuple[str, dict[str, Any] | None]:
@@ -1556,11 +1572,10 @@ def get_resident_events(
         target.resident_id, [event["payload"]["state"] for event in state_events],
         resident_record=target.record,
     )
-    for event, state in zip(state_events, states):
-        event["payload"] = _with_conversation_controls(
-            {**event["payload"], "state": state}, target.resident_id, actor,
-            target=target, state_projected=True,
-        )
+    if state_events:
+        project_controls = _conversation_control_projection(target, actor)
+        for event, state in zip(state_events, states):
+            event["payload"] = {**event["payload"], "state": state, "controls": project_controls(state)}
     return resident_input_scope.select_events(result, input_message_id) if input_message_id else result
 
 
