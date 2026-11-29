@@ -105,6 +105,10 @@ def install_definitions(instance, selected_components=None):
     refused. Running services keep their processes until restarted.
     """
     platform = platform_name()
+    if platform == 'linux':
+        from management_common import linux_service_accounts
+        linux_service_accounts.validate(instance)
+        linux_service_accounts.verify_operator(instance)
     native = adapter()
     directory = definition_directory(instance)
     control = controller(instance)
@@ -237,6 +241,10 @@ def verify_definitions(instance, *, exact=True, selected_components=None, provid
     # Existing provider processes can still call the earlier keyword during a rolling update.
     provider_network_dropins = provider_network_dropins or claude_network_dropins
     platform = platform_name()
+    if platform == 'linux':
+        from management_common import linux_service_accounts
+        linux_service_accounts.validate(instance)
+        linux_service_accounts.verify_operator(instance)
     native = adapter()
     directory = definition_directory(instance)
     expected = render(instance, platform) if exact else {}
@@ -258,8 +266,11 @@ def verify_definitions(instance, *, exact=True, selected_components=None, provid
             raise ValueError('Instance service definition differs from its manifest: ' + path.name)
         if platform == 'linux':
             result = control.run('systemctl', '--user', 'show', name,
-                                 '--property=FragmentPath,DropInPaths,NeedDaemonReload', check=True)
+                                 '--property=FragmentPath,DropInPaths,NeedDaemonReload,User,Group,DynamicUser,SupplementaryGroups', check=True)
             properties = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+            if (properties.get('User') or properties.get('Group') or properties.get('SupplementaryGroups')
+                    or properties.get('DynamicUser') not in {None, '', 'no'}):
+                raise ValueError('Managed Linux user unit must inherit the instance account: ' + name)
             foreign_dropins = properties.get('DropInPaths') and not (
                 provider_network_dropins and _provider_network_dropins(instance, component, directory, properties))
             if properties.get('FragmentPath') != str(path) or foreign_dropins:

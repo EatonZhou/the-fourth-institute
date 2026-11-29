@@ -158,6 +158,12 @@ python3 code/scripts/tfi_release_install.py retire --instance my_portal
 
 停止服务、删除服务单元、从本机实例登记注销、删除实例根目录及其中的数据库。放在实例根目录之外的区域只列出，加 `--delete-external-areas` 才删除。账号目录、模型、实例之外的 Workspace 等主机资源不受影响。
 
+Linux 退役先对照[服务账号清单](docs/deployment-configuration.md#linux-服务账号)核对外置单元、归属和回滚；有登记的系统单元时安装器拒绝删除实例。由获授权的维护者先停止或移交单元，检查在途工作、其他实例依赖、目录属主、补充组、socket ACL、凭证授权和动态状态目录，处理专属残留并保存验收回执，再移除对应清单记录和退役实例。共享账号、发行版账号、未知来源账号和共享依赖继续保留。安装器不创建或删除主机账号。
+
 ## 平台说明
 
-Linux 使用 systemd 用户服务；macOS 使用 launchd；Windows 由用户态监督器运行组件，不需要系统服务账号。Windows 与 macOS 的桌面启动器调用同一套命令。适配代码存在不代表原生验收通过；Windows/macOS 的依赖、IPC、登录和 Resident 对话仍需在对应主机上验证。
+Linux 由实例已批准的非 root 用户运行安装器。新装登记当前账号名、UID/GID，实例服务继承该账号的 systemd 用户管理器身份。已有实例先核对当前运行人，再登记默认账号。需要系统单元或不同身份时，由服务负责人说明复用不足、权限范围、隔离收益和退役计划，经实例管理员批准后，由获授权的主机维护者部署。持久账号和 `DynamicUser` 均适用。
+
+安装前和更新前检查清单和实际定义，维护者按同一路径定期审计；旧实例缺清单时，审计会提示登记。主机系统单元的路径和权限验收由维护者留证，审计命令只读取配置。操作与清单字段见[服务账号清单](docs/deployment-configuration.md#linux-服务账号)。
+
+macOS 使用 launchd，Windows 由用户态监督器运行组件。Windows 与 macOS 的桌面启动器调用同一套命令。两个平台的依赖、IPC、登录和 Resident 对话仍需在对应主机上验证。

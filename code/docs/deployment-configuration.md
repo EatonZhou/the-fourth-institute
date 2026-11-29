@@ -38,6 +38,18 @@ Workspace 的 HDD 登记表保存盘 ID 和盘内相对位置。磁盘上的软�
 
 程序对象包含 `entrypoint`、`arguments` 和 `working_directory`；实例区域内的位置必须使用区域引用，其他位置使用规范绝对路径。`--listener` 可提供包含 `bind`、`port` 的 JSON 文件；`--listener-bind` 则在指定 IP 上分配一个可用端口。二者只能选一个，监听与程序一并提交。注册后只安装选定服务的单元，不启动或重启其他服务；原生单元安装失败可以重试，已提交的清单始终保持完整。
 
+## Linux 服务账号
+
+实例的服务默认继承已批准的 Linux 用户管理器身份。新装从安装器的非 root 运行身份绑定账号；已有实例由管理员核对实际身份后用 `configure-services --settings <JSON>` 登记。清单中的 `services.linux_accounts` 由 `default` 和 `host_units` 组成。原生用户单元的 unit、用途和访问范围从组件清单、程序定义、实例区域和凭据引用取得，负责人和默认选择根据 `default` 记录。用户单元不得覆盖 `User`、`Group`、`SupplementaryGroups` 或启用 `DynamicUser`。
+
+- `default` 登记 `account`、`uid`、`gid`、`origin`、`creation_ref`、`owner` 和 `approval_ref`。新装的默认引用记录以现有账号安装实例的选择，账号来源证据不足时记为 `unknown`。
+- `host_units` 按系统 unit 全名登记。每项需要 `kind`、`purpose`、`owner`、`approval_ref`、`creation_ref`、`origin`、`config_sha256`、`access` 和 `retirement_ref`。持久身份额外记录 `account`、`uid` 和 `gid`；动态身份按 unit 和配置摘要标识，运行时 UID 可回收。模板审批覆盖同版本模板，实际落地的具体 unit 一并登记，无须逐次审批 UID。
+- `origin` 取 `portal`、`distribution`、`manual` 或 `unknown`，按包归属、创建回执或部署记录核实。NSS 或 `/etc/passwd` 可见身份总数只能用于主机盘点。`access` 分列 `paths`、`credentials`、`supplementary_groups`、`sockets` 和 `state_directories`，每项为作用范围说明的字符串列表，无需访问时写空列表。只登记路径、模式和凭据用途，凭据内容仍留在原授权边界内。`config_sha256` 对生效的 fragment 及 systemd 所列顺序的 drop-ins 计算摘要，每份先加入其字节长度的八字节大端无符号整数，再加入原始字节。
+
+系统单元由获授权的主机维护者操作。服务负责人提交复用不足、权限范围、可验证的隔离收益和退役计划，实例管理员批准后实施并登记。有效配置、已运行进程和权限链应分别验证，尤其是继承进入进程的补充组、socket ACL、目录所有权、凭据可读性和 systemd 动态状态目录。服务重启后复核；定期审计使用 `python3 code/scripts/tfi_release_install.py audit-linux-accounts --instance <名称>`。命令核对受管定义及账号、系统单元配置摘要和有效身份，呈现待维护者核实的权限范围。对模板、实时 ACL、动态目录和 root 持有的凭据，由维护者在主机上比对，记录审计时间、结果和审批引用。
+
+改写或退役系统单元前先核对调用方和在途工作，保留可恢复的定义与授权差异。切换后以实际进程身份、授权链路、重启和回退验证为验收依据。只清理已确认专属的授权、动态状态和身份；共享账号、发行版账号及创建归属未知的账号须保留。限制 root 登录和凭据的服务须维持独立边界，普通工作进程使用获批用户。
+
 ## Home 汇报的可选媒体依赖
 
 文字汇报不依赖媒体工具。Portal视频编码使用FFmpeg（libx264；合成已有音轨时使用AAC）和CJK字体。报告自带的动画为无配音字幕视频；解释页接受固定音轨文件，按媒体合同合成视频。

@@ -303,7 +303,7 @@ def allocate_ports(requested, bind):
 
 
 def manifest_document(*, name, code, bind, ports, postgres, seed_version):
-    return {
+    document = {
         "schema": SCHEMA, "instance_id": uuid.uuid4().hex, "name": name,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "seed_version": seed_version,
@@ -313,6 +313,10 @@ def manifest_document(*, name, code, bind, ports, postgres, seed_version):
         "services": {"prefix": service_prefix(name), "components": list(CORE_COMPONENTS)},
         "dependencies": {"postgres": postgres},
     }
+    if sys.platform.startswith('linux'):
+        from management_common.linux_service_accounts import default_record
+        document['services']['linux_accounts'] = {'default': default_record(), 'host_units': {}}
+    return document
 
 
 def site_settings(instance):
@@ -690,6 +694,12 @@ def retire(instance, *, delete_external_areas=False):
         raise ValueError("Only a registered instance can be retired")
     if not (instance.root / "instance.json").is_file() or len(instance.root.parts) < 3:
         raise ValueError("Refusing to delete an unrecognized directory")
+    if sys.platform.startswith('linux'):
+        from management_common import linux_service_accounts
+        linux_service_accounts.validate(instance)
+        linux_service_accounts.verify_operator(instance)
+        if linux_service_accounts.settings(instance)['host_units']:
+            raise ValueError('Resolve registered Linux host units with their maintainers before retiring this instance')
     instance_services.lifecycle("stop", instance.root)
     if windows():
         # Old Provider hosts can outlive their registered supervisor. Stop only
@@ -794,15 +804,36 @@ def update_code(instance, *, base_python=None, offline=False, plan_only=False):
 
 def configure_services(instance, settings):
     """Declare host adaptations once; subsequent updates render them unchanged."""
-    if set(settings) - {'launch_agents_directory', 'path_prefixes'}:
-        raise ValueError('Only launch_agents_directory and path_prefixes are local service settings')
+    if set(settings) - {'launch_agents_directory', 'path_prefixes', 'linux_accounts'}:
+        raise ValueError('Unknown local service setting')
     original = deepcopy(instance.document)
     changed = deepcopy(original)
     changed['services'].update(settings)
     updated = validate(instance.root, changed)
+    if sys.platform.startswith('linux') and 'linux_accounts' in settings:
+        from management_common.linux_service_accounts import settings as registered_accounts, verify_operator
+        if registered_accounts(instance)['default'] and registered_accounts(updated)['default'] is None:
+            raise ValueError('Cannot remove an enrolled default Linux service account')
+        verify_operator(instance)
+        verify_operator(updated)
     host_instances.replace_manifest(updated, expected=original)
     return {'status': 'configured', 'instance_id': instance.instance_id,
             'restart_required': True, 'settings': settings}
+
+
+def audit_linux_accounts(instance):
+    if not sys.platform.startswith('linux'):
+        raise ValueError('Linux host account audit requires a Linux instance')
+    from management_common import linux_service_accounts
+    linux_service_accounts.validate(instance)
+    registered = linux_service_accounts.settings(instance)
+    instance_services.verify_definitions(instance, provider_network_dropins=True)
+    return {'status': 'host_access_review_required' if registered['host_units'] else (
+                'inspected' if registered['default'] else 'legacy_requires_enrollment'),
+            'instance_id': instance.instance_id, 'default': registered['default'],
+            'managed_units': sorted(instance.service_name(component) + '.service'
+                                    for component in instance_services.components(instance)),
+            'host_units': linux_service_accounts.inspect_host_units(instance)}
 
 
 def repair_lineage_events(instance, seed_manifest):
@@ -854,7 +885,7 @@ def main(argv=None):
             sub.add_argument("--offline", action="store_true", help="Use only dependencies bundled with the code")
             sub.add_argument("--no-start", action="store_true")
             sub.add_argument("--freeze-evidence", type=Path)
-    for command in ("status", "start", "stop", "retire", "first-admin", "configure-ports", "configure-services", "update-code", "relocate", "repair-lineage-events", "register-service"):
+    for command in ("status", "start", "stop", "retire", "first-admin", "configure-ports", "configure-services", "update-code", "relocate", "repair-lineage-events", "register-service", "audit-linux-accounts"):
         sub = commands.add_parser(command)
         sub.add_argument("--instance", required=command == "retire",
                          help="Registered instance name; otherwise PORTAL_INSTANCE_ROOT")
@@ -872,7 +903,7 @@ def main(argv=None):
             sub.add_argument("--offline", action="store_true")
             sub.add_argument("--plan", action="store_true", help="Inspect update requirements without stopping application services")
         if command == 'configure-services':
-            sub.add_argument('--settings', type=Path, required=True, help='JSON with launch_agents_directory/path_prefixes')
+            sub.add_argument('--settings', type=Path, required=True, help='JSON with local service settings, including linux_accounts')
         if command == "relocate":
             sub.add_argument("--target", type=Path, required=True,
                              help="New root on the same filesystem; stop the instance first")
@@ -928,6 +959,8 @@ def main(argv=None):
                     result = update_code(instance, base_python=args.python, offline=args.offline, **options)
                 elif args.command == 'configure-services':
                     result = configure_services(instance, json.loads(args.settings.read_text(encoding='utf-8')))
+                elif args.command == 'audit-linux-accounts':
+                    result = audit_linux_accounts(instance)
                 elif args.command == "repair-lineage-events":
                     result = repair_lineage_events(instance, args.seed_manifest)
                 elif args.command == "relocate":

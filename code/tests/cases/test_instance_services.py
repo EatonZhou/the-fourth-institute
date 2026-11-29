@@ -120,6 +120,23 @@ def test_stopping_does_not_require_current_code_dependencies(instance, monkeypat
     assert services.verify_definitions(selected, exact=False) == directory
 
 
+def test_linux_foreign_approved_uid_blocks_start(instance, monkeypatch):
+    from management_common import linux_service_accounts
+
+    selected, _, _, calls = instance
+    current = {'account': 'service', 'uid': 1000, 'gid': 1000, 'origin': 'manual',
+               'creation_ref': 'host provisioning', 'owner': 'host owner', 'approval_ref': 'approval/1'}
+    monkeypatch.setattr(linux_service_accounts, 'default_record', lambda: current)
+    selected.document['services']['linux_accounts'] = {
+        'default': {**current, 'uid': 2000}, 'host_units': {},
+    }
+    (selected.root / 'instance.json').write_text(json.dumps(selected.document))
+
+    with pytest.raises(ValueError, match='approved instance account'):
+        services.lifecycle('start', selected.root)
+    assert calls == []
+
+
 def test_stale_definition_is_rejected_before_start_but_remains_stoppable(instance):
     selected, directory, states, calls = instance
     path = directory / 'tfi-fixture-worker.service'

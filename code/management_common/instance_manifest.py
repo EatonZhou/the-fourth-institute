@@ -298,7 +298,7 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
     if any(type(p) is not int or not 1024 <= p <= 65535 for p in ports) or len(set(ports)) != len(ports):
         raise ValueError("Instance ports must be distinct nonprivileged port numbers")
     services = _object(doc["services"], "services")
-    if not {'prefix', 'components'} <= services.keys() or services.keys() - {'prefix', 'components', 'programs', 'launch_agents_directory', 'path_prefixes'} or not re.fullmatch(r"tfi-[a-z0-9][a-z0-9-]{2,39}", services["prefix"]):
+    if not {'prefix', 'components'} <= services.keys() or services.keys() - {'prefix', 'components', 'programs', 'launch_agents_directory', 'path_prefixes', 'linux_accounts'} or not re.fullmatch(r"tfi-[a-z0-9][a-z0-9-]{2,39}", services["prefix"]):
         raise ValueError("Invalid service prefix")
     if 'launch_agents_directory' in services:
         absolute_path(services['launch_agents_directory'])
@@ -382,6 +382,8 @@ def service_configuration_errors(instance: InstanceManifest) -> dict[str, str]:
 def validate(root: str | Path, document: dict) -> InstanceManifest:
     """Validate the complete candidate before any configuration is committed."""
     instance = validate_core(root, document)
+    from .linux_service_accounts import validate as validate_linux_accounts
+    validate_linux_accounts(instance)
     errors = service_configuration_errors(instance)
     if errors:
         raise ValueError('; '.join(errors.values()))

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -142,7 +144,20 @@ def test_plan_writes_nothing_and_manifest_has_no_python(host, tmp_path):
     document = instance.document
     assert document["deployments"] == {"release": {"kind": "release", "code_root": str(installer.SOURCE_ROOT),
                                                    "web_port": document["network"]["entry_port"]}}
-    assert document["services"] == {"prefix": "tfi-accept-tmp", "components": list(installer.CORE_COMPONENTS)}
+    assert document["services"]["prefix"] == "tfi-accept-tmp"
+    assert document["services"]["components"] == list(installer.CORE_COMPONENTS)
+    linux_accounts = document["services"].get("linux_accounts")
+    if sys.platform.startswith("linux"):
+        import pwd
+
+        account = pwd.getpwuid(os.geteuid())
+        default = linux_accounts["default"]
+        assert (default["account"], default["uid"], default["gid"]) == (
+            account.pw_name, account.pw_uid, account.pw_gid)
+        assert default["origin"] == "unknown"
+        assert linux_accounts["host_units"] == {}
+    else:
+        assert linux_accounts is None
     assert document["dependencies"] == {"postgres": {k: str(tmp_path / "pg" / k) for k in ("bin", "lib", "share")}}
     assert "python" not in json.dumps(document).lower() and document["seed_version"] == "seed-run"
     clash = write_instance(tmp_path / "clash")

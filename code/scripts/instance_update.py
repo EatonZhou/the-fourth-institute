@@ -93,6 +93,14 @@ def run(instance, *, prepare, child, observe, base_python=None, offline=False, p
     recovering = previous and previous.get('status') in {'running', 'failed'} and previous.get('mutation_started', False)
     if recovering and previous['code'] != identity:
         raise ValueError('Interrupted update belongs to different code; restore that code and resume first')
+    host_accounts = {}
+    if services.platform_name() == 'linux':
+        from management_common import linux_service_accounts
+        linux_service_accounts.validate(instance)
+        linux_service_accounts.verify_operator(instance)
+        host_accounts = linux_service_accounts.inspect_host_units(instance)
+        if any(row['status'] == 'unverified' for row in host_accounts.values()):
+            raise ValueError('Linux host unit differs from its approved inventory; reconcile before updating')
     control = services.controller(instance)
     before = previous['before'] if recovering else services.status(instance)
     if not recovering and hasattr(control, 'is_enabled'):
@@ -108,6 +116,8 @@ def run(instance, *, prepare, child, observe, base_python=None, offline=False, p
     }
     record['status'] = 'running'
     record.pop('error', None)
+    if host_accounts:
+        record['linux_host_accounts'] = host_accounts
 
     def save(phase):
         record['phase'] = phase
@@ -139,7 +149,7 @@ def run(instance, *, prepare, child, observe, base_python=None, offline=False, p
         preserved = _services_to_keep(load(instance.root))
         if plan_only:
             return {'status': 'planned', 'code': identity, 'plan': plan, 'services': before,
-                    'preserved_services': preserved}
+                    'preserved_services': preserved, 'linux_host_accounts': record.get('linux_host_accounts', {})}
         save('preflight')
         if plan.get('blockers'):
             raise ValueError('Feature update preflight failed; see update-code.json plan.blockers')

@@ -36,6 +36,9 @@ REQUEST_PATH_CPU_WEIGHT = "CPUWeight=1000\n"
 
 
 def manifest_unit_text(instance, component):
+    # Use the instance user manager's identity. User=/Group= or DynamicUser=
+    # would change the security contract and belong to a separately approved
+    # system unit operated by the host administrator.
     code = instance.service_code(component)
     arguments = [str(runtime_python(code)), '-m', 'management_portal.service_runtime',
                  '--component', component]
