@@ -180,14 +180,16 @@ def test_kernel_rejects_bindings_that_miss_or_borrow_instructions(fake):
         InstructionKernel(binding, store=None)
 
 
-def test_a_handler_for_an_instruction_the_catalog_removed_is_ignored(fake, caplog):
-    """目录已删除的指令的处理函数只记警告，不阻止内核构建"""
-    # Release Web can be older than the shared catalog (OpenDirectChatroom, 2026-10-03).
+def test_a_handler_for_an_instruction_the_catalog_removed_is_ignored(fake):
+    """目录未声明的处理函数不能从指令入口调用。"""
     binding = fake.binding()
     binding.handlers["DeletedInstruction"] = lambda invocation: {}
-    with caplog.at_level("WARNING", logger=kernel_module.__name__):
-        InstructionKernel(binding, store=None)
-    assert "DeletedInstruction" in caplog.text
+    owner = InstructionKernel(binding, store=None)
+    result = owner.execute(InstructionCall.from_payload({
+        "instruction": "DeletedInstruction", "arguments": {},
+    }), CONTEXT)
+    assert result.error["code"] == "instruction.unknown"
+    assert fake.calls == []
 
 
 def test_unknown_instruction_is_reported_by_the_entry():

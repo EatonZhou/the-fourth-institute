@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 sys.dont_write_bytecode = True
 from management_common.instance_manifest import load
 from management_common.file_lock import lock_stream
-from scripts.portal_source_layout import COMPONENTS
+from management_common.service_components import RESTART_COMPONENTS
 UNSUPPORTED = 'Standalone TFI: use install_tfi_release status/cleanup; source Dev/Release control is unsupported'
 
 @contextmanager
@@ -64,10 +64,10 @@ def _parser() -> argparse.ArgumentParser:
     command = commands.add_parser('restart')
     command.add_argument('deployment', choices=('dev', 'release'))
     command.add_argument('--generation-only', action='store_true', help='Deploy a generation without forcing a same-build Worker replacement.')
-    command.add_argument('--component', action='append', choices=tuple(COMPONENTS), help='Restart only this component; repeat for more. The default restarts Web and control-plane services, but not ExecutionWorker.')
+    command.add_argument('--component', action='append', choices=RESTART_COMPONENTS, help='Restart only this component; repeat for more. The default restarts Web and control-plane services, but not ExecutionWorker.')
     request_restart_parser = commands.add_parser('request-restart', help='Queue a Portal Dev restart that runs outside the requesting Web.')
     request_restart_parser.add_argument('deployment', choices=('dev',))
-    request_restart_parser.add_argument('--component', action='append', choices=tuple(COMPONENTS), help='Request only this component; repeat for more. The default restarts Web and control-plane services, but not ExecutionWorker.')
+    request_restart_parser.add_argument('--component', action='append', choices=RESTART_COMPONENTS, help='Request only this component; repeat for more. The default restarts Web and control-plane services, but not ExecutionWorker.')
     return parser
 
 def main(argv: list[str] | None=None) -> int:

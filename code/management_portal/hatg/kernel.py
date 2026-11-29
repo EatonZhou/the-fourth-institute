@@ -214,14 +214,6 @@ class InstructionKernel:
         foreign = sorted(name for name in registered if name in catalog and self.owner not in catalog[name].owners)
         if foreign:
             raise RuntimeError(f"{self.owner} 为不属于自己的指令登记了实现：" + "、".join(foreign))
-        # Release Web runs a published commit against the shared catalog in the
-        # Dev tree, so it can still carry a handler for an instruction the catalog
-        # has since removed. Calls resolve through the catalog first, so such a
-        # handler is never reached.
-        deleted = sorted(name for name in registered if name not in catalog)
-        if deleted:
-            LOGGER.warning("%s 登记了目录中已不存在的指令，忽略：%s", self.owner, "、".join(deleted))
-
     # -- helpers -------------------------------------------------------------
 
     def _resolve(self, call: InstructionCall, *, streaming: bool) -> InstructionDeclaration:

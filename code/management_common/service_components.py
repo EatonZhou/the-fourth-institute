@@ -1,6 +1,10 @@
 """Built-in service launchers; other functional services supply an instance program."""
 import re
 
+# Names accepted by the human-facing restart command. These are command
+# labels, while MODULES below contains the instance component identities.
+RESTART_COMPONENTS = ('web', 'resource', 'execution-service', 'execution-worker', 'lineage')
+
 FUNCTIONAL_MODULES = {
     # Application services participate in code activation when installed.
     'telepus-telegram-router': 'management_portal.telepus.router_service',

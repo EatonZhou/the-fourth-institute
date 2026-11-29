@@ -98,8 +98,9 @@ class InstanceManifest:
 
     def service_code(self, component: str) -> Path:
         validate_service(self, component)
-        deployment = {"web": "release", "dev-web": "dev"}.get(component)
-        return self.code_root(deployment)
+        # Deployment names select listeners and runtime state, not Python
+        # package ownership. Every process uses the same complete source tree.
+        return self.code_root()
 
     def service_program(self, component: str) -> dict | None:
         self.service_name(component)
