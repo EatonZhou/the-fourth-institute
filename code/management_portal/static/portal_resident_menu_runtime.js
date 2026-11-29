@@ -47,6 +47,11 @@
     async function loadNodeMenuRuntime() {
       const context = menuState.nodeMenuContext;
       if (!context) return;
+      if (!context.family && !context.unobserveSession) {
+        window.PortalResidentProjection.invalidate(context.residentId);
+        context.unobserveSession = window.PortalResidentProjection.subscribe(context.residentId,
+          update => renderNodeMenuSession(context, update));
+      }
       // The menu shows the same runtime panel as the dialog, in place: the
       // account and the parameters on one page, then the quota switch.
       const root = $id("nodeMenuRuntime");
@@ -64,6 +69,7 @@
         context.runtimeExtras.className = "residentMenuRuntimeExtras";
         root.replaceChildren(context.runtimePanelHost, context.runtimeExtras);
         context.runtimeController = window.PortalResidentRuntimeController.bind(context.residentId, {
+          readOnlySettings: true,
           onState: view => {
             if (menuState.nodeMenuContext !== context) return;
             context.runtimeBusy = view.loading;
@@ -73,12 +79,6 @@
               || (!view.canEdit && !view.canRestart);
             const extras = context.runtimeExtras;
             extras.replaceChildren();
-            if (view.runtimeSettingsResidentId && view.runtimeSettingsResidentId !== context.residentId) {
-              const target = document.createElement("p");
-              target.className = "paneNote";
-              target.textContent = window.PortalI18n.text`运行设置属于 ${view.runtimeSettingsResidentId}`;
-              extras.append(target);
-            }
             if (typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && view.runtimeSettingsResidentId) {
               renderQuotaSettings(extras, context, view.settings || {}, disabled || !view.canEdit);
             }
@@ -100,9 +100,38 @@
 
     function renderQuotaSettings(root, context, settings, disabled) {
       const t = value => window.PortalI18n.t(value);
-      const save = changes => context.runtimeController.saveSettings(changes).catch(error => {
-        if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message);
-      });
+      const status = document.createElement("p");
+      status.className = "residentMenuSaveStatus";
+      status.setAttribute("role", "status");
+      const paintStatus = () => {
+        const state = context.quotaSaveState;
+        status.replaceChildren(state?.message || "");
+        status.hidden = !state;
+        if (state?.retry) {
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "portalButton is-compact";
+          retry.textContent = t("重试");
+          retry.onclick = state.retry;
+          status.append(retry);
+        }
+      };
+      context.paintQuotaStatus = paintStatus;
+      const save = async changes => {
+        context.quotaSaveState = {message: t("保存中")};
+        paintStatus();
+        try {
+          await context.runtimeController.saveSettings(changes);
+          context.quotaSaveState = {message: t("已保存")};
+        } catch (error) {
+          context.quotaSaveState = {message: error.message, retry: () => save(changes)};
+        }
+        context.paintQuotaStatus?.();
+      };
+      const heading = document.createElement("h3");
+      heading.textContent = t("额度切换");
+      root.append(heading, status);
+      paintStatus();
       function switchRow(key, label, help, marker) {
         const row = document.createElement("div");
         row.className = "familyAutoMigrateSetting";
@@ -118,10 +147,8 @@
         button.disabled = disabled;
         button.onclick = () => save({[key]: settings[key] !== true});
         row.append(title, button);
-        const note = document.createElement("p");
-        note.className = "paneNote";
-        note.textContent = t(help);
-        root.append(row, note);
+        button.title = t(help);
+        root.append(row);
       }
       switchRow("auto_switch_on_quota", "同类型同模型自动换号",
         "剩余额度超过 20% 时选最空闲的账号；否则选剩余额度最高的可用账号。", "menuQuotaSwitch");

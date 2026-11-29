@@ -81,14 +81,6 @@
       $id("nodeMenuRuntime").textContent = window.PortalI18n.t("正在读取运行设置…");
       $id("nodeMenuSessionId").textContent = window.PortalI18n.t("读取中…");
       $id("nodeMenuCopySession").disabled = true;
-      const sessionContext = menuState.nodeMenuContext;
-      // A session may have been replaced while this menu was closed. Read the
-      // binding on each explicit open instead of reusing the last displayed ID.
-      if (!sessionContext.family) {
-        window.PortalResidentProjection.invalidate(sessionContext.residentId);
-        sessionContext.unobserveSession = window.PortalResidentProjection.subscribe(sessionContext.residentId,
-          update => renderNodeMenuSession(sessionContext, update));
-      }
       void loadNodeMenuIdentity(menuState.nodeMenuContext);
       $id("nodeSettingsTitle").textContent = window.PortalI18n.t("Menu");
       renderNodeSettingsIdentity(node);

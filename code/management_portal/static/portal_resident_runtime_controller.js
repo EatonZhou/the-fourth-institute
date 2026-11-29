@@ -69,7 +69,8 @@
       e.loading = (async () => {
         const detail = await service().projection({ residentId: e.id });
         const facade = detail?.resident?.family?.role === "facade" || !!detail?.family_facade?.family_id;
-        const result = mayEdit(detail) || facade ? await service().runtimeSettings(e.id).catch(error => {
+        const allowReadOnly = [...e.bindings].some(binding => binding.adapters.readOnlySettings);
+        const result = mayEdit(detail) || facade || allowReadOnly ? await service().runtimeSettings(e.id).catch(error => {
           if (Number(error.status) === 403 || error.code === "instruction.forbidden") return {};
           throw error;
         }) : {};
@@ -83,7 +84,11 @@
         if (e.pendingSave && e.pendingSave.residentId === runtimeId
           && Object.entries(e.pendingSave.changes).every(([k, v]) => equal(v, e.settings[k]))) e.pendingSave = null;
         e.settingsRevision = result.runtime_settings_revision; e.application = result.application; e.quotaSwitch = result.quota_switch;
-        e.catalog = catalog; e.valid = true; e.error = "";
+        e.catalog = catalog || (runtimeDetail ? {
+          ...(runtimeDetail.backend_capabilities || {}),
+          runtime_capabilities: runtimeDetail.backend_capabilities?.runtime_capabilities,
+        } : null);
+        e.valid = true; e.error = "";
         if (e.bindings.size) observe(e);
       })();
       notify(e);
@@ -196,7 +201,7 @@
           const initial = clone(e.settings);
           b.dialog.open({ ...config, runtime_settings: initial, runtime_catalog: e.catalog,
             settings_revision: e.settingsRevision, application: e.application,
-            resident_id: id, choose_runtime_settings: true,
+            resident_id: id, choose_runtime_settings: true, read_only_settings: kind === "inline" && !canEditSettings(e),
             onSave: canEditSettings(e) ? async selected => {
               const result = await save(selected, initial, token, identity, version);
               Object.assign(initial, result?.settings || selected);
@@ -236,9 +241,9 @@
           if (container) {
             // In place, the panel shows the account only when this viewer may switch it.
             const canRestart = e.detail?.allows?.RestartSession === true;
-            if (!canRestart && !canEditSettings(e)) throw denied();
+            if (!canRestart && !e.runtimeSettingsResidentId) throw denied();
             const config = canRestart ? await service().sessionRestartOptions(id)
-              : { source: { provider: e.runtimeDetail?.resident?.backend, account_id: e.runtimeDetail?.execution_account?.account_id } };
+              : {source: {provider: e.runtimeDetail?.resident?.backend, account_id: e.runtimeDetail?.execution_account?.account_id}};
             if (!live(token) || identity !== identityRevision) return;
             present("inline", token, null, config, container);
             return;

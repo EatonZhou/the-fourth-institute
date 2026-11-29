@@ -163,7 +163,7 @@
 
     // The Resident Menu's Harness page: Prompt 注入, sub agent, 失败续跑 and
     // the Harness features, saved as the Resident's own settings.
-    function mountResidentHarnessPanel({ container, residentId, onChanged } = {}) {
+    function mountResidentHarnessPanel({ container, residentId, onChanged, inline = false } = {}) {
       if (!container || !residentId) throw new TypeError("container and residentId are required");
       let detail = null;
       let settingsRead = null;
@@ -171,6 +171,7 @@
       let busy = false;
       let destroyed = false;
       let promptInjection = null;
+      let saveError = "", saved = false, retryAction = null;
       const execute = (instruction, args, options) => window.PortalInstructionClient.execute(instruction, args, options);
       const runtimeTarget = () => settingsRead?.runtime_settings_access === "available"
         ? settingsRead.runtime_settings_resident_id : "";
@@ -181,6 +182,11 @@
           settingsRead = await execute("GetResidentSettings", { resident_id: residentId });
           detail = runtimeTarget() ? await window.PortalResidentProjection.load(runtimeTarget(), { force }) : null;
           loadError = runtimeTarget() ? "" : window.PortalI18n.t("运行设置不可读");
+          if (inline && runtimeTarget() && settingsRead.prompt_injection) {
+            promptInjection ||= {preview: null, previewTurn: "first", previewError: ""};
+            promptInjection.view = settingsRead.prompt_injection;
+            promptInjection.version = settingsRead;
+          }
         } catch (error) {
           loadError = error?.message || String(error);
         }
@@ -189,11 +195,15 @@
       const run = async action => {
         if (busy || destroyed) return;
         busy = true;
+        saveError = "";
+        saved = false;
         render();
         try {
           await action();
+          saved = true;
         } catch (error) {
-          if (!destroyed) window.PortalUI?.toast?.(error?.message || String(error), "error");
+          if (!destroyed && inline) { saveError = error?.message || String(error); retryAction = action; }
+          else if (!destroyed) window.PortalUI?.toast?.(error?.message || String(error), "error");
         } finally {
           busy = false;
           render();
@@ -227,7 +237,7 @@
 
       function render() {
         if (destroyed) return;
-        if (promptInjection) {
+        if (promptInjection && !inline) {
           renderPromptInjection();
           return;
         }
@@ -244,9 +254,33 @@
         container.innerHTML = `<div class="residentHarnessPanel">${residentHarnessMenuHtml(settings, {
         busy: busy || !canEdit(),
         runtimeCapabilities: detail.backend_capabilities?.runtime_capabilities,
-        harnessDefaults,
+        harnessDefaults, inline,
       })}</div>`;
         const root = container.firstElementChild;
+        if (inline) {
+          const heading = document.createElement("h3");
+          heading.textContent = "Harness";
+          root.prepend(heading);
+          if (promptInjection) {
+            const prompt = document.createElement("section");
+            container.prepend(prompt);
+            renderPromptInjection(prompt);
+          }
+          const status = document.createElement("p");
+          status.className = "residentMenuSaveStatus";
+          status.setAttribute("role", "status");
+          status.textContent = busy ? window.PortalI18n.t("保存中") : saveError || (saved ? window.PortalI18n.t("已保存") : "");
+          status.hidden = !status.textContent;
+          root.append(status);
+          if (saveError && retryAction) {
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "portalButton is-compact";
+            retry.textContent = window.PortalI18n.t("重试");
+            retry.onclick = () => void run(retryAction);
+            status.append(retry);
+          }
+        }
         root.querySelector("[data-sub-agent-toggle]")?.addEventListener("change", event => {
           save({ allow_subagents: !!event.currentTarget.checked });
         });
@@ -300,19 +334,25 @@
         render();
       }
 
-      function renderPromptInjection() {
+      function renderPromptInjection(host = container) {
         const state = promptInjection;
         if (!state.view) {
-          container.innerHTML = window.PortalI18n.markup('<div class="chatHarnessLoading">正在读取 Prompt 注入设置...</div>');
+          host.innerHTML = window.PortalI18n.markup('<div class="chatHarnessLoading">正在读取 Prompt 注入设置...</div>');
           return;
         }
-        container.innerHTML = `<div class="residentHarnessPanel">${residentPromptInjectionPanelHtml(state.view, {
+        host.innerHTML = `<div class="residentHarnessPanel">${residentPromptInjectionPanelHtml(state.view, {
         busy: busy || !canEdit(),
         preview: state.preview,
         previewTurn: state.previewTurn,
         previewError: state.previewError,
       })}</div>`;
-        const root = container.firstElementChild;
+        const root = host.firstElementChild;
+        if (inline) {
+          root.querySelector("[data-prompt-injection-back]")?.remove();
+          const heading = document.createElement("h3");
+          heading.textContent = window.PortalI18n.t("Prompt 注入");
+          root.prepend(heading);
+        }
         const update = changes => run(async () => {
           const result = await writeSettings({ prompt_injection: changes }, state.version);
           if (!result || promptInjection !== state) return;
@@ -341,8 +381,9 @@
       }
 
       render();
-      void load();
+      void load().then(() => { if (inline && promptInjection) void loadPromptInjectionPreview(); });
       return {
+        isBusy: () => busy,
         reload: () => load({ force: true }),
         destroy() {
           destroyed = true;
@@ -419,11 +460,11 @@
       </label>`;
       };
       return [
-        window.PortalI18n.html`<button type="button" class="chatSessionSwitch chatSessionNav" data-prompt-injection-open ${busy ? "disabled" : ""}>
+        options.inline ? "" : window.PortalI18n.html`<button type="button" class="chatSessionSwitch chatSessionNav" data-prompt-injection-open ${busy ? "disabled" : ""}>
         <span class="chatSessionSwitchText"><strong>Prompt 注入</strong><small>${escapeHtml(promptInjectionPresetLabel(settings.prompt_injection))} · 按类别选择 Portal 规则、身份与授权等内容的注入时机</small></span>
         <span class="chatSessionNavArrow" aria-hidden="true">›</span>
       </button>`,
-        subagentsSupported ? window.PortalI18n.html`<label class="chatSessionSwitch">
+        subagentsSupported && !options.inline ? window.PortalI18n.html`<label class="chatSessionSwitch">
         <span class="chatSessionSwitchText"><strong>允许开启 sub agent</strong><small>关闭时模型不能启动子 agent</small></span>
         <input type="checkbox" role="switch" data-sub-agent-toggle ${settings.allow_subagents ? "checked" : ""} ${busy ? "disabled" : ""} />
         <span class="chatSessionSwitchTrack" aria-hidden="true"></span>

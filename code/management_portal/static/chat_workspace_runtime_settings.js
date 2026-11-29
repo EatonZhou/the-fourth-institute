@@ -127,7 +127,7 @@
       return window.PortalI18n.html`<button class="paneNote composerMeta composerRuntimeBtn" type="button" ${escapeHtml(attribute)} aria-haspopup="dialog" title="${escapeHtml(`${title}：${label}`)}"><span class="composerRuntimeLabel">${escapeHtml(label)}</span></button>`;
     }
 
-    function createRuntimeSettingsEditor() {
+    function createRuntimeSettingsEditor({menu = false} = {}) {
       const element = document.createElement("fieldset");
       element.className = "portalRuntimeSettingsEditor";
       element.innerHTML = window.PortalI18n.html`        <div class="portalRuntimeSettingsGrid">
@@ -141,6 +141,32 @@
         </div>
         <p class="portalRuntimeSettingsHint" data-runtime-settings-hint>设置从下一轮生效。</p>
 `;
+      if (menu) {
+        const grid = element.querySelector(".portalRuntimeSettingsGrid");
+        const section = document.createElement("section");
+        section.className = "portalRuntimeSection";
+        section.innerHTML = window.PortalI18n.html`<header class="residentMenuSectionHeading"><h3>运行权限</h3>
+          <button class="portalButton is-quiet is-compact" type="button" data-runtime-permission-help aria-label="运行权限说明">?</button></header>
+          <p hidden>运行权限控制后端程序访问文件和执行命令的方式。Portal 访问权限见权限页签。</p>`;
+        const help = section.querySelector("[data-runtime-permission-help]");
+        help.setAttribute("aria-expanded", "false");
+        help.onclick = () => {
+          const note = section.querySelector("p");
+          note.hidden = !note.hidden;
+          help.setAttribute("aria-expanded", String(!note.hidden));
+        };
+        const labels = {model: "模型", reasoning_effort: "推理强度", collaboration_mode: "协作模式",
+          service_tier: "服务等级", permission_preset: "运行权限"};
+        for (const [key, label] of Object.entries(labels)) {
+          grid.querySelector(`[data-runtime-setting="${key}"]`).previousElementSibling.textContent = window.PortalI18n.t(label);
+        }
+        const subagents = document.createElement("label");
+        subagents.className = "portalRuntimeSettingsField";
+        subagents.innerHTML = window.PortalI18n.html`<span>允许子 Agent</span><input type="checkbox" role="switch" data-runtime-setting="allow_subagents">`;
+        grid.append(subagents);
+        section.append(grid.querySelector('[data-runtime-setting="permission_preset"]').closest("label"));
+        grid.after(section);
+      }
       const apiFields = window.PortalModelApiSettings.create();
       element.querySelector(".portalRuntimeSettingsGrid").after(apiFields.element);
       const accountSelection = element.querySelector('[data-runtime-setting="account_selection"]');
@@ -151,6 +177,7 @@
       const effort = element.querySelector('[data-runtime-setting="reasoning_effort"]');
       const tier = element.querySelector('[data-runtime-setting="service_tier"]');
       const permissions = element.querySelector('[data-runtime-setting="permission_preset"]');
+      const subagents = element.querySelector('[data-runtime-setting="allow_subagents"]');
       const setOptions = (select, values, current, defaultLabel) => {
         const choices = [...new Set(["", ...values, current].filter(value => value !== undefined && value !== null).map(value => String(value)))];
         select.innerHTML = choices.map(value => window.PortalI18n.html`<option value="${escapeHtml(value)}">${escapeHtml(value || defaultLabel)}</option>`).join("");
@@ -250,6 +277,9 @@
             }
           }
           if (!modelOnly) Object.assign(selected, apiFields.read());
+          if (subagents && !subagents.closest("label").hidden && subagents.checked !== Boolean(initialSettings.allow_subagents)) {
+            selected.allow_subagents = subagents.checked;
+          }
           if (initialApiRoute && apiAccount.value !== initialApiRoute) selected.backend_route_id = apiAccount.value;
           return selected;
         },
@@ -288,6 +318,10 @@
           permissions.value = currentPermission;
           mode.value = currentSettings.collaboration_mode === "plan" ? "plan" : "default";
           syncModelControls();
+          if (subagents) {
+            subagents.closest("label").hidden = !providerCatalog?.runtime_capabilities?.harness_capabilities?.includes("subagents");
+            subagents.checked = !!currentSettings.allow_subagents;
+          }
           const fields = providerCatalog?.runtime_capabilities?.settings || [];
           for (const [control, field] of [[mode, "collaboration_mode"], [effort, "reasoning_effort"], [tier, "service_tier"], [permissions, "permission_preset"]]) {
             const modelUnavailable = control === effort && !(providerCatalog?.efforts_by_model?.[model.value || providerCatalog?.default_model] || []).length
@@ -514,10 +548,22 @@
       const reset = find("[data-runtime-panel-reset]"), saveHint = find("[data-runtime-save-hint]");
       const creditsConsent = find("[data-session-credits-consent]");
       const memoryMethod = find("[data-memory-method]");
-      const editor = createRuntimeSettingsEditor(), targetEditor = createRuntimeSettingsEditor();
+      const editor = createRuntimeSettingsEditor({menu: inline}), targetEditor = createRuntimeSettingsEditor({menu: inline});
       editor.element.dataset.runtimeEditor = "current"; targetEditor.element.dataset.runtimeEditor = "target";
       find("[data-runtime-editor-host]").replaceWith(editor.element);
       find("[data-target-editor-host]").append(targetEditor.element);
+      const menuStatus = document.createElement("p");
+      menuStatus.setAttribute("role", "status");
+      menuStatus.className = "residentMenuSaveStatus";
+      menuStatus.hidden = true;
+      if (inline) {
+        for (const [kind, label] of [["account", "后端与账号"], ["parameters", "模型与运行参数"]]) {
+          const heading = document.createElement("h3");
+          heading.textContent = window.PortalI18n.t(label);
+          find(`[data-runtime-section="${kind}"]`).prepend(heading);
+        }
+        find('[data-runtime-section="parameters"]').append(menuStatus);
+      }
       const progress = createSessionRestartProgress();
       find("[data-resident-backend-notices]").after(progress.element);
       let current = {}, restart, cancelRestart, unobserve, lastOpen = [];
@@ -581,17 +627,17 @@
         const locked = submitting || tracking;
         const retry = restartView.restart?.status === "confirming";
         const init = initializing(), switchingAccount = switching(), cross = switchingAccount && crossProvider();
-        find('[data-runtime-section="account"]').hidden = !canSwitch() || init;
+        find('[data-runtime-section="account"]').hidden = (!canSwitch() && !inline) || init;
         find('[data-runtime-section="initialization"]').hidden = !init;
-        editor.element.hidden = cross || !current.onSave;
-        find('[data-runtime-section="parameters"]').hidden = !cross && !current.onSave;
+        editor.element.hidden = cross || (!current.onSave && !current.read_only_settings);
+        find('[data-runtime-section="parameters"]').hidden = !cross && !current.onSave && !current.read_only_settings;
         find("[data-target-editor-host]").hidden = !cross || !targetReady;
         const catalogNotice = find("[data-target-catalog-status]");
         catalogNotice.hidden = !cross || targetReady;
         catalogNotice.textContent = window.PortalI18n.t(catalogStatus);
         find("[data-session-policy-field]").hidden = !policyEnabled();
         find("[data-session-account-field]").hidden = automatic();
-        find("[data-session-policy-hint]").hidden = !automatic();
+        find("[data-session-policy-hint]").hidden = inline || !automatic();
         const showCredits = current.credits_confirmation?.allowed === true && init
           && current.source?.provider === "codex" && Boolean(current.source?.account_id);
         find("[data-session-credits-confirmation]").hidden = !showCredits;
@@ -599,8 +645,9 @@
         find("[data-session-credits-description]").textContent = showCredits
           ? window.PortalI18n.t("本次目标账号：") + canonicalAccount(current.source.provider, current.source.account_id)
           : "";
-        target.disabled = locked || automatic(); backend.disabled = locked; policy.disabled = locked;
-        editor.element.disabled = locked; targetEditor.element.disabled = locked;
+        target.disabled = locked || automatic() || !canSwitch(); backend.disabled = locked || !canSwitch();
+        policy.disabled = locked || !current.onSave;
+        editor.element.disabled = locked || current.read_only_settings; targetEditor.element.disabled = locked;
         const choice = contextChoice();
         memoryMethod.closest("label").hidden = !switchingAccount || !choice || !contextSelectable();
         memoryMethod.disabled = locked || !choice || (cross && !targetReady);
@@ -618,6 +665,7 @@
         if (!retry && !init && !automatic() && canSwitch() && !selected()[1]) disabled = true;
         submit.disabled = disabled;
         submit.textContent = window.PortalI18n.t(submitting ? "正在提交…" : label);
+        saveHint.hidden = inline && !switchingAccount && !init && !retry;
         saveHint.textContent = window.PortalI18n.t(tracking || retry || init ? ""
           : switchingAccount ? (choice ? (!automatic()
             ? "等待正在运行的工作完成后保存配置；此步骤不调用模型，不按目标额度阻塞。首条真实输入仍受额度限制。"
@@ -677,10 +725,15 @@
           if (backend.value === "provider_api") policy.value = "fixed";
         }
         if (event.target === target || event.target === backend || event.target === policy) {
-          creditsConsent.checked = false; requestKey = requestId(); renderContext(); void loadTarget(); return;
+          creditsConsent.checked = false; requestKey = requestId(); renderContext(); void loadTarget();
+          if (inline && event.target === policy && !switching() && !initializing()) void submitPanel();
+          return;
         }
         if (event.target === creditsConsent) { requestKey = requestId(); return; }
         update();
+        if (inline && event.target.matches("select, input[type=checkbox]") && !switching() && !initializing()) {
+          void submitPanel();
+        }
       });
       reset.addEventListener("click", () => {
         if (reset.disabled) return;
@@ -737,13 +790,28 @@
           }
           const values = readParameters();
           submitting = true; update();
-          await current.onSave(values);
-          done({accepted: true});
+          if (inline) { menuStatus.hidden = false; menuStatus.textContent = window.PortalI18n.t("保存中"); }
+          const result = await current.onSave(values);
+          if (inline) {
+            current.runtime_settings = {...current.runtime_settings, ...values, ...result?.settings};
+            editor.open(current.runtime_settings, {catalog: current.runtime_catalog, showApiAccount: false, showAccountSelection: false, hint: ""});
+            baseline = readEditor();
+            menuStatus.textContent = window.PortalI18n.t("已保存");
+          } else done({accepted: true});
         } catch (error) {
           tracking = sessionRestartActive(restartView.restart);
           if (!error.restartPending) {
             if (!initializing()) requestKey = requestId();
-            window.PortalUI.toast(window.PortalUI.errorMessage(switching() ? "切换账号" : "保存运行参数", error), "error");
+            const message = window.PortalUI.errorMessage(switching() ? "切换账号" : "保存运行参数", error);
+            if (inline) {
+              const retry = document.createElement("button");
+              retry.className = "portalButton is-compact";
+              retry.type = "button";
+              retry.textContent = window.PortalI18n.t("重试");
+              retry.onclick = () => void submitPanel();
+              menuStatus.hidden = false;
+              menuStatus.replaceChildren(message, retry);
+            } else window.PortalUI.toast(message, "error");
           }
         } finally {submitting = false; if (element.isConnected) update();}
       };
@@ -763,6 +831,10 @@
           backend.replaceChildren(...providers.map(provider => new Option(provider.label || provider.id, provider.id)));
           backend.value = providers.some(provider => provider.id === current.source?.provider) ? current.source.provider : providers[0]?.id || "";
           fillAccounts(backend.value);
+          if (inline && !providers.length && current.source?.provider) {
+            backend.replaceChildren(new Option(current.source.provider, current.source.provider));
+            if (current.source.account_id) target.replaceChildren(new Option(current.source.account_id, current.source.account_id));
+          }
           policy.value = current.runtime_settings?.account_selection || "fixed";
           if (backend.value === "provider_api") policy.value = "fixed";
           targetCatalog = null; targetReady = false; renderContext();

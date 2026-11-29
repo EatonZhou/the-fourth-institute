@@ -32,7 +32,7 @@
 
     async function leaveNodeEditor() {
       if (nodeEditorTransition || menuState.nodeTransferInFlight || menuState.nodeMenuContext?.busy || menuState.nodeMenuContext?.saving || menuState.nodeMenuContext?.intakeBusy) return false;
-      if (nodeEditorInstance?.isBusy?.()) {
+      if (nodeEditorInstance?.isBusy?.() || nodeHarnessInstance?.isBusy?.()) {
         toast(window.PortalI18n.t(selectedTab() === "tools" ? "工具设置正在保存，请稍后再试。" : "凭证操作正在处理，请稍后再试。"), "info");
         return false;
       }
@@ -62,7 +62,7 @@
     function disposeNodeHarness() {
       nodeHarnessInstance?.destroy?.();
       nodeHarnessInstance = null;
-      $id("nodeHarnessPanel")?.replaceChildren();
+      $id("nodeHarnessContent")?.replaceChildren();
     }
 
     // The Mailbox tab follows the queue only while it is open.
@@ -99,6 +99,25 @@
       void switchNodeSettingsTab(next).then(() => tabs.get(selectedTab())?.focus());
     }
 
+    function showRouterLink(tab) {
+      const context = menuState.nodeMenuContext;
+      const router = context?.family?.family?.router;
+      if (!router) return;
+      const panel = panelOf(tabs.get(tab));
+      panel.querySelector(".residentMenuRouterLink")?.remove();
+      const notice = document.createElement("div");
+      notice.className = "residentMenuRouterLink";
+      const name = menuState.lineage.nodes?.find(node => nodeResidentId(node) === router)?.title || router;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "portalButton is-compact";
+      button.textContent = window.PortalI18n.t("打开 Router 菜单");
+      button.onclick = () => window.PortalResidentMenu.open({residentId: router, tab})
+        .catch(error => toast(error.message, "error"));
+      notice.append(window.PortalI18n.text`这些设置属于 Router ${name}`, button);
+      panel.prepend(notice);
+    }
+
     async function switchNodeSettingsTab(tab) {
       if (tab === "journal") tab = "memory";
       if (!tabs.has(tab) || selectedTab() === tab) return;
@@ -107,12 +126,14 @@
       // Leaving Settings drops an unsaved avatar choice, and the portrait shows the saved one again.
       menuState.nodeMenuContext?.avatarEditor?.close();
       disposeNodeEditor();
+      for (const notice of tablist.closest(".nodeSettingsBody").querySelectorAll(".residentMenuRouterLink")) notice.remove();
       disposeNodeMailbox();
       disposeNodeHarness();
       disposeFamilySettings();
       renderNodeSettingsTab(tab);
       const node = nodeSettingsNode();
       if (!node) return;
+      if (["display", "tools", "harness"].includes(tab)) showRouterLink(tab);
       if (tab === "mailbox") {
         nodeMailboxInstance = window.PortalMailboxPanel?.mount({
           container: $id("nodeMailboxPanel"),
@@ -131,7 +152,7 @@
       if (tab === "harness") {
         const residentId = nodeResidentId(node);
         nodeHarnessInstance = window.PortalChatWorkspace?.mountResidentHarnessPanel?.({
-          container: $id("nodeHarnessPanel"),
+          container: $id("nodeHarnessContent"), inline: true,
           residentId,
           onChanged: () => changed({type: "settings", residentId, lineageId: menuState.nodeMenuContext?.lineageId}),
         }) || null;

@@ -134,7 +134,7 @@
         <p id="nodeMenuStatus" role="status" hidden></p>
         <section id="nodeDutiesPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeDutiesTab" hidden><div id="nodeDutiesRows" aria-live="polite"></div></section>
         <section id="nodeMemoryPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeMemoryTab" hidden><h3>工作摘要</h3><div id="nodeJournalRows" aria-live="polite"></div><button class="portalButton" type="button" id="nodeJournalRetry" hidden>重试</button><h3>进入上下文的内容</h3><div id="nodeMemoryRows" aria-live="polite"></div></section>
-        <section id="nodeHarnessPanel" class="nodeHarnessPanel" role="tabpanel" aria-labelledby="nodeHarnessTab" hidden></section>
+        <section id="nodeHarnessPanel" class="nodeHarnessPanel" role="tabpanel" aria-labelledby="nodeHarnessTab" hidden><div id="nodeHarnessContent"></div></section>
         <section id="nodeToolsPanel" role="tabpanel" aria-labelledby="nodeToolsTab" hidden><div id="nodeToolsEditor"></div><section id="nodeMenuExtensions" aria-label="扩展" hidden></section></section>
         <section id="nodeDetailsPanel" role="tabpanel" aria-labelledby="nodeDetailsTab" hidden></section>
         <section id="nodeMailboxPanel" class="nodeMailboxPanel" role="tabpanel" aria-labelledby="nodeMailboxTab" hidden></section>

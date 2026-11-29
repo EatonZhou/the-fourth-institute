@@ -108,10 +108,12 @@ w.PortalUI.toast = (message, tone) => toasts.push([message, tone]);
     }
     assert.equal(memory.closest('label').hidden, true, 'parameter changes never ask for memory transfer');
     const submit = parameters.element.querySelector('[data-session-restart-submit]');
-    assert.equal(submit.disabled, false); submit.click(); await flush();
-    assert.equal(parameterWrites.length, 1);
-    assert.equal(parameterWrites[0].model, 'm2');
-    assert.equal(parameterWrites[0].reasoning_effort, 'high');
+    assert.equal(submit.disabled, inline);
+    if (!inline) { submit.click(); await flush(); }
+    assert.equal(parameterWrites.length, inline ? 2 : 1);
+    assert.equal(parameterWrites.at(-1).model, 'm2');
+    assert.equal(parameterWrites.at(-1).reasoning_effort, 'high');
+    if (inline) assert.equal(parameters.element.querySelector('.residentMenuSaveStatus').textContent, '已保存');
     assert.equal(restartWrites.length, 0, 'parameter saves keep the current session');
     assert.equal(parameterWrites[0].context_strategy, undefined);
     parameters.destroy();

@@ -685,3 +685,10 @@
 #nodeSettingsModal .nodeSettingsTabs, #nodeSettingsModal .nodeSettingsPanels { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 #nodeSettingsModal .nodeSettingsPanels { align-content: start; }
 #nodeMenuSession[hidden] { display: none; }
+.residentMenuRouterLink, .residentMenuSectionHeading {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;
+}
+.residentMenuRouterLink { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.residentMenuSectionHeading h3 { margin: 0; }
+.residentMenuSaveStatus { color: var(--muted); font-size: 12px; }
+.residentMenuSaveStatus .portalButton { margin-inline-start: 8px; }
