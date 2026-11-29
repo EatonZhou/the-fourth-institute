@@ -1,6 +1,6 @@
 ---
 name: create-skill
-description: 用中文创建或修改 TFI Portal skill。用于用户要求新增、整理、迁移、拆分或更新 shared skill、project-local skill 或 Portal role skill，并需要判断存放位置、职责边界、SKILL.md 结构、多文件组织或与 tfi-agent-rule 保持一致时。
+description: 用中文创建或修改 TFI Portal skill。用于用户要求新增、整理、迁移、拆分或更新 shared skill、project-local skill 或 Portal role skill，并需要判断存放位置、职责范围、SKILL.md 结构、多文件组织或与 tfi-agent-rule 保持一致时。
 metadata:
   id: skill_d004894307e7
 ---
@@ -13,13 +13,13 @@ metadata:
 
 ## 多文件原则
 
-多文件描述 skill 的目标，是避免所有使用 skill 的 agent 和人类一次性看到所有内容，增加认知负担。
+多文件描述 skill 的目标，是让使用 skill 的 agent 和人类每次只看到需要的内容，降低认知负担。
 
-SKILL.md 只存放使用这个 skill 必须阅读的内容：核心目标、启动流程、文件组织规则、必须遵守的禁令，以及按需读取哪些额外文件。
+SKILL.md 只存放使用这个 skill 需要阅读的内容：核心目标、启动流程、文件组织规则、需要遵守的规则，以及按需读取哪些额外文件。
 
 额外文件只承载不一定每次都需要阅读的内容，例如具体使用分支、额外规范、工具、脚本说明、异常处理和子能力。创建某一类 skill 时，只读取正在创建的那一类细则。
 
-供 agent 或人类按需阅读的文档类额外文件必须直接放在 skill 根目录，与 `SKILL.md` 并列。不要创建 `reference/`、`references/` 或 `docs/` 文档目录。`scripts/` 只放可执行工具，`assets/` 只放生成产物会使用的素材；不要用这两个目录规避文档平铺规则。
+供 agent 或人类按需阅读的文档类额外文件直接放在 skill 根目录，与 `SKILL.md` 并列，文档平铺在同一层。`scripts/` 只放可执行工具，`assets/` 只放生成产物会使用的素材，文档都留在根目录。
 
 ## 结构规范
 
@@ -70,11 +70,11 @@ metadata:
 ---
 ```
 
-先读取 `${code_root}/core_skills/tfi-unified-id/SKILL.md`，按其中的源码根、脚本路径和调用身份设置执行 `new skill` 生成 ID。新 Skill 必须写入唯一且永久不变的 `metadata.id`；移动或改名 Skill 时保留原 ID。
+先读取 `${code_root}/core_skills/tfi-unified-id/SKILL.md`，按其中的源码根、脚本路径和调用身份设置执行 `new skill` 生成 ID。新 Skill 写入唯一且永久不变的 `metadata.id`；移动或改名 Skill 时保留原 ID。
 
 `name` 使用小写字母、数字和连字符，并与目录名一致。
 
-`description` 是触发入口，应包含稳定触发词和使用场景。不要把触发条件只写在正文里。
+`description` 是触发入口，应包含稳定触发词和使用场景。触发条件写在 `description` 中。
 
 正文规则：
 
@@ -82,13 +82,13 @@ metadata:
 - 使用祈使或不定式风格写规则。
 - 只写会改变 agent 行为的规则、流程、引用和资源。
 - 保持 `SKILL.md` 简短，把规范、分支、异常、子能力和工具说明拆到与 `SKILL.md` 并列的文件。
-- 文档类额外文件直接放在 skill 根目录；不要创建 `reference/`、`references/` 或 `docs/`。
-- 不要使用 Markdown 超链接写法，即方括号文本后接圆括号路径的形式。
+- 文档类额外文件直接放在 skill 根目录，与 `SKILL.md` 并列。
+- 文件引用写成行内代码形式的路径文本，即不带链接标记的纯文本路径。
 - 称呼同一 skill 目录内的内部文件时，统一写成行内代码形式的相对路径，例如 `./shared-skill.md`。
-- 跨 Skill 引用共享 Skill 写 `skills:<名称>/...`，引用核心 Skill 写 `${code_root}/core_skills/<名称>/...`；同包文件使用 `./...`，不要写死某个实例的绝对路径。
-- 不要复制密钥、token、认证文件或 secret 内容到 skill。
-- 不要让 `AGENTS.md`、Portal prompt 适配文本或 Codex 私有 skill 成为 TFI Portal 规则的唯一来源。
-- 不要生成或保留 `agents/openai.yaml`，即使系统 Codex `skill-creator` 把它标为 recommended。
+- 跨 Skill 引用共享 Skill 写 `skills:<名称>/...`，引用核心 Skill 写 `${code_root}/core_skills/<名称>/...`；同包文件使用 `./...`，实例路径用区域写法与占位符表示。
+- 密钥、token、认证文件和 secret 的内容留在原处，skill 中只写它们的位置或获取方式。
+- TFI Portal 规则的来源是 Skill 本身；`AGENTS.md`、Portal prompt 适配文本和 Codex 私有 skill 与它保持一致。
+- skill 目录内只有 `SKILL.md`、同级文档、`scripts/` 和 `assets/`，系统 Codex `skill-creator` 标为 recommended 的 `agents/openai.yaml` 也留在目录之外。
 
 可复用操作写入 Skill，项目事实与经验按知识库流程保存。Provider 账号、模型 API 和 Resident 设置通过相应 HATG 管理指令修改并回读；编写 Skill 不会自动修改执行配置或为所有 Resident 启用它。
 
@@ -120,8 +120,8 @@ python3 ${code_root}/core_skills/create-skill/scripts/quick_validate.py <skill-f
 
 用户说“Portal 的 shared skill”“TFI Portal shared skill”，或希望 Portal Skills 页面和任务技能选择器可见时，默认创建在 `skills:<skill-name>/SKILL.md`。
 
-维护已有 Skill 时保留 ID，核对入口、所有附文和脚本中的实际操作。逐项检查指令参数、数据真值、路径来源、触发方式、权限和部署范围；不能只替换术语或检查文件存在。删除失效分支及其独占附件，并同步有效引用。核心 Skill 是 `tfi-agent-rule`、`tfi-unified-id`、`create-skill`（本 Skill）和 `manage-knowledge-base`，以 `${code_root}/core_skills/` 为源码，随代码发布生效，运行服务直接读取代码目录。
+维护已有 Skill 时保留 ID，核对入口、所有附文和脚本中的实际操作。逐项检查指令参数、数据真值、路径来源、触发方式、权限和部署范围；核对的是实际行为。删除失效分支及其独占附件，并同步有效引用。核心 Skill 是 `tfi-agent-rule`、`tfi-unified-id`、`create-skill`（本 Skill）和 `manage-knowledge-base`，以 `${code_root}/core_skills/` 为源码，随代码发布生效，运行服务直接读取代码目录。
 
-不要创建 `agents/` 或 `agents/openai.yaml`。
+skill 目录结构里没有 `agents/` 和 `agents/openai.yaml`。
 
-不要创建无关 README、安装说明、变更日志、历史记录或普通说明文档。
+skill 目录只包含使用该 skill 所需的文件，README、安装说明、变更日志、历史记录和普通说明文档均不在其中。

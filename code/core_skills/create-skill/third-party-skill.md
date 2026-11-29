@@ -15,6 +15,6 @@ skills:third-party/<skill-name>/SKILL.md
 ## 创建要求
 
 - 尽量保留第三方原文语义。
-- TFI Portal canonical 规则不要只写在 third-party skill 中。
-- 需要本地化时，另建 TFI Portal shared skill，或在正文明确 TFI Portal 适配边界。
+- TFI Portal canonical 规则写在 TFI Portal shared skill 中。
+- 需要本地化时，另建 TFI Portal shared skill，或在正文明确 TFI Portal 适配范围。
 - 若第三方内容很长，入口 `SKILL.md` 只保留使用路线，详细规范拆到与 `SKILL.md` 并列的文件。

@@ -4,4 +4,4 @@
 
 先在 idea、thinking、insight 和 Design 中查重。已有 idea 发展为独立 Plan 或 Design 时保留原身份，在新资源中关联来源；不改原 ID 前缀或搬目录冒充类型转换。
 
-用户要求保存时，按 `./knowledge-base-rules.md` 分别提交 title 与 body，由服务维护 ID、标题和版本；不要求旧的加粗冒号标记。
+用户要求保存时，按 `./knowledge-base-rules.md` 分别提交 title 与 body，由服务维护 ID、标题和版本；旧的加粗冒号标记已不再使用。

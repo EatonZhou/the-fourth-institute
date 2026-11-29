@@ -4,7 +4,7 @@
 
 用户明确指定类型时直接使用对应规则。未指定时按内容语义判断：
 
-- 稳定的架构、协议、数据模型、职责边界或交互机制 Design：`decision`（兼容性的类型名）
+- 稳定的架构、协议、数据模型、职责范围或交互机制 Design：`decision`（兼容性的类型名）
 - 一个值得独立审查的显著改进及其完整方案：`plan`
 - 需要执行或跟踪的事项：先按 `./archive-todo-item.md` 区分 Mailbox 待办与知识资源，不使用旧知识 TODO 写入流程
 - 尚未解决且值得追踪的问题：`question`
@@ -37,6 +37,6 @@
 
 `importance` 的类型、范围和缺省值以当前类型的 `contracts.register` 为准。除非对项目推进极其关键，通常不超过 8。
 
-`metaness` 可省略；需要表达抽象层级时按 `./knowledge-base-rules.md` 阅读正文后评分，不能从重要度或计划发生在未来推导分数。Plan 的颗粒度和价值门槛遵循 `./archive-plan-item.md`，不按 Design 数量或领域配额生成条目。
+`metaness` 可省略；需要表达抽象层级时按 `./knowledge-base-rules.md` 阅读正文后评分，分数与重要度、计划发生在未来相互独立。Plan 的颗粒度和价值要求遵循 `./archive-plan-item.md`，不按 Design 数量或领域配额生成条目。
 
 实验、研究路线图、研究计划和资源类型变更使用主入口列出的专用技能。
