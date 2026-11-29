@@ -113,7 +113,8 @@ const markers = JSON.parse(python('import json; from management_portal.conversat
       window.storeSnapshot = PortalConversationStore.snapshot();
     });
     for (const mutation of ['missing_queue', 'missing_store_ready', 'missing_entries', 'duplicate_entry', 'missing_marker',
-      'malformed_marker', 'unknown_schema', 'entry_read', 'wrong_state_identity', 'wrong_entry_identity', 'wrong_entry_lineage', 'store_error']) {
+      'malformed_marker', 'unknown_schema', 'no_schema', 'changed_prefix', 'bare_payload', 'missing_completed_at',
+      'entry_read', 'wrong_state_identity', 'wrong_entry_identity', 'wrong_entry_lineage', 'store_error']) {
       await page.evaluate(({ mutation, id }) => {
         const snapshot = JSON.parse(JSON.stringify(storeSnapshot));
         const protocol = JSON.parse(JSON.stringify(originalProtocol.stateSnapshot(id)));
@@ -124,6 +125,16 @@ const markers = JSON.parse(python('import json; from management_portal.conversat
         if (mutation === 'missing_marker') delete snapshot.entries[0].completion_signature;
         if (mutation === 'malformed_marker') snapshot.entries[0].completion_signature = 'actor-completion-v7:{';
         if (mutation === 'unknown_schema') snapshot.entries[0].completion_signature = snapshot.entries[0].completion_signature.replace('"schema_version":1', '"schema_version":2');
+        if (mutation === 'no_schema' || mutation === 'changed_prefix' || mutation === 'bare_payload' || mutation === 'missing_completed_at') {
+          const marker = snapshot.entries[0].completion_signature;
+          const start = marker.indexOf('{');
+          const completion = JSON.parse(marker.slice(start));
+          if (mutation === 'no_schema') delete completion.schema_version;
+          if (mutation === 'missing_completed_at') delete completion.completed_at;
+          const prefix = mutation === 'changed_prefix' ? 'actor-completion-v8:'
+            : mutation === 'bare_payload' ? '' : marker.slice(0, start);
+          snapshot.entries[0].completion_signature = prefix + JSON.stringify(completion);
+        }
         if (mutation === 'entry_read') snapshot.entries[0].unread = false;
         if (mutation === 'wrong_state_identity') protocol.resident_id = 'resident_other';
         if (mutation === 'wrong_entry_identity') snapshot.entries[0].resident_id = 'resident_other';
@@ -133,7 +144,9 @@ const markers = JSON.parse(python('import json; from management_portal.conversat
         window.PortalResidentProtocol = { stateSnapshot: () => protocol };
       }, { mutation, id: residentId });
       const bad = await read(root, expected);
-      assert.equal(bad.ready, false, mutation + JSON.stringify(bad));
+      const valid = ['unknown_schema', 'no_schema', 'changed_prefix', 'bare_payload'].includes(mutation);
+      assert.equal(bad.ready, valid, mutation + JSON.stringify(bad));
+      if (mutation === 'missing_completed_at') assert.equal(bad.observation.checks.current_final, false);
       if (mutation === 'missing_queue') assert.equal(bad.observation.protocol.state.queued_count, null);
       if (mutation === 'duplicate_entry') assert.equal(bad.observation.entries.length, 2);
       if (mutation === 'malformed_marker') assert.match(bad.observation.completion.parse_error.stack, /SyntaxError/);

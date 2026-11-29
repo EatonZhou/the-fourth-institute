@@ -115,8 +115,9 @@ class OptionalDependencies(unittest.TestCase):
 
     def test_article_package_lookup_recovers_after_installation_in_same_process(self):
         from management_portal import article_toolchain
-        with patch.object(article_toolchain, "_tex_which", return_value="/fixture/kpsewhich"), \
-                patch.object(article_toolchain.subprocess, "run", side_effect=[
+        from management_common import latex_toolchain
+        with patch.object(latex_toolchain, "_tex_which", return_value="/fixture/kpsewhich"), \
+                patch.object(latex_toolchain.subprocess, "run", side_effect=[
                     subprocess.CompletedProcess([], 1, ""),
                     subprocess.CompletedProcess([], 0, "/fixture/makecell.sty\n"),
                 ]):
@@ -125,8 +126,9 @@ class OptionalDependencies(unittest.TestCase):
 
     def test_article_environment_recovers_after_tools_added_in_same_process(self):
         from management_portal import article_toolchain
-        with patch.object(article_toolchain, "_tex_which", return_value=None) as which, \
-                patch.object(article_toolchain.subprocess, "run", return_value=
+        from management_common import latex_toolchain
+        with patch.object(latex_toolchain, "_tex_which", return_value=None) as which, \
+                patch.object(latex_toolchain.subprocess, "run", return_value=
                     subprocess.CompletedProcess([], 0, "pdfTeX (TeX Live 2026)\n")):
             missing = article_toolchain.latex_environment()
             self.assertFalse(any(item["available"] for item in missing["available_compilers"]))

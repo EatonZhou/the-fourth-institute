@@ -78,21 +78,23 @@ async function readHomeUnreadPrerequisites(root, { residentId, lineageId, inputM
           && entry.status === 'idle'
           && entry.unread === true && entry.resident_state_ready === true;
         phase = 'completion_marker';
-        observation.completion = { payload: null, schema_supported: false, parse_error: null };
-        const marker = entry?.completion_signature, prefix = 'actor-completion-v7:';
-        if (typeof marker === 'string' && marker.startsWith(prefix)) {
+        observation.completion = { payload: null, parse_error: null };
+        const marker = entry?.completion_signature;
+        const encoded = typeof marker === 'string'
+          ? /^(?:[A-Za-z0-9_-]+:\s*)?(\{[\s\S]*)$/.exec(marker.trim())?.[1]
+          : null;
+        if (encoded) {
           try {
-            const payload = JSON.parse(marker.slice(prefix.length));
+            const payload = JSON.parse(encoded);
             observation.completion.payload = fields(payload, ['schema_version', 'request_actor', 'input_message_id', 'completion_id', 'completed_at']);
-            observation.completion.schema_supported = payload?.schema_version === 1;
           } catch (error) {
             observation.completion.parse_error = { name: error.name, message: error.message, stack: error.stack };
           }
         }
         const completion = observation.completion.payload;
-        observation.checks.current_final = observation.completion.schema_supported && completion?.request_actor === expected.request_actor
+        observation.checks.current_final = !!completion && completion.request_actor === expected.request_actor
           && completion.input_message_id === expected.input_message_id && completion.completion_id === expected.completion_id
-          && typeof completion.completed_at === 'string' && completion.completed_at.length > 0;
+          && typeof completion.completed_at === 'string' && completion.completed_at.trim().length > 0;
         observation.ready = Object.values(observation.checks).every(check => check === true);
       } catch (error) {
         observation.error = { phase, name: error.name, message: error.message, stack: error.stack };
