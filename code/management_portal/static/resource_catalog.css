@@ -88,6 +88,85 @@ body {
   gap: 14px;
 }
 
+body[data-resource-category="tool"] #resourceDetailPanel,
+#toolEditor > .portalDetailSurface {
+  --portal-detail-width: 690px;
+  background: color-mix(in srgb, var(--panel) 93%, var(--bg));
+}
+
+body[data-resource-category="tool"] #resourceDetail,
+#toolEditor {
+  place-items: center;
+}
+
+body[data-resource-category="tool"] #resourceDetailBody,
+#toolEditorForm {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.toolDetailSummary, .toolDetailIdentity, .toolSettingsActions, .toolMountSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolDetailSummary { justify-content: space-between; }
+.toolSettingsActions { margin-inline-start: auto; }
+.toolDetailLabel { font-size: .84em; color: var(--muted); }
+.toolDetailIdentity code, .toolMountSummary code { overflow-wrap: anywhere; }
+.toolDetailBadge {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: .82em;
+  color: var(--muted);
+}
+
+.toolDetailSection {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.toolDetailSection h3, .toolDetailSection p, .toolDetailSection pre { margin: 0; }
+.toolDetailSection h3 { font-size: .95em; }
+.toolDetailProse { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.toolDetailSection pre {
+  overflow: auto;
+  max-height: 240px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  line-height: 1.5;
+}
+.toolMountSummary .toolDetailLabel { flex-basis: 100%; overflow-wrap: anywhere; }
+
+body[data-resource-category="tool"] #resourceDetailBody > [role="status"]:empty,
+#toolEditorForm [role="status"]:empty { display: none; }
+body[data-resource-category="tool"] #resourceDetailBody > [role="status"],
+#toolEditorForm [role="status"] { margin: 0; color: var(--danger); }
+
+#toolEditorForm .portalField { display: grid; gap: 5px; min-width: 0; margin: 0; }
+#toolEditorForm .portalField :is(input, textarea, select) { width: 100%; }
+#toolEditorForm textarea { min-height: 64px; resize: vertical; }
+#toolEditorForm fieldset { min-width: 0; margin: 0; }
+#toolEditorForm fieldset[hidden] { display: none; }
+#toolEditorForm .toolEditorConnection:not([hidden]),
+#toolEditorForm .toolEditorConnection fieldset:not([hidden]) { display: grid; gap: 10px; }
+#toolEditorForm .toolEditorConnection:not([hidden]),
+#toolEditorForm .toolEditorConnection fieldset:not(:has(> legend)) { padding: 0; border: 0; }
+#toolEditorForm .toolEditorConnection fieldset:has(> legend) {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+#toolEditorForm fieldset code { overflow-wrap: anywhere; }
+
 .deviceViewHeadline {
   min-width: 0;
   display: flex;

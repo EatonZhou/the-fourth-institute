@@ -10,7 +10,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
 (async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     page.setDefaultTimeout(7000);
     const errors = [];
     page.on("pageerror", error => { errors.push(error.message); console.error(error.message); });
@@ -25,14 +25,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
       window.PortalI18n = {t: String, html: text, text};
       window.PortalUIPrimitives = {elementOf: ref => typeof ref === "string" ? document.querySelector(ref) : ref, escapeHtml: esc, objectOf: value => value || {}, asyncStateHtml: value => esc(value.message), randomUUID: () => crypto.randomUUID?.() || String(Math.random())};
       window.PortalResourceRoutes = {routes: []};
-      window.PortalUI = {
-        createDialogController: ({modal}) => ({
-          isOpen: () => !modal.hidden,
-          open() { modal.hidden = false; modal.setAttribute("aria-hidden", "false"); },
-          close() { modal.hidden = true; modal.setAttribute("aria-hidden", "true"); return true; },
-        }),
-        formatDateTime: () => "", confirm: async () => window.approve, toast: () => {},
-      };
+      window.PortalCompatibility = {identifier: name => `portal.fixture.${name}`};
       window.PortalSite = {setTitle() {}};
       window.PortalFormControls = {bindFilterDropdown: () => ({open() {}, close() {}})};
       window.PortalComponentRecovery = {create: options => ({
@@ -48,7 +41,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
 
       const builtIn = "tool_000000000001", editable = "tool_000000000002", created = "tool_000000000003";
       const records = new Map([
-        [builtIn, {resource_id: builtIn, resource_type: "tool", title: "Built-in", description: "<img src=x onerror=alert(1)>", usage: "Use ISA", version: 1, tool_key: "portal:hatg_instruction", mount: {type: "portal", name: "hatg_instruction"}}],
+        [builtIn, {resource_id: builtIn, resource_type: "tool", title: "Built-in", description: "<img src=x onerror=alert(1)>", usage: 'Use ISA\n{"type":"object","properties":{}}', version: 1, tool_key: "portal:hatg_instruction", mount: {type: "portal", name: "hatg_instruction"}}],
         [editable, {resource_id: editable, resource_type: "tool", title: "MCP sample", description: "Example", usage: "Use sparingly", version: 3,
           mount: {type: "mcp", connection: {schema: "tfi.mcp-connection.v1", protocol_version: "2025-06-18", transport: {type: "streamable_http", url: "https://fixture.invalid/mcp",
             headers: {Authorization: {ref: "workspace_000000000001/file/old"}}}}}}],
@@ -83,6 +76,16 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
         throw new Error(name);
       }};
     });
+    for (const css of ["portal_design_system.css", "portal_themes.css", "resource_catalog.css"]) {
+      await page.addStyleTag({path: path.join(root, "management_portal/static", css)});
+    }
+    for (const script of ["portal_overlay.js", "portal_ui.js"]) {
+      await page.addScriptTag({path: path.join(originalRoot, "management_portal/static", script)});
+    }
+    await page.evaluate(() => {
+      window.PortalUI.confirm = async () => window.approve;
+      window.PortalUI.copyText = value => { window.copied = value; };
+    });
     await page.addScriptTag({path: path.join(originalRoot, "management_portal/static/portal_resource_detail.js")});
     for (const script of ["resource_catalog_tools.js", "resource_catalog.js"]) {
       await page.addScriptTag({path: path.join(root, "management_portal/static", script)});
@@ -90,14 +93,26 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     const detail = page.locator("#resourceDetail");
     await detail.getByText("Portal 维护，只读").waitFor();
     assert.equal(await detail.locator("img").count(), 0);
+    const panel = detail.locator("#resourceDetailPanel");
+    assert.ok((await panel.boundingBox()).width < 800 && (await panel.boundingBox()).height < 720);
+    await detail.getByText("tool_000000000001", {exact: true}).waitFor();
+    await detail.getByRole("button", {name: "复制 Tool ID"}).click();
+    assert.equal(await page.evaluate(() => window.copied), "tool_000000000001");
+    assert.match(await detail.locator("pre").innerText(), /\n  "type": "object"/);
     assert.equal(await detail.getByRole("button", {name: "编辑"}).count(), 0);
+    assert.equal(await detail.getByRole("button", {name: "删除"}).count(), 0);
     assert.equal(await page.locator("#resourceFilterToggle").isVisible(), false);
     await page.locator("#resourceDetailClose").click();
     await page.locator("#toolLoadMore").click();
     await page.getByRole("button", {name: "查看 MCP sample"}).click();
-    await detail.getByText(/Authorization: workspace_/).waitFor();
+    await page.setViewportSize({width: 390, height: 720});
+    await detail.getByText("凭据引用名称：Authorization").waitFor();
+    assert.equal(await detail.getByText(/workspace_.*file\/old/).count(), 0);
+    const mobile = await panel.boundingBox();
+    assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 390);
     await detail.getByRole("button", {name: "编辑"}).click();
     const form = page.locator("#toolEditorForm");
+    await form.getByText("tool_000000000002", {exact: true}).waitFor();
     async function editDraft() {
       await form.getByLabel("名称", {exact: true}).fill("MCP edited");
       await form.getByLabel("凭据资源地址").filter({visible: true}).fill("workspace_000000000001/file/new");
@@ -111,7 +126,10 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await form.getByText("Version conflict").waitFor();
     assert.equal(await form.getByLabel("名称", {exact: true}).inputValue(), "MCP edited");
     await form.getByRole("button", {name: "取消"}).click();
+    await page.locator("#resourceDetailClose").click();
     await page.locator("#resourceReload").click();
+    await page.locator("#toolLoadMore").click();
+    await page.getByRole("button", {name: "查看 MCP sample"}).click();
     await detail.getByRole("button", {name: "编辑"}).click();
     await editDraft();
     await form.getByRole("button", {name: "保存"}).click();
@@ -134,6 +152,6 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     assert.ok(calls.filter(call => call.name === "ReadResource").every(call => call.args.address.startsWith("tool_")));
     assert.ok(calls.filter(call => call.name === "SearchResources").every(call => Object.keys(call.args).every(key => ["resource_type", "q", "limit", "cursor"].includes(key))));
     assert.deepEqual(errors, []);
-    console.log("PASS: Tool Catalog deep link, pagination, built-in protection, metadata-only credential selection, create/edit/delete and CAS");
+    console.log("PASS: Tool Catalog desktop/mobile layout, visible and copyable Tool ID, nested editor, built-in protection and Resource mutations");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -199,6 +199,7 @@
   }));
 
   const isTool = state.category === "tool";
+  if (isTool) elements.detailPanel.removeAttribute("data-portal-detail-size");
   const toolCatalog = isTool ? window.PortalCatalogTools.mount({
     register: elements.toolRegister,
     modal: document.getElementById("toolEditor"),
@@ -449,7 +450,7 @@
       >
         <h3 class="portalItemTitle">${esc(record.title || id)}</h3>
         <div class="portalCollectionCardMeta">
-          <span class="portalCollectionItemMeta">${esc(modified)}</span>
+          <span class="portalCollectionItemMeta">${isTool ? window.PortalI18n.html`<code>${esc(id)}</code>` : esc(modified)}</span>
           <span class="portalCollectionBadges">${isTool
             ? (["portal", "mcp"].includes(record.mount_type) ? esc(record.mount_type === "mcp" ? "MCP" : "Portal") : "")
             : renderCardBadges(record)}</span>

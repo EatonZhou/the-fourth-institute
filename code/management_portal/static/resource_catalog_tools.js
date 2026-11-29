@@ -66,33 +66,22 @@
       current = record;
       const document = record.document;
       identity(document.title, document.resource_id);
-      body.replaceChildren();
-      for (const [title, value] of [["说明", document.description], ["使用方式", document.usage]]) {
-        const paragraph = create("p", value || "—");
-        paragraph.style.whiteSpace = "pre-wrap";
-        body.append(create("h3", t(title)), paragraph);
-      }
-      const mount = document.mount;
-      if (mount) {
-        const transport = mount.connection?.transport;
-        body.append(create("h3", t("挂载")));
-        if (mount.type === "portal") body.append(create("p", mount.name));
-        if (transport) {
-          body.append(create("p", transport.type), create("code", transport.command || transport.url));
-          for (const [name, entry] of Object.entries(transport.env || transport.headers || {})) {
-            body.append(create("p", `${name}: ${entry.ref}`));
-          }
-        }
-      }
-      if (document.tool_key) {
-        body.append(create("p", t("Portal 维护，只读")));
-        return;
-      }
+      const summary = create("div", undefined, "toolDetailSummary");
+      const identifier = create("div", undefined, "toolDetailIdentity");
+      const id = create("code", document.resource_id);
+      const copy = button("复制 Tool ID", () => window.PortalUI.copyText(document.resource_id, t("Tool ID")));
+      copy.classList.add("is-compact");
+      identifier.append(create("span", t("Tool ID"), "toolDetailLabel"), id, copy);
       const actions = create("div", undefined, "toolSettingsActions");
+      if (document.tool_key) actions.append(create("span", t("Portal 维护，只读"), "toolDetailBadge"));
+      else if (permits("updatable")) {
+        const edit = button("编辑", () => openForm(record));
+        edit.classList.add("is-primary");
+        actions.append(edit);
+      }
       const receipt = status();
-      if (permits("updatable")) actions.append(button("编辑", () => openForm(record)));
       let deleteKey;
-      if (permits("unregisterable")) actions.append(button("删除", async event => {
+      if (!document.tool_key && permits("unregisterable")) actions.append(button("删除", async event => {
         if (busy || confirmDelete) return;
         const control = event.currentTarget;
         confirmDelete = true;
@@ -111,7 +100,50 @@
           } finally { busy = false; control.disabled = false; }
         } finally { confirmDelete = false; }
       }));
-      body.append(actions, receipt);
+      summary.append(identifier, actions);
+      body.replaceChildren(summary, receipt,
+        detailSection("说明", create("p", document.description || t("未填写"), "toolDetailProse")),
+        usageSection(document));
+      const mount = document.mount;
+      const transport = mount?.connection?.transport;
+      const mounting = create("div", undefined, "toolMountSummary");
+      mounting.append(create("span", mount?.type === "portal" ? "Portal" : mount?.type === "mcp" ? "MCP" : t("未挂载"), "toolDetailBadge"));
+      if (mount?.type === "portal") mounting.append(create("code", mount.name));
+      if (transport) {
+        mounting.append(create("span", transport.type, "toolDetailBadge"),
+          create("code", transport.command || transport.url));
+        const names = Object.keys(transport.env || transport.headers || {});
+        if (names.length) {
+          mounting.append(create("p", window.PortalI18n.text`凭据引用名称：${names.join("、")}`, "toolDetailLabel"));
+        }
+      }
+      body.append(detailSection("挂载", mounting));
+    }
+
+    function detailSection(label, ...content) {
+      const section = create("section", undefined, "toolDetailSection");
+      section.append(create("h3", t(label)), ...content);
+      return section;
+    }
+
+    function usageSection(document) {
+      const usage = document.usage || t("未填写");
+      if (document.tool_key) {
+        const newline = usage.indexOf("\n");
+        if (newline >= 0) {
+          try {
+            const schema = JSON.parse(usage.slice(newline + 1));
+            if (schema && typeof schema === "object" && !Array.isArray(schema)) {
+              const code = create("pre");
+              code.append(create("code", JSON.stringify(schema, null, 2)));
+              return detailSection("使用方式", create("p", usage.slice(0, newline)), code);
+            }
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+          }
+        }
+      }
+      return detailSection("使用方式", create("p", usage, "toolDetailProse"));
     }
 
     function credentialEditor(parent, refs) {
@@ -161,6 +193,11 @@
       const original = record?.document;
       form.replaceChildren();
       if (original?.tool_key) return;
+      if (original) {
+        const identity = create("div", undefined, "toolDetailIdentity");
+        identity.append(create("span", t("Tool ID"), "toolDetailLabel"), create("code", original.resource_id));
+        form.append(identity);
+      }
       const connection = original?.mount?.connection;
       const transport = connection?.transport;
       const title = field(form, "名称", original?.title);
@@ -168,7 +205,7 @@
       const description = field(form, "说明", original?.description, "textarea");
       const usage = field(form, "使用方式", original?.usage, "textarea");
       const kind = select(form, "挂载", [["", "仅说明"], ["mcp", "MCP"]], connection ? "mcp" : "");
-      const connectionFields = create("fieldset");
+      const connectionFields = create("fieldset", undefined, "toolEditorConnection");
       const protocol = select(connectionFields, "传输类型", [["stdio", "stdio"], ["streamable_http", "streamable_http"]], transport?.type || "stdio");
       const timeout = field(connectionFields, "超时秒数", connection?.timeout_seconds ?? 30);
       timeout.type = "number"; timeout.min = "0.05"; timeout.max = "120"; timeout.step = "any";
@@ -194,10 +231,12 @@
       protocol.addEventListener("change", update);
       update();
       const receipt = status();
+      const actions = create("div", undefined, "toolSettingsActions");
       const cancel = button("取消", () => dialog.close({force: true}));
-      const submit = create("button", t("保存"), "portalButton");
+      const submit = create("button", t("保存"), "portalButton is-primary");
       submit.type = "submit";
-      form.append(receipt, cancel, submit);
+      actions.append(cancel, submit);
+      form.append(receipt, actions);
       heading.textContent = t(original ? "编辑工具" : "登记工具");
       const lines = value => value ? value.split("\n") : [];
       function readMount() {
