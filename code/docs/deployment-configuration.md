@@ -26,6 +26,12 @@ Article 排版依赖属于代码层。运行目标部署的 `scripts/install_art
 
 Portal 移动 Workspace 时处理其 Python 环境中的旧路径。管理员在 Portal 外离线搬迁已有目录后，可运行 `python3 code/scripts/relocate_workspace_venvs.py <旧绝对路径> <新绝对路径>` 修复其中的虚拟环境。
 
+## HDD 根与文件引用
+
+实例在 `dependencies.disk_resources` 中为每个 HDD 根登记一条本地记录，使用唯一的 `hdd_` 前缀 ID 和一个规范绝对根路径。业务登记使用 `hdd_data:相对路径` 或 `hdd_data2:相对路径`。Portal 按当前实例解析。已登记 Workspace 中的内容继续使用 Workspace 资源地址。
+
+Workspace 的 HDD 登记表保存盘 ID 和盘内相对位置。磁盘上的软链使用从链接父目录到解析目标的相对路径。实例搬盘后用 `scripts/update_hdd_link.py <Workspace>/HDD/<入口> hdd_data:<盘内相对路径>` 按登记重新生成链接。Preview 为登录用户提供两块盘顶层 README.md 和 RESOURCE_REGISTER.md 的只读文本预览；其他内容沿用原有资源授权。
+
 ## 附加服务注册
 
 附加服务通过安装器的 `register-service` 入口登记，见 [安装器说明](../INSTALL.md)。服务组件、完整程序定义与可选监听在实例配置锁和主机登记锁内一起校验、一次原子替换，不能分别手工写入 `components` 和 `programs`。Provider 账号服务使用同一注册与服务定义安装入口，内置启动器目录由代码统一持有，不重复登记程序。

@@ -354,6 +354,26 @@ def get_workspace_link_file(
     allow_outside_roots: bool = False,
 ) -> dict[str, Any]:
     del allow_outside_roots
+    from management_common.instance_manifest import current_instance
+    from management_common.secure_paths import open_target
+    import os
+
+    if _actor_id(actor):
+        instance = current_instance()
+        for key, root in instance.hdd_roots().items():
+            for name in ("README.md", "RESOURCE_REGISTER.md"):
+                if raw_path not in (f"{key}:{name}", str(root / name)):
+                    continue
+                with open_target(root, (name,)) as (fd, info):
+                    import stat
+                    if not stat.S_ISREG(info.st_mode):
+                        raise ValueError("HDD index must be a regular file")
+                    data = b"" if meta_only else os.read(fd, FILE_PREVIEW_MAX_BYTES + 1)
+                return {"source": "workspace_link", "access_source": "hdd_index",
+                        "path": str(root / name), "root_path": str(root), "rel_path": name,
+                        "entry": {"name": name, "type": "markdown", "size": info.st_size},
+                        "kind": "markdown", "content": data[:FILE_PREVIEW_MAX_BYTES].decode("utf-8", "replace"),
+                        "truncated": len(data) > FILE_PREVIEW_MAX_BYTES, "allows": {"UpdateWorkspaceFile": False}}
     path, authorization = _resolve_authorized_link_file_path(raw_path, actor)
     return _workspace_link_file_payload(
         path,

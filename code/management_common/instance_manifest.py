@@ -180,11 +180,29 @@ class InstanceManifest:
             raise ValueError("Deployment is not registered in this instance")
         return self.directory("runtime") / "deployments" / deployment
 
+    def hdd_roots(self) -> dict[str, Path]:
+        roots = {}
+        for row in self.document["dependencies"].get("disk_resources", []):
+            key = row.get("resource_id", "")
+            if not isinstance(key, str) or not key.startswith("hdd_"):
+                continue
+            paths = row.get("paths", [])
+            if row.get("kind") != "local" or len(paths) != 1 or key in roots or not _NAME.fullmatch(key):
+                raise ValueError("An HDD root requires a unique ID and one local path")
+            roots[key] = absolute_path(paths[0])
+        return roots
+
     def resolve(self, reference: str) -> Path:
         """Resolve an area reference or a canonical host path; reject escapes."""
         if not isinstance(reference, str):
             raise ValueError("File reference must be text")
         area, separator, relative = reference.partition(":")
+        if separator and area.startswith("hdd_"):
+            from .secure_paths import relative_parts
+            root = self.hdd_roots().get(area)
+            if root is None:
+                raise ValueError("Unknown HDD root")
+            return absolute_path(root.joinpath(*relative_parts(relative))) if relative else root
         if separator and area in AREAS:
             from .secure_paths import relative_parts
             parts = relative_parts(relative) if relative else ()

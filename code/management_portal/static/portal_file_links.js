@@ -283,6 +283,9 @@
   function describe(rawValue, options = {}) {
     const raw = stripWrapping(rawValue);
     if (!raw) return null;
+    if (/^hdd_[A-Za-z0-9_-]+:(README|RESOURCE_REGISTER)\.md$/.test(raw)) {
+      return Object.freeze({raw, path: raw, locator: "", locatorKind: "local", name: raw.split(":")[1], kind: "markdown"});
+    }
     const locator = classifyLocator(rawValue, options);
     if (locator.kind === "upload") return Object.freeze({
       raw: typeof rawValue === "object" ? locator.path : raw,

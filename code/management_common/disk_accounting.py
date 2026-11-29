@@ -104,7 +104,15 @@ def _inspect_link(path, workspace, roots, hdd_rows, errors):
     elif target_workspace is None:
         if path.parent == hdd:
             for name, address, row in hdd_rows:
-                declared = Path(address)
+                if address.startswith("hdd_") and ":" in address:
+                    from .instance_manifest import current_instance
+                    try:
+                        declared = current_instance().resolve(address)
+                    except (ValueError, OSError) as exc:
+                        _record_error(errors, path, exc)
+                        continue
+                else:
+                    declared = Path(address)
                 if name == path.name and declared.is_absolute() and declared == resolved:
                     return None, row
         reason = 'outside_workspace'
