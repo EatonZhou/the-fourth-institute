@@ -48,7 +48,7 @@ workspace/
 └── HDD/                               存放 HDD 资源软链和对应登记表
 ```
 
-Workspace 是文件组织与归属单位，不限制命令或解释器选择。使用主机已有命令及其原生参数；Portal 不接管 `uv`、`uvx`，也不强制工具安装目录或 Python 来源。实际访问仍遵循资源权限和执行沙箱。
+Workspace 是文件组织与归属单位，不规定命令或解释器的选择。使用主机已有命令及其原生参数；Portal 不接管 `uv`、`uvx`，也不强制工具安装目录或 Python 来源。实际访问仍遵循资源权限和执行沙箱。
 
 在 Workspace 内用相对路径链接本 Workspace 的文件或目录。跨 Workspace 引用写 `workspace_<id>/file/<相对路径>`，结构化记录写 `{"workspace_id": "workspace_<id>", "relative_path": "<相对路径>"}`。运行时用 `PORTAL_WORKSPACE_<大写 ID 后缀>` 拼接相对路径，或调用 `ResolveResource` 取得当前位置。保留资源地址，解析结果只在当次运行使用。
 

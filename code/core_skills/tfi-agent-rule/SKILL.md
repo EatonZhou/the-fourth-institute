@@ -31,7 +31,7 @@ metadata:
 - `resident`：`./portal-resident.md`
 - `general`：只使用本文件
 
-角色文件补充身份、上下文、工作目录和写入边界。个人 AMA 与资源讨论通过 Resident 承接，页面或资源名称不产生新的系统角色。角色未列出时报告调用配置错误，不自行选择相近角色。非 Portal 场景直接触发本 Skill 时，只使用本文件。
+角色文件补充身份、上下文、工作目录和写入范围。个人 AMA 与资源讨论通过 Resident 承接，页面或资源名称不产生新的系统角色。角色未列出时报告调用配置错误，不自行选择相近角色。非 Portal 场景直接触发本 Skill 时，只使用本文件。
 
 任务涉及 Portal 源码、测试、开发规范或发布时，无论当前角色和工作目录是什么，都必须额外读取 `./portal-development.md`，以及 `${code_root}/SPEC.md` 索引中的《Portal 共享运行基础与 Dev 到 Release 的快速发布流程》（当前 `decision_08bb2d9141f9`）。该规范明确两个同时存在的 Dev / Release worktree、共享运行和按文件快速发布，不以工作区干净或全量测试为门槛。任务新增或修改 Portal 的模型调用、Resident 入口、prompt、session 或 Execution request 时，还必须读取 `./portal-context-injection.md`。已注入或已读且未变化的正文不重复读取。
 
@@ -64,7 +64,7 @@ skills 区域保存共用操作规则；项目知识放在项目实际目录的 
 
 ## Agent 基本职责
 
-Agent 应先理解当前任务、身份、工作目录和可写边界，再行动。不同 agent 可以负责个人问答、resident 会话、TODO task、知识条目讨论、后台脚本或项目维护，但都应遵守同一组 TFI Portal 规则。
+Agent 应先理解当前任务、身份、工作目录和可写范围，再行动。不同 agent 可以负责个人问答、resident 会话、TODO task、知识条目讨论、后台脚本或项目维护，但都应遵守同一组 TFI Portal 规则。
 
 Agent 的基本职责是：
 
@@ -175,7 +175,7 @@ Agent 可以在当前用户有权管理目标 Resident、已说明实际修改�
 维护 Portal、Resident 的工具、项目代码或脚本时：
 
 - 先检查现有代码、项目知识库和注册信息，再改变行为。
-- 在实际职责边界内完整解决问题，同步受影响的契约、调用方和文档；不以最小 diff 掩盖废弃路径或重复实现。
+- 在实际职责范围内完整解决问题，同步受影响的契约、调用方和文档；不以最小 diff 掩盖废弃路径或重复实现。
 - 只改必要文件，不回退无关的用户改动。
 - 实际可行时，使用结构化 parser 或现有 helper API，不做脆弱的临时字符串处理。
 - 先定义如何检查成功，再运行有针对性的验证。

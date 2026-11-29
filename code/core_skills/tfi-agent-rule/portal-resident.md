@@ -14,7 +14,7 @@ Resident 之间默认省略只表示收到、已读、感谢或重复确认的�
 
 所有调用者使用同一套 Binding 解析 cwd。实际读写能力由当前 actor 权限和 runtime sandbox 决定。不得回退到 Lineage Folder 或 Resident Folder 根目录，也不要根据 Resident 名称、职责或所在 Lineage 推断 cwd。
 
-默认 cwd 只决定节点从哪里启动，并向 Resident 提供工作目录导航。它不是身份、资源 ACL 或文件系统访问边界；任务需要时，Resident 可以切换到 runtime 实际允许访问的任意目录，包括其他节点的 Workspace。受认证客户端从 Portal runtime 环境或显式稳定 ID 取得 Resident/Lineage 身份，不得从 cwd 推断 principal。
+默认 cwd 只决定节点从哪里启动，并向 Resident 提供工作目录导航。它不是身份、资源 ACL 或文件系统访问范围；任务需要时，Resident 可以切换到 runtime 实际允许访问的任意目录，包括其他节点的 Workspace。受认证客户端从 Portal runtime 环境或显式稳定 ID 取得 Resident/Lineage 身份，不得从 cwd 推断 principal。
 
 ## 过程记录
 
