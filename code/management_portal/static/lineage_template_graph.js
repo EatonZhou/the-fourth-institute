@@ -182,6 +182,48 @@
     return program.manifest.component_kinds[component.kind]?.title || component.kind;
   }
 
+  // Both surfaces mount these rules before the graph measures its cards.
+  // Protocol wires on live Resident cards keep their own horizontal gutter.
+  function mountNodeStyles(root) {
+    const style = document.createElement('style');
+    style.textContent = `
+      @scope {
+        :scope .hatgNode:has(> .templateBinding) {
+          box-sizing: border-box;
+          width: 132px;
+          height: 132px;
+          padding: 0;
+          align-items: center;
+          justify-content: center;
+        }
+        :scope .hatgNode > .templateBinding {
+          /* Fit the text box inside the circle's inscribed square. */
+          width: 88px;
+          min-width: 0;
+          min-height: 0;
+          max-height: 88px;
+          line-height: 1.2;
+          overflow: hidden;
+        }
+        .templateBinding > :is(strong, small) {
+          max-width: 100%;
+          flex: none;
+          white-space: normal;
+          overflow-wrap: anywhere;
+        }
+        .templateBinding > strong {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          overflow: hidden;
+        }
+        :scope .hatgNode:has(> .templateRoleTopline) {
+          padding-inline: 10px;
+        }
+      }`;
+    root.append(style);
+  }
+
   function nodeContent(node) {
     const item = node._template;
     if (node._template_binding) {
@@ -191,7 +233,7 @@
     const state = node._template_found ? `<span class="templateStatePill" data-template-state="${esc(item.op || 'keep')}">${esc(stateLabels()[item.op || 'keep'])}</span>` : '';
     if (node._template_role) {
       const source = node._template_found ? 'Resident' : roleLabels()[item.from] || item.from;
-      return `<span class="nodeTopline" data-node-drag-handle><span class="nodeIdentity">${esc(item.key)}</span>${state}</span>
+      return `<span class="nodeTopline templateRoleTopline" data-node-drag-handle><span class="nodeIdentity">${esc(item.key)}</span>${state}</span>
         <strong title="${esc(item.title || source)}">${esc(item.title || source)}</strong>
         <span class="nodeFooter"><span class="nodeTypePill" data-role-source="${esc(item.from || 'found')}">${esc(node._template_menu ? t('模板 Resident') : source)}${item.from === 'fork' ? ` · ${esc(item.fork_of || '')}` : ''}</span></span>`;
     }
@@ -501,6 +543,7 @@
     const root=document.createElement('div');root.className='hatgCanvas templatePlacementPreview';
     root.setAttribute('aria-hidden','true');
     root.innerHTML='<div class="hatgWorld"><svg class="hatgEdges" viewBox="0 0 100 100" preserveAspectRatio="none"><g data-layer="edges"></g><g data-layer="effects"></g></svg><div class="hatgEdgeLabels"></div><div class="hatgNodes"></div></div>';
+    mountNodeStyles(root);
     view.root.append(root);
     const controller=window.PortalHatgGraph.createGraph({root,world:root.firstElementChild,
       edgeLayer:root.querySelector('[data-layer="edges"]'),effectLayer:root.querySelector('[data-layer="effects"]'),
@@ -584,6 +627,7 @@
         <p class="templateGraphEmpty">${esc(t('从上方添加角色或组件，开始搭建结构。'))}</p>
         <p class="templateGraphHint" data-graph-hint role="status" hidden></p>
       </div>`;
+    mountNodeStyles(root);
     const canvas = root.querySelector('.hatgCanvas');
     const lanes = canvas.querySelector('.templateDutyLanes');
     const interfaceJump = root.querySelector('[data-graph-interfaces]');
