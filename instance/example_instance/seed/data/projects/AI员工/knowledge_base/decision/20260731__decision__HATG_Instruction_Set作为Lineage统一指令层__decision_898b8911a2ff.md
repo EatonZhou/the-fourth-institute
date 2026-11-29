@@ -55,12 +55,12 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 127
+  number: 128
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:06:59Z"
+  updated_at: "2026-11-29T06:40:54Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -477,9 +477,17 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 指令集只放 Portal 核心对象的原语：Resident、Lineage、资源、权限、Mailbox 等系统自身的状态。其余所有能力都是工具（`tool` 资源，decision_68ec875f4384）：外部软件、MCP 服务器，以及 Portal 功能模块（Paper、Pulse、Telepus 等）随系统带来的能力。判断一项操作属于哪一边，看它是不是 Portal 核心对象的原语，而不是看它有没有用到 Portal 的数据。
 
-Portal 自带的工具由各功能通过 `resident.tools` 贡献声明和处理函数，服务启动时登记为 `tool` 资源，不登记 ISA；`ListInstructions` 和 `GetInstructionSchema` 不返回它们。页面和 Resident 通过同一个工具调用通道（`/api/tools/execute`）调用，按工具键或工具 ID 和操作名定位；一个功能模块是一个工具，它的各个操作是这个工具的能力；Resident 在自己的设置里选择工具，选中后即可使用，Portal 不再做工具级的权限检查。工具的业务合同归各功能的 Design。
+Portal 自带的工具能力与指令共用同一套声明、内核和路由，区别只在“暴露面”：声明的 `surface` 为 `instruction`（缺省）或 `tool`，工具能力还带所属模块 `tool`（例如 `paper`、`research_map`）。各功能通过 `tools.declarations`、`tools.handlers` 接入点贡献工具能力的声明和处理函数，处理函数登记在声明所属的拥有服务的指令内核里（Web、SocietyService 等），所以把一项能力从指令改为工具只改变它的暴露面和调用入口，处理函数不必搬家。服务启动时各模块登记为 `tool` 资源；一个功能模块是一个工具，它的各个操作是这个工具的能力；Resident 在自己的设置里选择工具，选中后即可使用，Portal 不再做工具级的权限检查。工具的业务合同归各功能的 Design。
 
-工具操作复用公共执行记录机制和权限引擎：操作自己的 A 元素与判定槽由工具声明提供，随后仍按当前调用者的 P/A/R 判定；默认方案的完整性检查覆盖全部已安装业务操作。删除 ISA 声明不删除仍被工具使用的权限分类。
+名字按调用范围解析，三个范围互不串用：
+
+- **Resident 与 User 的指令入口**（`hatg_instruction`、Bearer 令牌入口、命令行客户端）只解析 `surface` 为 `instruction` 的声明；`ListInstructions` 与 `GetInstructionSchema` 也只返回它们。工具能力的名字在这里返回 `instruction.unknown`，错误说明写明它是哪个工具的能力、需要在“工具”分栏选择该工具。
+- **工具通道**（`/api/tools/execute` 与 Worker 的工具调用）按工具键或工具 ID 和操作名解析 `surface` 为 `tool` 的声明，经入口路由送到拥有服务的内核执行，幂等、版本令牌、执行记录和权限判定与指令相同。
+- **脚本范围**（Effect 脚本的解释器，RunScript 运行令牌的调用入口）先解析指令，再解析工具能力，脚本里的命令名写法不变；Lineage 编译 Effect 时按两份声明检查命令是否存在、参数名是否正确。
+
+指令与工具能力的名字全局唯一（能力名同时是权限元素名）：目录构建与每个服务启动时检查，重名拒绝启动。
+
+工具能力复用公共执行记录机制和权限引擎：能力自己的 A 元素与判定槽由它的声明提供，随后仍按当前调用者的 P/A/R 判定；默认方案的完整性检查覆盖全部已安装业务操作，两种暴露面一视同仁。能力在指令与工具之间改变暴露面时，权限分类不变。
 
 ## 与权限系统的关系
 

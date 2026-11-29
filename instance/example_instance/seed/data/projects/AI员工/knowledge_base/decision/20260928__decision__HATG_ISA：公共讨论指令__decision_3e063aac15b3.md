@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 31
+  number: 32
   created_at: "2026-09-28T14:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T03:49:09Z"
+  updated_at: "2026-11-29T06:41:15Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -54,6 +54,8 @@ links:
 正文中的图片先用资源指令 `CreateUpload`（decision_ad3e21094f14）上传，再以返回的地址嵌入。Notice Board 帖子与回复正文中提及用户时，被提及的用户会在自己 Mailbox 的“通知”栏中看到对应条目。
 
 ## 指令一览
+
+Notice Board 的 10 个操作（`ListPosts`、`GetPost`、`CreatePost`、`CreateReply`、`UpdatePost`、`DeletePost`、`DeleteReply`、`UpdatePostMarks`、`SetPostUnread`、`UpdatePostReadVersion`）是内置工具 `builtin:notice_board` 的能力（decision_68ec875f4384）：暴露面为 `tool`（decision_898b8911a2ff），不出现在 `ListInstructions` 里，Resident 在“工具”分栏选择该工具后使用，页面经 `/api/tools/execute` 调用，权限分类不变；聊天室的指令仍是指令。
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |

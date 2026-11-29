@@ -15091,8 +15091,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260729__decision__Lineage采用基础HATG原语构建可组合Agent流程__decision_4adcc1ff2f2c.md",
-      "sha256": "738e97b7d8ea1053f0ec79a2603da68ff6c6a71824a84812f7be78a41713f970",
-      "size": 147683
+      "sha256": "71fe440c64e76947407a51089e4df9fa49c75361beaeeae2957ca30f335ba2f8",
+      "size": 148042
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260729__decision__Provider_运行时的安装、更新与_Codex_App_Server_部署__decision_e587fe1c472e.md",
@@ -15101,8 +15101,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
-      "sha256": "20a95448e281d2724fe2a2c5baa189d2d382d7d9251485bd1f954afa2075452f",
-      "size": 66326
+      "sha256": "7b99046892deb65350f1aef50288853407dfe6413eeee9ec0912866b10967f30",
+      "size": 67760
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260803__decision__Portal_Core_NATS变化通知与浏览器实时刷新__decision_abaedeefca6f.md",
@@ -15701,8 +15701,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：公共讨论指令__decision_3e063aac15b3.md",
-      "sha256": "73e3b1bbb5b9a4a60f8489e499790da7f2c35ca739b6c687f9ac18c34b790b66",
-      "size": 19327
+      "sha256": "1630fe50393e934a3b29d6af00c5164d222a66e6e71954bde5f5e720625ea501",
+      "size": 19844
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：对话与上下文指令__decision_2fe6fd5367fb.md",
@@ -15781,8 +15781,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261007__decision__HATG_ISA：脚本运行（RunScript）__decision_8b510cbd9c58.md",
-      "sha256": "772d01d1c0cc3c678084b7b53121c7f7343f354a9af9f7f343e0f12dc20adb38",
-      "size": 23162
+      "sha256": "655f462b48e4eae9df5eb5a37d766a658567450bb0e272c7b200202dee546194",
+      "size": 23416
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261011__decision__Portal_中英文界面与语言偏好__decision_27253e25f016.md",
@@ -15791,8 +15791,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261013__decision__HATG_ISA：模板与指令__decision_b04cac4188bb.md",
-      "sha256": "2c87fa40c74a76fa1c2e973b7d5c4704e79ed0dbcadb0edb1b6c850bf98cf0c6",
-      "size": 85761
+      "sha256": "e5e082891157ba9562976faf0008d19636fa14b986f68c04c3d9b1abe79691f4",
+      "size": 86199
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261013__decision__Mailbox：Resident_和_User_的收件__decision_15f7df737ed5.md",
@@ -15901,8 +15901,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261029__decision__研究地图：项目研发方向的地图、修订与指令__decision_9d15ae2053c4.md",
-      "sha256": "85bb6dfcc5133f4a0a3c6bc429211f55d4c3aac9a290f9047e1f1da276262b3c",
-      "size": 15452
+      "sha256": "f473f08cb62b664e011bd1cd70fe19931f3e8eac82e664940585aef7831e4c0e",
+      "size": 15899
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261030__decision__Antigravity_Provider_的_ACP_会话与订阅账号接入__decision_44f8f67d7390.md",
@@ -15981,8 +15981,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "4a2a20b6d3a8a3145479da41ae6c947a64f12688729f6924ad5d3aa12932ef5b",
-      "size": 16521
+      "sha256": "57fc53709fea50ef86e18a9ebbd3173832a77e4e81b59b8bee0ce684474fc7b8",
+      "size": 16751
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_运行时：函数名、统一调用入口、结果格式、MCP_连接与发现快照、按需载入__decision_21c09c81ae3e.md",

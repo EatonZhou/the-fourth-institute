@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 38
+  number: 39
   created_at: "2026-10-07T03:07:05Z"
   created_by:
     user: "weihao"
     agent: "resident_dfadf5a85ef9"
-  updated_at: "2026-11-26T14:36:16Z"
+  updated_at: "2026-11-29T06:41:14Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -100,7 +100,7 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 - `argv` 作为脚本的命令行参数传入。
 - stdout 和 stderr 是运行日志，各保存最多 10 MB，超出部分截断并注明。
 - 退出码 0 为成功，非 0 为失败。输出文件不是 JSON 对象或超过上限时，运行失败，错误码 `script.invalid_output`。
-- **脚本调用指令不接触令牌。** 三种运行环境各有一个客户端：Python 模块 `portal_script`（`isa(name, **arguments)`、`inputs()`、`set_output(fields)`），JavaScript 模块 `portal-script`（`await isa(name, arguments)`、`inputs()`、`setOutput(fields)`），Bash 命令 `portal-isa <指令> 名称=值 …`（输出结果 JSON）与 `portal-output 名称=值 …`。它们都经 `PORTAL_ISA_SOCKET` 发出请求，运行器以调用者身份转交 Portal，权限系统逐次检查。客户端成功时返回指令的 result 对象，失败时抛出错误或返回非零退出码。JavaScript 同时支持 `require` 与 ESM `import`。运行器持有本次运行独立的令牌，只能用于指令入口，不向脚本环境注入该令牌。有运行时限时令牌有效期覆盖该时限及收尾时间；无时限时没有到期时间。运行器结束即删除有效租约，协调器进一步禁用令牌记录。
+- **脚本调用指令不接触令牌。** 三种运行环境各有一个客户端：Python 模块 `portal_script`（`isa(name, **arguments)`、`inputs()`、`set_output(fields)`），JavaScript 模块 `portal-script`（`await isa(name, arguments)`、`inputs()`、`setOutput(fields)`），Bash 命令 `portal-isa <指令> 名称=值 …`（输出结果 JSON）与 `portal-output 名称=值 …`。它们都经 `PORTAL_ISA_SOCKET` 发出请求，运行器以调用者身份转交 Portal，权限系统逐次检查。脚本运行令牌的调用入口按脚本范围解析名字：先指令，再内置工具能力（decision_898b8911a2ff），`isa(name, …)`、`await isa(name, …)` 与 `portal-isa` 的名字写法不变，其他范围的令牌不解析工具能力。客户端成功时返回指令的 result 对象，失败时抛出错误或返回非零退出码。JavaScript 同时支持 `require` 与 ESM `import`。运行器持有本次运行独立的令牌，只能用于指令入口，不向脚本环境注入该令牌。有运行时限时令牌有效期覆盖该时限及收尾时间；无时限时没有到期时间。运行器结束即删除有效租约，协调器进一步禁用令牌记录。
 - **Portal 重启期间自动重试。** Portal Web 拒绝连接时，运行器在 120 秒内重试（请求没有送达，不会重复执行）；只读指令收到 `instruction.owner_unavailable`（所属服务正在重启）时也在 120 秒内重试。改变状态的指令不自动重试，结果交还脚本自行处理。
 
 ## 运行环境

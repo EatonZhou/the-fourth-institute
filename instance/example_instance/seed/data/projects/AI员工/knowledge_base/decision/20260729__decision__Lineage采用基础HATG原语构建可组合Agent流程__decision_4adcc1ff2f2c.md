@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 195
+  number: 196
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T06:42:39Z"
+  updated_at: "2026-11-29T06:41:13Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -372,7 +372,7 @@ Effect 仍可用字符串简写固定提示词，也可省略它或留空；通�
 **一个 Effect 运行一段脚本，脚本按顺序、条件和循环调用一条或多条 HATG ISA 指令。** 脚本采用 bash 的最小子集：每条命令是一次指令调用，`if` 与 `for` 把多次调用串联起来，前一次调用的结果可以保存在变量中供后面的调用使用。只调用一条指令时，脚本就是一行调用。
 
 - **Effect 不分类型。** 任何非流式指令都可以在脚本中调用；新增指令后，脚本不需要其他改动就能使用它。
-- **脚本只能调用指令。** SocietyService 解释执行 Effect 脚本，所有动作都经过 HATG ISA。运行程序通过 `RunScript` 指令（decision_8b510cbd9c58）：该指令以 Portal 服务所属系统用户在独立原生执行单元中异步运行 Python、JavaScript 或 Bash 文件，Effect 随即继续，程序结束时产生 `script.finished`。
+- **脚本只能调用指令和工具能力。** SocietyService 解释执行 Effect 脚本，每条命令是一次指令调用或一次内置工具能力调用：命令名先在指令目录里解析，再在工具能力里解析（两者名字全局唯一，写法相同，decision_898b8911a2ff）；Lineage 编译时按这两份声明检查命令存在和参数名；执行时经同一个入口路由，由拥有服务的内核执行，幂等键与恢复日志不变。运行程序通过 `RunScript` 指令（decision_8b510cbd9c58）：该指令以 Portal 服务所属系统用户在独立原生执行单元中异步运行 Python、JavaScript 或 Bash 文件，Effect 随即继续，程序结束时产生 `script.finished`。
 - **Function shelf 中只有一种 Effect 原语。** 检查器提供脚本编辑器；从“插入指令”中选择一条非流式指令时，编辑器在光标处插入一行调用：必填参数写成空值参数（文字为 `名称=""`，对象与列表为 `名称:={}`、`名称:=[]`），可选参数名列在行尾注释中。保存时显示诊断。
 - **一组动作写在同一个 Effect 中。** 只有某个中间步骤需要出现在图上，例如要被其他组件观察，或需要独立的认领与重试时，才把它拆成单独的 Effect。
 

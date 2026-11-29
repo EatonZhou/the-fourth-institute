@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 6
+  number: 7
   created_at: "2026-10-29"
   created_by:
     user: "weihao"
     agent: "resident_dbfb834a0539"
-  updated_at: "2026-11-26T12:10:43Z"
+  updated_at: "2026-11-29T06:41:15Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 ai_generated: false
 links:
@@ -36,7 +36,6 @@ links:
   derived_from: []
 metaness: 2
 ---
-
 # 研究地图：项目研发方向的地图、修订与指令
 
 研究地图是一个 Project 的研发方向图：人在这里看清项目正在攻哪几条路线、每条路线走到了哪一步、谁在做、拿到了什么成果，并在这里定方向、定主次、派团队、下结论。细节工作由负责的团队完成，人不在地图上写任务清单，也不填进度。每个 Project 有一张地图，大的研究主题作为顶层方向，主题下的路线作为子方向。
@@ -131,6 +130,8 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 - 每次修改地图或布局后，打开这张地图的页面收到 `research-map` 变更通知，重新读取。
 
 ## 指令一览
+
+这些操作是内置工具 `builtin:research_map` 的能力（decision_68ec875f4384）：声明的暴露面为 `tool`（decision_898b8911a2ff），不出现在 `ListInstructions` 里，Resident 在“工具”分栏选择该工具后使用，页面经 `/api/tools/execute` 调用，每日整理等 Effect 与 RunScript 脚本用原来的名字调用。下表沿用“指令”的称呼，指能力名和默认方案要求，权限分类不变。
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |

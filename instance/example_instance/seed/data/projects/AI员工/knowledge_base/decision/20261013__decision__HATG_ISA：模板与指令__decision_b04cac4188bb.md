@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 59
+  number: 60
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-11-28T09:09:40Z"
+  updated_at: "2026-11-29T06:41:16Z"
   updated_by:
     user: ""
-    agent: "resident_021703e3659a"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 ai_generated: false
 links:
@@ -213,7 +213,7 @@ Effect DSL 内的替换使用脚本专用转义器。在带引号的脚本文本
 
 `ApplyTemplate` 要求目标 `lineage_id` 的 contributor，因为施加可能修改图、创建 Resident 或执行指令。`CreateTemplate` 和 UpdateTemplate 一样要求对“公共内容”有 contributor，因为 Lineage 模板是所有人共用的定义；携带 `from_selection` 时还要求其中 `lineage_id` 的 viewer，因为需要读取图与角色设置。此检查也适用于带选区的创建或更新预览。内嵌 ISA 调用继续使用施加者身份和各指令自己的权限规则。模板不是额外授权凭证。
 
-模板商店指令同样走公共内容权限：`ListTemplateStore` 与 `GetTemplateStoreItem` 要求对“公共内容”有 viewer，`PublishTemplate`、`InstallStoreTemplate`、`UpdateInstalledTemplate`、`InstallStoreTemplateAsNew` 与 `UnpublishTemplate` 要求对“公共内容”有 contributor。业务层同时核验所有权：`PublishTemplate` 允许创建者发布本人的非内置模板，也允许对“公共内容”持有 admin 权限的调用者发布 Resident 自建源模板（不含商店安装副本，保留原创建者归属，人类个人模板仍仅本人可发布）；`InstallStoreTemplate`、`UpdateInstalledTemplate` 与 `InstallStoreTemplateAsNew` 只在调用者本人名下创建或更新安装副本；`UnpublishTemplate` 只允许该条目发布者或对“公共内容”持有 admin 权限的调用者下架。
+模板商店的七项操作（`ListTemplateStore`、`GetTemplateStoreItem`、`InstallStoreTemplate`、`InstallStoreTemplateAsNew`、`PublishTemplate`、`UnpublishTemplate`、`UpdateInstalledTemplate`）是内置工具 `builtin:template_store` 的能力：暴露面为 `tool`（decision_898b8911a2ff），处理函数仍在 SocietyService 的指令内核里，工具通道按声明的拥有服务路由过去，页面经 `/api/tools/execute` 调用。它们同样走公共内容权限：`ListTemplateStore` 与 `GetTemplateStoreItem` 要求对“公共内容”有 viewer，`PublishTemplate`、`InstallStoreTemplate`、`UpdateInstalledTemplate`、`InstallStoreTemplateAsNew` 与 `UnpublishTemplate` 要求对“公共内容”有 contributor。业务层同时核验所有权：`PublishTemplate` 允许创建者发布本人的非内置模板，也允许对“公共内容”持有 admin 权限的调用者发布 Resident 自建源模板（不含商店安装副本，保留原创建者归属，人类个人模板仍仅本人可发布）；`InstallStoreTemplate`、`UpdateInstalledTemplate` 与 `InstallStoreTemplateAsNew` 只在调用者本人名下创建或更新安装副本；`UnpublishTemplate` 只允许该条目发布者或对“公共内容”持有 admin 权限的调用者下架。
 
 ## 资源类型
 
