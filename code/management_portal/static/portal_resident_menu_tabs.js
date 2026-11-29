@@ -3,23 +3,18 @@
 
   if (window.PortalResidentMenuTabs) return;
 
-  // The Menu's vertical tabs: Settings, Duties, Memory, Harness, Tools, Package,
-  // Mailbox and Work Journal. Switching tabs by click or arrow keys first leaves
-  // the active editor (unsaved changes ask before they are dropped), then
-  // mounts the chosen tab's panel: the duties, the memory, the Harness
-  // settings, the principal details, the Mailbox queue, the journal or the
-  // runtime settings.
+  // Resident tab navigation and selected-panel lifecycle.
 
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
-    "loadNodeMenuRuntime", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
+    "loadNodeMenuReporting", "loadNodeMenuRuntime", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
   ]);
 
   function createTabs(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuTabs is missing: ${missing.join(", ")}`);
     const {
-      $id, changed, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuRuntime, menuState,
+      $id, changed, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, renderFamilySettings, menuState,
       nodeResidentId, nodeSettingsNode, toast,
     } = dependencies;
 
@@ -32,21 +27,21 @@
       nodeEditorInstance?.destroy?.();
       nodeEditorInstance = null;
       $id("nodeDetailsPanel")?.replaceChildren();
-      $id("nodeToolsPanel")?.replaceChildren();
+      $id("nodeToolsEditor")?.replaceChildren();
     }
 
     async function leaveNodeEditor() {
       if (nodeEditorTransition || menuState.nodeTransferInFlight || menuState.nodeMenuContext?.busy || menuState.nodeMenuContext?.saving || menuState.nodeMenuContext?.intakeBusy) return false;
       if (nodeEditorInstance?.isBusy?.()) {
-        toast(window.PortalI18n.t(currentNodeSettingsTab() === "tools" ? "工具设置正在保存，请稍后再试。" : "凭证操作正在处理，请稍后再试。"), "info");
+        toast(window.PortalI18n.t(selectedTab() === "tools" ? "工具设置正在保存，请稍后再试。" : "凭证操作正在处理，请稍后再试。"), "info");
         return false;
       }
       const epoch = nodeEditorEpoch;
       nodeEditorTransition = true;
       try {
         if (nodeEditorInstance?.hasUnsavedChanges?.() && !await window.PortalUI.confirm({
-          title: window.PortalI18n.t(currentNodeSettingsTab() === "tools" ? "放弃未保存的工具修改？" : "放弃未保存的凭证修改？"),
-          message: window.PortalI18n.t(currentNodeSettingsTab() === "tools" ? "离开将清除尚未保存的工具修改。" : "离开 Package 将丢失尚未保存的凭证修改。"),
+          title: window.PortalI18n.t(selectedTab() === "tools" ? "放弃未保存的工具修改？" : "放弃未保存的凭证修改？"),
+          message: window.PortalI18n.t(selectedTab() === "tools" ? "离开将清除尚未保存的工具修改。" : "离开 Package 将丢失尚未保存的凭证修改。"),
           confirmLabel: window.PortalI18n.t("放弃修改"), tone: "danger",
         })) return false;
         return epoch === nodeEditorEpoch && !nodeEditorInstance?.isBusy?.();
@@ -56,16 +51,10 @@
     }
 
     // The node dialog's vertical navigation: tab name -> [tab button, panel].
-    const NODE_SETTINGS_TABS = Object.freeze({
-      display: ["nodeDisplayTab", "nodeDisplayPanel"],
-      duties: ["nodeDutiesTab", "nodeDutiesPanel"],
-      memory: ["nodeMemoryTab", "nodeMemoryPanel"],
-      harness: ["nodeHarnessTab", "nodeHarnessPanel"],
-      tools: ["nodeToolsTab", "nodeToolsPanel"],
-      details: ["nodeDetailsTab", "nodeDetailsPanel"],
-      mailbox: ["nodeMailboxTab", "nodeMailboxPanel"],
-      journal: ["nodeJournalTab", "nodeJournalPanel"],
-    });
+    const tablist = $id("nodeIdentityTab").closest('[role="tablist"]');
+    const tabs = new Map(Array.from(tablist.querySelectorAll("[data-resident-tab]"), button => [button.dataset.residentTab, button]));
+    const selectedTab = () => Array.from(tabs).find(([, button]) => button.getAttribute("aria-selected") === "true")?.[0] || "identity";
+    const panelOf = button => $id(button.getAttribute("aria-controls"));
     let nodeMailboxInstance = null;
     let nodeHarnessInstance = null;
 
@@ -83,28 +72,22 @@
       $id("nodeMailboxPanel")?.replaceChildren();
     }
 
-    function currentNodeSettingsTab() {
-      return Object.keys(NODE_SETTINGS_TABS).find(
-        tab => $id(NODE_SETTINGS_TABS[tab][0])?.getAttribute("aria-selected") === "true",
-      ) || "display";
-    }
-
     function renderNodeSettingsTab(tab) {
-      for (const [name, [tabId, panelId]] of Object.entries(NODE_SETTINGS_TABS)) {
+      for (const [name, button] of tabs) {
         const selected = name === tab;
-        $id(panelId).hidden = !selected;
-        $id(tabId).setAttribute("aria-selected", String(selected));
-        $id(tabId).tabIndex = selected ? 0 : -1;
-        $id(tabId).classList.toggle("active", selected);
+        panelOf(button).hidden = !selected;
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        button.classList.toggle("active", selected);
       }
-      // The card keeps its size; each tab starts at its top.
-      const body = $id(NODE_SETTINGS_TABS[tab]?.[1])?.closest(".nodeSettingsBody");
-      if (body) body.scrollTop = 0;
+      const panels = panelOf(tabs.get(tab)).closest(".nodeSettingsPanels");
+      panels.scrollTop = 0;
+      panels.closest(".nodeSettingsBody").scrollTop = 0;
     }
 
     function moveNodeSettingsTab(event) {
-      const names = Object.keys(NODE_SETTINGS_TABS);
-      const index = names.indexOf(currentNodeSettingsTab());
+      const names = [...tabs.keys()];
+      const index = names.indexOf(selectedTab());
       const next = {
         ArrowDown: names[(index + 1) % names.length],
         ArrowUp: names[(index + names.length - 1) % names.length],
@@ -113,11 +96,12 @@
       }[event.key];
       if (!next) return;
       event.preventDefault();
-      void switchNodeSettingsTab(next).then(() => $id(NODE_SETTINGS_TABS[currentNodeSettingsTab()][0])?.focus());
+      void switchNodeSettingsTab(next).then(() => tabs.get(selectedTab())?.focus());
     }
 
     async function switchNodeSettingsTab(tab) {
-      if (currentNodeSettingsTab() === tab) return;
+      if (tab === "journal") tab = "memory";
+      if (!tabs.has(tab) || selectedTab() === tab) return;
       if (menuState.nodeMenuContext?.avatarEditor?.isBusy()) { toast(window.PortalI18n.t("头像正在保存，请稍后再试。"), "info"); return; }
       if (!await leaveNodeEditor()) return;
       // Leaving Settings drops an unsaved avatar choice, and the portrait shows the saved one again.
@@ -137,9 +121,13 @@
         }) || null;
         return;
       }
-      if (tab === "journal") { await loadNodeJournal(); return; }
+      if (tab === "identity") {
+        if (menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
+        return;
+      }
+      if (tab === "reporting") { await loadNodeMenuReporting(menuState.nodeMenuContext); return; }
       if (tab === "duties") { await loadNodeDuties(); return; }
-      if (tab === "memory") { await loadNodeMemory(); return; }
+      if (tab === "memory") { await Promise.all([loadNodeJournal(), loadNodeMemory()]); return; }
       if (tab === "harness") {
         const residentId = nodeResidentId(node);
         nodeHarnessInstance = window.PortalChatWorkspace?.mountResidentHarnessPanel?.({
@@ -154,7 +142,7 @@
       const epoch = nodeEditorEpoch;
       const container = document.createElement("div");
       container.textContent = window.PortalI18n.t(tab === "tools" ? "正在加载工具设置…" : "正在加载 Package…");
-      $id(NODE_SETTINGS_TABS[tab][1]).replaceChildren(container);
+      (tab === "tools" ? $id("nodeToolsEditor") : panelOf(tabs.get(tab))).replaceChildren(container);
       try {
         let instance;
         if (tab === "tools") {

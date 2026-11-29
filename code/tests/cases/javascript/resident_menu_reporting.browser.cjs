@@ -31,8 +31,16 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       }};
       window.shell = await PortalResidentMenu.open({ lineage: { lineage_id: 'fixture', nodes: [] },
         group: { active: 'fixture', tabs: [{ key: 'fixture', label: '设置' }], render() {} } });
+      const residentTabs = document.querySelector('.nodeSettingsResidentTabs');
+      if (!residentTabs.hidden) throw Error('The ungrouped group-panel adapter must hide Resident tabs');
+      const labels = [...residentTabs.querySelectorAll('[role=group]')].map(group =>
+        [group.getAttribute('aria-label'), ...[...group.querySelectorAll('[role=tab]')].map(tab => tab.textContent)]);
+      const expected = [['身份', '基本信息', '权限'], ['配置', '运行', '指令与汇报', '工具与 Skill', 'Prompt 与 Harness'],
+        ['工作', '职责', '记忆', 'Mailbox']];
+      if (JSON.stringify(labels) !== JSON.stringify(expected)) throw Error(JSON.stringify(labels));
+      if (residentTabs.querySelector('[aria-selected=true]').id !== 'nodeIdentityTab') throw Error('Incorrect initial tab');
       document.getElementById('nodeMenuGroupPanel').hidden = true;
-      document.getElementById('nodeDisplayPanel').hidden = false;
+      document.getElementById('nodeReportingPanel').hidden = false;
       document.getElementById('nodeSettingsForm').hidden = true;
       // Keep the real Menu layout and real reporting renderer. Only service data is local.
       window.calls = []; window.reject = false; window.readOnly = false; window.failRead = false;
@@ -58,7 +66,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
         $id: id => document.getElementById(id), esc: PortalUIPrimitives.escapeHtml,
         menuState, nodeMenuNotice() {}, renderFamilySettings() {},
       });
-      await runtime.loadNodeMenuRuntime();
+      await runtime.loadNodeMenuReporting(menuState.nodeMenuContext);
     });
     await page.locator('.residentMenuReportingForm input').first().waitFor();
     if (evidence) fs.mkdirSync(evidence, { recursive: true });
@@ -69,7 +77,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
         if (PortalI18n.locale() === language) return;
         PortalI18n.apply(language);
         menuState.nodeMenuContext = { residentId: 'resident_facade', node: {}, family: {} };
-        await runtime.loadNodeMenuRuntime();
+        await runtime.loadNodeMenuReporting(menuState.nodeMenuContext);
       }, language);
       await page.locator('.residentMenuReportingForm input').first().waitFor();
       if (language === 'en') {
@@ -122,7 +130,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     await page.evaluate(async () => {
       PortalI18n.apply('zh-CN');
       menuState.nodeMenuContext = { residentId: 'resident_facade', node: {}, family: {} };
-      await runtime.loadNodeMenuRuntime();
+      await runtime.loadNodeMenuReporting(menuState.nodeMenuContext);
     });
     await page.locator('.residentMenuReportingForm input').first().waitFor();
     await page.setViewportSize({ width: 390, height: 960 });
@@ -146,7 +154,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     assert.deepEqual(await page.evaluate(() => calls[0].changes), { reporting: { initiative: 'high', quality: 'high' } });
     assert.equal(await page.evaluate(() => calls[0].id), 'resident_facade');
     assert.equal(await page.evaluate(() => calls[0].expected), 7);
-    assert.match(await page.locator('#nodeMenuRuntime').textContent(), /Router runtime access denied/);
+    assert.equal(await page.locator('#nodeMenuRuntime').textContent(), "正在读取运行设置…");
     await page.locator('[name=quality][value=low]').check();
     await page.waitForFunction(() => calls.length === 2 && document.querySelector('[data-reporting-status]').textContent.includes('已保存'));
     assert.deepEqual(await page.evaluate(() => calls[1].changes), { reporting: { initiative: 'high', quality: 'low' } });
@@ -170,7 +178,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     assert.equal(await page.evaluate(() => calls.length), 5, 'readback retry does not write again');
     await page.evaluate(() => {
       readOnly = true; menuState.nodeMenuContext = { residentId: 'readonly_fixture', family: {} };
-      return runtime.loadNodeMenuRuntime();
+      return runtime.loadNodeMenuReporting(menuState.nodeMenuContext);
     });
     await page.waitForFunction(() => document.querySelector('[data-reporting-status]')?.textContent === '无权限');
     for (const radio of await page.locator('.residentMenuReportingForm input').all()) assert.ok(await radio.isDisabled());

@@ -3,19 +3,17 @@
 
   if (window.PortalResidentMenuRuntime) return;
 
-  // The Settings tab's runtime: the Session ID, and the runtime setting
-  // rows that open the Runtime Settings dialog (a Family facade shows its
-  // Family settings instead).
+  // Resident runtime settings and separately owned reporting policy.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "changed", "esc", "menuState", "nodeMenuNotice", "renderFamilySettings",
+    "$id", "changed", "esc", "menuState", "nodeMenuNotice",
   ]);
 
   function createRuntime(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuRuntime is missing: ${missing.join(", ")}`);
     const {
-      $id, changed, esc, menuState, nodeMenuNotice, renderFamilySettings,
+      $id, changed, esc, menuState, nodeMenuNotice,
     } = dependencies;
 
     function renderNodeMenuSession(context, {detail, error}) {
@@ -49,8 +47,6 @@
     async function loadNodeMenuRuntime() {
       const context = menuState.nodeMenuContext;
       if (!context) return;
-      void loadNodeMenuReporting(context);
-      if (context.family) renderFamilySettings(context);
       // The menu shows the same runtime panel as the dialog, in place: the
       // account and the parameters on one page, then the quota switch.
       const root = $id("nodeMenuRuntime");
@@ -363,7 +359,7 @@
     }
 
     return {
-      loadNodeMenuRuntime, renderNodeMenuSession,
+      loadNodeMenuRuntime, loadNodeMenuReporting, renderNodeMenuSession,
     };
   }
 

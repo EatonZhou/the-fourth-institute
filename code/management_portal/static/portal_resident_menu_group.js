@@ -55,7 +55,7 @@
     async function switchGroupTab(key) {
       const tab = groupTab(key);
       if (!tab || key === menuState.options.group.active || !await leaveNodeMenu()) return;
-      await open({...menuState.options, residentId: tab.residentId || "", node: tab.node || null, tab: "display",
+      await open({...menuState.options, residentId: tab.residentId || "", node: tab.node || null, tab: "identity",
         group: {...menuState.options.group, active: key}});
     }
 

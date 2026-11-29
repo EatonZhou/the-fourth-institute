@@ -112,36 +112,44 @@
         <nav class="nodeSettingsTabs" aria-label="菜单分栏">
           <div class="residentMenuGroupTabs" id="nodeMenuGroupTabs" role="tablist" aria-label="模块中的部件" aria-orientation="vertical" hidden></div>
           <div class="nodeSettingsResidentTabs" role="tablist" aria-label="节点设置分栏" aria-orientation="vertical">
-          <button class="nodeSettingsTab active" id="nodeDisplayTab" type="button" role="tab" aria-selected="true" aria-controls="nodeDisplayPanel">Settings</button>
-          <button class="nodeSettingsTab" id="nodeDutiesTab" type="button" role="tab" aria-selected="false" aria-controls="nodeDutiesPanel" tabindex="-1">Duties</button>
-          <button class="nodeSettingsTab" id="nodeMemoryTab" type="button" role="tab" aria-selected="false" aria-controls="nodeMemoryPanel" tabindex="-1">Memory</button>
-          <button class="nodeSettingsTab" id="nodeHarnessTab" type="button" role="tab" aria-selected="false" aria-controls="nodeHarnessPanel" tabindex="-1">Harness</button>
-          <button class="nodeSettingsTab" id="nodeToolsTab" type="button" role="tab" aria-selected="false" aria-controls="nodeToolsPanel" tabindex="-1">工具</button>
-          <button class="nodeSettingsTab" id="nodeDetailsTab" type="button" role="tab" aria-selected="false" aria-controls="nodeDetailsPanel" tabindex="-1">Package</button>
-          <button class="nodeSettingsTab" id="nodeMailboxTab" type="button" role="tab" aria-selected="false" aria-controls="nodeMailboxPanel" tabindex="-1">Mailbox</button>
-          <button class="nodeSettingsTab" id="nodeJournalTab" type="button" role="tab" aria-selected="false" aria-controls="nodeJournalPanel" tabindex="-1">Work Journal</button>
+            <div class="nodeSettingsTabGroup" role="group" aria-label="身份"><span class="nodeSettingsTabGroupLabel" aria-hidden="true">身份</span>
+              <button class="nodeSettingsTab active" id="nodeIdentityTab" data-resident-tab="identity" type="button" role="tab" aria-selected="true" aria-controls="nodeIdentityPanel" tabindex="0">基本信息</button>
+              <button class="nodeSettingsTab" id="nodeDetailsTab" data-resident-tab="details" type="button" role="tab" aria-selected="false" aria-controls="nodeDetailsPanel" tabindex="-1">权限</button>
+            </div>
+            <div class="nodeSettingsTabGroup" role="group" aria-label="配置"><span class="nodeSettingsTabGroupLabel" aria-hidden="true">配置</span>
+              <button class="nodeSettingsTab" id="nodeDisplayTab" data-resident-tab="display" type="button" role="tab" aria-selected="false" aria-controls="nodeDisplayPanel" tabindex="-1">运行</button>
+              <button class="nodeSettingsTab" id="nodeReportingTab" data-resident-tab="reporting" type="button" role="tab" aria-selected="false" aria-controls="nodeReportingPanel" tabindex="-1">指令与汇报</button>
+              <button class="nodeSettingsTab" id="nodeToolsTab" data-resident-tab="tools" type="button" role="tab" aria-selected="false" aria-controls="nodeToolsPanel" tabindex="-1">工具与 Skill</button>
+              <button class="nodeSettingsTab" id="nodeHarnessTab" data-resident-tab="harness" type="button" role="tab" aria-selected="false" aria-controls="nodeHarnessPanel" tabindex="-1">Prompt 与 Harness</button>
+            </div>
+            <div class="nodeSettingsTabGroup" role="group" aria-label="工作"><span class="nodeSettingsTabGroupLabel" aria-hidden="true">工作</span>
+              <button class="nodeSettingsTab" id="nodeDutiesTab" data-resident-tab="duties" type="button" role="tab" aria-selected="false" aria-controls="nodeDutiesPanel" tabindex="-1">职责</button>
+              <button class="nodeSettingsTab" id="nodeMemoryTab" data-resident-tab="memory" type="button" role="tab" aria-selected="false" aria-controls="nodeMemoryPanel" tabindex="-1">记忆</button>
+              <button class="nodeSettingsTab" id="nodeMailboxTab" data-resident-tab="mailbox" type="button" role="tab" aria-selected="false" aria-controls="nodeMailboxPanel" tabindex="-1">Mailbox</button>
+            </div>
           </div>
         </nav>
         <div class="nodeSettingsPanels">
         <div class="residentMenuGroupPanel" id="nodeMenuGroupPanel" role="tabpanel" hidden></div>
         <p id="nodeMenuStatus" role="status" hidden></p>
         <section id="nodeDutiesPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeDutiesTab" hidden><div id="nodeDutiesRows" aria-live="polite"></div></section>
-        <section id="nodeMemoryPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeMemoryTab" hidden><div id="nodeMemoryRows" aria-live="polite"></div></section>
+        <section id="nodeMemoryPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeMemoryTab" hidden><h3>工作摘要</h3><div id="nodeJournalRows" aria-live="polite"></div><button class="portalButton" type="button" id="nodeJournalRetry" hidden>重试</button><h3>进入上下文的内容</h3><div id="nodeMemoryRows" aria-live="polite"></div></section>
         <section id="nodeHarnessPanel" class="nodeHarnessPanel" role="tabpanel" aria-labelledby="nodeHarnessTab" hidden></section>
-        <section id="nodeToolsPanel" role="tabpanel" aria-labelledby="nodeToolsTab" hidden></section>
+        <section id="nodeToolsPanel" role="tabpanel" aria-labelledby="nodeToolsTab" hidden><div id="nodeToolsEditor"></div><section id="nodeMenuExtensions" aria-label="扩展" hidden></section></section>
         <section id="nodeDetailsPanel" role="tabpanel" aria-labelledby="nodeDetailsTab" hidden></section>
         <section id="nodeMailboxPanel" class="nodeMailboxPanel" role="tabpanel" aria-labelledby="nodeMailboxTab" hidden></section>
-        <section id="nodeJournalPanel" role="tabpanel" aria-labelledby="nodeJournalTab" hidden><div id="nodeJournalRows" aria-live="polite"></div><button class="portalButton" type="button" id="nodeJournalRetry" hidden>重试</button></section>
-        <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab">
-        <section id="nodeMenuExtensions" aria-label="扩展" hidden></section>
-        <section id="nodeMenuReporting" aria-label="汇报设置"></section>
-        <div id="nodeMenuFamilySettings" hidden></div>
-        <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
-        <form id="nodeSettingsForm" class="nodeSettingsForm">
-          <div class="residentMenuSession"><span>Session ID</span><code id="nodeMenuSessionId" role="status">读取中…</code><button class="portalButton is-icon is-quiet" id="nodeMenuCopySession" type="button" aria-label="复制 Session ID" title="复制当前后端会话的完整 Session ID" data-portal-icon="copy" disabled></button></div>
+        <section id="nodeIdentityPanel" role="tabpanel" aria-labelledby="nodeIdentityTab">
+          <div id="nodeMenuFamilySettings" hidden></div>
           <section id="nodeMenuAvatar" aria-label="Resident avatar"></section>
-        </form>
         </section>
+        <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab" hidden>
+          <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
+          <div class="residentMenuSession" id="nodeMenuSession"><span>Session ID</span><code id="nodeMenuSessionId" role="status">读取中…</code><button class="portalButton is-icon is-quiet" id="nodeMenuCopySession" type="button" aria-label="复制 Session ID" title="复制当前后端会话的完整 Session ID" data-portal-icon="copy" disabled></button></div>
+        </section>
+        <section id="nodeReportingPanel" role="tabpanel" aria-labelledby="nodeReportingTab" hidden>
+          <section id="nodeMenuReporting" aria-label="汇报设置"></section>
+        </section>
+        <form id="nodeSettingsForm" hidden></form>
         </div>
         </div>
         <div class="portalDetailFooter nodeSettingsFooter residentMenuFooter" data-portal-detail-footer><button class="portalButton is-danger" id="removeNodeBtn" type="button">删除节点</button></div>
@@ -184,7 +192,9 @@
       loadNodeDuties: (...args) => loadNodeDuties(...args),
       loadNodeJournal: (...args) => loadNodeJournal(...args),
       loadNodeMemory: (...args) => loadNodeMemory(...args),
-      loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args), menuState, nodeResidentId,
+      loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args),
+      loadNodeMenuReporting: (...args) => loadNodeMenuReporting(...args),
+      renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeResidentId,
       nodeSettingsNode: (...args) => nodeSettingsNode(...args), toast,
     });
 
@@ -195,7 +205,7 @@
       $id, changed, dialog, disposeFamilySettings: (...args) => disposeFamilySettings(...args), disposeNodeEditor,
       disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor,
       loadNodeMenuIdentity: (...args) => loadNodeMenuIdentity(...args),
-      loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args), menuState, nodeIntakeState, nodeResidentId,
+      renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeIntakeState, nodeResidentId,
       renderNodeMenuSession: (...args) => renderNodeMenuSession(...args), renderNodeSettingsTab,
       switchNodeSettingsTab, toast, transferBlocker,
     });
@@ -228,8 +238,8 @@
       $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab,
     });
 
-    const { loadNodeMenuRuntime, renderNodeMenuSession } = menuPart("PortalResidentMenuRuntime").createRuntime({
-      $id, changed, esc, menuState, nodeMenuNotice, renderFamilySettings,
+    const { loadNodeMenuRuntime, loadNodeMenuReporting, renderNodeMenuSession } = menuPart("PortalResidentMenuRuntime").createRuntime({
+      $id, changed, esc, menuState, nodeMenuNotice,
     });
 
     menuPart("PortalResidentMenuEvents").createEvents({
@@ -269,7 +279,7 @@
           $id("nodeMenuGroupPanel").closest(".nodeSettingsBody").scrollTop = 0;
           return true;
         }
-        await openNodeSettingsModal(next.node, next.tab || "display");
+        await openNodeSettingsModal(next.node, next.tab || "identity");
         return true;
       },
       removeDeletedResidents,

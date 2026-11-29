@@ -676,3 +676,12 @@
 .toolSettingsTool { display: grid; gap: 6px; padding-block: 8px; border-top: 1px solid var(--border, #8885); }
 .toolSettings .portalField input { width: 100%; min-width: 0; }
 .toolSettings [role="status"] { overflow-wrap: anywhere; }
+
+/* Grouped Resident tabs share the rail with ungrouped scope menus. */
+.nodeSettingsTabGroup { display: grid; gap: 2px; }
+.nodeSettingsTabGroup + .nodeSettingsTabGroup { border-top: 1px solid var(--border); padding-top: 6px; }
+.nodeSettingsTabGroupLabel { padding: 3px 12px 0 0; text-align: right; color: var(--muted); font-size: 10px; }
+#nodeSettingsModal .nodeSettingsBody { overflow: hidden; grid-template-rows: minmax(0, 1fr); }
+#nodeSettingsModal .nodeSettingsTabs, #nodeSettingsModal .nodeSettingsPanels { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+#nodeSettingsModal .nodeSettingsPanels { align-content: start; }
+#nodeMenuSession[hidden] { display: none; }

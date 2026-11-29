@@ -38,14 +38,12 @@
       void switchGroupTab(tabs[next].key).then(() => $id("nodeMenuGroupTabs").querySelector("[aria-selected='true']")?.focus())
         .catch(error => toast(error.message || String(error), "error"));
     });
-    $id("nodeDisplayTab").addEventListener("click", () => switchNodeSettingsTab("display"));
-    $id("nodeDutiesTab").addEventListener("click", () => switchNodeSettingsTab("duties"));
-    $id("nodeMemoryTab").addEventListener("click", () => switchNodeSettingsTab("memory"));
-    $id("nodeHarnessTab").addEventListener("click", () => switchNodeSettingsTab("harness"));
-    $id("nodeToolsTab").addEventListener("click", () => switchNodeSettingsTab("tools"));
-    $id("nodeDetailsTab").addEventListener("click", () => switchNodeSettingsTab("details"));
-    $id("nodeMailboxTab").addEventListener("click", () => switchNodeSettingsTab("mailbox"));
-    $id("nodeDisplayTab").closest('[role="tablist"]').addEventListener("keydown", moveNodeSettingsTab);
+    const residentTabs = $id("nodeIdentityTab").closest('[role="tablist"]');
+    residentTabs.addEventListener("click", event => {
+      const button = event.target.closest("[data-resident-tab]");
+      if (button) void switchNodeSettingsTab(button.dataset.residentTab).catch(error => toast(error.message, "error"));
+    });
+    residentTabs.addEventListener("keydown", moveNodeSettingsTab);
     $id("transferNodeBtn").addEventListener("click", openNodeTransfer);
     $id("nodeTransferConfirmBtn").addEventListener("click", submitNodeTransfer);
     $id("nodeTransferTarget").addEventListener("change", () => {
@@ -55,7 +53,6 @@
       const node = nodeSettingsNode();
       if (node) updateIntake(node);
     });
-    $id("nodeJournalTab").addEventListener("click", () => switchNodeSettingsTab("journal"));
     $id("nodeJournalRetry").addEventListener("click", () => loadNodeJournal());
     $id("nodeMenuCopySession").addEventListener("click", () => {
       if (menuState.nodeMenuContext?.sessionId) {

@@ -10,7 +10,7 @@
 
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "dialog", "disposeFamilySettings", "disposeNodeEditor", "disposeNodeHarness",
-    "disposeNodeMailbox", "leaveNodeEditor", "loadNodeMenuIdentity", "loadNodeMenuRuntime", "menuState",
+    "disposeNodeMailbox", "leaveNodeEditor", "loadNodeMenuIdentity", "renderFamilySettings", "menuState",
     "nodeIntakeState", "nodeResidentId", "renderNodeMenuSession", "renderNodeSettingsTab", "switchNodeSettingsTab",
     "toast", "transferBlocker",
   ]);
@@ -20,7 +20,7 @@
     if (missing.length) throw new Error(`PortalResidentMenuResident is missing: ${missing.join(", ")}`);
     const {
       $id, changed, dialog, disposeFamilySettings, disposeNodeEditor, disposeNodeHarness, disposeNodeMailbox,
-      leaveNodeEditor, loadNodeMenuIdentity, loadNodeMenuRuntime, menuState, nodeIntakeState, nodeResidentId,
+      leaveNodeEditor, loadNodeMenuIdentity, renderFamilySettings, menuState, nodeIntakeState, nodeResidentId,
       renderNodeMenuSession, renderNodeSettingsTab, switchNodeSettingsTab, toast, transferBlocker,
     } = dependencies;
 
@@ -49,7 +49,7 @@
       return menuState.nodeMenuContext?.node || null;
     }
 
-    async function openNodeSettingsModal(requestedNode, tab = "display") {
+    async function openNodeSettingsModal(requestedNode, tab = "identity") {
       if (menuState.nodeTransferInFlight) {
         toast(window.PortalI18n.t("迁移正在处理，请等待本次操作结束。"), "info");
         return;
@@ -59,26 +59,24 @@
       disposeNodeEditor();
       disposeNodeMailbox();
       disposeNodeHarness();
-      renderNodeSettingsTab("display");
+      renderNodeSettingsTab("identity");
       $id("nodeSettingsNameLabel").textContent = window.PortalI18n.t("Resident 名称");
       $id("nodeSettingsName").value = node.title || "";
       disposeNodeMenu();
       menuState.nodeMenuContext = { residentId: nodeResidentId(node), lineageId: menuState.lineage.lineage_id, node, busy: false };
       menuState.nodeMenuContext.family = (menuState.lineage.function_blocks || []).find(block => block.family?.facade === nodeResidentId(node)) || null;
-      $id("nodeSettingsForm").hidden = Boolean(menuState.nodeMenuContext.family);
+      $id("nodeMenuSession").hidden = Boolean(menuState.nodeMenuContext.family);
       $id("nodeMenuFamilySettings").hidden = !menuState.nodeMenuContext.family;
       const extensions = $id("nodeMenuExtensions");
       extensions.replaceChildren(); extensions.hidden = true;
       extensions.dataset.residentId = nodeResidentId(node);
       menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
-      // A Family facade has no runtime form; its avatar row sits above the Family settings instead.
-      if (menuState.nodeMenuContext.family) $id("nodeMenuFamilySettings").before($id("nodeMenuAvatar"));
-      else $id("nodeSettingsForm").append($id("nodeMenuAvatar"));
       $id("nodeMenuName").textContent = node.title || nodeResidentId(node);
       $id("nodeMenuRenameFields").hidden = true;
       $id("nodeMenuStatus").hidden = true;
       $id("nodeMenuPortrait").textContent = (node.title || "R").slice(0, 1);
       $id("nodeJournalRows").replaceChildren();
+      $id("nodeMenuReporting").replaceChildren();
       $id("nodeJournalRetry").hidden = true;
       $id("nodeMenuRuntime").textContent = window.PortalI18n.t("正在读取运行设置…");
       $id("nodeMenuSessionId").textContent = window.PortalI18n.t("读取中…");
@@ -107,8 +105,8 @@
       removeButton.textContent = window.PortalI18n.t("删除节点");
       removeButton.title = window.PortalI18n.t("Resident 将标记为已删除，并移除 Session 和图引用；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话与运行轨迹保留。");
       dialog.open();
-      if (tab !== "display") await switchNodeSettingsTab(tab);
-      else await loadNodeMenuRuntime();
+      if (menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
+      if (tab !== "identity") await switchNodeSettingsTab(tab);
     }
 
     function disposeNodeMenu() {
