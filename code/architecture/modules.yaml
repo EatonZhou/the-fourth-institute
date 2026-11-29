@@ -457,7 +457,6 @@ modules:
       - "management_common/local_ipc.py"
       - "management_common/local_ipc.cjs"
       - "management_common/rpc_auth.py"
-      - "management_common/format_tags.py"
       - "management_common/operation_errors.py"
       - "management_common/operation_identity.py"
       - "management_common/principal.py"
@@ -642,6 +641,7 @@ modules:
       - "decision_5b5653c3eaa5"
       - "decision_b04cac4188bb"
       - "decision_0f57656a2acd"
+      - "decision_80631c81d464"
       - "decision_721c64f9bdcc"
       - "decision_ccb99a00eebd"
       - "decision_8838269736d3"
@@ -1445,7 +1445,6 @@ modules:
     designs:
       - "decision_5c62deb8253a"
       - "decision_fd760e898f9a"
-      - "decision_68ec875f4384"
     instruction_owners: []
     title: "Agent Harness"
     layer: "service"

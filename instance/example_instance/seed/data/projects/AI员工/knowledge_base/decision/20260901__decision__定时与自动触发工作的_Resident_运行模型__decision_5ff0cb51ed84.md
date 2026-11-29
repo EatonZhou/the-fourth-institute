@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T13:14:13Z"
+  updated_at: "2026-11-29T02:51:50Z"
   updated_by:
     user: ""
-    agent: "resident_f4407a6779d5"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -21,8 +21,6 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/capacity_alerts.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_capacity_alerts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/scheduled_triggered_monitor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/backup_lineage.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/resource_backup_lineage.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_event_dispatch_rules.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/builtins.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_runtime.py
@@ -86,7 +84,7 @@ Portal 中有一类工作不需要人在对话里逐次发起：知识库巡检�
 - **每次投递都是 Resident 的一轮模型工作。** 事件源经 Invoke 连线投递的任务，一律由目标 Resident 的模型完成。任务说明写的是这次要完成的工作；Portal 不提供跳过模型、直接替 Resident 运行一条命令的执行方式，连线也没有选择执行方式的字段。
 - **其他确定性步骤在 Resident 的工作中完成。** 一项 AI 工作中的抓取、整理、校验这类不需要模型判断的步骤，由 Resident 在这一轮里自己调用工具完成，受它的工具权限和运行沙箱约束；判断和产出由 Resident 自己负责，不交给一个预先写好的流程脚本。
 - **工作内容写在 Resident 自己的职责说明里。** 一项定时或自动触发的工作的目标、步骤、质量标准、产物位置和收尾记录写在 Resident Workspace 的 `duties/<工作名>.md`；确定性的小步骤做成同一 Workspace `tools/` 下的脚本。连线任务只说明这次要做什么并指向职责说明，手动入口需要参数时从触发附带的说明中读取。每次运行在 Workspace 的 `runs.md` 追加一行记录。
-- **整项无需模型判断的定时维护由 Lineage 调用 RunScript。** `time.reached` 事件源连接调用 `RunScript` 的 Effect，脚本以服务所属操作系统账号在主机上执行，ISA 调用保留 Lineage 的运行主体身份，结束后产生 `script.finished`。日志保留、知识库确定性整理、Paper CCF 缓存刷新与 Resource Backup 使用这个流程。业务脚本可放在 `<Lineage Folder>/scripts/<工作名>/`，随 Portal 发布的适配入口放在 Release 仓库的 `scripts/`；执行器仍负责其业务锁、秘密引用和产物（decision_8b510cbd9c58）。
+- **整项无需模型判断的定时维护由 Lineage 调用 RunScript。** `time.reached` 事件源连接调用 `RunScript` 的 Effect，脚本以服务所属操作系统账号在主机上执行，ISA 调用保留 Lineage 的运行主体身份，结束后产生 `script.finished`。日志保留、知识库确定性整理、Paper CCF 缓存刷新使用这个流程。业务脚本可放在 `<Lineage Folder>/scripts/<工作名>/`，随 Portal 发布的适配入口放在 Release 仓库的 `scripts/`；执行器仍负责其业务锁、秘密引用和产物（decision_8b510cbd9c58）。
 - **定时或文件触发的运行失败时通知持有该 Lineage admin 权限的活动 User。** 系统在通知时通过权限端口找出本人名下有表项覆盖该 Lineage 的 admin 的活动 User：表项可以写在该 Lineage 或它在 R 树上的祖先节点上，因此包含管理员；Lineage 创建者按创建者规则对它有 admin（decision_b820faf42218）。接收人查询只用于确定通知投递对象，运行的认证身份保持原值。
 - **自动触发的 Resident、Effect 和 RunScript 失败都会告诉 Lineage 的人类管理员。** 系统从 Trigger Path 的起始事件或当前记录识别 `time.reached`、`file.changed`，同一路径中的后续步骤同样适用。Resident 产生的新事件另建 Trigger Path，通过起始原因关联来源 Execution。Lineage 中有监听这次失败、并把事件交出去的失败处理者时，由它检查原因后再告诉管理员；没有时，平台以 Lineage Leader 的名义把失败写成一条消息，出现在管理员 Mailbox 的“对话”栏，不启动 Leader 的工作；没有 Resident 的 Lineage 和看不到 Leader 对话的管理员收到通知（decision_15f7df737ed5）。Resident 输入失败按连线和 UTC 日期去重，标题为“自动触发的任务失败：<Resident ID>”；Effect 失败或超时按 Effect 和 UTC 日期去重，包含 RunScript 参数错误导致脚本尚未启动的失败；已经启动的脚本以 failed、timed_out 或 lost 结束时另按启动它的 Effect 和 UTC 日期去重。系统保存失败终态，并用稳定的消息或通知 ID 去重；没有活动人类接收者时保留失败记录。手动触发沿原有运行观察流程处理。
 - **执行身份始终是这个 Resident。** 它调用模型、写入资源或投递消息时都以自己的 `resident_*` 身份署名；身份缺失或失效时这一步失败，系统不改用其他身份重试（decision_ae422b92c6f3）。
@@ -97,7 +95,7 @@ Portal 中有一类工作不需要人在对话里逐次发起：知识库巡检�
 
 Provider Runtime 更新、日志与测试证据保留都具有独立的定时和手动入口。Resident 发现摘要先判断待写队列与承担者是否空闲，有任务才交给 Resident。后台异常处理通过 Resident 工作失败、Effect 调用失败和脚本失败事件交给明确的处理者，异常处理自身不监听自己的失败以免循环。
 
-Resource Backup 的六类操作（关键状态、完整内容、校验、深度校验、保留策略、空间回收）在同一 Function Block 中配置。五项自动计划由 Lineage 接管，旧 systemd timer 在切换时关闭，保持只有一套调度。备份执行程序继续负责数据范围、加密、仓库锁和保留规则。Portal Pulse 的日、周、月与手动入口迁入 System，保留原 Resident 身份、摘要历史及个人发布记录。
+Portal System 已退役旧 Resource Backup 的手动、定时与执行入口。备份历史与恢复边界见 decision_b06ae321a668。Portal Pulse 的日、周、月与手动入口迁入 System，保留原 Resident 身份、摘要历史及个人发布记录。
 
 应用适配器使用组件 `client_key` 定位流程端点，正式对象身份仍是资源 ID。Create、ApplyLineageChanges 与 Update 使用同一校验：可以给未标记的组件或连线补上标记，已经存在的非空标记不能改为另一个值，同一图内标记不可重复。改名和移动布局不影响应用绑定；缺失、断线或关闭时返回不可用，不回退到独立的后台调度器。
 
@@ -131,8 +129,6 @@ Codex 额度快照与周报告没有生产消费者，System 中不保留该自�
 **权限变化。** 启停 Colab 会话原先只要求对设备有 `@contributor`，发布原先要求对“Portal 运维”有 `@admin`；两者现在都要求对绑定 Lineage 有 `@admin`，Colab 另须满足设备 `@contributor`。绑定 Lineage 若属于某个 Project，该 Project 的 admin（包括其 Resident）也满足 `@admin`，这与 `RunScript` 对所有 Lineage 的既有边界相同。
 
 **Project 的策略脚本。** `research_map_digest` 是 Project 层 Lineage 每日整理的策略脚本，在该 Project 的 Lineage 中经 `RunScript` 运行，只调用现有的 ISA 读取、消息与共享状态指令，不经上述绑定（decision_9d15ae2053c4）。
-
-**Google Drive 异地副本。** `google_drive_backup` 按同一源码位置约定（`scripts/google_drive_backup.py`）作为备份 Function Block 的 `RunScript` 脚本，见 decision_b06ae321a668。
 
 ## 运行容量预警
 

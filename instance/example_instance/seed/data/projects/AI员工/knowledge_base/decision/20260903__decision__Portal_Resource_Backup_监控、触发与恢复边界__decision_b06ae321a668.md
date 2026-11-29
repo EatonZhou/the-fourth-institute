@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 33
+  number: 34
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T15:04:01Z"
+  updated_at: "2026-11-29T02:51:50Z"
   updated_by:
     user: ""
-    agent: "resident_a449a0506c41"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -30,7 +30,6 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_portal_routes.py
   - /share/Services/resource-backup/README.md
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/backup_lineage.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/resource_backup_lineage.py
   related:
   - decision_4637ca4a69e2
   - decision_3fe3cca8fd95
