@@ -18,7 +18,9 @@ WORKSPACE_QUOTAS = {"Resident": (8, 32, 72), "Lineage": (32, 128, 168),
 def create_workspace_folder(path: Path, role: str, *, description="", language="zh-CN") -> None:
     normal, peak, hours = WORKSPACE_QUOTAS[role]
     path.mkdir(parents=True, exist_ok=True)
-    (path / "HDD").mkdir()
+    (path / "HDD").mkdir(exist_ok=True)
+    if (path / "README.md").is_file():
+        return
     policy = (
         f"SSD 常态软配额 {normal} GiB，加速期总额度 {peak} GiB，期限 {hours} 小时。管理员按 Workspace ID 指定 SSD 总额度和有效时长。总额度最多为审批时（SSD 可用字节数 + 该 Workspace 已占用字节数）的 80%，时长最多 7 天。"
         "高频读写可以使用 SSD；使用加速额度时记录用途、目录、预计峰值、维护人和到期时间。"

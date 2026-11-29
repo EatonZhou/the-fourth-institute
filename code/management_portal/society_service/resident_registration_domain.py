@@ -427,10 +427,12 @@ def _stage_registration(record, payload, workspace_path, runtime_settings, actor
             stage = filesystem_path(stage)
             folder = stage if folder_supplied else stage / 'residents' / resident_id
             if not folder_supplied:
-                from management_portal.workspace_seed import create_workspace_folder
-                create_workspace_folder(stage / 'workspace', 'Lineage')
-                (stage / 'LINEAGE.md').touch()
-                (stage / 'runtime').mkdir()
+                from .lineage_state import initialize_lineage_folder
+
+                initialize_lineage_folder(stage, {
+                    "lineage_id": record["lineage_id"],
+                    "title": str(record.get("lineage_title") or record["title"]).strip()[:140] or "未命名 Lineage",
+                })
             resident_workspace_domain.ensure_resident_workspace(record, folder=folder)
             if payload.get("initial_instructions"):
                 # Only the newly staged creation folder is written. Replays do

@@ -192,6 +192,18 @@ def _ensure_lineage_folder_files(lineage: dict[str, Any]) -> None:
     lineage_dir = lineage_storage.lineage_folder_for_project(
         lineage_id, _text(lineage.get("project_id"), 120),
     ).resolve(strict=False)
+    _ensure_lineage_contents(lineage_dir, lineage)
+
+
+def initialize_lineage_folder(folder: Path, lineage: dict[str, Any]) -> None:
+    """Prepare the common Lineage layout inside a new Creation staging directory."""
+    from management_portal.workspace_seed import create_workspace_folder
+
+    create_workspace_folder(folder / "workspace", "Lineage")
+    _ensure_lineage_contents(folder, lineage)
+
+
+def _ensure_lineage_contents(lineage_dir: Path, lineage: dict[str, Any]) -> None:
     lineage_dir.mkdir(parents=True, exist_ok=True)
     (lineage_dir / "residents").mkdir(parents=True, exist_ok=True)
     (lineage_dir / "runtime").mkdir(parents=True, exist_ok=True)

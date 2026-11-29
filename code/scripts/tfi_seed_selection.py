@@ -89,6 +89,7 @@ def selection(sql, manifest):
         ('lineage', 'lineages'): ('project_id', 'lineage_id'),
         ('lineage', 'lineage_nodes'): ('lineage_id', 'node_id'),
         ('lineage', 'residents'): ('resident_id', 'owned_workspace_id'),
+        ('workspace', 'workspaces'): ('owner_id', 'workspace_id'),
         ('lineage', 'function_blocks'): ('lineage_id', 'function_block_id'),
         ('lineage', 'families'): ('lineage_id', 'family_id'),
         ('lineage', 'lineage_edges'): ('lineage_id', 'edge_id'),

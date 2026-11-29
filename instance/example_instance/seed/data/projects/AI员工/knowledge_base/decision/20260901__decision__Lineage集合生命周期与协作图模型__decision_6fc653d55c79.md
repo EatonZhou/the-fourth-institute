@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 60
+  number: 61
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:22:54Z"
+  updated_at: "2026-11-29T03:49:13Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_2e9ea0072551"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -186,6 +186,10 @@ Lineage 本身没有“成员默认配置”：新建成员的初始设置按 Re
 - **正式 Lineage 必须属于 Project**，四条路径都如此；`personal` 可以不绑定 Project。
 - **四条路径建出的 Lineage Folder 相同：**`workspace/`（登记为 Lineage 自有 Workspace）、`residents/`、`runtime/`、空的 `LINEAGE.md` 和 `README.md`，并且都以同样的幂等方式创建：同一次创建重试得到同一个 Lineage。
 - **自动写入的说明文字不使用界面或工作台的名称，**只描述这个 Lineage 的来源。
+
+**Project 创建与发行安装。** `CreateProject` 与 `RegisterResource(project)` 在 Project 登记提交后自动建立 Project 层 Lineage。这是“随 Resident 创建”的一种用途。SocietyService 用 Project 名称（缺省取 Project ID）登记首位 Resident，同时将其 Lineage 登记为该 Project 的入口。按 Project 串行检查入口，重试时复用已有的 Leader 和 Lineage；Project 已提交而入口初始化失败时，重放继续完成入口初始化（decision_3e07c6d35cac）。
+
+发行包保存所选 Lineage 的定义和资源身份。初次安装按种子选择恢复 Project 归属、成员与图，在目标实例的对应位置补齐上表规定的 Lineage Folder。种子已带出自有 Workspace 时沿用其 ID；缺少登记的历史种子在安装时补登记。安装保留种子带入的说明和文件内容。代码升级沿用已安装实例的数据。
 
 ## 实现说明
 

@@ -368,7 +368,26 @@ class _ExportScope:
         kept_bindings = self._kept_workspace_bindings()
         self.rows[("lineage", "resident_workspace_bindings")] = kept_bindings
         workspace_ids = set(own) | {row["workspace_id"] for row in kept_bindings}
-        for row in self.source.rows("workspace", "workspaces", predicates={"workspace_id": workspace_ids}):
+        selected_lineages = {row["lineage_id"] for row in self.rows.get(("lineage", "lineages"), [])}
+        for row in self.source.rows("workspace", "workspaces", predicates={
+                "workspace_id": workspace_ids, "owner_id": selected_lineages}):
+            if row.get("deleted_at"):
+                continue
+            lid = row.get("owner_id")
+            if lid in selected_lineages:
+                area, base = self._lineage_location(lid)
+                relative = base + "/workspace"
+                reference = layout.reference(area, relative)
+                if row["path"] in layout.aliases(reference):
+                    self._relocate(row["path"], reference)
+                    self.workspaces[row["workspace_id"]] = row
+                    if row["workspace_id"] in workspace_ids:
+                        self.files.append({"source": str(layout.physical(row["path"])),
+                                           "target": layout.target(area, relative)})
+                    workspace_ids.add(row["workspace_id"])
+                    continue
+            if row["workspace_id"] not in workspace_ids:
+                continue
             identity = row["workspace_id"]
             try:
                 if identity in own:
@@ -447,7 +466,6 @@ class _ExportScope:
         relative = f"{lineage}/residents/{rid}/workspace"
         folder = layout.target(area, f"{lineage}/residents/{rid}")
         self.generated[folder + "/resident.md"] = f"# {self.residents[rid]['title']}\n\nResident: {rid}\nLineage: {lid}\n"
-        self.generated[folder + "/diary.md"] = "# Continuity\n\n" + ("Selected history is in the distribution database.\n" if lid in self.history_lineages else "Initial configuration; no source history included.\n")
         options = self.lineages[lid].get("workspace", {})
         include = options.get("own_outputs") is True
         if options.get("own_outputs") is None:

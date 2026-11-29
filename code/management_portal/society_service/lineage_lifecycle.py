@@ -132,14 +132,13 @@ def _create_lineage_in_scope(
         if creation.completed:
             return lineage_aggregate.read_lineage(lineage_id, actor=actor_id)
         def initialize(_index, folder):
-            (folder / 'residents').mkdir()
-            (folder / 'runtime').mkdir()
-            (folder / 'LINEAGE.md').touch()
-            (folder / 'README.md').write_text(lineage_state._lineage_readme_text(lineage), encoding='utf-8')
+            lineage_state.initialize_lineage_folder(folder, lineage)
         creation.publish(initialize)
         with store.database.transaction() as connection:
             with creation.registration(connection):
                 lineage_state._persist_lineage_state(None, lineage, "创建 Lineage")
+                from management_portal.workspace_seed import register_owned_workspace
+                register_owned_workspace(lineage_id, lineage_dir / "workspace", creation, connection)
                 if intent:
                     intent.complete(connection)
     return lineage
@@ -212,7 +211,7 @@ def initialize_resident_lineage(
     base = _new_lineage_base(
         lineage_id,
         _text(record.get("lineage_title") or record.get("title"), 140),
-        f"由 Lineage Workbench 创建的 Resident Lineage：{node['title']}",
+        "" if record.get("lineage_membership") == "personal" else f"Resident Lineage：{node['title']}",
         actor_id,
     )
     lineage_membership = str(

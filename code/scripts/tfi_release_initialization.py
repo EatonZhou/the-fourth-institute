@@ -31,9 +31,45 @@ def initialize(engineering):
             result['directory_dependencies'] = initialize_directory_dependencies(connection)
     # After the installer transaction commits, reconcile code-owned identities
     # even for an installation that deliberately leaves its services stopped.
+    result['lineage_folders'] = initialize_imported_lineages()
     from management_portal.resources.providers.tool import ensure_portal_tools
     result['portal_tools'] = {key: record['resource_id'] for key, record in ensure_portal_tools().items()}
     return result
+
+
+def initialize_imported_lineages():
+    """Complete imported definitions in the new, offline installation."""
+    from management_common.instance_locations import stored_location
+    from management_common.portal_database import portal_database
+    from management_portal.resources.workspace_store import get_workspace_store
+    from management_portal.society_service.identity_contract import creation_candidate_id
+    from management_portal.society_service.lineage_state import initialize_lineage_folder
+    from management_portal.society_service.lineage_storage import lineage_folder_for_project
+
+    database = portal_database(schema='lineage')
+    with database.readonly_snapshot() as connection:
+        if not connection.execute("SELECT to_regclass('lineages')").fetchone()[0]:
+            return 0
+        lineages = connection.execute(
+            'SELECT lineage_id,project_id,title FROM lineages WHERE deleted_at IS NULL'
+        ).fetchall()
+    store = get_workspace_store()
+    with database.transaction() as connection:
+        for lineage in lineages:
+            lid = lineage['lineage_id']
+            folder = lineage_folder_for_project(lid, lineage['project_id'])
+            workspace = folder / 'workspace'
+            row = connection.execute(
+                f'SELECT owner_id FROM {store.table} WHERE path=%s AND deleted_at IS NULL',
+                (stored_location(workspace),),
+            ).fetchone()
+            if row and row['owner_id'] != lid:
+                raise ValueError(f'Imported Lineage Workspace has another owner: {lid}')
+            initialize_lineage_folder(folder, dict(lineage))
+            if not row:
+                store.ensure(creation_candidate_id('workspace'), str(workspace),
+                             owner_id=lid, connection=connection)
+    return len(lineages)
 
 
 def initialize_directory_dependencies(connection):

@@ -99,6 +99,8 @@ def scrub(value, *, mappings=(), field="", anonymize=True, source_usernames=None
             else:
                 if isinstance(embedded, (dict, list)):
                     return json.dumps(scrub(embedded, mappings=mappings, anonymize=anonymize), ensure_ascii=False, separators=(',', ':'))
+        if field == "owner_id" and re.fullmatch(r"lineage_[0-9a-f]{12}", value):
+            return value
         if anonymize and (field in HUMAN_FIELDS or field in {'recipient_users', 'recipient_user_ids', 'human_familizer_id', 'writer_id', 'initiated_by'}) and value and not value.startswith(("resident_", "family_", "resident:", "agent:resident_", "@", "${")):
             from management_common.principal import SERVICE_IDS, NON_PRINCIPAL_SENDER_IDS
             if value in SERVICE_IDS or value in NON_PRINCIPAL_SENDER_IDS:
