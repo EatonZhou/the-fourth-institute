@@ -52,13 +52,19 @@ def branch(root, expected):
 @contextmanager
 def lock(root):
     # Both worktrees share this lock; never silently retry a concurrent publisher.
+    from management_common.file_lock import try_lock_descriptor, unlock_descriptor
+
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     path = common / "tfi-development.lock"
-    path.mkdir()
-    try:
-        yield
-    finally:
-        path.rmdir()
+    # Keep the inode stable. The OS releases ownership when the process exits,
+    # including a crash; an old file is not evidence of an active publisher.
+    with path.open("a+b") as stream:
+        if not try_lock_descriptor(stream.fileno()):
+            raise BlockingIOError("Another publisher holds the repository lock")
+        try:
+            yield
+        finally:
+            unlock_descriptor(stream.fileno())
 
 
 def init(root, dev=None):

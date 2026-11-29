@@ -8006,6 +8006,8 @@
     "tests/cases/test_provider_weekly_usage.py::test_resident_total_is_compared_never_added": "test_0bfeab35865a",
     "tests/cases/test_publication_artifact_retention.py::test_daily_keeps_latest_and_three_report_pairs": "test_37835e6887d3",
     "tests/cases/test_publication_artifact_retention.py::test_failed_request_retry_and_receipt_rotation": "test_6900ed8f8f86",
+    "tests/cases/test_publication_process_lock.py::test_publication_lock_rejects_live_owner_and_recovers_after_exit": "test_0b65ec08743e",
+    "tests/cases/test_publication_process_lock.py::test_publication_lock_releases_on_business_exception": "test_a68d56b25f57",
     "tests/cases/test_publication_seed_inventory.py::test_add_delete_and_unpublished_ancestors_are_in_the_same_closure": "test_6ea1699956e6",
     "tests/cases/test_publication_seed_inventory.py::test_changed_database_declaration_cannot_invent_a_checksum": "test_ed0acb585787",
     "tests/cases/test_publication_seed_inventory.py::test_database_declaration_and_inventory_share_the_selected_sql_bytes": "test_03e6364feccb",
