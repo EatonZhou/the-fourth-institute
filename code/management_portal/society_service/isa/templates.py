@@ -82,7 +82,7 @@ HANDLERS = {
     "GetTemplateCreatePreview": lambda inv: create(inv, operation=templates.create_preview),
     "UpdateTemplate": lambda inv: update(inv, operation=templates.update),
     "GetTemplateUpdatePreview": lambda inv: update(inv, operation=templates.update_preview),
-    "DeleteTemplate": lambda inv: _call(templates.delete, inv.argument("template_id")),
+    "DeleteTemplate": lambda inv: _call(templates.delete, inv.argument("template_id"), inv.argument("confirmed_reference_ids")),
     "RestoreTemplate": lambda inv: {
         "template": _call(templates.restore, inv.argument("template_id"), inv.caller)
     },

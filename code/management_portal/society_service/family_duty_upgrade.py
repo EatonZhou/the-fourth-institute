@@ -1,61 +1,39 @@
-"""One-time, additive information-forwarding duty; never reinstall withdrawn work."""
+"""Relink installed duties to the independent catalogue without changing program IDs."""
 from copy import deepcopy
 import hashlib
-import json
 
-from . import family_role_composition, family_roles, family_tasks
+from . import family_role_composition, family_roles
+from .templates.family_duty_sources import definitions, task_owner
 
 
 def upgrade(body):
-    from .templates import role_recipes
-    source_body = role_recipes.definition('steward')
-    item = next(d for d in source_body['duties'] if d['key'] == 'info_forward')
-    identity = role_recipes.references()['steward']
+    defaults={row['body']['organization']['task']:{**row,'version':1} for row in definitions()}
     for parent in list(body.get('function_blocks', [])):
-        if not parent.get('family'):
+        family=parent.get('family')
+        if not family or family.get('personal_ama_id'):
             continue
-        roles = family_roles.role_blocks(body, parent)
-        steward = next((r for r in roles if r['role']['key'] == 'steward'), None)
-        if steward:
-            for record in family_roles.duties(body, steward):
+        roles=family_roles.role_blocks(body,parent)
+        for role in roles:
+            for record in family_roles.duties(body,role):
                 parameters=record['duty']['parameters']
-                if parameters.get('family_task')=='organization':
-                    old_title='Family 初始化、名册或背景变化时，核对职责分工并完成必要的组织调整'
-                    if record['title']==old_title:
-                        record['title']=role_recipes.DUTY_TITLES['organization']
-                        if record['duty'].get('description')==old_title:record['duty']['description']=record['title']
-                    memory=record['duty'].get('memory', {})
-                    saved={'guide':memory.get('prompt',''),'prompt':parameters['prompt']}
-                    preserved=family_tasks.saved_fields('organization',saved)
-                    defaults=family_tasks.defaults('recheck_recovery')['organization']
-                    if 'guide' not in preserved:memory['prompt']=defaults['guide']
-                    if 'prompt' not in preserved:parameters['prompt']=defaults['prompt']
-            metadata = steward['role']
-            contracts = metadata.setdefault('contracts', [])
-            if 'info_forward' in contracts:
-                continue
-            contracts.append('info_forward')
-            if 'info_forward' in metadata['duties']:
-                continue
-            # A new declaration has its own content-addressed origin. Do not
-            # relabel the frozen source version of the other installed duties.
-            source = {'template_id': identity, 'version': 1,
-                      'body': {'memories': [], 'duties': [deepcopy(item)]}}
-            family_role_composition.install(body, parent, 'steward', source, 'portal')
-            duty = next(d for d in family_roles.duties(body, steward)
-                        if d['duty']['parameters'].get('family_task') == 'info_forward')
-            duty['duty']['parameters']['source'] = {
-                'template_id': identity, 'builtin_key': 'family_role_steward',
-                'declaration_hash': hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest(),
-            }
-        elif not parent['family'].get('role_bindings'):
-            # Legacy message-only declarations retain their existing wire owner
-            # and authored text; an absent wire is never created.
-            owned = {e['id'] for e in parent['elements']}
-            for wire in body['program']['wires']:
-                if wire['id'] not in owned:
+                task=parameters.get('family_task')
+                if task not in defaults or 'family_structure' in parameters:
                     continue
-                for profile in wire.get('config', {}).get('invoke_profiles', {}).values():
-                    entries = profile.get('arguments', {}).get('family_tasks', {}).get('value', {})
-                    if 'organization' in entries:
-                        entries.setdefault('info_forward', family_tasks.defaults('recheck_recovery')['info_forward'])
+                source=defaults[task]
+                record['template_id']=source['template_id']
+                parameters['source']={'template_id':source['template_id'],'version':source['version']}
+                parameters['family_structure']=deepcopy(source['body'])
+                if source['parameters']:
+                    from .templates.values import parameters as resolve_parameters
+                    parameters['family_arguments']=resolve_parameters(source['parameters'],None)
+        if roles and 'duty_bindings' not in family:
+            for task in ('summary_registration','role_intake_assurance'):
+                source=defaults[task]
+                record=family_role_composition.install_organization_duty(body,parent,source,'portal')
+                stable='fbi_'+hashlib.sha256((parent['id']+':'+task).encode()).hexdigest()[:12]
+                entry=next(element for element in parent['elements'] if element['id']==record['id'])
+                record['id']=entry['id']=family['duty_bindings'][task]=stable
+                record['elements']=[element for scope in [parent,*[d for role in roles for d in family_roles.duties(body,role)]]
+                                    for element in scope['elements'] if task_owner(element.get('key') or '')==('organization',task)]
+                for scope in [parent,*[d for role in roles for d in family_roles.duties(body,role)]]:
+                    scope['elements']=[element for element in scope['elements'] if element not in record['elements']]

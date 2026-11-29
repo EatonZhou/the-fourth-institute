@@ -79,13 +79,19 @@
     function renderRecipeGraph() {
       let projection = draft.editor.graph;
       const viewState = editorState.graphViews[draft.template_id || draft.kind] ||= {};
-      const expanded = new Set(viewState.expanded || []);
-      let dutyExpansion = viewState.dutyExpansion || {};
-      let localScope = null;
-      editorState.recipeMenu?.destroy();
+      for(const obsolete of ['expanded','dutyExpansion','dutyPositions','dutyLayout'])delete viewState[obsolete];
+      let selectedDuty = viewState.selectedDuty || null;
       editorState.graph?.destroy();
       const rows = () => ['roles', 'components', 'wires'].flatMap(key => projection.body[key] || []);
-      bodyPage.innerHTML = `<div class="templateRecipeGraph"><div class="templateRecipeToolbar"><button type="button" class="portalButton is-compact" data-recipe-back hidden>${esc(t('返回'))} · ${esc(draft.title)}</button><span data-recipe-breadcrumb></span><select data-recipe-select aria-label="${esc(t('选择图中元素'))}"><option value="">${esc(t('模板参数'))}</option>${rows().map(row => `<option value="${esc(row.key)}">${esc(row.title || row.key)}</option>`).join('')}</select><button type="button" class="portalButton is-compact" data-recipe-parameters>${esc(t('参数'))}</button><button type="button" class="portalButton is-compact" data-recipe-expand aria-expanded="false" ${projection.body.presentation?.level==='duty'?'hidden':''}>${esc(t('全部内部结构'))}</button></div><div class="templateGraphWorkspace is-workshop"><div class="templateGraphHost" data-template-graph></div><aside class="templateGraphInspector" data-graph-inspector hidden></aside></div></div>`;
+      bodyPage.innerHTML = `<div class="templateRecipeGraph"><div class="templateRecipeToolbar">
+        <button type="button" class="portalButton is-compact" data-recipe-back hidden>${esc(t('返回'))}</button>
+        <span data-recipe-breadcrumb></span>
+        <button type="button" class="portalButton is-compact" data-duty-previous hidden>${esc(t('上一条'))}</button>
+        <button type="button" class="portalButton is-compact" data-duty-next hidden>${esc(t('下一条'))}</button>
+        <button type="button" class="portalButton is-compact" data-duty-edit hidden>${esc(t('编辑职责模板'))}</button>
+        <select data-recipe-select aria-label="${esc(t('选择图中元素'))}"><option value="">${esc(t('模板参数'))}</option>${rows().map(row => `<option value="${esc(row.key)}">${esc(row.title || row.key)}</option>`).join('')}</select>
+        <button type="button" class="portalButton is-compact" data-recipe-parameters>${esc(t('参数'))}</button>
+        </div><div class="templateGraphWorkspace is-workshop"><div class="templateGraphHost" data-template-graph></div><aside class="templateGraphInspector" data-graph-inspector hidden></aside></div></div>`;
       const inspector = bodyPage.querySelector('[data-graph-inspector]');
       const select = bodyPage.querySelector('[data-recipe-select]');
       const schemas = draft.editor.fields || [];
@@ -97,9 +103,19 @@
         const binding = node?._template_binding || window.LineageTemplateGraph.bindings(projection.body)[key];
         if(binding){inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(row?.title || binding.key)}</h3><dl class="templateBindingInfo">${[['绑定 key',binding.key],['类型',binding.type],['方向',binding.direction],['数量',binding.cardinality],['必需',binding.required?t('是'):t('否')]].map(([label,value])=>`<dt>${esc(t(label))}</dt><dd>${esc(value)}</dd>`).join('')}</dl>`;return;}
         const resident=projection.body.presentation?.residents?.[key];
-        if(resident){inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(resident.title)}</h3><button type="button" class="portalButton" data-open-template-menu="${esc(key)}">${esc(t('打开模板 Resident 菜单'))}</button>`;return;}
-        const controls = key ? projection.controls[key] || [] : schemas.map(schema => ({field: schema.name}));
+        const duty=activeDuty();
+        if(resident){
+          const instructions=(duty?.instructions || []).map(name=>`<li><code>${esc(name)}</code></li>`).join('');
+          inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(resident.title)}</h3><button type="button" class="portalButton" data-open-template-menu="${esc(key)}">${esc(t('打开模板 Resident 菜单'))}</button>${instructions?`<h4>${esc(t('指南中的指令'))}</h4><ul>${instructions}</ul>`:''}`;return;
+        }
+        const controls = key ? projection.controls[key] || [] : duty
+          ? Object.values(projection.controls).flat().filter(control=>control.parameter_duty===duty.key)
+          : schemas.map(schema => ({field: schema.name}));
         inspector.innerHTML = `<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(row?.title || row?.key || t('模板参数'))}</h3>` + controls.map(control => {
+          if(control.parameter_duty){
+            const value=draft.body.duty_parameters?.[control.parameter_duty]?.[control.field] ?? control.value;
+            return field(control,value,`data-duty-parameter="${esc(control.parameter_duty)}" data-parameter-key="${esc(control.field)}" data-parameter-type="${esc(control.type)}"`);
+          }
           if (control.task) {
             const value = draft.body.tasks?.[control.task]?.[control.field] ?? control.value;
             return field({label: control.label, type:'text', multiline:true}, value, `data-recipe-task="${esc(control.task)}" data-task-field="${esc(control.field)}"`);
@@ -109,6 +125,15 @@
         }).join('') + (row ? `<p class="templateHelp">${esc(t('连线与运行脚本由 Family 维护；这里的配置随模板保存，施加时生成对应运行图。'))}</p><details><summary>${esc(t('实际配置'))}</summary><pre>${esc(JSON.stringify(row.config || row, null, 2))}</pre></details>` : '');
       }
       inspector.addEventListener('input', event => {
+        const parameter=event.target.closest('[data-duty-parameter]');
+        if(parameter){
+          const {dutyParameter,parameterKey,parameterType}=parameter.dataset;
+          draft.body.duty_parameters ||= {};
+          draft.body.duty_parameters[dutyParameter] ||= {};
+          draft.body.duty_parameters[dutyParameter][parameterKey]=parameterType==='integer'?Number(parameter.value):parameter.value;
+          schedulePreview();
+          return;
+        }
         const input = event.target.closest('[data-recipe-task]');
         if (!input) return;
         draft.body.tasks ||= {};
@@ -122,65 +147,72 @@
         button.onclick=()=>openMenu('@organization');bodyPage.querySelector('.templateRecipeToolbar').prepend(button);
       }
       function openMenu(key){readDraft();inspector.hidden=true;inspector.innerHTML='';editorState.recipeMenu.open(key);}
-      const duties=()=>window.LineageTemplateGraph.dutyGroups(projection.body.presentation,[...expanded],dutyExpansion,draft);
-      const isExpanded=key=>duties().filter(duty=>duty.owner===key).some(duty=>duty.open);
-      function syncExpansion(){
-        viewState.expanded=[...expanded];
-        viewState.dutyExpansion=dutyExpansion;
-        const rows=duties(),all=rows.length>0&&rows.every(duty=>duty.open),some=rows.some(duty=>duty.open);
-        const button=bodyPage.querySelector('[data-recipe-expand]');
-        button.setAttribute('aria-expanded',String(all));button.setAttribute('aria-pressed',all?'true':some?'mixed':'false');
-        button.textContent=t(all?'收起全部内部结构':'全部内部结构');
+      const metadata=owner=>owner==='@organization' ? projection.body.presentation?.organization
+        : projection.body.presentation?.residents?.[owner];
+      const dutyRows=owner=>metadata(owner)?.duties || [];
+      const activeDuty=()=>selectedDuty && dutyRows(selectedDuty.owner).find(duty=>duty.key===selectedDuty.key);
+      const back=bodyPage.querySelector('[data-recipe-back]');
+      const previous=bodyPage.querySelector('[data-duty-previous]');
+      const next=bodyPage.querySelector('[data-duty-next]');
+      const editDuty=bodyPage.querySelector('[data-duty-edit]');
+      const breadcrumb=bodyPage.querySelector('[data-recipe-breadcrumb]');
+      function openDuty(owner,key){
+        if(!dutyRows(owner).some(row=>row.key===key))return;
+        selectedDuty={owner,key};
+        mountGraph();
       }
-      function leaveLocalGraph(){localScope=null;bodyPage.querySelector('[data-recipe-back]').hidden=true;bodyPage.querySelector('[data-recipe-breadcrumb]').textContent='';}
-      function showExpansion(dutyId){syncExpansion();editorState.graph.render();editorState.graph.fit(dutyId);}
-      function toggleRole(key){
-        leaveLocalGraph();
-        if(isExpanded(key))expanded.delete(key);else expanded.add(key);
-        for(const duty of duties().filter(duty=>duty.owner===key))delete dutyExpansion[duty.id];
-        showExpansion(duties().find(duty=>duty.owner===key&&duty.open)?.id);
+      function mountGraph(){
+        editorState.graph?.destroy();
+        const duty=activeDuty(),owner=selectedDuty?.owner;
+        if(!duty)selectedDuty=null;
+        viewState.selectedDuty=selectedDuty;
+        inspector.hidden=true;inspector.innerHTML='';
+        const index=duty?dutyRows(owner).indexOf(duty):-1;
+        breadcrumb.textContent=duty?`${metadata(owner).title} › ${duty.title}`:'';
+        back.hidden=previous.hidden=next.hidden=!duty;
+        previous.disabled=index<=0;next.disabled=!duty||index===dutyRows(owner).length-1;
+        editDuty.hidden=!duty?.template_id || draft.builtin_key==='store_preview';
+        select.hidden=!!duty;
+        const byDuty=viewState.duties ||= {};
+        const camera=duty?(byDuty[JSON.stringify([owner,duty.key])] ||= {}):viewState;
+        const local=duty?[...(owner==='@organization'?[]:[owner]),...(duty.members || []),...(duty.incoming || [])]:null;
+        editorState.graph=window.LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),body:()=>projection.body,
+          workshop:true,readOnly:true,viewState:camera,scope:()=>local,onSelect:inspect,onOpenResident:openMenu,
+          onOpenDuty:openDuty,residentInfo:metadata});
       }
-      function toggleDuty(id){
-        const duty=duties().find(row=>row.id===id);
-        if(!duty)return;
-        leaveLocalGraph();
-        dutyExpansion[id]=!duty.open;
-        showExpansion(id);
-      }
-      editorState.graph = window.LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'), body:() => projection.body,
-        workshop:true, readOnly:true, viewState, expanded:()=>[...expanded],duties,scope:()=>localScope, onSelect:inspect,onOpenResident:openMenu,
-        onToggleRole:toggleRole,onToggleDuty:toggleDuty,
-        residentInfo:key=>{const meta=projection.body.presentation?.residents[key];return meta && {...meta,duties:draft.kind==='role'?draft.body.duties:meta.duties};}});
+      editorState.openDuty=openDuty;
+      editorState.openDutyByKey=key=>{
+        const owner=Object.keys(projection.body.presentation?.residents || {}).find(id=>dutyRows(id).some(duty=>duty.key===key));
+        if(owner)openDuty(owner,key);
+      };
       const menu=window.LineageTemplateResidentMenu.create({root:bodyPage,draft,editorState,projection:()=>projection,readDraft,onChange:schedulePreview,onInspect:inspect,
-        onSource:id=>editorState.openTemplate?.(id),isExpanded,onExpand:toggleRole,
-        isDutyExpanded:(owner,key)=>duties().some(duty=>duty.owner===owner&&duty.key===key&&duty.open),
-        onToggleDuty:(owner,key)=>toggleDuty(JSON.stringify([owner,key])),
-        onLocalGraph:(key,duty)=>{localScope=[key,...(duty?.members || [])];inspector.hidden=true;inspector.innerHTML='';bodyPage.querySelector('[data-recipe-back]').hidden=false;bodyPage.querySelector('[data-recipe-breadcrumb]').textContent=`${projection.body.presentation.residents[key]?.title || projection.body.presentation.organization?.title} / ${duty?.title || ''}`;editorState.graph.render();editorState.graph.fit();}});
+        onSource:id=>editorState.openTemplate?.(id),onLocalGraph:(owner,duty)=>openDuty(owner,duty.key)});
       editorState.recipeMenu=menu;
-      bodyPage.querySelector('[data-recipe-back]').addEventListener('click',()=>{localScope=null;bodyPage.querySelector('[data-recipe-back]').hidden=true;bodyPage.querySelector('[data-recipe-breadcrumb]').textContent='';editorState.graph.render();editorState.graph.fit();});
-      bodyPage.querySelector('[data-recipe-expand]').addEventListener('click',()=>{
-        leaveLocalGraph();
-        const rows=duties(),all=rows.length>0&&rows.every(duty=>duty.open);
-        expanded.clear();dutyExpansion={};
-        if(!all)rows.forEach(duty=>expanded.add(duty.owner));
-        showExpansion();
-      });
-      select.addEventListener('change', () => {
-        const key=select.value,duty=duties().find(row=>row.members.includes(key));
-        if(duty)dutyExpansion[duty.id]=true;
-        syncExpansion();
-        localScope=null;bodyPage.querySelector('[data-recipe-back]').hidden=true;bodyPage.querySelector('[data-recipe-breadcrumb]').textContent='';
+      back.onclick=()=>{selectedDuty=null;mountGraph();};
+      function step(offset){
+        const rows=dutyRows(selectedDuty.owner),index=rows.indexOf(activeDuty());
+        if(rows[index+offset])openDuty(selectedDuty.owner,rows[index+offset].key);
+      }
+      previous.onclick=()=>step(-1);next.onclick=()=>step(1);
+      editDuty.onclick=()=>{
+        const duty=activeDuty(),holder=metadata(selectedDuty.owner);
+        const roleId=holder?.source?.template_id;
+        const familyId=draft.kind==='familize'?draft.template_id:null;
+        editorState.openTemplate?.(duty.template_id,roleId||familyId
+          ?{roleId,familyId,roleKey:holder?.role_key,dutyId:duty.template_id}:null);
+      };
+      select.addEventListener('change',()=>{
+        const key=select.value;
         editorState.graph.select(key);
         if(key)editorState.graph.reveal(key);
       });
-      editorState.refreshRecipeGraph = graph => {
-        if (!graph) return;
-        graph.body.layout = projection.body.layout;
-        projection = graph;
-        syncExpansion();
-        editorState.graph.render();
+      editorState.refreshRecipeGraph=graph=>{
+        if(!graph)return;
+        graph.body.layout=projection.body.layout;
+        projection=graph;
+        mountGraph();
       };
-      syncExpansion();
+      mountGraph();
     }
 
     function renderStructureLists() {
@@ -206,6 +238,13 @@
             <td><textarea rows="2" data-parameter-field="options" aria-label="${esc(t('选项（每行一个）'))}">${esc((parameter.options || []).join('\n'))}</textarea></td>
             <td><input data-parameter-field="description" aria-label="${esc(t('显示名称'))}" value="${esc(parameter.description || '')}"></td>
             <td><button type="button" data-remove-parameter="${index}" class="portalButton is-quiet" aria-label="${esc(t('移除参数'))}">×</button></td></tr>`).join('')}</tbody></table></div>${button('添加参数', 'add-parameter')}`;
+      if(draft.body.organization){
+        const duty=draft.body.duty;
+        parametersPage.insertAdjacentHTML('afterbegin',
+          field({label:'职责说明',type:'text',multiline:true},duty.description,'data-own-duty="description"')+
+          field({label:'指南记忆',type:'text',multiline:true},duty.memory?.prompt || '','data-own-duty="guide"')+
+          field({label:'触发提示词',type:'text',multiline:true},draft.body.organization.prompt,'data-own-duty="prompt"'));
+      }
     }
 
     return {

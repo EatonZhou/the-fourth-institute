@@ -163,7 +163,66 @@
     });
   }
 
-  global.PortalDetailSurface = Object.freeze({ mount, mountAll });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initialize, { once: true });
-  else initialize();
+  // Menu slots contain markup supplied by the owning panel. The template
+  // owns the dialog chrome and the navigation structure.
+  const escape = value => global.PortalUIPrimitives.escapeHtml(String(value ?? ""));
+  function menuFrame({
+    title = global.PortalI18n.t("Menu"), titleId, overlayId = "", overlayClass = "", overlayAttributes = "", surfaceClass = "", surfaceAttributes = "",
+    headerClass = "", bodyClass = "", titleAttributes = "", closeAttributes = "",
+    headerExtras = "", identity = "", body, footer = "",
+  }) {
+    return global.PortalI18n.html`<div class="portalDetailOverlay portalMenuOverlay ${overlayClass}" ${overlayId ? `id="${escape(overlayId)}"` : ""} ${overlayAttributes} data-portal-detail-overlay hidden aria-hidden="true">
+      <section class="portalDetailSurface portalMenuSurface ${surfaceClass}" ${surfaceAttributes} data-portal-detail-surface role="dialog" aria-modal="true" aria-labelledby="${escape(titleId)}" tabindex="-1">
+        <header class="portalDetailHeader residentMenuHeader ${headerClass}" data-portal-detail-header>
+          <div class="residentMenuHeading">
+            <div class="portalMenuHeadingCopy"><h2 id="${escape(titleId)}" ${titleAttributes}>${escape(title)}</h2>${headerExtras}</div>
+            <div class="residentMenuHeaderActions"><button class="portalDetailClose" type="button" data-portal-detail-close data-portal-icon="close" aria-label="关闭" ${closeAttributes}></button></div>
+          </div>
+          ${identity}
+        </header>
+        <div class="portalDetailBody ${bodyClass}" data-portal-detail-body>${body}</div>
+        ${footer ? `<footer class="portalDetailFooter nodeSettingsFooter" data-portal-detail-footer>${footer}</footer>` : ""}
+      </section>
+    </div>`;
+  }
+
+  function menuIdentity({ className = "", portrait = "", name, meta = "" }) {
+    return `<div class="residentMenuIdentity ${className}">${portrait}
+      <div class="residentMenuIdentityCopy"><div class="residentMenuName">${name}</div>${meta}</div></div>`;
+  }
+
+  function menuRail({ label, tabs, className = "", attributes = "" }) {
+    return `<div class="nodeSettingsTabs portalMenuRail ${className}" role="tablist" aria-label="${escape(global.PortalI18n.t(label))}" aria-orientation="vertical" ${attributes}>${tabs}</div>`;
+  }
+
+  function menuTabs(tabs, { attribute, active }) {
+    return tabs.map(({ key, label, id, panel, disabled }) =>
+      `<button class="nodeSettingsTab" ${id ? `id="${escape(id)}"` : ""} ${attribute}="${escape(key)}"
+        type="button" role="tab" aria-selected="${key === active}" tabindex="${key === active ? 0 : -1}"
+        ${panel ? `aria-controls="${escape(panel)}"` : ""} ${disabled ? "disabled" : ""}>${escape(global.PortalI18n.t(label))}</button>`
+    ).join("");
+  }
+
+  function menuLayout({ rail = "", panels, layoutClass = "", panelsClass = "" }) {
+    return `<div class="portalMenuLayout ${layoutClass}">${rail}<div class="portalMenuPanels ${panelsClass}">${panels}</div></div>`;
+  }
+
+  function bindMenuKeys(rail, activate) {
+    rail.addEventListener("keydown", async event => {
+      const tabs = [...rail.querySelectorAll('button[role="tab"]:not([hidden], :disabled)')];
+      const index = tabs.indexOf(event.target);
+      if (index < 0) return;
+      const next = {
+        ArrowDown: tabs[(index + 1) % tabs.length], ArrowUp: tabs[(index + tabs.length - 1) % tabs.length],
+        Home: tabs[0], End: tabs[tabs.length - 1],
+      }[event.key];
+      if (!next) return;
+      event.preventDefault();
+      await activate(next);
+      if (next.getAttribute("aria-selected") === "true") next.focus();
+    });
+  }
+
+  const menu = Object.freeze({ frame: menuFrame, identity: menuIdentity, rail: menuRail, tabs: menuTabs, layout: menuLayout, bindKeys: bindMenuKeys });
+  global.PortalDetailSurface = Object.freeze({ mount, mountAll, menu });
 })(window);

@@ -2,7 +2,7 @@
   'use strict';
   if (window.LineageTemplatesShelf) return;
   const GROUPS = Object.freeze([
-    {key: 'duties', label: '职责', kinds: ['structure', 'family_duty']},
+    {key: 'duties', label: '职责', kinds: ['structure']},
     {key: 'roles', label: '角色', kinds: ['role']},
     {key: 'organizations', label: '组织', kinds: ['familize']},
     {key: 'errands', label: '交办', kinds: ['prompt', 'explore', 'script']},
@@ -13,8 +13,9 @@
     return GROUPS.find(group => group.kinds.includes(kind))?.key || 'errands';
   };
   const storeGroupFor = item => ({duties:'duty',roles:'role',organizations:'organization',errands:'task'})[groupFor(item)];
-  const RECIPE_KINDS = new Set(['familize','family_duty','role']);
+  const RECIPE_KINDS = new Set(['familize','role']);
   const ERRAND_SKETCHES = Object.freeze({
+    plan: '<rect class="templateThumbnailNode" x="24" y="22" width="52" height="42" rx="3"/><path class="templateThumbnailWire" d="m32 35 3 3 5-7m-8 20 3 3 5-7m7-11h20m-20 15h16"/>',
     prompt: '<path class="templateThumbnailNode" d="M24 22h52v30H49L34 64V52H24z"/><path class="templateThumbnailWire" d="M34 33h32m-32 9h22"/>',
     explore: '<circle class="templateThumbnailNode" cx="44" cy="36" r="17"/><path class="templateThumbnailWire" d="m56 48 18 18m-30-37v14m-7-7h14"/>',
     script: '<rect class="templateThumbnailNode" x="23" y="22" width="54" height="40" rx="3"/><path class="templateThumbnailWire" d="m42 33-9 9 9 9m16-18 9 9-9 9m-4-21-8 24"/>',
@@ -30,7 +31,7 @@
       const projection=body || item.editor?.graph?.body;
       if(projection)return window.LineageTemplateGraph.thumbnail(projection);
     }
-    return `<svg class="templateThumbnail" viewBox="0 0 100 84" aria-hidden="true">${ERRAND_SKETCHES[item.kind] || ''}</svg>`;
+    return `<svg class="templateThumbnail" viewBox="0 0 100 84" aria-hidden="true">${ERRAND_SKETCHES[item.kind==='explore' && item.body?.seed_type==='plan'?'plan':item.kind] || ''}</svg>`;
   }
   // One catalog per browser surface: every shelf observes the same revision,
   // identity transition and mutation refresh, while retaining its own actions.
@@ -95,6 +96,7 @@
     let dragged = '', picked = null, pickupTimer = null;
     let preview=null, previewId='', pendingPreviewId='', lastPointer=null, projectionEpoch=0;
     const collapsed = new Set();
+    let dutyHover=[];
     const username = () => window.PortalIdentity?.username() || '';
     const abort = new AbortController();
     const onCanvas = target => canvas?.contains(target) && (!config.isComposition || !!target?.closest('.templateGraphCanvas'));
@@ -106,8 +108,38 @@
     const ghost = document.createElement('div');
     ghost.className = 'templateCarryPreview'; ghost.hidden = true; ghost.setAttribute('aria-hidden', 'true');
     document.body.append(dropHint, ghost);
+    function bindRoleDuties(item,tile,body) {
+      const holder=Object.values(body.presentation?.residents || {}).find(resident=>resident.duties?.length);
+      if(!holder || !tile?.isConnected || !window.PortalHatgPanelBindings)return;
+      const panel=document.createElement('aside');
+      panel.className='templateDutySummary';panel.hidden=true;
+      panel.style.cssText='position:fixed;z-index:10040;padding:12px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--lg-surface-popover,var(--panel));color:var(--text);box-shadow:0 8px 24px #0003';
+      panel.innerHTML=`<strong>${esc(item.title)}</strong><ol>${holder.duties.map(duty=>
+        `<li><button class="portalButton is-quiet is-compact" type="button" data-shelf-duty="${esc(duty.key)}">${esc(duty.title)}</button></li>`).join('')}</ol>`;
+      document.body.append(panel);
+      tile.removeAttribute('data-portal-tooltip');
+      const close=()=>{panel.hidden=true;};
+      const open=()=>{
+        panel.hidden=false;
+        const rect=tile.getBoundingClientRect(),width=Math.min(350,innerWidth-16);
+        panel.style.width=width+'px';
+        panel.style.maxHeight=(innerHeight-16)+'px';
+        panel.style.left=Math.max(8,rect.right+width+16<innerWidth?rect.right+6:rect.left-width-6)+'px';
+        panel.style.top=Math.max(8,Math.min(rect.top,innerHeight-panel.offsetHeight-8))+'px';
+      };
+      panel.addEventListener('click',event=>{
+        const key=event.target.closest('[data-shelf-duty]')?.dataset.shelfDuty;
+        if(!key)return;
+        close();cancelPlacement();
+        void Promise.resolve((config.onTemplateDuty || openEditor)(item.template_id,key)).catch(report);
+      });
+      const hover=window.PortalHatgPanelBindings.bindHoverPanel({trigger:tile,panel,open,close,isOpen:()=>!panel.hidden});
+      if(tile.matches(':hover'))open();
+      dutyHover.push(()=>{hover.destroy();panel.remove();});
+    }
     function render() {
       if (templatesState.disposed) return;
+      dutyHover.forEach(destroy=>destroy());dutyHover=[];
       if (templatesState.application && templatesState.application.lineageId !== getContext().lineage_id) templatesState.application.close();
       if (picked && (picked.lineageId !== getContext().lineage_id || picked.user !== username())) cancelPlacement();
       if(dragSession?.owner===shelf && !dragSession.valid()) {
@@ -128,12 +160,18 @@
           rows.length ? `<div class="templateToolboxCards" ${collapsed.has(group.key) ? 'hidden' : ''}>${cards}</div>`
             : config.iconOnly ? '' : `<p class="templateEmpty">${esc(t(group.key === 'roles' ? '还没有角色模板' : '暂无模板'))}</p>`}</section>`;
       }).join('');
-      for(const item of visible.filter(item=>RECIPE_KINDS.has(item.kind) && !bodyOf(item))){
-        const placeholder=shelf.querySelector(`[data-template-id="${CSS.escape(item.template_id)}"] .templateThumbnail`);
+      for(const item of visible.filter(item=>RECIPE_KINDS.has(item.kind))){
+        const tile=shelf.querySelector(`[data-template-id="${CSS.escape(item.template_id)}"]`);
+        const placeholder=tile?.querySelector('.templateThumbnail');
+        const existing=bodyOf(item);
+        if(existing){if(item.kind==='role')bindRoleDuties(item,tile,existing);continue;}
         const owner=epoch;
         // Replace only the picture: card focus, selection and drag targets stay put.
         void readProjection(item,request).then(body=>{
-          if(body && owner===epoch && placeholder?.isConnected)placeholder.outerHTML=thumbnail(item,body);
+          if(body && owner===epoch && placeholder?.isConnected){
+            placeholder.outerHTML=thumbnail(item,body);
+            if(item.kind==='role')bindRoleDuties(item,tile,body);
+          }
         }).catch(()=>{}); // The title and the card action are still available.
       }
     }
@@ -221,6 +259,7 @@
       render(); config.onChange?.(value.templates);
     }});
     abort.signal.addEventListener('abort',unsubscribe);
+    abort.signal.addEventListener('abort',()=>dutyHover.forEach(destroy=>destroy()));
     listen(shelf, 'click', event => {
       const toggle = event.target.closest('[data-toolbox-collapse]');
       if (toggle) {

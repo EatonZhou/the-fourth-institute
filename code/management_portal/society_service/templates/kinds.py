@@ -24,9 +24,9 @@ def _load() -> None:
     global _loaded
     if _loaded:
         return
-    from . import explore, familize, family_duty, prompt, role, script, structure
+    from . import explore, familize, prompt, role, script, structure
 
-    for module in (prompt, structure, script, explore, familize, family_duty, role):
+    for module in (prompt, structure, script, explore, familize, role):
         register(module.KIND)
     _loaded = True
 
@@ -69,7 +69,7 @@ def normalize(raw: dict) -> dict:
     template.setdefault(
         "category",
         "structure"
-        if kind.key in {"structure", "family_duty"}
+        if kind.key == "structure"
         else "team"
         if kind.key == "familize"
         else "apply",
@@ -101,5 +101,9 @@ def normalize(raw: dict) -> dict:
         else {"target"}
     )
     found = {item["key"] for item in template["body"].get("match", [])} if kind.key == "structure" else set()
-    values.validate_references(template["body"], template["parameters"], roles, found)
+    organization_keys = ()
+    if kind.key == 'structure' and 'organization' in template['body']:
+        from .family_duty_sources import CONTEXT_KEYS
+        organization_keys = CONTEXT_KEYS
+    values.validate_references(template["body"], template["parameters"], roles, found, organization_keys)
     return template

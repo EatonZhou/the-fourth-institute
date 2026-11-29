@@ -45,13 +45,11 @@ class RoleKind:
 
     def normalize(self, template):
         from .family_reconcile import validate_resident_settings as _validate_resident_settings
-        from .. import family_tasks, function_block_authoring
+        from .. import function_block_authoring
         body = template['body']
-        if set(body) != {'role_key', 'resident', 'memories', 'duties', 'bindings'} or body.get('role_key') not in KEYS:
+        if set(body) != {'role_key', 'resident', 'memories', 'duties'} or body.get('role_key') not in KEYS:
             raise TemplateError('角色需要类型、一个 Resident 配置、分层记忆、职责及外部绑定')
         _validate_resident_settings({body['role_key']: body['resident']})
-        if body['bindings'] != ['family', 'facade', 'members', 'peer', 'member_done']:
-            raise TemplateError('角色须保留所属 Family、门面、名册、同伴及共享完成事件的外部绑定')
         if not isinstance(body['memories'], list) or not isinstance(body['duties'], list):
             raise TemplateError('角色记忆与职责必须为列表')
         seen = set()
@@ -61,21 +59,14 @@ class RoleKind:
             seen.add(memory['key'])
             if memory['level'] == 'trigger' or not function_block_authoring.normalize_memory({k: memory[k] for k in ('level', 'prompt')}):
                 raise TemplateError('角色常驻记忆使用 turn、session 或 on_demand；触发提示词归职责')
-        seen = set()
-        for duty in body['duties']:
-            if set(duty) != {'key', 'title', 'guide', 'prompt'} or duty['key'] in seen:
-                raise TemplateError('角色职责需要唯一 key、title、guide 和 prompt')
-            key = duty['key']; seen.add(key)
-            if key not in family_tasks.TASKS or family_tasks.TASKS[key][1] != body['role_key'] or key == 'progress':
-                raise TemplateError('职责不属于此角色')
-            fake = {'family': {}, 'elements': [{'id': 'wire', 'kind': 'wire'}]}
-            family_tasks.validate_routes({'function_blocks': [], 'program': {'wires': [{'id': 'wire', 'config': {'invoke_profiles': {
-                'effect': {'arguments': {'family_tasks': {'value': {key: {**duty, 'role': body['role_key']}}}}}}}}]}}, fake)
+        refs = body['duties']
+        if any(not isinstance(ref, str) or not ref.startswith('template_') for ref in refs) or len(set(refs)) != len(refs):
+            raise TemplateError('角色职责必须为有序且唯一的模板 ID')
         return template
 
     def editor(self):
         return {'fields': [{'name': name, 'type': 'json', 'label': label} for name, label in (
-            ('resident', '节点配置'), ('memories', '分层记忆'), ('duties', '职责与触发提示词'))]}
+            ('resident', '节点配置'), ('memories', '分层记忆'), ('duties', '职责模板引用'))]}
 
     def editor_graph(self, template):
         return project(template)

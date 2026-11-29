@@ -13,7 +13,14 @@ def capture(lineage, block):
     review = capture_review(lineage, block, template_id=template_id("family_review"),
                             install_recipe=install_review, normalize=_normalize_lineage_payload)
     if review is not None:
-        return review
+        from .family_duty_sources import definitions
+        source=next(row for row in definitions() if row['builtin_key']=='family_review')
+        body=source['body']
+        body['duty']['description']=review['description']
+        body['duty']['memory']['prompt']=review['body']['guide']
+        body['organization']['prompt']=review['body']['prompt']
+        source['parameters'][0]['default']=review['body']['interval_seconds']
+        return {**review,'kind':'structure','body':body,'parameters':source['parameters']}
     nodes = {item["id"]: item for item in lineage.get("nodes", [])}
     components = {item["id"]: item for item in lineage["program"]["components"]}
     wires = {item["id"]: item for item in lineage["program"]["wires"]}

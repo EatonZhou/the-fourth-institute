@@ -21,8 +21,14 @@ def duties(body, role):
     return [b for b in body['function_blocks'] if b['id'] in ids]
 
 
+def organization_duties(body, parent):
+    ids=set(parent['family'].get('duty_bindings',{}).values())
+    return [block for block in body['function_blocks'] if block['id'] in ids]
+
+
 def elements(body, parent):
-    return [e for role in role_blocks(body, parent) for block in [role, *duties(body, role)] for e in block['elements']]
+    scopes=[block for role in role_blocks(body,parent) for block in [role,*duties(body,role)]]
+    return [e for block in [*scopes,*organization_duties(body,parent)] for e in block['elements']]
 
 
 def owner(key):

@@ -154,8 +154,10 @@ DECLARATIONS = (
     _d(
         "DeleteTemplate",
         FIXED,
-        "删除模板，已有 Function Block 保留。",
-        (R("template_id", description="要删除的模板"),),
+        "删除模板，已有 Function Block 保留。有引用时须确认引用方的完整 ID 列表。",
+        (R("template_id", description="要删除的模板"),
+         P("confirmed_reference_ids", "array", "已阅读并确认的引用模板 ID 列表（GetTemplate.template.referenced_by）",
+           items={"type":"string"})),
         (R("template_id", description="被删除的模板"),),
         mutates=True,
     ),
@@ -169,7 +171,7 @@ DECLARATIONS = (
     ),
     _d("ApplyTemplate", ON_LINEAGE, "向当前 Lineage 施加模板。", APPLY_TEMPLATE_ARGS, APPLY_TEMPLATE_RESULT, mutates=True, target="lineage_id"),
     _d("GetTemplateApplyPreview", ON_LINEAGE,
-       "预览结构（structure）、角色（role）和 Family 回顾职责（family_duty）模板的匹配与拟变更。",
+       "预览结构（含组织相对职责）、角色与 Family 模板的匹配与拟变更。",
        APPLY_TEMPLATE_ARGS,
        (*APPLY_TEMPLATE_RESULT, R("preview", "array", "每一目标的匹配与预计修改")), target="lineage_id"),
 )

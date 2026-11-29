@@ -70,16 +70,10 @@ def definitions():
             },
         }
 
-    from ..family_tasks import defaults
-    review = defaults("notify_periodic_review")["review"]
+    from . import family_duty_sources
     from . import role_recipes as role
     templates = [
-        {
-            "builtin_key": "family_review", "kind": "family_duty", "category": "structure",
-            "title": "周期组织回顾", "description": "施加到普通 Family 的 Steward，独立管理回顾周期与指南，可编辑、撤下和再安装。",
-            "targets": ["resident"], "parameters": [],
-            "body": {"interval_seconds": 86400, "guide": review["guide"], "prompt": review["prompt"]},
-        },
+        *family_duty_sources.definitions(),
         {
             "builtin_key": "workshop_assistant",
             "kind": "structure", "category": "structure", "title": "工坊助手",
@@ -98,9 +92,7 @@ def definitions():
             "parameters": [],
             "body": {
                 "role_templates": role.references(),
-                "goal": "",
-                "route_threshold": 60,
-                "review_interval_seconds": 86400,
+                "duty_templates": family_duty_sources.references("organization"),
             },
         },
         {

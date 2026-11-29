@@ -360,7 +360,7 @@
   z-index: 8;
   pointer-events: auto;
   opacity: 1;
-  visibility: visible;
+  visibility: inherit;
 }
 
 .hatgPort.packet { --hatg-port-tone: var(--hatg-program-route-color); }

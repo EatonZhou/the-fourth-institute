@@ -7,7 +7,7 @@ from . import facade_members, family_chat_storage
 ROLES = ("member", "facade", "router", "steward")
 COLUMNS = {
     **family_chat_storage.COLUMNS,
-    "families": ("family_id", "lineage_id", "title", "goal", "previous_leader_id", "deleted_at", "human_familizer_id", "route_threshold", "review_interval_seconds", "lineage_scope", "resource_id", "created_at", "updated_at", "personal_ama_id", "history_before", "history_before_ordinal", "auto_migrate", "auto_migrate_priority", "independent_duties", "role_bindings"),
+    "families": ("family_id", "lineage_id", "title", "goal", "previous_leader_id", "deleted_at", "human_familizer_id", "route_threshold", "review_interval_seconds", "lineage_scope", "resource_id", "created_at", "updated_at", "personal_ama_id", "history_before", "history_before_ordinal", "auto_migrate", "auto_migrate_priority", "independent_duties", "role_bindings", "duty_bindings"),
     "family_residents": ("family_id", "resident_id", "role"),
     "facade_members": ("facade_id", "member_id"),
 }
@@ -29,6 +29,7 @@ def ensure_duty_schema(connection: Any) -> None:
         ("families", {
             "independent_duties": "TEXT[] NOT NULL DEFAULT '{}'",
             "role_bindings": "JSONB NOT NULL DEFAULT '{}'::jsonb",
+            "duty_bindings": "JSONB",
         }),
     ):
         additions = [
@@ -56,7 +57,8 @@ def create_schema(connection: Any) -> None:
         history_before_ordinal BIGINT NOT NULL DEFAULT 0,
         auto_migrate BOOLEAN NOT NULL DEFAULT TRUE,
         auto_migrate_priority TEXT[] NOT NULL DEFAULT '{}',
-        independent_duties TEXT[] NOT NULL DEFAULT '{}', role_bindings JSONB NOT NULL DEFAULT '{}'::jsonb)
+        independent_duties TEXT[] NOT NULL DEFAULT '{}', role_bindings JSONB NOT NULL DEFAULT '{}'::jsonb,
+        duty_bindings JSONB)
     """)
     connection.execute("CREATE INDEX families_lineage_idx ON families(lineage_id) WHERE deleted_at IS NULL")
     connection.execute("CREATE UNIQUE INDEX family_lineage_scope ON families(lineage_id) WHERE lineage_scope AND deleted_at IS NULL")
@@ -114,9 +116,10 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
             (family_id,lineage_id,family["title"],family.get("goal", ""),family.get("previous_leader_id", ""),
              family.get("human_familizer_id", ""),family.get("route_threshold", 60),family.get("review_interval_seconds", 86400),
              family.get("lineage_scope", False),resource_id,block.get("created_at") or now,now))
-        connection.execute("""UPDATE families SET personal_ama_id=%s,history_before=%s,history_before_ordinal=%s,independent_duties=%s,role_bindings=%s
+        connection.execute("""UPDATE families SET personal_ama_id=%s,history_before=%s,history_before_ordinal=%s,independent_duties=%s,role_bindings=%s,duty_bindings=%s
             WHERE family_id=%s""", (family.get("personal_ama_id", ""), family.get("history_before", ""),
-                                     family.get("history_before_ordinal", 0), family.get("independent_duties", []), json_text(family.get('role_bindings', {})), family_id))
+                                     family.get("history_before_ordinal", 0), family.get("independent_duties", []), json_text(family.get('role_bindings', {})),
+                                     json_text(family['duty_bindings']) if 'duty_bindings' in family else None, family_id))
         roster = [(rid, "member") for rid in family.get("members", [])]
         roster.extend((family[role], role) for role in ROLES[1:] if family.get(role))
         if family.get("facade"):
@@ -152,6 +155,10 @@ def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
                                  if key not in {"family_id", "lineage_id", "deleted_at", "created_at", "updated_at", "auto_migrate", "auto_migrate_priority"}} for row in rows}
     for family in families.values():
         family['role_bindings'] = json_value(family['role_bindings'])
+        if family['duty_bindings'] is None:
+            family.pop('duty_bindings')
+        else:
+            family['duty_bindings']=json_value(family['duty_bindings'])
         family.update(members=[], facade="", steward="", router="")
     if families:
         # The lifecycle creation receipt is the durable identity of the phone

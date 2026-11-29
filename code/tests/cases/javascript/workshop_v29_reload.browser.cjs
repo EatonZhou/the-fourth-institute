@@ -21,7 +21,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   const boot=async()=>{await page.waitForFunction(()=>window.bootDone||window.bootError);assert.equal(await page.evaluate(()=>window.bootError),undefined);};
   await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await boot();
   const id=await page.evaluate(async()=>{const router=(await execute('ListTemplates')).templates.find(t=>t.builtin_key==='family_role_router');const opened=await PortalTemplateWorkshopLoader.openInWorkbench(cards,{template_id:router.template_id},'source');await cards.getPanel(opened.instanceId).ready;return opened.instanceId;});
-  const root=page.locator(`[data-portal-workbench-panel="${id}"]`);await root.locator('[data-recipe-expand]').click();
+  const root=page.locator(`[data-portal-workbench-panel="${id}"]`);
   const node=root.locator('[data-node-id="router_resident"]');const b=await node.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2+30,b.y+b.height/2+30,{steps:10});await page.mouse.up();
   const before=await page.evaluate(id=>cards.getPanel(id).snapshot(),id);
   assert.ok(Object.values(before.graphViews).some(s=>s.positions.router_resident));assert.equal(before.dirty,false);

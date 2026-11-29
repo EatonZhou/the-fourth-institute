@@ -338,9 +338,9 @@ def _prepare_selection(body: dict, members: list[str]) -> str:
 
 
 def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title: str = "", goal: str = "",
-             load_body: Callable[[], Mapping],
+             load_template: Callable[[], Mapping],
              parameters: Mapping | None = None, placement_request: dict | None = None,
-             resident_settings: Mapping | None = None, template_id: str = TEMPLATE_ID, scope: str = "selection",
+             resident_settings: Mapping | None = None, scope: str = "selection",
              personal_ama_id: str = "") -> dict:
     lineage = _read(lineage_id, actor)
     if scope not in {"selection", "lineage"}:
@@ -365,15 +365,26 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
         raise TemplateError("Familize 至少需要 1 个 Resident")
     # The entry point supplies the recipe. Resolve it only after admission and
     # the existing-Lineage-Family return; per-application choices remain last.
-    defaults = copy.deepcopy(dict(load_body()))
+    template = load_template()
+    template_id = template['template_id']
+    defaults = copy.deepcopy(dict(template['body']))
     from . import role_recipes
+    from .family_duty_sources import family_choices, resolve_organization, validate_composition
+    duty_refs = defaults.pop('duty_templates', [])
+    organization = resolve_organization(duty_refs) if not personal_ama_id else []
     role_sources = role_recipes.resolve(defaults.pop('role_templates', {})) if not personal_ama_id else {}
+    if role_sources or organization:
+        validate_composition(role_sources,organization)
     defaults.pop('role_templates', None)
     settings = _resident_settings(defaults.pop("resident_settings", None), resident_settings)
     settings = _resident_settings({key: source['body']['resident'] for key, source in role_sources.items()}, settings)
     choices = {**defaults, **dict(parameters or {})}
     choices.pop('role_templates', None)
+    choices.pop('duty_templates',None)
     tasks = choices.pop("tasks", {})
+    effective,duty_arguments=family_choices(choices,role_sources,organization)
+    stored_parameters=choices.pop('duty_parameters',{})
+    choices=effective
     from . import family_graph
     family_graph.generate({**choices, "tasks": tasks})  # Validate before creating any roles.
     values = _values({**choices, **({"goal": goal} if goal else {})})
@@ -389,7 +400,8 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
                            creation_key=f"personal-assistant:{personal_ama_id}:{role}" if personal_ama_id else "",
                            follow_default_backend=bool(personal_ama_id))
              for role in ("facade", "steward", "router")}
-    authored_layout = family_graph.placement({**values, 'tasks': tasks, 'role_templates': {
+    authored_layout = family_graph.placement({**values, 'tasks': tasks, 'duty_templates':duty_refs,
+        'duty_parameters':stored_parameters,'role_templates': {
         key: source['template_id'] for key, source in role_sources.items()}}, placement) if all(placement.get(axis) is not None for axis in ('x', 'y')) else None
     if authored_layout:
         from .. import lineage_lifecycle
@@ -401,6 +413,8 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
     family = {"resource_id": identity_contract.new_id("family"), "title": title, **values, **roles, "members": members, "lineage_scope": scope == "lineage",
               "previous_leader_id": leader if leader in members else "",
               "human_familizer_id": canonical_actor_id(actor) if actor_principal(actor).kind == "user" else ""}
+    if duty_arguments:
+        family['duty_arguments']=duty_arguments
     if personal_ama_id:
         from .. import resident_conversation_stream
         from ..lineage_primitives import now_iso
@@ -432,9 +446,9 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
             parent["elements"].append({"id": block["id"], "kind": "function_block",
                                        "key": "member:" + roles["facade"]})
         family_workflows.update(body, block, actor, collect=True)
-        if role_sources:
+        if role_sources or organization:
             from .. import family_role_composition
-            family_role_composition.assemble(body, block, role_sources, actor)
+            family_role_composition.assemble(body, block, role_sources, actor, organization)
         reconcile_in_body(body, block, actor, installing=True)
         family_graph.apply_tasks(body, block, tasks)
         if authored_layout:
@@ -650,14 +664,22 @@ class FamilizeKind:
 
     def normalize(self, template: dict) -> dict:
         body = dict(template.get("body") or {})
+        duty_refs=body.pop('duty_templates',[])
+        if not isinstance(duty_refs,list) or any(not isinstance(ref,str) for ref in duty_refs) or len(set(duty_refs))!=len(duty_refs):
+            raise TemplateError('组织职责必须有序引用模板 ID')
         refs = body.pop('role_templates', {})
         if not isinstance(refs, dict) or set(refs) - {'router', 'steward'} or any(not isinstance(v, str) for v in refs.values()):
             raise TemplateError('Family role_templates 必须为角色到模板 ID 的引用')
         settings = _validate_resident_settings(body.pop("resident_settings", None))
         tasks = body.pop("tasks", {})
+        duty_parameters=body.pop('duty_parameters',{})
         if refs and tasks:
             raise TemplateError('独立角色的指南与触发提示词请在角色模板编辑；Family 仅保存角色引用')
-        normalized = {**_values(body), "resident_settings": settings, **({'role_templates': refs} if refs else {}), **({"tasks": tasks} if tasks else {})}
+        defaults=_values(body)
+        fields={key:defaults[key] for key in body} if refs else defaults
+        normalized = {**fields, "resident_settings": settings, **({'role_templates': refs} if refs else {}),
+            **({'duty_templates':duty_refs} if duty_refs else {}), **({'duty_parameters':duty_parameters} if duty_parameters else {}),
+            **({"tasks": tasks} if tasks else {})}
         from . import family_graph
         family_graph.generate({**normalized, "tasks": tasks})
         return {**template, "body": normalized}
@@ -665,6 +687,12 @@ class FamilizeKind:
     def editor_graph(self, template):
         from .family_graph import project
         return project(template)
+
+    def preview(self, ctx):
+        from .family_graph import generate
+
+        generate({**ctx.template['body'],**ctx.parameters},resolve_roles=True)
+        return result('预览施加 Family',preview=[{'title':ctx.template['title'],'summary':'复用现有成员并创建三个组织 Resident'}])
 
     def describe(self, template: dict) -> dict:
         settings = _resident_settings(template.get("body", {}).get("resident_settings"))
@@ -688,9 +716,9 @@ class FamilizeKind:
         body = dict(ctx.template.get("body", {}))
         settings = _resident_settings(body.pop("resident_settings", None), ctx.resident_settings)
         return familize(ctx.lineage_id, ids, ctx.actor, title=ctx.title,
-                        load_body=lambda: ctx.template["body"],
+                        load_template=lambda: ctx.template,
                         parameters={**body, **ctx.parameters},
-                        resident_settings=settings, template_id=ctx.template["template_id"],
+                        resident_settings=settings,
                         placement_request={key: ctx.target[key] for key in ("x", "y") if ctx.target.get(key) is not None})
 
 

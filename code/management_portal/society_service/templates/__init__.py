@@ -18,10 +18,9 @@ def create_family(lineage_id, resident_ids, actor, *, template_id=None, **option
 
     if not template_id:
         template_id = familize.TEMPLATE_ID
-    template_id = store.get(template_id)['template_id']
     return familize.familize(
-        lineage_id, resident_ids, actor, template_id=template_id,
-        load_body=lambda: store.get(template_id)["body"], **options,
+        lineage_id, resident_ids, actor,
+        load_template=lambda: store.get(template_id), **options,
     )
 
 
@@ -107,10 +106,10 @@ def update(template_id, changes, actor):
     return get(template_id)
 
 
-def delete(template_id):
+def delete(template_id, confirmed_reference_ids=None):
     from . import store
 
-    store.delete(template_id)
+    store.delete(template_id, confirmed_reference_ids)
     return {"template_id": template_id}
 
 

@@ -111,7 +111,7 @@ def install_review(body, steward, actor, template):
 
 
 def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) -> None:
-    if block['family'].get('role_bindings'):
+    if block['family'].get('role_bindings') or block['family'].get('duty_bindings'):
         family_role_composition.reconcile(body, block, actor, _reconcile_legacy_in_body, installing=installing)
     else:
         _reconcile_legacy_in_body(body, block, actor)
@@ -129,10 +129,9 @@ def _reconcile_legacy_in_body(body: dict, block: dict, actor: str) -> None:
     components, wires = program.setdefault("components", []), program.setdefault("wires", [])
     component_by_id = {c["id"]: c for c in components}
     wire_by_id = {w["id"]: w for w in wires}
-    ids = {}
 
     def put(key, kind, **fields):
-        element_kind = "wire" if kind in {"route", "watch", "route"} else "component"
+        element_kind = "wire" if kind in {"route", "watch", "target", "attach"} else "component"
         old = previous.get(key)
         object_id = old["id"] if old else ("wire" if element_kind == "wire" else kind) + "_" + secrets.token_hex(6)
         collection, index = (wires, wire_by_id) if element_kind == "wire" else (components, component_by_id)
@@ -157,8 +156,33 @@ def _reconcile_legacy_in_body(body: dict, block: dict, actor: str) -> None:
             profile.setdefault("arguments", {})["family_tasks"] = {"value": tasks}
         item.update(fields)
         generated.append({"id": object_id, "kind": element_kind, "key": key})
-        ids[key] = object_id
         return object_id
+
+    if personal:
+        declare_family_program(body, block, put)
+    else:
+        from . import family_duty_sources
+        family_duty_sources.emit(body, block, put)
+    # Roster reconciliation owns only generated structure. Ordinary workflows
+    # retain their objects, contracts and occurrence identities.
+    owned = {e["id"] for e in elements if facts.is_generated(e)}
+    deleted = owned - {e["id"] for e in generated}
+    program["components"] = [c for c in components if c["id"] not in deleted]
+    program["wires"] = [w for w in wires if w["id"] not in deleted and w["source"] not in deleted and w["target"] not in deleted]
+    block["elements"] = [e for e in elements if not facts.is_generated(e)] + generated
+
+
+def declare_family_program(body, block, output):
+    """Declare builtin recipe data. Ordinary runtime assembly consumes the templates."""
+    family = block['family']
+    personal = bool(family.get('personal_ama_id'))
+    members, facade, steward, router = (family[k] for k in ('members', 'facade', 'steward', 'router'))
+    ids = {}
+
+    def put(key, kind, **fields):
+        identity = output(key, kind, **fields)
+        ids[key] = identity
+        return identity
 
     def notify(key, source):
         effect = put(key + "_task", "effect", title="派发 Family 工作", config={"script":
@@ -278,10 +302,3 @@ def _reconcile_legacy_in_body(body: dict, block: dict, actor: str) -> None:
     for key, source in (("check_role_intake", intake), ("recheck_role_availability", timer)):
         put(key, "route", source=source, target=availability, config={"invoke_profiles": {"effect": {"arguments": {
             "facade": {"value": facade}, "roles": {"value": [router, steward]}}}}})
-    # Roster reconciliation owns only generated structure. Ordinary workflows
-    # retain their objects, contracts and occurrence identities.
-    owned = {e["id"] for e in elements if facts.is_generated(e)}
-    deleted = owned - {e["id"] for e in generated}
-    program["components"] = [c for c in components if c["id"] not in deleted]
-    program["wires"] = [w for w in wires if w["id"] not in deleted and w["source"] not in deleted and w["target"] not in deleted]
-    block["elements"] = [e for e in elements if not facts.is_generated(e)] + generated

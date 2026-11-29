@@ -63,6 +63,16 @@
       bodyPage.querySelectorAll('[data-body-field]').forEach(input => {
         draft.body[input.dataset.bodyField] = readField(input, input.dataset.fieldType || 'text');
       });
+      if(draft.body.organization){
+        for(const input of parametersPage.querySelectorAll('[data-own-duty]')){
+          const key=input.dataset.ownDuty;
+          if(key==='description')draft.body.duty.description=input.value;
+          if(key==='prompt')draft.body.organization.prompt=input.value;
+          if(key==='guide' && (input.value || draft.body.duty.memory)){
+            draft.body.duty.memory={level:'on_demand',prompt:input.value};
+          }
+        }
+      }
       bodyPage.querySelectorAll('[data-row-field]').forEach(input => {
         const row = input.closest('[data-structure-row]');
         const list = row.closest('[data-structure-list]').dataset.structureList;

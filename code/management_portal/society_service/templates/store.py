@@ -22,22 +22,15 @@ def ensure_builtins():
         installed = {
             row["builtin_key"] for row in read_rows(connection, "installed_builtins")
         }
-        for raw in definitions():
+        builtins = definitions()
+        from .duty_reference_migration import migrate
+        migrate(connection, rows, installed, builtins)
+        for raw in builtins:
             template = normalize(raw)
             key = raw["builtin_key"]
             template_id = raw["template_id"]
             source = content_hash(template)
             previous = rows.get(template_id)
-            if key == 'family_role_steward' and previous is not None:
-                marker = 'family_role_steward:info_forward'
-                if marker not in installed:
-                    connection.execute('INSERT INTO installed_builtins(builtin_key,installed_at) VALUES (%s,%s)', (marker, now()))
-                    if previous['builtin_source'] != content_hash(previous):
-                        from .role_recipes import add_info_forward
-                        updated=add_info_forward(previous['body'],template['body'])
-                        if updated != previous['body']:
-                            previous={**previous,'body':updated,'version':previous['version']+1,'updated_at':now(),'updated_by':'portal'}
-                            rows[template_id]=previous
             if key not in installed:
                 connection.execute(
                     "INSERT INTO installed_builtins(builtin_key,installed_at) VALUES (%s,%s)",
@@ -121,6 +114,13 @@ def save(template, actor, *, template_id=None, transform=None, reviewed_effect_i
             raise KeyError(template_id)
         if transform:
             template = transform(deepcopy(previous))
+        if template['kind']=='role':
+            from .role_recipes import duties
+            try:
+                duties(template['body'],rows.__getitem__)
+            except KeyError as error:
+                from .registry import TemplateError
+                raise TemplateError('引用的职责模板不存在') from error
         reconcile(
             template_items(template), template_items(previous), actor,
             key='key', reviewed_effect_id=reviewed_effect_id,
@@ -144,10 +144,29 @@ def save(template, actor, *, template_id=None, transform=None, reviewed_effect_i
         return value
 
 
-def delete(template_id):
+def _references(connection, template_id):
+    return sorted(({'template_id':row['template_id'],'title':row['title']}
+        for row in read_rows(connection,'templates')
+        if (row['kind']=='role' and template_id in row['body']['duties'])
+        or (row['kind']=='familize' and (template_id in row['body'].get('duty_templates',[])
+                                        or template_id in row['body'].get('role_templates',{}).values()))),
+        key=lambda row:row['template_id'])
+
+
+def references(template_id):
+    with database().read() as connection:
+        return _references(connection,template_id)
+
+
+def delete(template_id, confirmed_reference_ids=None):
+    from .registry import TemplateError
+
     ensure_builtins()
     with database().transaction("templates") as connection:
         template_id = resolve_id(connection, template_id)
+        refs=_references(connection,template_id)
+        if {row['template_id'] for row in refs} != set(confirmed_reference_ids or []):
+            raise TemplateError('请确认这些引用模板：'+'、'.join(f"{row['title']} ({row['template_id']})" for row in refs))
         if not connection.execute(
             "DELETE FROM templates WHERE template_id=%s RETURNING template_id",
             (template_id,),

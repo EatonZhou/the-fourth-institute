@@ -6,7 +6,7 @@ Only recipe fields are saved; platform-owned wiring has a single runtime owner.
 from copy import deepcopy
 
 from . import role_recipes
-from .family_reconcile import install_review, reconcile_in_body, values as family_values
+from .family_reconcile import reconcile_in_body, values as family_values
 from .presentation import annotate, task_entries
 from .registry import TemplateError
 from .. import family_tasks
@@ -48,15 +48,20 @@ def apply_tasks(body, block, tasks):
 def generate(recipe, *, resolve_roles=False):
     roles = {key: 'resident_' + str(index).zfill(12)
              for index, key in enumerate(('facade', 'steward', 'router', 'member'), 1)}
-    values = {key: value for key, value in recipe.items() if key not in {'tasks', 'resident_settings', 'role_templates'}}
+    from .family_duty_sources import family_choices, resolve_organization, validate_composition
+    sources=role_recipes.resolve(recipe.get('role_templates',{})) if resolve_roles else {}
+    organization=resolve_organization(recipe.get('duty_templates',[])) if resolve_roles else []
+    values,duty_arguments=family_choices(recipe if resolve_roles else {**recipe,'duty_parameters':{}},sources,organization)
     block = {'id': 'fbi_000000000001', 'title': 'Family', 'elements': [],
              'family': {**family_values(values), **roles, 'title': 'Family', 'members': [roles['member']]}}
     body = {'lineage_id': 'lineage_000000000001', 'nodes': [{'id': rid} for rid in roles.values()],
             'function_blocks': [block], 'program': {'components': [], 'wires': []}}
     reconcile_in_body(body, block, 'template-preview')
-    if resolve_roles and recipe.get('role_templates'):
+    if sources or organization:
         from .. import family_role_composition
-        family_role_composition.assemble(body, block, role_recipes.resolve(recipe['role_templates']), 'template-preview')
+        block['family']['duty_arguments']=duty_arguments
+        validate_composition(sources,organization)
+        family_role_composition.assemble(body, block, sources, 'template-preview', organization)
         reconcile_in_body(body, block, 'template-preview', installing=True)
     apply_tasks(body, block, recipe.get('tasks', {}))
     return body, block, roles
@@ -90,17 +95,12 @@ def place_generated(body, block, layout):
 
 
 def project(template):
-    duty = template['kind'] == 'family_duty'
-    body, parent, roles = generate({} if duty else template['body'], resolve_roles=not duty)
-    block = parent
-    if duty:
-        block = install_review(body, roles['steward'], 'template-preview',
-                               {**template, 'template_id': template.get('template_id', '')})
+    body, parent, roles = generate(template['body'], resolve_roles=True)
     from .. import family_roles
-    scopes = [block] if duty else [parent, *family_roles.role_blocks(body, parent)]
-    for role in family_roles.role_blocks(body, parent):
-        scopes.extend(family_roles.duties(body, role))
-    return project_body(body, parent, roles, scopes, duty=duty, source=template)
+    scopes = [parent, *family_roles.role_blocks(body,parent), *family_roles.organization_duties(body,parent)]
+    for role in family_roles.role_blocks(body,parent):
+        scopes.extend(family_roles.duties(body,role))
+    return project_body(body,parent,roles,scopes,source=template)
 
 
 def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source=None):
@@ -117,6 +117,8 @@ def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source
     wires = [w for w in body['program']['wires'] if w['id'] in owned]
     # Include referenced external nodes (e.g. the shared completion signal).
     visible = owned | {w[end] for w in wires for end in ('source', 'target')}
+    if role_key == 'steward':
+        visible.update(identity for identity,key in keys.items() if key in {'router','route_relay'})
 
     def local(value):
         if isinstance(value, dict):
@@ -138,8 +140,20 @@ def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source
         controls = {'periodic_review': [{'field': 'interval_seconds'}],
                     'notify_periodic_review': [{'field': 'guide'}, {'field': 'prompt'}]}
     else:
-        controls = {'periodic_review': [{'field': 'review_interval_seconds'}],
-                    'relay': [{'field': 'route_threshold'}], 'route': [{'field': 'goal'}]}
+        if source and source['kind']=='familize' and source['body'].get('role_templates'):
+            controls = {
+                local:[{'parameter_duty':task,'field':name,'label':label,'type':kind,'value':value}]
+                for local,task,name,label,kind,value in (
+                    ('periodic_review','review','review_interval_seconds','回顾间隔（秒）','integer',parent['family']['review_interval_seconds']),
+                    ('relay','route','route_threshold','低置信度阈值','integer',parent['family']['route_threshold']),
+                    ('route','route','goal','路由目标','text',parent['family']['goal']),
+                    ('member_queue','queue','queue_length_threshold','队列积压阈值','integer',
+                     parent['family'].get('duty_arguments',{}).get('queue',{}).get('queue_length_threshold',1)),
+                )
+            }
+        else:
+            controls = {'periodic_review': [{'field': 'review_interval_seconds'}],
+                        'relay': [{'field': 'route_threshold'}], 'route': [{'field': 'goal'}]}
         for wire, trigger, task in task_entries(body, block):
             controls.setdefault(keys[wire['id']], []).extend(
                 {'task': trigger, 'field': field, 'label': task['title'] + ' · ' + label, 'value': task[field]}
@@ -149,7 +163,7 @@ def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source
         if scope.get('role'):
             descendants = {e['id'] for child in scopes if child['id'] in scope['role']['duties'].values() for e in child['elements']}
             groups.append({'key': keys.get(scope['id'], scope['id']), 'title': scope['title'],
-                'members': [keys[e] for e in owned & (descendants | {r['id'] for r in scope['elements']}) if e in keys],
+                'members': sorted(keys[e] for e in owned & (descendants | {r['id'] for r in scope['elements']}) if e in keys),
                 'resident': scope['role']['key'] + '_resident'})
     projection = {'body': {
         'roles': [{'key': role + '_resident', 'from': ('target' if role == role_key else 'lineage_leader') if role_key else ('target' if role == ('steward' if duty else 'member') else 'new'),

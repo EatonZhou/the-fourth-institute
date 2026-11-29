@@ -364,7 +364,11 @@ class StructureKind:
             raise TemplateError("角色不能引用已有元素")
         found = {item["key"]: item for item in body["match"]}
         kept = {key for key, item in found.items() if item["op"] != "delete"}
-        endpoints = role_keys | {item["key"] for item in body["components"]} | kept
+        relative = set()
+        if "organization" in body:
+            from .family_duty_sources import validate
+            relative = validate(body)
+        endpoints = role_keys | {item["key"] for item in body["components"]} | kept | relative
         for wire in body["wires"]:
             if (
                 wire.get("source") not in endpoints
@@ -439,6 +443,8 @@ class StructureKind:
             )
             for spec in template["parameters"]
         }
+        if relative or "organization" in body:
+            return template
         _preflight(
             ApplyContext(
                 "lineage_000000000001", template, samples, {}, "", template["title"]
@@ -586,6 +592,9 @@ class StructureKind:
         return plans
 
     def preview(self, ctx):
+        if "organization" in ctx.template["body"]:
+            from .family_duty_sources import standalone
+            return standalone(ctx,dry_run=True)
         """What applying would find, delete, update and create, without changing anything."""
         body = ctx.template["body"]
         lineage, info, targets, leader = self._targets(ctx)
@@ -633,6 +642,9 @@ class StructureKind:
         return result("预览施加结果。", preview=entries)
 
     def apply(self, ctx):
+        if "organization" in ctx.template["body"]:
+            from .family_duty_sources import standalone
+            return standalone(ctx,dry_run=False)
         from .. import function_block_domain
         from . import structure_layout
 

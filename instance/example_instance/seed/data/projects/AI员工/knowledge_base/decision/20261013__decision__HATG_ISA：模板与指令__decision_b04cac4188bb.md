@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 61
+  number: 63
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-11-29T06:49:34Z"
+  updated_at: "2026-11-29T17:37:59Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_021703e3659a"
 importance: 8
 ai_generated: false
 links:
@@ -244,7 +244,7 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 - **Save 与 Save As**：Save 把草稿存回当前模板，新模板第一次 Save 走 `CreateTemplate`，之后走 `UpdateTemplate`。Save As 用当前草稿 `CreateTemplate` 一份新模板并切换过去。内置模板、他人创建的模板与未安装的商店预览快照（独立页地址为 `/template-workshop?store=<store_id>`）不能 Save，按钮不可用，改动用 Save As 存成自己的模板。两者都先用对应的创建或更新预览校验，服务端错误显示在页面上。保存只写入本人的模板，与发布到商店是两个动作。“从未保存”与“相对当前编辑基线有变化”分开：编辑器初始化完成后建立基线，未操作的新模板、已有／内置模板及商店预览直接关闭不提示；查看节点、缩放、平移和自动校验不构成修改。正文、参数、图结构及需持久保存的位置变化受保护，撤回原值恢复干净。Save／Save As 成功更新基线，失败、无效草稿及助手交回的实际新修改保持保护；关闭、离开页面和模板切换使用同一草稿状态。
 - **画布**：结构模板用图视图铺满卡片，打开时以可读比例适配节点，默认不超过 100%，保留约 60% 的下限并可平移浏览；目标、Lineage Leader 与已有元素等施加绑定位置灰显。选中节点或连线时弹出浮动检查器。原语 Event、Effect、Loop、Filter、Selector、Reducer、Seed 在标题行下方、画布上方横排，图标和默认配置来自现有 manifest；绑定空位（目标、Leader、新建、Fork、已有元素）放上方独立小组，不作为左栏角色模板。单击顶部按钮插入，支持拖放；左栏模板拖入时复制其元素，key 与参数冲突自动改名。不支持组合的模板仍在目录中，拖入明确反馈且不改变草稿。配方图按编辑能力禁用原语插入。窄面板顶部横向滚动，Save 与画布保持可见。沿用 Portal 默认／暗色及 liquid-glass 主题变量，并在减少透明或无模糊能力时使用可读的实色表面，不强制切换用户主题。
 - **自动计算**：结构模板的分组固定为 structure，`targets` 由图决定：有 `from: target` 角色时为 resident，否则有已有元素时为 selection，都没有时为 canvas。页面不再提供分组和目标范围的选择。说明、参数与施加预览沿用同一草稿控件，放入本工坊范围的 Menu 风格“模板信息”卡，取消底部重复面板与留白。左侧模板卡单击切换，双击等待同一次受保护切换完成后打开信息；取消切换不打开错误资源，迟到加载不得覆盖新选择或新编辑，不重复确认或请求。当前稿标题旁始终提供模板信息入口，未保存新稿不伪造目录卡。信息开合不编辑正文，字段修改共用 Undo/Redo、校验、Save/Save As 与保存失败保护，权限、内置／商店预览及职责实例记忆边界不变。HATG 工具箱的拿起／双击语义不变。
-- **配方图**：familize 与 family_duty 通过各自施加时使用的图生成器提供 `editor.graph`，包含本地角色／组件／连线与可编辑字段映射。它是派生视图，不写入模板正文、不创建运行对象；成员以按施加名册展开的绑定位置显示。选中元素可修改其配方字段和任务指南，并查看实际配置；平台维护的结构与脚本不能在配方图中自由增删。职责实例工坊仍按实例归属编辑。`GetTemplate`、保存结果及预览 返回该图，`ListTemplates` 只返回轻量编辑说明。
+- **配方图**：familize 与 role 根据所引用职责的实际组装结构提供 `editor.graph`。组织相对职责通过 structure 编辑自身原语。配方图由实际结构派生，视图状态独立保留。
 - **其他模块**：prompt、explore、script 保留对应的正文、字段或脚本编辑器；没有持久 HATG 结构的模板不生成虚构节点。
 
 草稿历史与 dirty 使用同一编辑内容：图／列表／JSON、Inspector、元数据、参数、结构及位置、助手草稿接收共用撤销／重做。一次拖动为一步，连续文本输入合并；撤销后新编辑清除 redo，切换资源重置历史。Save 成功更新比较基线但不把服务端保存当作可撤销动作；本地撤销到已保存内容时恢复干净，Save As 切到新资源。无效 JSON 原文和失败草稿保留并受关闭保护，可通过本地历史恢复；视图、折叠、缩放和平移、浮层不是内容变更。删除已保存模板、恢复内置、Effect 确认和消息发送不作为可逆服务端操作。职责实例复用本地历史机制，仍由自己的 revision、预览和保存流程提交。
@@ -287,7 +287,7 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 
 模板商店由工具箱抽屉顶部的商店图标打开，以 `PortalOverlay` 轻量弹层承载，不单列全站页面或顶部导航入口。样式表 `template_store.css` 独立维护，弹层根节点带 `data-store-skin="default"`，保留替换商店主题皮肤（如像素风商店界面）的扩展点。
 
-弹层顶栏提供搜索框（匹配标题、说明与发布者）和分组切换：全部、职责（`duty`，不新建 Resident 的 `structure` 与 `family_duty`）、角色（`role`）、组织（`organization`，`familize` 及新建／Fork Resident 的 `structure`）、交办（`task`，对应 `prompt`、`explore`、`script`）。卡片网格展示与工具箱同构的静态缩略图、标题、发布者、版本号及当前用户的状态标签（本人发布、已安装、可更新、已改本地）；右侧详情区展示完整说明、版本说明、参数列表，以及施加该模板会调用的 HATG 指令标签（`instructions_used`，解析模块动作与内嵌 Effect DSL 调用）。在详情区可直接安装、更新、下架，或在模板工坊中打开查看（已安装时打开本地副本，未安装时打开商店快照预览）。
+弹层顶栏提供搜索框（匹配标题、说明与发布者）和分组切换：全部、职责（`duty`，不新建 Resident 的 `structure`）、角色（`role`）、组织（`organization`，`familize` 及新建／Fork Resident 的 `structure`）、交办（`task`，对应 `prompt`、`explore`、`script`）。卡片网格展示与工具箱同构的静态缩略图、标题、发布者、版本号及当前用户的状态标签（本人发布、已安装、可更新、已改本地）；右侧详情区展示完整说明、版本说明、参数列表，以及施加该模板会调用的 HATG 指令标签（`instructions_used`，解析模块动作与内嵌 Effect DSL 调用）。在详情区可直接安装、更新、下架，或在模板工坊中打开查看（已安装时打开本地副本，未安装时打开商店快照预览）。
 
 发布与安装以快照隔离个人编辑与全站共享：
 
@@ -471,11 +471,11 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 
 ## Family 回顾职责配方
 
-family_duty 模块属于“职责”分组，当前提供内置“周期组织回顾”。目标仅为一个普通 Family 的 Steward；body 为 interval_seconds（正整数秒）、guide 与 prompt（各 1–20000 字，prompt 保留 ${facts}，仅允许 facts、guide_path、guide_version 占位符）。模板不保存 Family、Steward 或共享事件的具体身份，施加时从目标解析；个人 AMA Family 与重复安装拒绝。
+周期组织回顾与 Steward 的 review 共用同一职责模板 ID，采用结构模板的组织相对绑定，施加时从普通 Family 的 Steward 解析组织。相同职责实例互斥。
 
 `GetTemplateApplyPreview` 使用同一安装及图校验路径，不改变定义。首次施加接管原回顾结构，后续撤下、再安装沿用职责生命周期；持久的 independent_duties 标记阻止 Family 同步重新生成。共享成员完成事件仍属 Family，职责工坊可编辑自己的组件与连线。既有任务的原请求身份、业务活动及空闲门控不变。
 
-CreateTemplate.from_selection 选择这条职责时生成 family_duty 配方，可通过工坊修改周期、指南和触发提示词，另存、发布商店、安装后用于另一 Family。任意自定义结构、Effect 脚本或附加职责记忆不静默省略：目前超出该配方可复用范围时明确拒绝导出，实例编辑仍保留。
+从选区另存回顾职责时生成结构模板。工坊支持修改参数、指南和触发提示词，另存、发布和安装。导出校验保留，无法表达的实例自定义结构明确拒绝。
 
 ## Router／Steward 角色样例与 Family 引用
 
@@ -497,7 +497,7 @@ Router／Steward 接口保持原协议：target 仅本层直属成员或本 Fami
 
 职责层呈现真实原语及连线；角色/组织层以模板实际拥有的 Resident 和必需接口呈现，内部职责由 Resident Menu 逐项进入局部图。单角色展开后，在图上该 Resident 边界提供收起控件；Menu 的展开／收起文案和状态来自同一面板展开集合。工具栏支持全部展开／全部收起，并以 mixed 状态反映部分展开。角色之间和多面板互不串状态；展开、收起、局部图与相机都只是视图，不 dirty、不进入正文历史。菜单适配当前模板草稿，名称、指南、触发提示词、分层记忆和节点配置沿现有 schema 编辑并进入同一 Undo/Redo/Save/Save As 链；无效 JSON 保留和保护。模板上下文不实例化 live Resident 控制器、不伪造 ID 查询状态、设置或注入预览；会话、运行、Mailbox 与 Harness 禁用。结构配方的拓扑写入能力仍由既有契约决定。每条职责以原可编辑 title 为唯一的一句话说明，描述起因、行动与结果；Router 默认为“门面收到消息后，将消息路由到最合适的成员处”，Steward 逐条按真实行为补齐，Event 短标题仍描述事件。仅更新未定制的内置默认，不猜测重写自定义文字。Resident 悬停和键盘焦点自动展示全部实际职责的一条一句有序清单，过长可滚动，空职责诚实显示空态；鼠标可移入卡片，触屏及菜单有等价入口。清单、Menu、当前草稿与撤销重做同源，不请求虚构 live 数据、不抢节点拖动或双击，多面板隔离。
 
-组织对角色保持源引用。菜单显示职责和记忆来源；修改共享角色经未保存保护进入源模板，或显式另存并改引用。Family Save 不暗中保存角色来源。Router 视图使用 Family 的真实 facade_inbox、router Effect、Router Resident、relay 和 route_relay，按门面事件→Router 选人／直达→转交成员集合呈现。relay 与 route_relay 在展示归属上纳入 Router 路由职责，运行所有权、ID、脚本及单份共享结构保持。Effect 中 DeliverMessage／RelayMessage 等动作以 presentation.interactions 展示为有用途标签的关系，不写入 program.wires，也不构造可执行连线。默认收起视图显示门面单绑定、Router、成员集合，Steward 是有招募／额度／路由复核用途的外部接收方；未用 family／member_done 不补圈。展开时独立显示真实事件节点“门面收到消息”（facade_inbox，resident.message_received），由门面单绑定虚线圈经 watch 关系指向事件，再由原 route 连线进入 Family Router Effect，继续呈现 Router Resident、转交所选成员 Effect 和成员集合。watch 仅为订阅用途的展示关系，不增加运行连线；收起时事件继续归并门面，保持原收起视图与 Family 安装布局。展开显示真实两段 Effect 和中间 Router Resident，支持单角色再收起。预览中的 body.presentation 是派生的归属/绑定/局部图元数据，不是一份独立可写正文，也不改变编译或投递。Router Effect 的 route 调用参数必须包含同一 Family 的 steward，供直达目标不可用／额度不足分支使用；新建、既有角色职责 reconcile 及既有标准定义归一都补齐缺失项，保留既有 ID、脚本和自定义值，不重建已撤下结构。空的旧绑定会导致 DeliverMessage 的 resident_id 为空并被正式指令拒绝；修复只补参数，不改变原请求、取消、续谈、权限或幂等协议。
+组织对角色保持源引用。菜单显示职责和记忆来源；修改共享角色经未保存保护进入源模板，或显式另存并改引用。Family Save 不暗中保存角色来源。Router 视图使用 Family 的真实 facade_inbox、router Effect、Router Resident、relay 和 route_relay，按门面事件→Router 选人／直达→转交成员集合呈现。relay 与 route_relay 在展示归属上纳入 Router 路由职责，运行所有权、ID、脚本及单份共享结构保持。Effect 中 DeliverMessage／RelayMessage 等动作以 presentation.interactions 展示为有用途标签的关系，不写入 program.wires，也不构造可执行连线。默认收起视图显示门面单绑定、Router、成员集合，Steward 是有招募／路由复核用途的外部接收方；未用 family／member_done 不补圈。展开时独立显示真实事件节点“门面收到消息”（facade_inbox，resident.message_received），由门面单绑定虚线圈经 watch 关系指向事件，再由原 route 连线进入 Family Router Effect，继续呈现 Router Resident、转交所选成员 Effect 和成员集合。watch 仅为订阅用途的展示关系，不增加运行连线；收起时事件继续归并门面，保持原收起视图与 Family 安装布局。展开显示真实两段 Effect 和中间 Router Resident，支持单角色再收起。预览中的 body.presentation 是派生的归属/绑定/局部图元数据，不是一份独立可写正文，也不改变编译或投递。Router Effect 的 route 调用参数必须包含同一 Family 的 steward，供直达目标不可用分支使用；新建、既有角色职责 reconcile 及既有标准定义归一都补齐缺失项，保留既有 ID、脚本和自定义值，不重建已撤下结构。空的旧绑定会导致 DeliverMessage 的 resident_id 为空并被正式指令拒绝；修复只补参数，不改变原请求、取消、续谈、权限或幂等协议。
 
 外部虚线圈仅投影模板完整组件／职责实际监听、作用或执行配置显式引用的接口，穿透收起职责和组合；每个可见接口保留使用组件与路径依据，不以 bindings 配置项存在或提示词中提及为依据。未使用安装上下文保留配置但不补节点／假连线，Router 未消费的 member_done 不显示，Steward 的共享事件消费仍保留。真实使用而尚未绑定的端口仍显示，集合保持单个集合端点。目标、成员集合、peer、所属 Family 与共享对象保留稳定 key、类型、方向、单/多和必需性；纯执行参数引用明确标为 reference，不伪称监听输入；不伪装为自有 Resident 或 Lineage Leader。外部占位打开绑定信息；只有实际拥有的 Resident 打开模板 Menu。预览、局部图及拖放共用投影/布局，职责拖出保留原语，角色/组织默认收起。可见目标锚点经同一相机吸附已有 Resident；集合映射真实选择，不创建伪成员；取消无副作用。Family 正式落地位置从同一角色组合投影推导。
 
@@ -518,3 +518,13 @@ Steward 的 organization 仅接 Family 初始化与名册变化。门面告知�
 商店下架权限为发布者或对公共内容有 @admin 的调用者；不能用“非发布者”推断“无管理员权限”。方案若授予全员公共内容管理权，一般用户同样具有该操作；收窄方案中没有对应权限者不显示下架。发布者显示公开名称，ID 继续作为协议归属；搜索无匹配与空分组分别提示，分组显示数量，详情区标注版本说明／模板说明并显示当前选中卡片。
 
 内置定义不等于当前目录可见数量。revision_return 仍是代码定义的“修订回流”模板；用户删除后安装账本保留，普通刷新不自动重建，只有明确 RestoreTemplate 才恢复。不得为消除目录差异擅自恢复已删除条目。
+
+## 职责模板引用与单条 HATG 视图的实现契约
+
+组织相对职责使用带 `body.duty`、`body.organization` 的 `structure`。职责自身保存标题、指南记忆、带 `${facts}` 的触发提示词、可执行原语和参数。绑定包括持有者、组织内相对 Resident 或成员集合、共享对象及跨职责元素。跨职责元素记录持有角色、职责 key 和元素 key，Family 预览与组装验证对象实际存在。成员集合只在应用时解析实际名册。周期组织回顾沿用原 ID，与 Steward 的 review 同源。
+
+角色正文仅保留 Resident 配置、分层记忆和有序职责模板 ID；Family 分别引用角色和组织职责，并可按职责覆写参数。旧 Family 采用现有身份原位记录职责来源，已保存的运行原语与指南保留。Router Effect 的交接声明指向 Steward 的招募、额度复核或路由复核，接收职责持有自己的指南和触发提示词。缺少接收职责时，预览和组装明确报错。
+
+工坊默认把内部原语收进真实持有者。悬停或用键盘聚焦角色后可进入单条职责 HATG 图，路径支持返回、上一条和下一条。交接以实际 Effect 或门面转告入口到接收者的作用线表示，按当前职责呈现外部引用。单条图保存独立相机与整理状态，适配保留 60% 下限。缩放、导航与整理配方视图不写入模板正文。
+
+从角色或 Family 打开的职责使用源模板编辑器。另存并替换引用逐级更新当前路径；内置或他人模板复制为个人可编辑模板。删除存在引用的源模板须确认引用方 ID，已有 Function Block 保留。商店角色快照内含职责快照；安装在一个事务内改写为个人职责 ID，同一商店职责及版本的已有安装会复用。角色预览可直接安装整组，再编辑个人副本。

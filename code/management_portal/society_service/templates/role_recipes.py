@@ -30,37 +30,38 @@ def references():
     return {key: template_id('family_role_' + key) for key in KEYS}
 
 
-def add_info_forward(body, current):
-    """Upgrade the existing builtin source without replacing authored guides."""
-    from .. import family_tasks
-    result=deepcopy(body)
-    if not any(d['key']=='info_forward' for d in result['duties']):
-        result['duties'].append(deepcopy(next(d for d in current['duties'] if d['key']=='info_forward')))
-    org=next((d for d in result['duties'] if d['key']=='organization'),None)
-    if org:
-        preserved=family_tasks.saved_fields('organization',org)
-        default=next(d for d in current['duties'] if d['key']=='organization')
-        for field in ('guide','prompt'):
-            if field not in preserved:org[field]=default[field]
-        if org['title']=='Family 初始化、名册或背景变化时，核对职责分工并完成必要的组织调整':org['title']=default['title']
-    return result
-
-
 def definition(key):
-    from .. import family_tasks
-    duties = []
-    for trigger, (_, owner, title, guide, objective) in family_tasks.TASKS.items():
-        if owner != key or trigger == 'progress':
-            continue
-        duties.append({'key': trigger, 'title': DUTY_TITLES[trigger], 'guide': guide,
-                       'prompt': objective + '\n${facts}\n指南：${guide_path}（${guide_version}）'})
-    order = ['route'] if key == 'router' else ['queue','summary','review','organization','info_forward','recruit','route_review','recovery','quota']
-    duties.sort(key=lambda d: order.index(d['key']))
+    from .family_duty_sources import references as duty_references
     identity = ('为当前原请求选择承接者；只按需读取候选资料，不执行业务正文。' if key == 'router' else
                 '维护所属 Family 的分工、业务成员摘要与故障恢复；不另造原业务请求。')
     return {'role_key': key, 'resident': {},
             'memories': [{'key': 'identity', 'level': 'session', 'prompt': identity}],
-            'duties': duties, 'bindings': ['family', 'facade', 'members', 'peer', 'member_done']}
+            'duties': duty_references(key)}
+
+
+def duties(body, lookup=get_persisted):
+    from .values import parameters
+
+    snapshots = body.get('duty_snapshots', {})
+    result, tasks = [], set()
+    for identity in body['duties']:
+        try:
+            item = snapshots.get(identity) or lookup(identity)
+        except KeyError as error:
+            raise TemplateError('引用的职责模板不存在：'+identity) from error
+        structure = item['body']
+        owner = structure.get('organization', {})
+        task = owner.get('task')
+        if item['kind'] != 'structure' or owner.get('holder') != body['role_key'] or task in tasks:
+            raise TemplateError('角色引用的职责须属于该持有者，且场景唯一')
+        tasks.add(task)
+        result.append({'key': task, 'title': structure['duty']['description'],
+                       'guide': structure['duty'].get('memory', {}).get('prompt', ''),
+                       'prompt': owner['prompt'], 'template_id':identity,
+                       'version':item['version'], 'structure':deepcopy(structure),
+                       'parameter_specs':deepcopy(item['parameters']),
+                       'arguments':parameters(item['parameters'],None)})
+    return result
 
 
 def resolve(refs):
@@ -68,7 +69,10 @@ def resolve(refs):
         raise TemplateError('Family 仅接受 Router 和 Steward 角色引用')
     resolved = {}
     for key, identity in refs.items():
-        item = get_persisted(identity)
+        try:
+            item = get_persisted(identity)
+        except KeyError as error:
+            raise TemplateError('引用的角色模板不存在：'+identity) from error
         if item['kind'] != 'role' or item['body']['role_key'] != key:
             raise TemplateError('Family 角色引用与角色类型不符')
         resolved[key] = {'template_id': identity, 'version': item['version'], 'body': deepcopy(item['body'])}

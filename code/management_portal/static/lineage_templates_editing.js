@@ -32,15 +32,15 @@
         behavior: {steps: [], persistent: true}, editor: metadata?.editor || {fields: []}});
     }
 
-    async function openEditor(id) {
-      if (!editorHost) return openWorkshop(id);
+    async function openEditor(id,dutyKey='') {
+      if (!editorHost) return openWorkshop(id,false,dutyKey);
       const result = await request('GetTemplate', { template_id: id });
       if (!templatesState.disposed) edit(result.template);
     }
 
-    function openWorkshop(id = '', newDraft = false) {
+    function openWorkshop(id = '', newDraft = false, dutyKey = '') {
       if (!onOpenWorkshop) throw new Error(t('当前工作台无法打开模板工坊'));
-      return Promise.resolve(onOpenWorkshop({kind:'workshop',template_id:id,newDraft,lineage_id:getContext?.().lineage_id || ''}));
+      return Promise.resolve(onOpenWorkshop({kind:'workshop',template_id:id,newDraft,duty_key:dutyKey,lineage_id:getContext?.().lineage_id || ''}));
     }
 
     // edit opens the template editor on a copy of a template. Its parts:

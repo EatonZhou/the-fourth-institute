@@ -29,7 +29,10 @@
     const same = panels.find(panel => resource.function_block_id
       ? panel.target().function_block_id === resource.function_block_id && panel.target().lineage_id === resource.lineage_id
       : resource.template_id ? panel.target().template_id === resource.template_id : resource.store_id && panel.target().store_id === resource.store_id);
-    if (same) { workbench.focusPanel(same.id); return same; }
+    if (same) {
+      if(resource.duty_key)await same.openResource?.(resource);
+      workbench.focusPanel(same.id);return same;
+    }
     const hidden = workbench.getState().hidden;
     const sibling = panels.find(panel => !hidden.includes(panel.id));
     const opened=await workbench.openResource({type:'workshop',mode:sibling ? 'new-tab' : 'side',side:'right',
@@ -81,6 +84,7 @@
           },
           execute:options.execute});
         await workshop.load();
+        if(target.duty_key)workshop.openDuty(target.duty_key);
         if (destroyed) { workshop.destroy(); return; }
         target = {...target,...(workshop.template().template_id ? {template_id:workshop.template().template_id} : {}),title:workshop.template().title};
         options.emit?.('workshop-title',target);
@@ -108,7 +112,9 @@
       disconnect() { visible = false; },
       canClose:panelCanClose,
       async openResource(resource) {
-        return {accepted:resource.lineage_id === target.lineage_id && ['template_id','store_id','function_block_id'].every(key => (resource[key] || '') === (target[key] || ''))};
+        const accepted=resource.lineage_id===target.lineage_id && ['template_id','store_id','function_block_id'].every(key=>(resource[key]||'')===(target[key]||''));
+        if(accepted && resource.duty_key){await mount();workshop?.openDuty(resource.duty_key);}
+        return {accepted};
       },
       snapshot:() => ({...target,graphViews:workshop?.viewState?.() || graphViews,dirty:workshop?.dirty() || false}),
       restore(value) {

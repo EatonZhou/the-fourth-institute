@@ -177,20 +177,21 @@ def match_references(value) -> set[str]:
     }
 
 
-def validate_references(value, specs, role_keys, match_keys=()):
+def validate_references(value, specs, role_keys, match_keys=(), organization_keys=()):
     names = {spec["name"]: spec for spec in specs}
     if isinstance(value, dict):
         for item in value.values():
-            validate_references(item, specs, role_keys, match_keys)
+            validate_references(item, specs, role_keys, match_keys, organization_keys)
     elif isinstance(value, list):
         for item in value:
-            validate_references(item, specs, role_keys, match_keys)
+            validate_references(item, specs, role_keys, match_keys, organization_keys)
     elif isinstance(value, str):
         for match in TOKEN.finditer(value):
             path, _, modifier = match.group(1).strip().partition("|")
             parts = path.split(".")
             valid = (
                 path in {"lineage.id", "block.title"}
+                or len(parts)==2 and parts[0]=='organization' and parts[1] in organization_keys
                 or len(parts) == 2
                 and parts[0] == "param"
                 and parts[1] in names
