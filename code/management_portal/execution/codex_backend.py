@@ -987,6 +987,7 @@ class CodexBackend:
         session = CodexSession(
             invocation=invocation, context=context, route=route, client=client, thread_id=thread_id,
             system_context_bound_to_thread=system_context_bound_to_thread,
+            context_window_tokens=lambda: self.observe_context_window(invocation=invocation).tokens,
         )
         usage_scope.update(route=route, thread=lambda: session.thread_id)
         context.set_interrupt_target(

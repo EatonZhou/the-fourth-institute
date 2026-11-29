@@ -11,6 +11,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from .agent_data_store import AgentDataStore, get_agent_data_store
 from .codex_history import response_items_from_segments
+from .harness_history import approximate_value_tokens
 
 
 class CodexHistoryDelivery:
@@ -19,6 +20,7 @@ class CodexHistoryDelivery:
         agent_id: str, actor: str, execution_id: str,
         send: Callable[[str, list[dict[str, Any]]], None],
         store: AgentDataStore | None = None,
+        context_window_tokens: int = 0,
     ) -> None:
         self.store = store or get_agent_data_store()
         self.references = list(references)
@@ -27,6 +29,7 @@ class CodexHistoryDelivery:
         self.actor = actor
         self.execution_id = execution_id
         self.send = send
+        self.context_window_tokens = context_window_tokens
 
     def _read(self, identity: str) -> dict[str, Any] | None:
         try:
@@ -49,14 +52,13 @@ class CodexHistoryDelivery:
             receipt = self._read(receipt_id)
             if receipt is None:
                 break
-            delivered.extend(ref["segment_id"] for ref in receipt["content"]["segments"])
+            delivered.extend(receipt["content"]["segments"])
             batch += 1
         if self._read(intent_id) is not None:
             raise RuntimeError(
                 "Codex Fork history import outcome is unknown; refusing duplicate history injection"
             )
-
-        positions = {sid: index for index, sid in enumerate(delivered)}
+        positions = {ref["segment_id"]: index for index, ref in enumerate(delivered)}
         pending = []
         previous = -1
         for ref in self.references:
@@ -72,6 +74,18 @@ class CodexHistoryDelivery:
         items = response_items_from_segments(self.store.fork_context_segments(pending))
         if not items:
             return  # No provider append or acknowledgement is needed for display-only history.
+        if self.context_window_tokens:
+            # Reserve space for live instructions, schemas, and the next input.
+            history_budget = self.context_window_tokens * 9 // 10
+            estimated_tokens = approximate_value_tokens(items)
+            if delivered:
+                prior_items = response_items_from_segments(self.store.fork_context_segments(delivered))
+                estimated_tokens += approximate_value_tokens(prior_items)
+            if estimated_tokens > history_budget:
+                raise ValueError(
+                    f"Codex history exceeds the import budget ({estimated_tokens:,} estimated tokens; "
+                    f"{history_budget:,} available). Select a shorter history or start with a fresh context."
+                )
         digest = hashlib.sha256(json.dumps(
             items, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
         ).encode()).hexdigest()

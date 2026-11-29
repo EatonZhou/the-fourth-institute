@@ -203,6 +203,14 @@ def _login_profile(provider):
 login_environment = local_login_environment
 
 
+def codex_runtime_binary() -> Path:
+    """Use the managed CLI selected for the Codex app-server."""
+    from .provider_updates import CodexRuntime
+
+    binary = CodexRuntime().link()
+    return binary / "codex.cmd" if os.name == "nt" else binary
+
+
 def provider_binary(provider):
     """The installed CLI that logs a Provider account in."""
     profile = _login_profile(provider)

@@ -42,6 +42,20 @@ def _events(repo, facade, root):
             if (e['payload'].get('input_state') or {}).get('message_id') == root]
 
 
+def test_failed_route_can_be_kept_as_notice_without_reopening(family, failed_route):
+    from management_portal.society_service.relay_domain import relay_message
+
+    root, repo = failed_route
+    facade = family["facade"]
+    failure = repo.input_state(facade, root)
+    for _ in range(2):
+        result = relay_message(facade, root, "", "sample_admin", notice=True, reason="核定为结果告知")
+        assert result["status"] == "kept"
+    assert repo.input_state(facade, root) == failure
+    assert not family_facade.relay_links(_record(family)).get(root)
+    assert [n["message_id"] for n in family_facade.kept_notices(_record(family))].count(root) == 1
+
+
 @pytest.mark.parametrize('envelope', ['current', 'legacy', 'empty'])
 def test_failed_route_restores_original_once_with_failure_audit(family, failed_route, monkeypatch, envelope):
     from management_portal.society_service import family_chat_storage

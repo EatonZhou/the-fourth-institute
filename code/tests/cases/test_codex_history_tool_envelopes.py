@@ -2,10 +2,32 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 
 import pytest
 
 from management_portal.execution.codex_history import response_items_from_segments
+
+
+def test_cross_provider_title_is_replayed_as_valid_function_name():
+    """The historical call and its result retain their original pairing."""
+    segments = [{
+        "segment_type": "tool",
+        "content": {"tool_name": "Run list_resources?", "call_id": "call-83",
+                    "input": {"arguments": {}}, "result": "done"},
+    }]
+    original = copy.deepcopy(segments)
+    call, output = response_items_from_segments(segments)
+    assert re.fullmatch(r"[a-zA-Z0-9_.-]+", call["name"])
+    assert call["call_id"] == output["call_id"] == "call-83"
+    assert output["output"] == "done"
+    assert segments == original
+    # The alias also applies to legacy calls carried in a replacement window.
+    native = {**call, "name": original[0]["content"]["tool_name"]}
+    assert response_items_from_segments([{
+        "segment_type": "compaction",
+        "content": {"replacement_history": [native, output]},
+    }]) == [call, output]
 
 
 def _replay(result, *, error=None):

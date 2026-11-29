@@ -476,7 +476,8 @@ def keep_notice(facade_id: str, message_id: str, actor: str, reason: str = "") -
     closes it like a relayed request, without any member's input, quota
     review or turn.  The facade Conversation shows it and the latest
     notices are a source of the facade summary, so members find it there
-    when they need it.  Keeping it again changes nothing.
+    when they need it. An unrouted failure can be kept without reopening
+    the input or replacing its failure receipt. Keeping it again is safe.
     """
 
     from . import family_recovery, resident_record_domain
@@ -499,15 +500,16 @@ def keep_notice(facade_id: str, message_id: str, actor: str, reason: str = "") -
             raise ValueError("该门面请求已经转交成员")
         with store.family_relays.transaction(lineage_id, facade_id) as state:
             notices = state.setdefault("notices", {})
-            if current != "queued" and message_id not in notices:
+            if current not in {"queued", "failed"} and message_id not in notices:
                 raise ValueError("门面请求已结束或正在执行，不能作为告知收下")
             if message_id not in notices:
                 notices[message_id] = {"author_id": str(message.get("author_id") or ""),
                                        "kept_at": utc_now_iso(), "reason": str(reason or "").strip()[:300]}
                 for stale in sorted(notices, key=lambda key: str(notices[key].get("kept_at") or ""))[:-KEPT_NOTICE_LIMIT]:
                     notices.pop(stale)
-        if current == "queued":
+        if current in {"queued", "failed"}:
             show_request(facade_id, message_id)
+        if current == "queued":
             repository.set_input_state(facade_id, message_id, "completed")
     if current == "queued" and facade_configuration(facade):
         family_recovery.relay_completed(facade, message_id)

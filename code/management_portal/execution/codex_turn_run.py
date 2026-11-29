@@ -12,7 +12,7 @@ import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from management_portal import codex_subagent_cards
 from management_portal.codex_app_server_client import codex_token_usage_delta
@@ -77,6 +77,7 @@ class CodexSession:
     thread_id: str
     # The thread started with the session's system context as its developer instructions.
     system_context_bound_to_thread: bool
+    context_window_tokens: Callable[[], int] = lambda: 0
 
     @property
     def request(self) -> ExecutionRequest:
@@ -112,6 +113,7 @@ class CodexSession:
             references=references, route_id=self.route.account_id,
             agent_id=agent_id or request.agent_id, actor=request.actor,
             execution_id=request.execution_id, store=store,
+            context_window_tokens=self.context_window_tokens(),
             send=lambda target, items: self.client.request(
                 "thread/inject_items", {"threadId": target, "items": items},
                 cancellation_requested=self.provider_cancelled,

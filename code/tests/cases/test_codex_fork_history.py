@@ -155,6 +155,31 @@ def _delivery(store, refs, send, execution='execution-one'):
     )
 
 
+@pytest.mark.parametrize("already_imported", [False, True])
+def test_oversized_history_stops_before_import_intent(already_imported):
+    class History:
+        def fork_context_segments(self, refs):
+            size = 2000 if already_imported else 5000
+            return [{"segment_type": "input", "content": "x" * size} for _ in refs]
+
+        def operation_record(self, identity):
+            if already_imported and identity.startswith("segment_fork_import_ack_") and not identity.endswith("_1"):
+                return {"content": {"segments": [{"segment_id": "earlier"}]}}
+            raise KeyError(identity)
+
+        def put_operation_record(self, **record):
+            pytest.fail("oversized history must not record an import intent")
+
+    references = [{"segment_id": "earlier"}] if already_imported else []
+    delivery = CodexHistoryDelivery(
+        references=[*references, {"segment_id": "history"}], route_id="route", agent_id="agent",
+        actor="owner", execution_id="execution", context_window_tokens=1000,
+        send=lambda *_: pytest.fail("oversized history must not reach Codex"), store=History(),
+    )
+    with pytest.raises(ValueError, match="exceeds the import budget"):
+        delivery.initialize("target")
+
+
 def test_import_ack_survives_new_worker_and_new_execution_contracts(tmp_path, subtests, isolated_portal_case):
     """历史导入回执跨 Worker 和执行保留并按账户与线程区分，结果不明时不盲目重导"""
     with subtests.test(contract='test_import_ack_survives_new_worker_and_new_execution'), isolated_portal_case() as case_path:
