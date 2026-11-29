@@ -307,7 +307,7 @@ def test_installed_features_add_their_instructions_to_the_catalog_and_web_kernel
     assert {catalog[name].owner for name in FEATURE_INSTRUCTIONS} == {"web"}
     assert categories()["discussion"] == "公共讨论"
     assert "pulse" not in categories() and "paper" not in categories()
-    assert {key for key, _ in portal_features.contributions("resident.tools")} == {"paper", "pulse", "telepus"}
+    assert {key for key, _ in portal_features.contributions("tools.handlers")} == {"paper", "pulse", "telepus"}
     assert categories()["research"] == "研究地图"
     category = next(parameter for parameter in catalog["ListInstructions"].parameters if parameter.name == "category")
     assert set(category.enum) == set(categories())

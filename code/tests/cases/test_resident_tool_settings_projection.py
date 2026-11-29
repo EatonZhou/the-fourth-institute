@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +22,7 @@ def test_normalize_config_drops_schema_preserves_skill_and_empty_selection():
 
 
 @pytest.mark.parametrize('raw', [
-    {'tools': [{'ref': TOOL}, {'ref': TOOL}]}, {'tools': [{'ref': 'application:lookup'}]},
+    {'tools': [{'ref': TOOL}, {'ref': TOOL}]}, {'tools': [{'ref': 'missing-id'}]},
     {'mcp': []}, {'tools': [{'ref': TOOL, 'capabilities': ['echo', 'echo']}]},
 ])
 def test_reject_invalid_tool_configuration(raw):
@@ -60,7 +63,7 @@ def test_settings_panel_reads_effective_owner_and_metadata(monkeypatch):
 def test_isa_reads_actual_target_and_omits_schema(monkeypatch, target):
     from management_portal.society_service.isa import residents
     def lookup(key):
-        assert target and key == "portal:hatg_instruction"
+        assert target and key == "builtin:hatg_instruction"
         return {"resource_id": HATG, "title": "hatg_instruction"}
     monkeypatch.setattr(tool_store, "get_tool_by_key", lookup)
     raw = {"capability_config": {"schema": "ignored", "tools": [], "skills": []}} if target else {}
@@ -82,9 +85,9 @@ def test_projection_batches_tool_reads_and_refreshes_missing_refs(monkeypatch):
     refs = [f'tool_{i:012x}' for i in range(100, 108)]
     with store.writer(tool_store.COLLECTION) as writer:
         writer.put(tool_store.COLLECTION, HATG,
-                   {'resource_id': HATG, 'title': 'hatg_instruction', 'tool_key': 'portal:hatg_instruction'})
+                   {'resource_id': HATG, 'title': 'hatg_instruction', 'tool_key': 'builtin:hatg_instruction'})
         for ref in refs:
-            writer.put(tool_store.COLLECTION, ref, {'resource_id': ref, 'title': ref, 'mount': {'type': 'portal'}})
+            writer.put(tool_store.COLLECTION, ref, {'resource_id': ref, 'title': ref, 'mount': {'type': 'mcp'}})
     queries = []
     execute = PostgresConnection.execute
     def counted(self, statement, parameters=None, **kwargs):
@@ -107,7 +110,7 @@ def test_projection_batches_tool_reads_and_refreshes_missing_refs(monkeypatch):
     validate_selected_tools(selected, selected)
     with pytest.raises(ValueError, match='no longer exists'):
         validate_selected_tools(selected, [])
-    with pytest.raises(ValueError, match='Only MCP'):
+    with pytest.raises(ValueError, match='Only builtin'):
         validate_selected_tools([{'ref': refs[0], 'capabilities': []}], [])
     with pytest.raises(ValueError, match='always provided'):
         validate_selected_tools([{'ref': HATG}], [])

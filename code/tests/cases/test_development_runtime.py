@@ -414,6 +414,34 @@ class ExplicitCutoverTest(unittest.TestCase):
                         self.assertIn(('stop', 'tfi-fixture-worker.service'), calls)
                     self.assertFalse(any(c[0]=='kill' for c in calls))
 
+    def test_tool_cutover_runs_before_resource_restart(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
+                root = write_pair(Path(directory))
+                calls = []
+                def control(*args):
+                    calls.append(args)
+                    if args[-1] == "--value":
+                        return "control-group"
+                    return "ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup="
+                def migrate(manifest):
+                    calls.append(("tools",))
+                    if fail:
+                        raise RuntimeError("preflight rejected")
+                with patch.object(paired, "control", side_effect=control), \
+                     patch.object(paired, "apply_tool_migration", side_effect=migrate), \
+                     patch.object(paired, "check_isa_name_migration", side_effect=lambda m: calls.append(("check",))), \
+                     patch.object(paired, "apply_isa_name_migration"), patch.object(paired, "health", return_value={"ok": True}):
+                    paths = ["code/scripts/migrate_builtin_tools.py"]
+                    if fail:
+                        with self.assertRaisesRegex(RuntimeError, "preflight rejected"):
+                            paired.activate(root, paths, "tools")
+                        self.assertFalse(any(call[0] == "restart" for call in calls))
+                    else:
+                        paired.activate(root, paths, "tools")
+                        self.assertLess(max(i for i, c in enumerate(calls) if c[0] == "stop"), calls.index(("tools",)))
+                        self.assertLess(calls.index(("tools",)), calls.index(("restart", "tfi-fixture-resource.service")))
+
     def test_unsafe_kill_mode_prevents_all_stops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))

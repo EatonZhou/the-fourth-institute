@@ -320,12 +320,26 @@ def apply_isa_name_migration(manifest):
     _run_isa_maintenance(manifest, '--apply-isa-name-migration')
 
 
+TOOL_MIGRATION_OWNERS = {"management_portal/resources/tool_migration.py",
+                         "management_portal/society_service/tool_selection_migration.py",
+                         "scripts/migrate_builtin_tools.py"}
+
+
+def apply_tool_migration(manifest):
+    code = manifest.service_code("resource")
+    env = {**management_env(), **manifest.service_environment("resource"), "PYTHONPATH": str(code)}
+    for mode in ("--preflight", "--apply"):
+        subprocess.run([str(runtime_python(code)), "-m", "scripts.migrate_builtin_tools", mode],
+                       cwd=code, env=env, check=True)
+
+
 def activate(root, paths, commit, *, initial=False):
     from management_common import loaded_modules
     from management_common.service_components import FUNCTIONAL_MODULES
     manifest = load(root)
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
-    cutover = initial or any(str(path).removeprefix('code/') in PERSISTENT_CONTRACT_OWNERS
+    tool_cutover = initial or any(str(p).removeprefix("code/") in TOOL_MIGRATION_OWNERS for p in paths)
+    cutover = tool_cutover or any(str(path).removeprefix('code/') in PERSISTENT_CONTRACT_OWNERS
                              for path in paths)
     components = (list((*managed, "web", "dev-web", "gateway")) if cutover
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
@@ -362,6 +376,8 @@ def activate(root, paths, commit, *, initial=False):
             quiesced.append(component)
         # New Resource serves signed owner reads/projections during cutover.
         # Ingress and all old business writers have already stopped.
+        if tool_cutover:
+            apply_tool_migration(manifest)
         control('restart', prefix + '-resource.service')
         apply_isa_name_migration(manifest)
     completed = []

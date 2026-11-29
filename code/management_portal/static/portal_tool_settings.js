@@ -9,7 +9,8 @@
     if (!selected) throw new Error("Resident is required for tool settings");
     let destroyed = false, generation = 0;
     let data = null, draft = null, baseline = "", saving = false, loading = false, confirming = false;
-    const reads = new Set(), discovered = new Map(), discoveries = new Map();
+    const reads = new Set();
+    let builtinCapabilities = new Map();
     const selectedTools = new Map(), selectedSkills = new Map(), lookupFailures = new Map();
     let candidates = new Map(), skills = new Map(), cursor = "", skillCursor = "", catalogRead, searching = false, searchTimer, failedSave = false;
     const dirty = () => !!draft && JSON.stringify(draft) !== baseline;
@@ -73,7 +74,6 @@
       searching = false;
       reads.forEach(controller => controller.abort());
       reads.clear();
-      discoveries.clear();
     }
     async function discard() {
       if (!dirty()) return true;
@@ -85,14 +85,18 @@
     async function load(initial = false) {
       if (destroyed || saving || (!initial && !await discard()) || destroyed) return;
       cancelReads(); const epoch = ++generation;
-      loading = true; data = null; draft = null; baseline = ""; discovered.clear();
+      loading = true; data = null; draft = null; baseline = ""; builtinCapabilities.clear();
       candidates = new Map(); skills = new Map(); selectedTools.clear(); selectedSkills.clear(); lookupFailures.clear();
       cursor = skillCursor = ""; failedSave = false;
       catalogStatus.replaceChildren();
       content.replaceChildren(); notice("正在加载工具设置…"); update();
       try {
-        const result = await read(signal => window.PortalAPI.get(`/api/tool-settings?resident_id=${encodeURIComponent(selected)}`, {signal}));
+        const [result, catalog] = await read(signal => Promise.all([
+          window.PortalAPI.get(`/api/tool-settings?resident_id=${encodeURIComponent(selected)}`, {signal}),
+          window.PortalToolClient.list({signal}),
+        ]));
         if (!current(epoch)) return;
+        builtinCapabilities = new Map(catalog.tools.map(tool => [tool.resource_id, tool.capabilities]));
         data = result;
         if (result.resident) {
           const config = result.resident.capability_config;
@@ -183,6 +187,7 @@
       let item = entry(tool.resource_id);
       if (!item) {
         item = {ref: tool.resource_id, enabled: true, required: false};
+        if (tool.mount_type === "builtin") item.capabilities = builtinCapabilities.get(item.ref).map(cap => cap.name);
         selectedTools.set(item.ref, tool);
         draft.tools.push(item);
       }
@@ -215,8 +220,9 @@
       const controls = node("div", undefined, "toolSettingsActions");
       row.append(controls);
       if (!item) {
-        controls.append(inline ? checkbox("选择", false, locked, () => change(tool, {}))
-          : button("选择", () => change(tool, {}), locked));
+        const unavailable = locked || (tool.mount_type === "builtin" && !builtinCapabilities.has(ref));
+        controls.append(inline ? checkbox("选择", false, unavailable, () => change(tool, {}))
+          : button("选择", () => change(tool, {}), unavailable));
         return row;
       }
       controls.append(checkbox("启用", item.enabled !== false, locked || !!issue, value => change(tool, {enabled: value})),
@@ -228,21 +234,17 @@
         }, locked));
       const application = applicationState(ref);
       if (application) row.append(node("small", application));
-      const lookup = discovered.get(ref);
-      if (tool.mount_type === "mcp") {
-        controls.append(button(lookup?.error ? "重试发现" : "发现工具", () => discover(ref),
-          locked || discoveries.has(ref)));
-      }
-      if (lookup?.error) row.append(node("p", lookup.error));
-      const capabilities = new Map((lookup?.tools || []).map(value => [value.name, value]));
-      for (const name of new Set([...(item.capabilities || []), ...capabilities.keys()])) {
+      if (tool.mount_type !== "builtin") return row;
+      const capabilities = builtinCapabilities.get(ref) || [];
+      const selectedNames = item.capabilities ?? [];
+      for (const {name, description} of capabilities) {
         const option = node("div", undefined, "toolSettingsTool");
-        option.append(checkbox(name, !!item.capabilities?.includes(name), locked, checked => {
-          const names = new Set(entry(ref)?.capabilities || []);
+        option.append(checkbox(name, selectedNames.includes(name), locked || !!issue, checked => {
+          const names = new Set(selectedNames);
           if (checked) names.add(name); else names.delete(name);
           change(tool, {capabilities: [...names]});
         }));
-        if (capabilities.get(name)?.description) option.append(node("p", capabilities.get(name).description));
+        if (description) option.append(node("p", description));
         row.append(option);
       }
       return row;
@@ -284,26 +286,6 @@
         }
       }
       update();
-    }
-    async function discover(ref) {
-      if (!editable() || !entry(ref) || discoveries.has(ref)) return;
-      const epoch = generation;
-      const controller = new AbortController();
-      discoveries.set(ref, controller); reads.add(controller);
-      render();
-      const latest = () => current(epoch) && discoveries.get(ref) === controller;
-      try {
-        const result = await window.PortalAPI.post("/api/tool-settings/discover", {resident_id: runtimeTarget(), ref}, {signal: controller.signal});
-        if (latest() && result.ref === ref) discovered.set(ref, result);
-      } catch (error) {
-        if (latest()) discovered.set(ref, {...discovered.get(ref), error: error.message});
-      } finally {
-        reads.delete(controller);
-        if (latest()) {
-          discoveries.delete(ref);
-          render();
-        }
-      }
     }
     async function saveDraft() {
       if (!editable() || !dirty()) return;

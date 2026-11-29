@@ -403,6 +403,8 @@ def _instruction_principal(request: Request) -> tuple[str, str]:
     identity = http_auth._get_agent_api_auth(handler, scope="instructions")
     if identity is None:
         return "", ""
+    if identity.get("instruction_scope") == "script":
+        request.state.instruction_scope = "script"
     return str(identity["id"]), "web" if identity["type"] == "human" else "cli"
 
 
@@ -463,8 +465,8 @@ async def tool_settings_api(request: Request):
         return _json_error(ERROR_STATUS.get(error.code, 400), fields.pop('message'), **fields)
 
 
-async def application_tools_api(request: Request):
-    from .application_tools import execute, list_tools
+async def tools_api(request: Request):
+    from .tools import execute, list_tools
     from .hatg.contracts import ERROR_STATUS, InstructionContext, InstructionError
     caller, entry = await asyncio.to_thread(_instruction_principal, request)
     if not caller:
@@ -477,10 +479,8 @@ async def application_tools_api(request: Request):
         payload = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError):
         from .hatg.kernel import new_instruction_id
-        error = InstructionError("instruction.invalid_arguments", "Invalid JSON in application tool call")
+        error = InstructionError("instruction.invalid_arguments", "Invalid JSON in tool call")
         return JSONResponse({
-            "schema": "tfi.application-tool-result.v1",
-            "tool": "",
             "call_id": new_instruction_id("web"),
             "status": "failed",
             "replayed": False,
@@ -517,7 +517,8 @@ async def instruction_execute(request: Request):
             caller=caller, entry=entry, execution_id=execution_id,
             resource_lifecycle_id=request.headers.get("X-Portal-Resource-Lifecycle", ""),
         )
-        declaration = routing.declaration_for(call.instruction)
+        scope = getattr(request.state, "instruction_scope", "instruction")
+        declaration = routing.declaration_for(call.instruction, scope=scope)
     except InstructionError as exc:
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
         return JSONResponse(failed_result(new_instruction_id("entry"), name, exc).to_payload(),
@@ -531,7 +532,7 @@ async def instruction_execute(request: Request):
         loop = asyncio.get_running_loop()
 
         def execute():
-            return routing.execute(call, context)
+            return routing.execute(call, context, scope=scope)
 
         try:
             result = await loop.run_in_executor(executor, execute)
@@ -860,8 +861,8 @@ app = Starlette(
         Route("/api/events", _independent_api_error_boundary(portal_events), methods=["GET"]),
         Route("/api/tool-settings", _independent_api_error_boundary(tool_settings_api), methods=["GET", "PUT"]),
         Route("/api/tool-settings/discover", _independent_api_error_boundary(tool_settings_api), methods=["POST"]),
-        Route("/api/application-tools", _independent_api_error_boundary(application_tools_api), methods=["GET"]),
-        Route("/api/application-tools/execute", _independent_api_error_boundary(application_tools_api), methods=["POST"]),
+        Route("/api/tools", _independent_api_error_boundary(tools_api), methods=["GET"]),
+        Route("/api/tools/execute", _independent_api_error_boundary(tools_api), methods=["POST"]),
         Route("/api/instructions/execute", _independent_api_error_boundary(instruction_execute), methods=["POST"]),
         Route("/api/uploads/{upload_id}", _independent_api_error_boundary(upload_bytes), methods=["PUT", "POST"]),
         Route("/api/uploads/{upload_id}", _independent_api_error_boundary(upload_content), methods=["GET"]),

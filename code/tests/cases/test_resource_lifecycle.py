@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
@@ -32,7 +35,7 @@ def test_asgi_instruction_carries_lifecycle_to_owner_thread(tmp_path, monkeypatc
     monkeypatch.setattr(asgi, '_instruction_principal', lambda _request: (
         'unrelated' if mode == 'foreign' else 'test-actor', 'web'))
     monkeypatch.setattr(asgi, '_same_origin', lambda _request: True)
-    monkeypatch.setattr(routing, 'declaration_for', lambda _name: SimpleNamespace(streaming=mode == 'stream'))
+    monkeypatch.setattr(routing, 'declaration_for', lambda _name, **kwargs: SimpleNamespace(streaming=mode == 'stream'))
     created = []
 
     def allocate(context):
@@ -42,7 +45,7 @@ def test_asgi_instruction_carries_lifecycle_to_owner_thread(tmp_path, monkeypatc
             created.append(get_resource_type_registry().new_id('workspace'))
             return {'resource_id': created[-1], 'scope_id': current_lifecycle()}
 
-    def execute(call, context):
+    def execute(call, context, **kwargs):
         try:
             return InstructionResult('inst_web_test', call.instruction, 'committed', result=allocate(context))
         except Exception as exc:
@@ -329,9 +332,10 @@ def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, mo
     """真实跨线程 RPC 分配 Workspace 归入用例，复用已有路径不抢占归属"""
     from threading import Thread
     from management_portal.resources.server import ResourceServiceServer
+    from management_portal.resources.service import ResourceService
     from management_portal.resources.transport import ResourceServiceClient
     from management_portal.resources.workspace_store import get_workspace_store
-    from tests.cases.test_resource_service_process import FakePublisher, FakeResourceService
+    from tests.cases.test_resource_service_process import FakePublisher
 
     scope = open_scope(tmp_path / 'case')
     (tmp_path / 'new').mkdir()
@@ -340,16 +344,11 @@ def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, mo
     registry = get_resource_type_registry()
     existing_path = tmp_path / 'existing'; existing_path.mkdir()
     existing = get_workspace_store().for_path(str(existing_path), new_id=lambda: registry.new_id('workspace'))
-    class AllocatingService(FakeResourceService):
-        def workspace_id_for_path(self, path, *, preferred_id=''):
-            assert current_lifecycle() == scope
-            return get_workspace_store().for_path(path, preferred_id=preferred_id,
-                                                  new_id=lambda: registry.new_id('workspace'))
     monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
     key = tmp_path / 'rpc-key'; key.write_bytes(b'workspace-lifecycle-signing-key-32'); key.chmod(0o600)
     monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(key))
     socket = tmp_path / 'resources.sock'
-    server = ResourceServiceServer(socket, service=AllocatingService(), publisher=FakePublisher())
+    server = ResourceServiceServer(socket, service=ResourceService(identity=registry), publisher=FakePublisher())
     thread = Thread(target=server.serve_forever, daemon=True); thread.start()
     assert server.started.wait(2)
     try:
@@ -359,10 +358,13 @@ def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, mo
                 client.workspace_id_for_path(tmp_path / 'unattributed')
         context = InstructionContext(caller=owner, entry='web')
         with InstructionKernel._identity_scope(context):
-            created = client.workspace_id_for_path(tmp_path / 'new')
+            created = client.workspace_id_for_path(tmp_path / 'new', registrant=owner)
             assert client.workspace_id_for_path(tmp_path / 'new') == created
-            assert client.workspace_id_for_path(existing_path) == existing
+            assert client.workspace_id_for_path(existing_path, registrant='test-actor') == existing
         assert LifecycleStore().pending(scope) == [created]
-        assert get_workspace_store().paths([created])[created] == str(tmp_path / 'new')
+        rows = get_workspace_store().rows([created, existing])
+        assert rows[created]['path'] == str(tmp_path / 'new')
+        assert rows[created]['created_by'] == owner
+        assert rows[existing]['created_by'] is None
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)

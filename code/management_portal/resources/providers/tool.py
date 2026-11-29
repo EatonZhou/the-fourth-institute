@@ -8,33 +8,22 @@ from .. import tool_store
 from ..tool_contracts import REGISTER_CONTRACT, UPDATE_CONTRACT
 
 
+def module_definitions():
+    from management_portal.tools import builtin_tool_definitions
+    from management_portal.tool_contracts import tool_declarations
+
+    fields = builtin_tool_definitions()
+    operations = {key: [] for key in fields}
+    operations["builtin:hatg_instruction"] = ["hatg_instruction"]
+    for declaration in tool_declarations().values():
+        operations["builtin:" + declaration.tool].append(declaration.name)
+    return {key: dict(record, capabilities=sorted(operations[key])) for key, record in fields.items()}
+
+
 def ensure_portal_tools():
-    """Register installed code tools and return stable tool_key -> record.
-
-    Keys follow application refs; mount names follow the actual model functions.
-    Historical keys stay in the store and in this mapping after code removal.
-    """
-    from management_portal.application_tool_contracts import tool_declarations
-    from management_portal.execution.harness_isa_tool import ResidentIsaTool
-
-    def fields(name, description, schema, constraints=None):
-        usage = f'调用 {name}，参数遵循以下 JSON Schema：\n' + json.dumps(schema, ensure_ascii=False, separators=(',', ':'))
-        if constraints:
-            usage += '\n字段组合约束：' + json.dumps(constraints, ensure_ascii=False, separators=(',', ':'))
-        return {'title': name, 'description': description, 'usage': usage,
-                'mount': {'type': 'portal', 'name': name}}
-
-    # Construct only the declaration; no invocation, caller lookup or network IO.
-    isa = ResidentIsaTool().tool('')
-    declarations = {'portal:hatg_instruction': fields(isa.name, isa.description, isa.input_schema)}
-    for ref, declaration in tool_declarations().items():
-        key = 'portal:' + ref.removeprefix('application:')
-        if key in declarations:
-            raise ValueError(f'Duplicate builtin Tool key: {key}')
-        schema = declaration.schema()
-        constraints = {key: schema[key] for key in ('one_of', 'any_of') if schema[key]}
-        declarations[key] = fields(declaration.name, declaration.description, schema['input_schema'], constraints)
-    return tool_store.ensure_builtin_tools(declarations)
+    """Initialize registry constraints and reconcile installed module declarations."""
+    tool_store.initialize_tool_indexes()
+    return tool_store.ensure_builtin_tools(module_definitions())
 
 
 def install_resolver(service):
@@ -76,10 +65,14 @@ class ToolRegistryProjection:
     def project(self, item, *, adapter):
         from management_portal.resource_index_records import resource_record
         attributes = {"tool_key": item.get("tool_key", ""), "version": item["version"]}
+        if item.get("name"):
+            attributes["name"] = item["name"]
+        if "capabilities" in item:
+            attributes["capabilities"] = item["capabilities"]
         mount = item.get("mount") or {}
-        if mount.get("type") in {"portal", "mcp"}:
+        if mount.get("type") in {"builtin", "mcp"}:
             attributes["mount_type"] = mount["type"]
         return resource_record(resource_id=item["resource_id"], resource_type="tool", title=item["title"],
-            summary=item["description"], adapter=adapter, modified_at=item["updated_at"],
+            summary=item["description"][:500], adapter=adapter, modified_at=item["updated_at"],
             attributes=attributes,
-            search_terms=[item["usage"]])
+            search_terms=[item["description"]])

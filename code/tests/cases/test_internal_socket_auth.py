@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import json
 import socketserver
 import threading
@@ -138,7 +141,8 @@ def receiving_socket(request, tmp_path, monkeypatch):
             self.address_family = self.endpoint.family
             super().__init__(self.endpoint.address, handlers[owner])
     seen = []
-    def execute_local(call, context, *, owner, instruction_id=""):
+    def execute_local(call, context, *, owner, scope, instruction_id=""):
+        assert scope == "instruction"
         seen.append(context.caller)
         return InstructionResult(instruction_id=instruction_id or 'instruction_111111111111', instruction=call.instruction, status='committed', result={})
     monkeypatch.setattr(routing, 'execute_local', execute_local)

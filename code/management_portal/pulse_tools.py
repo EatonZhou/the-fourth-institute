@@ -1,9 +1,9 @@
-"""Web handlers for Pulse application tools."""
+"""Web handlers for Pulse tools."""
 from __future__ import annotations
 from typing import Any
 from management_portal.hatg.kernel import Invocation
 
-from .pulse_tool_declarations import DECLARATIONS as DECLARATIONS
+OWNER = "web"
 
 
 def _pulse():

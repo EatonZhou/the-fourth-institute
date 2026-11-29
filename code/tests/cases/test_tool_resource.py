@@ -35,7 +35,7 @@ def service():
 def test_service_crud_index_and_durable_audit(service):
     capabilities = service.capabilities("tool")
     assert all(capabilities[k] for k in ("indexed", "readable", "registerable", "updatable", "unregisterable"))
-    assert set(capabilities['contracts']['register']['properties']) == {'title', 'description', 'usage', 'mount'}
+    assert set(capabilities['contracts']['register']['properties']) == {'name', 'title', 'description', 'usage', 'mount'}
     first = service.register("tool", FIELDS, actor="alice", operation_id="create-tool")
     identifier = first['resource_id']
     assert service.register("tool", FIELDS, actor="alice", operation_id="create-tool") == first
@@ -59,33 +59,34 @@ def test_service_crud_index_and_durable_audit(service):
     assert [v['actor'] for v in audit.values()] == ['alice', 'bob', 'bob']
 
 
-@pytest.mark.parametrize('extra', [{'owner': 'x'}, {'available': True}, {'tool_key': 'portal:x'}, {'project_ids': ['x']}])
+@pytest.mark.parametrize('extra', [{'owner': 'x'}, {'available': True}, {'tool_key': 'builtin:x'}, {'project_ids': ['x']}])
 def test_public_contract_rejects_non_fields(service, extra):
     with pytest.raises(ResourceMutationValidationError):
         service.register("tool", FIELDS | extra, actor="alice")
     assert tool_store.list_tools() == []
 
 
-def test_combined_budget_on_register_and_partial_update(service):
-    first = service.register("tool", FIELDS | {'description': '中' * 8000, 'usage': '文' * 8000}, actor='alice')
-    with pytest.raises(ResourceOperationError):
-        service.update(first['resource_id'], {'usage': '文' * 8001}, actor='alice')
-    assert tool_store.get_tool(first['resource_id']) == first
-    with pytest.raises(ResourceOperationError):
-        service.register('tool', FIELDS | {'description': 'x'*8000, 'usage': 'y'*8001}, actor='alice')
+def test_search_index_bounds_summary_and_excludes_usage(service):
+    fields = {**FIELDS, "description": "x" * 17000, "usage": "UNINDEXED" * 3000}
+    first = service.register("tool", fields, actor="alice")
+    assert first["usage"] == fields["usage"]
+    records, _ = ResourceRegistryAdapter().scan()
+    row = next(record for record in records if record["resource_id"] == first["resource_id"])
+    assert row["summary"] == "x" * 500
+    assert "UNINDEXED" not in json.dumps(row)
 
 
 def test_mount_update_removal_and_builtin_protection(service):
-    first = service.register('tool', FIELDS | {'mount': {'type': 'mcp', 'connection': MCP}}, actor='alice')
+    first = service.register('tool', FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': MCP}}, actor='alice')
     assert first['mount']['connection']['timeout_seconds'] == 30
     second = service.update(first['resource_id'], {'mount': None}, actor='bob')
     assert 'mount' not in second
     store = tool_store.get_registry_store()
-    builtin = {**second, 'tool_key': 'portal:retired', 'mount': {'type': 'portal', 'name': 'RetiredFunction'}}
+    builtin = {**second, 'tool_key': 'builtin:retired', 'mount': {'type': 'builtin', 'name': 'RetiredFunction'}}
     with store.writer('tool') as writer:
         writer.put('tool', first['resource_id'], builtin)
     assert service.resolve(first['resource_id'], actor='alice')['exists']
-    assert tool_store.get_tool_by_key('portal:retired') == builtin
+    assert tool_store.get_tool_by_key('builtin:retired') == builtin
     for action in (lambda: service.update(first['resource_id'], {'title': 'changed'}, actor='alice'),
                    lambda: service.unregister(first['resource_id'], actor='alice')):
         with pytest.raises(ResourceOperationError) as error:
@@ -96,14 +97,15 @@ def test_mount_update_removal_and_builtin_protection(service):
 
 def test_database_enforces_unique_builtin_key(service):
     import psycopg
+    tool_store.initialize_tool_indexes()
     first = service.register('tool', FIELDS, actor='alice')
     other = service.register('tool', FIELDS, actor='bob')
     store = tool_store.get_registry_store()
     with store.writer('tool') as writer:
-        writer.put('tool', first['resource_id'], first | {'tool_key': 'portal:x'})
+        writer.put('tool', first['resource_id'], first | {'tool_key': 'builtin:x'})
     with pytest.raises(psycopg.errors.UniqueViolation):
         with store.writer('tool') as writer:
-            writer.put('tool', other['resource_id'], other | {'tool_key': 'portal:x'})
+            writer.put('tool', other['resource_id'], other | {'tool_key': 'builtin:x'})
     assert tool_store.get_tool(other['resource_id']) == other
 
 
@@ -155,11 +157,11 @@ def test_mcp_rejects_invalid_connection_without_echoing_secrets(transport):
 
 
 def test_mount_adapter_validation_uses_actual_portal_names():
-    from management_portal.application_tool_contracts import tool_declarations
-    for name in ['hatg_instruction', *(d.name for d in tool_declarations().values())]:
-        assert validate_mount({'type':'portal', 'name':name}) == {'type':'portal', 'name':name}
+    from management_portal.tool_mounts import BUILTIN_MODULES
+    for name in BUILTIN_MODULES:
+        assert validate_mount({'type':'builtin', 'name':name}) == {'type':'builtin', 'name':name}
     with pytest.raises(ValueError):
-        validate_mount({'type':'portal', 'name':'not_installed'})
+        validate_mount({'type':'builtin', 'name':'not_installed'})
     for url in ['https://example.com/mcp', 'http://127.0.0.1/mcp', 'http://[::1]/mcp']:
         doc = MCP | {'transport': {'type':'streamable_http', 'url':url, 'headers':{'Authorization':{'ref':'article_0123456789ab/file/key'}}}}
         before = copy.deepcopy(doc)
@@ -189,13 +191,13 @@ def test_search_catalog_and_isa_versioned_update(service):
     assert response['version'] == '2'
 
 
-@pytest.mark.parametrize('mount', [None, {'type':'portal', 'name':'hatg_instruction'}, {'type':'mcp', 'connection':MCP}])
+@pytest.mark.parametrize('mount', [None, {'type':'builtin', 'name':'hatg_instruction'}, {'type':'mcp', 'connection':MCP}])
 def test_search_mount_summary_without_body_or_connection(service, monkeypatch, mount):
     from management_portal.resources import isa
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg import routing
     from management_portal.resource_index_records import ChangeSet
-    first = service.register('tool', FIELDS | ({'mount':mount} if mount else {}), actor='alice')
+    first = service.register('tool', FIELDS | ({'name':'eda', 'mount':mount} if mount else {}), actor='alice')
     records, state = ResourceRegistryAdapter().scan()
     projected = next(r for r in records if r['resource_id'] == first['resource_id'])
     assert 'mount' not in projected['attributes']
@@ -258,11 +260,11 @@ def test_tool_unregister_version_precheck_and_builtin_json_at_real_entry(service
     assert tool_store.get_tool(identifier)['version'] == 1
     routing.execute(InstructionCall('UnregisterResource', {'resource_id':identifier}, expected_version='1'), context).raise_for_error()
     builtin = service.register('tool', FIELDS, actor='alice')
-    builtin['tool_key'] = 'portal:retired'
+    builtin['tool_key'] = 'builtin:retired'
     with tool_store.get_registry_store().writer('tool') as writer:
         writer.put('tool', builtin['resource_id'], builtin)
     body = routing.execute(InstructionCall('ReadResource', {'address':builtin['resource_id']}), context).raise_for_error()
-    assert json.loads(body['text'])['tool_key'] == 'portal:retired'
+    assert json.loads(body['text'])['tool_key'] == 'builtin:retired'
     for operation in ('UpdateResource','UnregisterResource'):
         args = {'resource_id':builtin['resource_id']}
         if operation == 'UpdateResource': args['changes'] = {'title':'no'}
@@ -285,7 +287,7 @@ def test_mcp_protocol_label_is_optional_description_without_rewriting(service, l
     expected = {**original, 'timeout_seconds': 30}
     assert validate_mcp_connection(document) == expected
     assert document == original
-    fields = FIELDS | {'mount': {'type': 'mcp', 'connection': document}}
+    fields = FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': document}}
     registered = service.register('tool', fields, actor='alice', operation_id='label-registration')
     assert registered['mount']['connection'] == expected
     assert service.register('tool', fields, actor='alice', operation_id='label-registration') == registered
@@ -296,3 +298,28 @@ def test_mcp_protocol_label_is_optional_description_without_rewriting(service, l
     assert registered['version'] == 1  # Reading the label never creates a migration/version.
     with pytest.raises(ValueError, match='invalid_connection'):
         validate_mcp_connection(document | {'unknown_business_option': True})
+
+
+@pytest.mark.parametrize("name", [None, "", "a__b", "x" * 21, "ptl_user", "portal", "paper", "bad-dash"])
+def test_mounted_tool_requires_valid_name(service, name):
+    fields = {**FIELDS, "mount": {"type": "mcp", "connection": MCP}}
+    if name is not None:
+        fields["name"] = name
+    with pytest.raises(ValueError):
+        service.register("tool", fields, actor="alice")
+
+
+def test_name_uniqueness_on_create_and_update(service):
+    first = service.register("tool", {**FIELDS, "name": "PTL_eda"}, actor="alice")
+    with pytest.raises(ResourceOperationError):
+        service.register("tool", {**FIELDS, "name": "PTL_eda"}, actor="alice")
+    other = service.register("tool", FIELDS, actor="alice")
+    with pytest.raises(ResourceOperationError):
+        service.update(other["resource_id"], {"name": first["name"]}, actor="alice")
+
+def test_discovery_identifies_user_named_builtin_mount(service):
+    fields = dict(FIELDS, name="reader", mount={"type": "builtin", "name": "pulse"})
+    record = service.register("tool", fields, actor="alice")
+    service.register("tool", FIELDS, actor="alice")
+    assert [dict(row) for row in tool_store.builtin_mount_identities()] == [
+        {"resource_id": record["resource_id"], "tool_key": None, "name": "reader", "module": "pulse"}]

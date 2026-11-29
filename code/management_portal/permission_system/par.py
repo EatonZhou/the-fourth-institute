@@ -238,7 +238,7 @@ class PARPermissions:
         return InstructionError(code, message, details=details)
 
     def readable_ids(self, instruction, parameter, identifiers, *, actor, entry="web"):
-        from management_portal.application_tool_contracts import permission_declaration as declaration
+        from management_portal.tool_contracts import permission_declaration as declaration
         from management_portal.hatg.contracts import InstructionContext
         from management_portal.portal_access_control import is_active_user_or_resident
 
@@ -301,7 +301,7 @@ class PARPermissions:
             chunk = resource_ids[start:start + batch]
             from . import resource_scopes
             if any(resource_scopes.resource_id(instruction, {parameter: item}) for item in chunk):
-                from management_portal.application_tool_contracts import permission_declaration
+                from management_portal.tool_contracts import permission_declaration
                 from management_portal.hatg.contracts import InstructionContext
                 errors = self._check(permission_declaration(instruction),
                                      [{parameter: item} for item in chunk],
@@ -561,7 +561,7 @@ class PARPermissions:
             return True
         from . import resource_scopes
         if resource_scopes.applies(instruction, arguments or {}):
-            from management_portal.application_tool_contracts import permission_declaration
+            from management_portal.tool_contracts import permission_declaration
             from management_portal.hatg.contracts import InstructionContext
             return self._check(permission_declaration(instruction), [arguments or {}],
                                InstructionContext(caller=actor, entry="web"), log=False)[0] is None

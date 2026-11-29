@@ -1,4 +1,7 @@
-"""d066 permission contract through the normal owner and isolated PostgreSQL."""
+"""d066 permission contract through the normal owner and isolated PostgreSQL.
+
+:module: platform.core
+"""
 import copy
 import json
 import time
@@ -1132,7 +1135,7 @@ def test_admin_user_split_preserves_self_last_admin_and_personal_ama(permissions
 def test_lineage_preview_keeps_every_operation_readonly(permissions, monkeypatch):
     from types import SimpleNamespace
     from management_portal import permission_system as api
-    from management_portal.application_tool_contracts import permission_catalog
+    from management_portal.tool_contracts import permission_catalog
     from management_portal.hatg.contracts import InstructionError
     from management_portal.permission_system.facts import Fact
 

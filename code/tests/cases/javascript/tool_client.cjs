@@ -7,7 +7,7 @@ const calls = [];
 let responses = [];
 const window = {
   PortalI18n: {message: value => value, requestLanguage: () => 'zh'},
-  PortalAPI: {requestResult: async (endpoint, options) => {
+  PortalAPI: {get: async endpoint => { assert.equal(endpoint, '/api/tools'); return {tools: []}; }, requestResult: async (endpoint, options) => {
     calls.push({endpoint, options});
     const next = responses.shift();
     if (next instanceof Error) throw next;
@@ -23,29 +23,31 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,
 const ok = result => ({response: {ok: true, status: 200}, payload: {status: 'committed', result}});
 
 (async () => {
+  assert.deepEqual(await window.PortalToolClient.list(), {tools: []});
   responses = [ok({users: []})];
   await window.PortalInstructionClient.execute('ListUsers');
   assert.equal(calls[0].endpoint, '/api/instructions/execute');
   assert.equal(calls[0].options.body.instruction, 'ListUsers');
   responses = [{response: {ok: false, status: 503}, payload: {
     status: 'failed', error: {code: 'instruction.projection_pending'}}}, ok({pulse: {}})];
-  await window.PortalApplicationToolClient.execute('application:pulse.publish',
-    {source_period: 'daily', source_key: 'day', item_id: 'item', published: true},
+  await window.PortalToolClient.execute('builtin:pulse', 'PublishPulseItem',
+    {source_period: 'daily', source_key: 'day', item_id: 'item'},
     {idempotencyKey: 'one-publish', expectedVersion: 7});
   assert.equal(calls.length, 3);
   for (const call of calls.slice(1)) {
-    assert.equal(call.endpoint, '/api/application-tools/execute');
-    assert.equal(call.options.body.schema, 'tfi.application-tool-call.v1');
-    assert.equal(call.options.body.tool, 'application:pulse.publish');
+    assert.equal(call.endpoint, '/api/tools/execute');
+    assert(!('schema' in call.options.body));
+    assert.equal(call.options.body.tool, 'builtin:pulse');
+    assert.equal(call.options.body.operation, 'PublishPulseItem');
     assert.equal(call.options.body.idempotency_key, 'one-publish');
     assert.equal(call.options.body.expected_version, 7);
     assert(!('instruction' in call.options.body));
   }
   responses = [{response: {ok: false, status: 403}, payload: {status: 'failed',
     call_id: 'operation-denied', error: {code: 'instruction.forbidden', message: 'revoked'}}}];
-  await assert.rejects(window.PortalApplicationToolClient.execute('application:pulse.read',
+  await assert.rejects(window.PortalToolClient.execute('builtin:pulse', 'GetPulse',
     {user_id: 'alice'}), error => error.code === 'instruction.forbidden'
       && error.instructionId === 'operation-denied');
   assert.equal(calls.length, 4);
-  console.log('application tool page transport: passed');
+  console.log('tool page transport: passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});

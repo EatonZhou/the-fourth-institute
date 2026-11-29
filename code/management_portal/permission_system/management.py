@@ -63,7 +63,7 @@ class Management:
             call = arguments.get("arguments") or {}
             if not isinstance(call, Mapping):
                 raise ValueError("arguments 必须是对象")
-            from management_portal.application_tool_contracts import permission_declaration
+            from management_portal.tool_contracts import permission_declaration
             # A public check takes the same public arguments as the operation.
             # Internal owner-derived requirement vectors are never caller input.
             permission_declaration(instruction).validate_arguments(call)

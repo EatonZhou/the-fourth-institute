@@ -56,7 +56,7 @@ def normalize_capability_config(raw: object) -> dict[str, Any]:
                     raise ValueError("capability_config.tools.capabilities must be an array")
                 names = [_reference(name, "capability_config.tools.capabilities") for name in names]
                 if len(set(names)) != len(names):
-                    raise ValueError("Duplicate MCP tool selection")
+                    raise ValueError("Duplicate capability selection")
                 item["capabilities"] = sorted(names)
             selections.append(item)
         result[group] = sorted(selections, key=lambda item: item["ref"])

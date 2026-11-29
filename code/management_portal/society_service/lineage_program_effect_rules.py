@@ -68,7 +68,7 @@ def validate_effect_argument(instruction: str, name: str, value: object) -> None
         return
     from management_portal.hatg.catalog import instruction_catalog
 
-    declaration = instruction_catalog().get(instruction)
+    declaration = instruction_catalog(scope="script").get(instruction)
     parameter = declaration.parameter_map.get(name) if declaration else None
     if parameter is not None:
         error = parameter.check(value)

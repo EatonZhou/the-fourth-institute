@@ -1,10 +1,10 @@
-"""Web handlers for Telepus application tools."""
+"""Web handlers for Telepus tools."""
 from __future__ import annotations
 from typing import Any
 from management_portal.hatg.contracts import InstructionError
 from management_portal.hatg.kernel import Invocation
 
-from .tool_declarations import DECLARATIONS as DECLARATIONS
+OWNER = "web"
 
 
 def _require_admin(inv: Invocation) -> None:

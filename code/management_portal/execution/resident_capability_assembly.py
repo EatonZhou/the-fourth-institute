@@ -14,6 +14,8 @@ import json
 import logging
 from typing import Any
 
+from management_portal.resources import tool_store
+
 from .harness import capabilities_of
 
 
@@ -63,19 +65,35 @@ def prepare(invocation: Any, context: Any) -> Any:
     fixed_session = bool(provider and provider.session_tools_fixed and invocation.session.backend_session_id)
     tools = list(invocation.harness_tools)
     observations: list[dict] = []
-    application_dependencies = {}
+    tool_dependencies = {}
     supports_tools = "portal_tools" in capabilities_of(invocation)
     resource_selections = [item for item in config.get("tools", []) if item.get("enabled", True)]
     definitions = []
+    hatg_ref = None
+    if supports_tools and any(tool.name == "hatg_instruction" for tool in tools):
+        hatg_ref = tool_store.builtin_tool_id("builtin:hatg_instruction")
+    refs_to_read = {item["ref"] for item in resource_selections}
+    if hatg_ref:
+        refs_to_read.add(hatg_ref)
+    records = {}
+    batch_unavailable = False
+    if refs_to_read:
+        try:
+            records = tool_store.get_tools(refs_to_read)
+        except InterruptedError:
+            raise
+        except Exception:
+            batch_unavailable = True
     if resource_selections:
-        from .resident_tool_mounts import mount_record, read_tool
+        from .resident_tool_mounts import mount_record
         for selection in resource_selections:
             ref = selection["ref"]
+            if batch_unavailable:
+                observations.append({"ref": ref, "observation": "unknown", "reason": "tool_unavailable"})
+                continue
             try:
-                record = read_tool(ref, resident_id)
-                mounted = mount_record(record, selection.get("capabilities", []),
-                                       invocation=invocation, context=context,
-                                       expected_dependencies=saved.get("mcp_dependencies", {}) if saved is not None else None)
+                mounted = mount_record(records[ref], selection.get("capabilities", []),
+                                       invocation=invocation, context=context)
             except InterruptedError:
                 raise
             except (KeyError, FileNotFoundError):
@@ -86,28 +104,29 @@ def prepare(invocation: Any, context: Any) -> Any:
                 continue
             definitions.extend(mounted.definitions)
             observations.extend(mounted.observations)
-            application_dependencies.update(mounted.application_dependencies)
+            tool_dependencies.update(mounted.tool_dependencies)
             for tool in mounted.tools:
                 if tool.name != "hatg_instruction":
                     tools.append(tool)
     if saved is not None:
-        accepted = saved.get("application_dependencies", {})
-        changed = {ref for ref, declaration in application_dependencies.items()
-                   if declaration != accepted.get(ref)}
-        tools = [tool for tool in tools if tool.capability_ref not in changed]
-        observations.extend({"ref": ref, "observation": "unknown", "reason": "recovery_tool_changed"}
-                            for ref in sorted(changed))
+        accepted = saved.get("tool_dependencies", {})
+        changed = {(ref, name) for ref, operations in tool_dependencies.items()
+                   for name, contract in operations.items() if contract != accepted.get(ref, {}).get(name)}
+        tools = [tool for tool in tools if (tool.capability_ref, tool.local_name) not in changed]
+        observations.extend({"ref": ref, "operation": name, "observation": "unknown", "reason": "recovery_tool_changed"}
+                            for ref, name in sorted(changed))
     if not supports_tools:
         tools = []
     else:
         # The always-provided HATG function has the same resource identity in
         # assembly, settings and the directory. Harness-native functions remain
         # governed by Harness, not by Resident Tool selections.
-        from management_portal.resources.tool_store import get_tool_by_key
         for position, tool in enumerate(tools):
             if tool.name == "hatg_instruction":
-                record = get_tool_by_key("portal:hatg_instruction")
-                tools[position] = replace(tool, capability_ref=record["resource_id"])
+                tools[position] = replace(tool, capability_ref=hatg_ref)
+                record = records.get(hatg_ref)
+                if record is None or any(item["resource_id"] == hatg_ref for item in definitions):
+                    continue
                 definitions.append({key: record[key] for key in
                                     ("resource_id", "title", "description", "usage")})
     counts = Counter(tool.name for tool in tools)
@@ -134,12 +153,6 @@ def prepare(invocation: Any, context: Any) -> Any:
                              "expose_schema": bool(enabled and tool.expose_schema),
                              "observation": "found", "delivery": "not_sent", "application": application})
         guarded.append(_guard(tool, context))
-    dependencies = {}
-    for observation in observations:
-        if observation.get("connection_digest") and observation.get("tool_digest"):
-            dependency = dependencies.setdefault(observation["ref"], {
-                "connection_digest": observation["connection_digest"], "tools": {}})
-            dependency["tools"][observation["local_name"]] = observation["tool_digest"]
     snapshot = {"schema": "tfi.resident-assembly.v1", "resident_id": resident_id,
                 "execution_id": request.execution_id, "provider": request.provider,
                 "backend_session_id": str(invocation.session.backend_session_id or ""),
@@ -148,8 +161,8 @@ def prepare(invocation: Any, context: Any) -> Any:
                 "adapter": str(getattr(provider, "adapter", "") or "model_api"),
                 "runtime_package": str(getattr(provider, "runtime_package", "") or ""),
                 "selection_digest": digest(config), "tools": declarations,
-                "observations": observations, "mcp_dependencies": dependencies,
-                "application_dependencies": application_dependencies, "provider_managed": "unknown"}
+                "observations": observations,
+                "tool_dependencies": tool_dependencies, "provider_managed": "unknown"}
     if definitions:
         snapshot["tool_definitions"] = definitions
     if saved is not None:
@@ -164,8 +177,7 @@ def prepare(invocation: Any, context: Any) -> Any:
             context.emit("resident_capability_contract_changed", {"reason": "execution_recovery", "changes": changes})
         # Preserve remote recovery dependency checks, while the assembly itself
         # records this attempt's current declarations and observations.
-        snapshot["mcp_dependencies"] = deepcopy(saved.get("mcp_dependencies", {}))
-        snapshot["application_dependencies"] = deepcopy(saved.get("application_dependencies", {}))
+        snapshot["tool_dependencies"] = deepcopy(saved.get("tool_dependencies", {}))
     # Unlike best-effort telemetry, this checkpoint must survive acceptance.
     # Persist this attempt's current assembly, including recovery observations
     # and session metadata. Later attempts may replace this checkpoint.

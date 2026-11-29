@@ -235,7 +235,7 @@ def effect_outputs(instruction: str, result: object, *, lineage_id: str = "", ac
 
     if not isinstance(result, dict):
         return {}
-    declared = [param.name for param in declaration(instruction).result]
+    declared = [param.name for param in declaration(instruction, scope="script").result]
     return _bounded_outputs(result, declared or sorted(result), lineage_id=lineage_id, activation_key=activation_key)
 
 
@@ -669,7 +669,7 @@ class _EffectRun:
                                                    self.call_context, lineage_id=self.lineage_id, event=self.event)
             from management_portal.hatg import routing
             attempt.instruction_id = routing.assign_instruction_id(
-                {"instruction": request.instruction, "arguments": arguments}, reuse=attempt.instruction_id)
+                {"instruction": request.instruction, "arguments": arguments}, reuse=attempt.instruction_id, scope="script")
             self._admit_call(request, attempt)
             return attempt.executed_entry(self._dispatch_call(request, arguments, attempt))
         except lineage_effect_script_journal.RecoveryPending:
@@ -716,7 +716,7 @@ class _EffectRun:
                     "arguments": arguments,
                     "idempotency_key": effect_call_key(self.activation_key, request.position),
                 },
-                attempt.context,
+                attempt.context, scope="script",
                 instruction_id=attempt.instruction_id,
             )
         finally:

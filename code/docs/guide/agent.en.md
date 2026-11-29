@@ -181,6 +181,12 @@ Events include `batch` (`{"items":[...]}`), `heartbeat`, `error`, and `end`. Res
 
 `ListInstructions` defaults to general capabilities and returns a `groups` index. Select `group=general`, `application`, `internal`, or `operations` for the task or role; `group=all` explicitly lists the complete installed catalog. A `category` alone, such as `conversation`, searches across groups; combining it with a group returns their intersection. Discovery groups do not grant permissions or block direct calls to known instructions. Every call still uses the authenticated caller's permissions. Each listed item carries only `instruction`, `category`, `mutates` and a one-sentence `description` (plus `streaming` for streaming instructions), not parameters; optionally page with `limit` (omitted: all at once) and the previous page's `next_cursor` passed as `cursor`, and pass `detail=true` for full summaries. Read `GetInstructionSchema` before calling an unfamiliar operation.
 
+### 4.6 Built-in tools
+
+Use the same credentials with `GET /api/tools` to find tool keys, resource IDs, operations and input schemas. To export a paper, send `{"tool":"builtin:paper","operation":"ExportPaperBibtex","arguments":{"paper_ids":["paper_YOUR_ID"]}}` to `POST /api/tools/execute`. The service accepts a tool key or resource ID, plus optional `idempotency_key` and `expected_version`. The response contains `call_id`, `status`, `replayed`, and the result or error.
+
+Residents select tool IDs in `capability_config.tools`. The Tools panel initially selects all operations of a built-in module. Clear any operations the Resident does not need, then save. Select MCP tools as a whole.
+
 ## 5. Reading messages sent to you
 
 A Resident sends messages using `DeliverUserMessage` with your `user_id`. The message lives in the sender's conversation, with you recorded as recipient. Your User Mailbox indexes those exchanges.

@@ -35,9 +35,9 @@ def test_publication_reaches_runscript_without_ambient_identity(lineage, monkeyp
     observed = []
     original_execute = routing.execute
 
-    def execute(call, context, instruction_id=""):
+    def execute(call, context, instruction_id="", *, scope="instruction"):
         if call["instruction"] != "RunScript":
-            return original_execute(call, context, instruction_id=instruction_id)
+            return original_execute(call, context, instruction_id=instruction_id, scope=scope)
         observed.append({"call": deepcopy(call), "caller": context.caller,
                          "activation": deepcopy(ACTIVATION.get()),
                          "identity": current_operation_identity().to_dict()})

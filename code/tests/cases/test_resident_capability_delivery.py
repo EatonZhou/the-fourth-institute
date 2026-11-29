@@ -2,6 +2,9 @@
 
 The service, assembly, Kimi execute/offer, and native tool serializer are real.
 Account/network/catalog publication and the model client stay isolated.
+
+
+:module: resident.identity
 """
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -14,19 +17,19 @@ from management_portal.execution import (
     kimi_backend,
     native_harness_tools,
     native_options,
+    resident_tools,
 )
 from management_portal.execution import resident_capability_assembly as assembly
-from management_portal.execution import resident_mcp
 from management_portal.execution.contracts import ExecutionRecoveryDeferred, ExecutionRequest
 from management_portal.execution.harness import HarnessTool
 from management_portal.execution.session_manager import RuntimeSession
 from management_portal.native_agent_transport import NativeAgentDetached
+from management_portal.resources import tool_store
 
 
-REF = "resource_test"
+HATG_REF = "tool_000000000001"
+REF = "tool_000000000002"
 BUILTIN = HarnessTool("hatg_instruction", "Portal instruction", {"type": "object"}, lambda _: "ok")
-MCP = HarnessTool("mcp_lookup", "Lookup", {"type": "object"}, lambda _: "ok",
-                  capability_ref=f"mcp:{REF}#lookup", connection_ref=REF, local_name="lookup")
 
 
 class NoHarnessLoop:
@@ -39,7 +42,7 @@ class NoHarnessLoop:
 
 @pytest.fixture
 def runtime(monkeypatch, tmp_path):
-    events, model_calls, published = [], [], []
+    events, model_calls, published, mount_calls = [], [], [], []
     state = SimpleNamespace(error=None)
 
     def run_turn(**kwargs):
@@ -59,12 +62,19 @@ def runtime(monkeypatch, tmp_path):
     monkeypatch.setattr(kimi_backend.kimi_portal_tools, "service_ready", lambda _: True)
     monkeypatch.setattr(kimi_backend, "publish_catalog", lambda catalog, home: published.append(catalog))
 
-    def materialize(selections, **kwargs):
-        assert kwargs["caller"] == "resident_test"
-        assert selections == [{"ref": REF, "enabled": True, "required": selections[0]["required"], "tools": ["lookup"]}]
-        return (MCP,), []
-
-    monkeypatch.setattr(resident_mcp, "materialize_mcp_tools", materialize)
+    hatg = {"resource_id": HATG_REF, "title": "Portal ISA", "description": "Portal instructions",
+            "usage": "Call an instruction", "name": "hatg_instruction", "mount": {"type": "builtin", "name": "hatg_instruction"}}
+    lookup = {"resource_id": REF, "title": "Pulse", "name": "pulse", "description": "Pulse", "usage": "Read",
+              "mount": {"type": "builtin", "name": "pulse"}}
+    records = {HATG_REF: hatg, REF: lookup}
+    monkeypatch.setattr(tool_store, "builtin_tool_id", lambda key: HATG_REF)
+    monkeypatch.setattr(tool_store, "get_tools", lambda refs: {ref: records[ref] for ref in refs})
+    def catalog(*, scope):
+        assert scope == "tool"
+        mount_calls.append(scope)
+        return {"GetPulse": SimpleNamespace(tool="pulse", surface="tool", owner="web", mutates=False, description="Pulse",
+                schema=lambda: {"input_schema": {"type": "object"}})}
+    monkeypatch.setattr(resident_tools, "instruction_catalog", catalog)
     context = backend_contracts.BackendContext(
         emit_event=lambda name, payload: events.append((name, payload)),
         cancellation_requested=lambda: False,
@@ -72,15 +82,15 @@ def runtime(monkeypatch, tmp_path):
     )
     service = backend_services.AgentSessionService(providers={"kimi": backend}, harness=NoHarnessLoop())
     return SimpleNamespace(backend=backend, context=context, service=service, events=events,
-                           model_calls=model_calls, published=published, state=state)
+                           model_calls=model_calls, published=published, mount_calls=mount_calls, state=state)
 
 
 def invocation(*, kind="builtin", required=False, operation="turn"):
     config = {"schema": "tfi.resident-capabilities.v1", "tools": [
-        {"ref": "portal:hatg_instruction", "enabled": True, "required": required and kind == "builtin"}],
-        "mcp": [], "skills": []}
-    if kind == "mcp":
-        config["mcp"] = [{"ref": REF, "enabled": True, "required": required, "tools": ["lookup"]}]
+        {"ref": HATG_REF, "enabled": True, "required": required and kind == "builtin"}],
+        "skills": []}
+    if kind == "pulse":
+        config["tools"].append({"ref": REF, "enabled": True, "required": required, "capabilities": ["GetPulse"]})
     request = ExecutionRequest(
         execution_id="execution-delivery-test", actor="resident_test", prompt="do work",
         service_type="agent_session", provider="kimi", operation=operation,
@@ -125,7 +135,7 @@ def test_optional_empty_kimi_catalog_never_reports_sent(runtime, monkeypatch, re
     assert observed[0]["delivery"] == "unknown" and observed[0]["acceptance"] == "unknown"
 
 
-@pytest.mark.parametrize("kind", ["builtin", "mcp"])
+@pytest.mark.parametrize("kind", ["builtin", "pulse"])
 @pytest.mark.parametrize("reason", ["service_not_ready", "publish_failure", "prepare_failure", "empty_catalog"])
 def test_required_kimi_tools_missing_from_offer_allow_model_turn(runtime, monkeypatch, kind, reason):
     fail_offer(monkeypatch, reason)
@@ -133,6 +143,8 @@ def test_required_kimi_tools_missing_from_offer_allow_model_turn(runtime, monkey
     assert result.output["message"] == "done"
     assert len(runtime.model_calls) == 1 and runtime.model_calls[0]["tools"] == []
     assert all(data["delivery"] != "sent" for data in deliveries(runtime))
+    if kind == "pulse":
+        assert runtime.mount_calls == ["tool"]
 
 
 def test_successful_delivery_uses_only_names_returned_by_real_kimi_adapter(runtime, monkeypatch):
@@ -143,12 +155,13 @@ def test_successful_delivery_uses_only_names_returned_by_real_kimi_adapter(runti
         return [entry for entry in catalog if entry["name"] == "hatg_instruction"], dispatch
 
     monkeypatch.setattr(native_harness_tools, "prepare_tools", subset)
-    result = runtime.service.execute(invocation(kind="mcp"), runtime.context)
+    result = runtime.service.execute(invocation(kind="pulse"), runtime.context)
+    assert runtime.mount_calls == ["tool"]
     assert result.available_harness_tool_names == frozenset({"hatg_instruction"})
     assert [entry["name"] for entry in runtime.model_calls[0]["tools"]] == ["hatg_instruction"]
     observed = {data["alias"]: data for data in deliveries(runtime)}
     assert observed["hatg_instruction"]["delivery"] == "sent"
-    assert observed["mcp_lookup"]["delivery"] == "unknown"
+    assert observed["pulse__GetPulse"]["delivery"] == "unknown"
     assert all(data["acceptance"] == "unknown" for data in observed.values())
 
 
@@ -187,12 +200,13 @@ def test_create_or_fork_never_claims_tool_delivery_from_names_alone(runtime, ope
     assert deliveries(runtime)[-1]["delivery"] == "unknown"
 
 
-def test_required_mcp_without_selected_tools_does_not_block_optional_kimi_turn(runtime, monkeypatch):
+def test_required_module_without_selected_operations_does_not_block_optional_kimi_turn(runtime, monkeypatch):
     before = invocation()
     config = before.request.runtime_options["runtime_settings"]["capability_config"]
-    config["mcp"] = [{"ref": REF, "enabled": True, "required": True, "tools": []}]
+    config["tools"].append({"ref": REF, "enabled": True, "required": True, "capabilities": []})
     fail_offer(monkeypatch, "service_not_ready")
     result = runtime.service.execute(before, runtime.context)
     assert result.output["message"] == "done"
     assert runtime.model_calls[0]["tools"] == []
+    assert runtime.mount_calls == []
     assert deliveries(runtime)[-1]["delivery"] == "unknown"

@@ -18,7 +18,9 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
       window.calls = [];
       window.readOnly = false;
       window.conflict = true;
-      window.failDiscovery = true;
+      window.PortalToolClient = {list: async () => ({tools: [
+        {resource_id: "tool_000000000003", capabilities: [{name: "GetPulse"}, {name: "PublishPulseItem"}]},
+      ]})};
       window.PortalAPI = {
         get: async () => ({
           resident: {
@@ -26,17 +28,13 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
             can_edit: !window.readOnly, settings_revision: "r1",
             always_provided_tools: [{ref: "tool_000000000001", name: "hatg_instruction"}],
             capability_config: {tools: [
-              {ref: "tool_000000000002", enabled: true, required: true, capabilities: ["old"]},
-              {ref: "tool_000000000005", enabled: true, required: false}
+              {ref: "tool_000000000002", enabled: true, required: true},
+              {ref: "tool_000000000005", enabled: true, required: false},
+              ...(window.readOnly ? [{ref: "tool_000000000003", enabled: true, required: false}] : [])
             ], skills: [{ref: "skill_000000000001", enabled: true, required: false}]},
           },
           missing_tool_refs: ["tool_000000000005"],
         }),
-        post: async (url, body) => {
-          window.calls.push({url, body});
-          if (window.failDiscovery) { window.failDiscovery = false; throw new Error("MCP unavailable"); }
-          return {ref: body.ref, title: "Example MCP", transport_type: "stdio", tools: [{name: "new"}]};
-        },
         request: async (url, {body}) => {
           window.calls.push({url, body});
           if (window.conflict) { window.conflict = false; throw Object.assign(new Error("Conflict"), {status: 409}); }
@@ -47,8 +45,9 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
         execute: async (name, args) => {
           window.calls.push({name, args});
           const mcp = {resource_id: "tool_000000000002", title: "Example MCP", mount_type: "mcp"};
-          if (name === "ResolveResource") return {resource: mcp};
-          if (args.cursor) return {items: [{resource_id: "tool_000000000003", title: "More tools"}]};
+          if (name === "ResolveResource") return {resource: args.address === "tool_000000000003"
+            ? {resource_id: args.address, title: "Pulse", mount_type: "builtin"} : mcp};
+          if (args.cursor) return {items: [{resource_id: "tool_000000000003", title: "Pulse", mount_type: "builtin"}]};
           return args.q ? {items: []} : {items: [mcp], next_cursor: "second"};
         },
       };
@@ -58,15 +57,15 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await page.getByText("hatg_instruction", {exact: true}).waitFor();
     await page.getByText("工具已不存在", {exact: true}).waitFor();
     await page.getByRole("button", {name: "加载更多"}).click();
-    await page.getByText("More tools", {exact: true}).waitFor();
+    await page.getByText("Pulse", {exact: true}).waitFor();
     const mcp = page.locator('[data-tool-ref="tool_000000000002"]');
     const gone = page.locator('[data-tool-ref="tool_000000000005"]');
-    await mcp.getByRole("button", {name: "发现工具"}).click();
-    await mcp.getByText("MCP unavailable").waitFor();
-    await mcp.getByRole("button", {name: "重试发现"}).click();
-    await mcp.getByRole("checkbox", {name: "new"}).waitFor();
-    assert.equal(await mcp.getByRole("checkbox", {name: "new"}).isChecked(), false);
-    await mcp.getByRole("checkbox", {name: "old"}).click();
+    assert.equal(await mcp.getByRole("checkbox").count(), 2); // Enabled and required only.
+    const pulse = page.locator('[data-tool-ref="tool_000000000003"]');
+    await pulse.getByRole("button", {name: "选择", exact: true}).click();
+    assert.equal(await pulse.getByRole("checkbox", {name: "GetPulse"}).isChecked(), true);
+    assert.equal(await pulse.getByRole("checkbox", {name: "PublishPulseItem"}).isChecked(), true);
+    await pulse.getByRole("checkbox", {name: "PublishPulseItem"}).uncheck();
     await gone.getByRole("button", {name: "移除"}).click();
     await page.getByRole("button", {name: "保存工具设置"}).click();
     await page.getByText(/草稿已保留/).waitFor();
@@ -80,12 +79,12 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     assert.deepEqual(writes[1].body, {
       resident_id: "resident_000000000002", expected_revision: "r1",
       capability_config: {
-        tools: [{ref: "tool_000000000002", enabled: true, required: true, capabilities: []}],
+        tools: [
+          {ref: "tool_000000000002", enabled: true, required: true},
+          {ref: "tool_000000000003", enabled: true, required: false, capabilities: ["GetPulse"]},
+        ],
         skills: [{ref: "skill_000000000001", enabled: true, required: false}],
       },
-    });
-    assert.deepEqual(calls.find(call => call.url?.endsWith("/discover")).body, {
-      resident_id: "resident_000000000002", ref: "tool_000000000002",
     });
     await page.evaluate(() => {
       panel.destroy();
@@ -94,9 +93,11 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     });
     await page.getByText("hatg_instruction", {exact: true}).waitFor();
     assert.equal(await page.getByRole("button", {name: "保存工具设置"}).isDisabled(), true);
-    await mcp.getByRole("button", {name: "发现工具"}).waitFor();
-    assert.equal(await mcp.getByRole("button", {name: "发现工具"}).isDisabled(), true);
+    await mcp.getByRole("checkbox", {name: "启用"}).waitFor();
+    assert.equal(await mcp.getByRole("checkbox", {name: "启用"}).isDisabled(), true);
+    await pulse.getByRole("checkbox", {name: "GetPulse"}).waitFor();
+    assert.equal(await pulse.getByRole("checkbox", {name: "GetPulse"}).isChecked(), false);
     assert.deepEqual(errors, []);
-    console.log("PASS: Tool Settings pagination, explicit discovery/retry, missing refs, CAS draft, router and read-only");
+    console.log("PASS: Tool Settings pagination, built-in capability defaults and subset, MCP selection, missing refs, CAS draft, router and read-only");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

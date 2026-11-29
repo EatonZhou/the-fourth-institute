@@ -52,7 +52,8 @@ def _setup(monkeypatch, answers, script="GetLineage"):
 
     monkeypatch.setattr(outward_messages, "post_platform_notice", post)
 
-    def execute(call, context, instruction_id=""):
+    def execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         calls.append(call["instruction"])
         answer = answers[min(len(calls), len(answers)) - 1]
         return answer() if callable(answer) else answer

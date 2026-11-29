@@ -1,4 +1,7 @@
-"""Persistent Event/Effect controls at public ISA and execution boundaries."""
+"""Persistent Event/Effect controls at public ISA and execution boundaries.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.hatg import routing
@@ -75,7 +78,8 @@ def test_effect_pause_blocks_initial_execution_and_recovery_between_calls(primit
     activation = lineage_primitives.EffectInvocation(id="switch_invocation", activation=
         lineage_primitives.make_event("manual.triggered", payload={}, identity=OperationIdentity.for_actor(ACTOR).to_dict()))
     calls = []
-    def execute(call, context, instruction_id=""):
+    def execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         calls.append(call["instruction"])
         if call["instruction"] == "Ping":
             component_runtime.set_paused(lid, EFFECT, True, ACTOR)

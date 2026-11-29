@@ -1,4 +1,7 @@
-"""User tool setup reuses Resident permission/CAS truth, with explicit MCP discovery."""
+"""User tool setup reuses Resident permission/CAS truth, with explicit MCP discovery.
+
+:module: workbench.shell
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -125,8 +128,6 @@ def test_facade_tool_view_names_runtime_target_and_never_discovers_as_facade(mon
     monkeypatch.setattr(tool_settings, '_call', lambda *a: stored)
     monkeypatch.setattr(tool_settings, '_can_edit',
                         lambda caller, rid: permission_targets.append(rid) or True)
-    from management_portal import application_tools
-    monkeypatch.setattr(application_tools, 'list_tools', lambda caller: {'tools': []})
     context = InstructionContext(caller='alice', entry='web')
     view = tool_settings.view(context, RID)['resident']
     assert view['resident_id'] == RID

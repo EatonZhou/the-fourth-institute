@@ -190,36 +190,6 @@ def test_a_handler_for_an_instruction_the_catalog_removed_is_ignored(fake, caplo
     assert "DeletedInstruction" in caplog.text
 
 
-def test_release_web_starts_without_a_handler_the_shared_catalog_already_declares(kernel, fake, caplog, monkeypatch):
-    """Release Web 缺少共享目录新声明指令的实现时仍能启动
-
-    Release Web 使用 Dev 工作树的共享指令目录；目录先声明、处理函数尚未发布的 Web 指令不阻止启动，调用返回 instruction.owner_unavailable；运行自身目录的进程仍拒绝启动。
-    """
-    # Release Web runs a published commit against the catalog in the Dev tree;
-    # an instruction declared there before its handler shipped stopped
-    # Release Web from starting (2026-10-02).  Only Release reports it as
-    # unavailable; a tree running its own catalog still refuses to start.
-    import sys
-
-    class SharedSourceFinder:
-        def find_spec(self, *args, **kwargs):
-            return None
-
-    monkeypatch.setattr(sys, "meta_path", [SharedSourceFinder(), *sys.meta_path])
-    binding = fake.binding()
-    binding.handlers.pop("GetUsage")
-    with caplog.at_level("WARNING", logger=kernel_module.__name__):
-        release = InstructionKernel(binding, store=kernel.store, authorize=lambda *args: None)
-    assert "GetUsage" in caplog.text
-    assert "GetUsage" not in binding.handlers
-    result = release.execute(InstructionCall.from_payload({
-        "instruction": "GetUsage", "arguments": {"period": "today", "group_by": "resident"},
-    }), CONTEXT)
-    assert result.status == "failed"
-    assert result.error["code"] == "instruction.owner_unavailable"
-    assert fake.calls == []
-
-
 def test_unknown_instruction_is_reported_by_the_entry():
     """调用不存在的指令时入口返回 instruction.unknown"""
     result = routing.execute({"instruction": "NoSuchInstruction", "arguments": {}}, CONTEXT)
@@ -274,9 +244,9 @@ def test_routing_sends_each_call_to_its_owner(monkeypatch, kernel, fake):
     monkeypatch.setenv("PORTAL_ISA_ROUTING", "socket")
     from management_portal.hatg import socket_rpc
 
-    def call_remote(owner, call, context, instruction_id=""):
+    def call_remote(owner, call, context, **controls):
         remote.append((owner, call.instruction, context.caller))
-        return kernel.execute(call, context, instruction_id=instruction_id)
+        return kernel.execute(call, context, instruction_id=controls["instruction_id"])
 
     monkeypatch.setattr(socket_rpc, "call_remote", call_remote)
     routing.execute({"instruction": "GetLineage", "arguments": {"lineage_id": "lineage_aaaaaaaaaaaa"}}, CONTEXT)
@@ -535,3 +505,110 @@ def test_a_lost_connection_without_a_key_does_not_invite_a_retry():
     read = lost()
     _forbid_blind_retry(InstructionCall.from_payload({"instruction": "ListProviders", "arguments": {}}), read)
     assert read.retryable is True
+
+
+def test_instruction_entries_hide_tool_names_and_scripts_validate_their_arguments():
+    """指令列表和 schema 隔离工具，Effect 静态分析使用同一能力声明。"""
+    from management_portal.hatg.catalog import declaration
+    from management_portal.society_service.lineage_program_diagnostics import effect_script_analysis
+
+    operation = declaration("GetPulse", scope="tool")
+    assert operation is declaration("GetPulse", scope="script")
+    assert operation.tool == "pulse" and operation.surface == "tool"
+    assert "GetPulse" not in {item["instruction"] for item in routing.instruction_page(group="all")[0]}
+    for call in [InstructionCall("GetPulse"), InstructionCall("GetInstructionSchema", {"instruction": "GetPulse"})]:
+        error = routing.execute(call, CONTEXT).error
+        assert error["code"] == "instruction.unknown" and "builtin:pulse" in error["message"]
+    assert not effect_script_analysis({"script": 'GetPulse user_id="alice"'}).diagnostics
+    for script in ['GetPulse typo="alice"', "UnknownScriptCommand"]:
+        assert effect_script_analysis({"script": script}).diagnostics
+
+
+def test_tool_name_collision_fails_when_building_catalog(monkeypatch):
+    """功能能力与指令重名时，目录在启动过程拒绝加载。"""
+    from types import SimpleNamespace
+    from management_portal import portal_features
+    from management_portal.hatg import catalog
+    from management_portal.tool_contracts import ToolDeclaration
+
+    operation = ToolDeclaration(name="GetLineage", tool="example", description="Conflict")
+    installed = portal_features.contributions
+    monkeypatch.setattr(portal_features, "contributions", lambda hook: (
+        (("example", SimpleNamespace(DECLARATIONS=(operation,))),) if hook == "tools.declarations" else installed(hook)))
+    with pytest.raises(RuntimeError, match="GetLineage"):
+        catalog._catalog.__wrapped__()
+
+
+def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_path):
+    """Web 入口通过持有者套接字执行 Society 能力，授权使用原调用者。"""
+    import json
+    import socketserver
+    import threading
+    from types import SimpleNamespace
+    from management_common.rpc_auth import RpcAuthenticator
+    from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
+    from management_portal import portal_features, tools
+    from management_portal.resources.providers.tool import ensure_portal_tools
+    from management_portal.hatg import catalog, socket_rpc
+    from management_portal.society_service import isa
+    from management_portal.tool_contracts import ToolDeclaration
+
+    operation = ToolDeclaration(name="ReadExample", owner="lineage", tool="example", description="Read caller")
+    implementations = SimpleNamespace(OWNER="lineage", HANDLERS={"ReadExample": lambda inv: {"caller": inv.caller}})
+    installed = portal_features.contributions
+
+    def contributions(hook):
+        extra = {"tools.declarations": SimpleNamespace(DECLARATIONS=(operation,)), "tools.handlers": implementations}
+        return installed(hook) + ((("example", extra[hook]),) if hook in extra else ())
+
+    monkeypatch.setattr(portal_features, "contributions", contributions)
+    catalog.instruction_catalog.cache_clear()
+    catalog._catalog.cache_clear()
+    try:
+        ensure_portal_tools()
+        owner_kernel = InstructionKernel(isa.binding(), store=None, authorize=lambda *_: None)
+        monkeypatch.setattr(routing, "kernel_for", lambda owner, required=False: owner_kernel if required else None)
+        path = tmp_path / "society.sock"
+        auth = RpcAuthenticator(path)
+        visited = []
+
+        def owner_socket(owner):
+            assert owner == "lineage"
+            return path
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                request = json.loads(self.rfile.readline())
+                params = request["params"]
+                caller = auth.authenticate(request["method"], params, request["auth"])
+                visited.append((caller, params["scope"]))
+                socket_rpc.serve(params, request["id"], self.reply, owner="lineage", verified_caller=caller)
+
+            def reply(self, result):
+                self.wfile.write(json.dumps(result).encode() + b"\n")
+
+        class Server(LocalServiceSocketMixin, socketserver.TCPServer):
+            pass
+
+        endpoint = service_endpoint(path)
+        Server.endpoint = endpoint
+        Server.address_family = endpoint.family
+        monkeypatch.setattr(socket_rpc, "owner_socket", owner_socket)
+        with Server(endpoint.address, Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                receipt = tools.execute({"tool": "builtin:example", "operation": "ReadExample", "arguments": {}}, CONTEXT)
+                assert receipt["status"] == "committed", receipt
+                assert receipt["result"] == {"caller": CONTEXT.caller}
+                assert receipt["call_id"].startswith("inst_lin_")
+                result = routing.execute(InstructionCall("ReadExample"), CONTEXT, scope="script")
+                assert result.raise_for_error() == {"caller": CONTEXT.caller}
+                assert result.instruction_id.startswith("inst_lin_")
+            finally:
+                server.shutdown()
+                thread.join()
+        assert visited == [(CONTEXT.caller, "tool"), (CONTEXT.caller, "script")]
+    finally:
+        catalog.instruction_catalog.cache_clear()
+        catalog._catalog.cache_clear()

@@ -10,7 +10,6 @@ import sys
 
 import pytest
 
-from management_portal.application_tool_contracts import ApplicationToolDeclaration, tool_declarations
 from management_portal.resources import tool_store
 from management_portal.resources.providers.tool import ensure_portal_tools
 from tests.cases.permission_test_support import permissions, Fact
@@ -34,41 +33,29 @@ def test_startup_and_key_lookup_support_existing_text_storage():
                     writer.put('tool', 'tool_ffffffffffff', {**record, 'resource_id': 'tool_ffffffffffff'})
         finally:
             with registry.database.transaction() as connection:
-                connection.execute('DROP INDEX IF EXISTS tool_key_unique')
+                connection.execute('DROP INDEX IF EXISTS tool_key_unique, tool_name_unique')
 
 
 def test_all_declarations_idempotent_refresh_and_retired_identity(monkeypatch):
-    from management_portal import application_tool_contracts
-
+    from management_portal import tools
     first = ensure_portal_tools()
-    declarations = tool_declarations()
-    assert set(first) == {'portal:hatg_instruction', *('portal:' + ref.split(':', 1)[1] for ref in declarations)}
-    for ref, declaration in declarations.items():
-        record = first['portal:' + ref.split(':', 1)[1]]
-        assert record['mount'] == {'type': 'portal', 'name': declaration.name}
-        assert record['title'] == declaration.name
-        assert record['description'] == declaration.description
-        assert declaration.name in record['usage']
-        assert len(record['description']) + len(record['usage']) <= 16000
-        assert 'created_by' not in record and 'owner' not in record
-        assert tool_store.get_tool_by_key(record['tool_key']) == record
-    registry = tool_store.get_registry_store()
-    audit = registry.documents('tool_versions')
+    definitions = tools.builtin_tool_definitions()
+    assert set(first) == {"builtin:" + name for name in ("hatg_instruction", "paper", "pulse", "telepus")}
+    for key, record in first.items():
+        assert record["mount"] == {"type": "builtin", "name": record["name"]}
+        assert tool_store.get_tool_by_key(key) == record
+        assert tool_store.builtin_tool_id(key) == record["resource_id"]
+    assert set(first["builtin:pulse"]["capabilities"]) == {"GetPulse", "PublishPulseItem", "UnpublishPulseItem"}
+    audit = tool_store.get_registry_store().documents("tool_versions")
     assert ensure_portal_tools() == first
-    assert registry.documents('tool_versions') == audit
-
-    original = next(iter(declarations.values()))
-    key = 'portal:' + original.ref.split(':', 1)[1]
-    changed = ApplicationToolDeclaration(ref=original.ref, name='ChangedModelFunction', description='Changed by code')
-    monkeypatch.setattr(application_tool_contracts, 'tool_declarations', lambda: {changed.ref: changed})
+    assert tool_store.get_registry_store().documents("tool_versions") == audit
+    key = "builtin:pulse"
+    monkeypatch.setattr(tools, "builtin_tool_definitions", lambda: {**definitions, key: dict(definitions[key], description="Updated")})
     refreshed = ensure_portal_tools()
-    assert set(refreshed) == set(first)  # Absent declarations remain readable.
-    assert refreshed[key]['resource_id'] == first[key]['resource_id']
-    assert refreshed[key]['version'] == first[key]['version'] + 1
-    assert refreshed[key]['mount']['name'] == 'ChangedModelFunction'
-    assert refreshed[key]['created_at'] == first[key]['created_at']
-    assert {k: v for k, v in refreshed.items() if k != key} == {k: v for k, v in first.items() if k != key}
-    assert ensure_portal_tools() == refreshed
+    assert set(refreshed) == set(first)
+    assert refreshed[key]["resource_id"] == first[key]["resource_id"]
+    assert refreshed[key]["version"] == first[key]["version"] + 1
+    assert refreshed[key]["description"] == "Updated"
 
 
 def test_separate_process_startups_converge():
@@ -138,7 +125,7 @@ def test_normal_resource_main_registers_before_listening(tmp_path, monkeypatch):
         try:
             assert isinstance(service_server, server.ResourceServiceServer)
             records = tool_store.list_tools()
-            assert any(record['tool_key'] == 'portal:hatg_instruction' for record in records)
+            assert any(record['tool_key'] == 'builtin:hatg_instruction' for record in records)
             observed.append(records)
         finally:
             service_server.server_close()
@@ -156,7 +143,7 @@ def test_installer_registers_without_starting_services(tmp_path):
     manifest.write_text('{}')
     first = initialize(str(manifest))
     assert first['work_dispatched'] is False
-    assert first['portal_tools']['portal:hatg_instruction'].startswith('tool_')
+    assert first['portal_tools']['builtin:hatg_instruction'].startswith('tool_')
     before = tool_store.list_tools()
     second = initialize(str(manifest))
     assert second['portal_tools'] == first['portal_tools']
@@ -164,9 +151,10 @@ def test_installer_registers_without_starting_services(tmp_path):
 
 
 def test_invalid_code_declaration_cannot_partially_register(monkeypatch):
-    from management_portal import application_tool_contracts
-    declaration = ApplicationToolDeclaration(ref='application:oversized', name='Oversized', description='x' * 16001)
-    monkeypatch.setattr(application_tool_contracts, 'tool_declarations', lambda: {declaration.ref: declaration})
+    from management_portal import tools
+    definitions = tools.builtin_tool_definitions()
+    definitions["builtin:pulse"]["mount"]["name"] = "paper"
+    monkeypatch.setattr(tools, "builtin_tool_definitions", lambda: definitions)
     with pytest.raises(ValueError):
         ensure_portal_tools()
     assert tool_store.list_tools() == []

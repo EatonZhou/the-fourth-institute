@@ -743,7 +743,7 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
         if not drive_id or drive_id not in ResourceAccessPolicy().readable_ids([drive_id], actor=inv.caller):
             return {"devices": []}
         devices = agent_status_backend.get_google_device_status(device_id=drive_id)
-        return {"devices": [{**device, "transfers": google_cloud_devices.active_drive_transfers()} for device in devices]}
+        return {"devices": [{**device, "transfers": google_cloud_devices.active_drive_transfers() or None} for device in devices]}
     if inv.argument("kind") == "cloud":
         return {"devices": agent_status_backend.get_google_device_status(force_refresh=refresh, device_id=device_id)}
     if inv.argument("kind") == "disk":
@@ -827,8 +827,6 @@ def binding() -> OwnerBinding:
 
 def build_kernel() -> InstructionKernel:
     from management_common.portal_database import portal_database
-    from management_portal.application_tool_contracts import permission_declaration
     from management_portal.hatg.store import ExecutionStore
 
-    return InstructionKernel(binding(), store=ExecutionStore(portal_database(schema="web_instructions")),
-                             maintenance_lookup=permission_declaration)
+    return InstructionKernel(binding(), store=ExecutionStore(portal_database(schema="web_instructions")))

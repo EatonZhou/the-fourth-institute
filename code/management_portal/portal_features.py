@@ -41,18 +41,14 @@ Hooks:
     ``HANDLERS`` (name -> handler) and optionally ``version_of(inv,
     object_id)`` for the version tokens of the feature's objects
     (``web_isa.py``).  Only Web loads it.
-``resident.tools``
-    Web handlers (and optional version_of). The legacy declaration export
-    remains available for callers using the old feature registration.
-``resident.tool_declarations``
-    The installed application's declaration-only module (DECLARATIONS).
-    Resident capability_config.tools selects explicit refs from this catalog.
-    Both modules must be installed. Current policy consumers load only
-    declarations.
+``tools.handlers``
+    The feature's owner service, handlers and optional object version callback.
+``tools.declarations``
+    Tool operations contributed to the shared catalog.
 ``web.page_tools``
-    Application tool permission names and sample arguments needed by management
+    Tool permission names and sample arguments needed by management
     controls in /api/me access.allows. This grants no Resident registration.
-    Keep this metadata in a module independent of application tool runtimes:
+    Keep this metadata in a module independent of tool runtimes:
     reading session identity must not load their declarations or handlers.
 ``web.page_instructions``
     Instruction names and sample arguments the feature's management controls
@@ -196,6 +192,8 @@ import logging
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
+
+from management_common.architecture_paths import feature_module_patterns
 LOGGER = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
@@ -206,36 +204,36 @@ class PortalFeature:
     related_types: tuple[str, ...] = ()
     modules: tuple[str, ...] = ()
     presentation_feature: str = ''
-FEATURES: tuple[PortalFeature, ...] = (PortalFeature('paper', 'Paper', {'isa.instructions': 'management_portal.paper_instructions', 'web.instructions': 'management_portal.paper_web_isa', 'resident.tools': 'management_portal.paper_tools', 'resident.tool_declarations': 'management_portal.paper_tool_declarations', 'web.routes': 'management_portal.http_paper:routes', 'web.navigation': 'management_portal.http_paper:NAVIGATION', 'resource.index_adapters': 'management_portal.paper_resource_index:ADAPTERS', 'project.relations': 'management_portal.paper_store:project_relations', 'workbench.builtin': 'management_portal.paper_projection:BUILTIN', 'workbench.workflows.paper': 'management_portal.paper_projection:definitions', 'resident.input_variants': 'management_portal.paper_agent_materials:resident_input_variants', 'workflow.targets': 'management_portal.paper_projection:workflow_targets'}, related_types=('paper',), modules=('management_portal.paper_*', 'management_portal.http_paper', 'management_portal.http_paper_*', 'management_portal.resources.providers.paper')), PortalFeature('projects', 'Projects', {'web.routes': 'management_portal.http_projects:routes', 'web.navigation': 'management_portal.http_projects:NAVIGATION', 'resource.portal_routes': 'management_portal.http_projects:RESOURCE_ROUTES', 'isa.instructions': 'management_portal.research_map_instructions', 'web.instructions': 'management_portal.research_map_web_isa', 'permission.records': 'management_portal.research_map_store:permission_records', 'project.relations': 'management_portal.research_map_store:project_relations'}, modules=('management_portal.http_projects', 'management_portal.research_map_*', 'management_portal.resources.providers.direction')), PortalFeature('article', 'Article', {'web.routes': 'management_portal.http_articles:routes', 'resource.registry_projection': 'management_portal.article_resource_index:REGISTRY_PROJECTION', 'resource.article_registration': 'management_portal.article_auto_registration:SOURCE', 'resource.article_restore_reads': 'management_portal.article_restore_readers:SOURCE'}, modules=('management_portal.article_*', 'management_portal.http_articles', 'management_portal.resources.providers.article')), PortalFeature('repo', 'Repo', {'web.routes': 'management_portal.http_repo:routes'}, modules=('management_portal.http_repo', 'management_portal.resources.providers.repo')), PortalFeature('backup', 'Resource Backup', {'web.routes': 'management_portal.http_resource_backup:routes', 'web.navigation': 'management_portal.http_resource_backup:NAVIGATION'}, modules=('management_portal.resource_backup_*', 'management_portal.backup_lineage', 'management_portal.http_resource_backup')), PortalFeature('wall', 'WALL', {'web.routes': 'management_portal.http_wall:routes', 'web.lifespan': 'management_portal.wall_backend:web_lifespan', 'web.native_view': 'management_portal.http_wall:NATIVE_VIEW', 'workbench.builtin': 'management_portal.wall_workflows:BUILTIN', 'workbench.workflows.wall': 'management_portal.wall_workflows:definitions', 'test.fixtures': 'management_portal.wall_backend:release_test_fixtures'}, modules=('management_portal.wall_*', 'management_portal.http_wall')), PortalFeature('test_framework', 'Test', {'web.routes': 'management_portal.test_framework.web:routes', 'web.lifespan': 'management_portal.test_framework.api:start_runtime', 'web.native_view': 'management_portal.test_framework.web:NATIVE_VIEW', 'workbench.builtin': 'management_portal.test_framework.workflows:BUILTIN', 'workbench.workflows.test': 'management_portal.test_framework.workflows:definitions', 'resource.index_adapters': 'management_portal.test_framework.resource_index:ADAPTERS', 'application.targets': 'management_portal.test_framework.tau_runtime:APPLICATION_TARGETS'}, modules=('management_portal.test_framework', 'management_portal.test_framework.*', 'management_portal.resources.providers.test'), presentation_feature='test_view'), PortalFeature('notice_board', 'Notice Board', {'web.routes': 'management_portal.http_notice_board:routes', 'resource.portal_routes': 'management_portal.http_notice_board:RESOURCE_ROUTES', 'web.home_panel': 'management_portal.http_notice_board:HOME_PANEL', 'web.lifespan': 'management_portal.notice_board_classifier:web_lifespan', 'isa.instructions': 'management_portal.notice_board_instructions', 'web.instructions': 'management_portal.notice_board_web_isa', 'mailbox.source': 'management_portal.notice_board_backend:MAILBOX_SOURCE', 'permission.records': 'management_portal.notice_board_backend:resource_records', 'application.targets': 'management_portal.notice_board_classifier:APPLICATION_TARGETS'}, modules=('management_portal.notice_*', 'management_portal.http_notice_board', 'management_portal.resources.providers.notice')), PortalFeature('chatroom', 'Chatroom', {'isa.instructions': 'management_portal.chatroom_instructions', 'web.instructions': 'management_portal.chatroom_web_isa', 'mailbox.source': 'management_portal.chatroom_backend:MAILBOX_SOURCE', 'permission.records': 'management_portal.chatroom_backend:resource_records', 'resident.inputs': 'management_portal.chatroom_backend', 'conversation.forwarding': 'management_portal.chatroom_backend'}, modules=('management_portal.chatroom_*', 'management_portal.resources.providers.chatroom')), PortalFeature('pulse', 'Pulse', {'resident.tools': 'management_portal.pulse_tools', 'resident.tool_declarations': 'management_portal.pulse_tool_declarations'}, modules=('management_portal.portal_pulse_backend', 'management_portal.pulse_*')), PortalFeature('telepus', 'Telepus', {'resident.tools': 'management_portal.telepus.tools', 'resident.tool_declarations': 'management_portal.telepus.tool_declarations', 'web.page_tools': 'management_portal.telepus.page_access:PAGE_TOOLS', 'watchboard.application': 'management_portal.watchboards.telepus', 'user.deleted': 'management_portal.watchboards.telepus:remove_user_contacts'}, modules=('management_portal.watchboards.telepus', 'management_portal.telepus', 'management_portal.telepus.*')))
+FEATURES: tuple[PortalFeature, ...] = (PortalFeature('paper', 'Paper', {'isa.instructions': 'management_portal.paper_instructions', 'web.instructions': 'management_portal.paper_web_isa', 'tools.handlers': 'management_portal.paper_tools', 'tools.declarations': 'management_portal.paper_tool_declarations', 'web.routes': 'management_portal.http_paper:routes', 'web.navigation': 'management_portal.http_paper:NAVIGATION', 'resource.index_adapters': 'management_portal.paper_resource_index:ADAPTERS', 'project.relations': 'management_portal.paper_store:project_relations', 'workbench.builtin': 'management_portal.paper_projection:BUILTIN', 'workbench.workflows.paper': 'management_portal.paper_projection:definitions', 'resident.input_variants': 'management_portal.paper_agent_materials:resident_input_variants', 'workflow.targets': 'management_portal.paper_projection:workflow_targets'}, related_types=('paper',), modules=feature_module_patterns('paper')), PortalFeature('projects', 'Projects', {'web.routes': 'management_portal.http_projects:routes', 'web.navigation': 'management_portal.http_projects:NAVIGATION', 'resource.portal_routes': 'management_portal.http_projects:RESOURCE_ROUTES', 'isa.instructions': 'management_portal.research_map_instructions', 'web.instructions': 'management_portal.research_map_web_isa', 'permission.records': 'management_portal.research_map_store:permission_records', 'project.relations': 'management_portal.research_map_store:project_relations'}, modules=feature_module_patterns('projects')), PortalFeature('article', 'Article', {'web.routes': 'management_portal.http_articles:routes', 'resource.registry_projection': 'management_portal.article_resource_index:REGISTRY_PROJECTION', 'resource.article_registration': 'management_portal.article_auto_registration:SOURCE', 'resource.article_restore_reads': 'management_portal.article_restore_readers:SOURCE'}, modules=feature_module_patterns('article')), PortalFeature('repo', 'Repo', {'web.routes': 'management_portal.http_repo:routes'}, modules=feature_module_patterns('repo')), PortalFeature('backup', 'Resource Backup', {'web.routes': 'management_portal.http_resource_backup:routes', 'web.navigation': 'management_portal.http_resource_backup:NAVIGATION'}, modules=feature_module_patterns('backup')), PortalFeature('wall', 'WALL', {'web.routes': 'management_portal.http_wall:routes', 'web.lifespan': 'management_portal.wall_backend:web_lifespan', 'web.native_view': 'management_portal.http_wall:NATIVE_VIEW', 'workbench.builtin': 'management_portal.wall_workflows:BUILTIN', 'workbench.workflows.wall': 'management_portal.wall_workflows:definitions', 'test.fixtures': 'management_portal.wall_backend:release_test_fixtures'}, modules=feature_module_patterns('wall')), PortalFeature('test_framework', 'Test', {'web.routes': 'management_portal.test_framework.web:routes', 'web.lifespan': 'management_portal.test_framework.api:start_runtime', 'web.native_view': 'management_portal.test_framework.web:NATIVE_VIEW', 'workbench.builtin': 'management_portal.test_framework.workflows:BUILTIN', 'workbench.workflows.test': 'management_portal.test_framework.workflows:definitions', 'resource.index_adapters': 'management_portal.test_framework.resource_index:ADAPTERS', 'application.targets': 'management_portal.test_framework.tau_runtime:APPLICATION_TARGETS'}, modules=feature_module_patterns('test_framework'), presentation_feature='test_view'), PortalFeature('notice_board', 'Notice Board', {'web.routes': 'management_portal.http_notice_board:routes', 'resource.portal_routes': 'management_portal.http_notice_board:RESOURCE_ROUTES', 'web.home_panel': 'management_portal.http_notice_board:HOME_PANEL', 'web.lifespan': 'management_portal.notice_board_classifier:web_lifespan', 'isa.instructions': 'management_portal.notice_board_instructions', 'web.instructions': 'management_portal.notice_board_web_isa', 'mailbox.source': 'management_portal.notice_board_backend:MAILBOX_SOURCE', 'permission.records': 'management_portal.notice_board_backend:resource_records', 'application.targets': 'management_portal.notice_board_classifier:APPLICATION_TARGETS'}, modules=feature_module_patterns('notice_board')), PortalFeature('chatroom', 'Chatroom', {'isa.instructions': 'management_portal.chatroom_instructions', 'web.instructions': 'management_portal.chatroom_web_isa', 'mailbox.source': 'management_portal.chatroom_backend:MAILBOX_SOURCE', 'permission.records': 'management_portal.chatroom_backend:resource_records', 'resident.inputs': 'management_portal.chatroom_backend', 'conversation.forwarding': 'management_portal.chatroom_backend'}, modules=feature_module_patterns('chatroom')), PortalFeature('pulse', 'Pulse', {'tools.handlers': 'management_portal.pulse_tools', 'tools.declarations': 'management_portal.pulse_tool_declarations'}, modules=feature_module_patterns('pulse')), PortalFeature('telepus', 'Telepus', {'tools.handlers': 'management_portal.telepus.tools', 'tools.declarations': 'management_portal.telepus.tool_declarations', 'web.page_tools': 'management_portal.telepus.page_access:PAGE_TOOLS', 'watchboard.application': 'management_portal.watchboards.telepus', 'user.deleted': 'management_portal.watchboards.telepus:remove_user_contacts'}, modules=feature_module_patterns('telepus')))
 
 FEATURES += (PortalFeature('deliverable_archive', 'Historical deliverable references (read-only)', {
     'resource.registry_projection': 'management_portal.deliverable_index:REGISTRY_PROJECTION',
     'resource.authoritative_records': 'management_portal.deliverable_index:AUTHORITATIVE_RECORDS',
     'permission.records': 'management_portal.resources.deliverables:permission_records',
-}, related_types=('deliverable',), modules=('management_portal.deliverable_index',)),)
+}, related_types=('deliverable',), modules=feature_module_patterns('deliverable_archive')),)
 
 FEATURES += (PortalFeature('home_report', 'Persistent Reports', {
     'web.routes': 'management_portal.home_report_http:routes',
     'resource.registry_projection': 'management_portal.home_report_store:REGISTRY_PROJECTION',
     'permission.records': 'management_portal.home_report_store:permission_records',
     'resource.portal_routes': 'management_portal.home_report_http:RESOURCE_ROUTES',
-}, related_types=('report',), modules=('management_portal.home_report*', 'management_portal.resources.providers.report')),)
+}, related_types=('report',), modules=feature_module_patterns('home_report')),)
 
 FEATURES += (PortalFeature('presentation', 'Presentation preferences', {
     'project.deletion_effects': 'management_portal.presentation_project_deletion:PROJECT_DELETION_EFFECTS',
-}, modules=('management_portal.presentation_project_deletion',)),)
+}, modules=feature_module_patterns('presentation')),)
 
 
 FEATURES += (PortalFeature('workbench', 'Workbench', {
     'project.deletion_transaction': 'management_portal.workbench_projections.project_deletion:prepare',
-}, modules=('management_portal.workbench_projections', 'management_portal.workbench_projections.*')),)
+}, modules=feature_module_patterns('workbench')),)
 
 # Basic Project resource support remains when a distribution omits Projects
 # presentation, just as core Workbench support remains without a builtin view.
 FEATURES += (PortalFeature('project_resources', 'Project resources', {
     'resource.authoritative_records': 'management_portal.project_resource_index:AUTHORITATIVE_RECORDS',
     'resource.index_formatters': 'management_portal.project_resource_index:INDEX_FORMATTERS',
-}, modules=('management_portal.project_resource_index',)),)
+}, modules=feature_module_patterns('project_resources')),)
 
 # Lifecycle contributions use the same installed-feature registry as HTTP and
 # ISA. Optional applications remain absent when their modules are not shipped.
@@ -290,12 +288,13 @@ def contributions(hook: str) -> tuple[tuple[str, Any], ...]:
         reference = feature.contributions.get(hook)
         if reference is None:
             continue
-        if hook in {'resident.tools', 'resident.tool_declarations'}:
-            companion = 'resident.tool_declarations' if hook == 'resident.tools' else 'resident.tools'
+        if hook in {'tools.handlers', 'tools.declarations'}:
+            companion = 'tools.declarations' if hook == 'tools.handlers' else 'tools.handlers'
             if companion not in feature.contributions:
                 raise ValueError(f"feature {feature.key} is missing its {companion} contribution")
             if not _module_installed(feature.contributions[companion]):
-                LOGGER.info('feature %s is missing %s; application tools are unavailable', feature.key, companion)
+                if _module_installed(reference):
+                    raise RuntimeError(f'feature {feature.key} is missing {companion}')
                 continue
         part = _load(reference)
         if part is None:

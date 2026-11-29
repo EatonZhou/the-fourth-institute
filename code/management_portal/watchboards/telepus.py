@@ -31,7 +31,7 @@ def matches(context) -> bool:
 
 def _signed_in_user(actor: str) -> bool:
     """Every User manages their own contact here, a fixed-role rule (decision_b820faf42218 §4);
-    Administrative contact application tools remain separately authorized."""
+    Administrative contact tools remain separately authorized."""
     from management_common.principal import actor_principal
 
     return actor_principal(actor).kind == "user"

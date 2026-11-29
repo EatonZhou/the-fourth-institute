@@ -1,3 +1,6 @@
+"""
+:module: operations.runtime
+"""
 from __future__ import annotations
 
 from tests.cases import society_service_test_support as lineage_test_support
@@ -351,6 +354,7 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
     from management_portal.society_service import resident_conversation_stream, trigger_paths
     from management_portal.execution import execution_inputs
     repository = resident_conversation_stream.get_repository()
+    receipts = {}
     for child, state in [("job_old_family", "queued"), ("job_cancelled_family", "cancelled"),
                          ("job_old_retry", "queued")]:
         parent = "parent_" + child
@@ -358,10 +362,11 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
             "author_id": ACTOR, "created_at": "2026-10-12T00:00:00Z",
             "content_parts": [{"type": "text", "text": "family request"}]})
         repository.set_input_state(WORK_A, parent, state)
-        with state_store.get_lineage_data_store().database.transaction() as connection:
-            connection.execute("INSERT INTO family_task_dispatches VALUES (%s,%s,%s)",
-                (lineage_id, child, json.dumps({"request": {"target": PRODUCER_A,
-                    "facade": WORK_A, "trigger": "route", "facts": {"message_id": parent}}})))
+        receipts[child] = {"message_id": child, "target_id": PRODUCER_A, "facade_id": WORK_A,
+                           "trigger": "route", "source_message_id": parent}
+    with state_store.get_lineage_data_store().database.transaction() as connection:
+        connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
+                           (lineage_id, json.dumps({"cells": {"family.test.dispatch_receipts": receipts}})))
     # A work-finished observer is not proof that the independent Output ran.
     cause = trigger_paths.execution_cause(PRODUCER_A, "job_old_family")
     from management_portal.society_service import lineage_primitives
@@ -442,8 +447,20 @@ def test_output_route_message_limit_and_reset(runtime_store: Path, monkeypatch, 
     assert view()["remaining_messages"] == (None if maximum is None else 0)
     reset_kernels()
     for edited_limit in (0, maximum):
-        ok("UpdateWire", {"lineage_id": lineage_id, "wire_id": "wire_message_limit",
-                          "changes": {"config": {"max_messages": edited_limit, "include_envelope": False}}})
+        ok(
+            "ApplyLineageChanges",
+            {
+                "lineage_id": lineage_id,
+                "operations": [
+                    {
+                        "op": "update",
+                        "kind": "wire",
+                        "id": "wire_message_limit",
+                        "changes": {"config": {"max_messages": edited_limit, "include_envelope": False}},
+                    }
+                ],
+            },
+        )
         assert view()["sent_count"] == expected
     before = lineage_reads.get_lineage(lineage_id, ACTOR)["revision"]
     reset_kernels()
@@ -725,8 +742,8 @@ def test_resident_invoke_and_effect_share_isa_delivery_and_durable_path(runtime_
     calls = []
     execute = routing.execute
 
-    def dispatch(call, context, instruction_id=""):
-        result = execute(call, context, instruction_id=instruction_id)
+    def dispatch(call, context, instruction_id="", *, scope="instruction"):
+        result = execute(call, context, instruction_id=instruction_id, scope=scope)
         if call.get("instruction") == "DeliverMessage":
             calls.append((call, context, result))
         return result
@@ -960,14 +977,14 @@ def test_work_finished_delivery_failure_remains_pending_until_persisted(
     attempts = 0
     execute = routing.execute
 
-    def dispatch(call, context, instruction_id=""):
+    def dispatch(call, context, instruction_id="", *, scope="instruction"):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             # Transport failure before reaching the instruction owner leaves no stored receipt.
             return failed_result("inst_lin_unavailable", "DeliverMessage", InstructionError(
                 "instruction.owner_unavailable", "Resident input store unavailable", retryable=True))
-        return execute(call, context, instruction_id=instruction_id)
+        return execute(call, context, instruction_id=instruction_id, scope=scope)
 
     monkeypatch.setattr(routing, "execute", dispatch)
     monkeypatch.setattr(lineage_test_support, "NODE_MESSAGE_SENDER", lambda *_: {"message_id": "msg_durable_work_finished"})
@@ -1026,7 +1043,8 @@ def test_resident_delivery_terminal_failure_settles_path(runtime_store, monkeypa
 
     def send(*args):
         attempts.append(args)
-        raise InstructionError("instruction.forbidden", "Delivery denied", retryable=retryable)
+        raise InstructionError("instruction.forbidden", "Delivery denied", retryable=retryable,
+                               commit_state="unknown" if retryable else "not_committed")
 
     monkeypatch.setattr(lineage_test_support, "NODE_MESSAGE_SENDER", send)
     monkeypatch.setattr(lineage_test_support, "NODE_ACTIVE_JOB_RESOLVER",
@@ -2326,6 +2344,7 @@ def test_latest_wire_delivers_only_newest_event_when_worker_becomes_idle(
                         WORK_A,
                         config={
                             "unavailable_policy": "latest",
+                            "include_envelope": True,
                             "expires_after_seconds": 60,
                         },
                     ),
@@ -2949,26 +2968,40 @@ def test_created_recurring_jitter_survives_store_restart_and_revision_change(
         lambda upper: next(draws),
     )
     reset_kernels()
-    created = ok("CreateComponent", {
-        "lineage_id": lineage_id,
-        "kind": "event_source",
-        "title": "Jittered timer",
-        "client_key": "audit_recurring_jitter_revision",
-        "config": {
-            "event_type": "time.reached",
-            "schedule_mode": "recurring",
-            "recurrence_kind": "interval",
-            "interval_seconds": 60,
-            "jitter_seconds": 10,
+    created = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage_id,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {
+                        "kind": "event_source",
+                        "title": "Jittered timer",
+                        "client_key": "audit_recurring_jitter_revision",
+                        "config": {
+                            "event_type": "time.reached",
+                            "schedule_mode": "recurring",
+                            "recurrence_kind": "interval",
+                            "interval_seconds": 60,
+                            "jitter_seconds": 10,
+                        },
+                    },
+                }
+            ],
         },
-    }, actor=ACTOR, key="audit_recurring_jitter_revision")
-    source_id = created["component"]["id"]
+        actor=ACTOR,
+        key="audit_recurring_jitter_revision",
+    )
+    source_id = created["created_ids"][0]
     current = lineage_reads.get_lineage(lineage_id, ACTOR)
     before_plan = lineage_program_compilation.compile_program(
         current["program"], current["nodes"]
     )
     before_source = before_plan["event_sources"][source_id]
-    assert created["component"]["config"]["jitter_seconds"] == 10
+    stored_config = next(c["config"] for c in current["program"]["components"] if c["id"] == source_id)
+    assert stored_config["jitter_seconds"] == 10
     assert before_source["jitter_seconds"] == 10
 
     initial = lineage_program_schedules.observe_recurring_schedule(
@@ -3002,7 +3035,7 @@ def test_created_recurring_jitter_survives_store_restart_and_revision_change(
             "component_id": source_id,
             "component": {
                 "config": {
-                    **created["component"]["config"],
+                    **stored_config,
                     "jitter_seconds": 5,
                 }
             },

@@ -4,19 +4,18 @@
   if (window.PortalManagementPanel) return;
 
   function panelMarkup() {
-    return window.PortalI18n.html`
-      <div class="managementTabs" role="tablist" aria-label="Portal Management 分栏">
-        <button class="portalButton is-primary" type="button" role="tab" data-management-tab="users" aria-selected="true">用户</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="backend" aria-selected="false">AI Backend</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="execution" aria-selected="false">执行设置</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="resource-types" aria-selected="false">资源类型</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="schemes" aria-selected="false">权限方案</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="entries" aria-selected="false">权限表项</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="paths" aria-selected="false">数据目录</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="network" aria-selected="false">网络设置</button>
-        <button class="portalButton" type="button" role="tab" data-management-tab="instances" aria-selected="false">Portal 实例</button>
-      </div>
-      <div data-management-permission-host role="tabpanel" hidden></div>
+    const menu = window.PortalDetailSurface.menu;
+    const tabs = [
+      ["users", "用户"], ["backend", "AI Backend"], ["execution", "执行设置"], ["resource-types", "资源类型"],
+      ["schemes", "权限方案"], ["entries", "权限表项"], ["paths", "数据目录"], ["network", "网络设置"], ["instances", "Portal 实例"],
+    ].map(([key, label]) => ({ key, label, id: `portal-management-tab-${key}`, panel: `portal-management-panel-${key}` }));
+    const layout = menu.layout({
+      layoutClass: "managementLayout", panelsClass: "managementStage",
+      rail: menu.rail({label: "Portal Management 分栏", className: "managementTabs",
+        tabs: menu.tabs(tabs, {attribute: "data-management-tab", active: "users"})}),
+      panels: "",
+    });
+    return layout + window.PortalI18n.html`
       <div class="settingsNotice" data-access-notice role="status" hidden></div>
       <section class="settingsSection portalAccountSection" data-management-users aria-label="Portal user access">
         <header>

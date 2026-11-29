@@ -148,7 +148,7 @@ def review_config(config, actor, expected_hash, decision):
         from .lineage_program_effect_rules import validate_effect_argument
         from management_portal.hatg.catalog import instruction_catalog
         script = normalize_script(draft['script'])
-        analysis = analyze(script, declaration_for=instruction_catalog().get,
+        analysis = analyze(script, declaration_for=instruction_catalog(scope="script").get,
                            declared_endpoints=draft['endpoints'], validate_argument=validate_effect_argument)
         if analysis.diagnostics:
             raise ValueError('脚本校验失败：' + '; '.join(str(item) for item in analysis.diagnostics))

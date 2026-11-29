@@ -85,9 +85,18 @@ def validate_mcp_connection(document):
     return doc
 
 
-def portal_function_names():
-    from .application_tool_contracts import tool_declarations
-    return frozenset({"hatg_instruction", *(d.name for d in tool_declarations().values())})
+BUILTIN_MODULES = frozenset({"paper", "pulse", "telepus", "hatg_instruction"})
+
+
+def builtin_modules():
+    from .tool_contracts import tool_declarations
+    return BUILTIN_MODULES.union(d.tool for d in tool_declarations().values())
+
+
+def valid_tool_name(name):
+    return (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_]{1,20}", name) is not None
+            and "__" not in name and name != "portal"
+            and not name.startswith("ptl") and name not in builtin_modules())
 
 
 def validate_mount(mount):
@@ -96,10 +105,10 @@ def validate_mount(mount):
         return None
     if not isinstance(mount, dict):
         raise MountValidationError("invalid_mount")
-    if mount.get("type") == "portal":
+    if mount.get("type") == "builtin":
         _keys(mount, {"type", "name"}, {"type", "name"})
-        if not isinstance(mount["name"], str) or mount["name"] not in portal_function_names():
-            raise MountValidationError("unknown_portal_function")
+        if not isinstance(mount["name"], str) or mount["name"] not in builtin_modules():
+            raise MountValidationError("unknown_builtin_module")
         return copy.deepcopy(mount)
     if mount.get("type") == "mcp":
         _keys(mount, {"type", "connection"}, {"type", "connection"})

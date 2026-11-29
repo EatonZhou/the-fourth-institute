@@ -1,6 +1,6 @@
-"""Web handlers for Paper application tools."""
+"""Web handlers for Paper tools."""
 
-from .paper_tool_declarations import DECLARATIONS as DECLARATIONS
+OWNER = "web"
 
 
 def export_paper_bibtex(inv):

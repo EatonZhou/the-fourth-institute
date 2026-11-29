@@ -37,6 +37,7 @@ from pathlib import Path
 # This entry point is intentionally launched with -I. Add only this checkout,
 # never the caller's working directory or PYTHONPATH.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from management_portal.tool_names import valid_function_name
 from management_common.local_ipc import LocalListener
 from management_common.process_runtime import spawn_process, terminate_process_tree
 
@@ -354,6 +355,8 @@ class Bridge:
     def ensure_tools(self, tools: list[dict]) -> None:
         """OpenCode lists an MCP server's tools when it connects: a changed set reconnects it."""
 
+        if any(not valid_function_name(tool.get("name")) for tool in tools):
+            raise BridgeError("Invalid OpenCode tool name")
         key = fingerprint(tools)
         if self.shared:
             self.mcp_name = "ptl" + fingerprint(self.opencode_session)[:12]

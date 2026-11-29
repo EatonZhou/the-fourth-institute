@@ -192,6 +192,8 @@ The installer `scripts/tfi_release_install.py` runs the instance lifecycle (`cre
 
 ### System scripts and post marks
 
+Effect and RunScript scripts can call instructions and built-in tool operations by name. For example, a script can read Pulse with `GetPulse`. The service that owns the operation checks the caller’s permissions.
+
 Publication, Provider runtime installation, Colab session changes, and Article recovery use registered system scripts in the designated Portal operations Lineage. Pass the site's `deployment.portal_operations.lineage_id` as `lineage_id` and the script's absolute path under the current shared code root to `RunScript`, with the operation's inputs in `arguments`. The authenticated caller needs `@admin` on that Lineage and must satisfy any domain permissions. Read the run with `GetScriptRun` using the returned `script_run_id` and the same `lineage_id`. Use `ReadScriptRunOutput` for logs or artifacts.
 
 - `colab_session` accepts `resource_id`, `running`, and `hardware`. Use `running=true` with a hardware specification to allocate or reuse a session, or `running=false` without `hardware` to release it. Allocation can consume CU. The Device permissions still apply.

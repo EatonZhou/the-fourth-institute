@@ -74,6 +74,7 @@ class ScriptKind:
             response = routing.execute(
                 {"instruction": request.instruction, "arguments": arguments},
                 InstructionContext(caller=ctx.actor, entry="lineage"),
+                scope="script",
             )
             if response.status == "committed":
                 value = response.result or {}

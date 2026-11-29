@@ -11,6 +11,7 @@ fixed slot asks about (decision_b820faf42218 §3.2).
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -278,6 +279,8 @@ class InstructionDeclaration:
     decides: tuple[DecisionSlot, ...] = ()
     # Discovery is independent of object category, routing and authorization.
     discovery_group: str = "general"
+    surface: str = "instruction"
+    tool: str = ""
     # Derived once: validation, fingerprints and permission requests read these on every call.
     _parameter_map: dict = field(init=False, repr=False, compare=False, default_factory=dict)
     _replay_fields: tuple = field(init=False, repr=False, compare=False, default=())
@@ -291,6 +294,10 @@ class InstructionDeclaration:
         object.__setattr__(self, "_parameter_map", {param.name: param for param in self.parameters})
         object.__setattr__(self, "_replay_fields", tuple(param.name for param in self.result if param.replay))
         object.__setattr__(self, "_elements", decision_elements(self.name, self.decides))
+        if self.surface not in {"instruction", "tool"} or bool(self.tool) != (self.surface == "tool"):
+            raise ValueError(f"{self.name} 的 surface 与 tool 不一致")
+        if self.surface == "tool" and (not re.fullmatch(r"[A-Za-z0-9_]{1,20}", self.tool) or self.owner == "entry"):
+            raise ValueError(f"{self.name} 的工具模块或拥有服务无效")
         if self.discovery_group not in DISCOVERY_GROUPS:
             raise RuntimeError(f"{self.name} 使用未知发现分组 {self.discovery_group}")
         # The category is checked when the catalog is built: a feature's
@@ -413,7 +420,9 @@ class InstructionDeclaration:
         return {
             "instruction": self.name,
             "category": self.category,
-            "category_title": categories()[self.category],
+            "category_title": "工具" if self.surface == "tool" else categories()[self.category],
+            "surface": self.surface,
+            **({"tool": self.tool} if self.tool else {}),
             "discovery_group": self.discovery_group,
             "owner": self.owner,
             "owner_title": OWNERS[self.owner],

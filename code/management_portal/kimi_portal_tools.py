@@ -46,6 +46,7 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from management_portal.tool_names import valid_function_name
 from management_common.local_ipc import connect_local
 from management_common.portal_paths import path as portal_path
 
@@ -135,7 +136,7 @@ def read_catalog() -> list[dict[str, object]]:
     named = {
         str(tool["name"]): tool
         for tool in (tools if isinstance(tools, list) else [])
-        if isinstance(tool, dict) and str(tool.get("name") or "")
+        if isinstance(tool, dict) and valid_function_name(tool.get("name"))
     }
     return [named[name] for name in sorted(named)]
 

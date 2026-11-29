@@ -136,7 +136,8 @@ def _is_read_instruction(params: Any) -> bool:
     if not isinstance(params, dict) or "recovery_release" in params:
         return False
     try:
-        target = declaration(InstructionCall.from_payload(params.get("call")).instruction)
+        target = declaration(InstructionCall.from_payload(params.get("call")).instruction,
+                             scope=params.get("scope", "instruction"))
     except (ValueError, TypeError, KeyError, InstructionError):
         return False
     return target.owner == "lineage" and not target.mutates and not target.streaming

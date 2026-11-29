@@ -197,7 +197,7 @@ def _forbid_blind_retry(call: InstructionCall, error: InstructionError) -> None:
     from .catalog import declaration
 
     try:
-        mutates = declaration(call.instruction).mutates
+        mutates = declaration(call.instruction, scope="script").mutates
     except InstructionError:
         return
     if mutates:
@@ -207,7 +207,7 @@ def _forbid_blind_retry(call: InstructionCall, error: InstructionError) -> None:
 
 def call_remote(
     owner: str, call: InstructionCall, context: InstructionContext, *, timeout: float | None = None,
-    instruction_id: str = "",
+    instruction_id: str = "", scope: str = "instruction",
 ) -> InstructionResult:
     from .kernel import new_instruction_id
 
@@ -223,6 +223,8 @@ def call_remote(
     request_id = f"isa-{secrets.token_hex(10)}"
     params = request_params(call, context)
     params["instruction_id"] = instruction_id
+    if scope != "instruction":
+        params["scope"] = scope
     payload = {"id": request_id, "method": METHOD, "params": params}
     try:
         connection, stream = _open(owner, payload, budget, context, **({"deadline": deadline} if deadline is not None else {}))
@@ -353,12 +355,13 @@ def serve(
         call = InstructionCall.from_payload(params.get("call"))
         from .catalog import declaration
 
-        target = declaration(call.instruction)
+        scope = params.get("scope", "instruction")
+        target = declaration(call.instruction, scope=scope)
     except Exception as exc:  # noqa: BLE001
         write_line(failure(exc))
         return
     if not target.streaming:
-        result = execute_local(call, context, owner=owner, instruction_id=params.get("instruction_id", ""))
+        result = execute_local(call, context, owner=owner, scope=scope, instruction_id=params.get("instruction_id", ""))
         write_line({"id": request_id, "ok": True, "result": result.to_payload()})
         return
     try:

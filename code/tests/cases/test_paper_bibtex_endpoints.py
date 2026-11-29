@@ -1,10 +1,13 @@
+"""
+:module: workflow.paper
+"""
 import json
 import urllib.error
 import urllib.request
 
 import pytest
 
-from management_portal import http_auth, http_paper, paper_bibtex, application_tools
+from management_portal import http_auth, http_paper, paper_bibtex, tools
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionContext, InstructionError
 from tests.cases.test_resource_portal_routes import _server
@@ -13,7 +16,7 @@ ONE = "paper_000000000001"
 TWO = "paper_000000000002"
 
 
-def test_authenticated_http_and_application_tool_body_agree(monkeypatch):
+def test_authenticated_http_and_tool_body_agree(monkeypatch, registered_portal_tools):
     auth = {"username": "sample_admin"}
     monkeypatch.setattr(http_auth, "_get_agent_api_auth", lambda request: auth)
     monkeypatch.setattr(http_paper, "authorize_api", lambda request, a, **kwargs: a["username"])
@@ -38,17 +41,22 @@ def test_authenticated_http_and_application_tool_body_agree(monkeypatch):
                 send(payload)
             assert invalid.value.code == 400
         context = InstructionContext(caller="sample_admin", entry="cli")
-        result = application_tools.execute({"schema": "tfi.application-tool-call.v1",
-            "tool": "application:paper.export_bibtex", "arguments": {"paper_ids": [ONE, TWO]}}, context)
+        result = tools.execute({"tool": "builtin:paper", "operation": "ExportPaperBibtex", "arguments": {"paper_ids": [ONE, TWO]}}, context)
         assert result["status"] == "committed", result
         assert result["result"] == body
+        paper_id = registered_portal_tools["builtin:paper"]["resource_id"]
+        by_id = tools.execute({"tool": paper_id, "operation": "ExportPaperBibtex",
+                               "arguments": {"paper_ids": [ONE, TWO]}}, context)
+        assert by_id["result"] == body
+        wrong_tool = tools.execute({"tool": paper_id, "operation": "GetPulse", "arguments": {}}, context)
+        assert wrong_tool["error"]["code"] == "instruction.unknown"
         assert json.loads(json.dumps(result, ensure_ascii=False))["result"]["bibtex"].encode("utf-8") == body["bibtex"].encode("utf-8")
         with pytest.raises(InstructionError):
             declaration("ExportPaperBibtex")
         assert set(seen) == {"sample_admin"}
         with pytest.raises(InstructionError):
-            application_tools.registry()[0]["application:paper.export_bibtex"].validate_arguments({"paper_ids": [ONE], "actor": "bob"})
-        assert not application_tools.registry()[0]["application:paper.export_bibtex"].mutates
+            tools.tool_declarations()["ExportPaperBibtex"].validate_arguments({"paper_ids": [ONE], "actor": "bob"})
+        assert not tools.tool_declarations()["ExportPaperBibtex"].mutates
         auth.clear()
         with pytest.raises(urllib.error.HTTPError) as missing:
             send({"paper_ids": []})

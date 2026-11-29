@@ -46,7 +46,8 @@ def test_large_call_restarts_without_repeating_and_preserves_business_summary(mo
     count = []
     stopping = [True]
 
-    def execute(call, context, instruction_id=""):
+    def execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         assert context.recovery_key
         count.append(call["instruction"])
         if call["instruction"] == "Crash" and stopping[0]:
@@ -149,7 +150,8 @@ def test_interrupted_call_keeps_its_instruction_id_so_disposition_releases_the_h
     inv = activation()
     sent = []
 
-    def interrupted(call, context, instruction_id=""):
+    def interrupted(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         sent.append(instruction_id)
         raise SystemExit("handover")
 
@@ -296,7 +298,8 @@ def test_recovery_release_preserves_delegated_callers_and_waits_for_history(monk
         return replace(original, caller=facade) if instruction == "FacadeCall" else original
     monkeypatch.setattr(execution, "_family_note_context", context)
     observed = []
-    def execute(call, ctx, instruction_id=""):
+    def execute(call, ctx, instruction_id="", *, scope):
+        assert scope == "script"
         observed.append((call["instruction"], ctx.caller, ctx.recovery_key))
         return _Outcome("committed", {}, instruction_id="inst_lin_" + call["instruction"])
     monkeypatch.setattr(routing, "execute", execute)

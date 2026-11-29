@@ -335,7 +335,7 @@ def test_script_targets_use_applying_actor_and_leave_no_component(lineage, monke
     calls = []
     original = routing.execute
 
-    def execute(call, context, instruction_id=""):
+    def execute(call, context, instruction_id="", *, scope="instruction"):
         if call["instruction"] == "DeliverMessage":
             calls.append((call, context))
             return InstructionResult(
@@ -344,7 +344,7 @@ def test_script_targets_use_applying_actor_and_leave_no_component(lineage, monke
                 status="committed",
                 result={"resident_id": target, "message_id": "msg_test"},
             )
-        return original(call, context, instruction_id=instruction_id)
+        return original(call, context, instruction_id=instruction_id, scope=scope)
 
     monkeypatch.setattr(routing, "execute", execute)
     before = graph(lineage)["program"]

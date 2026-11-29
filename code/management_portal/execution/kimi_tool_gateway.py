@@ -41,6 +41,8 @@ def publish_catalog(catalog: list[dict[str, Any]], kimi_home: str | os.PathLike[
     the tools again, when the catalog changed.
     """
 
+    if any(not kimi_portal_tools.valid_function_name(tool.get("name")) for tool in catalog):
+        raise ValueError("Invalid Kimi tool name")
     path = kimi_portal_tools.catalog_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (path.parent / "catalog.lock").open("a+") as lock, lock_stream(lock):

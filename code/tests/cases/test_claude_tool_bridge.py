@@ -67,3 +67,29 @@ def test_a_turn_without_portal_tools_has_no_server(ClaudeToolBridge) -> None:
     本轮没有可用 Portal 工具时，Claude 工具桥不创建任何 MCP 服务。
     """
     assert ClaudeToolBridge([]).servers == {}
+
+
+def test_provider_function_names_and_boundaries(ClaudeToolBridge, tmp_path):
+    from management_portal.execution.kimi_tool_gateway import publish_catalog
+    from management_portal.kimi_portal_tools import TOOL_NAME_PREFIX
+    from management_portal.opencode_bridge import Bridge, BridgeError
+    from management_portal.tool_names import builtin_function_name
+
+    ref = "tool_123456789abc"
+    assert builtin_function_name(ref, "pulse", "GetPulse") == "pulse__GetPulse"
+    names = [builtin_function_name(ref, "pulse", raw) for raw in ["A" * 60, "A" * 61, "a/b", "a b"]]
+    assert len(set(names)) == len(names)
+    assert names[0] == builtin_function_name(ref, "pulse", "A" * 60)
+    assert names[0] != builtin_function_name("tool_abcdef123456", "pulse", "A" * 60)
+    for name in names:
+        bridge = ClaudeToolBridge([{"name": name, "inputSchema": {"type": "object"}}])
+        assert len(bridge.allowed_tools[0]) <= 64
+        assert len(TOOL_NAME_PREFIX + name) <= 64
+        assert len("ptl123456789abc_" + name) <= 64
+    invalid = [{"name": "a" * 49, "inputSchema": {"type": "object"}}]
+    with pytest.raises(ValueError):
+        ClaudeToolBridge(invalid)
+    with pytest.raises(ValueError):
+        publish_catalog(invalid, tmp_path)
+    with pytest.raises(BridgeError):
+        Bridge.ensure_tools(object.__new__(Bridge), invalid)

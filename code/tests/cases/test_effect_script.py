@@ -347,7 +347,8 @@ def test_a_reclaimed_activation_reuses_completed_calls_and_registers_each_delive
     executed = []
     crash = {"on": True}
 
-    def fake_execute(call, context, instruction_id=""):
+    def fake_execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         executed.append((call["instruction"], call["idempotency_key"]))
         if call["instruction"] == "Crash":
             if crash["on"]:
@@ -406,7 +407,8 @@ def test_a_failed_script_reports_the_line_and_completed_calls(monkeypatch):
     activation = lineage_primitives.EffectInvocation(id="invocation_fail_1", activation=event, arguments={})
     plan = _plan('Ping\nBoom\nPing')
 
-    def fake_execute(call, context, instruction_id=""):
+    def fake_execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         if call["instruction"] == "Boom":
             return _Outcome("failed", error={"code": "instruction.invalid_arguments", "message": "bad", "retryable": False})
         return _Outcome("committed", {}, instruction_id="inst_ping")
@@ -434,7 +436,8 @@ def test_transient_call_failure_resumes_with_the_same_key_without_repeating_succ
     plan = _plan('Ping\nDeliverMessage resident_id="${endpoint.target}" message="hi"')
     calls = []
 
-    def fake_execute(call, context, instruction_id=""):
+    def fake_execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         calls.append((call["instruction"], call["idempotency_key"]))
         if len(calls) == 2:
             return _Outcome("failed", error={"code": "instruction.in_progress", "message": "busy", "retryable": True})
@@ -498,7 +501,8 @@ def test_a_failed_invocation_registration_propagates_and_is_retried_on_reclaim(m
     plan = _plan('DeliverMessage resident_id="${endpoint.target}" message="hi"')
     executed = []
 
-    def fake_execute(call, context, instruction_id=""):
+    def fake_execute(call, context, instruction_id="", *, scope):
+        assert scope == "script"
         executed.append(call["instruction"])
         return _Outcome("committed", {"resident_id": "resident_bbbbbbbbbbbb", "message_id": "msg_reg"}, instruction_id="inst_reg")
 
@@ -552,3 +556,29 @@ def test_workflow_bindings_read_the_receipt_a_delivering_effect_returns(monkeypa
     handle = lineage_workflows.WorkflowBindings().trigger(binding, actor="CASE-A", prompt="today", request_id="request_9")
     assert handle["message_id"] == "msg_0123456789abcdef"
     assert handle["event_id"] == "event_workflow_9" and handle["status"] == "running"
+
+
+def test_effect_calls_pulse_on_web_kernel(monkeypatch):
+    """Effect 以原调用者执行 Web 工具能力，结果可供后续脚本表达式使用。"""
+    from management_portal import pulse_tools, web_isa
+    from management_portal.hatg import kernel
+    from management_portal.hatg.kernel import InstructionKernel
+
+    checked = []
+    def authorize(declaration, arguments, context):
+        checked.append((declaration.tool, declaration.name, context.caller))
+
+    monkeypatch.setattr(web_isa, "_named_user", lambda inv: inv.argument("user_id"))
+    monkeypatch.setattr(pulse_tools, "_pulse", lambda: SimpleNamespace(get_home_payload=lambda user: {"user": user}))
+    web_kernel = InstructionKernel(web_isa.binding(), store=None, authorize=authorize)
+    monkeypatch.setattr(kernel, "_KERNELS", {"web": web_kernel})
+    actor = "CASE-A"
+    lineage = _lineage("lineage_f867c29e6912")
+    event = lineage_primitives.LineageEvent(
+        id="event_tool_script", type="manual.triggered", payload={}, identity=OperationIdentity.for_actor(actor).to_dict())
+    invocation = lineage_primitives.EffectInvocation(id="invocation_tool_script", activation=event, arguments={})
+    plan = _plan('view=$(GetPulse user_id="CASE-A")\noutput user="${view.pulse.user}"')
+    outcome = execution._execute_program_effect_component(
+        lineage, plan, "effect_aaaaaaaaaaaa", invocation, actor, host=_Host())
+    assert outcome["typed_outputs"] == {"user": actor}, outcome
+    assert checked == [("pulse", "GetPulse", actor)]

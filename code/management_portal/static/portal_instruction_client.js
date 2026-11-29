@@ -23,6 +23,10 @@
 
   function callBody(instruction, args, options) {
     const body = { schema: SCHEMA, instruction: String(instruction || ""), arguments: args && typeof args === "object" ? args : {} };
+    return withCallOptions(body, options);
+  }
+
+  function withCallOptions(body, options) {
     if (options.idempotencyKey) body.idempotency_key = String(options.idempotencyKey);
     if (options.expectedVersion !== undefined && options.expectedVersion !== null) body.expected_version = options.expectedVersion;
     return body;
@@ -121,13 +125,9 @@
     return executeCall(callBody(instruction, args, options), options, ENDPOINT, instruction);
   }
 
-  // Typed application tools share transport/retry behavior, not the ISA catalog.
-  async function executeApplicationTool(ref, args = {}, options = {}) {
-    const call = callBody(ref, args, options);
-    delete call.instruction;
-    call.schema = "tfi.application-tool-call.v1";
-    call.tool = ref;
-    return executeCall(call, options, "/api/application-tools/execute", ref);
+  function executeTool(tool, operation, args = {}, options = {}) {
+    const call = withCallOptions({tool, operation, arguments: args}, options);
+    return executeCall(call, options, "/api/tools/execute", operation);
   }
 
   async function executeCall(call, options, endpoint, instruction) {
@@ -308,8 +308,8 @@
     SCHEMA, ENDPOINT, execute, watch, upload,
     closedRequests: () => closedRequests.map(item => ({ ...item })),
   });
-  window.PortalApplicationToolClient = Object.freeze({
-    SCHEMA: "tfi.application-tool-call.v1", ENDPOINT: "/api/application-tools/execute",
-    execute: executeApplicationTool,
+  window.PortalToolClient = Object.freeze({
+    list: (options = {}) => window.PortalAPI.get("/api/tools", options),
+    execute: executeTool,
   });
 })();

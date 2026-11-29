@@ -76,7 +76,7 @@ def _as_call(call: InstructionCall | Mapping[str, Any]) -> InstructionCall:
     return call if isinstance(call, InstructionCall) else InstructionCall.from_payload(call)
 
 
-def assign_instruction_id(call: InstructionCall | Mapping[str, Any], *, reuse: str = "") -> str:
+def assign_instruction_id(call: InstructionCall | Mapping[str, Any], *, reuse: str = "", scope: str = "instruction") -> str:
     """An owner-routable ID a caller can journal before :func:`execute`.
 
     The owner records the call under this ID, so a caller interrupted before
@@ -86,7 +86,7 @@ def assign_instruction_id(call: InstructionCall | Mapping[str, Any], *, reuse: s
     """
     try:
         parsed = _as_call(call)
-        declaration = declaration_for(parsed.instruction)
+        declaration = declaration_for(parsed.instruction, scope=scope)
     except InstructionError:  # an invalid call or unknown instruction: execute reports the same error
         return ""
     except Exception:  # noqa: BLE001 - so does execute for any other
@@ -99,7 +99,7 @@ def assign_instruction_id(call: InstructionCall | Mapping[str, Any], *, reuse: s
 
 
 def execute(
-    call: InstructionCall | Mapping[str, Any], context: InstructionContext, *, instruction_id: str = "", timeout: float | None = None,
+    call: InstructionCall | Mapping[str, Any], context: InstructionContext, *, scope: str = "instruction", instruction_id: str = "", timeout: float | None = None,
 ) -> InstructionResult:
     """Execute one call from any entry and return the v2 result.
 
@@ -115,9 +115,11 @@ def execute(
 
     try:
         parsed = _as_call(call)
-        declaration = declaration_for(parsed.instruction)
+        declaration = declaration_for(parsed.instruction, scope=scope)
     except Exception as exc:  # noqa: BLE001
-        name = str(call.get("instruction") or "") if isinstance(call, Mapping) else ""
+        name = getattr(call, "instruction", "")
+        if isinstance(call, Mapping):
+            name = str(call.get("instruction") or "")
         return failed_result(new_instruction_id("entry"), name, normalize_error(exc))
     if declaration.owner == "entry":
         return _self_description(parsed, context)
@@ -128,17 +130,22 @@ def execute(
     from .socket_rpc import call_remote
 
     try:
-        return call_remote(owner, parsed, context, instruction_id=instruction_id, **({"timeout": timeout} if timeout is not None else {}))
+        options = {"instruction_id": instruction_id}
+        if timeout is not None:
+            options["timeout"] = timeout
+        if scope != "instruction":
+            options["scope"] = scope
+        return call_remote(owner, parsed, context, **options)
     except Exception as exc:  # noqa: BLE001
         return failed_result(instruction_id or new_instruction_id("entry"), parsed.instruction, normalize_error(exc))
 
 
 def execute_local(
-    call: InstructionCall, context: InstructionContext, *, owner: str, instruction_id: str = "",
+    call: InstructionCall, context: InstructionContext, *, owner: str, instruction_id: str = "", scope: str = "instruction",
 ) -> InstructionResult:
     """Execute on this process's own kernel (used by the socket method)."""
 
-    declaration = declaration_for(call.instruction)
+    declaration = declaration_for(call.instruction, scope=scope)
     if declaration.owner == "entry":
         return _self_description(call, context, local_owner=owner)
     if declaration.owner_for(call.arguments) != owner:

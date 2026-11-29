@@ -1,15 +1,15 @@
-"""Application tool declarations for Paper."""
+"""Tool declarations for Paper."""
 
-from management_portal.application_tool_contracts import ApplicationToolDeclaration as D
+from management_portal.tool_contracts import ToolDeclaration as D
 from management_portal.hatg.declarations import FIXED, P, R
 
 
 DECLARATIONS = (
-    D(ref="application:paper.translation_binding", name='GetPaperTranslationBinding', description='读取已发布Paper主Lineage与翻译绑定，不创建对象。',
+    D(tool="paper", name='GetPaperTranslationBinding', description='读取已发布Paper主Lineage与翻译绑定，不创建对象。',
       mutates=False, decides=FIXED, parameters=(), result=(R('workbench_id', description='Paper 工作台 ID'),
       R('lineage_id', description='已发布主 Lineage ID；未绑定时为空'),
       R('resident_id', description='历史翻译角色 Resident ID；未绑定时为空'))),
-    D(ref="application:paper.export_bibtex", name="ExportPaperBibtex",
+    D(tool="paper", name="ExportPaperBibtex",
       description="按指定 Paper ID 或当前认证主体的收藏导出 BibTeX；不可读或缺失条目返回 warnings。",
       mutates=False, decides=FIXED, parameters=(
           P("paper_ids", "array", "Paper ID 数组，与 favorites=true 二选一", items={"type": "string"}),

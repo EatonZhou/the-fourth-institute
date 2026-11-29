@@ -1,11 +1,7 @@
-.managementLayout { display:grid; grid-template-columns:160px minmax(0, 1fr); gap:16px; min-width:0; }
-.managementTabs { display:flex; flex-direction:column; align-items:stretch; gap:8px; margin:0; }
-.managementTabs .portalButton { justify-content:flex-start; text-align:left; white-space:normal; }
 .managementStage { min-width:0; height: min(70vh, 760px); min-height:360px; overflow:hidden; }
 .managementView { height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:0 8px 12px 0; box-sizing:border-box; }
 .managementView[hidden], [data-management-users][hidden], [data-access-authorization-section][hidden] { display:none !important; }
 .managementUserPermissions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-@media (max-width:600px) { .managementLayout { grid-template-columns:108px minmax(0, 1fr); gap:8px; } .managementTabs .portalButton { padding:8px; } }
 
 .managementCreationPermissions { border-top:1px solid var(--border); padding-top:12px; }
 .managementExecutionGroup { display:grid; gap:14px; margin-top:16px; }

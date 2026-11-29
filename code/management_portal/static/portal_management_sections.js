@@ -36,7 +36,7 @@
       for (const [view, entry] of entries) entry.pane.hidden = view !== currentView;
       root.querySelectorAll("[data-management-tab]").forEach(tab => {
         const selected = tab.dataset.managementTab === currentView;
-        tab.setAttribute("aria-selected", String(selected)); tab.classList.toggle("is-primary", selected);
+        tab.setAttribute("aria-selected", String(selected)); tab.tabIndex = selected ? 0 : -1;
       });
     };
     const ensureEntry = async (view, principalId) => {
@@ -132,6 +132,8 @@
       return !panelState.destroyed && version === navigationVersion;
     };
     root.querySelectorAll("[data-management-tab]").forEach(tab => tab.addEventListener("click", () => openSection({view: tab.dataset.managementTab})));
+    window.PortalDetailSurface.menu.bindKeys(root.querySelector(".managementTabs"),
+      tab => openSection({view: tab.dataset.managementTab}));
     $("view-permissions").addEventListener("click", () => openSection({view: "entries", principalId: state.selectedUsername}));
 
     return {

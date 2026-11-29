@@ -1,18 +1,13 @@
-"""Application tool declarations for Pulse."""
+"""Tool declarations for Pulse."""
 
-from management_portal.application_tool_contracts import ApplicationToolDeclaration as D
+from dataclasses import replace
+
+from management_portal.tool_contracts import ToolDeclaration as D
 from management_portal.hatg.declarations import FIXED, ON_USER, R
 
 
-TOOL_REFS = {
-    "GetPulse": "application:pulse.read",
-    "PublishPulseItem": "application:pulse.publish",
-    "UnpublishPulseItem": "application:pulse.unpublish",
-}
-
-
 def _d(name, decides, description, parameters=(), result=(), *, mutates=False, target=""):
-    return D(ref=TOOL_REFS[name], name=name, description=description,
+    return D(tool="pulse", name=name, description=description,
              parameters=tuple(parameters), result=tuple(result), mutates=mutates, target=target,
              decides=decides)
 
@@ -31,7 +26,7 @@ DECLARATIONS = (
         R("user_id", description="User 的用户名，决定返回谁的个人动态"),
     ), (PULSE,), target="user_id"),
     _d("PublishPulseItem", FIXED, "公开调用者自己的一条个人动态条目。", ITEM,
-       (R("publication", "object", "公开记录"), PULSE), mutates=True),
+       (R("publication", "object", "公开记录", replay=True), replace(PULSE, replay=True)), mutates=True),
     _d("UnpublishPulseItem", FIXED, "撤回调用者自己的一条已公开个人动态条目。", ITEM,
-       (PULSE,), mutates=True),
+       (replace(PULSE, replay=True),), mutates=True),
 )

@@ -149,5 +149,7 @@ def authenticate_bearer_token(token: str, *, scope: str = "") -> dict[str, Any] 
                 continue
         stored = str(cfg.get("token_hash") or "")
         if stored and verify_token_hash(stored, token):
-            return {"agent_id": str(cfg.get("caller_id") or agent_id) if cfg.get("managed_by") == "portal_script_run" else agent_id}
+            if cfg.get("managed_by") == "portal_script_run":
+                return {"agent_id": str(cfg.get("caller_id") or agent_id), "instruction_scope": "script"}
+            return {"agent_id": agent_id}
     return None

@@ -36,7 +36,7 @@ def effect_script_analysis(effect: dict[str, Any]) -> Any:
     from .lineage_effect_script import analyze
     from .lineage_program_effect_rules import validate_effect_argument
 
-    catalog = instruction_catalog()
+    catalog = instruction_catalog(scope="script")
     return analyze(
         str(effect.get("script") or ""),
         declaration_for=catalog.get,

@@ -1,7 +1,7 @@
 """Turn-scoped SDK MCP bridge. Handlers remain in the Execution worker."""
 from __future__ import annotations
 
-import re
+from management_portal.tool_names import valid_function_name
 from typing import Any, Awaitable, Callable
 
 from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server
@@ -14,7 +14,7 @@ class ClaudeToolBridge:
         tools = []
         for entry in catalog:
             name = str(entry.get("name") or "")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) or name in self.names:
+            if not valid_function_name(name) or name in self.names:
                 raise ValueError("Invalid or duplicate Claude Harness tool name")
             schema = entry.get("inputSchema")
             if not isinstance(schema, dict) or schema.get("type") != "object":

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from functools import lru_cache
 from dataclasses import replace
-from ..lineage_versions import DEFINITION_MUTATIONS, VERSION_DESCRIPTION
 
 from ..declarations import CATEGORIES, InstructionDeclaration, merge
 from . import (
@@ -36,7 +35,9 @@ def categories() -> dict[str, str]:
 
 
 @lru_cache(maxsize=1)
-def instruction_catalog() -> dict[str, InstructionDeclaration]:
+def _catalog() -> dict[str, InstructionDeclaration]:
+    from management_portal.portal_features import contributions
+
     catalog = merge(
         resource.DECLARATIONS,
         directory.DECLARATIONS,
@@ -59,9 +60,10 @@ def instruction_catalog() -> dict[str, InstructionDeclaration]:
         environment.DECLARATIONS,
         isa.DECLARATIONS,
         *(module.DECLARATIONS for module in feature_instructions()),
+        *(module.DECLARATIONS for _, module in contributions("tools.declarations")),
     )
     names = categories()
-    unknown = sorted(f"{name}（{item.category}）" for name, item in catalog.items() if item.category not in names)
+    unknown = sorted(f"{name}（{item.category}）" for name, item in catalog.items() if item.surface == "instruction" and item.category not in names)
     if unknown:
         raise RuntimeError("指令使用未知类别：" + "、".join(unknown))
     listing = catalog["ListInstructions"]
@@ -69,15 +71,27 @@ def instruction_catalog() -> dict[str, InstructionDeclaration]:
         replace(parameter, enum=tuple(names)) if parameter.name == "category" else parameter
         for parameter in listing.parameters
     ))
-    return {name: replace(item, description=item.description + VERSION_DESCRIPTION)
-            if name in DEFINITION_MUTATIONS else item for name, item in catalog.items()}
+    return catalog
 
 
+@lru_cache(maxsize=3)
+def instruction_catalog(*, scope: str = "instruction") -> dict[str, InstructionDeclaration]:
+    catalog = _catalog()
+    if scope == "script":
+        return catalog
+    if scope not in {"instruction", "tool"}:
+        raise ValueError(f"Invalid operation scope: {scope}")
+    return {name: item for name, item in catalog.items() if item.surface == scope}
 
-def declaration(name: str) -> InstructionDeclaration:
+
+def declaration(name: str, *, scope: str = "instruction") -> InstructionDeclaration:
     from ..contracts import InstructionError
 
-    try:
-        return instruction_catalog()[name]
-    except KeyError:
-        raise InstructionError("instruction.unknown", f"未登记的指令：{name}") from None
+    item = instruction_catalog(scope=scope).get(name)
+    if item is not None:
+        return item
+    other = _catalog().get(name)
+    if other and other.surface == "tool":
+        raise InstructionError("instruction.unknown", f"{name} 是工具 builtin:{other.tool} 的能力")
+    kind = {"instruction": "指令", "script": "脚本命令", "tool": "工具能力"}[scope]
+    raise InstructionError("instruction.unknown", f"未登记的{kind}：{name}")

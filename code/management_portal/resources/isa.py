@@ -84,7 +84,7 @@ def search_resources(inv: Invocation) -> dict[str, Any]:
             if key in item
         }
         attributes = item.get("attributes") or {}
-        if item.get("resource_type") == "tool" and attributes.get("mount_type") in {"portal", "mcp"}:
+        if item.get("resource_type") == "tool" and attributes.get("mount_type") in {"builtin", "mcp"}:
             summary["mount_type"] = attributes["mount_type"]
         projects = attributes.get("project_ids") or []
         summary.setdefault("project", projects[0] if len(projects) == 1 else projects)

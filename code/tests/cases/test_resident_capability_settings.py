@@ -18,14 +18,14 @@ from management_portal.society_service.errors import LineageConflictError
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
 
 
-PORTAL = "tool_111111111111"
-MCP = "tool_222222222222"
+SERVER = "tool_111111111111"
+MODULE = "tool_222222222222"
 
 
 @pytest.fixture(autouse=True)
 def tool_catalog(monkeypatch):
     from management_portal.resources import tool_store
-    records = {PORTAL: {"mount": {"type": "portal"}}, MCP: {"mount": {"type": "mcp"}}}
+    records = {SERVER: {"mount": {"type": "mcp"}}, MODULE: {"mount": {"type": "builtin"}}}
     def get_tools(refs):
         return {ref: deepcopy(records[ref]) for ref in refs if ref in records}
     def unexpected_single_read(*args, **kwargs):
@@ -37,8 +37,8 @@ def tool_catalog(monkeypatch):
 
 def capability_config():
     return {
-        "tools": [{"ref": PORTAL, "enabled": False, "required": False},
-                  {"ref": MCP, "enabled": True, "required": True, "capabilities": ["lookup"]}],
+        "tools": [{"ref": SERVER, "enabled": False, "required": False},
+                  {"ref": MODULE, "enabled": True, "required": True, "capabilities": ["lookup"]}],
         "skills": [{"ref": "skill_222222222222", "enabled": True, "required": False}],
     }
 
@@ -125,8 +125,8 @@ def test_application_never_claims_provider_acceptance_from_desired_settings(resi
     result = update(rid, {"capability_config": capability_config()})
     items = result["application"]["items"]
     by_ref = {item["ref"]: item for item in items if "ref" in item}
-    assert by_ref[PORTAL]["status"] == "disabled"
-    assert by_ref[MCP]["status"] == "pending_session"
+    assert by_ref[SERVER]["status"] == "disabled"
+    assert by_ref[MODULE]["status"] == "pending_session"
     assert all(item["delivery"] == "unknown" for item in by_ref.values())
     prompt = {item["path"]: item for item in items if item["path"].startswith("prompt_injection.")}
     assert prompt["prompt_injection.core_rules"]["status"] == "pending_session"
@@ -156,11 +156,11 @@ def test_reference_order_and_object_order_are_semantically_equal():
     from management_portal.execution.resident_capability_settings import (
         desired_capability_config, normalize_capability_config,
     )
-    base = {"schema": "ignored", "tools": [{"ref": MCP, "capabilities": ["z", "a"]}, {"ref": PORTAL}]}
+    base = {"schema": "ignored", "tools": [{"ref": MODULE, "capabilities": ["z", "a"]}, {"ref": SERVER}]}
     canonical = normalize_capability_config(base)
-    assert [item["ref"] for item in canonical["tools"]] == [PORTAL, MCP]
+    assert [item["ref"] for item in canonical["tools"]] == [SERVER, MODULE]
     assert canonical["tools"][1]["capabilities"] == ["a", "z"]
-    assert canonical["tools"][0] == {"ref": PORTAL, "enabled": True, "required": False}
+    assert canonical["tools"][0] == {"ref": SERVER, "enabled": True, "required": False}
     assert desired_capability_config({}) == {"tools": [], "skills": []}
     assert resident_runtime_settings.merge_settings({}, {"capability_config": base})["capability_config"] == canonical
 
@@ -169,7 +169,7 @@ def test_deleted_ref_can_be_retained_or_removed_but_cannot_be_added_or_changed(r
     rid = resident_record["resident_id"]
     initial = capability_config()
     saved = update(rid, {"capability_config": initial})
-    del tool_catalog[MCP]
+    del tool_catalog[MODULE]
     changed = deepcopy(initial)
     changed["tools"][1]["capabilities"] = []
     with pytest.raises(ValueError, match="no longer exists"):
@@ -181,13 +181,13 @@ def test_deleted_ref_can_be_retained_or_removed_but_cannot_be_added_or_changed(r
         update(rid, {"capability_config": initial})
 
 
-def test_cannot_save_builtin_or_portal_capabilities(resident_record, tool_catalog):
+def test_cannot_select_hatg_or_configure_mcp_capabilities(resident_record, tool_catalog):
     rid = resident_record["resident_id"]
-    with pytest.raises(ValueError, match="Only MCP"):
-        update(rid, {"capability_config": {"tools": [{"ref": PORTAL, "capabilities": []}]}})
-    tool_catalog[PORTAL]["tool_key"] = "portal:hatg_instruction"
+    with pytest.raises(ValueError, match="Only builtin"):
+        update(rid, {"capability_config": {"tools": [{"ref": SERVER, "capabilities": []}]}})
+    tool_catalog[SERVER]["tool_key"] = "builtin:hatg_instruction"
     with pytest.raises(ValueError, match="always provided"):
-        update(rid, {"capability_config": {"tools": [{"ref": PORTAL}]}})
+        update(rid, {"capability_config": {"tools": [{"ref": SERVER}]}})
 
 
 def test_configuration_write_rolls_back_on_record_failure(resident_record, monkeypatch):

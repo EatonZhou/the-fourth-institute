@@ -1,4 +1,7 @@
-"""Errors emitted before or around the synchronous Portal HTTP handler."""
+"""Errors emitted before or around the synchronous Portal HTTP handler.
+
+:module: platform.core
+"""
 
 import asyncio
 import contextlib
@@ -24,7 +27,7 @@ def test_cancelled_instruction_wait_preserves_unknown_owner_outcome(monkeypatch,
     effects = []
     calls = []
 
-    def execute(call, context):
+    def execute(call, context, **kwargs):
         calls.append(call)
         entered.set()
         assert finish.wait(5)
@@ -33,7 +36,7 @@ def test_cancelled_instruction_wait_preserves_unknown_owner_outcome(monkeypatch,
 
     monkeypatch.setattr(asgi, "_instruction_principal", lambda request: ("alice", "web"))
     monkeypatch.setattr(asgi, "_same_origin", lambda request: True)
-    monkeypatch.setattr(routing, "declaration_for", lambda name: SimpleNamespace(streaming=False, mutates=mutates))
+    monkeypatch.setattr(routing, "declaration_for", lambda name, **kwargs: SimpleNamespace(streaming=False, mutates=mutates))
     monkeypatch.setattr(routing, "execute", execute)
 
     async def run():

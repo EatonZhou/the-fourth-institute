@@ -226,6 +226,8 @@ Portal 管理员永远可以开关权限系统（“执行设置”中的权限�
 
 ### 系统脚本与帖子标记
 
+Effect 与 RunScript 脚本可按名称调用指令和内置工具能力。例如，脚本用 `GetPulse` 读取 Pulse，执行时由该能力的拥有服务核对调用权限。
+
 发布、Provider 运行时安装、Colab 会话启停和 Article 恢复使用固定 Portal 运维 Lineage 已登记的系统脚本。调用 `RunScript` 时显式给出本站 `deployment.portal_operations.lineage_id` 以及当前共享代码根下的脚本绝对路径，把业务参数放在 `arguments`，以真实调用身份通过该 Lineage 的 `@admin` 检查。原有领域检查继续生效。用返回的 `script_run_id` 和同一 `lineage_id` 调用 `GetScriptRun`，需要日志或产物时再用 `ReadScriptRunOutput`。
 
 - `colab_session` 接收 `resource_id`、`running` 和 `hardware`。分配或复用时用 `running=true` 并给出硬件规格，释放时用 `running=false` 并省略 `hardware`。分配可能消耗 CU，调用者仍须通过目标 Device 的权限检查。

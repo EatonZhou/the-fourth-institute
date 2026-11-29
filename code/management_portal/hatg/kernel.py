@@ -154,32 +154,29 @@ class OwnerBinding:
         return self.handlers[name]
 
 
-def _runs_published_code_against_shared_catalog() -> bool:
-    """Whether this process imports the shared packages from another tree (Release Web)."""
-    import sys
+def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
+    from dataclasses import replace
+    from management_portal.portal_features import contributions
 
-    return any(type(finder).__name__ == "SharedSourceFinder" for finder in sys.meta_path)
-
-
-def _with_unpublished_handlers(binding: OwnerBinding, names: list[str]) -> OwnerBinding:
-    """A copy of ``binding`` whose missing instructions answer as unavailable."""
-    import dataclasses
-
-    def unavailable(name: str) -> Callable[..., Any]:
-        def handler(_invocation: Any) -> Any:
-            raise InstructionError(
-                "instruction.owner_unavailable",
-                f"{name} 的实现还没有发布到当前 Portal 实例",
-                retryable=True,
-            )
-        return handler
-
-    catalog = instruction_catalog()
     handlers = dict(binding.handlers)
-    streams = dict(binding.streams)
-    for name in names:
-        (streams if catalog[name].streaming else handlers)[name] = unavailable(name)
-    return dataclasses.replace(binding, handlers=handlers, streams=streams)
+    versions = {}
+    for feature, module in contributions("tools.handlers"):
+        if module.OWNER != binding.owner:
+            continue
+        unknown = module.HANDLERS.keys() - instruction_catalog(scope="tool").keys()
+        if unknown:
+            raise RuntimeError(f"{feature} 登记了未声明的工具能力：{sorted(unknown)}")
+        duplicate = handlers.keys() & module.HANDLERS.keys()
+        if duplicate:
+            raise RuntimeError(f"{feature} 重复登记操作：{sorted(duplicate)}")
+        handlers.update(module.HANDLERS)
+        versions.update(dict.fromkeys(module.HANDLERS, getattr(module, "version_of", None)))
+
+    def version_of(inv, object_id):
+        reader = versions.get(inv.name, binding.version_of)
+        return reader(inv, object_id) if reader else None
+
+    return replace(binding, handlers=handlers, version_of=version_of)
 
 
 class InstructionKernel:
@@ -192,30 +189,23 @@ class InstructionKernel:
         catalog: Mapping[str, InstructionDeclaration] | None = None,
         maintenance_lookup: Callable[[str], InstructionDeclaration] | None = None,
     ) -> None:
+        if catalog is None:
+            binding = _with_tool_handlers(binding)
         self.binding = binding
         self.owner = binding.owner
         self.store = store
         self._projection_cursor = ""
         self._maintenance_lock = threading.Lock()
         self._authorize = authorize
-        self._catalog = instruction_catalog() if catalog is None else dict(catalog)
-        self._maintenance_lookup = maintenance_lookup or declaration_for
+        self._catalog = instruction_catalog(scope="script") if catalog is None else dict(catalog)
+        self._maintenance_lookup = maintenance_lookup or (lambda name: declaration_for(name, scope="script"))
         missing = sorted(
             name
             for name, item in self._catalog.items()
             if self.owner in item.owners
             and name not in (binding.streams if item.streaming else binding.handlers)
         )
-        if missing and catalog is None and _runs_published_code_against_shared_catalog():
-            # Release Web runs a published commit against the catalog in the
-            # Dev tree. An instruction the catalog gained before its Web
-            # handler was published must not keep Release Web from starting
-            # (management-portal-release.service failed this way on 10-02):
-            # calls to it fail as unavailable until the handler ships.
-            LOGGER.warning("%s 尚未发布这些指令的实现，调用将返回不可用：%s", self.owner, "、".join(missing))
-            binding = _with_unpublished_handlers(binding, missing)
-            self.binding = binding
-        elif missing:
+        if missing:
             raise RuntimeError(
                 f"{self.owner} 拥有的指令缺少实现：" + "、".join(missing)
             )

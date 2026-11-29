@@ -560,3 +560,13 @@ def test_relay_http_forward_preserves_run_caller_without_exposing_token(work):
         assert forward({'instruction':'RunScript','arguments':{}})['error']['code']=='instruction.owner_unavailable' and calls==['RunScript']
     finally:
         server.shutdown();server.server_close()
+
+
+
+def test_relay_read_retry_resolves_tool_capabilities():
+    """中继仅对脚本目录中已声明的只读调用重试。"""
+    from management_portal.society_service.script_runs.runner import _reads_only
+
+    assert _reads_only("GetPulse")
+    assert not _reads_only("PublishPulseItem")
+    assert not _reads_only("UndeclaredOperation")

@@ -24,7 +24,7 @@ class _Handler(socketserver.StreamRequestHandler):
             request = json.loads(self.rfile.readline() or b"{}")
             request_id = str(request.get("id") or "")
             method = request.get("method")
-            if method not in {METHOD, "application.tools.list", "application.tools.execute"}:
+            if method not in {METHOD, "tools.list", "tools.execute"}:
                 raise ValueError(f"unsupported Portal Web socket method: {request.get('method')}")
             params = request.get("params")
             if not isinstance(params, dict):
@@ -36,10 +36,10 @@ class _Handler(socketserver.StreamRequestHandler):
             return
         try:
             if method != METHOD:
-                from .application_tools import execute, list_tools
+                from .tools import execute, list_tools
                 from .hatg.contracts import InstructionContext
                 try:
-                    result = (list_tools(actor) if method == "application.tools.list" else
+                    result = (list_tools(actor) if method == "tools.list" else
                               execute(params.get("call"), InstructionContext(actor, "harness",
                                       execution_id=str(params.get("execution_id") or ""))))
                 except Exception as exc:
@@ -104,11 +104,7 @@ def start_web_instruction_server() -> WebInstructionServer | None:
     from management_portal.hatg.socket_rpc import web_service_socket
     from management_portal.web_isa import build_kernel
 
-    from .application_tools import permission_declaration
-    from .hatg.kernel import InstructionKernel
-    web_kernel = build_kernel()
-    register_kernel(InstructionKernel(web_kernel.binding, store=web_kernel.store,
-                                    maintenance_lookup=permission_declaration))
+    register_kernel(build_kernel())
     if str(os.getenv("PORTAL_ISA_ROUTING") or "local").strip().lower() != "socket":
         return None
     return WebInstructionServer(web_service_socket()).start()

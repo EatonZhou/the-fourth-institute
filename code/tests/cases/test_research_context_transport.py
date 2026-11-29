@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 import socket
 import threading
 import time
@@ -94,7 +97,7 @@ def test_optional_timeout_is_transport_only_and_default_is_unchanged(monkeypatch
     from types import SimpleNamespace
     from management_portal.hatg import routing
     captured = []
-    monkeypatch.setattr(routing, 'declaration_for', lambda name: SimpleNamespace(owner='web', owner_for=lambda arguments:'web'))
+    monkeypatch.setattr(routing, 'declaration_for', lambda name, **_: SimpleNamespace(owner='web', owner_for=lambda arguments:'web'))
     monkeypatch.setattr(routing, 'kernel_for', lambda owner: None)
     monkeypatch.setattr(socket_rpc, 'call_remote', lambda owner, call, context, **kw: captured.append((call,kw)) or 'result')
     call=InstructionCall('ResolveMessageContextReferences',{'target_resident_id':'resident_'+'a'*12,'reference':{}})

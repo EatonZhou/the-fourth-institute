@@ -20,18 +20,15 @@
 
     const entries = new Map();
 
-    const layout = document.createElement("div");
-    layout.className = "managementLayout";
     const tabs = root.querySelector(".managementTabs");
-    tabs.setAttribute("aria-orientation", "vertical");
-    const stage = root.querySelector("[data-management-permission-host]");
-    stage.hidden = false;
-    stage.removeAttribute("role");
-    stage.className = "managementStage";
+    const stage = root.querySelector(".managementStage");
     for (const view of ["users", "backend", "execution", "resource-types", "schemes", "entries", "paths", "network", "instances"]) {
       const pane = document.createElement("section");
       pane.className = "managementView"; pane.dataset.managementView = view;
-      pane.setAttribute("role", "tabpanel"); pane.hidden = view !== "users";
+      pane.setAttribute("role", "tabpanel");
+      pane.id = `portal-management-panel-${view}`;
+      pane.setAttribute("aria-labelledby", `portal-management-tab-${view}`);
+      pane.hidden = view !== "users";
       const container = document.createElement("div");
       container.dataset.managementComponent = view;
       pane.append(container); stage.append(pane);
@@ -59,7 +56,6 @@
       root.querySelector(".managementCreationPermissions h3").hidden = true;
       root.querySelector("[data-management-users] header p").firstChild.textContent = `${window.PortalI18n.t("管理账户资料与业务关联；权限系统关闭时不限制访问。")} `;
     }
-    layout.append(tabs, stage); root.prepend(layout);
     tabs.querySelector('[data-management-tab="users"]').hidden = allows.CreateUser !== true;
     tabs.querySelector('[data-management-tab="execution"]').hidden = !portalAdmin && !panelState.permissionsOff
       && !["GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled"].some(name => allows[name] === true);

@@ -1,4 +1,7 @@
-"""Resident selection controls mounting; business authorization belongs to each operation."""
+"""Resident selection controls mounting; business authorization belongs to each operation.
+
+:module: resident.identity
+"""
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -6,7 +9,6 @@ import pytest
 
 from management_portal.execution.harness import HarnessTool
 from management_portal.execution import resident_capability_assembly as assembly
-from tests.cases.test_resident_mcp import mcp, connection, resources  # noqa: F401
 
 
 HATG = "tool_000000000001"
@@ -18,14 +20,14 @@ ABSENT = "tool_000000000004"
 @pytest.fixture(autouse=True)
 def registered_tool_records(monkeypatch):
     from management_portal.resources import tool_store
-    from management_portal.execution import resident_tool_mounts
     builtin = {"resource_id": HATG, "title": "HATG", "description": "Portal ISA", "usage": "Call instructions"}
-    monkeypatch.setattr(tool_store, "get_tool_by_key", lambda key: builtin)
-    records = {MCP: {"resource_id": MCP, "title": "MCP", "description": "MCP", "usage": "Search",
+    monkeypatch.setattr(tool_store, "builtin_tool_id", lambda key: HATG)
+    records = {HATG: builtin, MCP: {"resource_id": MCP, "title": "MCP", "description": "MCP", "usage": "Search",
         "mount": {"type": "mcp", "connection": {"schema": "tfi.mcp-connection.v1",
           "protocol_version": "2025-06-18", "transport": {"type": "stdio", "command": "/fixture/mcp"}}}},
-        PORTAL: {"resource_id": PORTAL, "title": "HATG copy", "description": "Portal tool", "usage": "Read", "mount": {"type": "portal", "name": "hatg_instruction"}}}
-    monkeypatch.setattr(resident_tool_mounts, "read_tool", lambda ref, caller: records[ref])
+        PORTAL: {"name": "hatg_instruction", "resource_id": PORTAL, "title": "HATG copy", "description": "Portal tool", "usage": "Read", "mount": {"type": "builtin", "name": "hatg_instruction"}}}
+    monkeypatch.setattr(tool_store, "get_tools", lambda refs: {ref: records[ref] for ref in refs if ref in records})
+    return records
 
 
 @dataclass(frozen=True)
@@ -73,33 +75,6 @@ def invocation(tools=(), selections=(), **kwargs):
 
 def tool(name="hatg_instruction", handler=lambda args: "ok"):
     return HarnessTool(name, "test tool", {"type": "object"}, handler)
-
-
-def test_tool_record_mcp_assembly_keeps_identity_and_recovery_budget(mcp, resources, connection, monkeypatch):
-    import json
-    from management_portal.execution import resident_tool_mounts
-    docs, _ = resources
-    ref = "tool_123456789abc"
-    docs[ref] = {"resource_id": ref, "resource_type": "tool", "title": "Echo",
-                 "description": "Echo", "usage": "Supply value",
-                 "mount": {"type": "mcp", "connection": connection[0]}}
-    monkeypatch.setattr(resident_tool_mounts, "read_tool", lambda ref, caller: docs[ref])
-    config = {"tools": [{"ref": ref, "capabilities": ["echo"]}]}
-    before = invocation(selections=config["tools"])
-    context = Context()
-    prepared = assembly.prepare(before, context)
-    assert len(prepared.harness_tools) == 1
-    assert prepared.harness_tools[0].expose_schema
-    assert json.loads(prepared.harness_tools[0].handler({"value": "mounted"}))["content"][0]["text"] == "mounted"
-    accepted = context.plans[0]
-    assert accepted["tool_definitions"][0]["resource_id"] == ref
-    assert accepted["mcp_dependencies"][ref]["tools"]["echo"]
-    docs[ref]["mount"]["connection"]["timeout_seconds"] = 2
-    recovered = Context()
-    resumed = assembly.prepare(invocation(selections=config["tools"],
-        recovery_checkpoint={"capability_assembly": accepted}), recovered)
-    assert not resumed.harness_tools
-    assert recovered.plans[0]["observations"][0]["reason"] == "recovery_connection_changed"
 
 
 def test_unknown_legacy_registration_keeps_original_session_and_tool(monkeypatch):
@@ -260,24 +235,6 @@ def test_optional_new_tool_on_fixed_session_is_pending_and_legacy_unknown_runs()
         assert context.plans[0]["tools"][0]["application"] == expected
 
 
-def test_mcp_assembly_passes_cancel_and_selection_only_controls_mount(monkeypatch):
-    from management_portal.execution import resident_mcp
-    from dataclasses import replace
-    calls = []
-    mcp_tool = replace(tool("mcp_search", lambda args: calls.append(args)),
-                       capability_ref=MCP, connection_ref=MCP, local_name="search")
-    context = Context()
-    def materialize(selections, **kwargs):
-        assert kwargs["is_cancelled"] == context.is_cancelled
-        return (mcp_tool,), []
-    monkeypatch.setattr(resident_mcp, "materialize_mcp_tools", materialize)
-    config = {"tools": [{"ref": MCP, "capabilities": ["search"]}]}
-    before = Invocation(request=Request(runtime_options={"runtime_settings": {"capability_config": config}}))
-    result = assembly.prepare(before, context)
-    result.harness_tools[0].handler({})
-    assert calls == [{}]
-
-
 def test_delivery_observation_never_infers_acceptance_or_business_success():
     context = Context()
     prepared = assembly.prepare(invocation((tool(),)), context)
@@ -308,23 +265,6 @@ def test_native_provider_without_attached_capabilities_uses_its_declared_contrac
     prepared = assembly.prepare(before, context)
     assembly.observe_delivery(prepared, context, completed=True, available_names={"hatg_instruction"})
     assert context.events[-1][1]["delivery"] == "sent"
-
-
-def test_required_mcp_uses_native_capabilities_without_an_attached_override(monkeypatch):
-    from dataclasses import replace
-    from management_portal.execution import resident_mcp
-    native = replace(tool("mcp_lookup"), capability_ref=MCP,
-                     connection_ref=MCP, local_name="lookup")
-    calls = []
-    def materialize(selected, **kwargs):
-        calls.append(selected)
-        return (native,), []
-    monkeypatch.setattr(resident_mcp, "materialize_mcp_tools", materialize)
-    before = Invocation(harness_capabilities=None, request=Request(runtime_options={
-        "runtime_settings": {"capability_config": {"tools": [
-            {"ref": MCP, "capabilities": ["lookup"], "required": True}]}}}))
-    result = assembly.prepare(before, Context())
-    assert len(calls) == 1 and result.harness_tools[0].name == "mcp_lookup"
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -368,27 +308,6 @@ def test_empty_session_operations_do_not_claim_they_sent_tools(operation):
     assert context.events[-1][1]["delivery"] == "unknown"
 
 
-def test_recovery_passes_frozen_mcp_dependencies_before_discovery(monkeypatch):
-    from management_portal.execution import resident_mcp
-    from dataclasses import replace
-    native = replace(tool("mcp_search"), capability_ref=MCP,
-                     connection_ref=MCP, local_name="search")
-    observed = [{"ref": MCP, "local_name": "search", "observation": "found",
-                 "connection_digest": "a" * 64, "tool_digest": "b" * 64}]
-    received = []
-    def materialize(selections, **kwargs):
-        received.append(kwargs.get("expected_dependencies"))
-        return (native,), observed
-    monkeypatch.setattr(resident_mcp, "materialize_mcp_tools", materialize)
-    before = Invocation(request=Request(runtime_options={"runtime_settings": {"capability_config": {
-        "tools": [{"ref": MCP, "capabilities": ["search"]}]}}}))
-    context = Context()
-    assembly.prepare(before, context)
-    snapshot = context.plans[-1]
-    assembly.prepare(replace(before, recovery_checkpoint={"capability_assembly": snapshot}), Context())
-    assert received == [None, {MCP: {"connection_digest": "a" * 64, "tools": {"search": "b" * 64}}}]
-
-
 @pytest.mark.parametrize("selection", [{"ref": MCP, "required": True},
                                       {"ref": MCP, "required": True, "capabilities": []}])
 def test_unselected_mcp_is_not_a_required_provider_capability(selection):
@@ -397,44 +316,17 @@ def test_unselected_mcp_is_not_a_required_provider_capability(selection):
     assert assembly.prepare(before, Context()).harness_tools == ()
 
 
-def test_actual_mcp_assembly_recovers_same_definition_and_refuses_new_endpoint(mcp, connection, resources, monkeypatch):
-    from copy import deepcopy
-    from dataclasses import replace
-    from tests.cases.test_resident_mcp import REF, messages, select
-    docs, reads = resources
-    doc, log = connection
-    docs[REF] = doc
-    from management_portal.execution import resident_tool_mounts
-    monkeypatch.setattr(resident_tool_mounts, "read_tool", lambda ref, caller: __import__("json").loads(mcp._read(ref, caller)))
-    before = Invocation(request=Request(runtime_options={"runtime_settings": {"capability_config": {"tools": [{"ref": REF, "capabilities": ["echo"]}]}}}))
-    context = Context()
-    assembly.prepare(before, context)
-    snapshot = context.plans[-1]
-    assert len(snapshot["mcp_dependencies"][REF]["tools"]["echo"]) == 64
-    recovering = replace(before, recovery_checkpoint={"capability_assembly": snapshot})
-    assert assembly.prepare(recovering, Context()).harness_tools
-    docs[REF] = deepcopy(doc)
-    docs[REF]["transport"]["args"][1] = str(log.parent / "new-endpoint.jsonl")
-    resumed = Context()
-    assert assembly.prepare(recovering, resumed).harness_tools == ()
-    assert resumed.plans[0]["observations"][0]["reason"] == "recovery_connection_changed"
-    assert not (log.parent / "new-endpoint.jsonl.pid").exists()
-    assert all(message.get("method") != "tools/call" for message in messages(log))
-    assert all(actor == "resident_test" for _, actor in reads)
-
-
 def test_provider_without_tool_support_skips_required_mount_discovery(monkeypatch):
-    from management_portal.execution import resident_mcp, resident_application_tools
+    from management_portal.execution import resident_tool_mounts
 
     def unexpected(*args, **kwargs):
         pytest.fail("Unsupported provider attempted mount discovery")
 
-    monkeypatch.setattr(resident_mcp, "materialize_mcp_tools", unexpected)
-    monkeypatch.setattr(resident_application_tools, "materialize", unexpected)
+    monkeypatch.setattr(resident_tool_mounts, "materialize", unexpected)
     before = invocation((tool(),), [{"ref": PORTAL, "required": True}],
                         harness_capabilities=frozenset())
     config = before.request.runtime_options["runtime_settings"]["capability_config"]
-    config["tools"].append({"ref": MCP, "required": True, "capabilities": ["echo"]})
+    config["tools"].append({"ref": MCP, "required": True})
     context = Context()
     result = assembly.prepare(before, context)
     assert result.harness_tools == ()
@@ -449,3 +341,45 @@ def test_colliding_tool_names_leave_other_tools_available():
     prepared = assembly.prepare(before, context)
     assert [item.name for item in prepared.harness_tools] == ["hatg_instruction"]
     assert all(item["reason"] == "alias_collision" for item in context.plans[0]["observations"])
+
+
+def test_module_operations_share_a_batch_but_recover_independently(registered_tool_records, monkeypatch):
+    from dataclasses import replace
+    from management_portal.execution import resident_tools
+    from management_portal.resources import tool_store
+
+    registered_tool_records[PORTAL] = {
+        "resource_id": PORTAL, "name": "pulse", "title": "Pulse", "description": "Pulse", "usage": "Read",
+        "mount": {"type": "builtin", "name": "pulse"}}
+    reads, calls = [], []
+    def batch(refs):
+        reads.append(set(refs))
+        return {ref: registered_tool_records[ref] for ref in refs}
+
+    def execute(method, params, *, caller):
+        calls.append((method, params, caller))
+        return {"status": "committed"}
+
+    monkeypatch.setattr(tool_store, "get_tools", batch)
+    monkeypatch.setattr(resident_tools, "rpc", execute)
+    selections = [{"ref": PORTAL, "capabilities": ["GetPulse", "PublishPulseItem"]}, {"ref": MCP}]
+    before = invocation((tool(),), selections)
+    context = Context()
+    result = assembly.prepare(before, context)
+    assert reads == [{PORTAL, MCP, HATG}]
+    assert not calls
+    assert [entry.name for entry in result.harness_tools] == ["hatg_instruction", "pulse__GetPulse", "pulse__PublishPulseItem"]
+    arguments = {"arguments": {"user_id": "reader"}, "expected_version": 2, "idempotency_key": "example"}
+    result.harness_tools[1].handler(arguments)
+    assert calls == [("tools.execute", {"call": {**arguments, "tool": PORTAL, "operation": "GetPulse"},
+                                        "execution_id": before.request.execution_id}, "resident_test")]
+    snapshot = context.plans[0]
+    assert set(snapshot["tool_dependencies"][PORTAL]) == {"GetPulse", "PublishPulseItem"}
+    catalog = resident_tools.instruction_catalog(scope="tool").copy()
+    catalog["GetPulse"] = replace(catalog["GetPulse"], description="Changed")
+    monkeypatch.setattr(resident_tools, "instruction_catalog", lambda *, scope: catalog)
+    recovered = Context()
+    resumed = assembly.prepare(replace(before, recovery_checkpoint={"capability_assembly": snapshot}), recovered)
+    assert [entry.name for entry in resumed.harness_tools] == ["hatg_instruction", "pulse__PublishPulseItem"]
+    assert any(item.get("operation") == "GetPulse" and item["reason"] == "recovery_tool_changed"
+               for item in recovered.plans[0]["observations"])

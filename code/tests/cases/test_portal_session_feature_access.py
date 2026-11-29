@@ -1,4 +1,7 @@
-"""Session identity reads feature page permissions without loading tool runtimes."""
+"""Session identity reads feature page permissions without loading tool runtimes.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -8,15 +11,15 @@ from management_portal.http_portal_session import PortalSessionHttp
 
 
 @pytest.mark.parametrize("installed", [True, False])
-def test_me_does_not_import_application_tool_implementations(monkeypatch, installed):
+def test_me_does_not_import_tool_implementations(monkeypatch, installed):
     telepus = next(feature for feature in portal_features.FEATURES if feature.key == "telepus")
     monkeypatch.setattr(portal_features, "FEATURES", (telepus,) if installed else ())
     portal_features.contributions.cache_clear()
     original_import = portal_features.importlib.import_module
 
     def import_page_contract(name, *args, **kwargs):
-        if name in {"management_portal.telepus.tools", "management_portal.application_tools"}:
-            raise AssertionError("session identity must not import application tool implementations")
+        if name in {"management_portal.telepus.tools", "management_portal.tools"}:
+            raise AssertionError("session identity must not import tool implementations")
         return original_import(name, *args, **kwargs)
 
     monkeypatch.setattr(portal_features.importlib, "import_module", import_page_contract)
