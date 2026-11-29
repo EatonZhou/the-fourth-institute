@@ -7,6 +7,21 @@ import re
 import yaml
 
 
+_SOURCE_FIELDS = frozenset({
+    "llm_resident_id", "llm_input_message_id", "llm_execution_id", "llm_model",
+    "llm_model_evidence", "llm_provider", "llm_account", "llm_api",
+})
+_TOKEN_FIELDS = frozenset({"input_tokens", "cached_input_tokens", "output_tokens", "total_tokens"})
+
+
+def _has_generation_facts(metadata: dict) -> bool:
+    # Ordinary note frontmatter remains part of the body. Generation facts,
+    # rather than a format label, identify a managed analysis header.
+    return any(isinstance(metadata.get(key), str) for key in _SOURCE_FIELDS) or any(
+        type(metadata.get(key)) is int and metadata[key] >= 0 for key in _TOKEN_FIELDS
+    )
+
+
 def analysis_view(content: str, path: Path | None, summary_path: Path | None) -> dict:
     raw = content or ""
     is_summary = not raw.strip()
@@ -21,7 +36,7 @@ def analysis_view(content: str, path: Path | None, summary_path: Path | None) ->
             parsed = yaml.safe_load(header[1])
         except yaml.YAMLError:
             parsed = None
-        if isinstance(parsed, dict) and parsed.get("schema") in {"tfi.paper_analysis.v1", "dirtybase.paper_analysis.v1"}:
+        if isinstance(parsed, dict) and _has_generation_facts(parsed):
             metadata = parsed
             body = raw[header.end():].lstrip()
     usage = {}

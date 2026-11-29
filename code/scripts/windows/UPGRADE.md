@@ -34,8 +34,11 @@ update never imports it again. When a fallback is wanted, back the instance up
 with backup software before updating (database dump, areas, `secrets/`,
 `instance.json` and `site.json`).
 
-Installed LineageData v65 databases (including 3dc0798) require the offline
-conversion in `scripts/migrate_installed_database.py` before v66 code can start.
+Installed databases with the former combined Family mute/exclude columns
+(including 3dc0798) require the offline conversion in
+`scripts/migrate_installed_database.py` before the current code can start.
+The converter checks actual column layouts and preserved business records;
+stored schema labels do not select or authorize a conversion.
 Keep this converter in packages while those installed releases are supported;
 completion on the development server does not complete users' migrations.
 

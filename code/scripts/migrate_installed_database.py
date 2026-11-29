@@ -58,16 +58,12 @@ def convert(connection, *, relocate_legacy_articles=False, expected_article_plan
     from scripts.migrate_family_chat_controls import convert as family
     from management_portal.society_service import state_store
 
-    if state_store.LINEAGE_DATA_SCHEMA != 'tfi.lineage-data.v66':
-        raise ValueError('This converter requires the v66 owner code')
     connection.execute("SET LOCAL lock_timeout='5s'")
     connection.execute(sql.SQL('SET LOCAL search_path TO {}').format(sql.Identifier(_database_schema('lineage'))))
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':schema-init', 0))")
     version = connection.execute("SELECT value FROM lineage_meta WHERE key='schema' FOR UPDATE").fetchone()
-    if not version or version['value'] not in ('tfi.lineage-data.v65', 'tfi.lineage-data.v66'):
-        raise ValueError('Expected an installed LineageData v65 or v66 database')
     before = preservation_facts(connection)
-    report = {'from_schema': version['value']}
+    report = {'from_schema': version['value'] if version else None}
     report['identities'] = identities(connection, _database_schema('resource_registry'), apply=True)
     if relocate_legacy_articles:
         from management_common.instance_manifest import current_instance
@@ -126,7 +122,7 @@ def main():
     expected = None
     if args.expected_preview or args.prepare_article_copies:
         expected = json.loads((args.expected_preview or args.prepare_article_copies).read_text(encoding='utf-8'))
-        if (expected.get('committed') is not False or expected.get('to_schema') != 'tfi.lineage-data.v66'
+        if (expected.get('committed') is not False or not isinstance(expected.get('preservation'), dict)
                 or not isinstance(expected.get('legacy_articles'), dict)):
             raise ValueError('A successful uncommitted Article migration preview is required')
     require_offline(current_instance(), running=('postgres',))

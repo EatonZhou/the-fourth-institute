@@ -74,6 +74,33 @@ class ManifestConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unapplied"):
             conversion_manifest(self.root, components=["web"])
 
+    def test_configuration_evidence_is_independent_of_format_label(self):
+        for label in (None, "unrelated-label", {"arbitrary": [2]}):
+            for evidence in ("target", "configuration_sha256", "both"):
+                with self.subTest(label=label, evidence=evidence):
+                    state = dict(self.state, schema=label)
+                    if label is None:
+                        state.pop("schema")
+                    if evidence in ("target", "both"):
+                        state["target"] = self.target
+                    if evidence == "target":
+                        state.pop("configuration_sha256")
+                    (self.root / "installation.json").write_text(json.dumps(state))
+                    doc = conversion_manifest(self.root, components=["web"])
+                    self.assertEqual(doc["instance_id"], "preserve-this-identity")
+
+    def test_missing_or_conflicting_configuration_evidence_is_rejected(self):
+        cases = [
+            ({"schema": "tfi.release-installation.v2"}, "lacks configuration evidence"),
+            (dict(self.state, target={}), "disagree"),
+            (dict(self.state, target=self.target, configuration_sha256="bad"), "unapplied"),
+        ]
+        for state, error in cases:
+            with self.subTest(error=error):
+                (self.root / "installation.json").write_text(json.dumps(state))
+                with self.assertRaisesRegex(ValueError, error):
+                    conversion_manifest(self.root, components=["web"])
+
     def test_conversion_does_not_regenerate_missing_identity(self):
         self.site["deployment"].pop("installation_id")
         self.write()

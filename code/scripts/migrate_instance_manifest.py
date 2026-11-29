@@ -333,15 +333,15 @@ def conversion_manifest(root: Path, *, components: list[str], backup_program: Pa
         raise ValueError("Instance already has a manifest; conversion is a one-time operation")
     state = _read(root, "installation.json")
     target = _read(root, "config/target.json")
-    if state.get("schema") == "tfi.release-installation.v1":
+    if "target" not in state and "configuration_sha256" not in state:
+        raise ValueError("Old installation lacks configuration evidence")
+    if "target" in state:
         if state.get("target") != target:
             raise ValueError("Historical target and installation state disagree")
-    elif state.get("schema") == "tfi.release-installation.v2":
+    if "configuration_sha256" in state:
         digest = hashlib.sha256(json.dumps(target, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
         if digest != state.get("configuration_sha256"):
             raise ValueError("Old installation has unapplied configuration")
-    else:
-        raise ValueError("Unsupported installation format for conversion")
     if Path(target["install_root"]).resolve() != root:
         raise ValueError("Move the old instance with its installer before converting its location")
     site = _read(root, "config/site.json")

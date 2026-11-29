@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from management_portal.paper_analysis_view import analysis_view
 
 
@@ -14,9 +16,10 @@ def test_summary_is_v0_without_writing_or_claiming_a_deep_read(tmp_path):
     assert not missing.exists()
 
 
-def test_deep_read_keeps_body_and_hides_managed_header(tmp_path):
+@pytest.mark.parametrize("label", ["", "schema: tfi.paper_analysis.v1\n", "schema: dirtybase.paper_analysis.v1\n", "schema: future-format\n", "schema: {anything: [1, 2]}\n"])
+def test_deep_read_keeps_body_and_hides_managed_header(tmp_path, label):
     path = tmp_path / "analysis.md"
-    raw = '---\nschema: tfi.paper_analysis.v1\nllm_resident_id: resident_0123456789ab\nllm_model: 未记录\n---\n\n# Analysis\n正文'
+    raw = '---\n' + label + 'llm_resident_id: resident_0123456789ab\nllm_model: 未记录\n---\n\n# Analysis\n正文'
     path.write_text(raw)
     path.with_suffix(".usage.json").write_text(json.dumps({"input_tokens": 10, "output_tokens": 4, "total_tokens": 14}))
     view = analysis_view(raw, path, None)
@@ -24,6 +27,18 @@ def test_deep_read_keeps_body_and_hides_managed_header(tmp_path):
     assert view["provenance"]["total_tokens"] == 14
     assert view["provenance"]["model"] == "未记录"
     assert path.read_text() == raw
+
+
+@pytest.mark.parametrize("header", ["schema: tfi.paper_analysis.v1", "llm_model: [invalid]", "total_tokens: true", "total_tokens: -1", "- list", "broken: ["])
+def test_label_or_invalid_facts_do_not_hide_note_content(header):
+    raw = '---\n' + header + '\n---\n正文'
+    assert analysis_view(raw, None, None)["body"] == raw
+
+
+def test_token_facts_identify_header_without_a_format_label():
+    view = analysis_view('---\ntotal_tokens: 0\n---\n正文', None, None)
+    assert view["body"] == "正文"
+    assert view["provenance"]["total_tokens"] == 0
 
 
 def test_ordinary_yaml_is_preserved(tmp_path):

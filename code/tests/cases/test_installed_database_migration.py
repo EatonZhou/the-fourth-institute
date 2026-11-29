@@ -91,7 +91,7 @@ def test_installed_v65_preview_commit_and_reentry_preserve_records(family_chat, 
         for table in ('lineages', 'residents'):
             c.execute(f'ALTER TABLE {table} DROP COLUMN directory_json')
         c.execute(f'ALTER TABLE {workspace.store.table} DROP COLUMN IF EXISTS origin, DROP COLUMN owner_id, DROP COLUMN operation_id')
-        c.execute("UPDATE lineage_meta SET value='tfi.lineage-data.v65' WHERE key='schema'")
+        c.execute("UPDATE lineage_meta SET value='descriptive-only' WHERE key='schema'")
         before = preservation_facts(c)
     # The framework deliberately holds pools on its disposable server. Service
     # exclusivity is checked by the CLI; this case exercises the owner transaction.
@@ -108,7 +108,7 @@ def test_installed_v65_preview_commit_and_reentry_preserve_records(family_chat, 
             assert not target.exists()
             raise Rollback()
     with database.read() as c:
-        assert c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()[0] == 'tfi.lineage-data.v65'
+        assert c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()[0] == 'descriptive-only'
         assert c.execute('SELECT to_regclass(%s)', (f'"{registry.database.schema}".retired_identities',)).fetchone()[0]
         assert preservation_facts(c) == before
     assert registry.get('article', article_id)['canonical_root'] == str(source)

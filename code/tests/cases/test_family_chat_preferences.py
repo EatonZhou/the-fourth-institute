@@ -196,7 +196,8 @@ def legacy_family_chat(request, monkeypatch, tmp_path):
     return request.getfixturevalue("family_chat")
 
 
-def test_explicit_schema_migration_preserves_legacy_routing_and_rolls_back_preview(legacy_family_chat):
+@pytest.mark.parametrize("label", ["tfi.lineage-data.v65", "descriptive-only", None])
+def test_explicit_schema_migration_preserves_legacy_routing_and_rolls_back_preview(legacy_family_chat, label):
     from scripts.migrate_family_chat_controls import migrate
     from management_portal.society_service import family_chat_preferences as p
     from management_portal.society_service.state_store import get_lineage_data_store, LineageDataStore
@@ -211,13 +212,17 @@ def test_explicit_schema_migration_preserves_legacy_routing_and_rolls_back_previ
         c.execute('ALTER TABLE family_chat_preferences DROP COLUMN muted_member_ids')
         for table in ('family_chat_preferences', 'family_chat_inputs'):
             c.execute(f'ALTER TABLE {table} RENAME COLUMN excluded_member_ids TO muted_member_ids')
-        c.execute("UPDATE lineage_meta SET value='tfi.lineage-data.v65' WHERE key='schema'")
+        if label is None:
+            c.execute("DELETE FROM lineage_meta WHERE key='schema'")
+        else:
+            c.execute("UPDATE lineage_meta SET value=%s WHERE key='schema'", (label,))
     database.write(legacy)
     try:
         preview = migrate(database)
         assert preview['changed'] and not preview['committed']
         with database.read() as c:
-            assert c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()[0] == 'tfi.lineage-data.v65'
+            row = c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()
+            assert (row[0] if row else None) == label
         assert migrate(database, apply=True)['changed']
         database.write(LineageDataStore._initialize)
         assert p.read(f, ACTOR) == {'muted_member_ids':[m], 'solo_member_id':m}
@@ -226,6 +231,20 @@ def test_explicit_schema_migration_preserves_legacy_routing_and_rolls_back_previ
     finally:
         # A failed assertion must not leave other isolated cases with old DDL.
         migrate(database, apply=True)
+
+
+def test_family_migration_rejects_mixed_structure_before_changing_rows(legacy_family_chat):
+    from scripts.migrate_family_chat_controls import migrate
+    from management_portal.society_service.state_store import get_lineage_data_store
+    database = get_lineage_data_store().database
+    with database.transaction() as c:
+        c.execute('ALTER TABLE family_chat_inputs RENAME COLUMN excluded_member_ids TO muted_member_ids')
+    with pytest.raises(ValueError, match='mixed Family control structure'):
+        migrate(database, apply=True)
+    with database.read() as c:
+        columns = {r[0] for r in c.execute("SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema=current_schema() AND table_name='family_chat_inputs'").fetchall()}
+        assert 'muted_member_ids' in columns and 'excluded_member_ids' not in columns
 
 from tests.cases.permission_test_support import Fact, permissions  # noqa: E402,F401
 
