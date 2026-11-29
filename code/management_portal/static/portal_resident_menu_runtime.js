@@ -209,6 +209,105 @@
       });
     }
 
+    function mountNodeMenuPrompt(context) {
+      const host = $id("nodeMenuPrompt");
+      host.innerHTML = window.PortalI18n.html`<h3>业务指令</h3>
+        <form class="residentMenuPromptForm">
+          <label><span>系统提示词</span><textarea rows="5" maxlength="200000" readonly></textarea></label>
+          <label data-resident-prompt-preset hidden><span>预设消息（JSON 数组）</span><textarea rows="4" spellcheck="false" readonly></textarea></label>
+          <button class="portalButton is-primary" type="submit" disabled>保存</button>
+          <p class="residentMenuSaveStatus" role="status"></p>
+        </form>`;
+      const form = host.querySelector("form");
+      const [text, presets] = form.querySelectorAll("textarea");
+      const button = form.querySelector("button");
+      const status = form.querySelector("[role=status]");
+      const t = value => window.PortalI18n.t(value);
+      const service = window.PortalResidentService;
+      let result, original = {}, serverId, writable = false, disposed = false, saving = false;
+      let priorAttempt = null;
+      const active = () => !disposed && menuState.nodeMenuContext === context;
+      const presetValue = () => JSON.stringify(original.messages || [], null, 2);
+      const dirty = () => writable && (text.value !== (original.system_prompt || "") ||
+        (!presets.closest("label").hidden && presets.value !== presetValue()));
+      function statusWithRetry(error, retry) {
+        const control = document.createElement("button");
+        control.type = "button";
+        control.className = "portalButton is-compact";
+        control.textContent = t("重试");
+        control.onclick = retry;
+        status.replaceChildren(error.message || String(error), control);
+      }
+      async function load() {
+        status.textContent = t("正在读取业务指令…");
+        try {
+          const loaded = await service.runtimeSettings(context.residentId);
+          if (!active()) return;
+          serverId = loaded.runtime_settings_resident_id;
+          if (!serverId || loaded.runtime_settings_access !== "available") throw new Error(t("运行设置不可读"));
+          const projection = await service.projection({residentId: serverId});
+          if (!active()) return;
+          result = loaded;
+          original = loaded.settings?.prompt_context || {};
+          writable = projection.allows?.UpdateResidentSettings === true;
+          text.value = original.system_prompt || "";
+          presets.value = presetValue();
+          presets.closest("label").hidden = !Array.isArray(original.messages)
+            && projection.resident?.backend !== "provider_api";
+          text.readOnly = presets.readOnly = !writable;
+          button.disabled = !writable;
+          status.textContent = "";
+        } catch (error) {
+          if (active()) statusWithRetry(error, load);
+        }
+      }
+      async function save(event) {
+        event?.preventDefault();
+        if (!active() || saving || !dirty()) return;
+        saving = true;
+        text.readOnly = presets.readOnly = button.disabled = true;
+        status.textContent = t("保存中");
+        try {
+          const promptContext = {...original, system_prompt: text.value};
+          if (!presets.closest("label").hidden) {
+            const messages = JSON.parse(presets.value || "[]");
+            if (!Array.isArray(messages)) throw new Error(t("预设消息必须是 JSON 数组。"));
+            promptContext.messages = messages;
+          }
+          if (context.residentId !== serverId) {
+            const fresh = await service.runtimeSettings(context.residentId);
+            if (fresh.runtime_settings_resident_id !== serverId) throw new Error(t("运行设置的所属 Resident 已变更，请重新打开设置。"));
+          }
+          const args = {resident_id: serverId, changes: {prompt_context: promptContext},
+            expected_revision: result.runtime_settings_revision};
+          const fingerprint = JSON.stringify(args);
+          if (priorAttempt?.fingerprint !== fingerprint) priorAttempt = {fingerprint, key: window.PortalUIPrimitives.randomUUID()};
+          const saved = await window.PortalInstructionClient.execute("UpdateResidentSettings", args,
+            {idempotencyKey: priorAttempt.key});
+          window.PortalResidentRuntimeController?.invalidate?.(serverId);
+          if (!active()) return;
+          result = saved;
+          original = saved.settings?.prompt_context || promptContext;
+          text.value = original.system_prompt || "";
+          presets.value = presetValue();
+          status.textContent = t("已保存");
+          priorAttempt = null;
+        } catch (error) {
+          if (active()) {
+            if (error.code === "instruction.conflict" || error.status === 409) {
+              status.textContent = t("运行设置已发生变化，请离开后重新打开并核对。");
+            } else statusWithRetry(error, save);
+          }
+        } finally {
+          saving = false;
+          if (active()) text.readOnly = presets.readOnly = button.disabled = !writable;
+        }
+      }
+      form.addEventListener("submit", save);
+      void load();
+      return {isBusy: () => saving, hasUnsavedChanges: dirty, destroy() { disposed = true; }};
+    }
+
     async function loadNodeMenuReporting(context) {
       const root = $id("nodeMenuReporting");
       if (!root || menuState.nodeMenuContext !== context || context.reportingLoading || context.reportingSaving) return;
@@ -386,7 +485,7 @@
     }
 
     return {
-      loadNodeMenuRuntime, loadNodeMenuReporting, renderNodeMenuSession,
+      loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPrompt, renderNodeMenuSession,
     };
   }
 

@@ -24,22 +24,30 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       await page.addScriptTag({path: path.join(root, name + '.js')});
     }
     await page.evaluate(() => {
-      window.calls = []; window.approve = false; window.deferSave = false; window.slowRead = false;
+      window.calls = []; window.approve = false; window.deferSave = false;
       PortalUI.confirm = async () => approve;
       window.PortalSocietyService = {createClient: () => ({})};
-      window.PortalAvatarEditor = {mount: () => ({close() {}, destroy() {}, isBusy: () => false})};
+      window.PortalAvatarEditor = {read: async () => null, paint() {}, mount: () => ({close() {}, destroy() {}, isBusy: () => false})};
       window.PortalResidentProjection = {invalidate() {}, subscribe: () => () => {}};
       window.PortalResidentRuntimeController = {invalidate() {}, bind: () => ({mount: async () => {}, destroy() {}})};
       window.PortalResidentService = {runtimeSettings: async () => ({settings: {}, settings_revision: 'rev1'}), projection: async () => ({allows: {}})};
       window.PortalChatWorkspace = {mountResidentHarnessPanel: () => ({destroy() {}})};
-      window.PortalInstructionClient = {execute: async name => {throw Error('Unexpected instruction ' + name);}};
-      const config = {schema: 'tfi.resident-capabilities.v1', tools: [], skills: [], mcp: []};
+      window.PortalInstructionClient = {execute: async (name, args) => {
+        if (name === 'GetResident') return {resident: {title: 'Resident fixture'}};
+        if (name === 'SearchResources') {
+          calls.push(['search', structuredClone(args)]);
+          return {items: args.resource_type === 'tool'
+            ? [{resource_id: 'tool_000000000001', title: 'Paper2', mount_type: 'mcp'}]
+            : [{resource_id: 'skill_000000000001', title: 'Paper reading'}]};
+        }
+        throw Error('Unexpected instruction ' + name);
+      }};
+      const config = {tools: [], skills: []};
       window.PortalAPI = {
         get: async url => {
           calls.push(['get', url]);
           const id = new URL(url, location.href).searchParams.get('resident_id');
-          const result = {applications: [{ref: 'application:paper2', name: 'Paper2', description: '论文工具', input_schema: {type: 'object'}}], resident: {resident_id: id, can_edit: true, settings_revision: 'rev1', capability_config: structuredClone(config)}};
-          if (slowRead) { slowRead = false; await new Promise(resolve => {window.finishRead = resolve;}); }
+          const result = {resident: {resident_id: id, runtime_settings_resident_id: id, runtime_settings_access: "available", can_edit: true, settings_revision: 'rev1', capability_config: structuredClone(config)}};
           return result;
         },
         request: async (url, options) => {
@@ -50,50 +58,35 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       };
       window.openResident = async id => {
         const node = {resident_id: id, id, title: id.endsWith('aaa') ? '视觉研究' : '方案评审', lineage_id: 'fixture', intake_state: 'open'};
-        window.menu = await PortalResidentMenu.open({node, lineage: {lineage_id: 'fixture', nodes: [node]}, tab: 'tools'});
+        window.menu = await PortalResidentMenu.open({node, lineage: {lineage_id: 'fixture', project_id: 'project_fixture', nodes: [node]}, tab: 'tools'});
       };
     });
     const a = 'resident_aaaaaaaaaaaa', b = 'resident_bbbbbbbbbbbb';
     await page.evaluate(id => openResident(id), a);
     const tools = page.locator('#nodeToolsPanel');
     await tools.getByText('Paper2', {exact: true}).waitFor();
-    assert.equal(await tools.locator('input[type=search]').count(), 0);
-    assert.deepEqual(await page.evaluate(() => calls), [['get', '/api/tool-settings?resident_id=' + a]]);
-    await tools.getByRole('button', {name: '注册', exact: true}).click();
-    await page.locator('#nodeHarnessTab').click();
-    assert.equal(await tools.isVisible(), true, 'cancelled discard retains tools and draft');
-    await page.evaluate(id => openResident(id), b);
-    assert.match(await tools.textContent(), new RegExp(a), 'cancelled target switch retains original owner');
-    await page.locator('[data-portal-detail-close]').click();
-    assert.equal(await tools.isVisible(), true, 'cancelled close retains draft');
-    await tools.getByRole('button', {name: '保存工具设置'}).click();
-    await page.waitForFunction(() => calls.some(row => row[0] === 'save'));
-    assert.equal(await page.evaluate(() => calls.find(row => row[0] === 'save')[1].resident_id), a);
-    await page.evaluate(id => openResident(id), b);
-    await tools.getByRole('button', {name: '注册', exact: true}).waitFor();
-    assert.match(await tools.textContent(), new RegExp(b));
-    await tools.getByRole('button', {name: '注册', exact: true}).click();
-    await page.evaluate(() => {approve = true; deferSave = true;});
-    await tools.getByRole('button', {name: '保存工具设置'}).click();
+    assert.equal(await tools.locator('input[type=search]').count(), 1);
+    assert.deepEqual(await page.evaluate(() => calls.find(row => row[0] === 'search' && row[1].resource_type === 'skill')[1]),
+      {resource_type: 'skill', q: '', limit: 50, project_id: 'project_fixture'});
+    await page.evaluate(() => {deferSave = true;});
+    await tools.getByRole('checkbox', {name: '选择', exact: true}).click();
     await page.waitForFunction(() => !!window.finishSave);
+    assert.equal(await page.evaluate(() => calls.find(row => row[0] === 'save')[1].resident_id), a);
     await page.locator('#nodeHarnessTab').click();
     await page.locator('[data-portal-detail-close]').click();
-    await page.evaluate(id => openResident(id), a);
-    assert.equal(await tools.isVisible(), true, 'saving blocks leaving even when discard would be approved');
-    assert.match(await tools.textContent(), new RegExp(b));
-    await page.evaluate(() => {deferSave = false; finishSave();});
-    await tools.getByText('配置已保存；旧 Session 的实际装配状态待确认。新设置按后端应用时机生效。', {exact: true}).waitFor();
-    assert.equal(await page.evaluate(() => calls.filter(row => row[0] === 'save').at(-1)[1].resident_id), b);
-    await page.locator('#nodeHarnessTab').click();
-    await page.locator('#nodeHarnessTab').focus(); await page.keyboard.press('ArrowDown');
-    await tools.getByRole('button', {name: '注册', exact: true}).waitFor();
-    // A pending old read cannot replace a newly opened Resident's editor.
-    await page.evaluate(() => {slowRead = true;});
-    await page.evaluate(id => openResident(id), a);
     await page.evaluate(id => openResident(id), b);
-    await tools.getByText('Paper2', {exact: true}).waitFor();
-    await page.evaluate(() => finishRead());
-    assert.match(await tools.textContent(), new RegExp(b));
+    assert.equal(await tools.isVisible(), true, 'saving blocks a tab change and close');
+    await page.evaluate(() => {deferSave = false; finishSave();});
+    await tools.getByText('已保存', {exact: true}).waitFor();
+    await tools.getByRole('checkbox', {name: 'Paper reading'}).click();
+    await page.waitForFunction(() => calls.filter(row => row[0] === 'save').length === 2);
+    const writes = await page.evaluate(() => calls.filter(row => row[0] === 'save').map(row => row[1]));
+    assert.deepEqual(writes[1].capability_config, {
+      tools: [{ref: 'tool_000000000001', enabled: true, required: false}],
+      skills: [{ref: 'skill_000000000001', enabled: true, required: false}],
+    });
+    assert.equal(writes[1].expected_revision, 'rev2');
+    await tools.getByText('已保存', {exact: true}).waitFor();
     for (const [width, theme] of [[1100, 'light'], [390, 'dark']]) {
       await page.setViewportSize({width, height: 850});
       await page.evaluate(theme => document.documentElement.dataset.portalTheme = theme, theme);
@@ -103,11 +96,10 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
         await page.screenshot({path: path.join(process.env.PORTAL_TOOL_EVIDENCE, `resident-tools-${width}.png`)});
       }
     }
-    await tools.getByRole('button', {name: '注册', exact: true}).click();
     await page.locator('[data-portal-detail-close]').click();
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     assert.equal(await tools.textContent(), '', 'confirmed close disposes the tool editor');
     assert.deepEqual(errors, []);
-    console.log('PASS: Resident menu owns tool edits, direct target, save/close/switch guards, stale reads, keyboard navigation and responsive layout');
+    console.log('PASS: Resident Menu auto-saves Tool and Skill selections using CAS and preserves save/close/switch guards');
   } finally {await browser.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

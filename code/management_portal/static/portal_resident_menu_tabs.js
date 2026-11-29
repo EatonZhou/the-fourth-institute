@@ -7,14 +7,14 @@
 
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "confirmIdentityLeave", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
-    "loadNodeMenuReporting", "loadNodeMenuRuntime", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
+    "loadNodeMenuReporting", "loadNodeMenuRuntime", "mountNodeMenuPrompt", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
   ]);
 
   function createTabs(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuTabs is missing: ${missing.join(", ")}`);
     const {
-      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, renderFamilySettings, menuState,
+      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, mountNodeMenuPrompt, renderFamilySettings, menuState,
       nodeResidentId, nodeSettingsNode, toast,
     } = dependencies;
 
@@ -28,6 +28,7 @@
       nodeEditorInstance = null;
       $id("nodeDetailsPanel")?.replaceChildren();
       $id("nodeToolsEditor")?.replaceChildren();
+      $id("nodeMenuPrompt")?.replaceChildren();
     }
 
     async function leaveNodeEditor() {
@@ -40,8 +41,7 @@
       nodeEditorTransition = true;
       try {
         if (nodeEditorInstance?.hasUnsavedChanges?.() && !await window.PortalUI.confirm({
-          title: window.PortalI18n.t(selectedTab() === "tools" ? "放弃未保存的工具修改？" : "放弃未保存的凭证修改？"),
-          message: window.PortalI18n.t(selectedTab() === "tools" ? "离开将清除尚未保存的工具修改。" : "离开 Package 将丢失尚未保存的凭证修改。"),
+          title: window.PortalI18n.t("放弃未保存的修改？"),
           confirmLabel: window.PortalI18n.t("放弃修改"), tone: "danger",
         })) return false;
         return epoch === nodeEditorEpoch && !nodeEditorInstance?.isBusy?.();
@@ -99,11 +99,10 @@
       void switchNodeSettingsTab(next).then(() => tabs.get(selectedTab())?.focus());
     }
 
-    function showRouterLink(tab) {
+    function showRouterLink(tab, panel = panelOf(tabs.get(tab))) {
       const context = menuState.nodeMenuContext;
       const router = context?.family?.family?.router;
       if (!router) return;
-      const panel = panelOf(tabs.get(tab));
       panel.querySelector(".residentMenuRouterLink")?.remove();
       const notice = document.createElement("div");
       notice.className = "residentMenuRouterLink";
@@ -147,7 +146,13 @@
         if (menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
         return;
       }
-      if (tab === "reporting") { await loadNodeMenuReporting(menuState.nodeMenuContext); return; }
+      if (tab === "reporting") {
+        const context = menuState.nodeMenuContext;
+        nodeEditorInstance = mountNodeMenuPrompt(context);
+        showRouterLink(tab, $id("nodeMenuPrompt"));
+        await loadNodeMenuReporting(context);
+        return;
+      }
       if (tab === "duties") { await loadNodeDuties(); return; }
       if (tab === "memory") { await Promise.all([loadNodeJournal(), loadNodeMemory()]); return; }
       if (tab === "harness") {
@@ -170,7 +175,19 @@
         if (tab === "tools") {
           await window.PortalUIPrimitives.loadAsset("/static/portal_tool_settings.js", {ready: () => window.PortalToolSettings});
           if (epoch !== nodeEditorEpoch) return;
-          instance = window.PortalToolSettings.mount(container, {residentId: nodeResidentId(node)});
+          const extensions = $id("nodeMenuExtensions");
+          extensions.replaceChildren();
+          extensions.hidden = true;
+          menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
+          if (!extensions.hidden) {
+            const heading = document.createElement("h3");
+            heading.textContent = window.PortalI18n.t("扩展");
+            extensions.prepend(heading);
+          }
+          instance = window.PortalToolSettings.mount(container, {
+            residentId: nodeResidentId(node), inline: true,
+            projectId: menuState.lineage.project_id || node.project_id,
+          });
         } else {
           instance = await window.PortalNav.mountPrincipalDetails({ container, principalId: nodeResidentId(node) });
         }

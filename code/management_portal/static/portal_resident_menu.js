@@ -158,6 +158,7 @@
           <div class="residentMenuSession" id="nodeMenuSession"><span>Session ID</span><code id="nodeMenuSessionId" role="status">读取中…</code><button class="portalButton is-icon is-quiet" id="nodeMenuCopySession" type="button" aria-label="复制 Session ID" title="复制当前后端会话的完整 Session ID" data-portal-icon="copy" disabled></button></div>
         </section>
         <section id="nodeReportingPanel" role="tabpanel" aria-labelledby="nodeReportingTab" hidden>
+          <section id="nodeMenuPrompt" aria-label="业务指令"></section>
           <section id="nodeMenuReporting" aria-label="汇报设置"></section>
         </section>
         </div>
@@ -204,6 +205,7 @@
       confirmIdentityLeave: (...args) => confirmIdentityLeave(...args),
       loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args),
       loadNodeMenuReporting: (...args) => loadNodeMenuReporting(...args),
+      mountNodeMenuPrompt: (...args) => mountNodeMenuPrompt(...args),
       renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeResidentId,
       nodeSettingsNode: (...args) => nodeSettingsNode(...args), toast,
     });
@@ -248,7 +250,7 @@
       $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab,
     });
 
-    const { loadNodeMenuRuntime, loadNodeMenuReporting, renderNodeMenuSession } = menuPart("PortalResidentMenuRuntime").createRuntime({
+    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPrompt, renderNodeMenuSession } = menuPart("PortalResidentMenuRuntime").createRuntime({
       $id, changed, esc, menuState, nodeMenuNotice,
     });
 

@@ -9,7 +9,7 @@
     if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error(`${label}：需要 JSON 对象。`);
     return value;
   };
-  function create() {
+  function create({includePrompt = true} = {}) {
     const element = document.createElement('div');
     element.className = 'portalModelApiSettings';
     element.hidden = true;
@@ -102,8 +102,10 @@
     function read() {
       if (element.hidden) return {};
       let presets;
-      try { presets = JSON.parse(find('[data-api-presets]').value || '[]'); } catch { throw new Error('预设消息：请输入有效 JSON 数组。'); }
-      if (!Array.isArray(presets)) throw new Error('预设消息必须是 JSON 数组。');
+      if (includePrompt) {
+        try { presets = JSON.parse(find('[data-api-presets]').value || '[]'); } catch { throw new Error('预设消息：请输入有效 JSON 数组。'); }
+        if (!Array.isArray(presets)) throw new Error('预设消息必须是 JSON 数组。');
+      }
       const parameters = catalog.api_settings.view === 'jev' ? {} : object(find('[data-api-extra-parameters]').value, '其他生成参数');
       if (catalog.api_settings.view === 'jev') {
         const questions = {};
@@ -136,7 +138,7 @@
         }
       }
       return {
-        prompt_context: {...(settings.prompt_context || {}), system_prompt: find('[data-api-system]').value, messages: presets},
+        ...(includePrompt ? {prompt_context: {...(settings.prompt_context || {}), system_prompt: find('[data-api-system]').value, messages: presets}} : {}),
         backend_options: {parameters, timeout_seconds: Number(find('[data-api-timeout]').value), max_retries: Number(find('[data-api-retries]').value)},
       };
     }
@@ -148,6 +150,7 @@
       if (element.hidden) return;
       find('[data-api-system]').value = settings.prompt_context?.system_prompt || '';
       find('[data-api-presets]').value = JSON.stringify(settings.prompt_context?.messages || [], null, 2);
+      for (const input of element.querySelectorAll('[data-api-system], [data-api-presets]')) input.closest("label").hidden = !includePrompt;
       find('[data-api-timeout]').max = catalog.api_settings.timeout_max;
       find('[data-api-timeout]').value = settings.backend_options?.timeout_seconds ?? 360;
       find('[data-api-retries]').value = settings.backend_options?.max_retries ?? 0;

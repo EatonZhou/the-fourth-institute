@@ -167,7 +167,7 @@
         section.append(grid.querySelector('[data-runtime-setting="permission_preset"]').closest("label"));
         grid.after(section);
       }
-      const apiFields = window.PortalModelApiSettings.create();
+      const apiFields = window.PortalModelApiSettings.create({includePrompt: !menu});
       element.querySelector(".portalRuntimeSettingsGrid").after(apiFields.element);
       const accountSelection = element.querySelector('[data-runtime-setting="account_selection"]');
       const model = element.querySelector('[data-runtime-setting="model"]');

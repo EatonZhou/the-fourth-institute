@@ -206,6 +206,33 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     await page.waitForFunction(() => window.identityWrite?.description === 'Revised description');
     assert.equal(await page.evaluate(() => Object.hasOwn(window.identityWrite, 'title')), false);
     assert.ok(await page.locator('#removeNodeBtn').isVisible());
+    await page.evaluate(() => {
+      PortalResidentService.runtimeSettings = async () => ({
+        runtime_settings_access: 'available', runtime_settings_resident_id: 'resident_identity', runtime_settings_revision: 'run-5',
+        settings: {prompt_context: {system_prompt: 'Original prompt', messages: [{role: 'user', content: 'Keep me'}]}},
+        reporting: {initiative: 'medium', quality: 'low'}, reporting_revision: 'report-9',
+      });
+      PortalResidentService.projection = async () => ({allows: {UpdateResidentSettings: true}});
+      const originalExecute = PortalInstructionClient.execute;
+      PortalInstructionClient.execute = async (name, args) => {
+        if (name === 'UpdateResidentSettings') {
+          window.promptWrite = args;
+          return {settings: args.changes, runtime_settings_revision: 'run-6'};
+        }
+        return originalExecute(name, args);
+      };
+    });
+    await page.locator('#nodeReportingTab').click();
+    const prompt = page.locator('#nodeMenuPrompt');
+    await prompt.locator('textarea').first().fill('New instruction');
+    await page.locator('#nodeIdentityTab').click();
+    assert.equal(await page.locator('#nodeReportingTab').getAttribute('aria-selected'), 'true');
+    await prompt.getByRole('button', {name: '保存', exact: true}).click();
+    await page.waitForFunction(() => window.promptWrite?.changes?.prompt_context?.system_prompt === 'New instruction');
+    assert.deepEqual(await page.evaluate(() => window.promptWrite), {
+      resident_id: 'resident_identity', expected_revision: 'run-5',
+      changes: {prompt_context: {system_prompt: 'New instruction', messages: [{role: 'user', content: 'Keep me'}]}},
+    });
     assert.deepEqual(errors, []);
     if (evidence) fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({ status: 'passed', observations, errors,
       behavior: ['borderless right-aligned options', 'automatic save on radio change', 'two compact rows', 'narrow layout', 'expandable help without writes', 'English labels', 'native radio keys', 'CAS save/readback', 'failed save retry', 'readback retry without rewrite', 'read-only'],

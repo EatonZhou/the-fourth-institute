@@ -70,7 +70,6 @@
       const extensions = $id("nodeMenuExtensions");
       extensions.replaceChildren(); extensions.hidden = true;
       extensions.dataset.residentId = nodeResidentId(node);
-      menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
       $id("nodeMenuName").textContent = node.title || nodeResidentId(node);
       $id("nodeSettingsDescription").value = node.description || "";
       $id("nodeIdentitySaveStatus").hidden = true;
