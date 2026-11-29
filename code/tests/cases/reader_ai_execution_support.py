@@ -13,6 +13,7 @@ from pathlib import Path
 import time
 from uuid import uuid4
 
+from management_common import service_rpc
 from management_portal.codex_app_server_protocol import CodexTurnResult
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.codex_backend import CodexBackend
@@ -165,15 +166,15 @@ def install_execution_support(owners, monkeypatch, tmp_path=None, *,
     by monkeypatch; caller must drain its accepted work before fixture teardown.
     """
     root = Path(tmp_path or owners.root) / "reader-execution"
-    original_connect = execution_transport.connect_service
+    original_connect = service_rpc.connect_service
     endpoint = Path(owners.server.socket_path)
 
     def connect_local(paths, **kwargs):
-        if tuple(map(Path, paths)) == (endpoint,):
+        if paths == (endpoint,):
             return _LocalRpcConnection(owners.server), endpoint
         return original_connect(paths, **kwargs)
 
-    monkeypatch.setattr(execution_transport, "connect_service", connect_local)
+    monkeypatch.setattr(service_rpc, "connect_service", connect_local)
     # Both Society and Worker now decode the same wire error envelopes. In
     # particular a fenced heartbeat becomes ExecutionClaimOwnershipLost.
     monkeypatch.setattr(owners.execution, "client", execution_transport.ExecutionServiceClient(endpoint))

@@ -15,6 +15,7 @@ from typing import Any, Callable, Mapping, cast
 
 from management_common import loaded_modules
 from management_common.instance_manifest import load as load_instance
+from management_common.operation_errors import failure_payload
 
 from ..ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 from .config import (
@@ -694,10 +695,7 @@ class _ExecutionRequestHandler(socketserver.StreamRequestHandler):
             response = {
                 "id": request_id,
                 "ok": False,
-                "error": {
-                    "class": exc.__class__.__name__,
-                    "message": str(exc),
-                },
+                "error": failure_payload(exc),
             }
         try:
             self.wfile.write(

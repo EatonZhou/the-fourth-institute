@@ -22,7 +22,7 @@ from management_portal.notifications import (
 )
 
 from .config import resource_rpc_signing_key_file, resource_service_socket
-from .errors import resource_error_payload
+from .errors import resource_rpc_failure
 from .rpc_auth import (
     PERMISSION_RPC_METHODS,
     RPC_ACTOR_METHODS,
@@ -121,7 +121,7 @@ class _ResourceRequestHandler(socketserver.StreamRequestHandler):
             response = {
                 "id": request_id,
                 "ok": False,
-                "error": resource_error_payload(exc),
+                "error": resource_rpc_failure(exc),
             }
         try:
             self.wfile.write(

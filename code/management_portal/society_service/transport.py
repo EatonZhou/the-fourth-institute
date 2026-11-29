@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-from .errors import LineageConflictError, SocietyServiceBusy, SocietyServiceUnavailable
-
-from collections.abc import Mapping as MappingABC
 from pathlib import Path
 from typing import Any
 
 from management_common.operation_errors import OperationError
+from management_common.service_rpc import json_value
 from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS
 from management_common.society_rpc_client import request_society, society_service_socket
 
 from .contracts import DOMAIN_METHODS
+from .errors import LineageConflictError, SocietyServiceBusy, SocietyServiceUnavailable
 
 
 class _DomainClient:
@@ -46,16 +45,6 @@ class SocietyServiceClient:
         self.projection = _DomainClient(self, "projection")
         self.service_invocation = _DomainClient(self, "service_invocation")
 
-    @classmethod
-    def _json_value(cls, value: Any) -> Any:
-        if isinstance(value, Path):
-            return str(value)
-        if isinstance(value, MappingABC):
-            return {str(key): cls._json_value(item) for key, item in value.items()}
-        if isinstance(value, (list, tuple, set, frozenset)):
-            return [cls._json_value(item) for item in value]
-        return value
-
     def _request(
         self,
         method: str,
@@ -65,24 +54,25 @@ class SocietyServiceClient:
         restart_wait: float = SERVICE_RESTART_WAIT_SECONDS,
     ) -> Any:
         try:
-            response = request_society(
-                self.socket_path, str(method or ""), self._json_value(params or {}),
+            return request_society(
+                self.socket_path, str(method or ""), json_value(params or {}),
                 timeout=self.timeout if timeout is None else max(0.1, float(timeout)),
                 restart_wait=restart_wait,
             )
         except OperationError as exc:
-            self._raise_remote_error(exc.failure_payload())
-        if not response.get("ok"):
-            self._raise_remote_error(response.get("error"))
-        return response.get("result")
+            self._raise_domain_error(exc)
 
     @staticmethod
     def _raise_remote_error(raw: object) -> None:
-        from management_common.operation_errors import OperationError, remote_failure
+        from management_common.operation_errors import remote_failure
+
+        SocietyServiceClient._raise_domain_error(remote_failure(raw))
+
+    @staticmethod
+    def _raise_domain_error(failure: OperationError) -> None:
         from management_portal.hatg.contracts import InstructionError
         from .result_contracts import ResultContractError
 
-        failure = remote_failure(raw)
         code, details, message = failure.code, failure.details, str(failure)
         error: Exception = failure
         if code == "contract.invalid_result":

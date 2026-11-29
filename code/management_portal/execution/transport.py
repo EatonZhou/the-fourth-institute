@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import json
-import secrets
-import socket
 from pathlib import Path
 from typing import Any
 
-from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS, connect_service
+from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS
 from management_common.operation_errors import OperationError
+from management_common.service_rpc import ExchangeError, exchange
 
 from .config import execution_service_socket
 
@@ -92,82 +90,23 @@ class ExecutionServiceClient:
         timeout: float | None,
         restart_wait: float,
     ) -> Any:
-        request_id = f"execution-service-{secrets.token_hex(10)}"
-        payload = {
-            "id": request_id,
-            "method": str(method or ""),
-            "params": params or {},
-        }
-        connection: socket.socket | None = None
-        connected = False
-        socket_path = socket_paths[0]
+        response_timeout = self.timeout if timeout is None else max(0.1, float(timeout))
+        params = params or {}
         try:
-            response_timeout = (
-                self.timeout if timeout is None else max(0.1, float(timeout))
-            )
-            connection, socket_path = connect_service(
-                socket_paths,
-                timeout=min(response_timeout, CONTROL_REQUEST_TIMEOUT_SECONDS),
-                restart_wait=restart_wait,
-            )
-            connected = True
-            connection.settimeout(response_timeout)
-            from management_common.rpc_auth import request_auth
-
-            payload["auth"] = request_auth(
-                payload["method"], payload["params"], socket_path=socket_path,
-                actor=str(payload["params"].get("actor") or ""),
-            )
-            connection.sendall(
-                json.dumps(
-                    payload,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ).encode("utf-8")
-                + b"\n"
-            )
-            # Closing the socket alone leaves its descriptor alive while a
-            # makefile reader is retained, including by an exception traceback.
-            with connection.makefile("rb") as stream:
-                raw = stream.readline()
-        except (OSError, TimeoutError) as exc:
-            error = ExecutionResponseUnknown if connected else ExecutionServiceUnavailable
-            raise error(f"ExecutionService request failed at {socket_path}: {type(exc).__name__}") from exc
-        finally:
-            if connection is not None:
-                connection.close()
-        if not raw:
-            raise ExecutionResponseUnknown(
-                "ExecutionService closed the connection without a response"
-            )
-        try:
-            response = json.loads(raw)
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise ExecutionResponseUnknown(
-                "ExecutionService returned invalid JSON"
-            ) from exc
-        if not isinstance(response, dict) or response.get("id") != request_id:
-            raise ExecutionResponseUnknown(
-                "ExecutionService returned an invalid response envelope"
-            )
-        if not response.get("ok"):
-            error = response.get("error")
-            details = error if isinstance(error, dict) else {}
-            message = str(details.get("message") or "ExecutionService request failed")
-            error_class = str(details.get("class") or "RuntimeError")
-            if error_class == "KeyError":
-                raise KeyError(message)
-            if error_class == "ValueError":
-                raise ValueError(message)
-            if (
-                error_class == "PermissionError"
-                and message == "execution claim ownership changed"
-            ):
-                raise ExecutionClaimOwnershipLost(message)
-            if error_class == "PermissionError":
-                raise PermissionError(message)
-            raise RuntimeError(message)
-        return response.get("result")
+            return exchange("execution", socket_paths, str(method or ""), params,
+                            actor=str(params.get("actor") or ""), timeout=response_timeout,
+                            connect_timeout=min(response_timeout, CONTROL_REQUEST_TIMEOUT_SECONDS),
+                            restart_wait=restart_wait)
+        except ExchangeError as exc:
+            if exc.commit_state == "not_committed":
+                raise ExecutionServiceUnavailable(str(exc), retryable=True, commit_state="not_committed") from exc
+            raise ExecutionResponseUnknown(str(exc)) from exc
+        except OperationError as exc:
+            error = {"operation.not_found": KeyError, "operation.invalid": ValueError,
+                     "operation.forbidden": PermissionError, "execution.claim_lost": ExecutionClaimOwnershipLost}.get(exc.code)
+            if error:
+                raise error(str(exc)) from exc
+            raise
 
     def health(self) -> dict[str, Any]:
         result = self.request(

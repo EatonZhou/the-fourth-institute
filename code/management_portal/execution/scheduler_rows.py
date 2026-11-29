@@ -6,6 +6,7 @@ from typing import Any
 
 from management_common.database_time import epoch_seconds, iso_time
 from management_common.json_columns import json_text, json_value
+from management_common.operation_errors import OperationError
 
 from .provider_catalog import AGENT_PROVIDERS
 
@@ -20,6 +21,12 @@ ACCOUNT_CHECK_DEADLINE_SQL = f"""
     (NULLIF(request_json::jsonb #>> '{{metadata,provider_account_check,account_id}}', '') IS NOT NULL
      AND created_at <= statement_timestamp() - interval '{ACCOUNT_CHECK_DEADLINE_SECONDS} seconds')
 """
+
+
+class ClaimFenced(OperationError, PermissionError):
+    code = "execution.claim_lost"
+    http_status = 403
+    commit_state = "not_committed"
 
 
 def compact_json(value: object) -> str:
@@ -89,7 +96,7 @@ def assert_owner(
         row["owner_worker_id"] != worker_id
         or row["claim_token"] != claim_token
     ):
-        raise PermissionError("execution claim ownership changed")
+        raise ClaimFenced("execution claim ownership changed")
     return row
 
 

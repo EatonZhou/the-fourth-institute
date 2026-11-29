@@ -1,4 +1,7 @@
-"""Restart waits must not consume the lifetime of an unsent RPC signature."""
+"""Restart waits must not consume the lifetime of an unsent RPC signature.
+
+:module: platform.core
+"""
 import io
 import json
 from pathlib import Path
@@ -7,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common import rpc_auth
+from management_common import service_rpc
 from management_portal.hatg import socket_rpc
 from management_portal.resources import transport
 
@@ -49,7 +53,7 @@ def test_rpc_is_signed_after_waiting_for_restarting_owner(monkeypatch, kind):
         connection.close()
         assert received[0]['params'] == {'example': 'preserved'}
     else:
-        monkeypatch.setattr(transport, 'connect_service', connect)
+        monkeypatch.setattr(service_rpc, 'connect_service', connect)
         client = transport.ResourceServiceClient('test.sock')
         client._exchange('resource.query', {'actor': 'alice', 'example': 'preserved'})
         assert received[0]['params'] == {'example': 'preserved'}
@@ -67,3 +71,23 @@ def test_hatg_auth_failure_after_connect_closes_unsent_socket(monkeypatch):
     with pytest.raises(PermissionError, match='test signing failure'):
         socket_rpc._open('society', {'params': {}}, 120, SimpleNamespace(caller='alice'))
     assert closed == [True]
+
+
+def test_unsigned_execution_request_closes_socket_without_sending(monkeypatch, tmp_path):
+    """本地签名失败时，Execution 原样报告权限错误并释放连接。"""
+    import socket
+    from management_portal.execution.transport import ExecutionServiceClient
+
+    client, peer = socket.socketpair()
+    path = tmp_path / "execution-service.sock"
+    monkeypatch.setattr(service_rpc, "connect_service", lambda *a, **kw: (client, path))
+
+    def refuse(*args, **kwargs):
+        raise PermissionError("synthetic signing refusal")
+
+    monkeypatch.setattr(rpc_auth, "request_auth", refuse)
+    with client, peer:
+        with pytest.raises(PermissionError, match="synthetic signing refusal"):
+            ExecutionServiceClient(path).request("health")
+        peer.settimeout(1)
+        assert peer.recv(1) == b""

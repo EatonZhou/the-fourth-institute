@@ -44,11 +44,11 @@ def test_socket_failure_distinguishes_unsent_requests(monkeypatch, tmp_path, soc
     connection = MagicMock()
     stream = connection.makefile.return_value
     getattr(stream if stage == "readline" else connection, stage).side_effect = error
-    from management_common import society_rpc_client
+    from management_common import service_rpc
     def connect(endpoint, **kwargs):
         connection.connect(endpoint)
         return connection, endpoint
-    monkeypatch.setattr(society_rpc_client, "connect_service", connect)
+    monkeypatch.setattr(service_rpc, "connect_service", connect)
     expected = SocietyServiceUnavailable if stage == "connect" else SocietyServiceBusy
     with pytest.raises(expected) as caught:
         transport.SocietyServiceClient(path).health()

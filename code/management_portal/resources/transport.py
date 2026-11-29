@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import json
-import secrets
-import socket
-from collections.abc import Mapping as MappingABC
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from management_common.resource_identity import get_resource_type_registry
-from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS, connect_service
+from management_common.service_rpc import ExchangeError, exchange, json_value
+from management_common.operation_errors import OperationError
+from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS
 
 from .address import AddressParser, ResourceAddress
 from .config import resource_rpc_signing_key_file, resource_service_socket
@@ -92,16 +90,6 @@ class ResourceServiceClient:
     def portal_url_for_address(address: object, resource_type: object = "") -> str:
         return portal_url_for_address(address, resource_type)
 
-    @classmethod
-    def _json_value(cls, value: Any) -> Any:
-        if isinstance(value, Path):
-            return str(value)
-        if isinstance(value, MappingABC):
-            return {str(key): cls._json_value(item) for key, item in value.items()}
-        if isinstance(value, (list, tuple, set, frozenset)):
-            return [cls._json_value(item) for item in value]
-        return value
-
     def _exchange(
         self,
         method: str,
@@ -111,9 +99,8 @@ class ResourceServiceClient:
         expect_content: bool | str = False,
         restart_wait: float = SERVICE_RESTART_WAIT_SECONDS,
     ) -> Any:
-        request_id = f"resource-service-{secrets.token_hex(10)}"
         method_name = str(method or "")
-        clean_params = self._json_value(params or {})
+        clean_params = json_value(params or {})
         from management_common.resource_lifecycle import current_lifecycle
 
         internal_projection = method_name in DOMAIN_PROJECTION_METHODS
@@ -132,82 +119,45 @@ class ResourceServiceClient:
             if method_name in RPC_ACTOR_METHODS
             else ""
         )
-        signing_key = self._rpc_signing_key
-        if signing_key is None:
-            signing_key = load_rpc_signing_key(
-                required=False,
-                path=self._rpc_signing_key_path,
-            )
-            self._rpc_signing_key = signing_key
-        payload = {
-            "id": request_id,
-            "method": method_name,
-            "params": clean_params,
-        }
-        if signing_key is None and actor:
-            payload["params"]["actor"] = actor
-        connection: socket.socket | None = None
-        stream = None
+        def sign(method, params, actor):
+            if self._rpc_signing_key is None:
+                self._rpc_signing_key = load_rpc_signing_key(
+                    required=False, path=self._rpc_signing_key_path,
+                )
+            if self._rpc_signing_key is not None:
+                return sign_rpc_auth(self._rpc_signing_key, method, params, actor=actor)
+            if actor:
+                params["actor"] = actor
+            return None
+
+        def read_content(response, stream):
+            content = response.get("content")
+            if expect_content == "optional" and content is None:
+                return dict(response.get("result") or {})
+            if not isinstance(content, dict) or type(content.get("length")) is not int or content["length"] < 0:
+                raise ExchangeError("ResourceService returned an invalid content envelope", code="rpc.unknown")
+            data = stream.read(content["length"])
+            if len(data) != content["length"]:
+                raise ExchangeError("ResourceService content stream ended early", code="rpc.unknown")
+            return data, str(content.get("content_type") or "application/octet-stream"), dict(content.get("resolved") or {})
+
         try:
-            connection, _path = connect_service(
-                self.socket_path,
-                timeout=self.timeout if timeout is None else max(0.1, float(timeout)),
-                restart_wait=restart_wait,
-            )
-            if signing_key is not None:
-                payload["auth"] = sign_rpc_auth(
-                    signing_key, payload["method"], clean_params, actor=actor,
-                )
-            connection.sendall(
-                json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                + b"\n"
-            )
-            stream = connection.makefile("rb")
-            raw = stream.readline()
-            if not raw:
-                raise ResourceServiceUnavailable(
-                    "ResourceService closed the connection without a response"
-                )
-            response = json.loads(raw)
-            if not isinstance(response, dict) or response.get("id") != request_id:
-                raise ResourceServiceUnavailable(
-                    "ResourceService returned an invalid response envelope"
-                )
-            if response.get("ok"):
-                if not expect_content:
-                    return response.get("result")
-                content = response.get("content")
-                if expect_content == "optional" and content is None:
-                    return dict(response.get("result") or {})
-                if not isinstance(content, dict):
-                    raise ResourceServiceUnavailable(
-                        "ResourceService returned an invalid content envelope"
-                    )
-                content_length = max(0, int(content.get("length") or 0))
-                data = stream.read(content_length)
-                if len(data) != content_length:
-                    raise ResourceServiceUnavailable(
-                        "ResourceService content stream ended early"
-                    )
-                return (
-                    data,
-                    str(content.get("content_type") or "application/octet-stream"),
-                    dict(content.get("resolved") or {}),
-                )
-        except (OSError, TimeoutError, json.JSONDecodeError) as exc:
-            raise ResourceServiceUnavailable(
-                f"ResourceService unavailable at {self.socket_path}: {exc}"
-            ) from exc
-        finally:
-            if stream is not None:
-                stream.close()
-            if connection is not None:
-                connection.close()
-        self._raise_remote_error(response.get("error"))
+            return exchange("resource", self.socket_path, method_name, clean_params, actor=actor, sign=sign,
+                            timeout=self.timeout if timeout is None else max(0.1, float(timeout)),
+                            restart_wait=restart_wait, read_result=read_content if expect_content else None)
+        except ExchangeError as exc:
+            raise ResourceServiceUnavailable(str(exc), retryable=exc.retryable, commit_state=exc.commit_state) from exc
+        except OperationError as exc:
+            self._raise_remote_error(exc.failure_payload())
 
     @staticmethod
-    def _raise_remote_error(raw: object) -> None:
-        raise resource_error_from_payload(raw)
+    def _raise_remote_error(payload: dict[str, Any]) -> None:
+        error = resource_error_from_payload(payload)
+        if isinstance(error, OperationError):
+            error.http_status = payload.get("http_status", error.http_status)
+            error.retryable = payload.get("retryable", error.retryable)
+            error.commit_state = payload.get("commit_state", error.commit_state)
+        raise error
 
     def register(
         self,

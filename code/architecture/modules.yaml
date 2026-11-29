@@ -529,6 +529,7 @@ modules:
     code_paths:
       - "management_portal/hatg"
       - "management_common/service_socket.py"
+      - "management_common/service_rpc.py"
       - "management_common/service_endpoint.py"
       - "management_common/local_ipc.py"
       - "management_common/local_ipc.cjs"

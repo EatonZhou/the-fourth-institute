@@ -1,9 +1,13 @@
-"""Execution RPC replies do not leak their read handle or lose unknown outcomes."""
+"""Execution RPC replies do not leak their read handle or lose unknown outcomes.
+
+:module: execution.service
+"""
 import json
 import socket
 
 import pytest
 
+from management_common import service_rpc
 from management_portal.execution import transport
 
 
@@ -20,8 +24,8 @@ def test_response_stream_is_closed_even_when_exception_is_retained(monkeypatch, 
         return result
 
     monkeypatch.setattr(socket.socket, "makefile", observe_stream)
-    monkeypatch.setattr(transport, "connect_service", lambda *a, **k: (client_socket, tmp_path / "fixture.sock"))
-    monkeypatch.setattr(transport.secrets, "token_hex", lambda n: "fixture")
+    monkeypatch.setattr(service_rpc, "connect_service", lambda *a, **k: (client_socket, tmp_path / "fixture.sock"))
+    monkeypatch.setattr(service_rpc.secrets, "token_hex", lambda n: "fixture")
     from management_common import rpc_auth
     monkeypatch.setattr(rpc_auth, "request_auth", lambda *a, **k: {})
     if mode == "success":

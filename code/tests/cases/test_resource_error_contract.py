@@ -82,7 +82,7 @@ def test_git_checkout_required_matches_local_and_real_rpc(resource_connection, t
 @pytest.mark.parametrize("error,code,status", [
     (ResourceVersionConflict("changed", expected_version={"number": 2},
                              current_version={"number": 3}), "resource_version_conflict", 409),
-    (ResourceServiceUnavailable("projection unavailable"), "resource_service_unavailable", 503),
+    (ResourceServiceUnavailable("projection unavailable", retryable=True, commit_state="not_committed"), "resource_service_unavailable", 503),
     (KeyError("missing record"), "resource_not_found", 404),
     (ValueError("invalid input"), "invalid_argument", 400),
     (PermissionError("forbidden"), "permission_denied", 403),
@@ -105,6 +105,8 @@ def test_public_failures_survive_real_socket(
     assert type(raised.value) is expected_type
     assert str(raised.value) == str(error)
     assert resource_error_payload(raised.value) == resource_error_payload(error)
+    if isinstance(error, ResourceServiceUnavailable):
+        assert raised.value.failure_payload() == error.failure_payload()
     http_status, body = resource_error_http_response(raised.value)
     assert http_status == status
     assert body["code"] == code

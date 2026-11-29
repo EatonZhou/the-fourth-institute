@@ -253,9 +253,9 @@ def test_execution_rpc_timeout_budgets(
         request = json.loads(connection.sendall.call_args.args[0])
         return json.dumps({"id": request["id"], "ok": True, "result": {"ok": True}}).encode()
 
-    connection.makefile.return_value.__enter__.return_value.readline.side_effect = response
+    connection.makefile.return_value.readline.side_effect = response
     with mock.patch(
-        "management_portal.execution.transport.connect_service",
+        "management_common.service_rpc.connect_service",
         return_value=(connection, tmp_path / "budgets.sock"),
     ) as connect_service:
         result = client.health() if method == "health" else client.request(method, timeout=request_timeout)
@@ -1040,5 +1040,26 @@ def test_execution_service_preserves_structured_provider_interruption(
         assert snapshot["result"]["error_details"] == failure.error_details
         assert str(failure) in snapshot["result"]["error"]
         assert "unknown error" not in snapshot["result"]["error"]
+    finally:
+        _close(server, thread)
+
+
+def test_rpc_claim_loss_uses_scheduler_code(tmp_path, monkeypatch):
+    """只有调度器的租约失效码映射为 Worker 失去任务。"""
+    from management_portal.execution.scheduler_rows import ClaimFenced
+    from management_portal.execution.transport import ExecutionClaimOwnershipLost
+
+    _, server, thread, client, _ = _stack(tmp_path)
+    try:
+        dispatch = mock.Mock(side_effect=[
+            PermissionError("execution claim ownership changed"),
+            ClaimFenced("lease reassigned to a different worker"),
+        ])
+        monkeypatch.setattr(server, "dispatch", dispatch)
+        with pytest.raises(PermissionError, match="execution claim ownership changed"):
+            client.request("claim", {"actor": "worker"})
+        with pytest.raises(ExecutionClaimOwnershipLost, match="lease reassigned"):
+            client.request("claim", {"actor": "worker"})
+        assert dispatch.call_count == 2
     finally:
         _close(server, thread)

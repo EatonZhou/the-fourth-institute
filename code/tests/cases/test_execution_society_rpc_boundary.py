@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_common.rpc_auth import RpcAuthenticator
-from management_common import society_rpc_client
+from management_common import service_rpc
 from management_common.operation_errors import OperationError
 from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
 from management_common.service_shutdown import DrainingStreamServer
@@ -124,8 +124,8 @@ def test_lookup_transport_failure_never_reads_execution(tmp_path, monkeypatch, f
         connection = Mock()
         connection.makefile.side_effect = failure
         connect = Mock(return_value=(connection, tmp_path / "absent.sock"))
-        monkeypatch.setattr(society_rpc_client, "request_auth", Mock(return_value={}))
-    monkeypatch.setattr(society_rpc_client, "connect_service", connect)
+        monkeypatch.setattr(service_rpc.rpc_auth, "request_auth", Mock(return_value={}))
+    monkeypatch.setattr(service_rpc, "connect_service", connect)
     execution = SimpleNamespace(agent_data=Mock(), scheduler=Mock())
     assert execution_input_diagnostics(execution, {
         "actor": "reader", "resident_id": "resident_target", "message_id": "input",

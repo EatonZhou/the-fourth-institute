@@ -1,7 +1,7 @@
-from management_common.operation_errors import OperationError
-
 from pathlib import Path
 from typing import Any
+
+from management_common.operation_errors import OperationError, failure_payload
 
 
 class ResourceOperationError(OperationError, ValueError):
@@ -115,6 +115,14 @@ def resource_error_payload(error: Exception) -> dict[str, Any]:
     elif isinstance(error, KeyError) and len(error.args) == 1:
         message = str(error.args[0])
     return {"code": code, "message": message, "details": details}
+
+
+def resource_rpc_failure(error: Exception) -> dict[str, Any]:
+    """Carry the Resource domain code and details in the common RPC failure envelope."""
+    payload = resource_error_payload(error)
+    status = next(status for _, code, status in _ERROR_CONTRACTS if code == payload["code"])
+    return {**failure_payload(error), **payload,
+            "http_status": error.http_status if isinstance(error, OperationError) else status}
 
 
 def resource_error_from_payload(raw: object) -> Exception:
