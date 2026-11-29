@@ -10,8 +10,9 @@
 
   function speedLabel(id, tiers) {
     if (!id) return "Standard (default)";
+    if (id === "priority") return "Fast";
     if (id === "ultrafast") return "Ultra-fast";
-    return tiers.find(item => item?.id === id)?.name || (id === "priority" ? "Fast" : id);
+    return tiers.find(item => item?.id === id)?.name || id;
   }
 
   function residentRuntimeSettingRows(settings = {}, catalog = {}) {
@@ -28,7 +29,7 @@
       const capabilities = catalog.runtime_capabilities || {};
       const preset = String(data.permission_preset || "").trim();
       const label = preset ? (capabilities.permission_labels?.[preset] || preset) : capabilities.default_permission_label;
-      if (label) rows.push(["执行沙箱与审批", label]);
+      if (label) rows.push(["运行权限预设", label]);
     }
     if (fields.includes("collaboration_mode")) rows.push(["Mode", data.collaboration_mode === "plan" ? "Plan" : window.PortalI18n.t("Default")]);
     if (catalog.api_settings) {
@@ -137,7 +138,7 @@
           <label class="portalRuntimeSettingsField"><span>Mode</span><select data-runtime-setting="collaboration_mode"><option value="default">Default · 默认执行</option><option value="plan">Plan · 先制定计划</option></select></label>
           <label class="portalRuntimeSettingsField"><span>Effort</span><select data-runtime-setting="reasoning_effort"></select></label>
           <label class="portalRuntimeSettingsField"><span>Speed</span><select data-runtime-setting="service_tier"></select></label>
-          <label class="portalRuntimeSettingsField"><span>执行沙箱与审批</span><select data-runtime-setting="permission_preset"></select></label>
+          <label class="portalRuntimeSettingsField"><span>运行权限预设</span><select data-runtime-setting="permission_preset"></select></label>
         </div>
         <p class="portalRuntimeSettingsHint" data-runtime-settings-hint>设置从下一轮生效。</p>
 `;
@@ -233,7 +234,7 @@
         providerCatalog = route;
         currentSettings = apiAccount.value === initialApiRoute ? {...initialSettings} : {
           ...initialSettings, model: route.default_model,
-          backend_options: {parameters: {}, timeout_seconds: Math.min(initialSettings.backend_options?.timeout_seconds ?? 360, route.api_settings.timeout_max), max_retries: initialSettings.backend_options?.max_retries ?? 0},
+          backend_options: {parameters: {}, timeout_seconds: Math.min(initialSettings.backend_options?.timeout_seconds ?? 360, window.PortalModelApiSettings.timeoutLimit(route.api_settings)), max_retries: initialSettings.backend_options?.max_retries ?? 0},
         };
         setOptions(model, route.models, currentSettings.model, `${route.default_model || "Provider"} (default)`);
         apiFields.open(currentSettings, route);

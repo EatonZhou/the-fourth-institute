@@ -9,6 +9,12 @@
     if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error(`${label}：需要 JSON 对象。`);
     return value;
   };
+  function timeoutLimit(apiSettings) {
+    const protocolLimit = Number(apiSettings?.timeout_max);
+    return Number.isFinite(protocolLimit) && protocolLimit >= 1
+      ? Math.min(259200, protocolLimit) : 259200;
+  }
+
   function create({includePrompt = true} = {}) {
     const element = document.createElement('div');
     element.className = 'portalModelApiSettings';
@@ -28,7 +34,7 @@
       <div data-jev-questions></div><button type="button" class="portalButton" data-jev-add>添加问题</button>
     </fieldset>
     <fieldset><legend>高级</legend><div class="portalRuntimeSettingsGrid">
-      <label class="portalRuntimeSettingsField"><span>请求超时（秒）</span><input data-api-timeout type="number" min="1" step="any" /></label>
+      <label class="portalRuntimeSettingsField"><span>请求超时（秒）</span><input data-api-timeout type="number" min="1" step="any" required /><small data-api-timeout-range></small></label>
       <label class="portalRuntimeSettingsField"><span>请求重试次数</span><input data-api-retries type="number" min="0" max="10" step="1" /></label>
     </div><details data-api-extra><summary>其他生成参数（JSON）</summary><textarea data-api-extra-parameters rows="4" spellcheck="false"></textarea></details></fieldset>`;
     const find = selector => element.querySelector(selector);
@@ -137,9 +143,14 @@
           else parameters[key] = input.type === 'number' ? Number(input.value) : key === 'thinking' ? {type: input.value} : input.value;
         }
       }
+      const timeout = Number(find('[data-api-timeout]').value);
+      const limit = timeoutLimit(catalog.api_settings);
+      if (!Number.isFinite(timeout) || timeout < 1 || timeout > limit) {
+        throw new Error(window.PortalI18n.text`请求超时范围为 1–${limit} 秒。`);
+      }
       return {
         ...(includePrompt ? {prompt_context: {...(settings.prompt_context || {}), system_prompt: find('[data-api-system]').value, messages: presets}} : {}),
-        backend_options: {parameters, timeout_seconds: Number(find('[data-api-timeout]').value), max_retries: Number(find('[data-api-retries]').value)},
+        backend_options: {parameters, timeout_seconds: timeout, max_retries: Number(find('[data-api-retries]').value)},
       };
     }
     return {element, syncModel, read, open(value, runtimeCatalog) {
@@ -151,7 +162,9 @@
       find('[data-api-system]').value = settings.prompt_context?.system_prompt || '';
       find('[data-api-presets]').value = JSON.stringify(settings.prompt_context?.messages || [], null, 2);
       for (const input of element.querySelectorAll('[data-api-system], [data-api-presets]')) input.closest("label").hidden = !includePrompt;
-      find('[data-api-timeout]').max = catalog.api_settings.timeout_max;
+      const limit = timeoutLimit(catalog.api_settings);
+      find('[data-api-timeout]').max = limit;
+      find('[data-api-timeout-range]').textContent = window.PortalI18n.text`请求超时范围为 1–${limit} 秒。`;
       find('[data-api-timeout]').value = settings.backend_options?.timeout_seconds ?? 360;
       find('[data-api-retries]').value = settings.backend_options?.max_retries ?? 0;
       originalParameters = clone(settings.backend_options?.parameters || {});
@@ -166,5 +179,5 @@
       syncModel(settings.model);
     }};
   }
-  window.PortalModelApiSettings = {create};
+  window.PortalModelApiSettings = {create, timeoutLimit};
 })();

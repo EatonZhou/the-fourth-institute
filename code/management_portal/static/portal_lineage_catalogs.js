@@ -44,7 +44,7 @@
     for (const tier of tiers) {
       const id = typeof tier === "string" ? tier : tier?.id;
       if (!id) continue;
-      const label = id === "ultrafast" ? "Ultra-fast" : tier.name || (id === "priority" ? "Fast" : id);
+      const label = id === "priority" ? "Fast" : id === "ultrafast" ? "Ultra-fast" : tier.name || id;
       options.push(new Option(label, id));
     }
     select.replaceChildren(...options);

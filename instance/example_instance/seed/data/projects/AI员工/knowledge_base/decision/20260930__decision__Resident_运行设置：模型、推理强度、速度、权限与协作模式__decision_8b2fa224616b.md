@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 63
+  number: 64
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-29T03:58:29Z"
+  updated_at: "2026-11-29T04:14:14Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -107,7 +107,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
 - **Model（模型）**：Resident 使用的模型，只能从当前账号的模型目录中选择。
 - **Effort（推理强度）**：模型思考的深度，如 `low`、`medium`、`high`、`xhigh`、`max`。可选值随模型不同。
-- **Speed（速度）**：Codex 的服务等级。`Standard (default)` 为普通等级，`Fast` 对应服务等级 `priority`。只有当前模型提供服务等级时才显示这一项。
+- **Speed（速度）**：Codex 的服务等级。`Standard (default)` 保存为空字符串，表示普通等级；`Fast` 保存为服务等级 `priority`。只有当前模型提供服务等级时才显示这一项。
 - **Permissions（权限）**：Resident 在机器上执行命令和改文件的权限预设，由能力描述的 `permission_presets` 列出可选值、`permission_labels` 给出显示名称，`default_permission_preset` 与 `default_permission_label` 给出未显式选择时实际运行的预设及其名称。当前各 Provider 的预设：
 
   | Provider | 可选预设（显示名称） | 未选择时实际使用 |

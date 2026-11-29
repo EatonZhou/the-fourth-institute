@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T18:53:08Z"
+  updated_at: "2026-11-29T04:14:14Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -227,7 +227,7 @@ Portal 通过 `ResidentDiscoveryClient` 调用 SocietyService 的 `resident` 领
 
 默认候选只包含独立 Resident 和最外层 Family 门面；Family 成员、Router、Steward 与内层门面不进入外部默认候选。目录保留内部记录，供授权的显式摘要读取使用。候选可见性与全局写作责任分开：所有 Family 成员和门面都不进入全局摘要队列。归属在认领、证据读取、提交及重建请求时重新核对，旧全局认领不能覆盖已归 Family 管理的摘要。
 
-Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏写轮次、用 UpdateResidentWorkSummary 自写累计摘要；Steward 用 `UpdateResidentSummaryConsolidation` 归纳阶段与长期层，按需用 `UpdateFacadeSummary` 写门面摘要并保存成员内容、名单和职责的 source_versions。内容统一保存在 work_summaries，内容版本与输入覆盖记录分开；省略 summary 的无新增确认不增加版本或改变作者。GetResidentSummaries、搜索及路由直接使用该内容，不再按内部/外部选择两份摘要。全局摘要职责只为独立 Resident 运行下述证据与认领流程；它的模型设置不变。Family 工作流见 decision_44cf587c1721。
+Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏写轮次、用 UpdateResidentWorkSummary 自写累计摘要；Steward 用 `UpdateResidentSummaryConsolidation` 归纳阶段与长期层，按需用 `UpdateFacadeSummary` 写门面摘要并保存成员内容、名单和职责的 source_versions。正文统一保存在 work_summary_layers，work_summaries 只保存内容版本、作者、时间和汇总来源，work_summary_rounds 单独保存输入覆盖；省略 summary 的无新增确认不增加版本或改变作者。GetResidentSummaries、搜索及路由读取同一时间层的当前投影，不再持久保存合成正文或按内部/外部选择两份摘要。待归纳输入按身份保存，轮次数量只在读取时计算；运行读取不从旧计数补推覆盖。全局摘要职责只为独立 Resident 运行下述证据与认领流程；它的模型设置不变。Family 工作流见 decision_44cf587c1721。
 
 
 独立 Resident 的全局摘要维护分两步完成，机械部分和写作部分由不同的执行者负责。
@@ -243,7 +243,7 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 
 目录同步只为真正变化的投影生成新行版本。身份元数据、active、discovery_visible及global_summary_managed在同一UPSERT中比较并更新；全部相同的再次刷新不执行物理UPDATE。可见性或重新激活即使元数据指纹未变也须生效，不能用指纹相等提前跳过这些字段；元数据及全局摘要归属变化继续按原规则排摘要/向量任务，Family归属取消全局摘要任务。调度检查时间、租约和真实新事实仍由各自流程按需要记录。
 
-每份全局认领有 30 分钟租约，到期未提交的退回队列。放弃或失败稍后重试，连续 6 次失败后搁置，直到该 Resident 的对话再次变化。认领记录其依据的摘要内容版本；提交时若该版本已变，拒绝旧结果并重新排队。写作运行的 Provider、模型、推理强度和账号等证据元数据保存在 snapshots，累计内容及实际作者保存在 work_summaries；换写作模型仍通过承担者运行设置或更换承担者完成。
+每份全局认领有 30 分钟租约，到期未提交的退回队列。放弃或失败稍后重试，连续 6 次失败后搁置，直到该 Resident 的对话再次变化。认领记录其依据的摘要内容版本；提交时若该版本已变，拒绝旧结果并重新排队。写作运行的 Provider、模型、推理强度和账号等证据元数据保存在 snapshots，累计正文保存在 work_summary_layers，实际作者与内容修订保存在 work_summaries；换写作模型仍通过承担者运行设置或更换承担者完成。
 
 ### 权限
 
