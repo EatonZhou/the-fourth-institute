@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 13
+  number: 15
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T04:54:53Z"
+  updated_at: "2026-11-29T05:09:05Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -34,12 +34,13 @@ links:
 
 资源本身不规定工具的调用格式，也不给工具分种类：一个工具是什么、怎样使用，由它的说明和使用方式写明；Portal 只在工具带有“接入方式”时，才把它接成模型可直接调用的函数。
 
-统一 ID 与地址见 decision_4a9ba5dfada6，资源类型声明见 decision_355ed742bca5，Resource 页面的类别导航见 decision_2f67ed28db67，Resident 的运行设置与 capability_config 见 decision_8b2fa224616b，上下文来源见 decision_c616d197abbb，Harness 见 decision_5c62deb8253a。
+工具在运行时的函数名、调用入口、结果格式、MCP 连接、发现快照与按需载入见 decision_21c09c81ae3e。统一 ID 与地址见 decision_4a9ba5dfada6，资源类型声明见 decision_355ed742bca5，Resource 页面的类别导航见 decision_2f67ed28db67，Resident 的运行设置与 capability_config 见 decision_8b2fa224616b，上下文来源见 decision_c616d197abbb，Harness 见 decision_5c62deb8253a。
 
 ## 基本概念
 
 - **工具（tool）**：一个模块级的能力包，对应一个 `tool` 资源，ID 为 `tool_<12 位小写十六进制码>`。一个模块的各种功能属于同一个工具：一个 MCP 服务器是一个工具，Telepus 是一个工具，Paper 的各项操作是一个工具，不为每个操作单独登记。
-- **能力（capability）**：工具里的一个具体操作，有名称、说明和输入参数。MCP 的能力在连接时发现，内置工具的能力由对应模块声明；没有接入方式的纯说明性工具没有能力列表。Resident 选择工具时按能力勾选（见“Resident 怎样选择工具”）。
+- **能力（capability）**：工具里的一个具体操作，有名称、说明和输入参数。MCP 的能力通过发现取得并保存为发现快照，内置工具的能力由对应模块声明；没有接入方式的纯说明性工具没有能力列表。Resident 选择工具时按能力勾选（见“Resident 怎样选择工具”）。
+- **工具名（name）**：工具在一个部署里唯一的短名称，`[A-Za-z0-9_-]`，1 到 32 个字符；模型看到的函数名由它和能力名组成（decision_21c09c81ae3e）。
 - **说明（description）**：这个工具做什么，一两句话到一段话。
 - **使用方式（usage）**：怎样使用它的文字：命令、参数约定、调用示例、注意事项。对没有接入方式的工具，这段文字就是模型使用它的依据。
 - **接入方式（`mount`，可选）**：说明 Portal 怎样把这个工具接成模型可直接调用的函数。没有这一项的工具是纯说明性的：模型按使用方式，用自己的 shell 或其他手段使用它，Portal 不介入。接入方式带一个 `type`，由对应的接入适配器解释：
@@ -58,8 +59,8 @@ links:
 
 ### 工具资源的内容
 
-- **所有工具都有：** `title`、`description`、`usage`，可选 `mount`。
-- **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式共同满足字符预算。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
+- **所有工具都有：** `name`、`title`、`description`、`usage`，可选 `mount`。`name` 在一个部署里唯一，内置工具的 `name` 是模块名。
+- **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `name`、`title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式共同满足字符预算。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
 - **挂载内容有明确的传递形式。** 内置接入为 `{type: "builtin", name: "实际模块名"}`；MCP 挂载为 `{type: "mcp", connection: <连接文档>}`。没有挂载时省略 `mount`。
 - **`mount` 的校验由对应适配器负责。** `builtin` 的 `name` 必须是 Portal 实际提供的模块名；`mcp` 的连接按连接文档的格式校验：`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `builtin`，其 `name`、说明和使用方式由代码声明，用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
@@ -76,8 +77,8 @@ links:
 
 ### Resident 怎样选择工具
 
-- **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；每个有能力列表的工具都带 `capabilities`（选中的能力名称）：省略或 `[]` 表示没有选择任何能力，不解释为全部；工具分栏默认勾选全部能力，保存时写成明确的名称列表。原来的 `mcp` 分组并入 `tools` 分组，`skills` 分组不变。
-- **选中的每个工具，Portal 把它的名称、说明和使用方式放进上下文，**让模型知道它的存在和用法；带 `mount` 的工具额外挂载为模型可调用的函数：每个被选中的能力是一个函数，函数名为工具名加能力名；没有被选中的能力不挂载。没有 `mount` 的工具，Portal 不执行它。
+- **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；每个有能力列表的工具都带 `capabilities`（选中的能力名称）和 `loading`（`eager` 或 `on_demand`，保存时写成明确的值）：省略或 `[]` 表示没有选择任何能力，不解释为全部；工具分栏默认勾选全部能力，保存时写成明确的名称列表。原来的 `mcp` 分组并入 `tools` 分组，`skills` 分组不变。
+- **选中的每个工具，Portal 把它的名称、说明和使用方式放进上下文，**让模型知道它的存在和用法；带 `mount` 的工具额外挂载为模型可调用的函数：`loading` 为 `eager`（缺省）时，每个被选中的能力是一个函数，函数名为 `<工具名>__<能力名>`；为 `on_demand` 时，被选中的能力通过固定函数 `tool_describe` 与 `tool_call` 使用，上下文里只列出能力名和说明首行（decision_21c09c81ae3e）。没有被选中的能力不挂载。工具分栏第一次勾选时，能力数不超过 20 个的工具默认 `eager` 并全选，超过 20 个的默认 `on_demand` 并全选；分栏显示每个工具和每项能力的估算大小。没有 `mount` 的工具，Portal 不执行它。
 - **上下文的送达沿用 Prompt 注入设置（decision_c616d197abbb）：**工具的名称、说明和使用方式属于“工具定义”一类，在会话开始和内容变化时送达，内容没有变化的不重复送达。单个工具的说明与使用方式合计不超过 16000 字符，超过时登记和修改被拒绝。工具内容修改后，已有会话按“能力变化不自动重建会话”的规则处理：新内容在下一次送达时生效，不强制重建会话。
 - **`mount` 只在 Provider 的 Adapter 具备 `portal_tools` 能力时生效（decision_5c62deb8253a）。**不具备时工具降级为说明性：说明和使用方式照常进入上下文，装配记录注明未能挂载。
 - **Harness 插件自己提供给模型的函数**（搜索与读取资源、读取卸载的结果、Jev 决策、读取会话环境）由 Harness 配置控制，不是 `tool` 资源，也不出现在“工具”分栏里。
@@ -89,17 +90,17 @@ links:
 
 - **Resource 区新增“工具”类别（`/resource/tool`），使用 Resource Catalog 页面（decision_2f67ed28db67）。** 页头与其他资源页面相同，类别导航中增加“工具”；列表以 `resource_type=tool` 查询资源索引，保留搜索、重新加载、空列表和查询失败状态。工具不属于 Project，不显示项目筛选，也不提供语义检索。
 - **卡片显示**名称、说明摘要，以及一枚表示接入方式的小标签（Portal、MCP；没有接入方式不显示标签）。
-- **详情由页内宿主打开，**显示 ID、名称、说明、使用方式和接入方式的摘要（MCP 只显示传输方式、命令或地址和凭据引用名称，不显示凭据内容）；Portal 自己提供的工具只读，用户登记的工具可以编辑和删除。
+- **详情由页内宿主打开，**显示 ID、工具名、名称、说明、使用方式和接入方式，以及发现快照：状态、发现时间、失败原因、能力列表（名称、说明首行、只读与破坏性等提示徽标）和估算大小，MCP 工具提供“检测连接”按钮（调用 `ProbeTool`）；接入方式只显示摘要（MCP 只显示传输方式、命令或地址和凭据引用名称，不显示凭据内容）；Portal 自己提供的工具只读，用户登记的工具可以编辑和删除。
 - **页面工具栏有“登记工具”入口。** 表单填写名称、说明、使用方式，可选择添加接入方式（Portal 函数无需手填，MCP 填写连接）；提交调用 `RegisterResource`，成功后打开新工具的详情并重新读取列表。
 - **页面不修改 Resident 的设置。** 谁使用某个工具由各 Resident 的“工具”分栏管理。
 
 ### 指令
 
-本类型不新增指令：登记、修改、撤销、搜索、读取都用资源指令（decision_ad3e21094f14）。`GetResourceType("tool")`：`registerable`、`updatable`、`unregisterable` 均为 true；Portal 自己提供的工具的修改与撤销请求返回明确的资源域拒绝原因。
+本类型只新增一条指令 `ProbeTool`（刷新并返回工具的发现快照，见 decision_21c09c81ae3e）：登记、修改、撤销、搜索、读取都用资源指令（decision_ad3e21094f14）。`GetResourceType("tool")`：`registerable`、`updatable`、`unregisterable` 均为 true；Portal 自己提供的工具的修改与撤销请求返回明确的资源域拒绝原因。
 
 ### 故障与恢复
 
-- **挂载失败**（MCP 服务器不可达、协议不符、超时、`builtin` 函数已不存在）：这一轮对话仍然正常进行，挂载失败的工具不挂载，原因随装配记录一起保存，其他工具不受影响；工具的说明和使用方式仍照常放进上下文，并注明未能挂载。
+- **挂载失败**（`builtin` 函数已不存在、快照里没有已选能力、Provider 不能挂载）：这一轮对话仍然正常进行，失败的工具或能力不挂载，原因随装配记录一起保存，其他工具不受影响；工具的说明和使用方式仍照常放进上下文，并注明未能挂载。装配只读取发现快照，不连接 MCP 服务器；服务器不可达、会话失效等运行时故障在调用时作为执行错误返回，重连与退避见 decision_21c09c81ae3e。
 - **选中的工具已被删除：**选择记录保留并在“工具”分栏显示“工具已不存在”，不自动改写 Resident 的设置，装配时跳过。
 
 ## 组件职责

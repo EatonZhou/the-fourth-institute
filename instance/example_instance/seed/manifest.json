@@ -15121,8 +15121,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Portal采用协议化Panel工作台与跨页面复用架构__decision_538e155e1102.md",
-      "sha256": "ca615fa913377a86dd011d42c1080f3201db561996350ea35077b2c81ca30999",
-      "size": 20257
+      "sha256": "dd40024af95ab5120b83c1d7ec5aed5b15e06ada7a3675cd9dd8a89bc2c6a9b1",
+      "size": 20855
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260815__decision__PortalLineageWorkbench采用多实例Editor与统一打开语义__decision_79de71d9890d.md",
@@ -15341,8 +15341,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Home_页的信息结构与加载方式__decision_00546e28e1e0.md",
-      "sha256": "3d250e60a0d62ba6758f23b91d736d70f4055025a2a1d90050fb42583ee7904d",
-      "size": 17864
+      "sha256": "67c80aa14e4d36f4645924ea0281f117c641d75de66ec37f82ab008023c5f4e1",
+      "size": 18272
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__LineageService_模块与运行架构__decision_1b2bdf5c33d6.md",
@@ -15981,8 +15981,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "aa26993695ad4860a108cee9e7d7b652ca47e4891a6d3169f60b5f190524c034",
-      "size": 14619
+      "sha256": "a3d2d8095f74397eb8e1cfd215b59bd25b4612461bc31e245216a164dd829f70",
+      "size": 16083
+    },
+    {
+      "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_运行时：函数名、统一调用入口、结果格式、MCP_连接与发现快照、按需载入__decision_21c09c81ae3e.md",
+      "sha256": "55f8753268ce0c406afc74a561f5dae626cd8a5d10784d11c882575cae884560",
+      "size": 11474
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",
