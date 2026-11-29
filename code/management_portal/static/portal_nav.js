@@ -781,9 +781,8 @@
   }
 
   function ensureAccountPanelStyles(kind) {
-    const paths = ["/static/settings.css"];
+    const paths = ["/static/portal_resident_menu.css", "/static/settings.css"];
     if (kind === "management") paths.push("/static/portal_management.css");
-    else paths.push("/static/portal_resident_menu.css");
     return Promise.all(paths.map(path => loadBackpackAsset(path)));
   }
 
@@ -1009,22 +1008,19 @@
 
   function ensureAccountPanelRuntime() {
     if (accountPanelRuntime?.overlay?.isConnected) return accountPanelRuntime;
-    const overlay = document.createElement("div");
-    overlay.className = "portalDetailOverlay portalAccountOverlay";
-    overlay.hidden = true;
-    overlay.dataset.portalAccountOverlay = "1";
-    overlay.innerHTML = window.PortalI18n.html`
-      <section class="portalDetailSurface portalAccountSurface" data-portal-account-surface role="dialog" aria-modal="true" aria-labelledby="portalAccountPanelTitle" tabindex="-1">
-        <header class="portalDetailHeader portalAccountHeader">
-          <div>
-            <h2 id="portalAccountPanelTitle" data-portal-account-title>Menu</h2>
-            <p data-portal-account-subtitle hidden></p>
-          </div>
-          <button class="portalDetailClose" data-portal-icon="close" data-portal-account-close type="button" aria-label="Close" title="Close"></button>
-        </header>
-        <div class="portalDetailBody portalAccountBody" data-portal-account-body></div>
-      </section>`;
+    const host = document.createElement("div");
+    host.innerHTML = window.PortalDetailSurface.menu.frame({
+      titleId: "portalAccountPanelTitle", overlayClass: "portalAccountOverlay",
+      overlayAttributes: 'data-portal-account-overlay="1"', surfaceClass: "portalAccountSurface",
+      surfaceAttributes: "data-portal-account-surface", headerClass: "portalAccountHeader", bodyClass: "portalAccountBody",
+      titleAttributes: "data-portal-account-title", closeAttributes: "data-portal-account-close",
+      headerExtras: '<p data-portal-account-subtitle hidden></p>',
+      body: "",
+    });
+    const overlay = host.firstElementChild;
+    overlay.querySelector("[data-portal-detail-body]").dataset.portalAccountBody = "";
     document.body.appendChild(overlay);
+    window.PortalUIPrimitives.mountIcons(overlay);
     const runtime = {
       overlay,
       surface: overlay.querySelector("[data-portal-account-surface]"),
@@ -1083,6 +1079,7 @@
     closeUserMenu(menu);
     returnTarget?.focus?.({ preventScroll: true });
 
+    await loadBackpackAsset("/static/portal_detail_surface.js", "PortalDetailSurface");
     const runtime = ensureAccountPanelRuntime();
     if (runtime.controller.isOpen() && !await leaveAccountPanel(runtime)) return;
     runtime.instance?.destroy?.();

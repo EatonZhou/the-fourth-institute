@@ -32,6 +32,8 @@
         $id("nodeSettingsDescription").readOnly = !context.canEditIdentity;
         $id("nodeIdentitySave").disabled = !context.canEditIdentity;
         $id("nodeMenuRename").disabled = !context.canEditIdentity;
+        $id("nodeDescriptionEdit").disabled = !context.canEditIdentity;
+        $id("nodeDescriptionText").textContent = context.node.description || "—";
         $id("removeNodeBtn").disabled = projection.allows?.ApplyLineageChanges !== true;
         $id("nodeSettingsIntakeToggle").disabled = projection.allows?.SetIntakeOpen !== true;
         context.canSetIntake = projection.allows?.SetIntakeOpen === true;

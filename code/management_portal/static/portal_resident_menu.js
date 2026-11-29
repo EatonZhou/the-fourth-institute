@@ -91,44 +91,37 @@
 
   function createMenu() {
     const host = document.createElement("div");
-    host.innerHTML = window.PortalI18n.html`<div class="portalDetailOverlay" data-portal-detail-overlay id="nodeSettingsModal" hidden aria-hidden="true">
-      <section data-portal-detail-surface class="portalDetailSurface nodeSettingsSurface" role="dialog" aria-modal="true" aria-labelledby="nodeSettingsTitle">
-        <div class="portalDetailHeader residentMenuHeader" data-portal-detail-header>
-          <div class="residentMenuHeading"><h2 id="nodeSettingsTitle">Menu</h2><div class="residentMenuHeaderActions"><button class="portalDetailClose" data-portal-detail-close type="button" aria-label="关闭" data-portal-icon="close"></button></div></div>
-          <div class="residentMenuIdentity">
-            <div class="residentMenuPortrait" id="nodeMenuPortrait"></div>
-            <div class="residentMenuIdentityCopy">
-              <div class="residentMenuName"><strong id="nodeMenuName"></strong><button class="portalButton is-icon is-quiet" id="nodeMenuRename" type="button" aria-label="重命名" data-portal-icon="edit"></button></div>
-              <div class="residentMenuMeta">
+    const menu = window.PortalDetailSurface.menu;
+    const groups = [
+      ["身份", [["identity", "基本信息", "Identity"], ["details", "权限", "Details"]]],
+      ["配置", [["display", "运行", "Display"], ["reporting", "指令与汇报", "Reporting"],
+        ["tools", "工具与 Skill", "Tools"], ["harness", "Prompt 与 Harness", "Harness"]]],
+      ["工作", [["duties", "职责", "Duties"], ["memory", "记忆", "Memory"], ["mailbox", "Mailbox", "Mailbox"]]],
+    ];
+    const tabs = groups.map(([label, entries]) => window.PortalI18n.html`
+      <div class="nodeSettingsTabGroup" role="group" aria-label="${window.PortalI18n.t(label)}">
+        <span class="nodeSettingsTabGroupLabel" aria-hidden="true">${window.PortalI18n.t(label)}</span>
+        ${menu.tabs(entries.map(([key, label, stem]) => ({
+          key, label, id: `node${stem}Tab`, panel: `node${stem}Panel`,
+        })), { attribute: "data-resident-tab", active: "identity" })}
+      </div>`).join("");
+    host.innerHTML = menu.frame({
+      titleId: "nodeSettingsTitle", overlayId: "nodeSettingsModal", surfaceClass: "nodeSettingsSurface",
+      identity: menu.identity({
+        portrait: '<div class="residentMenuPortrait" id="nodeMenuPortrait"></div>',
+        name: window.PortalI18n.html`<strong id="nodeMenuName"></strong><button class="portalButton is-icon is-quiet" id="nodeMenuRename" type="button" aria-label="重命名" data-portal-icon="edit"></button>`,
+        meta: window.PortalI18n.html`<div class="residentMenuMeta">
                 <div class="residentMenuIdRow"><code id="nodeResidentIdentityReadout"></code><section id="nodeSettingsIntake"><span>接单状态</span><button class="portalButton is-compact residentMenuToggle" id="nodeSettingsIntakeToggle" type="button" aria-label="切换接单状态"><span id="nodeSettingsIntakeState">OPEN</span></button><span id="nodeSettingsIntakeHint" class="residentMenuIntakeHint"></span></section></div>
                 <div class="residentMenuLineage"><span id="nodeLineageIdentityReadout"></span><button class="portalButton is-compact" id="transferNodeBtn" type="button" aria-expanded="false" aria-controls="nodeTransferFields">移动</button></div>
-              </div>
-
-            </div>
-          </div>
-        </div>
-        <div class="portalDetailBody nodeSettingsBody" data-portal-detail-body>
-        <nav class="nodeSettingsTabs" aria-label="菜单分栏">
-          <div class="residentMenuGroupTabs" id="nodeMenuGroupTabs" role="tablist" aria-label="模块中的部件" aria-orientation="vertical" hidden></div>
-          <div class="nodeSettingsResidentTabs" role="tablist" aria-label="节点设置分栏" aria-orientation="vertical">
-            <div class="nodeSettingsTabGroup" role="group" aria-label="身份"><span class="nodeSettingsTabGroupLabel" aria-hidden="true">身份</span>
-              <button class="nodeSettingsTab active" id="nodeIdentityTab" data-resident-tab="identity" type="button" role="tab" aria-selected="true" aria-controls="nodeIdentityPanel" tabindex="0">基本信息</button>
-              <button class="nodeSettingsTab" id="nodeDetailsTab" data-resident-tab="details" type="button" role="tab" aria-selected="false" aria-controls="nodeDetailsPanel" tabindex="-1">权限</button>
-            </div>
-            <div class="nodeSettingsTabGroup" role="group" aria-label="配置"><span class="nodeSettingsTabGroupLabel" aria-hidden="true">配置</span>
-              <button class="nodeSettingsTab" id="nodeDisplayTab" data-resident-tab="display" type="button" role="tab" aria-selected="false" aria-controls="nodeDisplayPanel" tabindex="-1">运行</button>
-              <button class="nodeSettingsTab" id="nodeReportingTab" data-resident-tab="reporting" type="button" role="tab" aria-selected="false" aria-controls="nodeReportingPanel" tabindex="-1">指令与汇报</button>
-              <button class="nodeSettingsTab" id="nodeToolsTab" data-resident-tab="tools" type="button" role="tab" aria-selected="false" aria-controls="nodeToolsPanel" tabindex="-1">工具与 Skill</button>
-              <button class="nodeSettingsTab" id="nodeHarnessTab" data-resident-tab="harness" type="button" role="tab" aria-selected="false" aria-controls="nodeHarnessPanel" tabindex="-1">Prompt 与 Harness</button>
-            </div>
-            <div class="nodeSettingsTabGroup" role="group" aria-label="工作"><span class="nodeSettingsTabGroupLabel" aria-hidden="true">工作</span>
-              <button class="nodeSettingsTab" id="nodeDutiesTab" data-resident-tab="duties" type="button" role="tab" aria-selected="false" aria-controls="nodeDutiesPanel" tabindex="-1">职责</button>
-              <button class="nodeSettingsTab" id="nodeMemoryTab" data-resident-tab="memory" type="button" role="tab" aria-selected="false" aria-controls="nodeMemoryPanel" tabindex="-1">记忆</button>
-              <button class="nodeSettingsTab" id="nodeMailboxTab" data-resident-tab="mailbox" type="button" role="tab" aria-selected="false" aria-controls="nodeMailboxPanel" tabindex="-1">Mailbox</button>
-            </div>
-          </div>
-        </nav>
-        <div class="nodeSettingsPanels">
+              </div>`,
+      }),
+      body: menu.layout({
+        layoutClass: "nodeSettingsBody", panelsClass: "nodeSettingsPanels",
+        rail: window.PortalI18n.html`<nav class="nodeSettingsTabs residentMenuNavigation" aria-label="菜单分栏">
+          ${menu.rail({ label: "模块中的部件", tabs: "", className: "residentMenuGroupTabs", attributes: 'id="nodeMenuGroupTabs" hidden' })}
+          ${menu.rail({ label: "节点设置分栏", tabs, className: "nodeSettingsResidentTabs" })}
+        </nav>`,
+        panels: window.PortalI18n.html`
         <div class="residentMenuGroupPanel" id="nodeMenuGroupPanel" role="tabpanel" hidden></div>
         <p id="nodeMenuStatus" role="status" hidden></p>
         <section id="nodeDutiesPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeDutiesTab" hidden><div id="nodeDutiesRows" aria-live="polite"></div></section>
@@ -140,18 +133,21 @@
         <section id="nodeIdentityPanel" role="tabpanel" aria-labelledby="nodeIdentityTab">
           <div id="nodeMenuFamilySettings" hidden></div>
           <section id="nodeMenuAvatar" aria-label="Resident avatar"></section>
-          <form id="nodeSettingsForm" class="nodeSettingsForm">
+          <div class="menuRow residentMenuDescription" id="nodeDescriptionReadout">
+            <div class="menuRowCopy"><strong>说明</strong><p id="nodeDescriptionText"></p></div>
+            <button class="portalButton is-compact" id="nodeDescriptionEdit" type="button" disabled>编辑</button>
+          </div>
+          <form id="nodeSettingsForm" class="nodeSettingsForm" hidden>
             <div id="nodeMenuRenameFields">
               <label><span id="nodeSettingsNameLabel">Resident 名称</span><input id="nodeSettingsName" maxlength="120" required autocomplete="off" /></label>
               <label><span>说明</span><textarea id="nodeSettingsDescription" rows="4" maxlength="8000" readonly></textarea></label>
-              <p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
               <button id="nodeIdentitySave" class="portalButton is-primary" type="submit">保存</button>
               <button class="portalButton" type="button" id="nodeMenuRenameCancel">取消</button>
             </div>
           </form>
-          <div class="residentMenuBasicLineage"><span id="nodeBasicLineage"></span><button class="portalButton is-compact" id="nodeBasicMove" type="button">移动</button></div>
+          <p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
           <div id="nodeTransferFields" hidden><p>转移保留 Resident 身份与会话，并迁移自有 Workspace。未保存的名称不会提交。</p><p id="nodeTransferFamily" hidden></p><label class="portalField"><span>目标 Lineage</span><select id="nodeTransferTarget" disabled><option value="">加载中…</option></select></label><p id="nodeTransferStatus" role="status"></p><button class="portalButton is-primary" id="nodeTransferConfirmBtn" type="button" disabled>确认转移</button></div>
-          <section class="residentMenuDanger"><h3>危险区</h3><button class="portalButton is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
+          <section class="menuRow residentMenuDanger"><button class="portalButton is-compact is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
         </section>
         <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab" hidden>
           <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
@@ -161,10 +157,9 @@
           <section id="nodeMenuPrompt" aria-label="业务指令"></section>
           <section id="nodeMenuReporting" aria-label="汇报设置"></section>
         </section>
-        </div>
-        </div>
-      </section>
-    </div>`;
+        `,
+      }),
+    });
     const modal = host.firstElementChild;
     document.body.append(modal);
     const $id = id => modal.id === id ? modal : modal.querySelector(`#${CSS.escape(id)}`);
@@ -288,7 +283,7 @@
           dialog.open();
           // A reused dialog may still be scrolled from another block or tab.
           // Start at its identity before the user begins editing.
-          $id("nodeMenuGroupPanel").closest(".nodeSettingsBody").scrollTop = 0;
+          $id("nodeMenuGroupPanel").closest(".portalMenuPanels").scrollTop = 0;
           return true;
         }
         await openNodeSettingsModal(next.node, next.tab || "identity");

@@ -26,35 +26,30 @@
 
   function createMenu() {
     const host = document.createElement("div");
-    host.innerHTML = window.PortalI18n.html`<div class="portalDetailOverlay" data-portal-detail-overlay id="scopeMenuModal" hidden aria-hidden="true">
-      <section data-portal-detail-surface class="portalDetailSurface nodeSettingsSurface scopeMenuSurface" role="dialog" aria-modal="true" aria-labelledby="scopeMenuTitle">
-        <div class="portalDetailHeader residentMenuHeader" data-portal-detail-header>
-          <div class="residentMenuHeading"><h2 id="scopeMenuTitle">Menu</h2><div class="residentMenuHeaderActions"><button class="portalDetailClose" data-portal-detail-close type="button" aria-label="关闭" data-portal-icon="close"></button></div></div>
-          <div class="residentMenuIdentity">
-            <div class="residentMenuPortrait" id="scopeMenuPortrait"></div>
-            <div class="residentMenuIdentityCopy">
-              <div class="residentMenuName"><strong id="scopeMenuName"></strong></div>
-              <div class="residentMenuIdRow"><code id="scopeMenuId"></code><span id="scopeMenuKind"></span></div>
-              <div class="residentMenuLineage" id="scopeMenuParent"></div>
-            </div>
-          </div>
-        </div>
-        <div class="portalDetailBody nodeSettingsBody" data-portal-detail-body>
-          <div class="nodeSettingsTabs" role="tablist" aria-label="Menu 分栏" aria-orientation="vertical">
-            <button class="nodeSettingsTab active" id="scopeSettingsTab" data-scope-tab="settings" type="button" role="tab" aria-selected="true" aria-controls="scopeSettingsPanel">Settings</button>
-            <button class="nodeSettingsTab" id="scopePackageTab" data-scope-tab="package" type="button" role="tab" aria-selected="false" aria-controls="scopePackagePanel" tabindex="-1">Package</button>
-            <button class="nodeSettingsTab" id="scopeMembersTab" data-scope-tab="members" type="button" role="tab" aria-selected="false" aria-controls="scopeMembersPanel" tabindex="-1">Members</button>
-            <button class="nodeSettingsTab" id="scopeJournalTab" data-scope-tab="journal" type="button" role="tab" aria-selected="false" aria-controls="scopeJournalPanel" tabindex="-1">Work Journal</button>
-          </div>
-          <div class="nodeSettingsPanels">
+    const menu = window.PortalDetailSurface.menu;
+    const tabs = [["settings", "Settings"], ["package", "Package"], ["members", "Members"], ["journal", "Work Journal"]]
+      .map(([key, label]) => {
+        const stem = key[0].toUpperCase() + key.slice(1);
+        return { key, label, id: `scope${stem}Tab`, panel: `scope${stem}Panel` };
+      });
+    host.innerHTML = menu.frame({
+      titleId: "scopeMenuTitle", overlayId: "scopeMenuModal", surfaceClass: "nodeSettingsSurface scopeMenuSurface",
+      identity: menu.identity({
+        portrait: '<div class="residentMenuPortrait" id="scopeMenuPortrait"></div>',
+        name: '<strong id="scopeMenuName"></strong>',
+        meta: '<div class="residentMenuIdRow"><code id="scopeMenuId"></code><span id="scopeMenuKind"></span></div><div class="residentMenuLineage" id="scopeMenuParent"></div>',
+      }),
+      body: menu.layout({
+        layoutClass: "nodeSettingsBody", panelsClass: "nodeSettingsPanels",
+        rail: menu.rail({ label: "Menu 分栏", tabs: menu.tabs(tabs, { attribute: "data-scope-tab", active: "settings" }) }),
+        panels: `
             <section id="scopeSettingsPanel" role="tabpanel" aria-labelledby="scopeSettingsTab"></section>
             <section id="scopePackagePanel" role="tabpanel" aria-labelledby="scopePackageTab" hidden></section>
             <section id="scopeMembersPanel" role="tabpanel" aria-labelledby="scopeMembersTab" hidden></section>
             <section id="scopeJournalPanel" role="tabpanel" aria-labelledby="scopeJournalTab" hidden></section>
-          </div>
-        </div>
-      </section>
-    </div>`;
+        `,
+      }),
+    });
     const modal = host.firstElementChild;
     document.body.append(modal);
     const $id = id => modal.querySelector(`#${CSS.escape(id)}`);
@@ -86,7 +81,7 @@
         tabButton(name).tabIndex = selected ? 0 : -1;
         tabButton(name).classList.toggle("active", selected);
       }
-      const body = panel(tab).closest(".nodeSettingsBody");
+      const body = panel(tab).closest(".portalMenuPanels");
       if (body) body.scrollTop = 0;
       const owner = context;
       if (!owner) return;
@@ -518,14 +513,7 @@
     });
     modal.querySelector("[data-portal-detail-close]").addEventListener("click", () => dialog.close());
     TABS.forEach(tab => tabButton(tab).addEventListener("click", () => void switchTab(tab)));
-    modal.querySelector('[role="tablist"]').addEventListener("keydown", event => {
-      const shown = TABS.filter(tab => !tabButton(tab).hidden);
-      const index = shown.indexOf(current());
-      const next = {ArrowDown: shown[(index + 1) % shown.length], ArrowUp: shown[(index + shown.length - 1) % shown.length], Home: shown[0], End: shown[shown.length - 1]}[event.key];
-      if (!next) return;
-      event.preventDefault();
-      void switchTab(next).then(() => tabButton(next).focus());
-    });
+    menu.bindKeys(modal.querySelector('[role="tablist"]'), next => switchTab(next.dataset.scopeTab));
     window.PortalUIPrimitives.mountIcons(modal);
 
     return {

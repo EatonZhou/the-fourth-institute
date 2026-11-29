@@ -336,6 +336,7 @@
           defaultPreset: initialWorkspace?.id || definition.defaultPreset,
           mobilePrimaryPanelId: definition.mobilePrimaryPanelId || initialEditors[0]?.id,
           toolbarPlacement: definition.toolbarPlacement,
+          defaultTabPeers: definition.defaultTabPeers,
           toolbarRight: definition.toolbarRight,
           showSingleTabHeader: definition.showSingleTabHeader,
           autoHideTabHeader: definition.autoHideTabHeader,

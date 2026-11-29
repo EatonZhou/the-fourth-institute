@@ -49,7 +49,6 @@
       if (!$id("nodeIdentityPanel").hidden) await openNodeTransfer();
     };
     $id("transferNodeBtn").addEventListener("click", move);
-    $id("nodeBasicMove").addEventListener("click", move);
     $id("nodeTransferConfirmBtn").addEventListener("click", submitNodeTransfer);
     $id("nodeTransferTarget").addEventListener("change", () => {
       $id("nodeTransferConfirmBtn").disabled = !menuState.nodeTransferContext || menuState.nodeTransferContext.busy || !$id("nodeTransferTarget").value;
@@ -64,14 +63,23 @@
         void window.PortalUI.copyText(menuState.nodeMenuContext.sessionId, window.PortalI18n.t("Session ID")).catch(error => nodeMenuNotice(error.message));
       }
     });
-    $id("nodeMenuRename").addEventListener("click", async () => {
+    const editIdentity = async (field) => {
       await switchNodeSettingsTab("identity");
-      if (!$id("nodeIdentityPanel").hidden) $id("nodeSettingsName").focus();
-    });
+      if ($id("nodeIdentityPanel").hidden || $id("nodeMenuRename").disabled) return;
+      $id("nodeSettingsForm").hidden = false;
+      $id("nodeDescriptionReadout").hidden = true;
+      $id("nodeIdentitySaveStatus").hidden = true;
+      $id(field).focus();
+    };
+    $id("nodeMenuRename").addEventListener("click", () => void editIdentity("nodeSettingsName"));
+    $id("nodeDescriptionEdit").addEventListener("click", () => void editIdentity("nodeSettingsDescription"));
     $id("nodeMenuRenameCancel").addEventListener("click", () => {
       $id("nodeSettingsName").value = nodeSettingsNode()?.title || "";
       $id("nodeSettingsDescription").value = nodeSettingsNode()?.description || "";
       $id("nodeIdentitySaveStatus").hidden = true;
+      $id("nodeSettingsForm").hidden = true;
+      $id("nodeDescriptionReadout").hidden = false;
+      $id("nodeDescriptionEdit").focus();
     });
     $id("removeNodeBtn").addEventListener("click", () => {
       const node = nodeSettingsNode();

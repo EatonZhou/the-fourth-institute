@@ -77,6 +77,10 @@
       $id("nodeSettingsDescription").readOnly = true;
       $id("nodeIdentitySave").disabled = true;
       $id("nodeMenuRename").disabled = true;
+      $id("nodeDescriptionEdit").disabled = true;
+      $id("nodeSettingsForm").hidden = true;
+      $id("nodeDescriptionReadout").hidden = false;
+      $id("nodeDescriptionText").textContent = node.description || "—";
       $id("nodeMenuStatus").hidden = true;
       $id("nodeMenuPortrait").textContent = (node.title || "R").slice(0, 1);
       $id("nodeJournalRows").replaceChildren();
@@ -97,7 +101,6 @@
       $id("transferNodeBtn").disabled = Boolean(transferBlocked);
       $id("transferNodeBtn").title = transferBlocked || window.PortalI18n.t("迁移 Resident 身份、成员关系及自有 Workspace");
       $id("transferNodeBtn").setAttribute("aria-expanded", "false");
-      $id("nodeBasicMove").disabled = Boolean(transferBlocked);
       removeButton.hidden = Boolean(menuState.nodeMenuContext.family);
       removeButton.disabled = true;
       removeButton.textContent = window.PortalI18n.t("删除节点");
@@ -131,16 +134,20 @@
       const context = menuState.nodeMenuContext;
       const node = context?.node;
       if (!node || !context.canEditIdentity) return true;
-      if ($id("nodeSettingsName").value.trim() === node.title &&
-          $id("nodeSettingsDescription").value === (node.description || "")) return true;
-      const approved = await window.PortalUI.confirm({
-        title: window.PortalI18n.t("放弃未保存的基本信息？"),
-        confirmLabel: window.PortalI18n.t("放弃修改"),
-      });
-      if (!approved || context !== menuState.nodeMenuContext) return false;
+      const dirty = $id("nodeSettingsName").value.trim() !== node.title ||
+        $id("nodeSettingsDescription").value !== (node.description || "");
+      if (dirty) {
+        const approved = await window.PortalUI.confirm({
+          title: window.PortalI18n.t("放弃未保存的基本信息？"),
+          confirmLabel: window.PortalI18n.t("放弃修改"),
+        });
+        if (!approved || context !== menuState.nodeMenuContext) return false;
+      }
       $id("nodeSettingsName").value = node.title || "";
       $id("nodeSettingsDescription").value = node.description || "";
       $id("nodeIdentitySaveStatus").hidden = true;
+      $id("nodeSettingsForm").hidden = true;
+      $id("nodeDescriptionReadout").hidden = false;
       return true;
     }
 
@@ -163,7 +170,6 @@
         menuState.lineage?.title,
         menuState.lineage?.lineage_id,
       ].filter(Boolean).join(" · ");
-      $id("nodeBasicLineage").textContent = $id("nodeLineageIdentityReadout").textContent;
       $id("nodeResidentIdentityReadout").textContent = nodeResidentId(node);
     }
 
@@ -179,9 +185,14 @@
       const description = $id("nodeSettingsDescription").value;
       const changes = {...(title !== node.title ? {title} : {}),
         ...(description !== (node.description || "") ? {description} : {})};
-      if (!Object.keys(changes).length) return;
+      if (!Object.keys(changes).length) {
+        $id("nodeSettingsForm").hidden = true;
+        $id("nodeDescriptionReadout").hidden = false;
+        return;
+      }
       context.saving = true;
       $id("nodeIdentitySave").disabled = true;
+      $id("nodeMenuRenameCancel").disabled = true;
       status.hidden = false;
       status.textContent = window.PortalI18n.t("保存中");
       try {
@@ -193,13 +204,20 @@
         $id("nodeMenuName").textContent = context.node.title;
         $id("nodeSettingsName").value = context.node.title;
         $id("nodeSettingsDescription").value = context.node.description || "";
+        $id("nodeDescriptionText").textContent = context.node.description || "—";
+        $id("nodeSettingsForm").hidden = true;
+        $id("nodeDescriptionReadout").hidden = false;
+        $id("nodeDescriptionEdit").focus();
         status.textContent = window.PortalI18n.t("已保存");
         await changed({type: "rename", residentId: context.residentId, lineageId: context.lineageId, result: response});
       } catch (error) {
         if (menuState.nodeMenuContext === context) status.textContent = error.message || String(error);
       } finally {
         context.saving = false;
-        if (menuState.nodeMenuContext === context) $id("nodeIdentitySave").disabled = false;
+        if (menuState.nodeMenuContext === context) {
+          $id("nodeIdentitySave").disabled = false;
+          $id("nodeMenuRenameCancel").disabled = false;
+        }
       }
     }
 

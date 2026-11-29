@@ -128,7 +128,9 @@
       shellState.collapsed.delete(descriptor.id);
       shellState.model = removePanelFromNode(clone(shellState.model), descriptor.id);
       const remembered = placements[descriptor.id] || {};
-      const targetStackId = String(optionsValue.stackId || remembered.stackId || shellState.focusedStackId);
+      const peerId = options.defaultTabPeers?.[descriptor.id];
+      const peerStack = peerId && findPanel(shellState.model, peerId)?.stack;
+      const targetStackId = String(optionsValue.stackId || remembered.stackId || peerStack?.id || shellState.focusedStackId);
       const zone = String(optionsValue.zone || remembered.zone || "center");
       const targetStack = findNode(shellState.model, targetStackId)?.node;
       const rememberedSplit = !optionsValue.stackId && !optionsValue.zone

@@ -39,6 +39,7 @@
     "/static/lineage_template_graph.js",
     "/static/portal_resident_menu_memory.js",
     "/static/portal_resident_menu.css",
+    "/static/portal_detail_surface.js",
     "/static/lineage_template_resident_menu.js",
     "/static/lineage_templates_dialogs.js",
     "/static/lineage_templates_shelf.js",

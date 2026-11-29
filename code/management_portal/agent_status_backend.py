@@ -41,7 +41,7 @@ GPU_BUSY_MEMORY_PERCENT = float(os.getenv("AGENT_STATUS_GPU_BUSY_MEMORY_PERCENT"
 GPU_EMPTY_UTIL_PERCENT = float(os.getenv("AGENT_STATUS_GPU_EMPTY_UTIL_PERCENT", "5"))
 GPU_EMPTY_MEMORY_PERCENT = float(os.getenv("AGENT_STATUS_GPU_EMPTY_MEMORY_PERCENT", "5"))
 DISK_STATUS_TIMEOUT_SECONDS = float(os.getenv("AGENT_STATUS_DISK_TIMEOUT_SECONDS", "24"))
-DISK_STATUS_CACHE_SECONDS = int(os.getenv("AGENT_STATUS_DISK_CACHE_SECONDS", "3600"))
+DISK_STATUS_CACHE_SECONDS = int(os.getenv("AGENT_STATUS_DISK_CACHE_SECONDS", "300"))
 DISK_WARN_USED_PERCENT = float(os.getenv("AGENT_STATUS_DISK_WARN_USED_PERCENT", "85"))
 DISK_CRITICAL_USED_PERCENT = float(os.getenv("AGENT_STATUS_DISK_CRITICAL_USED_PERCENT", "92"))
 DISK_TRIAGE_LARGE_DIR_BYTES = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_LARGE_DIR_BYTES", str(10 * 1024 * 1024 * 1024)))
@@ -516,7 +516,7 @@ def _disk_resource_public(resource: dict[str, Any]) -> dict[str, Any]:
 
 
 def _disk_status_cache_key(resource: dict[str, Any]) -> str:
-    return f"disk_status:v2:{resource.get('resource_id')}"
+    return f"disk_status:v3:{resource.get('resource_id')}"
 
 
 def _disk_status_placeholder(resource: dict[str, Any]) -> dict[str, Any]:

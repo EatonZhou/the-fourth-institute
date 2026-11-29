@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import math
 
 
+DISK_SCAN_SECONDS = 300
 STATE_KEY = "runtime_capacity_alerts"
 DISK_THRESHOLDS = {"SSD": 85, "HDD": 95}
 REMINDER_TZ = ZoneInfo("Asia/Hong_Kong")
@@ -238,8 +239,6 @@ def advance(previous, snapshot, *, lineage_id, recipients, policy, disk_report=N
             candidate = level
         pending = record.get("pending")
         max_gap = policy["max_sample_gap_seconds"]
-        if key == "availability:disks" and disk_report is not None:
-            max_gap += 3600
         if record.get("observed_at") and now - _timestamp(record["observed_at"]) > max_gap:
             pending = None
         if candidate == level:
@@ -308,8 +307,8 @@ def run_once(isa, *, lineage_id, recipients, overrides=None, monitor_media=False
     if monitor_media:
         saved = _read(isa, lineage_id) or {}
         last = (saved.get("disk_observation") or saved.get("ssd_observation") or {}).get("observed_at")
-        # Both scheduled and manual runs share the same hourly collection slot.
-        collect_disks = not last or datetime.now(REMINDER_TZ).timestamp() // 3600 > _timestamp(last) // 3600
+        # Both scheduled and manual runs share the same five-minute collection slot.
+        collect_disks = not last or datetime.now(REMINDER_TZ).timestamp() // DISK_SCAN_SECONDS > _timestamp(last) // DISK_SCAN_SECONDS
     if monitor_media and collect_disks:
         from management_portal.permission_system.administrators import ADMINISTRATOR
         disk_report = isa("GetDeviceStatus", kind="physical_disk_capacity")

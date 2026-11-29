@@ -162,10 +162,13 @@
           grid.querySelector(`[data-runtime-setting="${key}"]`).previousElementSibling.textContent = window.PortalI18n.t(label);
         }
         const subagents = document.createElement("label");
-        subagents.className = "portalRuntimeSettingsField";
-        subagents.innerHTML = window.PortalI18n.html`<span>允许子 Agent</span><input type="checkbox" role="switch" data-runtime-setting="allow_subagents">`;
+        subagents.className = "portalRuntimeSettingsField chatSessionSwitch portalRuntimeSubagents";
+        subagents.innerHTML = window.PortalI18n.html`<span class="chatSessionSwitchText">允许子 Agent</span><input type="checkbox" role="switch" data-runtime-setting="allow_subagents"><span class="chatSessionSwitchTrack" aria-hidden="true"></span>`;
         grid.append(subagents);
-        section.append(grid.querySelector('[data-runtime-setting="permission_preset"]').closest("label"));
+        const permission = grid.querySelector('[data-runtime-setting="permission_preset"]');
+        permission.setAttribute("aria-label", window.PortalI18n.t("运行权限"));
+        permission.previousElementSibling.remove();
+        section.append(permission.closest("label"));
         grid.after(section);
       }
       const apiFields = window.PortalModelApiSettings.create({includePrompt: !menu});

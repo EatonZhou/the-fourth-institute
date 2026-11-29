@@ -328,11 +328,11 @@ async function loadGpuStatus({force = true, signal} = {}) {
   }
 }
 
-const DISK_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+const STORAGE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 function ensureDiskStatusRefresh() {
   if (diskStatusRefresh) return diskStatusRefresh;
-  const delay = () => diskStatusData?.refreshing ? 1000 : DISK_REFRESH_INTERVAL_MS;
+  const delay = () => diskStatusData?.refreshing ? 1000 : STORAGE_REFRESH_INTERVAL_MS;
   diskStatusRefresh = window.PortalRefreshCoordinator.create({
     key: () => `home-disk-status:${portalUsername || "anonymous"}`,
     interval: delay,
@@ -366,7 +366,7 @@ function connectHomeShell({ context, signal }) {
   let devices = [];
   const capacity = window.PortalRefreshCoordinator.create({
     key: () => `home-local-disk-capacity:${portalUsername}`,
-    interval: () => devices.some(device => device.refreshing) ? 1000 : DISK_REFRESH_INTERVAL_MS,
+    interval: () => devices.some(device => device.refreshing) ? 1000 : STORAGE_REFRESH_INTERVAL_MS,
     pauseWhenHidden: true,
     fetch: ({ signal }) => window.PortalInstructionClient.execute("GetDeviceStatus", { kind: "local_disk_capacity" }, { signal }),
     apply: result => {
@@ -428,7 +428,7 @@ function connectStorageResources({ context, signal }) {
     const node = document.querySelector("[data-home-drive]");
     driveStatusRefresh = window.PortalRefreshCoordinator.create({
       key: () => `home-drive:${portalUsername}`,
-      interval: 10000,
+      interval: STORAGE_REFRESH_INTERVAL_MS,
       pauseWhenHidden: true,
       fetch: ({signal}) => window.PortalInstructionClient.execute("GetDeviceStatus", {kind: "drive_storage"}, {signal}),
       apply: report => { node.innerHTML = driveStorageHtml(report.devices?.[0]); },
@@ -462,7 +462,7 @@ const homeGroupPanels = {
   "agent-status": groupPanels("agent-status", [
     { id: "agent-accounts", order: 10, title: "AI Activity & Accounts", icon: "pulse", source: '[data-home-component="agent-accounts"]', connect: connectAgentStatus },
     { id: "system-resources", order: 20, title: window.PortalI18n.t("GPU"), icon: "server", source: '[data-home-component="system-resources"]', connect: connectSystemResources },
-    { id: "storage-resources", order: 21, title: window.PortalI18n.t("存储"), icon: "server", source: '[data-home-component="storage-resources"]', connect: connectStorageResources },
+    { id: "storage-resources", order: 21, title: window.PortalI18n.t("磁盘"), icon: "archive", source: '[data-home-component="storage-resources"]', connect: connectStorageResources },
     { id: "scheduled-triggered", order: 30, title: window.PortalI18n.t("定时与自动触发"), icon: "bot", source: '[data-home-component="scheduled-triggered"]', connect: connectScheduledTriggered },
     { id: "usage-attribution", order: 40, title: window.PortalI18n.t("Usage Attribution"), icon: "list", source: '[data-home-component="usage-attribution"]', connect: connectUsageAttribution },
   ]),
@@ -511,7 +511,7 @@ const myPulseLayout = homeSplit("vertical", [
   homeStack(["personal-pulse"]),
 ], [1, 1]);
 const agentStatusLayout = homeSplit("vertical", [
-  homeSplit("horizontal", [homeStack(["agent-accounts"]), homeSplit("vertical", [homeStack(["system-resources"]), homeStack(["storage-resources"])], [1, 1])], [3, 2]),
+  homeSplit("horizontal", [homeStack(["agent-accounts"]), homeStack(["system-resources", "storage-resources"])], [3, 2]),
   homeSplit("horizontal", [homeStack(["scheduled-triggered"]), homeStack(["usage-attribution"])], [1, 2]),
 ], [1, 1]);
 const agentStatusAccountsUsageLayout = homeSplit("vertical", [
@@ -568,6 +568,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       toolbarPlacement: "tabs",
       showSingleTabHeader: true,
       panels: groupWorkbenchPanels("agent-status"),
+      defaultTabPeers: { "storage-resources": "system-resources", "system-resources": "storage-resources" },
       defaultLayout: agentStatusLayout,
       presets: [
         { id: "overview", name: window.PortalI18n.t("运行概览"), layout: agentStatusLayout },
