@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 66
+  number: 67
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:56:06Z"
+  updated_at: "2026-11-29T04:54:55Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -492,7 +492,7 @@ Paper 通过 resident.tools 提供两项只读工具，按 decision_68ec875f4384
 
 | 工具引用 | 名称 | 参数 | 行为 |
 | --- | --- | --- | --- |
-| builtin:paper.export_bibtex | ExportPaperBibtex | paper_ids 或 favorites=true，二选一 | 导出可读论文，返回实际 ID、BibTeX 和 warnings；收藏只取当前主体 |
-| builtin:paper.translation_binding | GetPaperTranslationBinding | 无 | 读取已发布工作台与历史翻译绑定，不创建角色 |
+| builtin:paper | ExportPaperBibtex | paper_ids 或 favorites=true，二选一 | 导出可读论文，返回实际 ID、BibTeX 和 warnings；收藏只取当前主体 |
+| builtin:paper | GetPaperTranslationBinding | 无 | 读取已发布工作台与历史翻译绑定，不创建角色 |
 
 公开入口不接受替代调用者的身份参数。普通 Reader 翻译使用独立 HTTP 翻译 owner。已取消的 Kimi 订阅翻译实验不提供创建或翻译工具；材料引用解析仍沿既有核心对话 ISA。

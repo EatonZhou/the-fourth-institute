@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 29
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:56:04Z"
+  updated_at: "2026-11-29T04:55:14Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -114,7 +114,7 @@ Portal 管理中的 Pulse 开关控制本站明确配置的事件源组。配置
 
 ### 读取
 
-Home 通过工具 builtin:pulse.read（名称 GetPulse）读取 Pulse，传入当前用户的 `user_id`。一次读取返回 `daily`、`weekly`、`monthly` 三个周期的公共摘要和当前用户个人条目，以及公开记录。两个子面板在这份结果内切换 Day、Week、Month，切换时不再请求服务端。
+Home 通过工具 `builtin:pulse` 的 `GetPulse` 能力读取 Pulse，传入当前用户的 `user_id`。一次读取返回 `daily`、`weekly`、`monthly` 三个周期的公共摘要和当前用户个人条目，以及公开记录。两个子面板在这份结果内切换 Day、Week、Month，切换时不再请求服务端。
 
 长度和数量限制：
 
@@ -129,7 +129,7 @@ Home 通过工具 builtin:pulse.read（名称 GetPulse）读取 Pulse，传入�
 
 ### 公开与撤回
 
-Home 将当前条目的 `source_period`、`source_key`、`item_id` 交给工具：`PublishPulseItem`（`builtin:pulse.publish`）公开，`UnpublishPulseItem`（`builtin:pulse.unpublish`）撤回。两者均返回更新后的 `pulse`；公开另返回 `publication`。服务重新核对当前调用者的原条目内容和所有者；公开记录由所有者和来源周期、键、条目 ID 稳定确定，重复发布复用同一身份；撤回仅作用于本人已公开记录。成功时页面使用返回的完整 `pulse` 重绘当前范围并提示结果；失败时保留原内容并显示错误。
+Home 将当前条目的 `source_period`、`source_key`、`item_id` 交给工具：`PublishPulseItem` 能力公开，`UnpublishPulseItem` 能力撤回。两者均返回更新后的 `pulse`；公开另返回 `publication`。服务重新核对当前调用者的原条目内容和所有者；公开记录由所有者和来源周期、键、条目 ID 稳定确定，重复发布复用同一身份；撤回仅作用于本人已公开记录。成功时页面使用返回的完整 `pulse` 重绘当前范围并提示结果；失败时保留原内容并显示错误。
 
 两项工具不进入 ISA。读取必填 user_id，沿原方案要求对目标 User 有 @admin；发布沿原固定判定槽，并检查当前调用者来源所有权。网页使用认证应用接口；Resident 显式注册后才装配，配置不替代权限。参数 schema 由应用目录提供，公开入口不接受 actor 替代身份。
 

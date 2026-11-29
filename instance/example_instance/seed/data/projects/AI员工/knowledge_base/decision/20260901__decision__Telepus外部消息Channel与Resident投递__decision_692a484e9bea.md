@@ -38,12 +38,12 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 34
+  number: 36
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:56:03Z"
+  updated_at: "2026-11-29T04:55:13Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -99,7 +99,7 @@ Telepus 的服务开关管理本站 Linux 用户级 systemd 中的三个固定�
 | `GetTelepusStatus` | 无 | `{status: object}` | 只读查询三个服务的启用、运行和安装状态。 |
 | `SetTelepusEnabled` | 必填 `enabled: boolean` | `{status: object}` | `true` 启用并启动，`false` 停止并禁用；返回操作后的真实状态。 |
 
-两项能力属于工具，引用为 builtin:telepus.status、builtin:telepus.set_enabled，不登记 ISA；均无单一对象 target。它们使用固定判定槽，按当前权限方案配置判定，不属于免检接口；处理接口还要求调用者为 Portal 管理员，否则返回 `instruction.forbidden`。目录及信封见 decision_68ec875f4384，本篇约定 Telepus 的运行行为。
+`GetTelepusStatus` 与 `SetTelepusEnabled` 是工具 `builtin:telepus` 的两项能力，不登记 ISA；均无单一对象 target。它们使用固定判定槽，按当前权限方案配置判定，不属于免检接口；处理接口还要求调用者为 Portal 管理员，否则返回 `instruction.forbidden`。目录及信封见 decision_68ec875f4384，本篇约定 Telepus 的运行行为。
 
 ### 状态含义
 
@@ -178,7 +178,7 @@ Contacts 区域位于 Telepus 的 Watchboard 中：
 
 ## 管理员代绑与代解绑
 
-`BindTelepusContact` 与 `UnbindTelepusContact` 由应用服务执行，不属于 ISA，引用分别为 builtin:telepus.telegram_bind、builtin:telepus.telegram_unbind。默认模板要求两者的调用者是管理员（对“共享”节点有 admin，decision_600ae27b0538），只对某个 User 账号有 admin 不满足此要求。处理器只校验参数、账号状态与当前绑定，不自行判断管理员或 owner；指令直接调用联系人领域，不经过 Watchboard 的应用操作权限。
+`BindTelepusContact` 与 `UnbindTelepusContact` 由应用服务执行，不属于 ISA，是工具 `builtin:telepus` 的能力。默认模板要求两者的调用者是管理员（对“共享”节点有 admin，decision_600ae27b0538），只对某个 User 账号有 admin 不满足此要求。处理器只校验参数、账号状态与当前绑定，不自行判断管理员或 owner；指令直接调用联系人领域，不经过 Watchboard 的应用操作权限。
 
 | 指令 | 参数 | 结果 |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ Contacts 区域位于 Telepus 的 Watchboard 中：
 
 ## 工具注册
 
-Telepus 通过 resident.tools 登记十项工具，Resident 缺省不装配。微信引用为 builtin:telepus.weixin_start、builtin:telepus.weixin_read、builtin:telepus.weixin_pin、builtin:telepus.weixin_unbind；提醒引用为 builtin:telepus.weixin_notifications_read、builtin:telepus.weixin_notifications_update。参数与目标 User 限制见 decision_e1f177f05e4c、decision_c41e1310c463。网页直接使用认证应用接口，不要求给页面 User 注册 Resident 工具。
+Telepus 是一个内置工具 `builtin:telepus`，由功能通过 `tools.handlers`、`tools.declarations` 贡献，十项操作（状态与启停、微信绑定四项、微信提醒读取与更新、Telegram 绑定与解绑）是它的能力，Resident 缺省不选择。参数与目标 User 限制见 decision_e1f177f05e4c、decision_c41e1310c463。网页直接使用认证应用接口，不要求给页面 User 注册 Resident 工具。
 
 原业务 A 元素、固定槽与目标判定保持，注册不授予管理员或 User 身份。应用执行沿公共鉴权、幂等和版本检查，联系人锁与 owner 事务继续重核归属。扫码、PIN 和提醒保留本人或 Portal 管理员限制。
 
