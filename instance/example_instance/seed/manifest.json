@@ -15241,8 +15241,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__WhichResident可见目录推荐与纠正闭环__decision_8fe87d812a4c.md",
-      "sha256": "bf25f5a5a17c3e24c02de7987a0bdc8d3942c519709d52a0023d462199021c0f",
-      "size": 33814
+      "sha256": "d664f6965b3afa6f3412da84d8944a091adcb76a11d28d69ca054c238f870cad",
+      "size": 34093
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__定时与自动触发工作的_Resident_运行模型__decision_5ff0cb51ed84.md",
@@ -15761,8 +15761,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "690623835fa04050ba6d338ab80611202e8ac689d75c9506285b4f4bdc24c6a5",
-      "size": 53512
+      "sha256": "9963df1d07c27d551a25eb78e146d00e5fa0bdb28c24f7649756d68e060658e2",
+      "size": 53542
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
