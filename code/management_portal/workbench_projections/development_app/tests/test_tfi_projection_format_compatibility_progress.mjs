@@ -175,13 +175,13 @@ for (const tag of tags) {
     assert.ok(result.failures.some(x => x.ref === report && x.kind === "version"));
   });
 
-  test(`${tag} keeps the supplementary contract revision gate`, async () => {
+  test(`${tag} uses bound supplementary content regardless of its format label`, async () => {
     const f = await input(tag);
     f.db[schema] = JSON.stringify({ "x-contract-revision": 1 });
     const result = await loadReadOnly(f);
     assert.equal(result.reports.length, 1);
-    assert.equal(bubble(result).headline, false);
-    assert.equal(bubble(result).entry, null);
+    assert.equal(bubble(result).headline, true);
+    assert.deepEqual(bubble(result).entry, entry);
   });
 }
 
@@ -195,10 +195,9 @@ for (const tag of [
   "tfi.portal-stage-report.v1 ", " tfi.portal-stage-report.v1",
   "TFI.portal-stage-report.v1", null, 1, {}, ["tfi.portal-stage-report.v1"],
 ]) {
-  test(`rejects non-exact stage tag ${JSON.stringify(tag)}`, async () => {
+  test(`reads valid reports with self-description ${JSON.stringify(tag)}`, async () => {
     const result = await loadReadOnly(await input(tag));
-    assert.equal(result.items.length, 0);
-    assert.equal(result.reports.length, 0);
-    assert.ok(result.failures.some(x => x.ref === report && x.kind === "format"));
+    assert.ok(bubble(result));
+    assert.deepEqual(result.reports[0].schema, tag);
   });
 }

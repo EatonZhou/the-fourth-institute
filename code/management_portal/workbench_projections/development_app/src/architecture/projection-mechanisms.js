@@ -106,7 +106,7 @@ export function createProjectionWorkbench(root, options = {}) {
   const live=()=>!destroyed && !hidden && !signal?.aborted;
   const safePorts=Object.fromEntries(['select','navigate','source','change','return'].map(name=>[name,arg=>{if(live())return ports[name]?.(arg)}]));
   function verify(saved) {
-    if (!saved || saved.batchKey!==content.batchKey || saved.version!==1) throw new Error('projection_mechanism:restore_mismatch');
+    if (!saved || saved.batchKey!==content.batchKey) throw new Error('projection_mechanism:restore_mismatch');
     const active=saved.kind==='projection-modes' ? saved.activeMechanismId : saved.mechanismId;
     const views=saved.kind==='projection-modes' ? saved.views : {[active]:saved};
     if (!definitions.has(active) || !views || typeof views!=='object' || Array.isArray(views)) throw new Error('projection_mechanism:restore_mismatch');

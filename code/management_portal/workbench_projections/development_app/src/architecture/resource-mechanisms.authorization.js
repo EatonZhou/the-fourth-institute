@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 // Pure presentation of frozen permission_graph.v1 observations. No authorization execution.
 const ID = 'resources.mechanism.resources.permissions.coverage';
 const ADAPTER = 'tfi.resources.permission_graph.v1';
@@ -107,7 +106,7 @@ function grantList(items) {
 }
 
 export function renderAuthorizationMechanism({mechanism,scene,frames=[],cursor=0,observed} = {}) {
-  if (mechanism?.id !== ID || !schemaMatches(mechanism?.adapter, ADAPTER)) return null;
+  if (mechanism?.id !== ID || mechanism.adapter !== ADAPTER) return null;
   const state=scene?.state;
   if (!valid(state) || !Object.hasOwn(caseNames,scene.case_id||state.case_input_scenario)) return unavailable();
   const failed=Boolean(state.graph_error)||state.credential_status==='authorization.credentials_unavailable';

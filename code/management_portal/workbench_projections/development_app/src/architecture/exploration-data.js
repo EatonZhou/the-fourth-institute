@@ -4,7 +4,6 @@ import { readCatalogAttachment } from './instruction-catalog-binding.js';
 import { resourceAddress, requireReadable } from '../shared/resources.js';
 import { selectExplorationDirection } from './exploration-directions.js';
 import { MAP_REF, EVOLUTION_REF } from './model.js';
-import { schemaMatches } from '../shared/format-tags.js';
 import { contentDigest } from '../shared/content-digest.js';
 import { reviewedSources, evidenceStatus } from './exploration-current-source.js';
 
@@ -53,15 +52,13 @@ export function createExplorationLoader({ resources, signal }) {
     if (declaration.status === 'missing') return freeze({ status: 'missing', mode, reason: declaration.reason_code });
     if (!declaration.manifest?.address) fail('没有提供模型入口');
     const read = reader(), entry = await read.json(declaration.manifest);
-    if (!schemaMatches(entry.schema, 'tfi.portal-architecture-exploration-manifest.v1')) fail('模型入口格式不受支持');
     const modelText = await read.text(entry.model);
     let model;
     try { model = JSON.parse(modelText); }
     catch { fail('模型不是有效的 JSON'); }
-    if (!schemaMatches(model.schema, 'tfi.portal-architecture-exploration.v1')) fail('模型格式不受支持');
     // Only the shape consumed by the renderers is required. Origin commits,
     // byte digests, excerpts and companion documents do not certify the prose.
-    if (!Array.isArray(model.objects) || !model.objects.length
+    if (!Array.isArray(model?.objects) || !model.objects.length
       || !['relations', 'mechanisms', 'evidence'].every(key => Array.isArray(model[key]))) fail('模型缺少可显示的对象或关系');
     const designTitles = Object.fromEntries(model.evidence.filter(source => source.kind === 'design')
       .map(source => [source.frozen?.address || source.address, (source.symbol || '').replace(/^#+\s*/, '')]));
@@ -78,7 +75,6 @@ export function createExplorationLoader({ resources, signal }) {
 
   async function loadDelivery(pin, options = {}) {
     const delivery = await reader().json(pin);
-    if (!schemaMatches(delivery.schema, 'tfi.portal-architecture-exploration-development-delivery.v1')) fail('交付入口格式不受支持');
     return loadPair(delivery, { ...options, deliveryPin: pin });
   }
   async function loadDiscovered(evidence, options = {}) {
@@ -119,10 +115,8 @@ export function createExplorationLoader({ resources, signal }) {
     const declaration = attachment ? { manifest: attachment.catalog_manifest } : bundle.catalogs?.[id];
     if (!declaration) return freeze({ status: 'not_declared', batchKey: bundle.batchKey });
     const entry = await read.json(declaration.manifest);
-    if (!schemaMatches(entry.schema, 'tfi.hatg-instruction-catalog-manifest.v1')) fail('指令目录入口格式不受支持');
     const snapshot = await read.json(entry.catalog);
-    if (!schemaMatches(snapshot.schema, 'tfi.hatg-instruction-catalog-snapshot.v1')) fail('指令目录格式不受支持');
-    if (!Array.isArray(snapshot.instructions) || !snapshot.schemas) fail('指令目录缺少声明');
+    if (!Array.isArray(snapshot?.instructions) || !snapshot.schemas) fail('指令目录缺少声明');
     const sources = {};
     for (const value of [...(entry.sources || []), ...(entry.design_sources || [])]) {
       if (!value.address) continue;

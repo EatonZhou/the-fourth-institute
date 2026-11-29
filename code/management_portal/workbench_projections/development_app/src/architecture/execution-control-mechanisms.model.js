@@ -116,7 +116,7 @@ export function createExecutionControlSimulation(input) {
     selectCase(id){if(!cases.has(id))fail('case_unknown');caseId=id;cursor=1;return getScene();},
     advance(id){if(getScene().next?.id!==id)fail('step_not_next');cursor++;return getScene();},
     back(){cursor=Math.max(1,cursor-1);return getScene();},
-    restore(saved){if(saved?.schema!=='execution-control-view.v1'||saved.batchKey!==content.batchKey||saved.mechanismId!==m.id||!cases.has(saved.caseId)
+    restore(saved){if(!saved || saved.batchKey!==content.batchKey||saved.mechanismId!==m.id||!cases.has(saved.caseId)
       ||!Number.isInteger(saved.cursor)||saved.cursor<1||saved.cursor>cases.get(saved.caseId).path.length)fail('restore_scope');caseId=saved.caseId;cursor=saved.cursor;return getScene();}
   };
 }

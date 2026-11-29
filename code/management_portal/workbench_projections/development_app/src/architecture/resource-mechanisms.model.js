@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 // Local interpretation of one authorized, immutable exploration mechanism. No I/O.
 import {RESOURCE_MECHANISMS, resourceObjectModes} from './resource-mechanisms.entries.js';
 export function matches(when, state) {
@@ -45,10 +44,7 @@ export function workNotes(content) {
 export function createResourceSimulation(input) {
  const content=copy(input), m=content?.mechanism;
  const def=RESOURCE_MECHANISMS[m?.id];
- const stateContract=m?.id==='resources.mechanism.resources.permissions.coverage'
-  ? schemaMatches(m.state_model?.teaching_graph_schema, 'tfi.permission-teaching-graph.v1')
-  : schemaMatches(m?.state_model?.schema, 'tfi.architecture.simulation-state.v1');
- if (!def || !schemaMatches(m.adapter,def.adapter) || m.mode!=='simulated' || !stateContract) throw Error('resource_adapter_unsupported');
+ if (!def || m.adapter !== def.adapter || m.mode!=='simulated' || !m.state_model || typeof m.state_model !== 'object' || Array.isArray(m.state_model)) throw Error('resource_adapter_unsupported');
  const unique=(items,id)=>{const found=items.filter(x=>x.id===id);if(found.length!==1)throw Error('resource_owner_mismatch');return found[0];};
  if(content.objects){
   const owner=unique(content.objects,m.owner_id);
@@ -72,7 +68,7 @@ export function createResourceSimulation(input) {
   if(found.length>1)throw Error('resource_entry_duplicate');
   if(!found.length)return [];
   const mode=found[0], expected=RESOURCE_MECHANISMS[id];
-  if(!content.entryObject.mechanism_ids.includes(id)||!expected||expected.ownerId!==mode.owner_id||!schemaMatches(mode.adapter,expected.adapter))throw Error('resource_entry_mismatch');
+  if(!content.entryObject.mechanism_ids.includes(id)||!expected||expected.ownerId!==mode.owner_id||mode.adapter !== expected.adapter)throw Error('resource_entry_mismatch');
   if(content.objects)unique(content.objects,mode.owner_id);
   // Parent provides only the currently authorized mechanisms. Do not expose a
   // mode whose required evidence is missing from that snapshot.
@@ -86,7 +82,7 @@ export function createResourceSimulation(input) {
  function selectCase(id) { const chosen=cases.find(x=>x.id===id);if(!chosen)throw Error('resource_case_not_reviewed');scenario=chosen;frames=simulate(m,scenario);cursor=opening(); }
  function getViewState() { return {schema:2,batchKey:content.batchKey,entryObjectId:content.entryObjectId,mechanismId:m.id,caseId:scenario.id,cursor}; }
  function restore(saved) {
-  if(saved?.schema!==2||saved.batchKey!==content.batchKey||saved.mechanismId!==m.id||saved.entryObjectId!==content.entryObjectId)throw Error('resource_batch_mismatch');
+  if(!saved || saved.batchKey!==content.batchKey||saved.mechanismId!==m.id||saved.entryObjectId!==content.entryObjectId)throw Error('resource_batch_mismatch');
   const chosen=cases.find(x=>x.id===saved.caseId);if(!chosen)throw Error('resource_case_not_reviewed');
   const next=simulate(m,chosen);
   if(!Number.isInteger(saved.cursor)||saved.cursor<0||saved.cursor>=next.length)throw Error('resource_cursor_invalid');

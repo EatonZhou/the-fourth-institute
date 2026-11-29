@@ -265,11 +265,6 @@
 
   function installPrimitiveDefinitions(payload) {
     const source = global.PortalI18n.definition(payload && typeof payload === "object" ? payload : {});
-    if (
-      !global.PortalCompatibility.schemaMatches(source.schema, "tfi.hatg-primitive-definitions.v1")
-    ) {
-      throw new Error("HATG 原语定义 schema 无效");
-    }
     const requiredObjects = ["default_types", "event_type_categories", "event_types"];
     requiredObjects.forEach(key => {
       if (!source[key] || typeof source[key] !== "object" || Array.isArray(source[key])) {
@@ -279,20 +274,19 @@
     if (!Array.isArray(source.event_common_fields)) {
       throw new Error("HATG 原语定义缺少 event_common_fields");
     }
+    const eventType = text(source.default_types.event).toLowerCase();
+    if (!eventType || !Object.prototype.hasOwnProperty.call(source.event_types, eventType) || !source.event_types[eventType]) {
+      throw new Error("HATG 默认事件类型无效");
+    }
     [...requiredObjects, "event_common_fields"].forEach(key => {
       MANIFEST[key] = deepFreeze(source[key]);
     });
-    const eventType = text(source.default_types.event).toLowerCase();
-    if (!source.event_types[eventType]) throw new Error("HATG 默认事件类型无效");
     MANIFEST.component_kinds.event_source.default_config = { event_type: eventType };
     MANIFEST.primitive_definitions_schema = source.schema;
     return MANIFEST;
   }
 
   function loadPrimitiveDefinitions(url = "/static/lineage_primitive_definitions.json") {
-    if (MANIFEST.primitive_definitions_schema) {
-      return Promise.resolve(MANIFEST);
-    }
     if (!primitiveDefinitionsPromise) {
       primitiveDefinitionsPromise = global.PortalAPI.get(url, { cache: "no-store" })
         .then(installPrimitiveDefinitions)

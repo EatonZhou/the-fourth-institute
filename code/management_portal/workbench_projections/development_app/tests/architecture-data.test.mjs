@@ -11,7 +11,7 @@ function map() {
   ],protocols:[{id:'shared',modules:['a','b'],designs:['decision_111111111111'],description:'participation',example:'conditional'}] };
 }
 async function fixture({ denied = [], race = false, evolution } = {}) {
-  const m = map(), evo = {schema:'tfi.portal-evolution.v1', ...(evolution || {plans:[{id:'plan_111111111111',title:'Frozen title',modules:['b']}]})};
+  const m = map(), evo = {module_map:{ref:MAP_REF,model_version:1},schema:'tfi.portal-evolution.v1', ...(evolution || {plans:[{id:'plan_111111111111',title:'Frozen title',modules:['b']}]})};
   const mapText = 'schema: tfi.portal-architecture.v1\nmodules:\n  - id: root\n  - id: a\n  - id: b\nprotocols:\n  - id: shared\n';
   const evoText = 'schema: ' + evo.schema + '\n' + ['directions', 'plans'].map(section => section + ':\n' + (evo[section] || []).map(item =>
     '  - id: ' + item.id + '\n' + Object.entries(item).filter(([k]) => k !== 'id').map(([k,v]) => '    ' + k + ': ' + JSON.stringify(v) + '\n').join('')).join('')).join('');
@@ -34,10 +34,10 @@ async function fixture({ denied = [], race = false, evolution } = {}) {
   };
   return { loader:createEvidenceLoader({resources,sdk:{hatg:async()=>({instructions:[]})}}),evidence,reads,entries,snapshot,hash };
 }
-test('unsupported evolution tags are rejected before unversioned Plan relations are consumed',async()=>{
+test('evolution label does not reject an explicitly bound Plan',async()=>{
   for (const schema of [undefined, 'archive.portal-evolution.v1', 'archive.portal-evolution.v2', 'tfi.portal-evolution.v3']) {
     const f=await fixture({evolution:{schema,plans:[{id:'plan_111111111111',modules:['b']}]}});
-    await assert.rejects(f.loader.current(f.evidence),/演化格式不受支持/);
+    assert.deepEqual((await f.loader.current(f.evidence)).plans[0].modules,['b']);
   }
 });
 test('denied knowledge is removed before graph nodes, protocol evidence and Plan counts',async()=>{
@@ -92,7 +92,7 @@ test('late and duplicate revisions cannot override a newer read generation',()=>
 
 const directionObject = {ref:EVOLUTION_REF+'#L33',kind:'direction:change',status:'proposed',source:EVOLUTION_REF};
 const directionFacts = {
-  directions:[{id:'change',title:'Change',description:'A cross-module proposal'}],
+  directions:[{id:'change',title:'Change',description:'A cross-module proposal',modules:['a','b','root'],plans:['plan_111111111111','plan_222222222222','plan_333333333333']}],
   plans:[
     {id:'plan_111111111111',directions:['change'],modules:['a','b']},
     {id:'plan_222222222222',directions:['change'],modules:['b','root']},
@@ -112,14 +112,14 @@ test('direction keeps its identity and shows every verified readable Plan module
   assert(selection.data.modules.every(id=>graph.nodes.some(n=>n.id==='module:'+id)));
   assert.deepEqual(impactOf(d,selection).modules,['a','b','root']);
 });
-test('direction range excludes denied Plan relations and does not promote pending mappings',async()=>{
+test('direction keeps its explicit scope while denied Plan details are omitted',async()=>{
   const f=await fixture({evolution:directionFacts,denied:['plan_222222222222']}),d=await f.loader.current(f.evidence);
   const selection=directionSelection(d,directionObject);
-  assert.deepEqual(selection.data.modules,['a','b']);
+  assert.deepEqual(selection.data.modules,['a','b','root']);
   assert.equal(selection.data.plans.length,2);
   const none=await fixture({evolution:directionFacts,denied:['plan_111111111111','plan_222222222222']});
   const unknown=directionSelection(await none.loader.current(none.evidence),directionObject);
-  assert.deepEqual(unknown.data.modules,[]);assert.equal(impactOf(d,unknown).unknown,true);
+  assert.deepEqual(unknown.data.modules,['a','b','root']);assert.deepEqual(unknown.data.plans.map(p=>p.id),['plan_333333333333']);
 });
 test('direction must resolve against the current readable evolution source and anchored identity',async()=>{
   const f=await fixture({evolution:directionFacts}),d=await f.loader.current(f.evidence);
@@ -161,5 +161,5 @@ test('discovery and immutable failures never fall back to a remembered batch', a
   denied.push(MANIFEST_REF);await assert.rejects(f.loader.manifest(),/暂不可用/);denied.length=0;
   denied.push(address);await assert.rejects(f.loader.manifest(),/暂不可用/);denied.length=0;
   f.entries[address].text=JSON.stringify({schema:'unsupported'});
-  await assert.rejects(f.loader.manifest(),/格式不受支持/);
+  await assert.rejects(f.loader.manifest(),/架构证据缺少来源/);
 });

@@ -131,7 +131,7 @@ export function createProviderPreflight(root,{subject,content,ports={},signal,in
   host.addEventListener('toggle',event=>{if(event.target.dataset.detail in open)open[event.target.dataset.detail]=event.target.open;},{capture:true,signal:listeners.signal});
   function getViewState(){return destroyed?null:{schema:'provider-preflight-view.v1',objectId,batchKey:content.batchKey,simulation:simulation.getViewState(),scrollTop:shown?host.scrollTop:scrollTop,focusAction,open:{...open}};}
   function restoreViewState(saved){
-    if(destroyed||saved?.schema!=='provider-preflight-view.v1'||saved.objectId!==objectId||saved.batchKey!==content.batchKey||!simulation.restoreViewState(saved.simulation))return false;
+    if(destroyed||!saved || saved.objectId!==objectId||saved.batchKey!==content.batchKey||!simulation.restoreViewState(saved.simulation))return false;
     scrollTop=Number.isFinite(saved.scrollTop)?Math.max(0,saved.scrollTop):0;focusAction=typeof saved.focusAction==='string'?saved.focusAction:null;
     for(const key of Object.keys(open))open[key]=saved.open?.[key]===true;render(focusAction);host.scrollTop=scrollTop;return true;
   }

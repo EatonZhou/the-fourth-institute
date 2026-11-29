@@ -64,7 +64,6 @@ export function normalizeChecklist(value = {}, { validate = true } = {}) {
   return checklist;
 }
 export async function restoreChecklist(value = {}, resolveLineage, readProject) {
-  const legacy = ![2,3].includes(value.selection_version);
   const projects = new Map((value.projects || []).map(item => [item.id,{id:item.id}]));
   const selected = [], unresolved = [...(value.unresolved_lineages || [])];
   const accessible = new Map();
@@ -72,19 +71,22 @@ export async function restoreChecklist(value = {}, resolveLineage, readProject) 
     if (!accessible.has(id)) accessible.set(id, readProject(id).then(result => result.project?.resource_id === id));
     return accessible.get(id);
   };
-  const items = (value.lineages || []).filter(item => legacy || projects.has(item.project_id));
+  // A directly selected Lineage can lack a recorded owner. Only resolve that
+  // selection when no explicit project scope was supplied.
+  const scoped = Array.isArray(value.projects) || Array.isArray(value.manual_projects);
+  const items = (value.lineages || []).filter(item => projects.has(item.project_id) || (!scoped && !item.project_id));
   // Bound concurrent reads; never use a title or a saved project as proof of ownership.
   for (let start=0; start<items.length; start+=8) {
     const batch = await Promise.all(items.slice(start,start+8).map(async item => {
       try {
         const result = await resolveLineage(item.id), owner = lineageProject(result.resource);
-        if (result.resource?.resource_id !== item.id || !owner || (!legacy && owner !== item.project_id) || !await project(owner)) throw Error('ownership unavailable');
+        if (result.resource?.resource_id !== item.id || !owner || (item.project_id && owner !== item.project_id) || !await project(owner)) throw Error('ownership unavailable');
         return {...item,project_id:owner};
       } catch { return {...item,unresolved:true}; }
     }));
     for (const item of batch) {
       if (item.unresolved) unresolved.push(item);
-      else { if (legacy) projects.set(item.project_id,{id:item.project_id}); selected.push(item); }
+      else { if (!projects.has(item.project_id)) projects.set(item.project_id,{id:item.project_id}); selected.push(item); }
     }
   }
   return normalizeChecklist({...value,projects:[...projects.values()],lineages:selected,unresolved_lineages:unresolved},{validate:false});

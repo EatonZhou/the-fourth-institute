@@ -97,7 +97,7 @@
         return;
       }
       const exp = detail.exp || {};
-      const view = window.PortalPaperArtifactPresentation.expView(exp.content);
+      const view = window.PortalPaperArtifactPresentation.expView(exp.content, detail.paper.id);
       const status = state.expStatus || {};
       const expRunning = pendingExpSubmissions.has(String(state.selectedId || ""))
         || ["queued", "running"].includes(String(status.status || ""));

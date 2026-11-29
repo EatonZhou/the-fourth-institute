@@ -33,9 +33,6 @@ test('opaque documents receive empty compatibility before synchronous state and 
   scripts.forEach(script => vm.runInContext(script.textContent, child));
   assert.equal(child.PortalCompatibility.identifier('theme'), 'tfi.portal.theme');
   assert.equal(child.PortalCompatibility.identifier('demo_frame_scope'), 'tfi.portal-demo-frame.v1');
-  assert.equal(child.PortalCompatibility.schemaMatches('tfi.projection.v2', 'tfi.projection.v2'), true);
-  assert.equal(child.PortalCompatibility.schemaMatches('archive.projection.v2', 'tfi.projection.v2'), false);
-  assert.equal(child.PortalCompatibility.schemaMatches('archive.projection.v1', 'tfi.projection.v2'), false);
   assert.equal(Object.isFrozen(child.__PORTAL_SITE__.compatibility.browser_identifiers), true);
   assert.equal(Object.isFrozen(child.__PORTAL_SITE__.compatibility.format_namespaces), true);
   assert.equal(JSON.stringify(child.__PORTAL_SITE__), '{"compatibility":{"browser_identifiers":{},"format_namespaces":[]}}');
@@ -45,7 +42,6 @@ test('absent or malformed parent configuration cannot influence generated docume
   const child = context();
   bootstrap({}).forEach(script => vm.runInContext(script.textContent, child));
   assert.equal(child.PortalCompatibility.identifier('theme'), 'tfi.portal.theme');
-  assert.equal(child.PortalCompatibility.schemaMatches('archive.projection.v2', 'tfi.projection.v2'), false);
   for (const value of [['tfi.'], ['archive.', 'archive.'], ['</script>'], Array.from({length: 33}, (_, i) => `archive${i}.`)]) {
     assert.equal(bootstrap({compatibility: {format_namespaces: value}})[0].textContent, bootstrap({})[0].textContent);
   }

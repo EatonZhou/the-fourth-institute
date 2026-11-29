@@ -70,7 +70,7 @@ test('an authored intermediate stop requires a complete matching expected state'
   assert.equal(sim.getScene().complete, true); assert.equal(sim.getScene().next, null);
   assert.equal(sim.getScene().state.generation, 1);
   sim.back(); assert.equal(sim.getScene().complete, false);
-  sim.restore({schema: 'scheduling-view.v1', batchKey: c.batchKey, mechanismId: c.mechanism.id, caseId: 'current', count: 2});
+  sim.restore({batchKey: c.batchKey, mechanismId: c.mechanism.id, caseId: 'current', count: 2});
   assert.equal(sim.getScene().complete, true);
   for (const expected of [{changed: false, generation: 1}, {changed: false, generation: 2, rejected: false}, {changed: false, generation: 1, rejected: false, extra: true}, null]) {
     const bad = structuredClone(c); bad.mechanism.cases[0].expected_state = expected;

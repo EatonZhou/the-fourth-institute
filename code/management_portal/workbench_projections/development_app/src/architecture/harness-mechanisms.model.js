@@ -164,7 +164,7 @@ export function createHarnessSimulation(input) {
     back() { if (!cursor) return false; cursor--; return true; }, reset() { cursor = 0; },
     getViewState: () => ({schema: 'harness-simulation.v1', batchKey: content.batchKey, mechanismId: m.id, caseId, cursor}),
     restoreViewState(saved) {
-      if (saved?.schema !== 'harness-simulation.v1' || saved.batchKey !== content.batchKey || saved.mechanismId !== m.id
+      if (!saved || saved.batchKey !== content.batchKey || saved.mechanismId !== m.id
         || !cases.has(saved.caseId) || !Number.isSafeInteger(saved.cursor) || saved.cursor < 0 || saved.cursor > cases.get(saved.caseId).path.length) return false;
       caseId = saved.caseId; cursor = saved.cursor; return true;
     },

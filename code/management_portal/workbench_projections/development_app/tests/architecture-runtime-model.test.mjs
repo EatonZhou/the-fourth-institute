@@ -129,8 +129,8 @@ test('current-only binding keeps module identity without revision, commit or sna
   assert.equal(d.evolutionMappingValid, true);
   assert.deepEqual(directionSelection(d, object('without-plan')).data.modules, ['worker.session', 'web.component']);
 });
-test('wrong map model/schema retains direction narrative and identity but no verified scope or Plan highlights', async () => {
-  for (const change of [{ model_version: 1 }, { schema: 'wrong' }, { ref: 'wrong' }]) {
+test('wrong map model or ref retains direction narrative and identity but no verified scope or Plan highlights', async () => {
+  for (const change of [{ model_version: 1 }, { ref: 'wrong' }]) {
     const f = await fixture(); Object.assign(f.evolution.module_map, change); f.refreshEvolution();
     const d = await f.loader.current(f.evidence), selection = directionSelection(d, object('without-plan'));
     assert.deepEqual(selection.data.modules, []); assert.deepEqual(selection.data.module_roles, {});

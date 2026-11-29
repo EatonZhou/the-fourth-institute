@@ -6,26 +6,26 @@ import { readLessonSources } from '../src/architecture/exploration-lessons.js';
 import { readCatalogAttachment } from '../src/architecture/instruction-catalog-binding.js';
 import { loadDiscoveredBatch } from '../src/architecture/discovery.js';
 
-const invalid = tag => [tag.replace(/^tfi\./, 'archive.'), tag + '\n', tag.replace(/\.v\d+$/, '.v999'), null];
+const labels = tag => [tag.replace(/^tfi\./, 'archive.'), tag + '\n', tag.replace(/\.v\d+$/, '.v999'), null];
 
-test('model, delivery and catalog readers reject noncanonical document tags', async () => {
+test('model, delivery and catalog readers consume the declared content independently of its tag', async () => {
   for (const name of ['portal-architecture-exploration-manifest', 'portal-architecture-exploration',
     'portal-architecture-exploration-development-delivery', 'hatg-instruction-catalog-manifest',
     'hatg-instruction-catalog-snapshot', 'hatg-catalog-attachment']) {
     const tag = `tfi.${name}.v1`;
-    for (const schema of invalid(tag)) {
+    for (const schema of labels(tag)) {
       const x = independentFixture({[tag]: schema}), pin = x.seal(), before = [...x.f.texts];
-      await assert.rejects(async () => {
+      await assert.doesNotReject(async () => {
         const loader = createExplorationLoader({resources:x.f.resources});
         const batch = name.endsWith('development-delivery') ? await loader.loadDelivery(x.f.delivery) : await loader.loadPair(x.pair);
         if (name.startsWith('hatg-')) await loader.catalog(batch, 'hatg', {catalogAttachment:pin});
-      }, /格式不受支持/);
+      });
       assert.deepEqual([...x.f.texts], before);
     }
   }
 });
 
-test('lesson readers retain exact v1 and v2 semantics and reject historical or mismatched tags', async () => {
+test('lesson readers read lesson fields with independently changed manifest and body labels', async () => {
   for (const version of [1, 2]) {
     const f = fixture(), bundle = version === 1 ? withLessons(f) : independentFixture();
     const facts = version === 1 ? f : bundle.f;
@@ -34,30 +34,28 @@ test('lesson readers retain exact v1 and v2 semantics and reject historical or m
     assert.ok((await readLessonSources({read, pin, instructions:[{instruction:'Example'}]})).lessons.Example);
     for (const [ref, name] of [[pin, 'hatg-lesson-source-supplement-manifest'], [bundle.entry.artifact, 'hatg-lesson-source-supplement']]) {
       const original = facts.texts.get(ref.address), document = JSON.parse(original);
-      for (const schema of [...invalid(`tfi.${name}.v${version}`), `tfi.${name}.v${version === 1 ? 2 : 1}`]) {
+      for (const schema of [...labels(`tfi.${name}.v${version}`), `tfi.${name}.v${version === 1 ? 2 : 1}`]) {
         facts.texts.set(ref.address, JSON.stringify({...document, schema}));
-        await assert.rejects(readLessonSources({read, pin, instructions:[]}), /格式不受支持/);
+        assert.ok((await readLessonSources({read, pin, instructions:[{instruction:'Example'}]})).lessons.Example);
       }
       facts.texts.set(ref.address, original);
     }
   }
 });
 
-test('discovery, evidence and attachment formats reject historical prefixes before consumption', async () => {
+test('discovery, evidence and attachment formats use the content addressed by their pointers', async () => {
   const expected = 'tfi.portal-architecture-discovery.v1';
-  for (const schema of invalid(expected)) {
+  for (const schema of labels(expected)) {
     const root = {discovery_schema:schema, immutable_discovery:{address:'index'}};
-    const readJSON = async () => ({schema});
-    // Null is not a declaration on the pointer DTO, but its referenced document
-    // must still have the complete canonical format.
-    await assert.rejects(loadDiscoveredBatch(root,{readJSON}), /格式不受支持/);
+    const readJSON = async () => ({schema, exploration:{status:'missing'}});
+    assert.equal((await loadDiscoveredBatch(root,{readJSON})).exploration.status, 'missing');
   }
-  for (const schema of invalid('tfi.portal-architecture-evidence.v1')) {
-    await assert.rejects(loadDiscoveredBatch({immutable_manifest:{address:'evidence'}},
-      {readJSON:async () => ({schema,snapshots:[]})}), /格式不受支持/);
+  for (const schema of labels('tfi.portal-architecture-evidence.v1')) {
+    await assert.doesNotReject(loadDiscoveredBatch({immutable_manifest:{address:'evidence'}},
+      {readJSON:async () => ({schema,snapshots:[]})}));
   }
-  for (const schema of invalid('tfi.hatg-catalog-attachment.v1')) {
-    await assert.rejects(readCatalogAttachment({pin:{address:'attachment'},
-      read:{json:async () => ({schema,catalog_manifest:{address:'catalog'}})}}), /格式不受支持/);
+  for (const schema of labels('tfi.hatg-catalog-attachment.v1')) {
+    await assert.doesNotReject(readCatalogAttachment({pin:{address:'attachment'},
+      read:{json:async () => ({schema,catalog_manifest:{address:'catalog'}})}}));
   }
 });

@@ -8,10 +8,11 @@ export function resourceDependencyView(root){
   const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
   const reasons=item=>(item.required_by||[]).join('、')||'服务端必要结构';
   const flag=value=>value==null?'未设置':value?'带出':'不带出';
+  const lists = ['types','pages','projections','lineages','projects','edges','gaps'];
   function update(value,snapshot={},message=''){
     box.replaceChildren();
     if(message){box.append(node('p',message));return;}
-    if(!['tfi.release-resource-dependencies.v1','tfi.release-resource-dependencies.v2','tfi.release-resource-dependencies.v3'].includes(value?.schema)){
+    if(!value || !lists.some(key=>Array.isArray(value[key])) || lists.some(key=>key in value && !Array.isArray(value[key]))){
       box.append(node('p','服务端尚未提供资源依赖结果，关联范围待核实。'));return;
     }
     box.append(node('p','以下关联由服务端核实，自动包含不扩大业务实例范围，也不会启动工作。对应 Lineage 已自动列入 Society，可直接配置经历和文件范围。'));

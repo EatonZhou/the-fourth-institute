@@ -77,37 +77,56 @@ function primitiveReader(payload) {
   const calls = [];
   const context = load('lineage_program.js', {
     PortalI18n: i18n,
-    PortalAPI: { get: async (url, options) => { calls.push({ url, options }); return clone(payload); } },
+    PortalAPI: { get: async (url, options) => { calls.push({ url, options }); return clone(typeof payload === "function" ? payload(calls.length) : payload); } },
   });
   return { reader: context.PortalLineageProgram, calls };
 }
-for (const prefix of ['tfi']) {
-  test(`primitive definitions: ${prefix} accepted through real loader, fields remain validated`, async () => {
-    const payload = { ...clone(primitiveFixture), schema: `${prefix}.hatg-primitive-definitions.v1` };
-    const { reader, calls } = primitiveReader(payload);
-    const manifest = await reader.loadPrimitiveDefinitions();
-    assert.equal(manifest.primitive_definitions_schema, payload.schema);
+test('primitive definitions install by structure and share the same fetch before and after installation', async () => {
+  for (const schema of [undefined, "archive.primitive.v47", "tfi.hatg-primitive-definitions.v1"]) {
+    const payload = {...primitiveFixture, schema};
+    const {reader, calls} = primitiveReader(payload);
+    const first = reader.loadPrimitiveDefinitions();
+    assert.equal(reader.loadPrimitiveDefinitions(), first, "in-flight reads coalesce");
+    const manifest = await first;
     assert.equal(manifest.default_types.event, payload.default_types.event);
+    assert.equal(manifest.component_kinds.event_source.default_config.event_type, payload.default_types.event);
     assert.ok(Object.isFrozen(manifest.event_types));
-    assert.equal(manifest.program_schema, 'tfi.hatg-program.v2', 'new programs advertise the canonical writer tag');
-    assert.equal(reader.normalizeProgram({}).schema, 'tfi.hatg-program.v2');
     assert.equal(await reader.loadPrimitiveDefinitions(), manifest);
-    assert.equal(calls.length, 1, 'existing loader cache retained');
-    assert.equal(calls[0].url, '/static/lineage_primitive_definitions.json');
-    assert.equal(calls[0].options.cache, 'no-store');
-    for (const key of ['default_types', 'event_type_categories', 'event_types']) {
-      for (const invalid of [null, []]) {
-        await assert.rejects(primitiveReader({ ...payload, [key]: invalid }).reader.loadPrimitiveDefinitions(), new RegExp(key));
-      }
-    }
-    await assert.rejects(primitiveReader({ ...payload, event_common_fields: {} }).reader.loadPrimitiveDefinitions(), /event_common_fields/);
-    await assert.rejects(primitiveReader({ ...payload, default_types: { event: 'unknown' } }).reader.loadPrimitiveDefinitions(), /默认事件类型无效/);
-  });
-}
-test('primitive definitions reject wrong namespace/name/version/type and missing tags', async () => {
-  for (const schema of invalidTags('hatg-primitive-definitions')) {
-    await assert.rejects(primitiveReader({ ...primitiveFixture, schema }).reader.loadPrimitiveDefinitions(), /schema 无效/, JSON.stringify(schema));
+    assert.equal(calls.length, 1, "successful reads stay cached even without a label");
+    assert.equal(calls[0].url, "/static/lineage_primitive_definitions.json");
+    assert.equal(calls[0].options.cache, "no-store");
   }
+});
+
+test('primitive definitions reject invalid shape and retry a failed install exactly once', async () => {
+  for (const key of ["default_types", "event_type_categories", "event_types"]) {
+    for (const invalid of [null, []]) {
+      await assert.rejects(primitiveReader({...primitiveFixture, [key]: invalid}).reader.loadPrimitiveDefinitions(), new RegExp(key));
+    }
+  }
+  await assert.rejects(primitiveReader({...primitiveFixture, event_common_fields: {}}).reader.loadPrimitiveDefinitions(), /event_common_fields/);
+  const {reader, calls} = primitiveReader(attempt => attempt === 1
+    ? {...primitiveFixture, default_types: {event: "constructor"}}
+    : Object.fromEntries(Object.entries(primitiveFixture).filter(([key]) => key !== "schema")));
+  const original = reader.manifest.event_types;
+  await assert.rejects(reader.loadPrimitiveDefinitions(), /默认事件类型无效/);
+  assert.equal(reader.manifest.event_types, original, "failed validation leaves the manifest intact");
+  assert.equal((await reader.loadPrimitiveDefinitions()).default_types.event, primitiveFixture.default_types.event);
+  await reader.loadPrimitiveDefinitions();
+  assert.equal(calls.length, 2, "one failed request plus one successful retry and no warm read");
+});
+
+test('Paper Exp separates provenance only when the document identifies the current paper', () => {
+  const {expView} = load("paper_artifact_presentation.js", {PortalI18n: i18n}).PortalPaperArtifactPresentation;
+  for (const schema of ["", "schema: archive.exp.v9\n", "schema: tfi.paper_exp.v1\n"]) {
+    const exp = "---\n" + schema + "paper_id: paper_example\ngenerated_at: 1795923947.22\nllm_model: Model A\n---\n## Experiment\n";
+    assert.equal(expView(exp, "paper_example").body, "## Experiment\n");
+    assert.equal(expView(exp, "paper_example").provenance.model, "Model A");
+    assert.equal(expView(exp, "paper_other").body, exp);
+    assert.deepEqual(clone(expView(exp, "paper_other").provenance), {});
+  }
+  const plain = "---\nmodel: note\npaper_id: paper_example\n---\nKeep this front matter.";
+  assert.equal(expView(plain, "paper_example").body, plain);
 });
 
 function descriptor(schema) {

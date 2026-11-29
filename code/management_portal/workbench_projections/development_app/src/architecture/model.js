@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 import { matchesCurrentModuleMap } from '../shared/current-module-map.js';
 import { REPOSITORY, MAP_REF, EVOLUTION_REF } from '../shared/current-sources.js';
 // Architecture relations are evidence associations, never inferred call order.
@@ -19,7 +18,7 @@ export function sourceAnchors(text) {
 }
 
 export function validateMap(map) {
-  if (!map || !schemaMatches(map.schema, 'tfi.portal-architecture.v1') || !Array.isArray(map.modules) || !Array.isArray(map.protocols)) throw new Error('模块地图格式不受支持');
+  if (!map || !Array.isArray(map.modules) || !Array.isArray(map.protocols)) throw new Error('模块地图格式不受支持');
   if (map.model_version != null && ![1, 2].includes(map.model_version)) throw new Error('模块建模版本不受支持');
   for (const items of [map.modules, map.protocols]) {
     if (items.some(x => !x || typeof x.id !== 'string') || unique(items.map(x => x.id)).length !== items.length) throw new Error('地图包含无效或重复身份');
@@ -45,11 +44,8 @@ export const modelVersion = data => data.modelVersion ?? data.model_version ?? 1
 // The shared current-map contract checks source identity and model semantics.
 export function evolutionBinding(data) {
   if (!data.evolutionAvailable) return { valid: false, reason: '演化来源不可读或缺失' };
-  if (!schemaMatches(data.mapSchema, 'tfi.portal-architecture.v1')) return { valid: false, reason: '模块地图格式不受支持' };
-  if (schemaMatches(data.evolutionSchema, 'tfi.portal-evolution.v1') && modelVersion(data) === 1) return { valid: true, reason: '' };
-  if (!schemaMatches(data.evolutionSchema, 'tfi.portal-evolution.v2')) return { valid: false, reason: '演化格式不受支持' };
   const binding = data.moduleMap;
-  if (!matchesCurrentModuleMap(binding, { ref: MAP_REF, schema: data.mapSchema, modelVersion: modelVersion(data) })) {
+  if (!matchesCurrentModuleMap(binding, { ref: MAP_REF, modelVersion: modelVersion(data) })) {
     return { valid: false, reason: '方向模块映射与当前地图版本不一致，待重新映射' };
   }
   return { valid: true, reason: '' };
@@ -109,11 +105,9 @@ export function directionSelection(data, object) {
   const direction = data.directions?.find(d => d.id === id);
   const line = data.evolutionAnchors?.directions[id];
   if (!direction || !line) return null;
-  const direct = schemaMatches(data.evolutionSchema, 'tfi.portal-evolution.v2') || modelVersion(data) === 2;
   const binding = evolutionBinding(data);
-  const plans = data.plans.filter(p => direct ? direction.plans?.includes(p.id) : p.directions?.includes(id));
-  const verified = plans.filter(p => p.module_mapping !== 'needs_review');
-  const declared = unique(direct ? direction.modules || [] : verified.flatMap(p => p.modules));
+  const plans = data.plans.filter(p => direction.plans?.includes(p.id));
+  const declared = unique(direction.modules || []);
   const modules = binding.valid && direction.module_mapping !== 'needs_review' ? declared.filter(id => data.modules.some(m => m.id === id)) : [];
   return { id: key('direction', id), type: 'direction', localId: id, label: direction.title || id,
     subtitle: direction.description || '', status: 'proposed', ref: `${data.evolutionRef}#L${line}`, source: data.evolutionRef,

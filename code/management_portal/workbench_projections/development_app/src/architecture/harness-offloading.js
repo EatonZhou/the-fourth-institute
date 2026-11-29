@@ -73,7 +73,7 @@ export function createHarnessOffloadingWorkbench(root,{subject,content,ports={},
   function getViewState(){return destroyed?null:{schema:'harness-offloading-view.v1',batchKey:content.batchKey,objectId,simulation:sim.getViewState(),
     scrollTop:shown?host.scrollTop:scrollTop,sourcesOpen:host.querySelector('.hof-sources')?.open??sourcesOpen,focusKey,recallOffset,recallLimit,recallShown:!!recallSlice};}
   function restoreViewState(v){
-    if(destroyed||v?.schema!=='harness-offloading-view.v1'||v.batchKey!==content.batchKey||v.objectId!==objectId||!Number.isFinite(v.scrollTop)||v.scrollTop<0
+    if(destroyed||!v || v.batchKey!==content.batchKey||v.objectId!==objectId||!Number.isFinite(v.scrollTop)||v.scrollTop<0
       ||typeof v.sourcesOpen!=='boolean'||!(v.focusKey===null||['case','next','back','reset','recall','source','select','composition','return','offset','limit'].includes(v.focusKey))
       ||!Number.isSafeInteger(v.recallOffset)||v.recallOffset<0||!Number.isSafeInteger(v.recallLimit)||v.recallLimit<1||v.recallLimit>2000||typeof v.recallShown!=='boolean')return false;
     const staged=createHarnessOffloadingSimulation(content);if(!staged.restoreViewState(v.simulation)||v.recallShown&&!staged.recall(v.recallOffset,v.recallLimit))return false;
@@ -131,7 +131,7 @@ export function createHarnessPipelineWorkbench(root,{subject,content,ports={},si
   function getViewState(){return destroyed?null:{schema:'harness-pipeline-modes.v1',batchKey:content.batchKey,objectId,activeMechanismId:activeId,
     views:[...children].map(([mechanismId,child])=>({mechanismId,state:child.getViewState()}))};}
   function restoreViewState(v){
-    if(destroyed||v?.schema!=='harness-pipeline-modes.v1'||v.batchKey!==content.batchKey||v.objectId!==objectId||!children.has(v.activeMechanismId)||!Array.isArray(v.views)||v.views.length!==children.size)return false;
+    if(destroyed||!v || v.batchKey!==content.batchKey||v.objectId!==objectId||!children.has(v.activeMechanismId)||!Array.isArray(v.views)||v.views.length!==children.size)return false;
     const staged=new Map();
     try{for(const item of v.views){if(!children.has(item?.mechanismId)||staged.has(item.mechanismId))throw Error('mode');const next=make(item.mechanismId);staged.set(item.mechanismId,next);if(!next.child.restoreViewState(item.state))throw Error('state');}}
     catch{for(const {child}of staged.values())child.destroy();return false;}

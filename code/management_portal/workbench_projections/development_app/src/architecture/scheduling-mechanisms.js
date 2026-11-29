@@ -340,7 +340,7 @@ export function createSchedulingObjectWorkbench(root, {subject, content, ports =
   const entryId = subject?.mechanismId || defaultId;
   if (!ids.includes(entryId)) throw new Error(`Unsupported scheduling entry mode: ${entryId}`);
   function validatedState(value) {
-    if (value?.schema !== 'scheduling-object-view.v1' || value.objectId !== objectId || value.batchKey !== data.batchKey || !ids.includes(value.activeMode) || !value.modes || typeof value.modes !== 'object' || Array.isArray(value.modes)) throw new Error('Invalid or stale scheduling object state');
+    if (!value || value.objectId !== objectId || value.batchKey !== data.batchKey || !ids.includes(value.activeMode) || !value.modes || typeof value.modes !== 'object' || Array.isArray(value.modes)) throw new Error('Invalid or stale scheduling object state');
     const copy = structuredClone(value);
     for (const [id, state] of Object.entries(copy.modes)) {
       if (!ids.includes(id)) throw new Error(`Unauthorized saved scheduling mode: ${id}`);

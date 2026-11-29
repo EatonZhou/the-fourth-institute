@@ -55,7 +55,7 @@
     }
     return parts.length || details ? `<div class="paneNote analysisProvenance">${parts.join(' · ')}${details}</div>` : '';
   }
-  function expView(content) {
+  function expView(content, paperId) {
     const raw = String(content || '').replace(/\r\n/g,'\n');
     const header = raw.match(/^\s*---\n([\s\S]*?)\n---(?:\n|$)/);
     if (!header) return {body:raw,provenance:{}};
@@ -67,7 +67,7 @@
       else if (/^'.*'$/.test(value)) value=value.slice(1,-1).replace(/''/g,"'");
       if (value && value!=='null' && value!=='~') metadata[match[1]]=value;
     }
-    if (!['tfi.paper_exp.v1','dirtybase.paper_exp.v1'].includes(metadata.schema)) return {body:raw,provenance:{}};
+    if (!paperId || metadata.paper_id !== paperId || !metadata.generated_at) return {body:raw,provenance:{}};
     return {body:raw.slice(header[0].length),provenance:{generated_by:metadata.generated_by,generated_at:metadata.generated_at,resident_id:metadata.llm_resident_id || metadata.generated_by,model:metadata.llm_model,api_id:metadata.llm_api}};
   }
   function renderBody(content, paperTitle, markdown) {

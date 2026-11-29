@@ -1,5 +1,4 @@
 import { marked } from 'marked';
-import { schemaMatches } from '../shared/format-tags.js';
 import { matchesCurrentModuleMap } from '../shared/current-module-map.js';
 import { MAP_REF, EVOLUTION_REF } from '../shared/current-sources.js';
 
@@ -78,11 +77,11 @@ export async function loadFacts(resources) {
   const [evolution, map] = await Promise.all([readYaml(resources, REFS.evolution), readYaml(resources, REFS.modules)]);
   if (!evolution) return { validity: 'revoked', deniedRefs: [REFS.evolution] };
   const raw = evolution.data;
-  if (!schemaMatches(raw.schema, 'tfi.portal-evolution.v2') || !Array.isArray(raw.directions)) throw new Error('需要正式的演化图 v2。');
+  if (!Array.isArray(raw?.directions)) throw new Error('演化图缺少方向列表。');
   const mapping = raw.module_map;
-  const supportedMap = !!map && schemaMatches(map.data.schema, 'tfi.portal-architecture.v1');
+  const supportedMap = Array.isArray(map?.data?.modules);
   const mapMatches = supportedMap && matchesCurrentModuleMap(mapping, {
-    ref: REFS.modules, schema: map.data.schema, modelVersion: map.data.model_version ?? 1,
+    ref: REFS.modules, modelVersion: map.data.model_version ?? 1,
   });
   const directions = raw.directions.filter(d => d?.id && d.status === 'proposed');
   const ids = [...new Set(directions.flatMap(d => d.plans || []))];

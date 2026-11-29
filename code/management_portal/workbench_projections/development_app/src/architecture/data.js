@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 import { contentDigest } from '../shared/content-digest.js';
 import { REPOSITORY, MAP_REF, EVOLUTION_REF, MANIFEST_REF, validateMap, sourceAnchors, auditMatches, unique, evolutionBinding } from './model.js';
 import { loadDiscoveredBatch } from './discovery.js';
@@ -52,12 +51,12 @@ export function createEvidenceLoader({ resources, sdk, signal }) {
     const map = validateMap(mapResult.data);
     const modelVersion = map.model_version ?? 1;
     const evolution = evolutionResult?.data;
-    if (evolutionResult && !['tfi.portal-evolution.v1', 'tfi.portal-evolution.v2'].some(tag => schemaMatches(evolution?.schema, tag))) throw new Error('演化格式不受支持');
+    if (evolutionResult && (!evolution || (!Array.isArray(evolution.directions) && !Array.isArray(evolution.plans))))
+      throw new Error('演化图缺少方向和计划列表');
     const model = { modelVersion, model_version: modelVersion, mapSchema: map.schema,
       evolutionSchema: evolution?.schema || null, moduleMap: evolution?.module_map || null,
       mapHash: mapResult.hash, evolutionAvailable: !!evolutionResult };
     const binding = evolutionBinding(model);
-    const versionedMapping = modelVersion === 2 || schemaMatches(evolution?.schema, 'tfi.portal-evolution.v2');
     const designs = unique([...map.modules.flatMap(m => m.designs || []), ...map.protocols.flatMap(p => [...(p.designs || []), ...(modelVersion === 2 ? p.related_designs || [] : [])])]);
     const designMeta = {};
     await limitedMap(designs, async ref => { const permission = await access(ref); if (permission.readable) designMeta[ref] = { ref, title: permission.title || ref }; });
@@ -71,7 +70,7 @@ export function createEvidenceLoader({ resources, sdk, signal }) {
     await limitedMap(evolution?.plans || [], async plan => {
       const permission = await access(plan.id);
       if (permission.readable) plans.push({ ...plan, title: permission.title || plan.title || plan.id,
-        modules: !versionedMapping ? plan.modules || [] : binding.valid && plan.module_mapping !== 'needs_review' ? (plan.modules || []).filter(id => map.modules.some(m => m.id === id)) : [],
+        modules: binding.valid && plan.module_mapping !== 'needs_review' ? (plan.modules || []).filter(id => map.modules.some(m => m.id === id)) : [],
         declaredModules: plan.modules || [], mappingValid: binding.valid && plan.module_mapping !== 'needs_review', mappingReason: binding.reason });
     });
     plans.sort((a, b) => a.id.localeCompare(b.id));

@@ -85,7 +85,7 @@ function fixture(schema, options = {}) {
     });
   }
 
-  test(`${prefix} rejects wrong versions, tags, types and missing directions`, async () => {
+  test(`${prefix} accepts changed labels but requires the directions list`, async () => {
     for (const schema of [
       'archive.portal-evolution.v1', 'archive.portal-evolution.v2', 'archive.portal-evolution.v3',
       'tfi.portal-evolution.v1', 'tfi.portal-evolution.v3', 'tfi.portal-evolution.v02',
@@ -94,29 +94,27 @@ function fixture(schema, options = {}) {
       'tfi.portal-architecture.v2', 'other.portal-evolution.v2', null, 2,
     ]) {
       const f = fixture(schema);
-      await assert.rejects(loadFacts(f.resources), /需要正式的演化图 v2/, String(schema));
-      assert.equal(f.calls.some(([ref]) => ref === 'plan_example'), false);
+      assert.equal((await loadFacts(f.resources)).validity, 'ready');
       f.assertReadOnly();
     }
     for (const schema of ['tfi.portal-evolution.v2']) {
       const f = fixture(schema, { invalidDirections: true });
-      await assert.rejects(loadFacts(f.resources), /需要正式的演化图 v2/);
+      await assert.rejects(loadFacts(f.resources), /缺少方向列表/);
       f.assertReadOnly();
     }
   });
 
-  test(`${prefix} raw binding schema equality never treats prefixes as equivalent`, async () => {
+  test(`${prefix} source and mapping labels do not change navigation`, async () => {
     for (const schema of ['tfi.portal-evolution.v2']) {
       for (const bindingSchema of ['archive.portal-architecture.v1', 'tfi.portal-architecture.v1']) {
         for (const mapSchema of ['archive.portal-architecture.v1', 'tfi.portal-architecture.v1']) {
           const f = fixture(schema, { bindingSchema, mapSchema });
           const facts = await loadFacts(f.resources);
-          const same = bindingSchema === mapSchema && mapSchema === 'tfi.portal-architecture.v1';
-          assert.equal(facts.mapMatches, same);
-          assert.equal(facts.modules.length > 0, mapSchema === 'tfi.portal-architecture.v1');
+          assert.equal(facts.mapMatches, true);
+          assert.equal(facts.modules.length > 0, true);
           assert.equal('boundModules' in facts, false);
-          assert.equal(!!semanticObject({ kind: 'module', id: 'direct' }, facts), same);
-          assert.deepEqual(linkedDirections({ kind: 'module:direct', source: REFS.modules }, facts), same ? ['future'] : []);
+          assert.equal(!!semanticObject({ kind: 'module', id: 'direct' }, facts), true);
+          assert.deepEqual(linkedDirections({ kind: 'module:direct', source: REFS.modules }, facts), ['future']);
           assert.equal(facts.sources.modules.version, f.mapHash);
           assert.equal(f.records[REFS.evolution].data.module_map.schema, bindingSchema);
           assert.equal(f.records[REFS.modules].data.schema, mapSchema);
@@ -126,11 +124,10 @@ function fixture(schema, options = {}) {
     }
   });
 
-  test(`${prefix} binding ref and model/schema mismatches disable current-map navigation`, async () => {
+  test(`${prefix} binding ref and model mismatches disable current-map navigation`, async () => {
     for (const schema of ['tfi.portal-evolution.v2']) {
       for (const mapping of [
         { ref: 'other-map' }, { model_version: 2 },
-        { schema: 'archive.portal-architecture.v2' }, { schema: 'tfi.portal-architecture.v2' },
       ]) {
         const f = fixture(schema, { mapping });
         const facts = await loadFacts(f.resources);

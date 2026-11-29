@@ -14,7 +14,7 @@ test('exact eight IDs; another control adapter user is rejected',()=>{
 test('formal 32 paths terminate, back recomputes, original facts remain immutable',()=>{
   const original=JSON.stringify(fixture);let count=0;
   for(const m of fixture.mechanisms)for(const c of m.cases){const sim=run(m.id.slice(8),c.id),end=sim.getScene();assert.equal(end.next,null);assert.equal(end.outcome,c.outcome);
-    const saved=sim.getViewState();sim.back();sim.advance(c.path.at(-1));assert.deepEqual(sim.getScene(),end);sim.restore(saved);assert.deepEqual(sim.getScene(),end);count++;}
+    const saved=sim.getViewState();sim.back();sim.advance(c.path.at(-1));assert.deepEqual(sim.getScene(),end);sim.restore({...saved,schema:'unexpected'});assert.deepEqual(sim.getScene(),end);count++;}
   assert.equal(count,32);assert.equal(JSON.stringify(fixture),original);
 });
 test('lost reply reuses one queue row and preparation; conflicting digest changes neither',()=>{

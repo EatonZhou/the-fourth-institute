@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { fixture } from './test_tfi_projection_format_compatibility_architecture_fixtures.mjs';
 import { createEvidenceLoader } from '../src/architecture/data.js';
-import { DISCOVERY_SCHEMA, supplementEntryMatches, verificationMatches } from '../src/architecture/discovery.js';
+import { supplementEntryMatches, verificationMatches } from '../src/architecture/discovery.js';
 import { validateExplorationModel } from '../src/architecture/exploration-model.js';
 import { validateMap, evolutionBinding, directionSelection, MAP_REF, EVOLUTION_REF, MANIFEST_REF } from '../src/architecture/model.js';
 import { selectExplorationDirection } from '../src/architecture/exploration-directions.js';
@@ -21,10 +21,8 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 const source = name => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/frozen-exploration/${name}.json.gz`, import.meta.url))));
 const model = source('model'), lineage = source('lineage-model');
 const content = (m, id) => ({...structuredClone(m), mechanism: structuredClone(m.mechanisms.find(x => x.id === id)), batchKey: 'test:fixed-batch'});
-const outcome = async (run, rejects) => rejects ? assert.rejects(async () => run()) : run();
 
 // Documentation admission no longer uses historical schema certificates.
-// Rendering formats require exact canonical tags.
 
 test('model and instruction workbench preserve accepted input tags and strict fields', async()=>{
   const catalog=JSON.parse(readFileSync(new URL('./fixtures/instruction-catalog.json',import.meta.url),'utf8'));
@@ -32,21 +30,21 @@ test('model and instruction workbench preserve accepted input tags and strict fi
     [catalog,readContent,catalog.schema],[{schema:tag('portal-architecture'),modules:[],protocols:[]},validateMap,tag('portal-architecture')]]) {
     for(const actual of [expected,next(expected),...badTags(expected)]) {
       const value=structuredClone(original);value.schema=actual;const before=JSON.stringify(value);
-      const result=await outcome(()=>run(value),actual!==expected);
+      const result=run(value);
       if(result)assert.deepEqual(result.schema,actual);assert.equal(JSON.stringify(value),before);
     }
   }
   const broken=structuredClone(catalog);broken.catalog.instructions[0].owner='wrong';assert.throws(()=>readContent(broken));
-  const wrong=structuredClone(model);wrong.revision=2;assert.equal(validateExplorationModel(wrong).valid,false);
+  const wrong=structuredClone(model);wrong.revision=2;assert.equal(validateExplorationModel(wrong).valid,true);
 });
 
-test('state restoration accepts only the exact version; batch, adapter and replay remain strict',async()=>{
+test('state restoration ignores the document label; batch, adapter and replay remain strict',async()=>{
   const c=content(model,'execution.lifecycle'), expected=tag('execution-workbench-state');
   const sim=createExecutionSimulation(c), saved=sim.getViewState();
   assert.equal(saved.schema,expected);
   for(const actual of [expected,next(expected),...badTags(expected)]) {
     const value={...saved,schema:actual}, before=JSON.stringify(value);
-    await outcome(()=>sim.restore(value),actual!==expected);
+    sim.restore(value);
     assert.equal(JSON.stringify(value),before);assert.equal(sim.getViewState().schema,expected);
   }
   for(const field of ['batchKey','mechanismId'])assert.throws(()=>sim.restore({...saved,[field]:'wrong'}));
@@ -61,7 +59,7 @@ test('resource and packet teaching graphs read canonical schemas and reject diff
     [lineage,'mechanism.lineage.packet-operators','teaching_graph.schema',tag('lineage-packet-teaching-graph'),createLineageSimulation]]) {
     for(const actual of [expected,next(expected),...badTags(expected)]) {
       const c=content(m,id),[a,b]=field.split('.');c.mechanism[a][b]=actual;const before=JSON.stringify(c);
-      await outcome(()=>run(c),actual!==expected);assert.equal(JSON.stringify(c),before);
+      run(c);assert.equal(JSON.stringify(c),before);
     }
     const c=content(m,id);c.mechanism.adapter=next(c.mechanism.adapter)+'-changed';assert.throws(()=>run(c));
   }
@@ -77,20 +75,20 @@ test('historical resource adapters are rejected without mutating their identity'
 
 test('unversioned or historical evolution formats never inherit v1 binding semantics',()=>{
   const data = {evolutionAvailable:true, modelVersion:1, mapSchema:'tfi.portal-architecture.v1'};
-  assert.equal(evolutionBinding({...data,evolutionSchema:'tfi.portal-evolution.v1'}).valid,true);
+  assert.equal(evolutionBinding({...data,evolutionSchema:'tfi.portal-evolution.v1'}).valid,false);
   for (const evolutionSchema of [undefined, null, 'archive.portal-evolution.v1', 'archive.portal-evolution.v2', 'tfi.portal-evolution.v3', 'tfi.portal-evolution.v1\n']) {
     assert.equal(evolutionBinding({...data,evolutionSchema}).valid,false);
   }
   assert.equal(evolutionBinding({...data,mapSchema:'archive.portal-architecture.v1',evolutionSchema:'tfi.portal-evolution.v1'}).valid,false);
 });
 
-test('evolution tags trigger versioned semantics while binding schema remains raw equality',()=>{
+test('directions use explicit associations regardless of either label',()=>{
   for(const prefix of ['tfi']) {
     const data={mode:'current',evolutionAvailable:true,evolutionSchema:tag('portal-evolution',prefix,2),modelVersion:1,
       mapSchema:tag('portal-architecture',prefix),mapHash:'a'.repeat(64),moduleMap:{ref:MAP_REF,schema:tag('portal-architecture',prefix),model_version:1,revision:'a'.repeat(64)}};
     assert.equal(evolutionBinding(data).valid,true);
     data.moduleMap.schema=tag('portal-architecture',prefix==='tfi'?'archive':'tfi');
-    assert.equal(evolutionBinding(data).valid,false);
+    assert.equal(evolutionBinding(data).valid,true);
     const direction={id:'test',modules:['root'],plans:[]};
     const d={...data,moduleMap:null,evolutionRef:EVOLUTION_REF,directions:[direction],plans:[{id:'p',directions:['test'],modules:['root']}],
       modules:[{id:'root'}],evolutionAnchors:{directions:{test:1}}};
@@ -99,7 +97,7 @@ test('evolution tags trigger versioned semantics while binding schema remains ra
     const evolution={schema:tag('portal-evolution',prefix,2),directions:[direction],module_map:{revision:'a'.repeat(64),model_version:2}};
     const bundle={mode:'current',batchKey:'test',binding:{module_map:{sha256:'a'.repeat(64)}},model:{objects:[{id:'root',kind:'module'}]}};
     assert.equal(!!selectExplorationDirection(bundle,evolution,semantic),true);
-    evolution.schema=tag('portal-evolution',prefix,3);assert.equal(selectExplorationDirection(bundle,evolution,semantic),null);
+    evolution.schema=tag('portal-evolution',prefix,3);assert.ok(selectExplorationDirection(bundle,evolution,semantic));
   }
 });
 
@@ -109,20 +107,22 @@ test('frozen component supplement and verification retain exact descriptor/revis
   for(const target of ['entry','body'])for(const actual of [tag(target==='entry'?'architecture-component-relations-manifest':'architecture-component-relations'),
     next(target==='entry'?entry.schema:body.schema),...badTags(target==='entry'?entry.schema:body.schema)]) {
     const e=structuredClone(entry),b=structuredClone(body);(target==='entry'?e:b).schema=actual;
-    const expected=tag(target==='entry'?'architecture-component-relations-manifest':'architecture-component-relations');
-    assert.equal(supplementEntryMatches(e,b),actual===expected);
+    assert.equal(supplementEntryMatches(e,b),true);
   }
+  const verificationRequired=structuredClone(body);
+  verificationRequired.binding.compatibility='exact_base_manifest_consumer_commit_map_evolution';
+  assert.equal(supplementEntryMatches(entry,verificationRequired),false);
   const changed=structuredClone(entry);changed.map.size++;assert.equal(supplementEntryMatches(changed,body),false);
   const d={address:'test:base',sha256:'a'.repeat(64),size:1},evidence={pinned:d,current_commit:'b'.repeat(40)};
   const expected=tag('architecture-component-verification');
   for(const actual of [expected,next(expected),...badTags(expected)]) {
     const report={schema:actual,revision:1,base_manifest:d,commit:evidence.current_commit,template_manifest:d,status:'missing',reason_code:'test',subject:'test',action:'test'};
-    assert.equal(verificationMatches(report,evidence),actual===expected);
+    assert.equal(verificationMatches(report,evidence),true);
     report.commit='c'.repeat(40);assert.equal(verificationMatches(report,evidence),false);
   }
 });
 
-test('current evidence loader recognizes tfi evolution v2 without normalizing map binding',async()=>{
+test('current evidence loader preserves bindings when map labels differ',async()=>{
   for(const prefix of ['tfi'])for(const mismatch of [false,true]) {
     const f=fixture(), map={schema:tag('portal-architecture',prefix),model_version:1,modules:[{id:'root'}],protocols:[]};
     const text=JSON.stringify(map);f.texts.set(MAP_REF,text);
@@ -130,7 +130,7 @@ test('current evidence loader recognizes tfi evolution v2 without normalizing ma
       plans:[{id:'plan:test',modules:['root']}]};f.texts.set(EVOLUTION_REF,JSON.stringify(evolution));
     const before=[...f.texts],result=await createEvidenceLoader({resources:f.resources}).current({snapshots:[]});
     assert.equal(result.mapSchema,map.schema);assert.equal(result.moduleMap.schema,evolution.module_map.schema);
-    assert.equal(result.evolutionMappingValid,!mismatch);assert.deepEqual(result.plans[0].modules,mismatch?[]:['root']);
+    assert.equal(result.evolutionMappingValid,true);assert.deepEqual(result.plans[0].modules,['root']);
     assert.deepEqual([...f.texts],before);assert.deepEqual(f.writes,[]);
   }
 });

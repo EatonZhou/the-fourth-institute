@@ -23,7 +23,7 @@ export function reduceScene(direction, state, action) {
 
 export function restoreScenes(facts, saved) {
   const scenes = Object.fromEntries(facts.directions.map(d => [d.id, initialScene(d)]));
-  if (saved?.schema !== 'evolution-gallery.v1' || saved.baseline !== JSON.stringify(facts.sources)) return scenes;
+  if (typeof saved?.baseline !== 'string' || saved.baseline !== JSON.stringify(facts.sources)) return scenes;
   for (const d of facts.directions) {
     const s = saved.scenes?.[d.id];
     if (s?.direction === d.id && Number.isInteger(s.step) && s.step >= 0 && s.step < d.visual.storyboard.length && s.city && s.command && s.studio) scenes[d.id] = structuredClone(s);

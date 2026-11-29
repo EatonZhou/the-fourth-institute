@@ -88,7 +88,7 @@ export function createDomainModeSession(content, objectId, entry, createSimulati
         views: [...saved].map(([mechanismId, state]) => ({mechanismId, state}))};
     },
     restore(saved, expectedActiveSimulation) {
-      if (saved?.schema !== 'provider-domain-modes.v1' || saved.batchKey !== content.batchKey || saved.objectId !== objectId
+      if (!saved || saved.batchKey !== content.batchKey || saved.objectId !== objectId
         || !simulations.has(saved.activeMechanismId) || !Array.isArray(saved.views)) return null;
       const checked = new Map(), staged = new Map();
       for (const item of saved.views) {
@@ -240,7 +240,7 @@ export function createDeclaredProviderSimulation(input, descriptor) {
   return {mechanism, descriptor, objects, evidence, fields, getScene,
     getViewState: () => ({schema: 'provider-mechanisms-state.v1', batchKey: content.batchKey, mechanismId: mechanism.id, caseId, cursor}),
     restoreViewState(saved) {
-      if (saved?.schema !== 'provider-mechanisms-state.v1' || saved.batchKey !== content.batchKey || saved.mechanismId !== mechanism.id
+      if (!saved || saved.batchKey !== content.batchKey || saved.mechanismId !== mechanism.id
         || !cases.has(saved.caseId) || !Number.isInteger(saved.cursor) || saved.cursor < 0 || saved.cursor > cases.get(saved.caseId).path.length) return false;
       caseId = saved.caseId; cursor = saved.cursor; return true;
     },

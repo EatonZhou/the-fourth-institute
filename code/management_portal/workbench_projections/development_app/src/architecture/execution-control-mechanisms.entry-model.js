@@ -50,7 +50,7 @@ export function executionControlObjectPlan(subject,content){
   // entry whose formal evidence cannot be rendered by its domain component.
   for(const mode of modes)simulation(mode.mechanismId);
   function restore(saved){
-    if(saved?.schema!==EXECUTION_CONTROL_OBJECT_STATE||saved.batchKey!==content.batchKey||saved.objectId!==objectId
+    if(!saved || saved.batchKey!==content.batchKey||saved.objectId!==objectId
       ||!modes.some(m=>m.mechanismId===saved.activeMechanismId)||!saved.modeStates||Array.isArray(saved.modeStates))fail('restore_scope');
     if(!Object.hasOwn(saved.modeStates,saved.activeMechanismId))fail('active_state_missing');
     for(const [id,state] of Object.entries(saved.modeStates))simulation(id).restore(state);

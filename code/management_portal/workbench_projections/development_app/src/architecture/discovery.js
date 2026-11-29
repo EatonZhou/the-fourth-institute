@@ -1,6 +1,4 @@
-import { schemaMatches } from '../shared/format-tags.js';
 // Discovery locates documentation for the current architecture only.
-export const DISCOVERY_SCHEMA = 'tfi.portal-architecture-discovery.v1';
 export const descriptor = value => !!value && typeof value.address === 'string' && !!value.address.trim()
   && /^[a-f0-9]{64}$/.test(value.sha256) && Number.isSafeInteger(value.size) && value.size > 0;
 export const sameArtifact = (a, b) => descriptor(a) && descriptor(b)
@@ -27,13 +25,14 @@ export function fullBindingMatches(binding, evidence, consumer) {
 }
 export function supplementEntryMatches(entry, body) {
   const binding=body?.binding;
-  if (!binding || !schemaMatches(entry.schema, 'tfi.architecture-component-relations-manifest.v1')
-    || !schemaMatches(body.schema, 'tfi.architecture-component-relations.v1')
-    || ![2,3].includes(entry.revision) || body.revision!==entry.revision || entry.immutable!==true
+  if (!binding || !entry?.binding || entry.immutable!==true
     || !sameArtifact(entry.base_manifest,binding.base_manifest)
     || !sameArtifact(entry.consumer_contract,binding.consumer_contract) || !sameArtifact(entry.map,binding.map)
     || entry.binding?.commit!==binding.commit || entry.binding?.evolution_sha256!==binding.evolution_sha256) return false;
-  if (entry.revision===2) return entry.binding.map_sha256===binding.map.sha256;
+  if (binding.compatibility === 'exact_base_manifest_and_map_hash') {
+    return !entry.verification && !body.verification && !binding.evolution && !entry.binding.evolution
+      && entry.binding.map_sha256 === binding.map.sha256;
+  }
   return sameArtifact(entry.verification,body.verification)
     && binding.compatibility === 'exact_base_manifest_consumer_commit_map_evolution'
     && entry.binding.compatibility === binding.compatibility
@@ -41,7 +40,7 @@ export function supplementEntryMatches(entry, body) {
 }
 
 export function verificationMatches(report, evidence, body = null) {
-  if (!schemaMatches(report?.schema, 'tfi.architecture-component-verification.v1') || report.revision !== 1
+  if (!report
     || !sameArtifact(report.base_manifest,evidence.pinned) || report.commit !== evidence.current_commit
     || !descriptor(report.template_manifest)) return false;
   if (!body) return report.status === 'missing' && typeof report.reason_code === 'string' && !!report.reason_code
@@ -61,19 +60,19 @@ export async function loadDiscoveredBatch(input, { readJSON }) {
   // The index locates current documentation. Do not retain archived maps or
   // traverse contracts and sources to admit a page.
   if (descriptor(input)) input = await readJSON(input);
-  if (!input || typeof input !== 'object') throw new Error('架构说明入口不是有效对象');
-  if (input.schema != null && !['tfi.portal-architecture-evidence.v1', DISCOVERY_SCHEMA].some(tag => schemaMatches(input.schema, tag))) throw new Error('架构说明入口格式不受支持');
-  if (input.discovery_schema != null && !schemaMatches(input.discovery_schema, DISCOVERY_SCHEMA)) throw new Error('架构发现入口格式不受支持');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('架构说明入口不是有效对象');
+  if (!input.exploration && !input.immutable_discovery && !input.immutable_manifest && !input.base_manifest
+      && !input.currentSource && !input.current_commit && !Array.isArray(input.snapshots)) throw new Error('架构说明入口缺少来源');
   const base = input.immutable_manifest || input.base_manifest;
   let value = input;
   if (!input.exploration && input.immutable_discovery) {
     const discovery = await readJSON(input.immutable_discovery);
-    if (!schemaMatches(discovery.schema, DISCOVERY_SCHEMA)) throw new Error('架构发现格式不受支持');
     value = { ...input, ...discovery };
   }
   if (!value.exploration && base && !Array.isArray(value.snapshots)) {
     const evidence = await readJSON(base);
-    if (!schemaMatches(evidence.schema, 'tfi.portal-architecture-evidence.v1')) throw new Error('架构证据格式不受支持');
+    if (!evidence?.currentSource && !Array.isArray(evidence?.snapshots) && !evidence?.exploration)
+      throw new Error('架构证据缺少来源');
     value = { ...evidence, ...value };
   }
   const { snapshots, ...current } = value;

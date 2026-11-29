@@ -7,7 +7,10 @@ test('service-created modern snapshots retain explicit selections without fronte
  const result=migrateSelection({selection_version:3,projects:[{id:'A'}],lineages:[{id:a,project_id:'A',history:true,workspace:{own_outputs:false,extra_bindings:'exclude'}}]});
  assert.deepEqual(result.manual_projects,['A']);assert.deepEqual(result.manual_lineages,[a]);
  assert.equal(result.lineages[0].history,true);assert.equal(result.lineages[0].workspace.own_outputs,false);
- assert.deepEqual(migrateSelection({...result,manual_projects:[],manual_lineages:[]}).lineages,[]);
+ for (const selection_version of [undefined, 3, 99]) {
+  const cleared=migrateSelection({...result,selection_version,manual_projects:[],manual_lineages:[]});
+  assert.deepEqual(cleared.projects,[]);assert.deepEqual(cleared.lineages,[]);
+ }
 });
 test('projection closure preserves manual choices, does not infer history, and removes only automatic dependencies',()=>{
  const initial=migrateSelection({selection_version:2,projects:[{id:'A'}],lineages:[{id:a,project_id:'A',history:true}]});

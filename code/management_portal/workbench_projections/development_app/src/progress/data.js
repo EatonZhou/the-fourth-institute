@@ -1,5 +1,4 @@
 import { itemKey } from "./model.js";
-import { schemaMatches } from "../shared/format-tags.js";
 import { contentDigest } from "../shared/content-digest.js";
 import { MAP_REF } from "../shared/current-sources.js";
 export const REFERENCES = Object.freeze({
@@ -169,7 +168,7 @@ export async function loadProgress(resources, refs = REFERENCES, { reportLimit =
     }
   }
   const index = await json(refs.index);
-  if (!index || !schemaMatches(index.data.schema, "tfi.portal-stage-index.v1")) {
+  if (!Array.isArray(index?.data?.report_refs)) {
     if (index)
       failures.push(fault(refs.index, "format", "阶段成果索引格式不匹配。"));
     return { items: [], reports: [], modules: [], failures, watched };
@@ -180,12 +179,11 @@ export async function loadProgress(resources, refs = REFERENCES, { reportLimit =
   // reports remain available through the reader's explicit load-more action.
   const reportRefs = allReportRefs.slice(-limit);
   const [schema, supplement, ...reads] = await Promise.all([
-    json(index.data.schema_ref),
+    index.data.schema_ref ? json(index.data.schema_ref) : null,
     index.data.content_ref ? json(index.data.content_ref) : null,
     ...reportRefs.map(json),
   ]);
-  const content =
-    schema?.data["x-contract-revision"] >= 2 ? supplement?.data : null;
+  const content = schema?.data && supplement?.data;
   const reports = [],
     rows = new Map(),
     invalidKeys = new Set();
@@ -195,8 +193,8 @@ export async function loadProgress(resources, refs = REFERENCES, { reportLimit =
     const d = doc.data,
       ref = reportRefs[i];
     if (
-      !schemaMatches(d.schema, "tfi.portal-stage-report.v1") ||
-      d.ref !== ref ||
+
+      d?.ref !== ref ||
       !Number.isFinite(Date.parse(d.end_at)) ||
       !Array.isArray(d.modules)
     ) {

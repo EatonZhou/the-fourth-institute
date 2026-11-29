@@ -10,7 +10,6 @@ export const rawText = value => typeof value === 'string' ? value : '';
 export const resolvedType = result => result?.target?.resource_type || result?.resource?.resource_type;
 
 export function migrateSelection(value={}) {
-  const modern=value.selection_version===3;
   const {legacy_selections:_discarded,...current}=value;
   const categories=Object.fromEntries(Object.entries(value.categories||{}).filter(([key])=>!['business','projections','data'].includes(key)));
   const oldTests=categories.tests||[];
@@ -18,14 +17,14 @@ export function migrateSelection(value={}) {
   return expandSelection({...current,categories,selection_version:3,
     test_view:value.test_view===true,
     pending_test_view:value.pending_test_view===true||oldTests.includes('Test Workbench'),
-    manual_projects:unique(modern&&Array.isArray(value.manual_projects)?value.manual_projects:(value.projects||[]).map(v=>v.id)),
-    manual_lineages:unique(modern&&Array.isArray(value.manual_lineages)?value.manual_lineages:(value.lineages||[]).map(v=>v.id)),
+    manual_projects:unique(Array.isArray(value.manual_projects)?value.manual_projects:(value.projects||[]).map(v=>v.id)),
+    manual_lineages:unique(Array.isArray(value.manual_lineages)?value.manual_lineages:(value.lineages||[]).map(v=>v.id)),
     excluded_device_selections:[...new Map([...(value.excluded_device_selections||[]),...(value.resource_types||[]).filter(v=>v.type==='device'&&((v.instances||[]).length||v.description))].map(v=>[JSON.stringify(v),structuredClone(v)])).values()],
     pending_workspace_selections:[...new Map([...(value.pending_workspace_selections||[]),...(value.resource_types||[]).filter(v=>v.type==='workspace')].map(v=>[JSON.stringify(v),structuredClone(v)])).values()],
     resource_types:(value.resource_types||[]).filter(v=>v.type!=='workspace'&&v.manual!==false).map(v=>v.type==='device'?{...v,instances:[],description:'',ownership:{}}:v).map(v=>({type:v.type,instances:unique(v.instances||[]),description:rawText(v.description),
       ownership:Object.fromEntries((v.instances||[]).filter(id=>v.ownership?.[id]).map(id=>[id,v.ownership[id]]))})),
     projections:value.projections||[],
-    projects_page:modern?value.projects_page===true:(value.categories?.business||[]).includes('Projects'),
+    projects_page:Object.hasOwn(value,'projects_page')?value.projects_page===true:(value.categories?.business||[]).includes('Projects'),
     society_description:rawText(value.society_description),projection_description:rawText(value.projection_description),
     issues:value.issues||[],
   });

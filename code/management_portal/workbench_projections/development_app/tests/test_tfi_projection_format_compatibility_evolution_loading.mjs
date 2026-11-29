@@ -14,7 +14,7 @@ test('test_tfi_projection_format_compatibility_evolution_loading: browser entry 
   });
   const inputs = Object.keys(result.metafile.inputs);
   assert.ok(inputs.includes('src/evolution/data.js'));
-  assert.ok(inputs.includes('src/shared/format-tags.js'));
+  assert.ok(inputs.includes('src/shared/current-module-map.js'));
   assert.equal(inputs.some(path => path.startsWith('src/architecture/')), false);
   assert.equal(inputs.some(path => path.startsWith('src/progress/')), false);
   assert.ok(result.outputFiles.some(file => file.path.endsWith('.js')));

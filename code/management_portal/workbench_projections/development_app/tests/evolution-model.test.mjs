@@ -16,5 +16,5 @@ test('new selection invalidates local grouping; new source cannot restore old sc
  s=reduceScene(direction,s,{type:'step',value:99});assert.equal(s.step,3);
  const facts={directions:[direction],sources:{evolution:{version:'new'}}};
  assert.equal(restoreScenes(facts,{schema:'evolution-gallery.v1',baseline:'old',scenes:{[direction.id]:s}})[direction.id].step,0);
- assert.equal(restoreScenes(facts,{schema:'evolution-gallery.v1',baseline:JSON.stringify(facts.sources),scenes:{[direction.id]:s}})[direction.id].step,3);
+ assert.equal(restoreScenes(facts,{baseline:JSON.stringify(facts.sources),scenes:{[direction.id]:s}})[direction.id].step,3);
 });

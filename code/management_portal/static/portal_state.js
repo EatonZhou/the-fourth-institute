@@ -36,12 +36,7 @@
     if (!own(identifiers, key)) throw new Error(`Unknown browser identifier: ${key}`);
     return identifiers[key];
   }
-  function schemaMatches(value, canonical) {
-    if (typeof value !== "string" || typeof canonical !== "string" || !canonical.startsWith("tfi.")) return false;
-    return value === canonical;
-  }
-
-  global.PortalCompatibility = Object.freeze({ identifier, schemaMatches });
+  global.PortalCompatibility = Object.freeze({ identifier });
 })(window);
 
 (function () {

@@ -16,7 +16,7 @@ const sha = value => createHash('sha256').update(value).digest('hex');
 const bytes = readFileSync(new URL('./fixtures/frozen-exploration/model.json.gz', import.meta.url));
 const frozenModel = freeze(JSON.parse(gunzipSync(bytes)));
 
-test('execution state rejects a historical prefix and restores only its exact canonical version', () => {
+test('execution state restores from the same batch with any descriptive label', () => {
   const factory = createExecutionSimulation, tag = 'execution-workbench-state';
   const input = freeze({...frozenModel, batchKey: 'fixed-model:' + sha(bytes),
     mechanism: frozenModel.mechanisms.find(value => value.id === 'execution.lifecycle')});
@@ -26,12 +26,12 @@ test('execution state rejects a historical prefix and restores only its exact ca
   assert.equal(saved.schema, `tfi.${tag}.v1`);
   const old = freeze({...saved, schema: `archive.${tag}.v1`});
   const before = JSON.stringify(old);
-  sim.reset(); assert.throws(() => sim.restore(old));
+  sim.reset(); sim.restore(old); assert.deepEqual(sim.getScene(), scene);
   sim.reset(); sim.restore(freeze(structuredClone(saved)));
   assert.deepEqual(sim.getScene(), scene);
   assert.equal(JSON.stringify(old), before);
   assert.equal(JSON.stringify(input), inputBefore);
-  for (const change of [{schema: `tfi.${tag}.v2`}, {batchKey: 'other'},
+  for (const change of [{batchKey: 'other'},
     {mechanismId: 'other'}, {prefix: ['invented']}]) assert.throws(() => sim.restore({...saved, ...change}));
   if ('adapter' in saved) assert.throws(() => sim.restore({...saved, adapter: 'renamed'}));
 });
@@ -47,14 +47,14 @@ test('new teaching wrapper retains the exact frozen directory, lesson and archit
   assert.equal(result.content.provenance.architecture_commit, batch.binding.commit);
   assert.deepEqual(result.pinned.attachment, pin);
   const old = freeze({...result.content, schema: 'archive.hatg-instruction-workbench.v1'});
-  assert.throws(() => readContent(old));
+  assert.equal(readContent(old).provenance.commit, x.commit);
   assert.equal(old.schema, 'archive.hatg-instruction-workbench.v1');
   assert.deepEqual([...x.f.texts], originals);
   assert.equal(JSON.stringify(batch.binding), binding);
   assert.deepEqual(x.f.writes, []);
 });
 
-test('catalog loading rejects a historical format even with an otherwise usable document', async () => {
+test('catalog loading reads the current directory when its label changes', async () => {
   const x = independentFixture(), pin = x.seal();
   const batch = await x.loader.loadPair(x.pair, {discoveryPin: x.pairPin});
   const address = x.attachment.catalog_manifest.address, original = x.f.texts.get(address);
@@ -62,7 +62,7 @@ test('catalog loading rejects a historical format even with an otherwise usable 
   assert.notEqual(changed, original);
   assert.notEqual(sha(changed), x.attachment.catalog_manifest.sha256);
   x.f.texts.set(address, changed); // Deliberate corruption of a synthetic test source only.
-  await assert.rejects(() => x.loader.catalog(batch, 'hatg', {catalogAttachment: pin}), /指令目录入口格式不受支持/);
+  assert.equal((await x.loader.catalog(batch, 'hatg', {catalogAttachment: pin})).content.provenance.commit, x.commit);
   assert.deepEqual(x.f.writes, []);
 });
 
@@ -73,8 +73,8 @@ test('outer format preserves exact canonical map bindings and digest', () => {
   const input = {evolutionAvailable: true, evolutionSchema: 'tfi.portal-evolution.v2',
     modelVersion: 2, mapSchema: map.schema, mapHash: digest, moduleMap: mapping};
   assert.equal(evolutionBinding(input).valid, true);
-  assert.equal(evolutionBinding({...input, moduleMap: {...mapping, schema: 'archive.portal-architecture.v1'}}).valid, false);
-  assert.equal(evolutionBinding({...input, mapHash: sha(raw.replace('tfi.', 'archive.'))}).valid, false);
+  assert.equal(evolutionBinding({...input, moduleMap: {...mapping, schema: 'archive.portal-architecture.v1'}}).valid, true);
+  assert.equal(evolutionBinding({...input, moduleMap: {...mapping, ref: 'wrong-map'}}).valid, false);
   assert.equal(mapping.revision, sha(raw));
   assert.equal(mapping.schema, map.schema);
 });

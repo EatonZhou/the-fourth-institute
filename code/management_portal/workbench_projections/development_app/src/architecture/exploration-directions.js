@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 import { EVOLUTION_REF } from './model.js';
 import { resourceAddress } from '../shared/resources.js';
 
@@ -10,7 +9,7 @@ export function selectExplorationDirection(bundle, evolution, semantic) {
     || !semantic.kind?.startsWith('direction:') || typeof semantic.observed_at !== 'string') return null;
   const id = semantic.kind.slice('direction:'.length);
   const direction = evolution?.directions?.find(value => value.id === id);
-  if (!direction || !schemaMatches(evolution.schema, 'tfi.portal-evolution.v2')) return null;
+  if (!direction) return null;
   const mappingValid = Array.isArray(direction.modules);
   const declared = Array.isArray(direction.modules) ? direction.modules : [];
   const modules = mappingValid ? bundle.model.objects.filter(value => value.kind === 'module'

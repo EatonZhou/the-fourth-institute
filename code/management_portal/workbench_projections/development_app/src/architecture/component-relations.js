@@ -111,9 +111,10 @@ export function createComponentRelationsLoader({ resources, access, sha256, limi
     check();
       const entry = await readArtifact(state.manifest, readable);
       const body = await readArtifact(entry.artifact, readable);
-      if (!supplementEntryMatches(entry, body)) throw new Unavailable('invalid_contract');
+      if (!supplementEntryMatches(entry, body) || (state.verification && !sameArtifact(state.verification, entry.verification)))
+        throw new Unavailable('invalid_contract');
       if (!bindingMatches(data, body.binding)) throw new Unavailable('binding_mismatch');
-      if (entry.revision === 3 && !verificationMatches(await readArtifact(entry.verification, readable), data.manifest, body))
+      if (entry.verification && !verificationMatches(await readArtifact(entry.verification, readable), data.manifest, body))
         throw new Unavailable('verification_binding_mismatch');
       const authority = [REPOSITORY, data.mapRef, data.evolutionRef, entry.base_manifest.address,
         entry.consumer_contract.address, entry.map.address, ...(entry.binding?.evolution ? [entry.binding.evolution.address] : []),

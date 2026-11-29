@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 /**
  * Pure consumer of the canonical TFI v1 architecture exploration format.
  * Validation checks the declared structure, not source authenticity, permissions,
@@ -121,7 +120,6 @@ export function validateExplorationModel(model) {
   const errors = [], check = inspector(errors);
   const { fail, strings, index, ref, refs, requiredText, descriptor } = check;
   if (!record(model)) return { valid: false, errors: [{ code: 'model', path: '$', message: 'Expected a model object' }] };
-  if (!schemaMatches(model.schema, 'tfi.portal-architecture-exploration.v1') || model.revision !== 1) fail('schema', '$', 'Unsupported exploration schema or revision');
   const objects = index(model.objects, 'objects'), relations = index(model.relations, 'relations');
   const mechanisms = index(model.mechanisms, 'mechanisms'), evidence = index(model.evidence, 'evidence');
   const coverage = index(model.coverage, 'coverage', 'object_id'), work = index(model.work_items, 'work_items');

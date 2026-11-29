@@ -160,7 +160,7 @@ export function createHarnessWorkbench(root, {subject, content, ports = {}, sign
     return view && Number.isFinite(view.scrollTop) && view.scrollTop >= 0 && (view.focusKey === null || typeof view.focusKey === 'string') && typeof view.sourcesOpen === 'boolean';
   }
   function restoreViewState(state) {
-    if (destroyed || state?.schema !== 'harness-workbench.v1' || state.batchKey !== content.batchKey || state.objectId !== objectId
+    if (destroyed || !state || state.batchKey !== content.batchKey || state.objectId !== objectId
       || !simulations.has(state.activeMechanismId) || !Array.isArray(state.views)) return false;
     const staged = new Map(), views = new Map();
     for (const item of state.views) {

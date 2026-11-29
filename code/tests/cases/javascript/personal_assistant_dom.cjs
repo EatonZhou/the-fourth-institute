@@ -326,12 +326,18 @@ test("a pending host draft moves into the Resident and never returns after send"
   const app = chat(t, {
     GetConversation: () => ({ resident: { resident_id: FACADE, lineage_id: LINEAGE }, messages: [], cursor: 1,
       state: { work_state: "idle" }, controls: { can_send: true }, queue: { items: [] } }),
+    ListResidentInputHistory: () => ({ items: [] }),
     DeliverMessage: args => ({ accepted: true, resident_id: args.resident_id, message_id: args.message.message_id, input_state: { state: "queued" } }),
   }, { target: {}, pendingHistoryScope: "wall:project:point", resolveBeforeSend: async () => ({ resident_id: FACADE, lineage_id: LINEAGE }) });
   app.w.PortalResidentProjection = { load: async () => ({ resident: { resident_id: FACADE, lineage_id: LINEAGE },
     chat_workspace: { schema: "portal.chat_workspace.v3", target: { kind: "resident", id: FACADE, lineage_id: LINEAGE },
       messages: [], composer: { can_send: true, can_edit: true } } }) };
-  app.panel.showState({ schema: "portal.chat_workspace.v3", messages: [], composer: { can_send: true, can_edit: true } });
+  const state = { messages: [], composer: { can_send: true, can_edit: true } };
+  const requestsBeforeDraft = app.requests.length;
+  assert.equal(app.panel.showState({ ...state, schema: "archive.chat.v47" }).chat_workspace.composer.can_send, true);
+  assert.throws(() => app.panel.showState([]), /must be an object/);
+  assert.equal(app.panel.showState(state).chat_workspace.composer.can_send, true);
+  assert.equal(app.requests.length, requestsBeforeDraft, "displaying a host draft does not fetch a Resident");
   app.panel.workspace.setDraftText("send once");
   app.panel.workspace.saveDraft({ immediate: true });
   const oldScope = app.panel.workspace.draftScope();

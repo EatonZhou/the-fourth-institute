@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from '../src/shared/lifecycle.js';
-import { schemaMatches } from '../src/shared/format-tags.js';
 
 test('cleanup retains async results, reports discarded failures and retries without double disposal', async t => {
   const reports = [], listeners = new Map();
   t.mock.method(console, 'error', (...args) => reports.push(args));
-  const savedWindow = globalThis.window, savedDocument = globalThis.document, savedListener = globalThis.addEventListener;
+  const savedWindow = globalThis.window, savedDocument = globalThis.document, savedListener = globalThis.addEventListener, savedRemove = globalThis.removeEventListener;
   globalThis.addEventListener = (name, fn) => listeners.set(name, fn);
+  globalThis.removeEventListener = name => listeners.delete(name);
   globalThis.window = { Projection: { resource: async () => ({format_namespaces: []}), onVisibility: fn => { queueMicrotask(() => fn(true)); return () => {}; } } };
   globalThis.document = { getElementById: () => ({}) };
-  t.after(() => { globalThis.window = savedWindow; globalThis.document = savedDocument; globalThis.addEventListener = savedListener; });
+  t.after(() => { globalThis.window = savedWindow; globalThis.document = savedDocument; globalThis.addEventListener = savedListener; globalThis.removeEventListener = savedRemove; });
   let context;
   const dispose = await start((_, value) => { context = value; return {}; }, 'test');
   let calls = 0, reject;
@@ -27,7 +27,7 @@ test('cleanup retains async results, reports discarded failures and retries with
   assert.equal(reports.length, 1);
   assert.equal(reports[0][1], failure);
   assert.equal(await stop(), 'stopped');
-  listeners.get('pagehide')();
+  listeners.get('pagehide')({persisted:false});
   dispose();
   await Promise.resolve();
   assert.equal(calls, 2);
@@ -40,13 +40,14 @@ test('cleanup retains async results, reports discarded failures and retries with
 });
 
 function regionEnvironment(t) {
-  const saved = { window: globalThis.window, document: globalThis.document, addEventListener: globalThis.addEventListener };
+  const saved = { window: globalThis.window, document: globalThis.document, addEventListener: globalThis.addEventListener, removeEventListener: globalThis.removeEventListener };
   let visibility, pagehide, removed = false;
   globalThis.window = { Projection: { resource: async () => ({format_namespaces: []}), onVisibility(fn) { visibility = fn; return () => { removed = true; }; } } };
   globalThis.document = { getElementById: () => ({}) };
   globalThis.addEventListener = (name, fn) => { if (name === 'pagehide') pagehide = fn; };
+  globalThis.removeEventListener = () => {};
   t.after(() => Object.assign(globalThis, saved));
-  return { visible: value => visibility(value), dispose: () => pagehide(), removed: () => removed };
+  return { visible: value => visibility(value), dispose: () => pagehide({persisted:false}), removed: () => removed };
 }
 
 test('hidden regions defer their reads until selected, then reuse the mounted view', async t => {
@@ -105,11 +106,10 @@ test('closing during mounting destroys the late runtime without showing it', asy
   assert.equal(env.removed(), true);
 });
 
-test('visible startup mounts without reading configuration or enabling historical formats', async t => {
+test('visible startup mounts without reading configuration', async t => {
   const env = regionEnvironment(t), calls = [];
   window.Projection.resource = async () => { throw new Error('configuration must not be read'); };
   const starting = start(() => {
-    assert.equal(schemaMatches('archive.portal-architecture.v1', 'tfi.portal-architecture.v1'), false);
     calls.push('mount');
     return {};
   }, 'architecture');

@@ -3217,10 +3217,9 @@
       return this.detail;
     }
 
-    showState(contract = {}) {
-      const next = contract && typeof contract === "object" ? contract : {};
-      if (next.schema !== RESIDENT_CHAT_WORKSPACE_SCHEMA) {
-        throw new Error(`Resident Chat Workspace requires schema ${RESIDENT_CHAT_WORKSPACE_SCHEMA}`);
+    showState(next = {}) {
+      if (!next || typeof next !== "object" || Array.isArray(next)) {
+        throw new TypeError("Resident Chat Workspace state must be an object");
       }
       const normalized = {
         schema: RESIDENT_CHAT_WORKSPACE_SCHEMA,

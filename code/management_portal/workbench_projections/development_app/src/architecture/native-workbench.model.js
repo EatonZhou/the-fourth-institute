@@ -171,7 +171,7 @@ export function createNativeSimulation(input) {
   }
   function getViewState() { return {schema: 'native-workbench-state.v1', batchKey: content.batchKey, mechanismId: mechanism.id, caseId, cursor}; }
   function restoreViewState(saved) {
-    if (saved?.schema !== 'native-workbench-state.v1' || saved.batchKey !== content.batchKey || saved.mechanismId !== mechanism.id
+    if (!saved || saved.batchKey !== content.batchKey || saved.mechanismId !== mechanism.id
       || !cases.has(saved.caseId) || !Number.isInteger(saved.cursor) || saved.cursor < 0 || saved.cursor > cases.get(saved.caseId).path.length) return false;
     caseId = saved.caseId; cursor = saved.cursor; return true;
   }

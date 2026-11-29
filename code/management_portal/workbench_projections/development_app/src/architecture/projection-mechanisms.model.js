@@ -134,7 +134,7 @@ export function createProjectionSimulation(input) {
     previous() { position = Math.max(0, position - 1); return scene(); },
     reset() { position = 0; return scene(); },
     restore(saved) {
-      if (saved?.version !== 1 || saved.batchKey !== data.batchKey || saved.mechanismId !== m.id
+      if (!saved || saved.batchKey !== data.batchKey || saved.mechanismId !== m.id
           || !cases.has(saved.caseId) || !Number.isInteger(saved.position) || saved.position < 0
           || saved.position > path(cases.get(saved.caseId)).length) fail('restore_mismatch');
       caseId = saved.caseId; position = saved.position;

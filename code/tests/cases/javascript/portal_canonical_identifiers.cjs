@@ -45,7 +45,7 @@ test('configured aliases never redirect native storage or migrate old content', 
   assert.equal(get.call(w.sessionStorage,aliases.live_tour_session),'OLD SESSION BODY');
   assert.deepEqual(JSON.parse(get.call(w.localStorage,'tfi.portal.pageState.v1.operator.home')),{text:'CURRENT BODY'});
 });
-test('schema validation is exact regardless of supplied old prefixes and malformed mappings', t => {
+test('browser identities survive malformed deployment mappings without a format helper', t => {
   for(const compatibility of [{browser_identifiers:aliases,format_namespaces:['archive.']},null,
     {browser_identifiers:[],format_namespaces:'archive.'}]) {
     const w=fixture(t,compatibility);
@@ -56,12 +56,7 @@ test('schema validation is exact regardless of supplied old prefixes and malform
     assert(Object.isFrozen(api));
     assert.equal(api.identifier('theme'),'tfi.portal.theme');
     assert.throws(()=>api.identifier('private_token'),/Unknown browser identifier/);
-    for(const suffix of ['resource-portal-routes.v1','hatg-primitive-definitions.v1','portal-live-tour.v1']) {
-      assert.equal(api.schemaMatches('tfi.'+suffix,'tfi.'+suffix),true);
-      assert.equal(api.schemaMatches('archive.'+suffix,'tfi.'+suffix),false);
-      assert.equal(api.schemaMatches('tfi.'+suffix+'.extra','tfi.'+suffix),false);
-      assert.equal(api.schemaMatches(null,'tfi.'+suffix),false);
-    }
+    assert.equal(api.schemaMatches, undefined);
   }
 });
 test('refresh channels and locks use canonical identifiers even with external old mappings', async t => {

@@ -44,7 +44,7 @@ export function createProviderCatalogWorkbench(root,{subject,content,ports={},si
   function getViewState(){return destroyed?null:{schema:'provider-catalog-view.v1',batchKey:content.batchKey,objectId,activeMechanismId:simulation.mechanism.id,
     views:[...simulations].map(([id,sim])=>({id,state:sim.getViewState()})),scrollTop:shown?host.scrollTop:savedScroll,focusAction,sourcesOpen};}
   function restoreViewState(saved){
-    if(destroyed||saved?.schema!=='provider-catalog-view.v1'||saved.batchKey!==content.batchKey||saved.objectId!==objectId||!simulations.has(saved.activeMechanismId)||!Array.isArray(saved.views)||saved.views.length!==simulations.size||!Number.isFinite(saved.scrollTop)||saved.scrollTop<0||typeof saved.sourcesOpen!=='boolean')return false;
+    if(destroyed||!saved || saved.batchKey!==content.batchKey||saved.objectId!==objectId||!simulations.has(saved.activeMechanismId)||!Array.isArray(saved.views)||saved.views.length!==simulations.size||!Number.isFinite(saved.scrollTop)||saved.scrollTop<0||typeof saved.sourcesOpen!=='boolean')return false;
     const staged=new Map();
     for(const view of saved.views){if(!simulations.has(view.id)||staged.has(view.id))return false;const sim=createProviderCatalogSimulation({...content,mechanism:simulations.get(view.id).mechanism});if(!sim.restoreViewState(view.state))return false;staged.set(view.id,sim);}
     for(const [id,sim]of staged)simulations.set(id,sim);simulation=simulations.get(saved.activeMechanismId);sourcesOpen=saved.sourcesOpen;focusAction=typeof saved.focusAction==='string'?saved.focusAction:null;savedScroll=saved.scrollTop;

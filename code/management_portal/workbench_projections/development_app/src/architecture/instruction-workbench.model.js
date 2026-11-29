@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 import {lessons, categoryNotes} from './instruction-workbench.content.js';
 import { REPOSITORY } from '../shared/current-sources.js';
 
@@ -6,7 +5,7 @@ export const CONTENT_SCHEMA = 'tfi.hatg-instruction-workbench.v1';
 const clone = value => JSON.parse(JSON.stringify(value));
 const ownerTitles = {web: 'Portal Web', lineage: 'SocietyService', resource: 'ResourceService', execution: 'ExecutionService', entry: '入口本地'};
 export function readContent(content) {
-  if (!schemaMatches(content?.schema, CONTENT_SCHEMA) || !Array.isArray(content.catalog?.instructions) || !content.catalog?.schemas
+  if (!Array.isArray(content?.catalog?.instructions) || !content.catalog?.schemas
     || !content.provenance?.catalog_ref) throw new Error('指令目录不完整');
   const data = clone(content), names = new Set(), categories = new Map();
   if (!data.catalog.instructions.length) throw new Error('指令目录为空');

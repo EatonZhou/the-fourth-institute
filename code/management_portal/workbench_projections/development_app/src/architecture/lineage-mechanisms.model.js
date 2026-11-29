@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 // Interpret the fact owner's declared transition semantics. No runtime requests.
 const clone = value => structuredClone(value);
 export function condition(rule, state) {
@@ -183,7 +182,7 @@ export function createLineageSimulation(input) {
   }
   if (m.id === 'mechanism.lineage.packet-operators') {
     const graph = m.teaching_graph;
-    if (!schemaMatches(graph?.schema, 'tfi.lineage-packet-teaching-graph.v1') || graph.mode !== 'simulated' || graph.id_scope !== 'mechanism_local_only') fail('teaching_graph_invalid');
+    if (graph?.mode !== 'simulated' || graph.id_scope !== 'mechanism_local_only') fail('teaching_graph_invalid');
     const nodes=index(graph.nodes,'teaching_nodes'), wires=index(graph.wires,'teaching_wires');
     sources(graph.evidence_ids);
     for (const n of nodes.values()) if (n.owner_object_id !== m.owner_id) fail('teaching_owner_invalid');

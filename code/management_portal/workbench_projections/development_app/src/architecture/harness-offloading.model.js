@@ -112,7 +112,7 @@ export function createHarnessOffloadingSimulation(input) {
     chooseCase(id){if(!cases.has(id))return false;caseId=id;cursor=0;return true;},
     advance(){if(!getScene().next)return false;cursor++;return true;},back(){if(!cursor)return false;cursor--;return true;},reset(){cursor=0;},
     getViewState:()=>({schema:'harness-offloading-simulation.v1',batchKey:content.batchKey,mechanismId:m.id,caseId,cursor}),
-    restoreViewState(v){if(v?.schema!=='harness-offloading-simulation.v1'||v.batchKey!==content.batchKey||v.mechanismId!==m.id||!cases.has(v.caseId)
+    restoreViewState(v){if(!v || v.batchKey!==content.batchKey||v.mechanismId!==m.id||!cases.has(v.caseId)
       ||!Number.isSafeInteger(v.cursor)||v.cursor<0||v.cursor>cases.get(v.caseId).path.length)return false;caseId=v.caseId;cursor=v.cursor;return true;},
   };
 }

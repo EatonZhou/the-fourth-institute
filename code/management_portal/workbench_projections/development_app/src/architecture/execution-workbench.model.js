@@ -1,4 +1,3 @@
-import { schemaMatches } from '../shared/format-tags.js';
 // The Execution adapter interprets only an authorized execution.lifecycle.v1
 // mechanism. It does not create execution requests or infer paths from diagrams.
 const copy = value => structuredClone(value);
@@ -190,7 +189,7 @@ export function createExecutionSimulation(input) {
     },
     restore(saved) {
       caseId = cases.keys().next().value; count = 0;
-      if (!saved || !schemaMatches(saved.schema, 'tfi.execution-workbench-state.v1')
+      if (!saved
         || saved.batchKey !== content.batchKey || saved.mechanismId !== mechanism.id
         || saved.adapter !== mechanism.adapter) fail('restore_batch_mismatch');
       const scenario = cases.get(saved.caseId);

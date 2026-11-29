@@ -119,7 +119,7 @@ export function createSchedulingSimulation(content) {
     selectCase(id) { if (!cases.has(id)) fail('unknown case'); caseId = id; count = 0; return getScene(); },
     getViewState: () => ({schema: 'scheduling-view.v1', batchKey: safe.batchKey, mechanismId: m.id, caseId, count}),
     restore(value) {
-      if (value?.schema !== 'scheduling-view.v1' || value.batchKey !== safe.batchKey || value.mechanismId !== m.id
+      if (!value || value.batchKey !== safe.batchKey || value.mechanismId !== m.id
         || !cases.has(value.caseId) || !Number.isSafeInteger(value.count) || value.count < 0 || value.count > cases.get(value.caseId).path.length) fail('incompatible saved view');
       // Reconstruct from the authorized inputs/path; never trust a persisted state object.
       replay(cases.get(value.caseId), value.count); caseId = value.caseId; count = value.count; return getScene();

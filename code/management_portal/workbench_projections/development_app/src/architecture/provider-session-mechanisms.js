@@ -133,7 +133,7 @@ export function createProviderSessionWorkbench(root, {subject, content, ports = 
       simulations:[...simulations].map(([id, sim]) => ({id, state:sim.getViewState()})), scrollTop:shown ? host.scrollTop : savedScroll, focusKey, sourcesOpen};
   }
   function restoreViewState(saved) {
-    if (destroyed || saved?.schema !== 'provider-session-workbench.v1' || saved.batchKey !== content.batchKey || saved.objectId !== objectId || !simulations.has(saved.activeMechanismId) || !Array.isArray(saved.simulations) || saved.simulations.length !== simulations.size || !Number.isFinite(saved.scrollTop) || saved.scrollTop < 0 || typeof saved.sourcesOpen !== 'boolean') return false;
+    if (destroyed || !saved || saved.batchKey !== content.batchKey || saved.objectId !== objectId || !simulations.has(saved.activeMechanismId) || !Array.isArray(saved.simulations) || saved.simulations.length !== simulations.size || !Number.isFinite(saved.scrollTop) || saved.scrollTop < 0 || typeof saved.sourcesOpen !== 'boolean') return false;
     const staged = new Map();
     for (const item of saved.simulations) {
       if (!simulations.has(item.id) || staged.has(item.id)) return false;
