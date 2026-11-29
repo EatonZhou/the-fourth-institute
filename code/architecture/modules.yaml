@@ -821,7 +821,6 @@ modules:
       - "management_portal/society_service/resident_settings_contract.py"
       - "management_portal/society_service/resident_reporting.py"
       - "management_portal/society_service/resident_reporting_policy.py"
-      - "scripts/migrate_resident_reporting.py"
       - "management_portal/society_service/resident_state.py"
       - "management_portal/society_service/resident_storage.py"
       - "management_portal/society_service/resident_store.py"
