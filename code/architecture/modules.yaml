@@ -1445,6 +1445,7 @@ modules:
     designs:
       - "decision_5c62deb8253a"
       - "decision_fd760e898f9a"
+      - "decision_21c09c81ae3e"
     instruction_owners: []
     title: "Agent Harness"
     layer: "service"
