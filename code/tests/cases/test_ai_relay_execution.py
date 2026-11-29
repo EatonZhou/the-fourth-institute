@@ -1,7 +1,13 @@
 """Relay TCP -> Execution RPC -> Worker -> real local HTTP upstream.
 
 :importance: P1
+
+
+:module: execution.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from tests.cases.execution_test_support import run_worker_once
 
 import json
@@ -49,7 +55,7 @@ def test_relay_executes_each_request_with_its_own_model_and_messages(tmp_path, m
     })
     register_relay_resources(*({"id": name, "provider": "relay_test", "model": name} for name in ("first", "second")))
     scheduler, server, service_thread, client, service = _stack(tmp_path)
-    monkeypatch.setenv("PORTAL_EXECUTION_SERVICE_SOCKET", str(tmp_path / "execution-service.sock"))
+    configure_socket('execution', str(tmp_path / 'execution-service.sock'))
     runtime = ExecutionRuntime(state_root=tmp_path / "execution-state")
     worker = ExecutionWorker(build_id="test-build", worker_id="relay-worker", runtime=runtime,
         scheduler=SchedulerClient(worker_id="relay-worker", build_id="test-build",

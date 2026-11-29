@@ -73,7 +73,7 @@ def definitions(root, target):
 
 
 def require_stopped(root, target):
-    from scripts.tfi_windows_user_services import process_stamp, read_record
+    from management_common.tfi_windows_user_services import process_stamp, read_record
     definitions(root, target)
     # Includes dynamically registered Provider supervisors, not just core units.
     for path in (root / 'runtime').glob('*.process.json'):
@@ -91,7 +91,7 @@ def require_stopped(root, target):
 
 def plan(instance):
     from scripts.migrate_instance_units import Replacement
-    from scripts.instance_service_definitions import render, missing_launchers
+    from management_common.instance_service_definitions import render, missing_launchers
     target = json.loads((instance.root / 'config/target.json').read_text(encoding='utf-8'))
     old = definitions(instance.root, target)
     if {component for _, _, component in old} != set(instance.document['services']['components']):
@@ -107,7 +107,7 @@ def plan(instance):
 
 
 def apply(replacements):
-    from scripts.tfi_windows_user_services import read_record, write_record, remove_record
+    from management_common.tfi_windows_user_services import read_record, write_record, remove_record
     applied = []
     try:
         for item in replacements:
@@ -127,7 +127,7 @@ def apply(replacements):
 
 
 def rollback(replacements):
-    from scripts.tfi_windows_user_services import write_record, remove_record
+    from management_common.tfi_windows_user_services import write_record, remove_record
     for item in reversed(replacements):
         if item.previous is None:
             remove_record(item.path)
@@ -137,8 +137,8 @@ def rollback(replacements):
 
 def require_offline(instance, *, running=()):
     """Check manifest-owned services and all retained process identities."""
-    from scripts.instance_services import controller
-    from scripts.tfi_windows_user_services import process_stamp, read_record
+    from management_common.instance_services import controller
+    from management_common.tfi_windows_user_services import process_stamp, read_record
     control = controller(instance)
     allowed = set(running)
     pids = {}

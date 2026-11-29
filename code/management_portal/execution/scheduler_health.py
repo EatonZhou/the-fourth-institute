@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import epoch_seconds, iso_time
 from management_common.json_columns import json_value
 
@@ -45,10 +46,10 @@ class SchedulerHealth:
                 ).fetchall()
             }
             unacknowledged_terminal = connection.execute(
-                """
+                f"""
                 SELECT COUNT(*) AS count, MIN(updated_at) AS oldest_updated_at
                 FROM executions
-                WHERE status IN ('completed', 'failed', 'cancelled')
+                WHERE status IN {TERMINAL_STATUS_SQL}
                   AND acknowledged_at IS NULL
                 """
             ).fetchone()

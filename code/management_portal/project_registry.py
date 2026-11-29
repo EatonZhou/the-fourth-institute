@@ -5,10 +5,10 @@ The Project document and the knowledge-tags singleton share the registry lock.
 persisted copy.
 """
 from __future__ import annotations
+from management_common.canonical_json import canonical_json_digest
 from management_common.portal_paths import path as portal_path
 
 import copy
-import hashlib
 import json
 import re
 import threading
@@ -194,8 +194,7 @@ class TagsChanged(Exception):
 
 def tags_version(tags: list[dict[str, Any]]) -> str:
     """A content token of the tag list: only tag changes move it."""
-    encoded = json.dumps(tags, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+    return canonical_json_digest(tags)[:16]
 
 
 def _tag_document(tags: object) -> dict[str, Any]:

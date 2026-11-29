@@ -3,6 +3,9 @@
 :module: operations.test-framework
 :design: decision_c953eab654cd
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from management_portal.test_framework import slots
 from management_portal.test_framework.records import RunRecords
 from management_portal.test_framework.tau_campaign import TauCampaignExecutor
@@ -11,7 +14,7 @@ from tests.cases.instance_test_support import select_instance
 
 def test_tau_runs_while_local_test_capacity_is_full(tmp_path, monkeypatch):
     select_instance(monkeypatch, tmp_path / 'instance')
-    monkeypatch.setenv('PORTAL_TEST_MAX_CONCURRENCY', '1')
+    configure_option('PORTAL_TEST_MAX_CONCURRENCY', '1')
     records = RunRecords(tmp_path / 'runs.json')
     group = {'group_id': 'module:example', 'module_id': 'example'}
     rid = records.create({'selected': [], 'execution': {'groups': [group]}}, 'actor')['run_id']

@@ -1,6 +1,9 @@
 """
 :module: resource.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
@@ -190,11 +193,11 @@ def test_signed_resource_rpc_carries_scope_across_request_threads(tmp_path, monk
             assert current_lifecycle() == ''
             return super().sync_collaboration_resources(resources, domain_identity=domain_identity)
 
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_runtime(component='resource' if str('1') == '1' else '')
     key = tmp_path / 'rpc-key'
     key.write_bytes(b'test-resource-lifecycle-rpc-key-32-bytes')
     key.chmod(0o600)
-    monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(key))
+    configure_runtime(signing_key_path=Path(str(key)))
     socket = tmp_path / 'resources.sock'
     server = ResourceServiceServer(socket, service=AllocatingService(), publisher=FakePublisher())
     thread = Thread(target=server.serve_forever, daemon=True)
@@ -344,9 +347,9 @@ def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, mo
     registry = get_resource_type_registry()
     existing_path = tmp_path / 'existing'; existing_path.mkdir()
     existing = get_workspace_store().for_path(str(existing_path), new_id=lambda: registry.new_id('workspace'))
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_runtime(component='resource' if str('1') == '1' else '')
     key = tmp_path / 'rpc-key'; key.write_bytes(b'workspace-lifecycle-signing-key-32'); key.chmod(0o600)
-    monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(key))
+    configure_runtime(signing_key_path=Path(str(key)))
     socket = tmp_path / 'resources.sock'
     server = ResourceServiceServer(socket, service=ResourceService(identity=registry), publisher=FakePublisher())
     thread = Thread(target=server.serve_forever, daemon=True); thread.start()

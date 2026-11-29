@@ -7,15 +7,15 @@ otherwise over the owner's ``instruction.execute`` socket.  Reading the
 instruction catalog is answered by the entry itself; an execution record is
 read from the service whose mark is in the instruction ID.
 
-``PORTAL_ISA_ROUTING=socket`` is set for deployed Portal processes.  The
+The launcher selects socket routing for deployed Portal processes.  The
 default ``local`` builds every owner's kernel in this process, which is what
 tests and one-off scripts use.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import importlib
 import logging
-import os
 import threading
 from typing import Any, Iterator, Mapping
 
@@ -50,7 +50,7 @@ _BUILD_LOCK = threading.Lock()
 
 
 def routing_mode() -> str:
-    return str(os.getenv("PORTAL_ISA_ROUTING") or "local").strip().lower()
+    return configuration().isa_routing
 
 
 def build_kernel(owner: str) -> InstructionKernel:

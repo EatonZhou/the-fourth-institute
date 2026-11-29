@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
+from management_common.clock import utc_now_iso
 from management_common.file_lock import lock_stream
 from management_common.projection_receipts import project_committed
 from management_portal.shared_state import atomic_replace_text as _write_text
@@ -65,7 +66,7 @@ def read_cache_diagnostics() -> dict:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return utc_now_iso(clock=datetime)
 
 
 def _lineage_dir(lineage_id: str) -> Path:
@@ -497,7 +498,11 @@ def _normalize_lineage_shape(
         payload["function_blocks"] = _clone_json(blocks)
         if not isinstance(payload.get("program"), dict):
             payload["program"] = _clone_json(previous.get("program") or {})
-        body = {"lineage_id": previous.get("lineage_id"), "program": payload["program"]}
+        body = {
+            "lineage_id": previous.get("lineage_id"),
+            "program": payload["program"],
+            "function_blocks": payload["function_blocks"],
+        }
         for block in payload["function_blocks"]:
             family = block.get("family")
             if family is None:

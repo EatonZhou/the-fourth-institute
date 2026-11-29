@@ -9,7 +9,7 @@ from management_common.code_environment import runtime_python
 
 
 def service_controller():
-    from scripts.portal_service_control import ServiceControl
+    from management_common.portal_service_control import ServiceControl
     return ServiceControl(platform="linux")
 
 
@@ -56,7 +56,7 @@ def manifest_unit_text(instance, component):
     arguments = [str(runtime_python(code)), '-m', 'management_portal.service_runtime',
                  '--component', component]
     exec_start = " ".join(json.dumps(x, ensure_ascii=False).replace('%', '%%').replace('$', '$$') for x in arguments)
-    from scripts.instance_service_definitions import dependencies
+    from management_common.instance_service_definitions import dependencies
     after = " ".join(instance.service_name(c) + '.service' for c in dependencies(instance, component))
     working_directory = str(code).replace('%', '%%')
     # NATS 2.10 treats SIGTERM as failure; SIGINT is its clean shutdown path.

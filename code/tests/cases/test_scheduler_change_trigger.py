@@ -1,6 +1,11 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
-import os
 
 import psycopg
 
@@ -15,7 +20,7 @@ def test_shared_scheduler_trigger_handles_all_row_shapes_and_suppresses_only_wor
     scheduler = scheduler_module.Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     request = ExecutionRequest.new(actor="trigger-test", prompt="test", provider="test-api",
                                    service_type="chat_completion", operation="generate")
-    with psycopg.connect(os.environ["PORTAL_DATABASE_URL"], autocommit=True) as listener:
+    with psycopg.connect(configuration().database_url, autocommit=True) as listener:
         listener.execute("LISTEN " + channel)
         scheduler.submit(request)
         assert next(listener.notifies(timeout=1, stop_after=1), None) is not None

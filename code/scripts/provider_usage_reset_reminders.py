@@ -11,6 +11,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from management_common.canonical_json import canonical_json_digest
 
 
 def expiring_cards(accounts, *, now):
@@ -58,7 +59,7 @@ def notify_expiring_resets(call, accounts, *, now=None):
     # do not turn repeated reports into new messages. Per-user IDs let newly
     # added administrators receive the notice without resending to everyone.
     identity = [{k: r[k] for k in ('provider', 'account_id', 'card_id', 'expires_at')} for r in cards]
-    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
+    digest = canonical_json_digest(identity, ensure_ascii=True, compact=False)[:24]
     day = now.astimezone(timezone.utc).date().isoformat()
     created = 0
     for username in admins:

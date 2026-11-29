@@ -1,15 +1,13 @@
 """Plan preserving session operations without running a model or rebinding."""
 from __future__ import annotations
 
-import hashlib
-import json
 
+from management_common.canonical_json import canonical_json_digest
 from .domain_ports import execution_port
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                                     separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return canonical_json_digest(value, allow_nan=False)
 
 
 def configuration_version(record):

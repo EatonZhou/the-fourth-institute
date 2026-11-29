@@ -1,4 +1,7 @@
-"""Native definitions and Telepus lifecycle, using an isolated launchd model."""
+"""Native definitions and Telepus lifecycle, using an isolated launchd model.
+
+:module: operations.runtime
+"""
 import plistlib
 import subprocess
 
@@ -7,8 +10,8 @@ import pytest
 from management_common.instance_manifest import load
 from management_common.operation_errors import OperationError
 from management_portal.telepus.runtime import TelepusRuntime, COMPONENTS, WEIXIN_COMPONENTS
-from scripts import instance_services, tfi_release_platform_macos as macos
-from scripts.portal_service_control import ServiceControl
+from management_common import instance_services, tfi_release_platform_macos as macos
+from management_common.portal_service_control import ServiceControl
 from tests.cases.instance_test_support import write_instance
 
 

@@ -2,12 +2,17 @@
 
 Site settings and the environment cannot point them elsewhere; the settings that
 remain under ``deployment.auth`` are the cookie name and the public origin.
+
+
+:module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import ast
 import hashlib
 import hmac
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -129,9 +134,9 @@ def test_origin_unconfigured_then_site_then_environment(isolated, monkeypatch):
     write_site(root, {'public_origin': 'https://site.example.invalid/'})
     mail = PortalSmtpMailer.from_environment()
     assert mail.public_origin == 'https://site.example.invalid' and mail.configured
-    monkeypatch.setenv('PORTAL_PUBLIC_ORIGIN', 'https://env.example.invalid')
+    configure_option('PORTAL_PUBLIC_ORIGIN', 'https://env.example.invalid')
     assert PortalSmtpMailer.from_environment().public_origin == 'https://env.example.invalid'
-    monkeypatch.setenv('PORTAL_PUBLIC_ORIGIN', '')
+    configure_option('PORTAL_PUBLIC_ORIGIN', '')
     mail = PortalSmtpMailer.from_environment()
     assert mail.public_origin == '' and not mail.configured
 

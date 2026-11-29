@@ -9,8 +9,8 @@ import json
 import pytest
 
 from management_common.instance_manifest import load
-from scripts import instance_services as services
-from scripts.instance_service_definitions import render
+from management_common import instance_services as services
+from management_common.instance_service_definitions import render
 from tests.cases.instance_test_support import write_instance
 
 
@@ -21,7 +21,7 @@ def instance(tmp_path, monkeypatch):
     directory.mkdir()
     for name, content in render(selected, 'linux').items():
         (directory / name).write_text(content)
-    from scripts import tfi_release_platform_linux as linux
+    from management_common import tfi_release_platform_linux as linux
 
     def register(directory, units):
         calls.append(('register', tuple(sorted(units))))
@@ -269,7 +269,7 @@ def test_macos_loaded_job_must_come_from_the_instance_plist(instance, monkeypatc
 def test_declared_inventory_preserves_accounts_aliases_external_programs():
     from types import SimpleNamespace
     from management_common import service_components as catalog
-    from scripts.instance_service_definitions import components, dependencies, missing_launchers
+    from management_common.instance_service_definitions import components, dependencies, missing_launchers
     names = [*catalog.CORE_COMPONENTS, 'dev-web', 'gateway', 'claude', 'kimi',
              'kimi-account@one', 'codex-app-server@two', 'external-job']
     instance = SimpleNamespace(document={'services': {'components': names}},

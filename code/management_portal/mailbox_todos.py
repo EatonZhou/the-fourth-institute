@@ -1,13 +1,15 @@
 """User-owned Todo resources; the existing table is the sole storage owner."""
 from __future__ import annotations
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 import hashlib
 import json
-import os
 import re
 import uuid
 from datetime import date as Date, datetime, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo
+from management_common.clock import utc_now_iso_auto as _now
 from management_common.domain_database import DomainDatabase
 from management_common.database_time import iso_time
 from management_common.principal import actor_principal, validate_user_id
@@ -51,7 +53,7 @@ def _database(dsn, namespace):
 
 
 def database():
-    return _database(os.getenv("PORTAL_DATABASE_URL"), os.getenv("PORTAL_DATABASE_NAMESPACE"))
+    return _database(portal_database_url(), configuration().database_namespace)
 
 
 def _identity(value):
@@ -100,10 +102,6 @@ def _date(value):
         except ValueError:
             pass
     raise ValueError("待办日期须为 YYYY-MM-DD")
-
-
-def _now():
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _body(row):

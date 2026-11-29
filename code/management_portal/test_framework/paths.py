@@ -1,6 +1,6 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 import re
 from pathlib import Path
 
@@ -12,7 +12,7 @@ def instance_name() -> str:
     return re.sub(
         r"[^A-Za-z0-9_.-]+",
         "-",
-        os.getenv("PORTAL_DEPLOYMENT", "dev"),
+        configuration().deployment,
     ) or "dev"
 
 

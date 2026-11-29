@@ -19,7 +19,8 @@ import zipfile
 from management_common.installation_progress import PREFIX, relay_log_progress
 from scripts import tfi_release_native_dependencies as native
 from scripts import tfi_windows_launcher as launcher
-from scripts.windows.build import bundle_native_dependencies
+from management_common import native_download
+from scripts.desktop_package import bundle_native_dependencies
 
 
 class Response:
@@ -58,8 +59,8 @@ class NativeDownloads(unittest.TestCase):
             target = Path(tmp) / "artifact"
             responses = [Response([b"abc", TimeoutError("read timeout")], headers={"Content-Length": "8"}),
                          Response([b"defgh"], status=206, headers={"Content-Range": "bytes 3-7/8"})]
-            with patch.object(native, "urlopen", side_effect=responses) as opened, \
-                    patch.object(native.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(native_download, "urlopen", side_effect=responses) as opened, \
+                    patch.object(native_download.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(native.download(self.entry(content), target), target)
             self.assertEqual(opened.call_args_list[1].args[0].get_header("Range"), "bytes=3-")
             self.assertEqual(target.read_bytes(), content)
@@ -70,13 +71,13 @@ class NativeDownloads(unittest.TestCase):
         content = b"abcde"
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "artifact"
-            with patch.object(native, "urlopen", return_value=Response([b"ab", TimeoutError()])), \
+            with patch.object(native_download, "urlopen", return_value=Response([b"ab", TimeoutError()])), \
                     contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError, "NATS.*已保留.*重试"):
                     native.download(self.entry(content), target, attempts=1)
             self.assertFalse(target.exists())
             self.assertEqual(target.with_name("artifact.part").read_bytes(), b"ab")
-            with patch.object(native, "urlopen", return_value=Response(
+            with patch.object(native_download, "urlopen", return_value=Response(
                     [b"cde"], status=206, headers={"Content-Range": "bytes 2-4/5"})), \
                     contextlib.redirect_stderr(io.StringIO()):
                 native.download(self.entry(content), target)
@@ -87,7 +88,7 @@ class NativeDownloads(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "artifact"
             target.with_name("artifact.part").write_bytes(b"ab")
-            with patch.object(native, "urlopen", return_value=Response([b"abc"])), \
+            with patch.object(native_download, "urlopen", return_value=Response([b"abc"])), \
                     contextlib.redirect_stderr(io.StringIO()):
                 native.download(self.entry(b"abc"), target)
             self.assertEqual(target.read_bytes(), b"abc")
@@ -97,7 +98,7 @@ class NativeDownloads(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "artifact"
             target.write_bytes(b"abc")
-            with patch.object(native, "urlopen", side_effect=AssertionError("Unexpected network")), \
+            with patch.object(native_download, "urlopen", side_effect=AssertionError("Unexpected network")), \
                     contextlib.redirect_stderr(io.StringIO()):
                 native.download(self.entry(b"abc"), target)
                 target.write_bytes(b"bad")
@@ -109,12 +110,12 @@ class NativeDownloads(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "artifact"
             target.with_name("artifact.part").write_bytes(b"ab")
-            with patch.object(native, "urlopen", return_value=Response(
+            with patch.object(native_download, "urlopen", return_value=Response(
                     [b"c"], status=206, headers={"Content-Range": "bytes 1-1/3"})), \
                     contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(ValueError, "resume response"):
                     native.download(self.entry(b"abc"), target)
-            with patch.object(native, "urlopen", return_value=Response([b"bad"])), \
+            with patch.object(native_download, "urlopen", return_value=Response([b"bad"])), \
                     contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                     native.download(self.entry(b"abc"), target)
@@ -125,10 +126,10 @@ class NativeDownloads(unittest.TestCase):
         """响应声明未传完即结束时，保留内容并续传。"""
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "artifact"
-            with patch.object(native, "urlopen", side_effect=[
+            with patch.object(native_download, "urlopen", side_effect=[
                     Response([b"ab"], headers={"Content-Length": "3"}),
                     Response([b"c"], status=206, headers={"Content-Range": "bytes 2-2/3"})]), \
-                    patch.object(native.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
+                    patch.object(native_download.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
                 native.download(self.entry(b"abc"), target)
             self.assertEqual(target.read_bytes(), b"abc")
 
@@ -196,7 +197,7 @@ class NativeDownloads(unittest.TestCase):
                 windows_steps.append(("msvc_runtime", directory.parent.name.split("-")[0]))
                 return {"version": "fixture"}
             host = {"platform": "windows", "architecture": "x86_64"}
-            with patch.object(native, "urlopen", side_effect=AssertionError("Unexpected network")), \
+            with patch.object(native_download, "urlopen", side_effect=AssertionError("Unexpected network")), \
                     patch.object(native, "identify_host", return_value=host), \
                     patch("management_common.distribution_targets.identify_host", return_value=host), \
                     patch.object(native, "verify", return_value={"fixture": "1"}), \

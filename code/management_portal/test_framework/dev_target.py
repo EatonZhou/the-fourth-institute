@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import threading
@@ -88,7 +87,7 @@ class VerifiedDevTarget:
 
 def test_target_file() -> Path:
     from management_portal.test_framework.paths import state_root
-    return Path(os.environ.get("PORTAL_TEST_TARGET_FILE") or state_root() / "target.json").expanduser()
+    return state_root() / "target.json"
 
 
 def resolve_test_target(target_file: Path | None = None) -> PortalDeployment:
@@ -226,7 +225,7 @@ class DevTargetVerifier:
         self.http_get = http_get
         self.build_id = build_id
 
-    def verify(self, storage_state: Path) -> VerifiedDevTarget:
+    def verify(self, storage_state: Path, *, require_expected_build: bool = True) -> VerifiedDevTarget:
         expected_identity = test_identity()
         deployment = resolve_unique_dev(self.registry_path)
         expected_build = self.build_id(self.source_root) if self.build_id else expected_build_id(deployment,self.source_root)
@@ -236,7 +235,7 @@ class DevTargetVerifier:
             identity = (state.st_dev, state.st_ino, state.st_mtime_ns, state.st_size)
         except OSError:
             identity = None  # The normal verifier supplies the diagnostic.
-        key = (deployment.origin, deployment.deployment_id, expected_build,
+        key = (deployment.origin, deployment.deployment_id, expected_build, require_expected_build,
                str(storage_state.resolve()), identity, expected_identity, self.http_get)
         with _PREFLIGHT_LOCK:
             pending = _PREFLIGHTS.get(key)
@@ -246,7 +245,10 @@ class DevTargetVerifier:
         if not owner:
             return pending.result()
         try:
-            result = self._verify(storage_state, deployment, expected_build, expected_identity)
+            result = self._verify(
+                storage_state, deployment, expected_build, expected_identity,
+                require_expected_build=require_expected_build,
+            )
         except BaseException as exc:
             pending.set_exception(exc)
             raise
@@ -258,7 +260,8 @@ class DevTargetVerifier:
                 del _PREFLIGHTS[key]
 
     def _verify(self, storage_state: Path, deployment: PortalDeployment,
-                expected_build: str, expected_identity: tuple[str, str | None]) -> VerifiedDevTarget:
+                expected_build: str, expected_identity: tuple[str, str | None], *,
+                require_expected_build: bool) -> VerifiedDevTarget:
         observed: dict[str, str] = {
             "deployment": deployment.deployment_id,
             "expected_build_id": expected_build,
@@ -287,7 +290,9 @@ class DevTargetVerifier:
             raise DevTargetError(
                 "所选测试实例 没有运行已激活的 实例构建。", details=observed
             )
-        if actual_build != expected_build:
+        # Postflight observes the running build. The checkout can move without
+        # activating it, while the authenticated session must still match health.
+        if require_expected_build and actual_build != expected_build:
             raise DevBuildMismatch(
                 "所选测试实例 没有运行已激活的 实例构建。", details=observed
             )

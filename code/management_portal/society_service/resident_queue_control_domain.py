@@ -5,6 +5,7 @@ cancel, merge into one Mailbox group and split a group back."""
 from __future__ import annotations
 import copy
 from typing import Any, Iterable
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
 from . import (
     family_facade,
@@ -61,7 +62,7 @@ def cancel_reassignment_input(facade_id: str, request_id: str, holder_id: str, h
     _, (resident_id, message_id) = family_facade.relay_holder(holder_id, holder_message_id)
     input_state = repository.input_state(resident_id, message_id)
     status = input_state.get("state")
-    if status in {"completed", "failed", "cancelled"}:
+    if status in TERMINAL_STATUSES:
         return {"already_terminal": True, "input_state": input_state}
     message = repository.message(holder_id, holder_message_id)
     if (not message or message.get("author_id") != original["author_id"]

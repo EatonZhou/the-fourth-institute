@@ -3,10 +3,12 @@
 :module: operations.test-framework
 :profiles: local.fixture
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -32,7 +34,7 @@ def test_run_index_checks_structure_and_leaves_file_untouched(tmp_path):
 
 def test_actor_and_state_follow_the_selected_instance(tmp_path, monkeypatch):
     """Test identity comes from the instance's site settings; directories come from its manifest."""
-    monkeypatch.setenv("PORTAL_DEPLOYMENT", "dev")
+    configure_runtime(web_deployment='dev')
     root = select_instance(monkeypatch, tmp_path / "instance",
                            site={"deployment": {"test_framework": {"actor": "site-operator"}}}).root
     before_site = (root / "site.json").read_bytes()

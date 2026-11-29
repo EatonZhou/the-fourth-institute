@@ -7,9 +7,9 @@ a streaming call gets one line per batch and a final ``end`` line, and the
 subscription stops when the caller closes the connection.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import json
-import os
 import secrets
 import socket
 import threading
@@ -74,10 +74,7 @@ def web_service_socket() -> Path:
     A Web process serves its own deployment. The shared services have none and
     use the Web whose code they run: Dev when the instance has one.
     """
-    from management_common.instance_manifest import current_instance
-    manifest = current_instance()  # cached until the manifest file changes
-    deployment = str(os.getenv("PORTAL_DEPLOYMENT") or "").strip() or ("dev" if "dev" in manifest.deployments else "release")
-    return manifest.deployment_runtime(deployment) / "web-service.sock"
+    return configuration().service_socket('web')
 
 
 def owner_socket(owner: str) -> Path:

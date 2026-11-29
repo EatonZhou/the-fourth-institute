@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now as _default_clock
 from management_common.instance_manifest import load
 
 
@@ -52,10 +53,6 @@ class ResourceBackupUnavailable(ResourceBackupError):
 
 DiskUsage = Callable[[str | os.PathLike[str]], Any]
 Clock = Callable[[], datetime]
-
-
-def _default_clock() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class ResourceBackupBackend:

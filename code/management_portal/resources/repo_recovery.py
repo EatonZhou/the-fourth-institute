@@ -6,6 +6,7 @@ rewrite is performed. Registry changes and the recovery receipt commit together.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest as record_digest
 import hashlib
 import json
 import re
@@ -19,10 +20,6 @@ from .deleted_identity_boundary import reject_deleted
 
 RECOVERIES = "repo_registration_recoveries"
 
-
-def record_digest(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-                                    separators=(",", ":")).encode()).hexdigest()
 
 
 def _absolute(value: Any) -> str:

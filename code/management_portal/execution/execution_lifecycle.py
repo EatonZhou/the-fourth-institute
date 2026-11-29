@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.json_columns import json_value
 from management_common.portal_database import _database_schema
 from management_common.postgres_database import PostgresConnection
@@ -119,7 +120,7 @@ def record_unstarted_handoff(connection: Any, *, agent_id: str, receipt: dict,
 
 
 def scheduler_transition(connection: Any, execution_id: str, event_type: str, at: str) -> None:
-    if event_type not in {"queued", "completed", "failed", "cancelled"}:
+    if event_type not in TERMINAL_STATUSES | {'queued'}:
         return
     # Initialization is strict/versioned and cached by the domain owner.
     from . import agent_data_executions
@@ -159,7 +160,7 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         return
     if row["status"] != event_type:
         raise ValueError("Scheduler outcome does not match its committed state")
-    if current["status"] in {"completed", "failed", "cancelled"}:
+    if current["status"] in TERMINAL_STATUSES:
         if current["status"] != event_type:
             raise ValueError("Scheduler cannot replace a terminal Execution outcome")
         return

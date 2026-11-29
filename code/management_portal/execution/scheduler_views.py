@@ -136,7 +136,7 @@ class SchedulerViews:
                 **{key: recovery[key] if type(recovery.get(key)) is bool else 'unknown'
                    for key in ('provider_started', 'provider_completed', 'resumable', 'turn_id_recorded', 'abandoned')},
                 'provider_recovery_state': {'phase': phase if phase in ('prompt_sent', 'completed', 'ready_to_continue') else 'unknown'},
-                'abandoned_status': abandoned_status if abandoned_status in ('completed', 'failed', 'cancelled') else 'unknown',
+                'abandoned_status': abandoned_status if abandoned_status in TERMINAL_STATUSES else 'unknown',
             },
             'native_turn_state': 'unknown',
         }

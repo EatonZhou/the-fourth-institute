@@ -1,8 +1,14 @@
 """
 :importance: P1
 :aspects: functional, behavior
+
+
+:module: resident.identity
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import resident_catalog
 
@@ -10,7 +16,6 @@ import socket
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -36,8 +41,10 @@ from management_portal.execution import codex_runtime_settings
 
 @pytest.fixture
 def registration(isolated_instruction_store, monkeypatch, tmp_path):
+    from tests.cases.directory_fixture_support import install_directory_owners
+    install_directory_owners()
     isolated_instruction_store.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_PROCESS", "0")
+    configure_runtime(component='society' if str('0') == '1' else '')
     monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
     monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: isolated_instruction_store)
     monkeypatch.setattr(resident_registration_domain, "safe_absolute_path", lambda raw: Path(raw).resolve(strict=False))

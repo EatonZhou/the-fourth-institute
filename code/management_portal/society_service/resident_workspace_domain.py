@@ -1,6 +1,7 @@
 """Resident domain responsibilities: workspace."""
 from __future__ import annotations
 from contextlib import contextmanager
+from .errors import WorkspaceBindingPending
 from . import business_fact_views
 
 from . import (
@@ -603,7 +604,7 @@ def _save_resident_workspace_bindings(record: dict[str, Any]) -> str:
     resident_id = str(record["resident_id"])
     operations = resident_record_domain.lifecycle_operations()
     if operations.pending(resident_id):
-        raise ValueError("Resident 生命周期操作正在完成，请稍后重试")
+        raise WorkspaceBindingPending("Resident 生命周期操作正在完成，请稍后重试")
 
     def commit() -> str:
         resident_record_domain.save_resident_record(record)

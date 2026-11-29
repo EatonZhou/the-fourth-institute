@@ -2,6 +2,9 @@
 
 :module: spec.design-governance
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import copy
 import threading
 from types import SimpleNamespace
@@ -78,7 +81,7 @@ def test_workspace_projection_rejects_mixed_batch_before_live_bridge(projection,
 def test_real_signed_socket_reads_typed_workspace_and_rejects_projection_writes(projection, tmp_path, monkeypatch):
     """经签名 socket 可读取 Workspace 存储中的记录，投影写入和签名错误的请求被拒绝"""
     from tests.cases.test_resource_service_process import FakePublisher
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '0')
+    configure_runtime(component='resource' if str('0') == '1' else '')
     get_workspace_store().ensure(W, '/share/retained')
     path = tmp_path / 'workspace.sock'
     key = load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=path))

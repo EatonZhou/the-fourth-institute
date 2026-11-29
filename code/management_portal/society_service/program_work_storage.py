@@ -13,6 +13,7 @@ from collections.abc import MutableMapping
 from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Iterator
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.json_columns import json_text, json_value
 
 
@@ -58,9 +59,9 @@ def prune_delivery_profiles(connection: Any, *, lineage_id: str = "", message_id
     """Delete only profiles whose input is durably terminal, including ordinary Events."""
     clauses = [
         "EXISTS (SELECT 1 FROM conversation_input_states s WHERE s.message_id=p.message_id "
-        "AND s.state IN ('completed','failed','cancelled'))",
+        f"AND s.state IN {TERMINAL_STATUS_SQL})",
         "NOT EXISTS (SELECT 1 FROM conversation_input_states s WHERE s.message_id=p.message_id "
-        "AND s.state NOT IN ('completed','failed','cancelled'))",
+        f"AND s.state NOT IN {TERMINAL_STATUS_SQL})",
     ]
     parameters = []
     if lineage_id:

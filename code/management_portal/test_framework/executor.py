@@ -10,6 +10,7 @@ all groups of its plan concurrently within the host-wide slot budget; a TAU
 Campaign runs its module groups against the real DEV (``tau_campaign``).
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration, launch_environment
 
 import argparse
 import os
@@ -38,12 +39,6 @@ if not isinstance(UNIT_PREFIX, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+-", UNI
 FAILED_STATUSES = {"failed", "error"}
 
 
-# A TAU Campaign reaches Residents through the Portal services exactly as Web does.
-SERVICE_ROUTING = {
-    "PORTAL_ISA_ROUTING": "socket",
-    "PORTAL_SOCIETY_SERVICE_MODE": "client",
-    "PORTAL_RESOURCE_SERVICE_MODE": "client",
-}
 SECRET_NAME = re.compile(r"DATABASE_URL|TOKEN|SECRET|PASSWORD|_KEY\b")
 
 
@@ -64,26 +59,23 @@ def unit_environment(*, tau: bool) -> dict[str, str]:
     environment file, so the URL never appears in a command line.
     """
     environment = {
+        **launch_environment(configuration().manifest, ""),
         "PORTAL_DEPLOYMENT": instance_name(),
         **{
             key: os.environ[key]
-            for key in ("PATH", "PLAYWRIGHT_BROWSERS_PATH", "PORTAL_TEST_STORAGE_STATE", "PORTAL_TEST_MAX_CONCURRENCY",
-                        "PORTAL_INSTANCE_ROOT")
+            for key in ("PATH", "PLAYWRIGHT_BROWSERS_PATH")
             if os.environ.get(key)
         },
     }
+    for key in ("PORTAL_TEST_STORAGE_STATE", "PORTAL_TEST_MAX_CONCURRENCY"):
+        environment[key] = str(configuration().option(key))
     if tau:
         # Browser binaries and the local profile belong to this instance's
         # installation, not to the systemd user manager's default HOME/cache.
         for key in ("HOME",):
             if os.environ.get(key):
                 environment[key] = os.environ[key]
-        environment.update({
-            key: value for key, value in os.environ.items()
-            if key.startswith("PORTAL_") and value and not SECRET_NAME.search(key) and key not in environment
-        })
-        for key, value in SERVICE_ROUTING.items():
-            environment.setdefault(key, value)
+        environment.update(dict(configuration().options))
     return environment
 
 

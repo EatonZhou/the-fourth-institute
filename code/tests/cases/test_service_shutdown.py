@@ -2,9 +2,10 @@
 :module: platform.core
 """
 from __future__ import annotations
-
-import os
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+
 import select
 import signal
 import socket
@@ -147,7 +148,7 @@ def test_shutdown_deadline_includes_executor_exit_and_preserves_durable_work(tmp
     """服务停止期限包含执行器退出且持久任务可恢复"""
     import psycopg
 
-    with psycopg.connect(os.environ["PORTAL_DATABASE_URL"], autocommit=True) as connection:
+    with psycopg.connect(configuration().database_url, autocommit=True) as connection:
         connection.execute("CREATE TABLE shutdown_recovery_probe (id int PRIMARY KEY, state text)")
         connection.execute("INSERT INTO shutdown_recovery_probe VALUES (1, 'pending')")
     script = r'''
@@ -158,7 +159,7 @@ from management_common.service_endpoint import LocalServiceSocketMixin, service_
 from management_portal.society_service.coordinator import LineageCoordinator
 gate = threading.Event()
 def work():
-    with psycopg.connect(os.environ["PORTAL_DATABASE_URL"]) as connection:
+    with psycopg.connect(configuration().database_url) as connection:
         connection.execute("UPDATE shutdown_recovery_probe SET state='uncommitted' WHERE id=1")
         print("working", flush=True)
         gate.wait(120)
@@ -192,7 +193,7 @@ serve_until_stopped(Owner(sys.argv[1], socketserver.StreamRequestHandler))
         # A slow stop shows its threads early, then again at the deadline.
         assert stderr.index("Service shutdown still waiting") < stderr.index("Service shutdown deadline reached")
         assert "gate.wait" in stderr or "in work" in stderr
-        with psycopg.connect(os.environ["PORTAL_DATABASE_URL"], autocommit=True) as connection:
+        with psycopg.connect(configuration().database_url, autocommit=True) as connection:
             assert connection.execute("SELECT state FROM shutdown_recovery_probe").fetchone()[0] == "pending"
             # The replacement process can claim the durable item; the old
             # transaction and its row lock are gone.

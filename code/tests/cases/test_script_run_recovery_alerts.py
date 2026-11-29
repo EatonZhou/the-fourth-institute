@@ -1,13 +1,16 @@
 """Receipt loss releases exclusivity; alerts follow distinct failure episodes.
 
 :design: decision_8b510cbd9c58
+
+
+:module: platform.core
 """
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from scripts import portal_background_jobs as jobs
+from management_common import portal_background_jobs as jobs
 from management_portal.society_service.script_runs import events, runtime, service, store, worker
 
 

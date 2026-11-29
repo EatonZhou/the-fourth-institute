@@ -3,10 +3,12 @@
 :module: execution.providers
 :aspects: functional
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import copy
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -77,7 +79,7 @@ def test_runtime_identity_is_record_owned_and_request_local(monkeypatch):
 def test_codex_turn_mirrors_context_and_drops_both_stale_execution_ids(monkeypatch, tmp_path, owner):
     """Codex 回合清除继承的执行 ID，写入权威的执行上下文路径，数据库授权规则不变。"""
     select_instance(monkeypatch, tmp_path / "instance")
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only/not-a-real-endpoint')
+    configure_runtime(database_url='postgresql://fixture-only/not-a-real-endpoint')
     environment = {
         'PORTAL_EXECUTION_ID': 'stale',
         'PORTAL_EXECUTION_CONTEXT_FILE': '/stale',

@@ -3,7 +3,7 @@
 
 Provider daemons and account hosts are components registered in the selected
 instance's manifest. Their definitions are created, verified and removed only
-through scripts.instance_services, which checks that a definition selects this
+through management_common.instance_services, which checks that a definition selects this
 same instance; nothing here operates a service outside that inventory.
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _daemon_component(unit: str) -> str:
 
 
 def _definition_path(instance, component: str) -> Path:
-    from scripts import instance_services
+    from management_common import instance_services
     return instance_services.adapter().unit_path(instance_services.definition_directory(instance),
                                                  instance_services.unit_name(instance, component))
 
@@ -50,13 +50,13 @@ def _definition_path(instance, component: str) -> Path:
 def installation_service_name(unit: str) -> str:
     """Resolve a logical service through the selected instance's inventory."""
     from management_common.instance_manifest import load
-    from scripts.instance_services import unit_name
+    from management_common.instance_services import unit_name
     return unit_name(load(), unit.removeprefix('portal-').removesuffix('.service'))
 
 
 def provider_runtime_services(unit: str) -> tuple[str, ...]:
     """A daemon's running service in this instance; () when not defined."""
-    from scripts import instance_services
+    from management_common import instance_services
     component = _daemon_component(unit)
     instance = _instance()
     if component not in instance.document['services']['components']:
@@ -70,7 +70,7 @@ def provider_runtime_services(unit: str) -> tuple[str, ...]:
 
 
 def provider_account_services(provider: str) -> tuple[str, ...]:
-    from scripts import instance_services
+    from management_common import instance_services
     instance = _instance()
     components = [name for name in instance.document['services']['components']
                   if name.startswith(f'{provider}-account@')]
@@ -84,7 +84,7 @@ def provider_account_services(provider: str) -> tuple[str, ...]:
 def _run(*args: str, check: bool = True, capture: bool = True) -> subprocess.CompletedProcess[str]:
     env = None
     if args[:2] == ("systemctl", "--user"):
-        from scripts.instance_services import owned_units
+        from management_common.instance_services import owned_units
         units = owned_units(_instance())
         for argument in args[2:]:
             if argument.endswith((".service", ".target")) and argument not in units:
@@ -104,7 +104,7 @@ def _run(*args: str, check: bool = True, capture: bool = True) -> subprocess.Com
 
 def _define(component: str) -> list[str]:
     """Register the component, then create or refresh its owned definition."""
-    from scripts.instance_services import register_component
+    from management_common.instance_services import register_component
     options = {'listener_bind': '127.0.0.1'} if component in {'kimi', 'kimi-code'} else {}
     _, units = register_component(_instance().root, component, **options)
     return units
@@ -113,7 +113,7 @@ def _define(component: str) -> list[str]:
 def _undefine(component: str) -> None:
     """Withdraw a definition created by a failed first start, and its registration."""
     from management_common.host_instances import remove_service_component
-    from scripts.instance_services import remove_definitions
+    from management_common.instance_services import remove_definitions
     instance = _instance()
     remove_definitions(instance, (component,))
     remove_service_component(instance.root, component)
@@ -134,7 +134,7 @@ def antigravity_account_service(account_id: str, *, action: str) -> dict[str, An
 def _account_service(kind: str, account_id: str, *, action: str) -> dict[str, Any]:
     """Control only an account host registered in this instance's inventory."""
     from management_common.provider_account_paths import validate_identity
-    from scripts import instance_services
+    from management_common import instance_services
     component = kind + '@' + validate_identity(account_id)
     if action not in {'start', 'stop', 'remove'}:
         raise ValueError('Unknown account service action')
@@ -177,7 +177,7 @@ def install_claude_unit(runtime: Path, package: Path) -> Path:
 
 def _install_claude_backend(*, app_server_only: bool) -> Path:
     from management_portal.execution import provider_updates as updates
-    from scripts.claude_app_server_package import stage_release
+    from management_portal.execution.claude_app_server_package import stage_release
 
     instance = _instance()
     provider_runtime_services("portal-claude-code.service")
@@ -214,7 +214,7 @@ def start_kimi_service(*, wait_ready=None) -> None:
 
 def _start_daemon(component, prepare_definition, *, wait_ready=None) -> None:
     from management_portal.execution.provider_updates import STATE_ROOT
-    from scripts.instance_services import controller, unit_name
+    from management_common.instance_services import controller, unit_name
     STATE_ROOT.mkdir(parents=True, exist_ok=True)
     lock_name = component.removesuffix('-code') + '-backend-install.lock'
     with (STATE_ROOT / lock_name).open("a+") as stream, lock_stream(stream):
@@ -254,12 +254,12 @@ def _codex_component(account_id: str) -> str:
 
 def _codex_unit(account_id: str) -> str:
     from management_common.instance_manifest import load
-    from scripts.instance_services import unit_name
+    from management_common.instance_services import unit_name
     return unit_name(load(), _codex_component(account_id))
 
 
 def _native_codex_controller():
-    from scripts.instance_services import controller
+    from management_common.instance_services import controller
     return controller(_instance())
 
 
@@ -272,7 +272,7 @@ def _native_codex_state(account_id: str) -> dict[str, Any]:
 
 def verify_native_codex_services(names):
     """Each running account host must be a registered, owned, current definition."""
-    from scripts.instance_services import unit_name, verify_definitions
+    from management_common.instance_services import unit_name, verify_definitions
     instance = _instance()
     accounts = {unit_name(instance, component): component for component in instance.document['services']['components']
                 if component.startswith('codex-app-server@')}
@@ -283,7 +283,7 @@ def verify_native_codex_services(names):
 
 def start_codex_instance(account_id: str) -> dict[str, Any]:
     from management_portal.execution.account_hosting import ensure_account_home, codex_socket_path
-    from scripts.instance_services import verify_definitions
+    from management_common.instance_services import verify_definitions
     ensure_account_home("codex", account_id)
     component = _codex_component(account_id)
     codex_socket_path(account_id).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -310,7 +310,7 @@ def start_codex_instance(account_id: str) -> dict[str, Any]:
 
 
 def stop_codex_instance(account_id: str) -> dict[str, Any]:
-    from scripts.instance_services import verify_definitions
+    from management_common.instance_services import verify_definitions
     instance = _instance()
     component = _codex_component(account_id)
     # A newly registered API account can receive its first configuration before
@@ -327,7 +327,7 @@ def stop_codex_instance(account_id: str) -> dict[str, Any]:
 
 def remove_codex_instance(account_id: str) -> None:
     from management_portal.execution.account_hosting import codex_socket_path
-    from scripts.instance_services import controller, verify_definitions
+    from management_common.instance_services import controller, verify_definitions
     instance = _instance()
     component = _codex_component(account_id)
     if component not in instance.document['services']['components']:

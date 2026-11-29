@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
+from management_common.backoff import next_delay
 from management_portal import codex_subagent_cards
 from management_portal.codex_app_server_client import codex_token_usage_delta
 from management_portal.codex_app_server_protocol import (
@@ -825,7 +826,7 @@ class CodexTurnRun:
             if self.context.is_handover():
                 raise CodexTurnDetached(session.thread_id, current_turn_id)
             time.sleep(retry_delay)
-            retry_delay = min(5.0, retry_delay * 2.0)
+            retry_delay = next_delay(retry_delay, 5.0)
 
     def run_turn_recovering(
         self,

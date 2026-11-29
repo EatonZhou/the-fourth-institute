@@ -7,11 +7,12 @@ No scheduler or worker is started here.
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from hashlib import sha256
 import os
 from uuid import uuid4
 
+from management_common.clock import utc_now
 from .directory_cleanup_store import get_directory_cleanup_store
 from .directory_paths import (FIXED_ARTIFACT_SCOPES, DirectoryComparison, cleanup_location,
                               cleanup_path, contains, lexical_path)
@@ -40,10 +41,6 @@ CREATE TABLE IF NOT EXISTS artifacts (
  test_run_id TEXT NOT NULL DEFAULT ''
 );
 """
-
-
-def utc_now():
-    return datetime.now(timezone.utc)
 
 
 def refresh_artifact(connection, location):

@@ -1,4 +1,10 @@
-"""The bootstrap CLI must be safe to inspect before installing dependencies."""
+"""The bootstrap CLI must be safe to inspect before installing dependencies.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import os
 import json
@@ -6,7 +12,6 @@ import runpy
 import builtins
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 
@@ -163,7 +168,7 @@ def test_tau_reports_missing_native_executor_on_macos(tmp_path, monkeypatch):
 def test_doctor_tau_reports_missing_portal_test_session(tmp_path, monkeypatch, capsys):
     from management_portal.test_framework import tau
 
-    monkeypatch.setenv("PORTAL_TEST_STORAGE_STATE", str(tmp_path / "missing-state.json"))
+    configure_option('PORTAL_TEST_STORAGE_STATE', str(tmp_path / 'missing-state.json'))
     monkeypatch.setattr(tau, "browser_runtime_issue", lambda: "")
     script = runpy.run_path(str(BOOTSTRAP))
     result = script["doctor"](SimpleNamespace(profiles=["tau"], venv=tmp_path / "missing-venv", json=False))

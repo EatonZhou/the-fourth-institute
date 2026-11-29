@@ -14,7 +14,7 @@ import pytest
 from scripts import tfi_windows_launcher as launcher
 from scripts import tfi_release_install as installer
 from scripts.tfi_install_progress import FileProgress
-from scripts.windows.build import bundle_engineering
+from scripts.desktop_package import bundle_engineering
 from tests.cases.instance_test_support import write_instance
 
 

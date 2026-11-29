@@ -1,4 +1,7 @@
-"""Manifest-owned service definitions and launch configuration."""
+"""Manifest-owned service definitions and launch configuration.
+
+:module: platform.core
+"""
 import json
 import plistlib
 from pathlib import Path
@@ -9,7 +12,7 @@ import pytest
 from management_common import code_environment
 from management_portal import service_runtime as instance_runtime
 from management_common.instance_manifest import load
-from scripts import tfi_release_platform_linux as linux, tfi_release_platform_macos as macos, tfi_release_platform_windows as windows
+from management_common import tfi_release_platform_linux as linux, tfi_release_platform_macos as macos, tfi_release_platform_windows as windows
 from tests.cases.instance_test_support import write_instance
 
 
@@ -50,7 +53,7 @@ def test_unit_identity_code_and_environment_come_only_from_manifest(instance, co
 def test_launch_uses_selected_code_python_and_manifest_port(instance):
     for component, deployment in [('web', 'release'), ('dev-web', 'dev')]:
         command, env = instance_runtime.component_command(instance, component)
-        assert command[0] == str(instance.code_root(deployment).parent / 'dependencies/exact/bin/python')
+        assert command[0] == str(instance.code_root().parent / 'dependencies/exact/bin/python')
         assert command[-1] == str(instance.deployments[deployment]['web_port'])
         assert env['PORTAL_DEPLOYMENT'] == deployment
         assert env['PORTAL_INSTANCE_ROOT'] == str(instance.root)
@@ -85,8 +88,9 @@ def test_service_environment_does_not_inherit_another_instance(instance, monkeyp
     assert 'PORTAL_DATABASE_URL' not in env
     assert 'PORTAL_RESOURCE_SERVICE_SOCKET' not in env
     assert 'XDG_CONFIG_HOME' not in env
-    assert env['PORTAL_SOCIETY_SERVICE_MODE'] == 'local'
-    assert env['PORTAL_ISA_ROUTING'] == 'socket'
+    assert env['PORTAL_PROCESS_COMPONENT'] == 'society'
+    assert 'PORTAL_SOCIETY_SERVICE_MODE' not in env
+    assert 'PORTAL_ISA_ROUTING' not in env
 
 
 def test_postgres_command_uses_fixed_database_and_manifest_dependency(instance):
@@ -175,7 +179,7 @@ def test_worker_ignores_saved_and_host_proxies(instance, monkeypatch):
 
 
 def test_windows_supervisor_rejects_stale_or_foreign_definition(instance):
-    from scripts.tfi_windows_user_services import validate_definition
+    from management_common.tfi_windows_user_services import validate_definition
     value = json.loads(windows.manifest_unit_text(instance, 'dev-web'))
     assert validate_definition(value, value['name']) == value
     value['code'] = str(instance.code_root('release'))
@@ -197,7 +201,7 @@ def test_host_catalog_lists_registered_instances_without_code_tree_scanning(inst
 
 
 def test_service_inventory_renders_every_registered_component(instance):
-    from scripts.instance_service_definitions import render
+    from management_common.instance_service_definitions import render
     definitions = render(instance, 'linux')
     assert len(definitions) == len(instance.document['services']['components'])
     assert 'tfi-fixture-gateway.service' in definitions
@@ -206,7 +210,7 @@ def test_service_inventory_renders_every_registered_component(instance):
 
 def test_functional_program_uses_code_environment_and_area_locations(instance, monkeypatch):
     from management_common.instance_manifest import validate
-    from scripts.instance_service_definitions import missing_launchers
+    from management_common.instance_service_definitions import missing_launchers
     document = json.loads(json.dumps(instance.document))
     document['services']['components'].append('example-worker')
     document['services']['programs'] = {'example-worker': {

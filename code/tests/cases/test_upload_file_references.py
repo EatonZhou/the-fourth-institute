@@ -2,6 +2,9 @@
 
 :module: resource.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import hashlib
 import json
 from types import SimpleNamespace
@@ -26,7 +29,7 @@ def files(tmp_path, monkeypatch, permissions):
     directory = root / HANDLE
     directory.mkdir(parents=True)
     monkeypatch.setattr(isa, "upload_root", lambda: root)
-    monkeypatch.setenv("PORTAL_PUBLIC_ORIGIN", "https://portal.example")
+    configure_option('PORTAL_PUBLIC_ORIGIN', 'https://portal.example')
     permissions.users("alice", "bob", category="intern")
     descriptors = CollaborationDescriptorStore()
     resident = {"schema": "tfi.collaboration-descriptor.v2", "resource_id": RESIDENT,
@@ -114,14 +117,14 @@ def test_public_origin_configuration_and_environment_override(files, monkeypatch
 
     monkeypatch.setattr(site_config, "read_site_config", lambda: {
         "deployment": {"auth": {"public_origin": "https://configured.example"}}})
-    monkeypatch.delenv("PORTAL_PUBLIC_ORIGIN")
+    configure_option('PORTAL_PUBLIC_ORIGIN', None)
     configured = "https://configured.example/api/uploads/" + HANDLE
     assert files.call(address=configured).raise_for_error()["text"] == "hello upload"
-    monkeypatch.setenv("PORTAL_PUBLIC_ORIGIN", "https://override.example")
+    configure_option('PORTAL_PUBLIC_ORIGIN', 'https://override.example')
     assert files.call(address="https://override.example/api/uploads/" + HANDLE).raise_for_error()["text"] == "hello upload"
     with pytest.raises(ValueError, match="another Portal origin"):
         upload_files.file_reference(configured)
-    monkeypatch.setenv("PORTAL_PUBLIC_ORIGIN", "")
+    configure_option('PORTAL_PUBLIC_ORIGIN', '')
     with pytest.raises(ValueError, match="another Portal origin"):
         upload_files.file_reference(configured)
 
@@ -132,7 +135,7 @@ def test_invalid_configured_public_origin_fails_closed(files, monkeypatch, publi
 
     monkeypatch.setattr(site_config, "read_site_config", lambda: {
         "deployment": {"auth": {"public_origin": public_origin}}})
-    monkeypatch.delenv("PORTAL_PUBLIC_ORIGIN")
+    configure_option('PORTAL_PUBLIC_ORIGIN', None)
     with pytest.raises(ValueError, match="public_origin must be a string"):
         upload_files.file_reference("https://portal.example/api/uploads/" + HANDLE)
 

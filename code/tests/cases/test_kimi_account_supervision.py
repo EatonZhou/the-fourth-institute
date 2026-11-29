@@ -27,7 +27,7 @@ def host(tmp_path, monkeypatch):
     client = SimpleNamespace(_request=Mock(return_value={'items': []}))
     monkeypatch.setattr(runtime, '_client', lambda *args: client)
     monkeypatch.setattr(runtime, '_subscription_tools', lambda row, native: native)
-    from scripts import portal_service_units
+    from management_common import portal_service_units
     def launch(account_id, *, action):
         assert (account_id, action) == ('sample', 'start')
         runtime.record_service(account, binary, 12345)
@@ -115,8 +115,8 @@ def test_account_service_definition_and_command_are_independent(tmp_path, monkey
     from management_common import host_instances
     from management_common.service_components import is_builtin
     from management_portal import service_runtime
-    from scripts.instance_service_definitions import dependencies
-    from scripts.tfi_release_platform_linux import manifest_unit_text
+    from management_common.instance_service_definitions import dependencies
+    from management_common.tfi_release_platform_linux import manifest_unit_text
     from tests.cases.provider_service_test_support import provider_instance
     root, _ = provider_instance(monkeypatch, tmp_path)
     component = 'kimi-account@sample'
@@ -134,13 +134,13 @@ def test_account_service_definition_and_command_are_independent(tmp_path, monkey
     assert 'Restart=always\n' in text
     assert 'PartOf=' not in text and 'execution.service' not in text and 'society.service' not in text
     import plistlib
-    from scripts.tfi_release_platform_macos import manifest_unit_text as macos_unit_text
+    from management_common.tfi_release_platform_macos import manifest_unit_text as macos_unit_text
     assert plistlib.loads(macos_unit_text(instance, component).encode())['KeepAlive'] is True
 
 
 def test_service_lifecycle_uses_registered_owner_and_stable_listener(tmp_path, monkeypatch):
     from management_common.instance_manifest import load
-    from scripts import instance_services, portal_service_units as units, tfi_release_platform_linux as linux
+    from management_common import instance_services, portal_service_units as units, tfi_release_platform_linux as linux
     from tests.cases.provider_service_test_support import FakeControl, provider_instance
     root, _ = provider_instance(monkeypatch, tmp_path)
     directory = tmp_path / 'units'

@@ -14,6 +14,7 @@ uncompacted history.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
 import re
@@ -203,7 +204,7 @@ def read_dsh_latest_compaction(path: str | Path) -> NativeCompaction | None:
     retain_from = _iso_from_epoch_ms(kept[0].get("time")) if kept else ""
     compaction_id = str(source.get("compactionId") or "")
     return NativeCompaction(
-        ref="dsh:" + (compaction_id or hashlib.sha256(json.dumps(checkpoint, sort_keys=True).encode()).hexdigest()[:32]),
+        ref="dsh:" + (compaction_id or canonical_json_digest(checkpoint, ensure_ascii=True, compact=False)[:32]),
         created_at=created_at,
         retain_from=retain_from or created_at,
         replacement_history=summary_history(text),

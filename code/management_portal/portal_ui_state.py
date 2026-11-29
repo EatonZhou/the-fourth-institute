@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.canonical_json import canonical_json
 from management_common.portal_paths import path as portal_path
 
 import copy
@@ -53,12 +54,7 @@ def _value(value: object) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError("value must be an object")
     normalized = copy.deepcopy(dict(value))
-    encoded = json.dumps(
-        normalized,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    encoded = canonical_json(normalized).encode("utf-8")
     if len(encoded) > _MAX_VALUE_BYTES:
         raise ValueError(
             f"value is too large: {len(encoded)} bytes (maximum {_MAX_VALUE_BYTES} bytes)"

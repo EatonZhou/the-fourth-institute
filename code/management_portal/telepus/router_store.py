@@ -6,6 +6,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from management_common.clock import utc_now_iso as now_iso
 from . import postgres as telepus_postgres
 from .database_time import iso_time
 
@@ -13,10 +14,6 @@ from .database_time import iso_time
 SCHEMA_VERSION = 13
 TELEGRAM_BOT_TOKEN_RE = re.compile(r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b")
 MODES = ("assistant", "exact")
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def document(value: Any) -> str:

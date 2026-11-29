@@ -49,7 +49,7 @@ def source_root(value):
     if str(value).lower() == "dev":
         return root
     if str(value).lower() == "release":
-        from scripts.portal_release import RELEASE_ROOT
+        from management_common.portal_release import RELEASE_ROOT
         # The Release directory is maintained by the Portal release owner.
         candidate = RELEASE_ROOT
         if candidate.is_dir():

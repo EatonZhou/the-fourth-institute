@@ -1,11 +1,11 @@
 """Incremental auxiliary quota evidence; no provider processes or usage probes."""
 from datetime import datetime, timedelta, timezone
-import hashlib
 import ast
 import inspect
 import json
 import sqlite3
 
+from management_common.canonical_json import canonical_json_digest
 from management_common.file_permissions import ensure_private_directory
 from scripts.provider_usage_paths import REFRESH_CACHE
 from scripts.provider_usage_incremental import stamp, anchors
@@ -15,7 +15,7 @@ from scripts.provider_usage_refresh import CLAUDE_QUOTA_MARKERS, claude_quota_re
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    return canonical_json_digest(value, ensure_ascii=True, compact=False)
 
 
 def home_pages(provider, account, after_id, replay_from):

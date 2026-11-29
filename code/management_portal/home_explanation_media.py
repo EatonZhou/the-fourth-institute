@@ -7,6 +7,7 @@ use the Workspace file authorization and no-follow directory primitives.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from contextlib import contextmanager
 from collections import OrderedDict
 from management_common.file_lock import lock_descriptor, try_lock_descriptor, unlock_descriptor
@@ -405,7 +406,7 @@ class Media:
         if value is not None:
             value['scenes'] = [{key: scene.get(key) for key in ('start', 'end', 'speech', 'visual', 'edges', 'values')}
                                for scene in plan['scenes']]
-        return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return canonical_json_digest(value, compact=False)
 
     def accept_authoring(self, address, sha256, actor, quality, authoring_id):
         ctx = self.context(address, sha256, actor, quality)
@@ -508,7 +509,7 @@ class Media:
                 prefix = ctx['root_id'] + '/file/' + '/'.join(ctx['output']) + '/'
                 generated = [{'address': prefix+name, 'sha256': entry['sha256']} for name, entry in sorted(state['assets'].items())]
                 assets = self.review_assets(ctx, generated)
-                digest = hashlib.sha256(json.dumps(assets, sort_keys=True).encode()).hexdigest()
+                digest = canonical_json_digest(assets, ensure_ascii=True, compact=False)
                 responsible = ''
                 if state.get('authoring_proof'):
                     self.require_authored(ctx, state, actor)

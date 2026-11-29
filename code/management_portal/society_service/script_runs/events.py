@@ -1,7 +1,6 @@
 """Script completion produces a new occurrence; failures notify Lineage admins."""
+from management_common.canonical_json import canonical_json_digest
 from pathlib import Path
-import hashlib
-import json
 from . import store
 from .. import lineage_domain, lineage_program_queries, lineage_primitives, lineage_failure_notifications
 from ..lineage_program_contracts import _program_event_source_contract_fingerprint
@@ -17,7 +16,7 @@ def first_failure(record):
     if not actionable_failure(record) and record.get('status') != 'succeeded':
         return False
     def digest(value):
-        return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return canonical_json_digest(value, compact=False)
     script_key = digest([record.get('path'), record.get('argv', []), record.get('arguments', {})])
     fingerprint = digest([record.get('status'), record.get('error_code'), record.get('exit_code'),
                           record.get('stderr_tail'), record.get('sha256')])

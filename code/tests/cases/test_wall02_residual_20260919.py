@@ -1,4 +1,8 @@
+"""
+:module: workflow.wall
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 
 import base64
 import http.client
@@ -50,7 +54,7 @@ def account_boundary(tmp_path, monkeypatch):
     monkeypatch.setattr(web_accounts, "_PORTAL_TWO_FACTOR", factors)
     monkeypatch.setattr(web_accounts, "_PORTAL_PASSWORD_RESETS", resets)
     monkeypatch.setattr(web_accounts, "_PORTAL_PASSKEYS", PortalPasskeyService())
-    monkeypatch.setattr(web_accounts, "_PORTAL_ALLOWED_USERS", set())
+    configure_option("PORTAL_ALLOWED_USERS", ",".join(set()))
     monkeypatch.setattr(http_sign_in, "_TWO_FACTOR_SETUPS", {})
     monkeypatch.setattr(http_sign_in, "_LOGIN_CHALLENGES", {})
     monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "fixture-user")
@@ -122,7 +126,7 @@ def test_login_failures_have_identical_public_response(account_boundary, monkeyp
             ("fixture-user", PASSWORD, "active", {"fixture-peer"}),
         ):
             account_boundary.access.upsert_user("fixture-user", actor="CASE-A", status=state)
-            monkeypatch.setattr(web_accounts, "_PORTAL_ALLOWED_USERS", allowed)
+            configure_option("PORTAL_ALLOWED_USERS", ",".join(allowed))
             status, headers, body = request(server, "/login", {"username": actor, "password": password}, form=True)
             assert "Set-Cookie" not in headers
             results.append((status, headers.get("Location"), body))

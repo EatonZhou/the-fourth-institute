@@ -4,6 +4,8 @@
 :design: decision_f25266e5a0e7
 :importance: P1
 """
+from management_common.runtime_configuration import configuration
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 import gzip
 import hashlib
 import os
@@ -25,8 +27,8 @@ def version_cache(tmp_path, monkeypatch):
 
 def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
     monkeypatch.setattr(static, 'ROOT', tmp_path)
-    monkeypatch.setattr(http_instance, '_PORTAL_DEPLOYMENT', 'release')
-    monkeypatch.setattr(http_instance, '_PORTAL_BUILD_ID', 'development')
+    configure_runtime(web_deployment='release')
+    configure_runtime(build_id='development')
     (tmp_path / 'static').mkdir()
     asset = tmp_path / 'static/app.js'
     asset.write_bytes(b'const old = true;\n' * 200)
@@ -70,7 +72,7 @@ def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
         legacy = serve(url)
         assert legacy.status == 200
         assert legacy.response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
-    monkeypatch.setattr(http_instance, '_PORTAL_DEPLOYMENT', 'dev')
+    configure_runtime(web_deployment='dev')
     assert serve(new_url).response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
 
 
@@ -141,7 +143,7 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
     from management_portal.page_bootstrap import inject_page_bootstrap
 
     monkeypatch.setattr(static, 'ROOT', tmp_path)
-    monkeypatch.setattr(http_instance, '_PORTAL_DEPLOYMENT', 'release')
+    configure_runtime(web_deployment='release')
     assets = tmp_path / 'static'
     assets.mkdir()
     (assets / 'portal_theme.js').write_text('window.PortalI18n = {t: value => value};')

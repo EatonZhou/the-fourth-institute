@@ -12,7 +12,7 @@ def _move_area_command(name: str, area: str, target: str) -> dict:
     """Submit through the controller in the service owner's environment, as start/stop do."""
     import json
     import subprocess
-    from scripts.tfi_instance_manager import supervisor_environment
+    from management_common.instance_control_jobs import supervisor_environment
     script = Path(__file__).resolve().parents[1] / 'scripts' / 'tfi_move_area.py'
     result = subprocess.run([sys.executable, str(script), 'submit', '--name', name, '--area', area,
                              '--target', target], env=supervisor_environment(),
@@ -43,7 +43,7 @@ class AdminHttp:
     def instances_get(self, request, _parsed, _actor):
         try:
             self._require_admin(request)
-            from scripts.tfi_instance_manager import command
+            from management_common.instance_control_jobs import command
             from management_common.instance_manifest import load
             current = str(load().root)
             return self.respond(request, 200, command("list", current=current))
@@ -60,7 +60,7 @@ class AdminHttp:
                     or payload["action"] not in ("start", "stop")
                     or not isinstance(payload["name"], str)):
                 raise ValueError("Only an instance name and start/stop action are accepted")
-            from scripts.tfi_instance_manager import command
+            from management_common.instance_control_jobs import command
             return self.respond(request, 202, command(payload["action"], name=payload["name"]))
         except PermissionError as exc:
             return self.respond(request, 403, {"error": str(exc)})
@@ -208,7 +208,7 @@ class AdminHttp:
         try:
             self._require_admin(request)
             from management_common.instance_manifest import load
-            from scripts.tfi_instance_manager import operation
+            from management_common.instance_control_jobs import operation
             return self.respond(request, 200, {'operation': operation(load().root)})
         except PermissionError as exc:
             return self.respond(request, 403, {'error': str(exc)})

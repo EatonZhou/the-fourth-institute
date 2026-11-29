@@ -17,7 +17,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from management_common.instance_manifest import load
-from scripts import instance_services, tfi_release_install as installer
+from management_common import instance_services
+from scripts import tfi_release_install as installer
 from tests.cases.instance_test_support import write_instance
 
 

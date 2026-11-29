@@ -1,6 +1,7 @@
 """Resident domain responsibilities: restart."""
 from __future__ import annotations
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.execution.account_selection_contract import QUOTA_SETTINGS
 
 from .resident_restart_handoff import can_preserve as can_preserve_restart_input
@@ -926,7 +927,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
     saved = (resident_record_domain.find_resident(resident_id) or {}).get("session_restart") or {}
     if saved.get("restart_id") != state["restart_id"]:
         raise ValueError("Resident session restart identity changed")
-    if saved.get("status") in {"completed", "failed", "cancelled"}:
+    if saved.get("status") in TERMINAL_STATUSES:
         if saved.get("status") == "completed" and saved.get("credits_authorization"):
             resident_input_queue_domain.sync_resident_quota_overrides([resident_record_domain.find_resident(resident_id)])
         _release_session_restart_quota_override(step)
@@ -943,7 +944,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
             )
         except KeyError:
             snapshot = {"status": "cancelled", "result": {"status": "cancelled"}}
-        if snapshot.get("status") not in {"completed", "failed", "cancelled"}:
+        if snapshot.get("status") not in TERMINAL_STATUSES:
             snapshot = service.cancel(
                 request.execution_id,
                 actor=request.actor,
@@ -964,7 +965,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
                 snapshot = service.submit(request)
             except (ValueError, PermissionError) as error:
                 snapshot = {"status": "failed", "result": {"status": "failed", "error": str(error)}}
-    if snapshot.get("status") not in {"completed", "failed", "cancelled"}:
+    if snapshot.get("status") not in TERMINAL_STATUSES:
         phase = "cancelling" if cancel_requested else "queued"
         if snapshot.get("status") in {"claimed", "running"}:
             prepared = resident_backend.session_record_for_binding(step["prepared_binding_id"])

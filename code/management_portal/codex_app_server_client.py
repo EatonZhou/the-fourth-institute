@@ -6,15 +6,16 @@ work that waits for them, and the runners of turns, goals and compactions.
 """
 
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import hashlib
 import json
-import os
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
+from management_common.backoff import next_delay
 from management_common.provider_turn_artifacts import TurnArtifacts
 
 from .codex_app_server_compaction import CodexCompactionRunner
@@ -184,7 +185,7 @@ class CodexAppServerClient:
             if remaining <= 0:
                 raise TimeoutError(f"Codex thread {thread_id} remained loaded after unsubscribe")
             time.sleep(min(remaining, delay))
-            delay = min(delay * 2, 1.0)
+            delay = next_delay(delay, 1.0)
 
     def execute_command(
         self,
@@ -273,10 +274,10 @@ def client_for_socket(
             client = CodexAppServerClient(
                 clean_path,
                 idle_unsubscribe_seconds=int(
-                    os.getenv("PORTAL_CODEX_APP_SERVER_IDLE_UNSUBSCRIBE_SECONDS", str(DEFAULT_IDLE_UNSUBSCRIBE_SECONDS))
+                    configuration().option('PORTAL_CODEX_APP_SERVER_IDLE_UNSUBSCRIBE_SECONDS')
                 ),
                 max_loaded_threads=int(
-                    os.getenv("PORTAL_CODEX_APP_SERVER_MAX_LOADED_THREADS", str(DEFAULT_MAX_LOADED_THREADS))
+                    configuration().option('PORTAL_CODEX_APP_SERVER_MAX_LOADED_THREADS')
                 ),
             )
             _CLIENTS[clean_path] = client

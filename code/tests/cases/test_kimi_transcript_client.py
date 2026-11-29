@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from unittest.mock import Mock
 
 import pytest
@@ -158,3 +161,11 @@ def test_missing_session_first_delivery_uses_original_seed_only_when_rebindable(
     assert [call.kwargs["session_id"] for call in sent] == ["lost", "replacement"]
     assert "earlier question" in sent[1].kwargs["prompt"] == sent[0].kwargs["prompt"]
     assert sent[1].kwargs["prompt"].endswith("current question")
+
+
+def test_transcript_cancelled_turn_uses_portal_spelling():
+    client = KimiTranscriptClient("http://localhost", home=".")
+    client._request = Mock(return_value={"items": [
+        {"kind": "turn", "state": "canceled"}, {"kind": "turn", "state": "interrupted"},
+    ]})
+    assert [item["state"] for item in client.transcript("session")["items"]] == ["cancelled", "interrupted"]

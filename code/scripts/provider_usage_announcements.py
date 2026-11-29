@@ -4,11 +4,11 @@ reviewed.json stores events with id, evidence_digest, official_url and
 official_verified=true. Editing upstream content invalidates that review.
 """
 from datetime import datetime, timezone
-import hashlib
 import json
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
+from management_common.canonical_json import canonical_json_digest
 from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
 from scripts.provider_usage_native import record_path
 from scripts.provider_usage_resets import official_announcement, announcement_evidence, DISCOVERY_SOURCE
@@ -76,7 +76,7 @@ def normalize_export(payload, source):
         if event.get('tool') not in allowed:
             continue
         clean = {k: v for k, v in event.items() if k not in {'official_verified', 'official_url', 'evidence_digest'}}
-        clean['evidence_digest'] = hashlib.sha256(json.dumps(clean, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        clean['evidence_digest'] = canonical_json_digest(clean, compact=False)
         events.append(clean)
     return events
 

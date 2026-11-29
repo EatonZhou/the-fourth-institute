@@ -59,8 +59,7 @@ carry the JSON path of the offending part.
 """
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -480,7 +479,7 @@ def rules_digest(source: Mapping[str, Any]) -> str:
         return value
 
     material = {"trees": untitled(source.get("trees")), "entries": untitled(source.get("entries") or [])}
-    return hashlib.sha256(json.dumps(material, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+    return canonical_json_digest(material, compact=False)[:16]
 
 
 def compile_scheme(source: Mapping[str, Any], *,
@@ -526,7 +525,7 @@ def compile_scheme(source: Mapping[str, Any], *,
     fixed, rules = _entries(source.get("entries") or [], trees, patterns, errors)
     if errors.items:
         raise SchemeError(errors.items)
-    digest = hashlib.sha256(json.dumps(source, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+    digest = canonical_json_digest(source, compact=False)[:16]
     return CompiledScheme(
         scheme_id=scheme_id, title=str(source.get("title") or scheme_id),
         description=str(source.get("description") or ""), digest=digest, rules_digest=rules_digest(source),

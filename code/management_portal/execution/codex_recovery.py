@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Mapping
 
+from management_common.terminal_status import canonical_status_spelling
 from .contracts import ExecutionControlSignal
 
 
@@ -92,7 +93,7 @@ class CodexRecoveryBudget:
         ):
             return False
         kind = item.get("type")
-        if item.get("error") or item.get("status") in (
+        if item.get("error") or canonical_status_spelling(str(item.get("status") or "")) in (
             "failed", "cancelled", "interrupted",
         ):
             return False

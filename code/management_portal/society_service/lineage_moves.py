@@ -8,6 +8,7 @@ import secrets
 from contextlib import nullcontext
 from typing import Any, Callable
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from . import lineage_graph_authoring
 from . import lineage_subgraph
 from .lineage_program_contracts import _program_execution_contract_change
@@ -74,7 +75,7 @@ def _resident_move_plan(
         )):
             raise ValueError("allow_empty_source requires a source without HATG flows")
         runtime = lineage_program_runtime.read_runtime(source["lineage_id"])
-        if any(item.get("status") not in {"completed", "failed", "cancelled"}
+        if any(item.get("status") not in TERMINAL_STATUSES
                for item in lineage_program_resident_inputs.pending_resident_handoffs(source["lineage_id"])) or any(
             state.get("pending_events") for state in (runtime.get("event_wires") or {}).values()
         ) or any(state.get("pending_deliveries") or state.get("inbox")
@@ -96,11 +97,13 @@ def _resident_move_plan(
     # migrated or disconnected first.
     owned: set[str] = set()
     if family is not None:
-        from . import family_familize
+        from . import family_familize, family_roles
 
         owned = {family["id"]} | {
             element["id"] for element in family.get("elements") or [] if family_familize.is_generated(element)
         }
+        for role in family_roles.role_blocks(source, family):
+            owned.update(role["role"]["generated"].values())
     program = source.get("program") or {}
     collections = {"function_blocks": source.get("function_blocks") or []}
     collections.update({key: program.get(key) or [] for key in (
@@ -204,7 +207,7 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
                 for item in [*destination.get("nodes", []),
                              *destination["program"].get("components", []),
                              *destination.get("function_blocks", [])]
-                if item["id"] in plan["moved_ids"] and "x" in item and "y" in item
+                if item["id"] in plan["moved_ids"] and item.get("x") is not None and item.get("y") is not None
             ], updated_at=lineage_state._now_iso())
             lineage_state.invalidate_lineage_read_cache(target_id)
 

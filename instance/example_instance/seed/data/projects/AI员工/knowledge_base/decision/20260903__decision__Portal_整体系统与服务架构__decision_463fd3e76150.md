@@ -58,15 +58,15 @@ links:
   - thinking_ca8f397a47de
   - thinking_ab37a18be710
 version:
-  number: 45
+  number: 46
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T17:32:46Z"
+  updated_at: "2026-11-29T21:16:52Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 metaness: 3
 ---
 # Portal 系统架构
@@ -157,6 +157,20 @@ ResourceService  SocietyService       ExecutionService ──→ ExecutionWorker
 ## 代码分层
 
 服务进程之外，代码包按层次单向依赖。`management_portal` 与 `management_common` 的每个模块属于一层，从下到上依次是：共享运行设施（common）；各服务都读取的声明，包括 ISA 目录与契约、功能声明表和各服务地址（contracts）；各包的存储、平面存储与变化通知总线（stores）；权限系统、Portal 访问控制和它们判断所依据的事实（policy）；ResourceService、指令内核与路由、核心资源类型的后端（resources）；ExecutionService、Worker 与各 Provider 运行时（execution）；SocietyService（society）；其余都属于功能层，包括各功能模块、Web 外壳、工作台投影和测试框架（features）。模块只导入本层和更低层的模块。核心层需要功能时通过 `portal_features` 的钩子取得，例如 Chatroom 经 `resident.inputs` 与 `conversation.forwarding` 两个钩子投递 Resident 输入和转发对话，核心层不直接导入功能模块。
+
+共享运行设施 `management_common.clock` 提供 UTC 时钟。既有字段分别固定秒、毫秒、微秒或 ISO 自动精度，保留原字段的 `Z` 或 `+00:00` 后缀。调度器使用可注入时钟；本地日历、单调时钟、数据库时间和外部协议时间分别遵循其声明。
+
+`management_common.text_values` 负责宽松输入的文本强转。`stripped_text` 将假值映射为空串，仅清除两端空白；`limited_text` 在去除两端空白后按 Unicode 码点截取；`compact_text` 将连续空白折叠为一个空格。字段的必填、类型、长度拒绝和控制字符检查由领域入口负责。
+
+领域提供变更频道、事件处理函数、停止条件和重连策略。`management_common.postgres_notifications` 建立专用自动提交连接并执行 LISTEN，读取结束时关闭通知生成器。重连后订阅者重新采样权威状态；调度器只按本 schema 的有效通知唤醒，实时活动允许在首个匹配通知之后合并突发更新。
+
+`management_common.canonical_json` 实现按键排序的 JSON 序列化和序列化字节的 SHA-256。调用方指定 Unicode 转义、分隔空格、非有限数接受策略和特殊值编码；默认值对应紧凑 Unicode JSON。计算摘要时使用 UTF-8 且不追加换行。外部协议的既有签名、投影标识、文件摘要及展示格式分别保留其字节合同。
+
+`management_common.backoff` 提供线性间隔、有上限的倍增序列及按已持久化尝试次数计算间隔的函数。领域拥有初始间隔、上限、重试条件、总预算、取消与等待；工作区绑定等待按结构化错误码识别可继续的过渡状态。
+
+`management_common.terminal_status` 声明 Execution 与其输入共享的终态 `completed`、`failed`、`cancelled`，并派生 SQL 查询谓词。Provider 事件和可包含旧拼写的读取入口将 `canceled` 映射为 `cancelled`。Provider 原始回放、带中断原因的执行详情及其他状态机按各自协议解释。
+
+产品模块依赖实际职责所属的公共运行库，不导入 `scripts`。脚本只处理命令行参数与进程入口，再调用同一 owner；服务控制、实例控制作业和 Provider 更新作业也遵守此边界。macOS 与 Windows 打包共用源文件、种子和依赖载荷的组装与验证逻辑，各平台入口只处理其原生安装格式、签名及平台验收。
 
 `tests/cases/test_core_layers.py` 守护这条规则：模块顶部和函数内的 import、`importlib.import_module`、代码解析的模块路径（Provider 适配器、Society RPC Operation 的实现、路由器的内核构造）都计入。仍然向上的导入逐条登记在它的 `ALLOWED` 中并写明原因，修掉后一起删除；除此之外，核心各层之间没有跨两个包的导入环。SocietyService 内部模块的先后由 `test_society_service_layers.py` 规定。
 

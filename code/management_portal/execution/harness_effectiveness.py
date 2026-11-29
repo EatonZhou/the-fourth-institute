@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 import math
 import queue
 import threading
@@ -64,8 +63,7 @@ def plan_signature(features: Mapping[str, object]) -> str:
         for key, value in sorted(features.items())
         if isinstance(value, Mapping) and value.get("enabled") is True
     }
-    payload = json.dumps(enabled, ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    return canonical_json_digest(enabled, compact=False, default=str)[:16]
 
 
 def load_family(signals: Mapping[str, object]) -> str:

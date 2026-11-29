@@ -11,7 +11,8 @@ import tempfile
 
 from management_common.file_permissions import prepare_atomic_permissions
 from management_common.native_output import run_native_capture
-from scripts.tfi_release_native_dependencies import artifact_name, checksum, download
+from scripts.tfi_release_native_dependencies import artifact_name
+from management_common.native_download import checksum, download
 
 
 def specification():

@@ -7,6 +7,9 @@ conversion are exercised the same way.
 
 :module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import uuid
 
 import pytest
@@ -310,7 +313,7 @@ def test_registry_documents_read_and_write_both_column_types(legacy):
 @COLUMN_TYPES
 def test_resource_index_records_reload_from_both_column_types(legacy, monkeypatch):
     """资源索引记录可从 text 与 jsonb 列重新加载"""
-    monkeypatch.setenv("PORTAL_RESOURCE_DATABASE_SCHEMA", f"json_index_{uuid.uuid4().hex[:8]}")
+    configure_runtime(resource_schema=f'json_index_{uuid.uuid4().hex[:8]}')
     store = IndexStore()
     if legacy:
         store.database.write(lambda connection: (

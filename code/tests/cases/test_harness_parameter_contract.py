@@ -2,6 +2,9 @@
 
 :module: execution.providers
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import urllib.request
 from unittest.mock import Mock
@@ -69,7 +72,7 @@ def test_kimi_account_host_filters_native_environment_and_closes_transient_adapt
     monkeypatch.setattr(host, 'close_all_database_pools', lambda: None)
     close = Mock()
     monkeypatch.setattr(model_api_bridge, 'close_bridges', close)
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'private-host-only')
+    configure_runtime(database_url='private-host-only')
     monkeypatch.setattr(resident_shell_environment, 'resident_process_environment', lambda _: ({'HOME': str(tmp_path)}, {}))
     def run(command, **options):
         assert 'PORTAL_DATABASE_URL' not in options['env']

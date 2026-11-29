@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from typing import Any, Callable
 
+from management_common.clock import utc_now as _now
 from . import isa_client, permission_system
 from .hatg.catalog import declaration
 from .hatg.contracts import InstructionContext, InstructionError
@@ -35,10 +36,6 @@ RUN_SCAN = 50
 # Each row's buttons, each asking only its own instruction (decision_b820faf42218 §3.1).
 LINEAGE_ACTIONS = ("ApplyLineageChanges", "SetComponentPaused", "TriggerEvent", "CancelScriptRun")
 RESIDENT_ACTIONS = ("UpdateResidentSettings", "CancelInput")
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _iso(moment: datetime) -> str:

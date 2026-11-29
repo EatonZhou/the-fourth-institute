@@ -3,9 +3,11 @@
 :module: execution.service
 :importance: P1
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import os
 import secrets
 from types import SimpleNamespace
 
@@ -16,8 +18,8 @@ from management_portal.execution.scheduler_queue import ExecutionQueue
 
 @pytest.fixture
 def pruning():
-    schema = os.environ['PORTAL_DATABASE_NAMESPACE'] + '_prune_' + secrets.token_hex(3)
-    db = PostgresDatabase(os.environ['PORTAL_DATABASE_URL'], schema=schema)
+    schema = configuration().database_namespace + '_prune_' + secrets.token_hex(3)
+    db = PostgresDatabase(configuration().database_url, schema=schema)
     with db.connect() as c:
         c.execute('CREATE TABLE executions(execution_id TEXT PRIMARY KEY,status TEXT,acknowledged_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)')
         c.execute('CREATE TABLE execution_store_meta(key TEXT PRIMARY KEY,value TEXT)')

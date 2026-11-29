@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import base64
 import hashlib
-import json
 import os
 import re
 import secrets
@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 
+from management_common.clock import utc_now as _now_datetime, utc_now_iso_micros as _now_iso
 from . import conversation_read_state
 from .mailbox_sources import MailboxSource
 from .notifications import publish_local_projection_change
@@ -68,14 +69,6 @@ NOTICE_BOARD_STALE_AFTER_DAYS = _positive_int_env(
 )
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-
-
-def _now_datetime() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 class PostVersionConflict(RuntimeError):
     """The post's notification revision is not the one the caller read."""
 
@@ -130,12 +123,7 @@ class NoticeBoardBackend:
         for post in posts:
             post["folded"] = self._should_fold(post, cutoff=cutoff)
         posts.sort(key=self._post_sort_key, reverse=True)
-        signature_source = json.dumps(
-            posts,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        signature_source = canonical_json(posts).encode("utf-8")
         return {
             "posts": posts,
             "categories": [dict(category) for category in NOTICE_BOARD_CATEGORIES],
@@ -949,15 +937,10 @@ class NoticeBoardBackend:
 
     @staticmethod
     def _classification_fingerprint(post: dict[str, Any]) -> str:
-        source = json.dumps(
-            {
+        source = canonical_json({
                 "title": str(post.get("title") or ""),
                 "content": str(post.get("content") or ""),
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+            }).encode("utf-8")
         return hashlib.sha256(source).hexdigest()
 
     @staticmethod

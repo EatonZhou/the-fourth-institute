@@ -1,7 +1,12 @@
-"""Release invariants verified against isolated PostgreSQL and real files."""
+"""Release invariants verified against isolated PostgreSQL and real files.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -368,8 +373,8 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
     from psycopg import sql
     from management_portal.distribution.database import read_snapshot
     namespace = "export_" + uuid.uuid4().hex[:12]
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", namespace)
-    dsn = os.environ["PORTAL_DATABASE_URL"]
+    configure_runtime(database_namespace=namespace)
+    dsn = configuration().database_url
     schema = namespace + "_lineage"
     selected = "lineage_111111111111"
     omitted = "lineage_222222222222"

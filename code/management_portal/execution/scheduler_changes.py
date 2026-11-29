@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 
+from management_common.postgres_notifications import listen, schema_payloads
+
 from .contracts import execution_timestamp
 from .scheduler_rows import compact_json, json_object
 
@@ -233,28 +235,13 @@ class SchedulerChanges:
 
     def _listen_for_changes(self) -> None:
         try:
-            import psycopg
-            from psycopg import sql
-
-            with psycopg.connect(
-                self.database.dsn,
-                autocommit=True,
+            with listen(
+                self.database.dsn, SCHEDULER_CHANGE_CHANNEL,
                 application_name="tfi:execution-listener",
             ) as connection:
-                connection.execute(
-                    sql.SQL("LISTEN {}").format(
-                        sql.Identifier(SCHEDULER_CHANGE_CHANNEL)
-                    )
-                )
                 self._listener_ready.set()
                 while True:
-                    for notification in connection.notifies(
-                        timeout=3.0,
-                        stop_after=1,
-                    ):
-                        schema, separator, payload = str(notification.payload or "").partition(":")
-                        if not separator or schema != self.database.schema:
-                            continue
+                    for payload in schema_payloads(connection, self.database.schema, timeout=3.0):
                         categories = {
                             item.strip()
                             for item in payload.split(",")

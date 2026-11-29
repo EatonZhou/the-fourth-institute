@@ -3,8 +3,10 @@
 :module: operations.deployment
 :design: decision_4aa13bc21e8e
 """
-from copy import deepcopy
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+from copy import deepcopy
 import subprocess
 
 import psycopg
@@ -52,7 +54,7 @@ def test_public_seed_ownership_installs_and_upgrades_without_changing_records(
         [str(_binary('psql')), distribution_target_dsn, '-X', '-v', 'ON_ERROR_STOP=1', '-f', str(materialized_seed)],
         env=_postgres_environment(), capture_output=True, text=True)
     assert imported.returncode == 0, imported.stderr[-1500:]
-    monkeypatch.delenv('PORTAL_DATABASE_NAMESPACE', raising=False)
+    configure_runtime(database_namespace='')
     with psycopg.connect(distribution_target_dsn, row_factory=_portal_row_factory) as connection:
         baseline = _snapshot(connection)
         assert baseline['workspace.workspaces']

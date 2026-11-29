@@ -3,8 +3,10 @@
 :module: operations.deployment
 :design: decision_d88306d0bd17
 """
-import os
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+import os
 import json
 import plistlib
 import subprocess
@@ -13,8 +15,9 @@ import sys
 import pytest
 
 from management_common.instance_manifest import load
-from scripts import instance_services, tfi_instance_manager, tfi_move_area
-from scripts import tfi_release_platform_macos as macos
+from management_common import instance_services
+from scripts import tfi_instance_manager, tfi_move_area
+from management_common import tfi_release_platform_macos as macos
 from tests.cases.instance_test_support import write_instance
 
 
@@ -29,7 +32,7 @@ def instance(tmp_path):
 def test_native_job_carries_selection_without_launchctl_inheriting_environment(instance, monkeypatch, launcher):
     """The actual child can resolve the selected root from the serialized job."""
     monkeypatch.setattr(sys, 'platform', 'darwin')
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'must-not-cross-instance-boundary')
+    configure_runtime(database_url='must-not-cross-instance-boundary')
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', '/some/other/instance')
     real_run = subprocess.run
     observed = []

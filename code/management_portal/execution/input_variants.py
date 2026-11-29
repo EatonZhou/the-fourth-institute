@@ -3,9 +3,9 @@
 The business owns material authorization/lifetime. Execution owns policy,
 selection and recovery; it never reads files or retries with another input.
 """
+from management_common.canonical_json import canonical_json
 from dataclasses import replace
 import hashlib
-import json
 from pathlib import PurePosixPath
 import re
 
@@ -52,8 +52,7 @@ def validate_input_variants(request):
 
 
 def _fingerprint(request, spec):
-    return _sha(json.dumps({"full_prompt": request.prompt, "alternatives": spec},
-                           ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    return _sha(canonical_json({"full_prompt": request.prompt, "alternatives": spec}))
 
 
 def select_input_variant(invocation, context):

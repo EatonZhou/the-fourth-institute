@@ -1,5 +1,6 @@
 """Private, bounded Word/PowerPoint to PDF conversion, after the caller authorizes bytes."""
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import hashlib
 import os
@@ -34,7 +35,7 @@ class OfficePreviewError(ValueError):
 
 
 def libreoffice() -> str:
-    executable = (os.environ.get("PORTAL_LIBREOFFICE") or shutil.which("libreoffice")
+    executable = (configuration().option('PORTAL_LIBREOFFICE') or shutil.which("libreoffice")
                   or shutil.which("soffice"))
     if executable:
         return executable

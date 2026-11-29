@@ -15,7 +15,8 @@ from unittest.mock import Mock, patch
 
 from management_common import host_instances
 from management_common.instance_manifest import load
-from scripts import instance_services
+from management_common import instance_services
+from management_common import instance_control_jobs
 from scripts import tfi_instance_manager as manager
 from tests.cases.instance_test_support import write_instance
 
@@ -75,7 +76,7 @@ class InstanceManagementTests(unittest.TestCase):
         """Windows 的 os.kill(pid, 0) 会终止进程；作业检查只能观察。"""
         with patch.object(manager.sys, "platform", "win32"), \
                 patch.object(manager.os, "kill", side_effect=AssertionError("signal sent")), \
-                patch.object(manager, "process_alive", return_value=True) as alive:
+                patch.object(instance_control_jobs, "process_alive", return_value=True) as alive:
             self.assertTrue(manager.job_alive({"pid": 123}))
             alive.assert_called_once_with(123)
             alive.return_value = False
@@ -86,7 +87,7 @@ class InstanceManagementTests(unittest.TestCase):
         """安装与实例回归：duplicate request and failed dispatch。"""
         with patch.object(manager, "launch"):
             job = manager.enqueue("stop", "one")
-        with patch.object(manager, "job_alive", return_value=True), self.assertRaises(ValueError):
+        with patch.object(instance_control_jobs, "job_alive", return_value=True), self.assertRaises(ValueError):
             manager.enqueue("start", "one")
         record = job["operation"]
         record["status"] = "completed"
@@ -188,19 +189,19 @@ class InstanceAuthorizationTests(unittest.TestCase):
 
     def test_admin_gate_applies_to_reads_and_mutations(self):
         """安装与实例回归：admin gate applies to reads and mutations。"""
-        with patch.object(manager, "command") as command:
+        with patch.object(instance_control_jobs, "command") as command:
             self.assertEqual(self.http.instances_get(None, None, None)[0], 403)
             self.assertEqual(self.http.instances_post(None, None, None)[0], 403)
             command.assert_not_called()
         self.admin = True
-        with patch.object(manager, "command", return_value={"operation": {"status": "queued"}}) as command:
+        with patch.object(instance_control_jobs, "command", return_value={"operation": {"status": "queued"}}) as command:
             self.assertEqual(self.http.instances_post(None, None, None)[0], 202)
             command.assert_called_once_with("start", name="one")
 
     def test_no_arbitrary_commands_or_paths(self):
         """安装与实例回归：no arbitrary commands or paths。"""
         self.admin = True
-        with patch.object(manager, "command") as command:
+        with patch.object(instance_control_jobs, "command") as command:
             for payload in ({**self.payload, "root": "/other"}, {"name": "one", "action": "cleanup"},
                             {"name": [], "action": "start"}, []):
                 self.payload = payload

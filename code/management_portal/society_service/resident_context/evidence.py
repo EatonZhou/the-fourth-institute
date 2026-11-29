@@ -8,18 +8,18 @@ returns the fields of ``SUMMARY_FIELDS``; ``validate_summary`` normalizes
 what it returns.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
+from management_common.clock import utc_now_iso as utc_now
+from management_common.canonical_json import canonical_json as stable_json, canonical_json_digest as fingerprint
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from management_common.text_values import stripped_text
 
 from management_portal.execution.activity_redaction import redact_sensitive_text as redact_text
 
-import hashlib
-import json
-import os
 import re
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
-from datetime import datetime, timezone
 from typing import Any
 
 # Includes the evidence projection contract, not only the instructions.
@@ -93,16 +93,6 @@ TEST_TALLY = re.compile(
 )
 
 
-def utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def stable_json(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def fingerprint(value: object) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 
@@ -115,7 +105,7 @@ def policy() -> dict:
     defaults = {"total_chars": 5000, "phase_rounds": 20, "long_term_rounds": 100}
     result = {}
     for key, default in defaults.items():
-        value = int(os.environ.get("PORTAL_SUMMARY_" + key.upper(), default))
+        value = int(configuration().option("PORTAL_SUMMARY_" + key.upper()))
         if value <= 0 or (key == "total_chars" and value < 400):
             raise ValueError("摘要策略必须为正数，total_chars 至少 400")
         result[key] = value
@@ -253,7 +243,7 @@ _TERMINAL_ASSISTANT_KINDS = {
 }
 _NON_TERMINAL_ASSISTANT_KINDS = {"commentary"}
 _FAILED_STATUSES = {"error", "failed", "failure"}
-_CANCELLED_STATUSES = {"cancelled", "canceled", "stopped"}
+_CANCELLED_STATUSES = {"cancelled", "stopped"}
 
 
 def _role(message: dict[str, Any]) -> str:
@@ -268,7 +258,7 @@ def _terminal_status(message: dict[str, Any]) -> str:
     role = _role(message)
     kind = _kind(message)
     runtime_status = stripped_text(message.get("runtime_status") or message.get("status")).casefold()
-    if runtime_status in _CANCELLED_STATUSES or "cancel" in kind or kind.endswith("_stopped"):
+    if canonical_status_spelling(runtime_status) in _CANCELLED_STATUSES or "cancel" in kind or kind.endswith("_stopped"):
         return "cancelled"
     if role == "error" or runtime_status in _FAILED_STATUSES or kind.endswith("_runtime_error"):
         return "failed"
@@ -412,7 +402,7 @@ def project_conversation_messages(
         if not isinstance(state, dict) or not state.get("message_id"):
             raise ValueError("Conversation input state requires message_id")
         input_id = str(state["message_id"])
-        if state.get("state") not in {"queued", "running", "completed", "failed", "cancelled"}:
+        if state.get("state") not in TERMINAL_STATUSES | {'queued', 'running'}:
             raise ValueError("Unsupported conversation input state")
         reply_ids = state.get("reply_message_ids")
         if not isinstance(reply_ids, list):

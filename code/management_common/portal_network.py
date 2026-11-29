@@ -5,6 +5,7 @@ access. Listener ports and bind addresses belong only to instance.json.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import ipaddress
 import hashlib
 import json
@@ -168,7 +169,7 @@ def read_settings() -> dict:
         "access": {"mode": mode, "port": port, "urls": _access_urls(port, mode)},
         "proxy": _proxy_values(source),
         "proxy_source": "disabled" if disabled else ("saved" if saved else "environment"),
-        "revision": hashlib.sha256(raw + json.dumps(_proxy_values(source), sort_keys=True).encode()).hexdigest(),
+        "revision": hashlib.sha256(raw + canonical_json(_proxy_values(source), ensure_ascii=True, compact=False).encode()).hexdigest(),
     }
 
 

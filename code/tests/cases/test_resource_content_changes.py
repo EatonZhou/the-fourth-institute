@@ -1,4 +1,10 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: resource.service
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from management_portal.execution import event_projection as execution_events
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -181,7 +187,7 @@ def test_display_budget_does_not_truncate_stored_snapshots(receipt_store):
 
 def test_signed_resource_update_propagates_execution_and_returns_own_receipts(receipt_store, tmp_path, monkeypatch):
     """签名资源更新传递执行标识且仅返回本执行者回执"""
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_PROCESS", "1")
+    configure_runtime(component='resource' if str('1') == '1' else '')
     index = Mock(spec=ResourceIndex)
     service = ResourceService(index_provider=index)
     monkeypatch.setattr(service, "_existing_identity", lambda resource_id, *a, **k: service.validate_id(resource_id))

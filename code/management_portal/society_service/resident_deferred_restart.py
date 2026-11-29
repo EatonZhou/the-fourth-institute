@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 import secrets
+from management_common.terminal_status import TERMINAL_STATUSES
 from . import resident_catalog, resident_execution_work
 from .domain_ports import resident_domain_port
 
@@ -106,7 +107,7 @@ def advance(record):
         state = current.get("session_restart") or {}
         execute_key = deferred["payload"]["idempotency_key"]
         if (state.get("execution_request_id") or state.get("request_id")) == execute_key:
-            if state.get("status") in {"completed", "cancelled", "failed"}:
+            if state.get("status") in TERMINAL_STATUSES:
                 release(current, deferred)
                 return False
             return True
@@ -139,7 +140,7 @@ def advance(record):
         current = copy.deepcopy(resident_record_domain.find_resident(rid) or {})
         if pending(current).get("request_id") == deferred["request_id"]:
             current["session_restart"]["deferred"]["phase"] = "migrating"
-            if receipt.get("status") in {"completed", "cancelled", "failed"}:
+            if receipt.get("status") in TERMINAL_STATUSES:
                 release(current, deferred)
             else:
                 resident_record_domain.save_resident_record(current)

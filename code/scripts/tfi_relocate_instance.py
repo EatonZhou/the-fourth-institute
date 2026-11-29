@@ -16,7 +16,7 @@ from management_common import host_instances
 from management_common.configuration_files import atomic_json
 from management_common.instance_manifest import absolute_path, load, validate, overlaps
 from management_common.secret_environment import secret_environment
-from scripts import instance_services
+from management_common import instance_services
 
 RECORD = 'runtime/instance-relocation.json'
 

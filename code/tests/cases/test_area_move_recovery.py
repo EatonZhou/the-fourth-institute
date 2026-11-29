@@ -7,7 +7,8 @@ import pytest
 
 from management_common import host_instances
 from management_common.instance_manifest import load
-from scripts import instance_services, tfi_move_area as moves
+from management_common import instance_services
+from scripts import tfi_move_area as moves
 from tests.cases.instance_test_support import select_instance
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
 from management_common.json_columns import json_text, json_value
 
 
@@ -43,7 +44,6 @@ EXECUTION_PREPARATION = frozenset({"execution_request",
 QUEUE_INPUT_FIELDS = (PREPARATION - EXECUTION_PREPARATION) | frozenset({
     "user_message_id", "actor", "activation_policy", "operation", "message", "mailbox_held",
 })
-TERMINAL = frozenset({"completed", "failed", "cancelled"})
 RECOVERY_INDEXES = {
     "resident_failed_execution_idx": "ON resident_execution_work(resident_id) WHERE progress_json::jsonb->>'outcome'='failed'",
 }

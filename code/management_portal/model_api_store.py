@@ -4,10 +4,11 @@ Registration order is presentation only. Routes select an API by ID, and never
 fall back to a different registration when the bound API is disabled.
 """
 from __future__ import annotations
-import os
-from datetime import datetime, timezone
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 from functools import lru_cache
 from psycopg.types.json import Jsonb
+from management_common.clock import utc_now_iso_micros as now
 from management_common.domain_database import DomainDatabase
 
 API_FIELDS = {
@@ -66,11 +67,7 @@ def _database(dsn, namespace):
 
 
 def database():
-    return _database(os.getenv("PORTAL_DATABASE_URL"), os.getenv("PORTAL_DATABASE_NAMESPACE"))
-
-
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return _database(portal_database_url(), configuration().database_namespace)
 
 
 def body(entry):

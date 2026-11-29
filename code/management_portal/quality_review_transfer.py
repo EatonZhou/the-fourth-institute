@@ -4,6 +4,7 @@ This is not a resource credential or a proxy for the source Workspace. Source
 reads occur only during the authenticated submit operation; readers subsequently
 receive independent copies, guarded by the review owner's live authorization.
 """
+from management_common.canonical_json import canonical_json_digest as digest
 import hashlib
 import json
 import os
@@ -17,10 +18,6 @@ from management_common import secure_paths
 MAX_FILE = 128 * 1024 * 1024
 MAX_PACKAGE = 256 * 1024 * 1024
 
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                                     separators=(',', ':')).encode()).hexdigest()
 
 
 def selection(assets):

@@ -1,7 +1,9 @@
 """:module: resident.session"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from copy import deepcopy
 from types import SimpleNamespace
-import os
 import secrets
 
 import pytest
@@ -116,8 +118,8 @@ def test_restart_candidate_settings_do_not_change_the_active_provider(monkeypatc
 
 @pytest.fixture
 def configuration_store():
-    schema = f"{os.environ['PORTAL_DATABASE_NAMESPACE']}_settings_{secrets.token_hex(3)}"
-    database = PostgresDatabase(os.environ["PORTAL_DATABASE_URL"], schema=schema)
+    schema = f"{configuration().database_namespace}_settings_{secrets.token_hex(3)}"
+    database = PostgresDatabase(configuration().database_url, schema=schema)
     from management_portal.resources.workspace_store import get_workspace_store
     workspace = get_workspace_store().ensure("workspace_aaaaaaaaaaaa", "/tmp/settings-authority")
     store = LineageDataStore(database)

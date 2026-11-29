@@ -37,7 +37,7 @@ def get_resource_service():
                     from .transport import ResourceServiceClient
 
                     _SERVICE = ResourceServiceClient()
-                elif mode in {"local", "server"}:
+                elif mode == "local":
                     _SERVICE = create_local_resource_service()
                 else:
                     raise RuntimeError(

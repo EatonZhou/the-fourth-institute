@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from management_common.backoff import delay_at
 from management_common.portal_paths import path as portal_path
 from .router_core import RouterCore
 from .router_store import document, now_iso
@@ -491,7 +492,7 @@ class WeixinAdapter:
 
     def _retry_reminder(self, row, item):
         item['failures'] = min(item.get('failures', 0) + 1, 9)
-        item['retry_at'] = time.time() + min(300, 2 ** item['failures'])
+        item['retry_at'] = time.time() + delay_at(1, 300, item['failures'])
         with self.router.store.connect() as c:
             c.execute('UPDATE outbound_queue SET item=? WHERE id=?', (document(item), row['id']))
 

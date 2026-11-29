@@ -5,9 +5,10 @@ import json
 from contextlib import nullcontext
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Iterable, Mapping
 
+from management_common.clock import utc_now_offset_seconds as _now_iso
 from .registry_store import RegistryStore, get_registry_store, registry_change_key
 from .schema import normalize_resource_attributes
 from . import timing
@@ -72,10 +73,6 @@ def descriptor_resource_record(descriptor: Mapping[str, Any]) -> dict[str, Any]:
     if resource_type == "workspace":
         record["version"] = stripped_text(descriptor.get("updated_at"))
     return record
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _dedupe(values: Iterable[object]) -> list[str]:

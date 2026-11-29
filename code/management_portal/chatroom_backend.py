@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
 
+from management_common.clock import utc_now_iso_micros as _now
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id, same_actor
 from management_common.message_identity import derived_message_identity
 from management_common.postgres_database import atomic_transaction
@@ -61,10 +63,6 @@ MEDIA_TYPES = frozenset({"image", "file"})
 OPEN_DELIVERY_STATES = frozenset({"queued", "delivered"})
 # A queued intent younger than this is still being sent by the request that posted it.
 QUEUED_RETRY_AFTER_SECONDS = 30
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def _store():
@@ -1278,7 +1276,7 @@ def _reply_messages(delivery: Mapping[str, Any]) -> tuple[str, list[dict[str, An
     input_state = state.get("input_state") if isinstance(state, Mapping) and "input_state" in state else state
     input_state = input_state if isinstance(input_state, Mapping) else {}
     status = str(input_state.get("state") or "")
-    if status not in {"completed", "failed", "cancelled"}:
+    if status not in TERMINAL_STATUSES:
         return status, [], ""
     replies = []
     if status == "completed":
@@ -1304,7 +1302,7 @@ def _project_terminal(chatroom_id: str, delivery: Mapping[str, Any]) -> None:
     """Show a finished delivery's reply in the Chatroom; it stays in the Resident's Conversation too."""
 
     status, replies, reason = _reply_messages(delivery)
-    if status not in {"completed", "failed", "cancelled"}:
+    if status not in TERMINAL_STATUSES:
         return
     with _Transaction(chatroom_id, delivery_ids=(delivery["id"],)) as rooms:
         room = rooms.get(chatroom_id)

@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -10,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from management_common import portal_operations as bindings
 from scripts import colab_session, install_provider_runtime, portal_operations, publish_release, tfi_dev
 
 
@@ -25,10 +29,11 @@ def runner(monkeypatch, tmp_path):
     state = SimpleNamespace(caller_id=ACTOR, lineage_id=LINEAGE, arguments={}, outputs=[],
                             operation="install_provider_runtime", claims={}, record={}, lookups=[])
     config = {"deployment": {"portal_operations": {"lineage_id": LINEAGE}}}
-    monkeypatch.setattr(portal_operations, "read_site_config", lambda: config)
+    monkeypatch.setattr(bindings, "read_site_config", lambda: config)
     monkeypatch.setattr(portal_operations, "load", lambda: SimpleNamespace(
         code_root=lambda: CODE, directory=lambda name: tmp_path / name,
     ))
+    monkeypatch.setattr(bindings, "load", portal_operations.load)
     monkeypatch.setenv("PORTAL_SCRIPT_INPUT", str(tmp_path / "runtime/script_runs" / RUN_ID / "io/input.json"))
 
     def get_current_run(**arguments):
@@ -63,7 +68,7 @@ def test_locator_uses_shared_code_root_and_fixed_path(monkeypatch, runner):
 
 
 def test_missing_lineage_fails_closed(monkeypatch):
-    monkeypatch.setattr(portal_operations, "read_site_config", lambda: {})
+    monkeypatch.setattr(bindings, "read_site_config", lambda: {})
     with pytest.raises(ValueError, match="deployment.portal_operations.lineage_id"):
         portal_operations.lineage_id()
 

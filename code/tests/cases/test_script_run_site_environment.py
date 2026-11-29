@@ -1,7 +1,12 @@
-"""Detached RunScript retains its explicit instance without service secrets."""
+"""Detached RunScript retains its explicit instance without service secrets.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 
@@ -19,7 +24,7 @@ def launch_case(tmp_path, monkeypatch):
     names = {'PORTAL_INSTANCE_ROOT': str(instance)}
     for key, value in names.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-secret')
+    configure_runtime(database_url='postgresql://fixture-secret')
     monkeypatch.setenv('PORTAL_AGENT_TOKEN', 'fixture-secret')
     monkeypatch.setenv('OPENAI_API_KEY', 'fixture-secret')
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path / 'runs')

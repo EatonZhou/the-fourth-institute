@@ -5,6 +5,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, ContextManager, Iterable, Protocol
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from management_common.database_time import instant
 from management_common.principal import OperationIdentity
 from management_common.service_shutdown import shutdown_requested
@@ -140,7 +141,7 @@ def _input_receipt(resident_id: str, message_id: str, *, member: bool) -> dict[s
 
 
 def _finished_before(input_state: dict[str, Any], cutoff: datetime) -> bool:
-    if str(input_state.get("state") or "") not in {"completed", "failed", "cancelled"}:
+    if str(input_state.get("state") or "") not in TERMINAL_STATUSES:
         return False
     return bool(input_state.get("updated_at")) and instant(input_state["updated_at"]) < cutoff
 
@@ -203,9 +204,8 @@ def _reconcile_resident_handoffs(
                     state = {"status": input_state.get("state"),
                              "completed_at": input_state.get("updated_at", "")}
                 status = str(state.get("status") or "").lower()
-                status = {"success": "completed", "succeeded": "completed",
-                          "canceled": "cancelled", "interrupted": "cancelled"}.get(status, status)
-                if status not in {"completed", "failed", "cancelled"}:
+                status = _program_outcome(status)
+                if status not in TERMINAL_STATUSES:
                     continue
                 with ports.state.lineage_scope(lineage_id, operation="resident.recovery.claim"), ports.directory.lineage_execution_authority(lineage_id):
                     # Compare the exact accepted leaves, including identity, execution
@@ -836,16 +836,19 @@ def _finish_completed_terminal(prepared: ResidentTerminalWork, *, ports: Program
 _TERMINAL_STATUS_ALIASES = {
     "success": "completed",
     "succeeded": "completed",
-    "canceled": "cancelled",
     "interrupted": "cancelled",
 }
+
+
+def _program_outcome(status: str) -> str:
+    return _TERMINAL_STATUS_ALIASES.get(status, canonical_status_spelling(status))
 
 
 def _terminal_status(terminal_status: object) -> str:
     """A terminal status in Program terms; spellings of other systems map to it."""
 
     status = _text(terminal_status, 24).lower() or "completed"
-    return _TERMINAL_STATUS_ALIASES.get(status, status)
+    return _program_outcome(status)
 
 
 @dataclass
@@ -947,7 +950,7 @@ def prepare_resident_terminal(
     program_event_source_ids: set[str] | None = None, ports: ProgramTerminalPorts,
 ) -> ResidentTerminalWork:
     status = _terminal_status(terminal_status)
-    if status not in {"completed", "failed", "cancelled"}:
+    if status not in TERMINAL_STATUSES:
         raise ValueError("Resident terminal_status 无效")
     rid, mid, actor_id = _text(resident_id, 180), _text(message_id, 180), _safe_actor(actor)
     if not rid or not mid:

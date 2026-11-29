@@ -1,8 +1,7 @@
 """What Resident discovery reads from SocietyService, as the ``portal`` service actor."""
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 from typing import Any
 
 from .evidence import SUMMARY_DUTY, SUMMARY_DUTY_REF, messages_missing_state, project_conversation_messages
@@ -80,9 +79,7 @@ class LineageResidentSource:
             "messages": messages,
             "session_state": payload.get("state") if isinstance(payload.get("state"), dict) else {},
         }
-        projected["fingerprint"] = hashlib.sha256(
-            json.dumps(projected, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        projected["fingerprint"] = canonical_json_digest(projected)
         return projected
 
     def external_resident_ids(self, resident_ids: list[str]) -> set[str]:

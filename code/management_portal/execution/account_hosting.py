@@ -62,20 +62,20 @@ def write_secret_file(id: str, secret: str) -> Path:
 
 # The service control plane owns unit installation and systemctl operations.
 def start_codex_instance(account_id: str) -> dict:
-    from scripts.portal_service_units import start_codex_instance as start
+    from management_common.portal_service_units import start_codex_instance as start
     return start(account_id)
 
 
 def stop_codex_instance(account_id: str) -> dict:
-    from scripts.portal_service_units import stop_codex_instance as stop
+    from management_common.portal_service_units import stop_codex_instance as stop
     return stop(account_id)
 
 
 def remove_codex_instance(account_id: str) -> None:
-    from scripts.portal_service_units import remove_codex_instance as remove
+    from management_common.portal_service_units import remove_codex_instance as remove
     remove(account_id)
 
 
 def codex_instance_state(account_id: str) -> dict:
-    from scripts.portal_service_units import codex_instance_state as state
+    from management_common.portal_service_units import codex_instance_state as state
     return state(account_id)

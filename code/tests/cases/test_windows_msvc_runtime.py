@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.windows import msvc_runtime as crt
+from management_common import native_download
 from scripts import tfi_release_native_dependencies as native
 
 
@@ -59,7 +60,7 @@ class WindowsCrtTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pg = Path(tmp) / 'pg'
             (pg / 'bin').mkdir(parents=True)
-            with patch.object(native, 'urlopen', side_effect=AssertionError('network')):
+            with patch.object(native_download, 'urlopen', side_effect=AssertionError('network')):
                 with self.assertRaisesRegex(RuntimeError, '缺少内置依赖'):
                     crt.prepare(Path(tmp), pg / 'bin', 'x86_64', offline=True)
 

@@ -54,6 +54,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from management_common.text_values import stripped_text
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.portal_database import _database_schema, portal_database
 from management_common.database_time import instant, decode_times
 from management_common.json_columns import json_value
@@ -126,7 +128,7 @@ class Calibration:
 
 
 def parse_time(value: object) -> float:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text:
         return 0.0
     try:
@@ -260,7 +262,7 @@ def collect_turn_calls(
             f" FROM {effectiveness}.harness_observations o"
             f" JOIN {agent}.executions a ON a.execution_id = o.execution_id"
             f" LEFT JOIN {execution}.executions e ON e.execution_id = o.execution_id"
-            " WHERE o.recorded_at >= %s AND a.status IN ('completed', 'failed', 'cancelled')"
+            f" WHERE o.recorded_at >= %s AND a.status IN {TERMINAL_STATUS_SQL}"
             f" AND EXISTS (SELECT 1 FROM {execution}.execution_token_usage_events u"
             "  WHERE u.execution_id = o.execution_id)"
             f" AND NOT EXISTS (SELECT 1 FROM {evolution}.harness_turn_calls t"

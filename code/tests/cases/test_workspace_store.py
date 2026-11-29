@@ -1,4 +1,7 @@
 """:module: spec.design-governance"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -9,7 +12,7 @@ from management_portal.resources.workspace_store import get_workspace_store
 
 @pytest.fixture
 def store(monkeypatch):
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", "ws_" + uuid4().hex[:12])
+    configure_runtime(database_namespace='ws_' + uuid4().hex[:12])
     instance = get_workspace_store()
     try:
         yield instance

@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from management_common.text_values import stripped_text
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from .agent_data_projection_state import ExecutionProjection, input_message_id
 from .agent_data_store import AgentDataStore, stable_segment_id, utc_now
 from .message_projection import provider_agent_message_phase
@@ -173,7 +175,7 @@ def _provider_observation_metadata(recorded, observed):
 
 
 def _tool_status(event: Mapping[str, Any], tool: Mapping[str, Any]) -> str:
-    raw = str(tool.get("status") or "").strip().casefold()
+    raw = canonical_status_spelling(str(tool.get("status") or "").strip().casefold())
     method = str(event.get("method") or "").strip().casefold()
     event_type = str(event.get("type") or "").strip().casefold()
     tool_type = str(tool.get("type") or "").strip()
@@ -181,7 +183,7 @@ def _tool_status(event: Mapping[str, Any], tool: Mapping[str, Any]) -> str:
         return "completed"
     if raw in {"failed", "failure", "error", "errored"}:
         return "failed"
-    if raw in {"cancelled", "canceled"}:
+    if raw == "cancelled":
         return "cancelled"
     if method.endswith("/completed") or event_type.endswith(".completed"):
         return "failed" if tool.get("error") or tool.get("errors") else "completed"
@@ -206,7 +208,7 @@ def _extract(mapping: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, A
 
 
 def utc_moment(value: object) -> datetime | None:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text:
         return None
     try:
@@ -562,7 +564,7 @@ class OutputCapture:
                 _timestamp(params.get("startedAtMs")) or created_at,
             )
             return
-        if status not in {"completed", "failed", "cancelled"}:
+        if status not in TERMINAL_STATUSES:
             return
         state.setdefault("started_at", _timestamp(params.get("startedAtMs")) or created_at)
         state["finished_at"] = _timestamp(params.get("completedAtMs")) or created_at

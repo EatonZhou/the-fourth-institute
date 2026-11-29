@@ -6,11 +6,10 @@ unknown. Neither discovery nor missing historical registration replaces sessions
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
-import hashlib
-import json
 import logging
 from typing import Any
 
@@ -20,8 +19,7 @@ from .harness import capabilities_of
 
 
 def digest(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-                                    separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return canonical_json_digest(value, allow_nan=False)
 
 
 def _guard(tool: Any, context: Any):

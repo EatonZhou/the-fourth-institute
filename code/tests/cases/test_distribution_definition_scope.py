@@ -1,5 +1,10 @@
-"""Typed node records do not expand project references into sibling content."""
-import os
+"""Typed node records do not expand project references into sibling content.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import uuid
 
 import psycopg
@@ -10,9 +15,9 @@ from management_portal.distribution.database import read_snapshot
 
 def test_project_reference_does_not_export_sibling_node_details(monkeypatch):
     namespace = 'definition_' + uuid.uuid4().hex[:12]
-    monkeypatch.setenv('PORTAL_DATABASE_NAMESPACE', namespace)
+    configure_runtime(database_namespace=namespace)
     schema = namespace + '_lineage'
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
+    with psycopg.connect(configuration().database_url, autocommit=True) as connection:
         connection.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         try:
             connection.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(schema)))

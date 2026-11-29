@@ -2,8 +2,8 @@
 resolution, source and code fingerprints, and the directories they watch."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
-import json
 import os
 import sys
 import time
@@ -224,7 +224,7 @@ class _PathsAdapter:
 
     def _registry_fingerprint(self) -> str:
         revisions = get_registry_store().revisions(self.registry_collections)
-        return json.dumps(revisions, sort_keys=True)
+        return canonical_json(revisions, ensure_ascii=True, compact=False)
 
     def source_paths(self) -> list[Path]:
         return list(self.roots)

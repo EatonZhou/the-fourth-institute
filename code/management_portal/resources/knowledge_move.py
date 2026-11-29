@@ -7,6 +7,7 @@ The operation document is a receipt and recovery journal, never a second index.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest as _digest
 from contextlib import ExitStack
 from copy import deepcopy
 import hashlib
@@ -37,10 +38,6 @@ from .registry_store import get_registry_store
 
 JOURNAL = "knowledge_moves"
 
-
-def _digest(value):
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-                                    separators=(",", ":")).encode()).hexdigest()
 
 
 def _safe(path):

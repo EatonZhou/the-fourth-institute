@@ -5,9 +5,11 @@
 
 :module: operations.runtime
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from copy import deepcopy
 from dataclasses import replace
-import os
 
 import pytest
 
@@ -37,9 +39,9 @@ def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, s
     # Isolate the complete storage namespace so none target the ordinary
     # fixture's Workspace table. The context restores routing even on failure;
     # the suite's existing namespace cleanup owns these disposable schemas.
-    namespace = os.environ['PORTAL_DATABASE_NAMESPACE']
+    namespace = configuration().database_namespace
     with monkeypatch.context() as patch:
-        patch.setenv('PORTAL_DATABASE_NAMESPACE', namespace + '_writer')
+        configure_runtime(database_namespace=namespace + '_writer')
         initialize = STORE_INITIALIZERS[store]
         database = portal_database(schema=schema)
         database.write(initialize)

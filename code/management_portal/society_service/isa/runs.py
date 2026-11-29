@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.service_shutdown import wait_for_shutdown
 from typing import Any, Iterator
 
@@ -149,7 +150,7 @@ def watch_trigger_path(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
         elif time.monotonic() - last_yield >= STREAM_HEARTBEAT_SECONDS:
             last_yield = time.monotonic()
             yield []
-        if path["status"] in {"completed", "failed", "cancelled"}:
+        if path["status"] in TERMINAL_STATUSES:
             return
         if wait_for_shutdown(STREAM_POLL_SECONDS):
             return

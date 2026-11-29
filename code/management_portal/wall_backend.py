@@ -1,6 +1,8 @@
 """WALL application workflows, backed by Markdown and existing Resident jobs."""
 from __future__ import annotations
+from management_common.canonical_json import canonical_json
 from pathlib import Path
+from management_common.backoff import delay_at
 from management_common.portal_paths import path as portal_path
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -153,7 +155,7 @@ def invalidate(key: str, *, removed_id: str = "") -> None:
                 entry["generation"] = entry.get("generation", 0) + 1
                 if removed_id:
                     entry["points"] = [p for p in entry["points"] if p["id"] != removed_id]
-                    entry["signature"] = digest(json.dumps(entry["points"], ensure_ascii=False, sort_keys=True))
+                    entry["signature"] = digest(canonical_json(entry["points"], compact=False))
 
 
 def _cache_point(key: str, point: dict[str, Any], actor: str) -> None:
@@ -165,7 +167,7 @@ def _cache_point(key: str, point: dict[str, Any], actor: str) -> None:
             known = any(p["id"] == point["id"] for p in entry["points"])
             if known or cache_actor == actor or point["source_id"].startswith(".wall/"):
                 entry["points"] = [p for p in entry["points"] if p["id"] != point["id"]] + [point]
-                entry["signature"] = digest(json.dumps(entry["points"], ensure_ascii=False, sort_keys=True))
+                entry["signature"] = digest(canonical_json(entry["points"], compact=False))
 
 
 def unregister(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -289,7 +291,7 @@ def _scan(record: dict[str, Any], actor: str) -> None:
             _CACHE[cache_key] = {"points": points, "documents": documents, "importance_document": importance_document, "errors": errors, "warnings": sorted(warnings, key=lambda item: item["source_id"]), "loading": False, "generation": generation,
                                  "checked_at": time.monotonic(), "updated_at": time.time(),
                                  "source_count": len(sources), "reconciliation": reconciliation, "modules": modules,
-                                 "signature": digest(json.dumps(points, ensure_ascii=False, sort_keys=True))}
+                                 "signature": digest(canonical_json(points, compact=False))}
     except Exception as exc:
         with _CACHE_LOCK:
             entry = _CACHE.setdefault(cache_key, {"points": []})
@@ -371,12 +373,12 @@ def board(key: str, actor: str, refresh: bool = False, known_signature: str = ""
     warnings = [*entry.get("warnings", []), *_add_resident_work_states(visible_targets, actor)]
     discussions = {point["id"]: {name: point[name] for name in ("resident_id", "lineage_id", "resident_work_state", "discussion")}
                    for point in points if point["resident_id"]}
-    signature = digest(json.dumps({"documents": entry.get("signature"), "jobs": jobs,
+    signature = digest(canonical_json({"documents": entry.get("signature"), "jobs": jobs,
                                   "modules": entry.get("modules", []),
                                   "discussions": discussions, "loading": loading, "reads": reads,
                                   "reviews": state["reviews"].get(actor, {}).get(key, {}),
                                   "errors": entry["errors"], "warnings": warnings,
-                                  "project": record, "capabilities": capabilities, "codex_accounts": accounts}, sort_keys=True, ensure_ascii=False))
+                                  "project": record, "capabilities": capabilities, "codex_accounts": accounts}, compact=False))
     if known_signature and known_signature == signature and not refresh:
         return {"unchanged": True, "signature": signature}
     return {"project": record, "blocks": points, "jobs": jobs[-80:], "loading": loading,
@@ -991,7 +993,7 @@ def _finish_locked(record: dict[str, Any], job: dict[str, Any], result: dict[str
             _ensure_local_index(Path(record["root"]), ".wall/dev.md", "direction")
         existing_dev = f'.wall/dev.md#{job["id"]}'
     if name in {"publish", "publish-all"} and record["id"] == "portal":
-        from scripts.portal_release import require_released_commit
+        from management_common.portal_release import require_released_commit
         commit = require_released_commit(result.get("publication_commit"))
         _patch_job(job["id"], publication_commit=commit)
         if name == "publish" and job["block"]:
@@ -1185,7 +1187,7 @@ def _try_resident_cleanup(key: str, actor: str) -> str:
             for entry in data['resident_cleanup'].values():
                 if entry['project'] == key:
                     attempt = int(entry.get('attempt', 0)) + 1
-                    entry.update(attempt=attempt, retry_at=time.time() + min(300, 5 * 2 ** min(attempt, 6)))
+                    entry.update(attempt=attempt, retry_at=time.time() + delay_at(5, 300, attempt))
         _change(defer)
         LOG.warning('WALL Resident cleanup pending for %s: %s', key, exc)
         return 'pending'

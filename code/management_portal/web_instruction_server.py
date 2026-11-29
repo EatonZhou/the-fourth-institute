@@ -5,6 +5,7 @@ inbox, Portal services) to this socket.  The Web process also runs its own
 kernel in process for calls arriving at ``/api/instructions/execute``.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import json
 import os
@@ -105,6 +106,6 @@ def start_web_instruction_server() -> WebInstructionServer | None:
     from management_portal.web_isa import build_kernel
 
     register_kernel(build_kernel())
-    if str(os.getenv("PORTAL_ISA_ROUTING") or "local").strip().lower() != "socket":
+    if configuration().isa_routing != "socket":
         return None
     return WebInstructionServer(web_service_socket()).start()

@@ -29,7 +29,7 @@ def probe(permissions, monkeypatch, tmp_path):
         runtime_adapter=lambda:SimpleNamespace(defaults=lambda *a:{}))
     for provider in ('claude','codex','antigravity','kimi'):
         monkeypatch.setitem(account_setup.AGENT_PROVIDERS,provider,definition)
-    from scripts import portal_service_units
+    from management_common import portal_service_units
     from management_portal.execution import account_hosting,codex_api_accounts
     maintenance=[]
     def forbidden(*args,**kwargs):
@@ -110,7 +110,7 @@ def test_unready_account_does_not_bootstrap_or_submit(probe,monkeypatch):
 
 @pytest.mark.parametrize('denied_configuration',[False,True])
 def test_service_bootstrap_requires_current_configuration_permission(probe,permissions,monkeypatch,denied_configuration):
-    from scripts import portal_service_units
+    from management_common import portal_service_units
     monkeypatch.setattr(account_setup.sys,'platform','linux')
     permissions.administrator(ACTOR)
     if denied_configuration:

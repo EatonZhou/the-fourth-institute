@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from management_common.backoff import delay_at
 from management_common.json_columns import json_value
 
 from .embedder import (
@@ -281,7 +282,7 @@ class ResidentContext:
             terminal = attempts >= self.settings.max_job_attempts
             self.store.fail_job(
                 resident_id, f"{type(exc).__name__}: {str(exc)[:800]}",
-                retry_at=after(min(3600, 30 * (2 ** min(attempts, 6)))), terminal=terminal,
+                retry_at=after(delay_at(30, 1920, attempts)), terminal=terminal,
                 failed_source=source_key,
             )
             return {"resident_id": resident_id, "result": "failed", "error_type": type(exc).__name__,
@@ -342,7 +343,7 @@ class ResidentContext:
         source = (job["evidence"].get("source") or {})
         result = self.store.release_claim(
             claim_id, holder, f"released: {str(reason or '')[:800]}",
-            retry_at=after(min(3600, 30 * (2 ** min(attempts, 6)))),
+            retry_at=after(delay_at(30, 1920, attempts)),
             max_attempts=self.settings.max_job_attempts,
             failed_source=str(source.get("failure_key") or ""),
         )
@@ -378,7 +379,7 @@ class ResidentContext:
             attempts = int(job.get("attempts") or 0) + 1
             self.store.fail_embedding(
                 resident_id, f"{type(exc).__name__}: {str(exc)[:800]}",
-                retry_at=after(min(3600, 15 * (2 ** min(attempts, 7)))),
+                retry_at=after(delay_at(15, 1920, attempts)),
                 terminal=attempts >= self.settings.max_job_attempts,
             )
             return {"resident_id": resident_id, "result": "failed", "error_type": type(exc).__name__}

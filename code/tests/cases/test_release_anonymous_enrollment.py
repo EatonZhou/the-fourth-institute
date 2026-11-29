@@ -1,4 +1,9 @@
-"""Released first-admin UI must boot through the real anonymous HTTP routes."""
+"""Released first-admin UI must boot through the real anonymous HTTP routes.
+
+:module: operations.deployment
+"""
+from tests.cases.runtime_configuration_support import configure_instance_name, configure_option, configure_runtime, configured_option, configured_runtime
+from management_common.runtime_configuration import configuration
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -16,8 +21,8 @@ def test_desktop_setup_status_reads_current_authority_without_session(monkeypatc
 
     configured = False
     monkeypatch.setattr(web_accounts, '_USER_ENROLLMENT', SimpleNamespace(has_accounts=lambda: configured))
-    monkeypatch.setattr(http_instance, '_PORTAL_INSTANCE_NAME', 'setup-fixture')
-    monkeypatch.setattr(http_instance, '_PORTAL_DEPLOYMENT', 'release')
+    configure_instance_name('setup-fixture')
+    configure_runtime(web_deployment='release')
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass

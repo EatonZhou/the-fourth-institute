@@ -1,6 +1,7 @@
 """Check and commit the admission of a Resident input against its prepared intent."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import json
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
@@ -117,10 +118,10 @@ def build_intent(
                 or not body.get("content_parts")
                 or any(part.get("type") != "text" for part in body["content_parts"])):
             raise ValueError("execution_constraints 要求 fresh 上下文和明确的纯文本输入")
-    canonical = json.dumps({
+    canonical = canonical_json({
         "message": body, "context_policy": context,
         "execution_constraints": execution_constraints, "business_ref": business_ref or "",
-    }, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    }, allow_nan=False)
     return Intent(resident_id, issuer, message_id, canonical)
 
 

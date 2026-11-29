@@ -3,6 +3,9 @@
 :module: spec.design-governance
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 import copy
@@ -148,7 +151,7 @@ def test_projection_rpc_requires_signed_service_identity_even_when_auth_optional
     from management_portal.resources.rpc_auth import load_rpc_signing_key, sign_rpc_auth
     from management_portal.resources.config import resource_rpc_signing_key_file
     from tests.cases.test_resource_service_process import FakeResourceService
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '0')
+    configure_runtime(component='resource' if str('0') == '1' else '')
     socket = tmp_path / 'projection.sock'
     key = load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=socket))
     server = ResourceServiceServer(socket, service=FakeResourceService(), publisher=object())
@@ -314,7 +317,7 @@ def test_socket_domain_projection_uses_service_identity(tmp_path, monkeypatch, p
             return self.sync_collaboration_resources(
                 [{'descriptor': descriptor}], domain_identity=domain_identity)
 
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '0')
+    configure_runtime(component='resource' if str('0') == '1' else '')
     path = tmp_path / 'scoped-projection.sock'
     key = load_rpc_signing_key(required=True, create=True,
                                path=resource_rpc_signing_key_file(socket_path=path))

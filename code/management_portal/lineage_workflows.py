@@ -9,6 +9,7 @@ is an ordinary ``TriggerEvent`` whose input is appended to the fixed prompt
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
 import secrets
@@ -201,7 +202,7 @@ class WorkflowBindings:
             if resident_id in {node['id'] for node in graph.get('nodes', [])}:
                 operations.append({'op': 'delete', 'kind': 'resident', 'id': resident_id})
             if operations:
-                digest = hashlib.sha256(json.dumps(operations, sort_keys=True).encode()).hexdigest()[:24]
+                digest = canonical_json_digest(operations, ensure_ascii=True, compact=False)[:24]
                 isa_client.call(actor, 'ApplyLineageChanges', {
                     'lineage_id': lineage_id, 'operations': operations,
                 }, version=graph['revision'], key=f'release:{resident_id}:{graph["revision"]}:{digest}:{attempt}')
@@ -324,7 +325,7 @@ class WorkflowBindings:
                 if context_policy is not None:
                     config["context_policy"] = context_policy
                 if config != original:
-                    digest = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+                    digest = canonical_json_digest(config, ensure_ascii=True, compact=False)
                     isa_client.call(actor, "ApplyLineageChanges", {
                         "lineage_id": lineage_id, "operations": [
                             {"op": "update", "kind": "wire", "id": invoke["id"], "changes": {"config": config}},
@@ -340,7 +341,7 @@ class WorkflowBindings:
         config = {**current, **desired}
         if config == current:
             return
-        digest = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+        digest = canonical_json_digest(config, ensure_ascii=True, compact=False)
         isa_client.call(actor, "ApplyLineageChanges", {
             "lineage_id": lineage_id, "operations": [
                 {"op": "update", "kind": "component", "id": effect["id"], "changes": {"config": config}},

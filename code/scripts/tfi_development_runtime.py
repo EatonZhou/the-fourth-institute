@@ -16,15 +16,13 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 
 from management_common.instance_manifest import load, validate
 from management_common.code_environment import runtime_python
+from management_common.paired_services import (
+    configured_root, status, restart_components, request_restart,
+)
 
-from management_common.service_components import SHARED, RESTART_TARGETS, DEFAULT_RESTART_COMPONENTS, migration_names
-from scripts import instance_services
+from management_common.service_components import SHARED, migration_names
+from management_common import instance_services
 
-
-
-def configured_root():
-    instance = load()
-    return instance.root if 'dev' in instance.deployments else None
 
 
 def read(path):
@@ -39,10 +37,8 @@ def write(path, value):
     temporary.replace(path)
 
 
-
-
 def management_env():
-    from scripts.tfi_instance_manager import supervisor_environment
+    from management_common.instance_control_jobs import supervisor_environment
     return supervisor_environment()
 
 
@@ -117,54 +113,6 @@ def health(port, expected=None):
     raise RuntimeError(last)
 
 
-def status(root, deployment="all"):
-    manifest = load(root)
-    names = tuple(manifest.deployments) if deployment == 'all' else (deployment,)
-    states = []
-    for name in names:
-        entry = manifest.deployments[name]
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{entry['web_port']}/api/health", timeout=3) as response:
-                web = json.load(response)
-            ok = web.get('ok') is not False and web.get('deployment') == name
-        except Exception as exc:
-            web, ok = {'error': str(exc)}, False
-        states.append({'deployment': name, 'ok': ok, 'runtime_ok': ok, 'web': web,
-                       'source': entry['code_root'], 'shared_source': str(manifest.code_root()),
-                       'shared_services': [manifest.service_name(c) + '.service' for c in SHARED]})
-    return states[0] if deployment != 'all' else {'ok': all(row['ok'] for row in states), 'deployments': states}
-
-
-def restart_components(deployment, components=None):
-    if deployment not in ("dev", "release"):
-        raise ValueError("Unknown Web deployment: " + deployment)
-    mapping = {**RESTART_TARGETS, "web": "dev-web" if deployment == "dev" else "web"}
-    requested = list(components or DEFAULT_RESTART_COMPONENTS)
-    if set(requested) - set(mapping):
-        raise ValueError("Unknown restart components")
-    return list(dict.fromkeys(mapping[c] for c in requested))
-
-
-def request_restart(root, deployment, components=None):
-    """Run outside the requesting Web cgroup so its restart cannot kill the job."""
-    restart_components(deployment, components)  # Validate before accepting the job.
-    manifest = load(root)
-    request_id = "tfi-pair-restart-" + uuid.uuid4().hex
-    command = [str(runtime_python(manifest.code_root())), str(Path(__file__).resolve()), "reload", "--root", str(root),
-               "--deployment", deployment]
-    for component in components or ():
-        command += ["--component", component]
-    record = {"unit": "tfi-control-" + request_id.rsplit("-", 1)[1]}
-    log = manifest.directory("runtime") / (request_id + ".log")
-    if log.is_symlink():
-        raise ValueError("Invalid activation control log")
-    instance_services.adapter().launch_control_job(
-        manifest, record, command,
-        {**management_env(), "PORTAL_INSTANCE_ROOT": str(manifest.root)}, log)
-    return {"ok": True, "queued": True, "deployment": deployment,
-            "request": {"request_id": request_id, "components": list(components or ())}}
-
-
 def request_activation(root, paths, commit, *, parent_commit=""):
     """Return a receipt before restarting the Web that accepted publication."""
     manifest = load(root)
@@ -224,15 +172,15 @@ def apply_request(root, request):
 
 def record_release(root, payload, commit):
     """Publish the newly active Release commit to Lineage release-event sources."""
-    from management_portal.service_runtime import clean_environment
+    from dataclasses import replace
+    from management_common.runtime_configuration import configuration, using_configuration
     try:
-        # The activation job runs with the supervisor environment, which
-        # carries no database settings; use the installed services' own.
-        os.environ["PORTAL_DATABASE_URL"] = clean_environment(load(root))["PORTAL_DATABASE_URL"]
         from management_common.portal_release_events import record
-        sequence = record({"status": "completed", "ok": True, "commit": commit, "active_commit": commit,
-                           "started_at": payload.get("requested_at") or time.time(), "completed_at": time.time(),
-                           "parent_commit": payload.get("parent_commit", ""), "origin": "direct"})
+        # The database owner resolves credentials for this target instance.
+        with using_configuration(replace(configuration(), instance=load(root))):
+            sequence = record({"status": "completed", "ok": True, "commit": commit, "active_commit": commit,
+                               "started_at": payload.get("requested_at") or time.time(), "completed_at": time.time(),
+                               "parent_commit": payload.get("parent_commit", ""), "origin": "direct"})
     except Exception as exc:
         # A notification failure does not undo the healthy activation.
         return {"ok": False, "error": str(exc)}

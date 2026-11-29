@@ -13,7 +13,7 @@ from management_common.code_environment import runtime_python
 
 
 def service_controller():
-    from scripts.portal_service_control import ServiceControl
+    from management_common.portal_service_control import ServiceControl
     return ServiceControl(platform="macos", agent_root=unit_directory())
 
 
@@ -24,7 +24,7 @@ def unit_directory():
 
 
 def unit_path(directory, name):
-    from scripts.portal_service_control import ServiceControl
+    from management_common.portal_service_control import ServiceControl
     return directory / f"{ServiceControl.label(name)}.plist"
 
 
@@ -39,7 +39,7 @@ def manifest_unit_text(instance, component):
 
 
 def command_unit_text(name, command, *, cwd, log_root, log_name, environment=None, keep_alive=None):
-    from scripts.portal_service_control import ServiceControl
+    from management_common.portal_service_control import ServiceControl
     definition = {
         "Label": ServiceControl.label(name),
         "ProgramArguments": [str(part) for part in command],

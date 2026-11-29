@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import hashlib
 import json
@@ -47,10 +48,7 @@ class ExecutionWorkerManager:
         manifest = load()
         self.instance = manifest.name
         self.worker_id_prefix = str(
-            os.getenv(
-                "PORTAL_EXECUTION_WORKER_ID",
-                f"{self.instance}:execution-worker",
-            )
+            configuration().option('PORTAL_EXECUTION_WORKER_ID')
             or f"{self.instance}:execution-worker"
         )
         self.source_root = manifest.code_root()
@@ -80,33 +78,24 @@ class ExecutionWorkerManager:
         self.child_health_root = self.health_path.parent / "execution-workers"
         self.ready_timeout = max(
             2.0,
-            float(os.getenv("PORTAL_EXECUTION_WORKER_READY_TIMEOUT", "90")),
+            float(configuration().option('PORTAL_EXECUTION_WORKER_READY_TIMEOUT')),
         )
         self.retry_initial = max(
             1.0,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_RETRY_INITIAL_SECONDS",
-                    "5",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_RETRY_INITIAL_SECONDS')
             ),
         )
         self.retry_max = max(
             self.retry_initial,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_RETRY_MAX_SECONDS",
-                    "300",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_RETRY_MAX_SECONDS')
             ),
         )
         self.retry_multiplier = max(
             1.0,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_RETRY_MULTIPLIER",
-                    "2",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_RETRY_MULTIPLIER')
             ),
         )
         self.retry_jitter = min(
@@ -114,39 +103,27 @@ class ExecutionWorkerManager:
             max(
                 0.0,
                 float(
-                    os.getenv(
-                        "PORTAL_EXECUTION_WORKER_RETRY_JITTER",
-                        "0.2",
-                    )
+                    configuration().option('PORTAL_EXECUTION_WORKER_RETRY_JITTER')
                 ),
             ),
         )
         self.failure_log_interval = max(
             30.0,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_FAILURE_LOG_INTERVAL_SECONDS",
-                    "300",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_FAILURE_LOG_INTERVAL_SECONDS')
             ),
         )
         self.drain_timeout = max(
             1.0,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS",
-                    "180",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS')
                 or 180
             ),
         )
         self.kill_grace = max(
             1.0,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_KILL_GRACE_SECONDS",
-                    "30",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_KILL_GRACE_SECONDS')
                 or 30
             ),
         )
@@ -284,7 +261,7 @@ class ExecutionWorkerManager:
 
     def _build_id(self) -> str:
         value = self._read_env_value(self.generation_env, "PORTAL_BUILD_ID")
-        return value or str(os.getenv("PORTAL_BUILD_ID", "development"))
+        return value or str((configuration().build_id or 'development'))
 
     @staticmethod
     def _safe_generation(value: str) -> str:

@@ -65,7 +65,7 @@ def test_secret_replace_is_private_atomic_and_silent(tmp_path, monkeypatch, caps
 
 def test_site_environment_shared_by_unit_rendering(tmp_path, monkeypatch):
     from management_common.instance_manifest import load
-    from scripts.tfi_release_platform_linux import manifest_unit_text
+    from management_common.tfi_release_platform_linux import manifest_unit_text
     instance = load()
     rendered = manifest_unit_text(instance, 'resource')
     assert instance.service_environment('resource') == {'PORTAL_INSTANCE_ROOT': str(tmp_path / 'instance')}
@@ -74,6 +74,6 @@ def test_site_environment_shared_by_unit_rendering(tmp_path, monkeypatch):
 
 
 def test_codex_unstarted_account_has_no_host_process_operations(monkeypatch):
-    from scripts import portal_service_units as units
+    from management_common import portal_service_units as units
     monkeypatch.setattr(units, '_run', lambda *a, **k: pytest.fail('Unregistered daemon must not reach service control'))
     assert units.codex_instance_state('codex_unstarted')['load'] == 'not-found'

@@ -4,12 +4,13 @@ The publisher owns writes. Readers use this narrow API, which exposes no
 publication commands or Lineage state. The log is operational evidence, not a
 second release manifest. A repeat publication at the same commit is a new fact.
 """
+from management_common.runtime_configuration import configuration
 from functools import lru_cache
 import hashlib
-import os
 import re
 
 from management_common.domain_database import DomainDatabase
+from management_common.portal_database import portal_database_url
 from management_common.database_time import instant, iso_time
 
 DDL = '''CREATE TABLE IF NOT EXISTS publications (
@@ -29,7 +30,7 @@ def _domain(dsn, namespace):
 
 
 def domain():
-    return _domain(os.getenv('PORTAL_DATABASE_URL'), os.getenv('PORTAL_DATABASE_NAMESPACE'))
+    return _domain(portal_database_url(), configuration().database_namespace)
 
 
 def record(result):

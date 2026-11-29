@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 import copy
 import hashlib
 import sys
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.execution import event_projection as execution_events
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.harness_settings import normalize_agent_harness_settings
@@ -260,7 +261,7 @@ def _flush_pending_active_turn_controls(
                 or not resident_execution_work.is_active(current)
                 or str(current.get("stop_requested_at") or "").strip()
                 or str(current.get("execution_terminal_status") or "").strip()
-                in {"completed", "failed", "cancelled"}
+                in TERMINAL_STATUSES
             ):
                 return
             pending = [
@@ -325,7 +326,7 @@ def _flush_pending_active_turn_controls(
                 or not resident_execution_work.is_active(current)
                 or str(current.get("stop_requested_at") or "").strip()
                 or str(current.get("execution_terminal_status") or "").strip()
-                in {"completed", "failed", "cancelled"}
+                in TERMINAL_STATUSES
             ):
                 return
             pending_settings = [
@@ -453,12 +454,12 @@ def _project_resident_execution_snapshot(
         current.get("execution_terminal_status") or ""
     ).strip().lower()
     changed = current.pop("conversation_projection_error", None) is not None
-    if incoming_status in {"completed", "failed", "cancelled"}:
+    if incoming_status in TERMINAL_STATUSES:
         terminal_status = incoming_status
         if current.get("execution_terminal_status") != terminal_status:
             current["execution_terminal_status"] = terminal_status
             changed = True
-    elif terminal_status in {"completed", "failed", "cancelled"}:
+    elif terminal_status in TERMINAL_STATUSES:
         projected_snapshot["status"] = terminal_status
         projected_snapshot.pop("scheduler", None)
     if changed:
@@ -519,12 +520,12 @@ def _project_resident_execution_snapshot(
             return
         publish_snapshot = dict(projected_snapshot)
         terminal_status = str(current.get("execution_terminal_status") or "")
-        if terminal_status in {"completed", "failed", "cancelled"}:
+        if terminal_status in TERMINAL_STATUSES:
             publish_snapshot["status"] = terminal_status
             publish_snapshot.pop("scheduler", None)
 
         details = []
-        if execution_status(publish_snapshot) not in {"completed", "failed", "cancelled"}:
+        if execution_status(publish_snapshot) not in TERMINAL_STATUSES:
             activity = runtime_activity_for_execution(
                 exact_resident_id,
                 current,
@@ -860,7 +861,7 @@ def wait_for_resident_execution(
     )
     if resident_restart_handoff.receipt(snapshot):
         raise resident_restart_handoff.ExecutionHandedOff()
-    if persist_messages and execution_status(snapshot) in {"completed", "failed", "cancelled"}:
+    if persist_messages and execution_status(snapshot) in TERMINAL_STATUSES:
         from .resident_resource_changes import display_outputs
         try:
             resource_outputs = display_outputs(

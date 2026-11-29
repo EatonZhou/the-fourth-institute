@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-from scripts.portal_service_control import ServiceControl
+from management_common.portal_service_control import ServiceControl
 from scripts import portal_services
 
 
@@ -89,7 +89,7 @@ def test_windows_scm_contract():
 
 
 def test_macos_stop_waits_for_launchd_process_exit(tmp_path, monkeypatch):
-    from scripts import portal_service_control as module
+    from management_common import portal_service_control as module
     states = iter(["state = running\n pid = 44\n", "state = exiting\n pid = 44\n", ""])
     sleeps = []
     monkeypatch.setattr(module.time, "sleep", sleeps.append)
@@ -246,6 +246,9 @@ def test_paired_requests_use_existing_native_control_job_adapter(tmp_path, monke
     monkeypatch.setattr(paired.instance_services, 'adapter', lambda: adapter)
     monkeypatch.setattr(paired, 'management_env', lambda: {'PATH': '/test/bin'})
     monkeypatch.setattr(paired, 'runtime_python', lambda _: '/test/python')
+    from management_common import paired_services
+    monkeypatch.setattr(paired_services, 'supervisor_environment', paired.management_env)
+    monkeypatch.setattr(paired_services, 'runtime_python', paired.runtime_python)
     restart = paired.request_restart(root, 'dev', ['execution-worker'])
     activation = paired.request_activation(root, ['code/example.py'], 'a' * 40)
     assert restart['queued'] and activation['queued']
@@ -263,7 +266,7 @@ def test_paired_requests_use_existing_native_control_job_adapter(tmp_path, monke
 
 
 def test_linux_control_job_keeps_instance_and_detached_lifetime(tmp_path, monkeypatch):
-    from scripts import tfi_release_platform_linux as linux
+    from management_common import tfi_release_platform_linux as linux
     from management_common.instance_manifest import load
     from tests.cases.instance_test_support import write_instance
     instance = load(write_instance(tmp_path))
@@ -280,7 +283,7 @@ def test_linux_control_job_keeps_instance_and_detached_lifetime(tmp_path, monkey
 
 
 def test_windows_control_job_keeps_breakaway_flags(tmp_path, monkeypatch):
-    from scripts import tfi_release_platform_windows as windows
+    from management_common import tfi_release_platform_windows as windows
     for name, value in [('DETACHED_PROCESS', 8), ('CREATE_NEW_PROCESS_GROUP', 512), ('CREATE_BREAKAWAY_FROM_JOB', 16777216)]:
         monkeypatch.setattr(windows.subprocess, name, value, raising=False)
     calls = []

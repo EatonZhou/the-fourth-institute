@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
-import json
 import threading
 from contextlib import nullcontext
 from uuid import uuid4
@@ -57,16 +57,11 @@ class ResourceRegistrationStore:
         actor: str,
     ) -> str:
         try:
-            canonical = json.dumps(
-                {
+            canonical = canonical_json({
                     "actor": actor,
                     "payload": dict(payload),
                     "resource_type": resource_type,
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-                sort_keys=True,
-            )
+                })
         except (TypeError, ValueError) as exc:
             raise ValueError(
                 "service-managed resource registration payload must be JSON-compatible"

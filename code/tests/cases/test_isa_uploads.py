@@ -5,11 +5,13 @@
 """
 
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import io
 import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -630,7 +632,7 @@ def test_code_generations_of_one_instance_share_configured_upload_store(monkeypa
     from management_common.instance_manifest import load
     roots = set()
     for deployment in ("dev", "release"):
-        monkeypatch.setenv("PORTAL_DEPLOYMENT", deployment)
+        configure_runtime(web_deployment=deployment)
         roots.add(_INSTANCE_UPLOAD_ROOT())
     assert roots == {load().root / "data" / "uploads"}
 

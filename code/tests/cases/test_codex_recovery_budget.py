@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import copy
@@ -393,6 +396,7 @@ def test_non_work_events_never_replenish_budget(subtests, isolated_portal_case):
     _completed({"type": "contextCompaction", "status": "completed"}),
     _completed({"type": "agentMessage", "text": "   "}),
     _completed({"type": "agentMessage", "text": "partial", "status": "failed"}),
+    _completed({"type": "agentMessage", "text": "partial", "status": "canceled"}),
     _completed({"type": "commandExecution", "status": "inProgress"}),
     _completed({"type": "commandExecution", "status": "completed", "exitCode": 1}),
     _completed({"type": "dynamicToolCall", "status": "completed", "success": False}),

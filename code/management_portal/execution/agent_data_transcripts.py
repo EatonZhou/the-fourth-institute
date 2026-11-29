@@ -9,7 +9,7 @@ from management_common.database_time import iso_time
 from .agent_data_chat import ChatReads
 from .agent_data_contexts import attach_provider_turns, session_transcript_ids
 from .agent_data_segments import read_segments
-from .agent_data_store import canonical_json
+from management_common.canonical_json import canonical_json
 
 
 def _timeline_segment(

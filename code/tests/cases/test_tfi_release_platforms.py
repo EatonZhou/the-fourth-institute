@@ -15,10 +15,10 @@ import pytest
 from management_common.code_environment import runtime_python
 from management_common.instance_manifest import load
 from scripts import tfi_release_install as install
-from scripts import tfi_release_platform_linux as linux
-from scripts import tfi_release_platform_macos as macos
-from scripts import tfi_release_platform_windows as windows
-from scripts.portal_service_control import ServiceControl
+from management_common import tfi_release_platform_linux as linux
+from management_common import tfi_release_platform_macos as macos
+from management_common import tfi_release_platform_windows as windows
+from management_common.portal_service_control import ServiceControl
 from tests.cases.instance_test_support import write_instance
 
 

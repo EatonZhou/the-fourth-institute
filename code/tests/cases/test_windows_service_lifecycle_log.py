@@ -1,10 +1,13 @@
-"""A stopped, finished or crashed desktop component leaves an actionable, secret-free log."""
+"""A stopped, finished or crashed desktop component leaves an actionable, secret-free log.
+
+:module: platform.core
+"""
 import json
 from types import SimpleNamespace
 
 import pytest
 
-from scripts import tfi_windows_user_services as services
+from management_common import tfi_windows_user_services as services
 from management_common import process_runtime
 from management_portal import service_runtime as instance_runtime
 from tests.cases.instance_test_support import write_instance

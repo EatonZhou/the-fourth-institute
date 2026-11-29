@@ -2,6 +2,9 @@
 
 :module: resource.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -208,8 +211,8 @@ def test_real_rpc_routes_preserve_actor_and_remove_generic_action(named_service,
     key = tmp_path / 'rpc.key'
     key.write_bytes(b'test-only-named-operation-rpc-signing-key')
     key.chmod(0o600)
-    monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(key))
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_runtime(signing_key_path=Path(str(key)))
+    configure_runtime(component='resource' if str('1') == '1' else '')
     monkeypatch.setattr(backend, 'test_ssh_connection', lambda *a, **kw: {'reachable': True})
     # This case owns the RPC/domain boundary; ISA assembly and maintenance are
     # integrated separately while other plan owners update their catalogs.

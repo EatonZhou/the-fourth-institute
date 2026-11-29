@@ -160,7 +160,7 @@ def test_native_status_failure_is_not_a_logged_out_observation(monkeypatch, retu
 
 def test_authentication_observation_imports_from_standalone_package(tmp_path):
     """独立 Claude 包完整包含认证观察依赖，不借用源码树。"""
-    from scripts.claude_app_server_package import build_package
+    from management_portal.execution.claude_app_server_package import build_package
     source = Path(__file__).resolve().parents[2]
     package = tmp_path / "claude-runtime"
     build_package(source, package)

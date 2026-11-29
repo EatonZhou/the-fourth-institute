@@ -6,10 +6,10 @@ import math
 import re
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
+from management_common.clock import utc_now_iso as now_iso
 from management_common.principal import OperationIdentity
 
 from . import lineage_primitive_definitions
@@ -62,13 +62,6 @@ PACKET_SOURCE_NODE_ID_RE = re.compile(
     r"^(?:resident_[0-9a-f]{12}|(?:filter|selector|reducer|event_source|loop)_"
     r"[a-z0-9][a-z0-9_-]{2,95})$"
 )
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace(
-        "+00:00",
-        "Z",
-    )
 
 
 def _boolean(value: object, default: bool = True) -> bool:
@@ -1099,4 +1092,3 @@ def parse_reply_packets(reply: object) -> list[Packet] | None:
         return None
     keys = [packet.key for packet in packets]
     return packets if packets and len(set(keys)) == len(keys) and not any(packet.events for packet in packets) else None
-

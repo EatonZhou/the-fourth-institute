@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from management_common.backoff import next_delay
 from management_common.service_endpoint import ServiceEndpoint, service_endpoint
 from management_common.local_ipc import connect_local
 
@@ -31,7 +32,7 @@ def retry_delays() -> Iterator[float]:
     delay = RETRY_FIRST_SECONDS
     while True:
         yield delay
-        delay = min(delay * 2, RETRY_MAX_SECONDS)
+        delay = next_delay(delay, RETRY_MAX_SECONDS)
 
 
 def connect_service(

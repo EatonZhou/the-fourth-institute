@@ -2,6 +2,9 @@
 :module: resource.service
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import errno
 import json
@@ -41,8 +44,8 @@ def resource_connection(tmp_path, monkeypatch):
     signing_key = tmp_path / "rpc.key"
     signing_key.write_bytes(b"resource-error-contract-test-key-32-bytes")
     signing_key.chmod(0o600)
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_PROCESS", "1")
-    monkeypatch.setenv("PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE", str(signing_key))
+    configure_runtime(component='resource' if str('1') == '1' else '')
+    configure_runtime(signing_key_path=Path(str(signing_key)))
     service = ResourceService( index_provider=mock.Mock())
     install_mutation_provider(service)
     monkeypatch.setattr(service, "status", lambda: {"resource_count": 0})

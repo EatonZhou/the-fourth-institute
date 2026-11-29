@@ -3,13 +3,15 @@
 :aspects: functional, behavior
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from management_portal.society_service import resident_backend
 
 import copy
 import json
 import os
 from types import SimpleNamespace
-from pathlib import Path
 import subprocess
 import sys
 from unittest import mock
@@ -233,7 +235,7 @@ def test_native_turn_keeps_resident_cli_environments_request_local(
     resident_record, monkeypatch, tmp_path, full_access,
 ):
     """共享原生客户端逐请求隔离 Resident CLI 环境"""
-    expected_database_url = os.environ["PORTAL_DATABASE_URL"]
+    expected_database_url = configuration().database_url
     monkeypatch.setattr(resident_runtime_domain, "reconcile_resident_codex_runtime_configuration", lambda record: record)
     monkeypatch.setattr(resident_hatg_credentials, "ensure_resident_credential", lambda *a: None)
     monkeypatch.setattr(resident_runtime_domain, "resident_working_directory", lambda *a: tmp_path)

@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts import tfi_windows_user_services as services
+from management_common import tfi_windows_user_services as services
 
 
 class RecordRetries(unittest.TestCase):
@@ -138,7 +138,7 @@ class NativeRecordSharing(unittest.TestCase):
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from scripts import tfi_windows_user_services as s
+from management_common import tfi_windows_user_services as s
 p = Path(sys.argv[2])
 for i in range(150):
     s.write_record(p, json.dumps({'pid': 123, 'created': i, 'text': '案例' * 100}))

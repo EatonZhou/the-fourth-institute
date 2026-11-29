@@ -1,4 +1,10 @@
-"""Real resource folder resolution and ISA directory continuation."""
+"""Real resource folder resolution and ISA directory continuation.
+
+:module: resource.service
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from types import SimpleNamespace
 import pytest
 
@@ -137,7 +143,7 @@ def test_signed_rpc_forwards_actual_actor_and_directory_arguments(folders, tmp_p
     # Keep unrelated index/auto-registration workers out of this socket test.
     monkeypatch.setattr(ResourceServiceServer, '_start_warmup', lambda self: None)
     monkeypatch.setattr(ResourceServiceServer, '_start_background_maintenance', lambda self: None)
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_runtime(component='resource' if str('1') == '1' else '')
     server = ResourceServiceServer(socket_path, service=folders.service, publisher=FakePublisher())
     seen = []
     from management_portal import permission_system

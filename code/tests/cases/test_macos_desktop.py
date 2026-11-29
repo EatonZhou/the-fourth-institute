@@ -68,7 +68,7 @@ class MacPackageTagConsumptionTests(unittest.TestCase):
 class MacDesktop(unittest.TestCase):
     def test_launch_agents_belong_to_the_os_user_record(self):
         import pwd
-        from scripts import tfi_release_platform_macos as adapter
+        from management_common import tfi_release_platform_macos as adapter
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp}):
             expected = Path(pwd.getpwuid(os.getuid()).pw_dir) / "Library/LaunchAgents"
             self.assertEqual(adapter.unit_directory(), expected)

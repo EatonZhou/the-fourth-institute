@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from management_common.clock import utc_now_iso_auto as now_iso
 from management_common.directory_retention import enqueue_directory_cleanup
 from management_portal.execution.activity_redaction import redact_sensitive_text
 from management_portal.business_tasks import process_identity, process_is_alive
@@ -79,10 +80,6 @@ def _redact_run_data(value: Any, *, _depth: int = 0) -> Any:
     if isinstance(value, str):
         return redact_sensitive_text(value)
     return value
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _executor_alive(record: dict[str, Any]) -> bool:

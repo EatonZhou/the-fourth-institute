@@ -1,9 +1,10 @@
 """:module: execution.providers"""
-from datetime import timedelta
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+from datetime import timedelta
 from types import SimpleNamespace
 import json
-import os
 import sys
 import time
 import tempfile
@@ -23,7 +24,7 @@ def test_antigravity_wrapper_imports_in_filtered_login_environment(tmp_path, mon
     home = tmp_path / 'account'
     home.mkdir()
     monkeypatch.setattr(login, 'account_home', lambda *args: home)
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'must-not-inherit')
+    configure_runtime(database_url='must-not-inherit')
     monkeypatch.setenv('GEMINI_API_KEY', 'must-not-inherit')
     env = login.local_login_environment('antigravity', 'antigravity_one')
     assert env['PORTAL_INSTANCE_ROOT'] == str(instance_root)
@@ -497,4 +498,5 @@ def test_login_receipt_and_permissions_do_not_contain_authorization_code():
     assert mappings["CreateProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["UpdateProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["CancelProviderAccountLogin"] == mappings["UpdateProviderAccount"]
-    assert mappings["GetProviderAccountLogin"] == mappings["ListProviderAccounts"]
+    assert mappings["GetProviderAccountLogin"] == {"a": "@admin", "r": "@shared"}
+    assert mappings["ListProviderAccounts"] == {"a": "@viewer", "r": "@shared"}

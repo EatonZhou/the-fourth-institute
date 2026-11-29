@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 from datetime import timedelta
 import re
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.database_time import decode_times, iso_time, instant
 
 COLUMNS = ("execution_id", "message_id", "role", "accepted_at")
@@ -41,7 +42,7 @@ def attach_in(connection: Any, execution_id: str, values: Iterable[Mapping[str, 
             if existing["role"] != item["role"]:
                 raise ValueError("Execution input role is immutable")
             continue
-        if execution["status"] in {"completed","failed","cancelled"}:
+        if execution["status"] in TERMINAL_STATUSES:
             raise ValueError("Cannot admit new input to a terminal Execution")
         connection.execute(f"INSERT INTO {prefix}execution_inputs VALUES(%s,%s,%s,%s)",
                            (execution_id,message_id,item["role"],
@@ -92,7 +93,7 @@ def terminal(store: Any, agent_id: str, message_id: str, *, status: str, observe
     completion is delivered. Only the matching outcome already finished at
     the fact's observation time can be its cause.
     """
-    if status not in {"completed", "failed", "cancelled"}:
+    if status not in TERMINAL_STATUSES:
         raise ValueError("terminal execution status required")
     observed = instant(observed_at)
     if observed is None:

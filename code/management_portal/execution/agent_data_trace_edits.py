@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from .agent_data_executions import refresh_final_reply
 from .agent_data_segments import insert_segment, read_segment
 from .agent_data_store import stable_segment_id, utc_now
@@ -56,7 +57,7 @@ class TraceEdits:
                 ended = c.execute(
                     "SELECT DISTINCT segment.execution_id FROM segments segment "
                     "JOIN executions execution USING(execution_id) "
-                    "WHERE segment.segment_id=ANY(%s) AND execution.status IN ('completed','failed','cancelled')",
+                    f"WHERE segment.segment_id=ANY(%s) AND execution.status IN {TERMINAL_STATUS_SQL}",
                     (requested,),
                 ).fetchall()
                 for row in ended:

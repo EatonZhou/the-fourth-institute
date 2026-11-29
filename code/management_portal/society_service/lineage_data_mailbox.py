@@ -10,6 +10,7 @@ from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import iso_time
 from .lineage_data_columns import json_column, now_iso_millis, stored_object
 
@@ -173,7 +174,7 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object) -> None
             "DELETE FROM resident_mailbox mailbox USING conversation_input_states input "
             "WHERE mailbox.resident_id = %s AND mailbox.message_id = ANY(%s) "
             "AND input.resident_id = mailbox.resident_id AND input.message_id = mailbox.message_id "
-            "AND input.state IN ('completed', 'failed', 'cancelled')",
+            f"AND input.state IN {TERMINAL_STATUS_SQL}",
             (resident_id, left),
         )
         connection.execute(
@@ -206,7 +207,7 @@ class ResidentMailboxes:
                 "AND COALESCE(work.progress_json::jsonb->>'submitted_at','')='' "
                 "AND COALESCE(work.progress_json::jsonb->>'intake_admitted_at','')='' "
                 "AND COALESCE(work.progress_json::jsonb->>'finished_at','')='' "
-                "AND COALESCE(work.progress_json::jsonb->>'outcome','') NOT IN ('completed','failed','cancelled') "
+                f"AND COALESCE(work.progress_json::jsonb->>'outcome','') NOT IN {TERMINAL_STATUS_SQL} "
                 "ELSE mailbox.place IN ('queue','group') "
                 "AND COALESCE(mailbox.item_json::jsonb->'mailbox_held'='true'::jsonb, false) END AS held "
                 "FROM unnest(%s::text[], %s::text[]) requested(resident_id,message_id) "

@@ -1,12 +1,7 @@
 """Evidence issued by the authenticated internal projection boundary."""
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest as projection_fingerprint
 from collections.abc import Mapping
 
-
-def projection_fingerprint(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                                    separators=(",", ":")).encode()).hexdigest()
 
 
 EVIDENCE_COLLECTION = "domain_tombstone_evidence"

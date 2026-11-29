@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from .lineage_program_effect_execution import ProgramEffectAuthority
     from .lineage_program_event_dispatch import ProgramEventAuthority
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from . import (
     lineage_event_delivery,
     lineage_instruction_context,
@@ -533,7 +534,7 @@ def _settle_operator_turn(
 
     ledger_status = (
         status
-        if status in {"completed", "failed", "cancelled"}
+        if status in TERMINAL_STATUSES
         else "cancelled"
     )
     trigger_paths.operator_settled(

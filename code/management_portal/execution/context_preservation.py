@@ -8,9 +8,8 @@ effective history untouched. Stable operation receipts make retries reusable.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 
+from management_common.canonical_json import canonical_json_digest
 from management_common.json_columns import json_value
 from psycopg.errors import UniqueViolation
 
@@ -27,8 +26,7 @@ def _identity(binding):
 
 
 def _digest(prepared):
-    return hashlib.sha256(json.dumps(prepared, sort_keys=True, ensure_ascii=False,
-                                    separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return canonical_json_digest(prepared, allow_nan=False)
 
 
 def context_preservation_capabilities():

@@ -86,7 +86,7 @@ def prepare():
     if path:
         _validate(path)
         return
-    from scripts.tfi_release_native_dependencies import download
+    from management_common.native_download import download
     root = _root()
     root.mkdir(parents=True, exist_ok=True)
     with (root / "git-bash.lock").open("a+") as lock, lock_stream(lock):

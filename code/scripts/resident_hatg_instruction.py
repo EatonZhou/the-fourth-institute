@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from management_common.backoff import next_delay  # noqa: E402
 from management_common.execution_context_file import execution_context  # noqa: E402
 from management_common.portal_agent_http import urlopen  # noqa: E402
 from management_common import portal_paths  # noqa: E402
@@ -167,7 +168,7 @@ def execute(resident_id: str, body: dict[str, Any], *, request_timeout: float = 
                 raise InstructionFailed(payload)
             return payload
         time.sleep(delay)
-        delay = min(delay * 2, 8.0)
+        delay = next_delay(delay, 8.0)
 
 
 def _events(response: Any) -> Iterator[tuple[str, Any]]:
@@ -212,7 +213,7 @@ def watch(resident_id: str, body: dict[str, Any]) -> int:
         except (OSError, http.client.HTTPException):
             pass
         time.sleep(delay)
-        delay = min(delay * 2, 8.0)
+        delay = next_delay(delay, 8.0)
 
 
 def _arguments(args: argparse.Namespace) -> dict[str, Any]:

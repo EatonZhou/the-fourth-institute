@@ -43,7 +43,7 @@ def control_fixture(*, active='active', enabled=True, stop_effect=None):
 
 @contextmanager
 def linux_control(handler):
-    from scripts.portal_service_control import ServiceControl
+    from management_common.portal_service_control import ServiceControl
     def run(*args, check=True):
         return subprocess.CompletedProcess(args, 0, handler(*args[2:]), '')
     with patch.object(paired, 'control', return_value=ServiceControl(platform='linux', runner=run)):

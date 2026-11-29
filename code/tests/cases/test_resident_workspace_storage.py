@@ -2,8 +2,10 @@
 
 :module: spec.design-governance
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import copy
-import os
 import secrets
 import pytest
 from management_common.postgres_database import PostgresDatabase
@@ -19,8 +21,8 @@ EXTRA='workspace_222222222222'
 
 @pytest.fixture
 def relation_database():
-    schema=f"{os.environ['PORTAL_DATABASE_NAMESPACE']}_workspace_{secrets.token_hex(3)}"
-    db=PostgresDatabase(os.environ['PORTAL_DATABASE_URL'], schema=schema)
+    schema=f"{configuration().database_namespace}_workspace_{secrets.token_hex(3)}"
+    db=PostgresDatabase(configuration().database_url, schema=schema)
     with db.connect() as c:
         c.execute('CREATE TABLE residents(resident_id TEXT PRIMARY KEY, owned_workspace_id TEXT)')
         for sql in storage.WORKSPACE_SCHEMA_SQL: c.execute(sql)

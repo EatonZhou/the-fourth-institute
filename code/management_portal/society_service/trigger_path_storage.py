@@ -10,11 +10,12 @@ import hashlib
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.json_columns import json_text, json_value
 from management_common.database_time import instant, decode_times
 
 
-TERMINAL = frozenset({"completed", "failed", "cancelled"})
 STEP_TERMINAL = TERMINAL | {"skipped"}
 STEP_KINDS = frozenset({"event", "operator", "effect", "resident"})
 CAUSE_KINDS = frozenset({"input", "timer", "execution", "instruction", "step", "external"})
@@ -348,7 +349,7 @@ def prune_finished(connection: Any, *, lineage_id: str, before: Any, limit: int)
         "AND p.finished_at<%s AND NOT EXISTS (SELECT 1 FROM trigger_path_steps s "
         "WHERE s.trigger_path_id=p.trigger_path_id AND s.kind='effect' AND s.step_id=("
         "SELECT l.step_id FROM trigger_path_steps l WHERE l.node_id=s.node_id AND l.kind='effect' "
-        "AND l.status IN ('completed','failed','cancelled') ORDER BY l.finished_at DESC,l.step_id DESC LIMIT 1)) "
+        f"AND l.status IN {TERMINAL_STATUS_SQL} ORDER BY l.finished_at DESC,l.step_id DESC LIMIT 1)) "
         "ORDER BY p.finished_at LIMIT %s FOR UPDATE OF p SKIP LOCKED",
         (lineage_id, instant(before), limit),
     ).fetchall()

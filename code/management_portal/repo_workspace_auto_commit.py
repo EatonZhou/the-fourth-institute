@@ -9,7 +9,7 @@ from typing import Any, Callable
 from management_common.text_values import stripped_text
 from management_portal import resource_identity_backend
 from management_portal.repo_workspace_ai import (
-    DEFAULT_COMMIT_PROVIDER, _generate_commit_message, _normalize_generated_commit,
+    default_commit_provider, _generate_commit_message, _normalize_generated_commit,
 )
 from management_portal.repo_workspace_checkout import RepoWorkspaceConflict, _checkout, _repo_lock, _target
 from management_portal.repo_workspace_git import (
@@ -278,7 +278,7 @@ def auto_commit_repo(
             "reason": generated["reason"],
             "ai": {
                 "provider": generated["provider"]
-                or (stripped_text(provider_id) or DEFAULT_COMMIT_PROVIDER),
+                or (stripped_text(provider_id) or default_commit_provider()),
                 "model": generated["model"],
                 "usage": generated["usage"],
             },

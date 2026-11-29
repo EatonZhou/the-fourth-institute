@@ -10,7 +10,7 @@ import subprocess
 
 
 def protect_host_services(monkeypatch):
-    from scripts import tfi_release_platform_linux as linux
+    from management_common import tfi_release_platform_linux as linux
 
     host_directories = {
         (Path.home() / '.config/systemd/user').resolve(),

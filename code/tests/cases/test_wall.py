@@ -1,8 +1,14 @@
 """验证独立操作、固定 Resident、任务恢复、报告与周期调度。
 
 :importance: P2
+
+
+:module: workflow.wall
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import json
 
@@ -336,7 +342,7 @@ def test_wall_mutually_linked_indexes_are_not_executable_points(tmp_path, subtes
 @pytest.mark.parametrize("instance", ["dev", "release", "standalone"])
 def test_wall_instance_dispatches_its_own_jobs(monkeypatch, instance):
     """独立实例按稳定业务键派发自己的 WALL 工作，不依赖旧站标签。"""
-    monkeypatch.setenv("PORTAL_DEPLOYMENT", instance)
+    configure_runtime(web_deployment=instance)
     calls = []
     monkeypatch.setattr(wall.business_tasks, "start", lambda *args: calls.append(args))
     wall._start_job("wall-existing")
@@ -1368,7 +1374,7 @@ def test_wall_runtime_stops_and_can_restart_without_leaving_a_timer(wall_project
     """WALL 运行线程可停止并重新启动且不遗留定时线程"""
     import threading
     ticked = threading.Event()
-    monkeypatch.setenv("PORTAL_DEPLOYMENT", "dev")
+    configure_runtime(web_deployment='dev')
     monkeypatch.setattr(wall, "_tick", ticked.set)
     for _ in range(2):
         wall.start_runtime()
@@ -1576,7 +1582,7 @@ def test_wall_repairs_and_reruns_failed_cases_without_repeating_passed_work(wall
 
 def test_wall_publication_validates_commit_and_keeps_other_cards(wall_project, monkeypatch):
     """WALL 发布校验提交已进入 Release 且仅移除选中卡片"""
-    from scripts import portal_release
+    from management_common import portal_release
     path = wall_project / '.wall/dev.md'
     path.parent.mkdir(exist_ok=True)
     path.write_text('# Dev\n## 待发布\n' + ''.join(
@@ -1615,7 +1621,7 @@ def test_wall_full_publish_is_independent_and_does_not_delete_cards(wall_project
 
     :design: decision_06defc47e960, decision_08bb2d9141f9
     """
-    from scripts import portal_release
+    from management_common import portal_release
     verify = wall.action({'action': 'verify'}, 'owner')['job']
     publish = wall.action({'action': 'publish-all'}, 'owner')['job']
     assert verify['id'] != publish['id']

@@ -17,6 +17,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
+from management_common.clock import utc_now_iso
 from . import lineage_primitives, program_work_storage
 from .state_store import get_lineage_data_store
 
@@ -422,11 +423,7 @@ def _runtime_transaction(lineage_id: str) -> Iterator[program_work_storage.Progr
 
 
 def _iso_now() -> str:
-    return (
-        datetime.now(timezone.utc)
-        .isoformat(timespec="seconds")
-        .replace("+00:00", "Z")
-    )
+    return utc_now_iso(clock=datetime)
 
 
 def _utc_now() -> datetime:

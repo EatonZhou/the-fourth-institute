@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+from management_common.text_values import stripped_text
 from management_common.limit_contract import normalize_optional_limit
 from . import lineage_primitive_definitions, lineage_program_event_scope
 
@@ -20,7 +21,7 @@ def _items(value: object) -> list[dict[str, Any]]:
 
 
 def _text(value: object, fallback: str = "") -> str:
-    normalized = str(value or "").strip()
+    normalized = stripped_text(value)
     return normalized or fallback
 
 

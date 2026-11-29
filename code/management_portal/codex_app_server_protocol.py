@@ -7,8 +7,7 @@ read or build app-server payloads.
 
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 import re
 import threading
 import time
@@ -504,8 +503,7 @@ def thread_sandbox_from_policy(
 def config_fingerprint(config: object) -> str:
     payload = config if isinstance(config, dict) else {}
     projection = getattr(config, "projection_fingerprint", "")
-    encoded = json.dumps([payload, projection], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    return canonical_json_digest([payload, projection])
 
 
 def item_identity(item: Mapping[str, Any]) -> str:
@@ -514,14 +512,7 @@ def item_identity(item: Mapping[str, Any]) -> str:
     item_id = str(item.get("id") or "").strip()
     if item_id:
         return item_id
-    return hashlib.sha256(
-        json.dumps(
-            item,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
+    return canonical_json_digest(item)
 
 
 def codex_final_agent_response(

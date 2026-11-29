@@ -1,7 +1,12 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: workflow.wall
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from tests.cases.agent_data_test_support import register_session
-from pathlib import Path
 from types import SimpleNamespace
 import json
 import socket
@@ -55,7 +60,7 @@ def integration(tmp_path, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
     monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_PROCESS", "0")
+    configure_runtime(component='resource' if str('0') == '1' else '')
     descriptors = CollaborationDescriptorStore()
     access = PortalAccessStore()
     write_projects("schema_version: 1\nprojects:\n  - id: FixtureLifecycle\n")

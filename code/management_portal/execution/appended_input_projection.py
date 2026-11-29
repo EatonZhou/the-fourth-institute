@@ -6,7 +6,8 @@ from typing import Any, Mapping
 from management_common.principal import message_origin
 
 from . import agent_data_segments, agent_data_traces
-from .agent_data_store import AgentDataStore, canonical_json, stable_segment_id
+from management_common.canonical_json import canonical_json
+from .agent_data_store import AgentDataStore, stable_segment_id
 from .contracts import ExecutionInputControl, InputMedia
 from .agent_data_input import input_message
 

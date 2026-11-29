@@ -1,4 +1,7 @@
-"""Account daemon registration and the complete instance share one unit definition."""
+"""Account daemon registration and the complete instance share one unit definition.
+
+:module: platform.core
+"""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,9 +9,9 @@ from types import SimpleNamespace
 from management_common import host_instances
 from management_common.instance_manifest import load
 from management_portal.execution import account_hosting
-from scripts import portal_service_units as units, instance_services
-from scripts import tfi_release_platform_linux as linux
-from scripts.instance_service_definitions import render
+from management_common import portal_service_units as units, instance_services
+from management_common import tfi_release_platform_linux as linux
+from management_common.instance_service_definitions import render
 from tests.cases.instance_test_support import write_instance
 
 

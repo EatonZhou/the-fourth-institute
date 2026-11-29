@@ -5,19 +5,15 @@ import os
 import secrets
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from management_common.clock import utc_now_iso_auto as _now_iso
 from management_common.file_lock import lock_stream
 
 from management_portal.test_framework.compatibility import test_actor
 
 TAU_ACTOR = test_actor()
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 class TauResidentAssignments:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import ast
 import hashlib
 import json
@@ -13,6 +14,7 @@ from typing import Any, Iterable
 from management_common.file_lock import lock_stream
 from management_portal.test_framework.catalog_source import DECLARATIVE_TAU_SOURCES, JS_TEST_RE, build_catalog, javascript_title
 from management_portal.test_framework.models import ASPECTS, IMPORTANCE, CatalogError, Implementation, TestCase, clean_list, design_point_ref
+from management_common.test_source_paths import case_data_root
 from management_portal.test_framework.taxonomy import CORE_FEATURE, features as feature_titles
 
 
@@ -79,7 +81,7 @@ def source_digests(case_id: str, implementation: dict[str, Any], root: Path = RO
         if implementation.get('runner') != 'tau' or path.suffix != '.json':
             return digests
         document = json.loads(content)
-        if (path.parent != root.resolve() / 'tests' / 'cases' or path.name not in DECLARATIVE_TAU_SOURCES
+        if (path.parent != case_data_root(root.resolve()) or path.name not in DECLARATIVE_TAU_SOURCES
                 or not isinstance(document, dict) or not isinstance(document.get('cases'), list)):
             raise ValueError('invalid declarative TAU source')
         matches = [case for case in document['cases'] if case['id'] == case_id]
@@ -96,7 +98,7 @@ def source_digests(case_id: str, implementation: dict[str, Any], root: Path = RO
         ]}
         snapshot = {key: value for key, value in document.items() if key != 'cases'}
         snapshot['cases'] = [case]
-        encoded = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
+        encoded = canonical_json(snapshot).encode()
         digests['source_case_sha256'] = hashlib.sha256(encoded).hexdigest()
         return digests
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:

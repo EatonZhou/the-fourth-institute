@@ -1,4 +1,6 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
+from management_common.canonical_json import canonical_json
 from management_common.portal_paths import path as portal_path
 
 
@@ -1410,9 +1412,9 @@ class ClaudeCodeDaemon:
     """
 
     def __init__(self) -> None:
-        self.max_loaded_sessions = max(1, int(os.getenv("PORTAL_CLAUDE_CODE_MAX_LOADED_SESSIONS", "24")))
-        self.idle_seconds = max(60, int(os.getenv("PORTAL_CLAUDE_CODE_IDLE_SECONDS", "3600")))
-        self.default_profile = os.getenv("PORTAL_CLAUDE_CODE_PROVIDER_PROFILE", DEFAULT_PROVIDER_PROFILE).strip()
+        self.max_loaded_sessions = max(1, int(configuration().option('PORTAL_CLAUDE_CODE_MAX_LOADED_SESSIONS')))
+        self.idle_seconds = max(60, int(configuration().option('PORTAL_CLAUDE_CODE_IDLE_SECONDS')))
+        self.default_profile = configuration().option('PORTAL_CLAUDE_CODE_PROVIDER_PROFILE').strip()
         self._sessions: dict[str, SessionHandle] = {}
         self._session_ids: dict[str, str] = {}
         self._session_setup_locks: dict[str, asyncio.Lock] = {}
@@ -1438,9 +1440,9 @@ class ClaudeCodeDaemon:
             str(params.get("permission_mode") or ""),
             str(params.get("system_prompt_append") or ""),
             tuple(str(item) for item in params.get("add_dirs") or []),
-            json.dumps(params.get("tools") or [], sort_keys=True),
+            canonical_json(params.get("tools") or [], ensure_ascii=True, compact=False),
             # Bind the native session to the canonical Resident identity.
-            json.dumps(resident_session_environment(params.get("resident_environment")), sort_keys=True),
+            canonical_json(resident_session_environment(params.get("resident_environment")), ensure_ascii=True, compact=False),
             _allows_subagents(params),
             params.get("mcp_fingerprint") or "",
         )

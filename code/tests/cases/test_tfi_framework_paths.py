@@ -5,20 +5,22 @@
 :risk: no-external-side-effects
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import subprocess
-from pathlib import Path
 
 import pytest
 
 from management_portal.test_framework import catalog_source, executor, isolation, local_runs, paths
-from scripts import portal_release
+from management_common import portal_release
 from tests.cases.instance_test_support import select_instance
 
 
 @pytest.fixture
 def instance(tmp_path, monkeypatch):
-    monkeypatch.delenv('PORTAL_DEPLOYMENT', raising=False)
+    configure_runtime(web_deployment='')
     monkeypatch.chdir(tmp_path)
     return select_instance(monkeypatch, tmp_path / 'selected').root
 
@@ -29,7 +31,7 @@ def test_framework_state_belongs_to_the_selected_instance_and_deployment(instanc
     assert paths.state_root() == expected
     assert paths.slot_root() == instance / 'runtime/test-slots'
     assert not (instance / 'runtime').exists()
-    monkeypatch.setenv('PORTAL_DEPLOYMENT', 'release/site')
+    configure_runtime(web_deployment='release/site')
     assert paths.state_root() == expected.parent / 'release-site'
     other = select_instance(monkeypatch, tmp_path / 'other').root
     assert paths.state_root() == other / 'runtime/test-framework/release-site'
@@ -84,8 +86,8 @@ def test_isolation_masks_the_instance_secrets_runtime_and_release_files(instance
 
 def test_local_executor_inherits_only_the_instance_selection(instance, tmp_path, monkeypatch):
     """独立本地执行器只获得实例与部署的选择，不带数据库密钥，目录由清单给出。"""
-    monkeypatch.setenv('PORTAL_DEPLOYMENT', 'release')
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'fixture-secret-url')
+    configure_runtime(web_deployment='release')
+    configure_runtime(database_url='fixture-secret-url')
     monkeypatch.setenv('PORTAL_FIXTURE_TOKEN', 'fixture-secret-token')
     environment = executor.unit_environment(tau=False)
     assert environment['PORTAL_INSTANCE_ROOT'] == str(instance)

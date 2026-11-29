@@ -1,10 +1,10 @@
 """The rows of the templates domain: its database, content identity and published snapshots."""
 
 from __future__ import annotations
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 
-import hashlib
-import json
-import os
+from management_common.canonical_json import canonical_json_digest
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
@@ -63,19 +63,12 @@ def _database(dsn, namespace):
 
 def database():
     return _database(
-        os.getenv("PORTAL_DATABASE_URL"), os.getenv("PORTAL_DATABASE_NAMESPACE")
+        portal_database_url(), configuration().database_namespace
     )
 
 
 def content_hash(template):
-    return hashlib.sha256(
-        json.dumps(
-            {key: template[key] for key in CONTENT},
-            sort_keys=True,
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode()
-    ).hexdigest()
+    return canonical_json_digest({key: template[key] for key in CONTENT})
 
 
 def write_rows(connection, rows):

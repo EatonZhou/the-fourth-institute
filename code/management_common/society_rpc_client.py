@@ -1,19 +1,17 @@
 """Signed transport for Society RPCs, independent of the Society owner."""
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 from pathlib import Path
 from typing import Any
 
-from .instance_manifest import instance_runtime_root
 from .operation_errors import OperationError
 from .service_rpc import ExchangeError, exchange
 from .service_socket import SERVICE_RESTART_WAIT_SECONDS
 
 
 def society_service_socket() -> Path:
-    configured = str(os.getenv("PORTAL_SOCIETY_SERVICE_SOCKET", "") or "").strip()
-    return Path(configured) if configured else instance_runtime_root() / "s/society-service.sock"
+    return configuration().service_socket('society')
 
 
 def request_society(

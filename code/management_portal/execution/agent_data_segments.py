@@ -9,7 +9,8 @@ from typing import Any
 from management_common.database_time import instant, iso_time
 from management_common.json_columns import json_value
 
-from .agent_data_store import canonical_json, in_batches, json_document, new_identifier, utc_now
+from management_common.canonical_json import canonical_json
+from .agent_data_store import in_batches, json_document, new_identifier, utc_now
 
 
 SEGMENT_TYPES = frozenset({

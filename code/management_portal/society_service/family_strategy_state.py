@@ -1,11 +1,11 @@
 """Move active Family policy facts into Lineage Shared State at cutover."""
 from __future__ import annotations
 
-import json
+from management_common.canonical_json import canonical_json_digest
 from copy import deepcopy
-from hashlib import sha256
 from typing import Callable
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.json_columns import json_text, json_value
 
 from . import family_review, family_task_dispatches, isa_migration_scope, lineage_graph_state, lineage_primitives
@@ -28,7 +28,7 @@ def _recovery_cell(supervision, input_status):
         status = input_status(notice["message_id"])
         # A persisted input may have been accepted just before the policy
         # ledger committed its delivery flag.
-        if status in {"completed", "failed", "cancelled"} or notice.get("withdrawn"):
+        if status in TERMINAL_STATUSES or notice.get("withdrawn"):
             notice = {}
         elif notice.get("delivered") and status is None:
             raise ValueError("Missing Family recovery notice receipt")
@@ -250,7 +250,7 @@ def _dispatch_table_exists(connection, name):
 
 
 def _fingerprint(value):
-    return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    return canonical_json_digest(value, compact=False)
 
 
 def _read_authorization_message(connection, evidence):

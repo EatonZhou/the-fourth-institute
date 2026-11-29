@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import copy
 import re
 import secrets
@@ -29,7 +28,7 @@ class ResourceTypeRegistry:
     RECHECK_SECONDS = 1.0
 
     def __init__(self, directory: str | Path | None = None) -> None:
-        self.path = Path(directory or os.environ.get("PORTAL_RESOURCE_TYPES_DIR") or DEFAULT_RESOURCE_TYPES_PATH).expanduser()
+        self.path = Path(directory or DEFAULT_RESOURCE_TYPES_PATH).expanduser()
         self._lock = threading.RLock()
         self._loaded_signature: tuple | None = None
         self._metadata: dict[str, object] = {}

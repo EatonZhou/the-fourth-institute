@@ -5,6 +5,7 @@ import sqlite3
 import ast
 from pathlib import Path
 
+from management_common.canonical_json import canonical_json_digest
 from management_common.file_permissions import ensure_private_directory
 from scripts.provider_usage_paths import USAGE_CACHE
 from scripts.provider_usage_native import record_path
@@ -118,7 +119,7 @@ class IncrementalCache:
 
     def read(self, source, reader_type, gaps, since, until):
         path = record_path(source['path'])
-        key = hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
+        key = canonical_json_digest(source, ensure_ascii=True, compact=False)
         signature = stamp(path)
         if signature[0] is None:
             raise FileNotFoundError(path)

@@ -1,5 +1,9 @@
-"""Stopping an index scan preserves the last complete projection."""
+"""Stopping an index scan preserves the last complete projection.
+
+:module: resource.service
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 
 from management_portal.paper_resource_index import PaperManifestAdapter, PaperReviewAdapter
 
@@ -79,7 +83,7 @@ def test_filesystem_scans_stop_even_when_no_file_matches(tmp_path, monkeypatch, 
 def test_stop_cancels_paper_scan_without_publishing_partial_snapshot(tmp_path, monkeypatch):
     """停止索引时取消进行中的论文扫描，保留上一份完整快照且不发布部分结果"""
     _year, entered, _visited = _slow_tree(tmp_path, monkeypatch)
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
     store = backend.IndexStore()
     record = _record("paper_0123456789ab", "paper", adapter="paper")
     store.publish_snapshot("paper", [record], {})
@@ -119,7 +123,7 @@ def _slow_finder(tmp_path, monkeypatch):
 def test_stop_reaps_source_change_finder_without_marking_source_failed(tmp_path, monkeypatch):
     """停止索引回收来源变更查找子进程，且不把该来源记为失败"""
     marker = _slow_finder(tmp_path, monkeypatch)
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
     adapter = mock.Mock(name="adapter")
     adapter.name = "paper"
     adapter.fingerprint.side_effect = lambda: resource_index_refresh._find_source_changes({})
@@ -156,7 +160,7 @@ def test_source_change_timeout_reaps_the_child(tmp_path, monkeypatch):
 def test_stop_wakes_waiters_and_discards_a_scan_finishing_after_stop(monkeypatch):
     """停止索引唤醒等待者，并丢弃停止后才完成的扫描结果"""
     entered, release = threading.Event(), threading.Event()
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
 
     class Adapter:
         name = "paper"

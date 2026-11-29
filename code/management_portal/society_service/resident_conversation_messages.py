@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.execution.agent_data_store import AgentDataStore, chat_segment_id
 
 from .resident_conversation_events import ConversationEvents
@@ -396,7 +397,7 @@ class ConversationMessages:
                 else:
                     execution = self.agent_data.execution(str(part.get("execution_id") or "")) or {}
                     turn_id = str(execution.get("provider_turn_id") or "")
-                    if execution.get("status") in {"completed", "failed", "cancelled"} or (turn_id and turn_id != part.get("turn_id")):
+                    if execution.get("status") in TERMINAL_STATUSES or (turn_id and turn_id != part.get("turn_id")):
                         part["status"] = "expired"
         return messages
 

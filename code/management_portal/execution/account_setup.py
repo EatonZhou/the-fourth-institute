@@ -11,6 +11,7 @@ import subprocess
 import json
 import sys
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from . import account_registrations as registrations, provider_updates
 from .accounts import default_execution_accounts
@@ -152,7 +153,7 @@ def check(inv):
                 "Codex 本地后台未能在规定时间内就绪。登录授权仍然保留；请重试“测试并完成”，若仍失败请检查该账号的后台服务日志。",
                 details={"reason": "account.service_not_ready"}, retryable=True) from None
     elif row["provider"] == "claude" and (sys.platform.startswith("linux") or sys.platform in {"win32", "darwin"}):
-        from scripts.portal_service_units import start_claude_service
+        from management_common.portal_service_units import start_claude_service
         from management_portal.claude_code_client import ClaudeCodeUnavailable
         try:
             start_claude_service()
@@ -174,7 +175,7 @@ def check(inv):
                 f"Kimi 服务账号使用本站登记的 Kimi 模型 API（{provider_profile_id()}）运行共享服务，本站还没有这个模型 API。"
                 "请改用“订阅登录”接入 Kimi 会员账号，或用“模型 API 账号”填写 Kimi API Key。",
                 details={"reason": "account.service_unconfigured"})
-        from scripts.portal_service_units import start_kimi_service
+        from management_common.portal_service_units import start_kimi_service
         from management_portal.kimi_code_client import KimiCodeClient, KimiCodeUnavailable
         def wait_ready():
             deadline = time.monotonic() + 45
@@ -383,9 +384,9 @@ def _check_result(account_id, execution_id, actor):
                             diagnostic={"reason": "quota_reserved"})
     if not row["enabled"]:
         response["message"] = "账号已停用，请启用后重新测试。"
-    elif current and not passed and status in {"completed", "failed", "cancelled"}:
+    elif current and not passed and status in TERMINAL_STATUSES:
         response.update(_check_failure(snapshot, row))
-    if not passed and status in {"completed", "failed", "cancelled"}:
+    if not passed and status in TERMINAL_STATUSES:
         response["log"] = _check_log(snapshot, row, response)
     return response
 

@@ -7,6 +7,7 @@ The Agent Harness configuration it carries is normalized by
 """
 from __future__ import annotations
 
+from management_common.text_values import stripped_text
 from management_portal.execution.account_selection_contract import QUOTA_SETTINGS, quota_updates
 
 from typing import Any
@@ -234,19 +235,19 @@ def with_permission_preset(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _clean_model(value: object) -> str:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text or len(text) > 120:
         return ""
     return text if all(ch.isalnum() or ch in "._:/@+-" for ch in text) else ""
 
 
 def _clean_effort(value: object) -> str:
-    text = str(value or "").strip().lower()
+    text = stripped_text(value).lower()
     return text if text in EFFORTS else ""
 
 
 def _clean_service_tier(value: object) -> str:
-    text = str(value or "").strip().lower()
+    text = stripped_text(value).lower()
     if text in {"", "none", "null"}:
         return ""
     if len(text) > 80:
@@ -255,7 +256,7 @@ def _clean_service_tier(value: object) -> str:
 
 
 def _clean_collaboration_mode(value: object) -> str:
-    text = str(value or "").strip().casefold().replace("_", "-")
+    text = stripped_text(value).casefold().replace("_", "-")
     aliases = {
         "": "default",
         "off": "default",
@@ -267,12 +268,12 @@ def _clean_collaboration_mode(value: object) -> str:
 
 
 def _clean_runtime_authority(value: object) -> str:
-    text = str(value or "").strip().lower().replace("-", "_")
+    text = stripped_text(value).lower().replace("-", "_")
     return text if text in {"portal_manual"} else ""
 
 
 def _permission_preset(value: object) -> dict[str, str] | None:
-    text = str(value or "").strip().lower().replace("_", "-")
+    text = stripped_text(value).lower().replace("_", "-")
     aliases = {
         "workspace": "ask",
         ":workspace": "ask",
@@ -298,7 +299,7 @@ def _permission_preset(value: object) -> dict[str, str] | None:
 
 
 def _native_permission_preset(value: object) -> str:
-    text = str(value or "").strip().lower().replace("_", "-")
+    text = stripped_text(value).lower().replace("_", "-")
     return text if text in NATIVE_PERMISSION_PRESETS else ""
 
 

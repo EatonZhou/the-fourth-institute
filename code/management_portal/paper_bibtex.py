@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 
+from management_common.text_values import compact_text as _text
 from management_portal.paper_favorites import favorite_ids
 from management_portal.paper_store import PAPER_STORE
 from management_portal.resources.access import ResourceAccessPolicy
@@ -15,10 +16,6 @@ from management_portal.resources.access import ResourceAccessPolicy
 _ESCAPES = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}",
             "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
             "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
-
-
-def _text(value: object) -> str:
-    return " ".join(str(value or "").split())
 
 
 def _escape(value: object) -> str:

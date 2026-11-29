@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-
-from datetime import datetime, timezone
-
 import re
 import secrets
 from dataclasses import asdict, dataclass, field
@@ -10,6 +7,8 @@ from pathlib import Path
 from typing import Any, TypedDict
 from urllib.parse import urlsplit
 
+from management_common.clock import utc_now_iso_millis as execution_timestamp
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.principal import OperationIdentity, actor_principal, execution_identity
 
 
@@ -28,7 +27,6 @@ EXECUTION_TURN_SETTINGS_CONTROL_SCHEMA = "tfi.execution-turn-settings-control.v1
 EXECUTION_INPUT_CONTROL_ID_RE = re.compile(r"^control-[0-9a-f]{24}$")
 MAX_EXECUTION_INPUT_CONTROL_ITEMS = 16
 MAX_EXECUTION_INPUT_CONTROL_TEXT_CHARS = 200_000
-TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 EXECUTION_SERVICE_TYPES = frozenset({"agent_session", "chat_completion"})
 from .provider_catalog import AGENT_PROVIDERS
 AGENT_SESSION_OPERATIONS = frozenset({"create", "turn", "fork", "compact", "release"})
@@ -790,14 +788,6 @@ TOKEN_USAGE_KEYS = (
     "reasoning_output_tokens",
     "total_tokens",
 )
-
-
-def execution_timestamp() -> str:
-    return (
-        datetime.now(timezone.utc)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z")
-    )
 
 
 def positive_int(value: object) -> int:

@@ -1,6 +1,7 @@
 """Read-only compilation of an authorized WALL project's current Design index."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -75,7 +76,7 @@ def preview(record: dict[str, Any], actor: str) -> dict[str, Any]:
         raise ValueError("生成期间 SPEC.md 已变化，请重新生成")
     identity = {"schema": "portal-spec-document/v1", "project": record["id"],
                 "spec": {"name": index.name, "sha256": _sha256(spec_bytes)}, "sources": entries}
-    fingerprint = _sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+    fingerprint = _sha256(canonical_json(identity, compact=False).encode("utf-8"))
     manifest = {**identity, "fingerprint": fingerprint,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "snapshot_policy": "各正文按实际读取字节记录版本与SHA256；跨资源非原子快照；索引前后必须一致。"}

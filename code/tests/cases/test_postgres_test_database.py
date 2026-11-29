@@ -1,9 +1,14 @@
+"""
+:module: platform.data
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import os
 import subprocess
 import sys
 import time
 import json
-from pathlib import Path
 
 import pytest
 
@@ -41,8 +46,8 @@ def test_every_registered_instance_database_is_refused(tmp_path, monkeypatch):
 
 def test_this_session_does_not_use_the_portal_database_server(production_database_addresses):
     """当前测试会话使用的数据库不在 Portal 生产服务器上"""
-    assert database.server_address(os.environ["PORTAL_DATABASE_URL"]) not in production_database_addresses
-    assert os.environ["PORTAL_POSTGRES_TEST_DSN"] == os.environ["PORTAL_DATABASE_URL"]
+    assert database.server_address(configuration().database_url) not in production_database_addresses
+    assert os.environ["PORTAL_POSTGRES_TEST_DSN"] == configuration().database_url
 
 
 def test_explicit_dsn_on_the_portal_server_is_refused(tmp_path, monkeypatch):

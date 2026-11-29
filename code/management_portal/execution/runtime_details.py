@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass, replace
 from typing import Any
 
+from management_common.terminal_status import canonical_status_spelling
 from .contracts import TOKEN_USAGE_KEYS
 
 
@@ -190,9 +191,7 @@ class EventContext:
     ) -> dict[str, Any]:
         """A turn ended with the Provider's own outcome; an unknown outcome shows as ended."""
 
-        normalized = str(status or "").strip().casefold()
-        if normalized == "canceled":
-            normalized = "cancelled"
+        normalized = canonical_status_spelling(str(status or "").strip().casefold())
         if normalized not in _TURN_OUTCOMES:
             normalized = "unknown"
         kind, title = _TURN_OUTCOMES.get(normalized, ("ended", "执行轮已结束"))

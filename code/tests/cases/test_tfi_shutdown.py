@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts import tfi_shutdown as shutdown
+from management_common import tfi_shutdown as shutdown
 
 
 class Clock:
@@ -203,7 +203,7 @@ def test_registered_units_include_the_instance_job(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(shutdown, "verify_job", lambda unit, root, env=None: seen.setdefault("job", unit))
     monkeypatch.setattr(shutdown, "stop_units", lambda prefix, **kw: seen.update(kw) or {"ok": True})
-    monkeypatch.setattr("scripts.instance_services.platform_name", lambda: "linux")
+    monkeypatch.setattr("management_common.instance_services.platform_name", lambda: "linux")
     shutdown.stop_instance(root, excluded_components=('postgres',))
     assert seen["job"] == "tfi-fixture-provider-activation.service"
     assert seen["registered_units"] == {load(root).service_name(c) + ".service" for c in

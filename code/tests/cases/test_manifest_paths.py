@@ -1,6 +1,11 @@
-"""Every path interface projects the selected manifest, without old locators."""
-import json
+"""Every path interface projects the selected manifest, without old locators.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+import json
 
 import pytest
 
@@ -50,7 +55,7 @@ def test_shared_worker_files_belong_to_runtime_not_a_web_deployment(tmp_path, mo
     from management_portal.execution.worker_manager import ExecutionWorkerManager
     root = write_instance(tmp_path / 'instance')
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(root))
-    monkeypatch.setenv('PORTAL_DEPLOYMENT', 'dev')
+    configure_runtime(web_deployment='dev')
     manager = ExecutionWorkerManager()
     assert manager.generation_env == root / 'runtime/deployments/release/generation.env'
     assert manager.health_path == root / 'runtime/worker-health.json'

@@ -1,13 +1,18 @@
 """New TAU acceptance is frozen independently of accepted Campaign execution.
 
 :design: decision_c953eab654cd
+
+
+:module: operations.test-framework
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import hashlib
 import sys
 from contextlib import contextmanager
-from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -178,7 +183,7 @@ def test_default_eight_preserves_environment_override_and_bounds(monkeypatch, ov
 
     :design-point:"""
     if override is None:
-        monkeypatch.delenv("PORTAL_TEST_TAU_MAX_PARALLEL_MODULES", raising=False)
+        configure_option('PORTAL_TEST_TAU_MAX_PARALLEL_MODULES', None)
     else:
-        monkeypatch.setenv("PORTAL_TEST_TAU_MAX_PARALLEL_MODULES", override)
+        configure_option('PORTAL_TEST_TAU_MAX_PARALLEL_MODULES', override)
     assert tau_max_parallel_modules() == expected

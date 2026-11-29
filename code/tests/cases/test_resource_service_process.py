@@ -2,12 +2,14 @@
 :module: resource.service
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import json
 import socket
 import threading
 import time
-from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -188,8 +190,8 @@ def test_resource_service_socket_rejects_unsigned_actor_assertion_contracts(monk
             signing_key = tmp_path / 'resource-rpc-signing.key'
             signing_key.write_bytes(b'resource-rpc-test-signing-key-32-bytes')
             signing_key.chmod(384)
-            monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
-            monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(signing_key))
+            configure_runtime(component='resource' if str('1') == '1' else '')
+            configure_runtime(signing_key_path=Path(str(signing_key)))
             socket_path = tmp_path / 'resource-service.sock'
             server = ResourceServiceServer(socket_path, service=FakeResourceService(), publisher=FakePublisher())
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -217,8 +219,8 @@ def test_resource_service_socket_rejects_unsigned_actor_assertion_contracts(monk
             signing_key = tmp_path / 'resource-rpc-signing.key'
             signing_key.write_bytes(key)
             signing_key.chmod(384)
-            monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
-            monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(signing_key))
+            configure_runtime(component='resource' if str('1') == '1' else '')
+            configure_runtime(signing_key_path=Path(str(signing_key)))
             server = ResourceServiceServer(tmp_path / 'resource-service.sock', service=FakeResourceService(), publisher=FakePublisher())
             params = {'resource_types': ['paper']}
             auth = sign_rpc_auth(key, 'resource.query', params, actor='alice')
@@ -233,8 +235,8 @@ def test_resource_service_socket_rejects_unsigned_actor_assertion_contracts(monk
     with subtests.test(contract='test_resource_service_creates_private_rpc_key_beside_socket'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             tmp_path = case_path
-            monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
-            monkeypatch.delenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', raising=False)
+            configure_runtime(component='resource' if str('1') == '1' else '')
+            configure_runtime(signing_key_path=None)
             server = ResourceServiceServer(tmp_path / 'resource-service.sock', service=FakeResourceService(), publisher=FakePublisher())
             try:
                 signing_key = tmp_path / 'resource-rpc-signing.key'

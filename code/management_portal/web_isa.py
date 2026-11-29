@@ -702,14 +702,14 @@ def get_runtime_capacity(inv: Invocation) -> dict[str, Any]:
 
 def get_portal_status(inv: Invocation) -> dict[str, Any]:
     sys.path.insert(0, str(REPO_ROOT)) if str(REPO_ROOT) not in sys.path else None
-    from scripts import portal_services
+    from management_common.paired_services import deployment_status
 
     requested = inv.argument("deployment")
     deployments = [requested] if requested else ["dev", "release"]
     result = []
     for deployment in deployments:
         try:
-            status = portal_services.status(deployment)
+            status = deployment_status(deployment)
         except Exception as exc:  # noqa: BLE001 - one deployment's status failure is reported, not raised
             status = {"ok": False, "error": str(exc)}
         result.append({"deployment": deployment, **(status if isinstance(status, dict) else {"status": status})})
@@ -719,7 +719,7 @@ def get_portal_status(inv: Invocation) -> dict[str, Any]:
 def restart_portal(inv: Invocation) -> dict[str, Any]:
     deployment = inv.argument("deployment")
     components = [str(item) for item in inv.argument("components") or []]
-    from scripts import tfi_development_runtime as paired
+    from management_common import paired_services as paired
     root = paired.configured_root()
     if not root:
         raise InstructionError("instruction.failed", "独立 TFI 实例的服务由 install_tfi_release 管理，不能在这里重启")

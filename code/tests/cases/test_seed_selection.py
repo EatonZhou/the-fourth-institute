@@ -20,7 +20,7 @@ sys.path.insert(0, str(REPO))
 from prepare_install import prepare
 from scripts import tfi_seed_selection as selection
 from scripts import tfi_windows_launcher as launcher
-from scripts.windows.build import bundle_seed
+from scripts.desktop_package import bundle_seed
 from tests.cases.fixtures.published_seed import published_seed
 
 

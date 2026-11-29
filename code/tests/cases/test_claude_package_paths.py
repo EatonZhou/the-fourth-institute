@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from scripts.claude_app_server_package import build_package
+from management_portal.execution.claude_app_server_package import build_package
 from tests.cases.instance_test_support import write_instance
 
 

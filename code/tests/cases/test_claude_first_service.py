@@ -19,7 +19,7 @@ import pytest
 from management_common import portal_paths
 from management_portal.execution import account_setup as setup, provider_updates as updates
 from management_portal.hatg.contracts import InstructionError
-from scripts import portal_service_units as units
+from management_common import portal_service_units as units
 
 REAL_RUN = subprocess.run
 
@@ -53,7 +53,7 @@ def test_generated_claude_unit_is_accepted_by_systemd(control, directory):
 
 @pytest.fixture
 def control(monkeypatch, tmp_path):
-    from scripts import instance_services, tfi_release_platform_linux as linux
+    from management_common import instance_services, tfi_release_platform_linux as linux
     from tests.cases.provider_service_test_support import FakeControl, provider_instance, real_provider_links
     links = real_provider_links()
     # First onboarding: claude-code is not yet a registered component.
@@ -274,7 +274,7 @@ def test_claude_update_with_host_routing_overrides(control):
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="systemd service contract")
 @pytest.mark.parametrize("component", ["kimi-code", "kimi-account@fixture"])
 def test_kimi_update_accepts_exact_host_routing_override(control, component):
-    from scripts import instance_services
+    from management_common import instance_services
     instance, _ = instance_services.register_component(units._instance().root, component, listener_bind="127.0.0.1")
     target = units._definition_path(instance, component)
     override = target.parent / (target.name + ".d") / "50-provider-egress.conf"
@@ -357,7 +357,7 @@ def test_start_failure_is_retryable_and_does_not_queue(control, check, monkeypat
 
 @pytest.mark.parametrize("first_unit_failure", [False, True])
 def test_real_import_package_is_repeatable_after_install_failure(control, monkeypatch, first_unit_failure):
-    from scripts import claude_app_server_package
+    from management_portal.execution import claude_app_server_package
 
     def build(source, destination, version):
         module = destination / "management_portal"

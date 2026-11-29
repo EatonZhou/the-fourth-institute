@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import pytest
@@ -29,6 +32,8 @@ def test_deleted_source_pool_controls_refuse_without_service_actions(monkeypatch
     """独立实例禁止旧主机站 Dev/Release 控制，服务由当前安装器管理。"""
     from scripts import tfi_development_runtime as paired
     monkeypatch.setattr(paired, 'configured_root', lambda: None)
+    from management_common import paired_services
+    monkeypatch.setattr(paired_services, 'configured_root', lambda: None)
     for operation in (lambda: portal_services.restart(deployment),
                       lambda: portal_services.request_restart(deployment)):
         with pytest.raises(RuntimeError, match="Standalone TFI"):

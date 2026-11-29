@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 
 def test_packaged_claude_runtime_imports_dependencies_without_source_tree(tmp_path):
-    from scripts.claude_app_server_package import build_package
+    from management_portal.execution.claude_app_server_package import build_package
 
     code = """
 import importlib
@@ -54,7 +54,7 @@ print('runtime dependencies imported from standalone package')
 
 def test_packaged_claude_catalog_reads_registration_without_model_api(tmp_path):
     from management_portal.execution.account_registrations import create_registration
-    from scripts.claude_app_server_package import build_package
+    from management_portal.execution.claude_app_server_package import build_package
 
     registration = create_registration({"account_id": "claude_packaged", "provider": "claude",
                          "kind": "subscription_login", "config": {"account_dir": str(tmp_path / "accounts" / "claude_packaged"),

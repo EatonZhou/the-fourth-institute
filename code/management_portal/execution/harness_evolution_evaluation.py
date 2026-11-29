@@ -44,6 +44,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES as FINISHED_EXECUTION_STATUSES
 from management_common.json_columns import json_value
 from management_common.portal_database import _database_schema, portal_database
 from management_common.database_time import instant, decode_times
@@ -71,7 +72,6 @@ REVIEW_QUALITY_SOURCE = "resident_review"
 POLICY_FAILURE_KINDS = frozenset({
     "execution_failure", "timeout", "provider_bad_request", "context_overflow",
 })
-FINISHED_EXECUTION_STATUSES = frozenset({"completed", "failed", "cancelled"})
 TEST_ACTORS = frozenset([])
 HIGH_EFFORTS = frozenset({"high", "xhigh", "max", "ultra"})
 _USER_MESSAGE_RE = re.compile(r"<user-message>\s*(.*?)\s*</user-message>", re.DOTALL)

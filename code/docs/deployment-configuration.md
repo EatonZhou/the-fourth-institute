@@ -8,7 +8,11 @@
 | `site.json` | 站点设置：认证、备份、Provider、Pulse、通知等功能设置，不含路径 |
 | `secrets/` | 数据库连接（`postgres.env`）、签名密钥、外部服务凭据、私密代理设置 |
 
-`management_common.instance_manifest` 是唯一的读取与校验模块；`portal_paths`、`site_config` 是它的投影。进程只接收 `PORTAL_INSTANCE_ROOT`，网页进程另加 `PORTAL_DEPLOYMENT`；命令行工具用 `--instance <名称>`（经本机实例登记 `~/.config/tfi/instances.json`）或 `PORTAL_INSTANCE_ROOT` 选择实例。清单中没有 Python 路径：服务按所运行代码的依赖清单，在代码旁 `dependencies/` 中选择运行环境。
+`management_common.instance_manifest` 读取并校验实例清单。`management_common.runtime_configuration` 是进程的唯一配置入口：启动器传递实例选择、组件身份（`PORTAL_PROCESS_COMPONENT`）、Web 部署及构建身份；组件身份用于推导 owner 模式，不是额外功能开关。服务模式、socket、NATS 地址和资源索引 schema 不接受独立环境覆盖。Web 以自己的部署提供指令 socket；共享进程选择清单中的 Dev，否则选择 Release。全部进程的源码仍使用清单指定的完整 Dev 树（独立实例使用 Release 树）。
+
+`configuration()` 延迟装配进程配置；`configure_process()` 在可执行入口和 Society 子进程入口绑定角色。实例路径由清单 owner 按修订刷新，业务读取和权限判断继续使用各自当前事实。已有非秘密运行参数在配置入口有唯一默认值；Society 运行参数统一使用 `PORTAL_SOCIETY_*`，不保留 `PORTAL_LINEAGE_*` 的服务参数别名。Resident 的 `PORTAL_LINEAGE_ID` 是身份协议，保持不变。
+
+隔离测试通过 `RuntimeConfiguration`、`bind_configuration()` 和 `using_configuration()` 显式注入连接、namespace、本地服务和通知端口；Society spawn 子进程显式接收同一配置。生产路径不读取测试 namespace、模式或 socket 环境覆盖。数据库凭据、SMTP 凭据和 RPC 密钥内容仍由实际 secret owner 读取，不进入配置展示；Provider 标准环境、执行身份和脚本输入输出由各自协议 owner 管理。命令行工具仍用 `--instance <名称>` 或 `PORTAL_INSTANCE_ROOT` 选择实例。
 
 创建、端口修改、代码更新和退役由安装器执行，见 [安装器说明](../INSTALL.md)。修改端口时安装器在本机登记锁内确认端口和服务名前缀不与其他已登记实例重复，再替换清单；写清单与生命周期操作共用实例根目录下的 `.configuration.lock`。
 

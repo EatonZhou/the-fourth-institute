@@ -15,8 +15,8 @@ and are never merged.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import copy
-import json
 from typing import Any, Callable, Mapping
 
 OWN_FIELDS = ("scheme_id", "title", "trees", "entries", "instructions")
@@ -24,7 +24,7 @@ _ABSENT = object()
 
 
 def _canonical(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return canonical_json(value, compact=False)
 
 
 def _same(left: Any, right: Any) -> bool:

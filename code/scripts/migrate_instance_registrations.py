@@ -17,7 +17,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 
 from management_common.instance_manifest import load
 from management_common.secret_environment import secret_environment
-from scripts.instance_services import configuration_lock
+from management_common.instance_services import configuration_lock
 
 
 def converted_documents(documents: dict, overrides: dict) -> dict:

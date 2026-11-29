@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import json
 import logging
 import threading
@@ -256,10 +257,7 @@ def stable_json_result(*volatile_keys: str) -> Callable[[str], str]:
             return text
         if not isinstance(value, dict):
             return text
-        return json.dumps(
-            {key: item for key, item in value.items() if key not in volatile_keys},
-            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        )
+        return canonical_json({key: item for key, item in value.items() if key not in volatile_keys})
 
     return stable
 

@@ -1,7 +1,13 @@
 """Existing execution storage is usable without global schema admission.
 
 All mutations below are confined to the test's isolated PostgreSQL namespace.
+
+
+:module: execution.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import os
 import uuid
 from types import SimpleNamespace
@@ -18,8 +24,7 @@ from tests.cases.database_test_support import connect
 def isolated_storage_namespace(monkeypatch):
     # The default fixture truncates rows while preserving schema across cases.
     # Structure mutation probes need distinct schemas, not shared table shapes.
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE",
-                       os.environ["PORTAL_DATABASE_NAMESPACE"][:24] + "_" + uuid.uuid4().hex[:12])
+    configure_runtime(database_namespace=os.environ['PORTAL_DATABASE_NAMESPACE'][:24] + '_' + uuid.uuid4().hex[:12])
 
 
 @pytest.mark.parametrize("change", [

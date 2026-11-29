@@ -5,6 +5,8 @@ account, binding, permissions, credentials and prompt.
 :importance: P2
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 from tests.cases.agent_data_test_support import register_session
 from management_portal.execution import event_projection as execution_events
 from management_portal.society_service import invariant_locks
@@ -47,8 +49,8 @@ def test_resident_default_runtime_reaches_execution_contracts(monkeypatch, subte
         with monkeypatch.context() as monkeypatch:
             monkeypatch.delenv('RESIDENT_AGENT_CODEX_MODEL', raising=False)
             monkeypatch.delenv('RESIDENT_AGENT_CODEX_EFFORT', raising=False)
-            monkeypatch.setattr(codex_runtime_settings, 'PORTAL_DEFAULT_MODEL', 'gpt-6.1-sol')
-            monkeypatch.setattr(codex_runtime_settings, 'PORTAL_DEFAULT_REASONING_EFFORT', 'high')
+            configure_option('PORTAL_CODEX_DEFAULT_MODEL','gpt-6.1-sol')
+            configure_option('PORTAL_CODEX_DEFAULT_REASONING_EFFORT','high')
             from management_portal.execution.native_options import CodexOptions
             from tests.cases.test_runtime_capability_contract import _Invocation, _Request
 

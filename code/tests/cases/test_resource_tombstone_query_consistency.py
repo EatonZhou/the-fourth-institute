@@ -1,6 +1,9 @@
 """
 :module: resource.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import socket
 import subprocess
 from types import SimpleNamespace
@@ -35,7 +38,7 @@ def query_owner(tmp_path, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_PROCESS", "0")
+    configure_runtime(component='resource' if str('0') == '1' else '')
     descriptors = CollaborationDescriptorStore()
     access = PortalAccessStore()
     write_projects(f"schema_version: 1\nprojects:\n  - id: {PROJECT}\n  - id: {OTHER_PROJECT}\n")

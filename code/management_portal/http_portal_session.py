@@ -95,7 +95,7 @@ class PortalSessionHttp:
 
     def operation_binding(self, request, parsed, _actor):
         from management_portal import permission_system
-        from scripts.portal_operations import OPERATIONS, run_arguments
+        from management_common.portal_operations import OPERATIONS, run_arguments
 
         actor = self.session_actor(request) or ""
         operation = (parse_qs(parsed.query).get("operation") or [""])[0]

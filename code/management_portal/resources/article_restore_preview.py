@@ -5,6 +5,7 @@ supplies current facts; the preview does not acquire locks or reserve paths.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest as digest
 import hashlib
 import json
 import re
@@ -19,9 +20,6 @@ OUTPUT_BUDGET = 128 * 1024
 REQUIRED = frozenset({'article_id', 'resident_id', 'ordinal', 'tool_index', 'tool_item_id', 'expected_hash',
     'source_address', 'source_version', 'project_id', 'target_relative_path', 'primary_file', 'primary_version'})
 
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def relative_path(value):

@@ -1,4 +1,7 @@
-"""Instance lifecycle: create from the example instance, configure, retire."""
+"""Instance lifecycle: create from the example instance, configure, retire.
+
+:module: operations.deployment
+"""
 
 from __future__ import annotations
 
@@ -16,7 +19,8 @@ import pytest
 
 from management_common import host_instances
 from management_common.instance_manifest import load
-from scripts import instance_services, tfi_release_install as installer
+from management_common import instance_services
+from scripts import tfi_release_install as installer
 from scripts import tfi_release_native_dependencies as native
 from tests.cases.instance_test_support import write_instance
 

@@ -1,6 +1,7 @@
 """The adapter layer: queues adapter refreshes, finds the sources that changed and
 applies the adapters' scans to the store."""
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import json
 import logging
@@ -28,19 +29,14 @@ from management_portal.resource_index_records import _now_iso, ChangeSet
 from management_portal.resource_index_store import IndexStore
 
 
-RESOURCE_RECONCILE_SECONDS = max(
-    300,
-    int(
-        os.getenv("PORTAL_RESOURCE_INDEX_RECONCILE_SECONDS", "300")
-        or "300"
-    ),
-)
-WATCH_FILESYSTEM = os.getenv("PORTAL_RESOURCE_INDEX_WATCH", "1").strip().lower() not in {
-    "0",
-    "false",
-    "no",
-    "off",
-}
+def resource_reconcile_seconds():
+    return max(
+        300,
+        int(
+            configuration().option('PORTAL_RESOURCE_INDEX_RECONCILE_SECONDS')
+            or "300"
+        ),
+    )
 LOGGER = logging.getLogger(__name__)
 SLOW_REFRESH_SECONDS = 5.0
 # A change is looked for from this long before the previous check started, so
@@ -117,13 +113,13 @@ class AdapterLayer:
         *,
         start_worker: bool = True,
         on_projection_changed: Callable[[str, dict[str, Any]], None] | None = None,
-        reconcile_seconds: float = RESOURCE_RECONCILE_SECONDS,
+        reconcile_seconds: float | None = None,
         merge_seconds: float = 0.1,
     ) -> None:
         self.store = store
         self.adapters = {adapter.name: adapter for adapter in adapters}
         self._on_projection_changed = on_projection_changed
-        self._reconcile_seconds = max(0.05, float(reconcile_seconds))
+        self._reconcile_seconds = max(0.05, float(resource_reconcile_seconds() if reconcile_seconds is None else reconcile_seconds))
         self._merge_seconds = max(0.0, float(merge_seconds))
         self._queue: queue.Queue[str] = queue.Queue()
         self._condition = threading.Condition(threading.RLock())
@@ -137,7 +133,7 @@ class AdapterLayer:
         # a changed-file update reuses them instead of resolving every record.
         self._source_resolutions: dict[str, dict[str, Path]] = {}
         if start_worker:
-            if WATCH_FILESYSTEM:
+            if configuration().watch_filesystem:
                 directories = _watch_directories({
                     path
                     for adapter in self.adapters.values()

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from management_common.backoff import linear_delay
 from management_portal import model_api_store
 from management_portal.provider_transport_diagnostics import ProviderTransportObservation
 
@@ -180,6 +181,10 @@ class AIProviderRegistry:
     def model_entry(item: dict[str, Any], model: str) -> dict[str, Any]:
         return next((entry for entry in item.get("models") or []
                      if isinstance(entry, dict) and entry.get("id") == model), {})
+
+    @staticmethod
+    def retry_delay(attempt: int) -> float:
+        return linear_delay(0.25, attempt, maximum=2.0)
 
     @staticmethod
     def retryable_error(error: Exception) -> bool:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from management_common.database_time import iso_time
 from management_common.json_columns import json_value
+from management_common.postgres_notifications import run_subscription, schema_payloads
 from management_common.clock import utc_now_iso
 
 import logging
@@ -115,39 +116,27 @@ class ResidentConversationEventRelay:
         ]
 
     def _run_live(self) -> None:
-        import psycopg
-        from psycopg import sql
-
         database = self._state_store.database
-        while not self._stop.is_set():
-            try:
-                with psycopg.connect(
-                    database.dsn,
-                    autocommit=True,
-                    application_name="tfi:conversation-live-relay",
-                ) as connection:
-                    connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(LIVE_CHANNEL)))
-                    while not self._stop.is_set():
-                        changed: set[str] = set()
-                        for wait in (1.0, 0.02):
-                            # The second short wait folds a burst into one read per Resident.
-                            for notification in connection.notifies(timeout=wait, stop_after=None if changed else 1):
-                                schema, separator, resident_id = str(notification.payload or "").partition(":")
-                                if separator and schema == database.schema and resident_id:
-                                    changed.add(resident_id)
-                            if not changed:
-                                break
-                        if not changed:
-                            continue
-                        for event in self._live_events(changed):
-                            self._publish(event)
-                            with self._lock:
-                                self._live_published_count += 1
-            except Exception as exc:
-                with self._lock:
-                    self._last_error = f"{exc.__class__.__name__}: {exc}"[:1000]
-                LOGGER.exception("Resident Conversation live relay failed")
-                self._stop.wait(1.0)
+
+        def publish_changes(connection):
+            while not self._stop.is_set():
+                changed = set(schema_payloads(connection, database.schema, timeout=1.0, burst_seconds=0.02))
+                if changed:
+                    for event in self._live_events(changed):
+                        self._publish(event)
+                        with self._lock:
+                            self._live_published_count += 1
+
+        def retry(exc):
+            with self._lock:
+                self._last_error = f"{exc.__class__.__name__}: {exc}"[:1000]
+            LOGGER.exception("Resident Conversation live relay failed")
+            self._stop.wait(1.0)
+
+        run_subscription(
+            database.dsn, LIVE_CHANNEL, publish_changes, stopped=self._stop.is_set,
+            retry_errors=Exception, on_error=retry, application_name="tfi:conversation-live-relay",
+        )
 
     def _events_after(self, sequence: int) -> list[tuple[int, dict[str, Any]]]:
         floor = max(0, sequence - DELIVERY_LOOKBACK)

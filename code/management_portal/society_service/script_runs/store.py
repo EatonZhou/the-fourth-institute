@@ -1,8 +1,9 @@
 """Script admission, execution results and worker lease owned by script_runs."""
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
 from copy import deepcopy
 from functools import lru_cache
-import os
 
 from management_common.domain_database import DomainDatabase
 from psycopg.types.json import Jsonb
@@ -70,7 +71,7 @@ def _domain(dsn, namespace):
 
 
 def domain():
-    return _domain(os.getenv('PORTAL_DATABASE_URL'),os.getenv('PORTAL_DATABASE_NAMESPACE'))
+    return _domain(portal_database_url(),configuration().database_namespace)
 
 
 def _record(row):

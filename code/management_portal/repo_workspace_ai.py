@@ -1,9 +1,9 @@
 """Resident completions that write Repo commit messages and Repo descriptions."""
 
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import json
-import os
 import re
 from typing import Any, Iterable
 
@@ -11,14 +11,10 @@ from management_common.text_values import stripped_text
 from management_portal.ai_provider_registry import AIProviderRegistry
 
 
-DEFAULT_COMMIT_PROVIDER = (
-    os.getenv("PORTAL_REPO_COMMIT_LLM_API", "kimi_primary").strip()
-    or "kimi_primary"
-)
-DEFAULT_DESCRIPTION_PROVIDER = (
-    os.getenv("PORTAL_REPO_DESCRIPTION_LLM_API", DEFAULT_COMMIT_PROVIDER).strip()
-    or DEFAULT_COMMIT_PROVIDER
-)
+def default_commit_provider():
+    return configuration().option('PORTAL_REPO_COMMIT_LLM_API').strip() or "kimi_primary"
+def default_description_provider():
+    return configuration().option('PORTAL_REPO_DESCRIPTION_LLM_API').strip() or default_commit_provider()
 
 
 class CommitMessageGenerationError(RuntimeError):
@@ -52,7 +48,7 @@ def _commit_provider_model(api: dict[str, Any]) -> str:
 
 
 def _commit_llm_config(provider_id: str) -> dict[str, Any]:
-    clean_provider = stripped_text(provider_id) or DEFAULT_COMMIT_PROVIDER
+    clean_provider = stripped_text(provider_id) or default_commit_provider()
     try:
         apis = AIProviderRegistry().entries()
     except Exception as exc:
@@ -352,7 +348,7 @@ def _generate_repo_description_batch(
     provider_id: str = "",
 ) -> dict[str, Any]:
     try:
-        cfg = _commit_llm_config(provider_id or DEFAULT_DESCRIPTION_PROVIDER)
+        cfg = _commit_llm_config(provider_id or default_description_provider())
     except CommitMessageGenerationError as exc:
         raise RepoDescriptionGenerationError(str(exc)) from exc
     system_prompt = (

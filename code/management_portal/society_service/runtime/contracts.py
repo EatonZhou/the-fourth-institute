@@ -3,9 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any
-
-
-TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 
 
 def _required_text(value: object, field_name: str) -> str:
@@ -94,10 +92,7 @@ class ResidentTerminalFact:
         status = str(
             payload.get("terminal_status") or "completed"
         ).strip().lower()
-        status = {
-            "canceled": "cancelled",
-            "interrupted": "cancelled",
-        }.get(status, status)
+        status = "cancelled" if status == "interrupted" else canonical_status_spelling(status)
         return cls(
             resident_id=str(payload.get("resident_id") or ""),
             actor=str(payload.get("actor") or ""),

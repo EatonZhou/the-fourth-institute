@@ -1,4 +1,9 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 
 import gzip
 import hashlib
@@ -116,9 +121,9 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
                 raise AssertionError('static revalidation should return 304')
             for deployment in ('dev', 'release'):
                 with monkeypatch.context() as patch:
-                    patch.setattr(http_instance, '_PORTAL_DEPLOYMENT', deployment)
+                    configure_runtime(web_deployment=deployment)
                     digest = 'sha256-' + hashlib.sha256(expected).hexdigest()
-                    for version in ('', 'previous-build', http_instance._PORTAL_BUILD_ID, digest):
+                    for version in ('', 'previous-build', http_instance.build_id(), digest):
                         versioned_url = f'{url}?portal_v={quote(str(version), safe="")}'
                         expected_cache = (
                             'public, max-age=31536000, immutable'

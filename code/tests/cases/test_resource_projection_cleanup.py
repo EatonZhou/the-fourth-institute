@@ -3,6 +3,9 @@
 :module: spec.design-governance
 :importance: P2
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import copy
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -287,7 +290,7 @@ def test_projection_outbox_uses_society_owner_with_original_actor(projection, mo
     caller = 'original-owner' if allowed else 'original-member'
     forward = isa_client.call  # The fixture's owner implementation.
     monkeypatch.setattr(isa_client, 'call', isa_call)
-    monkeypatch.setenv('PORTAL_ISA_ROUTING', 'socket')
+    configure_runtime(isa_routing='socket')
     monkeypatch.setattr(routing, 'local_kernel', lambda owner: None)
     monkeypatch.setattr(routing, 'build_kernel', lambda owner: pytest.fail('Maintenance loaded a local kernel'))
 

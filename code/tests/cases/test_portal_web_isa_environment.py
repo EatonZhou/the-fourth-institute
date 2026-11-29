@@ -22,12 +22,12 @@ def invocation(arguments: dict, name: str = "") -> SimpleNamespace:
 
 @pytest.fixture(autouse=True)
 def no_operator_deployment(monkeypatch):
-    from scripts import tfi_development_runtime as paired
+    from management_common import paired_services as paired
     monkeypatch.setattr(paired, "configured_root", lambda: None)
 
 
 def test_paired_restart_queues_the_selected_web_without_legacy_services(monkeypatch, tmp_path):
-    from scripts import tfi_development_runtime as paired
+    from management_common import paired_services as paired
     monkeypatch.setattr(paired, "configured_root", lambda: tmp_path)
     requests = []
     monkeypatch.setattr(paired, "request_restart", lambda root, deployment, components:

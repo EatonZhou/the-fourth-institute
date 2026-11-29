@@ -113,9 +113,9 @@ def _portal_health_payload(handler: SimpleHTTPRequestHandler | None = None) -> d
             port = 0
     payload = {
         "ok": True,
-        "instance": http_instance._PORTAL_INSTANCE_NAME,
-        "deployment": http_instance._PORTAL_DEPLOYMENT,
-        "build_id": http_instance._PORTAL_BUILD_ID,
+        "instance": http_instance.instance_name(),
+        "deployment": http_instance.deployment(),
+        "build_id": http_instance.build_id(),
         "port": port,
         "started_at": http_instance._SERVER_STARTED_AT,
         "now": time.time(),
@@ -201,8 +201,8 @@ def _runtime_config_payload(handler: SimpleHTTPRequestHandler) -> dict:
     portal = payload.get("portal") if isinstance(payload.get("portal"), dict) else {}
     portal.update({
         "port": int(handler.server.server_address[1]),
-        "deployment": http_instance._PORTAL_DEPLOYMENT,
-        "build_id": http_instance._PORTAL_BUILD_ID,
+        "deployment": http_instance.deployment(),
+        "build_id": http_instance.build_id(),
     })
     payload["portal"] = portal
     return payload

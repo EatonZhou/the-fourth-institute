@@ -21,7 +21,7 @@ def execute(phase, plans):
         'postgres_major': 'explicit_cluster_migration_only',
     }
     from management_common.service_components import MODULES
-    from scripts.instance_service_definitions import components
+    from management_common.instance_service_definitions import components
     import importlib.util
     result['service_inventory'] = []
     for component in components(instance):

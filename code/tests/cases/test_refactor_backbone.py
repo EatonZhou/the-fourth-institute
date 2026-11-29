@@ -138,10 +138,15 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
     assert (main / "code/marker.txt").read_text() == "after"
     # The disposable instance has no installed units. Model only the supervisor
     # boundary and use real loopback health reads through activate().
+    from management_common.portal_service_control import ServiceControl
+    from subprocess import CompletedProcess
+
     supervisor = []
-    monkeypatch.setattr(tfi_development_runtime, "control", lambda *args: supervisor.append(args) or "")
-    monkeypatch.setattr(service_runtime, "clean_environment",
-                        lambda manifest: {"PORTAL_DATABASE_URL": os.environ["PORTAL_DATABASE_URL"]})
+    def run_control(*args, **kwargs):
+        supervisor.append(tuple(args))
+        return CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(tfi_development_runtime, "control",
+                        lambda manifest: ServiceControl(platform="linux", runner=run_control))
     sequence = portal_release_events.latest_sequence()
     request = runtime / "publication.json"
     receipt = runtime / "publication-result.json"
@@ -167,7 +172,12 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
         result = tfi_development_runtime.apply_request(instance.root, request)
     assert set(result["health"]) == {"release", "dev", "public"}
     assert supervisor and all(any(arg.startswith("tfi-fixture-") for arg in command) for command in supervisor)
-    assert json.loads(receipt.read_text()) == result
+    assert json.loads(receipt.read_text()) == {
+        "ok": True, "commit": sha, "requested_commit": sha,
+        "components": result["components"], "quiesced": result["quiesced"],
+        "release_event": result["release_event"],
+        "health": {name: {"ok": True} for name in ("release", "dev", "public")},
+    }
     event, = portal_release_events.after(sequence)
     assert event["commit"] == sha and event["previous_commit"] == before
     assert result["release_event"] == {"ok": True, "sequence": event["sequence"]}

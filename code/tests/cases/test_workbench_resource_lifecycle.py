@@ -2,12 +2,14 @@
 
 :module: resource.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -29,7 +31,7 @@ def lifecycle(tmp_path, monkeypatch):
     key = tmp_path / "rpc.key"
     key.write_bytes(b"workbench-lifecycle-isolated-test-key-32-bytes")
     key.chmod(0o600)
-    monkeypatch.setenv("PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE", str(key))
+    configure_runtime(signing_key_path=Path(str(key)))
     server = ResourceServiceServer(tmp_path / "resource.sock", service=resources, publisher=mock.Mock())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

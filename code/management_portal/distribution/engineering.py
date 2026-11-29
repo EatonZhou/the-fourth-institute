@@ -11,8 +11,9 @@ from pathlib import Path
 
 from .layout import EXPORT_AREAS, split_target
 from .sanitize import knowledge_links, private_path, scrub
-from .store import canonical, digest
+from .store import digest
 from management_common.release_dependencies import declaration as runtime_dependencies
+from management_common.test_source_paths import tests_root
 
 SCHEMA = "tfi.release-engineering.v1"
 
@@ -47,7 +48,7 @@ def data_areas(destination):
 
 
 def tree_digest(files):
-    return hashlib.sha256(canonical(files).encode()).hexdigest()
+    return digest(files)
 
 
 def dependency_materials(code):
@@ -224,14 +225,15 @@ def generate(*, source_root, destination, snapshot, resolved, database_sql, sour
     destination.mkdir(parents=True)
     try:
         code = destination / "code"
+        test_tree = tests_root(source_root).relative_to(source_root)
         for path in source_files(source_root):
             # Test is a shipped capability: its catalog, fixtures and TAU tasks
             # are source inputs, not instance history. Omitting them produced
             # a working Test page with an almost empty catalog after install.
             test_source = ("test_framework" in resolved.get("features", [])
-                           and (path.parts[:2] == ("tests", "cases")
-                                or str(path) == "tests/__init__.py"))
-            if (path.parts[0] in {"tests", ".wall"} and not test_source
+                           and path.is_relative_to(test_tree)
+                           and not path.is_relative_to(test_tree / "ui"))
+            if ((path.is_relative_to(test_tree) or path.parts[0] == ".wall") and not test_source
                     and str(path) not in resolved.get("code_extras", [])):
                 continue
             if str(path) in {"SPEC.md", "IMPROVE.md"}:

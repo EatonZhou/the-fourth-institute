@@ -30,7 +30,7 @@ from management_common.configuration_files import atomic_json
 from management_common.filesystem_paths import filesystem_path
 from management_common.instance_areas import move_area, validate_target
 from management_common.instance_manifest import absolute_path, load
-from scripts import instance_services
+from management_common import instance_services
 from scripts.tfi_instance_manager import control_lock, control_path, operation, read_json, supervisor_environment
 
 RECOVERY_RECORD = 'runtime/area-relocation.json'
@@ -69,7 +69,7 @@ def _launch(root: Path, record: dict) -> None:
                                      | subprocess.CREATE_BREAKAWAY_FROM_JOB)
             record["pid"] = child.pid
     elif sys.platform == "darwin":
-        from scripts.tfi_release_platform_macos import launch_control_job
+        from management_common.tfi_release_platform_macos import launch_control_job
         launch_control_job(instance, record, args, env, log)
     else:
         raise ValueError("Area moves are not supported on this platform")

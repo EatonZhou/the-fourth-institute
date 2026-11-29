@@ -1,46 +1,13 @@
-"""Render an instance's complete service inventory without changing the host."""
-from __future__ import annotations
+"""Command-line entry point."""
 
-import argparse
-import importlib
-import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
-if str(Path(__file__).resolve().parents[1]) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from management_common.instance_manifest import InstanceManifest, load, validate
-from management_common.service_components import ORDER, component_dependencies, is_builtin
-
-def components(instance: InstanceManifest) -> tuple[str, ...]:
-    registered = instance.document['services']['components']
-    return tuple(c for c in ORDER if c in registered) + tuple(sorted(set(registered) - set(ORDER)))
-
-
-def dependencies(instance: InstanceManifest, component: str) -> tuple[str, ...]:
-    """Stable process ordering; registering an account does not rewrite other units."""
-    required = component_dependencies(component)
-    return tuple(name for name in required if name in instance.document['services']['components'])
-
-
-def missing_launchers(instance: InstanceManifest) -> list[str]:
-    return [c for c in components(instance) if not is_builtin(c) and instance.service_program(c) is None]
-
-
-def render(instance: InstanceManifest, platform: str, *, windows_mode='user', windows_account='') -> dict[str, str]:
-    if platform not in {'linux', 'macos', 'windows'}:
-        raise ValueError('Unsupported service platform')
-    adapter = importlib.import_module('scripts.tfi_release_platform_' + platform)
-    selected = components(instance)
-    options = {'mode': windows_mode, 'account': windows_account} if platform == 'windows' else {}
-    definitions = {}
-    for component in selected:
-        name = instance.service_name(component) + ('' if platform == 'windows' else '.service')
-        filename = adapter.unit_path(Path('.'), name).name
-        definitions[filename] = adapter.manifest_unit_text(instance, component, **options)
-    return definitions
-
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import argparse
+import json
+from management_common.instance_manifest import load, validate
+from management_common.instance_service_definitions import render, missing_launchers
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

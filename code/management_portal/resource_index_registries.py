@@ -2,6 +2,7 @@
 descriptors, the resource registry, devices, saved searches and Workbenches."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json, canonical_json_digest
 import hashlib
 import json
 import logging
@@ -189,8 +190,7 @@ class CollaborationRegistryAdapter(_PathsAdapter):
         with store.database.read() as connection:
             revision = connection.execute(f"SELECT count(*) AS n, max(updated_at) AS updated FROM {store.table}").fetchone()
         return hashlib.sha256((_CURRENT_PROJECTION_CODE_FINGERPRINT + "\0" +
-            self._registry_fingerprint() + json.dumps({"n": revision["n"], "updated": iso_time(revision["updated"])},
-                                                     sort_keys=True)).encode()).hexdigest()
+            self._registry_fingerprint() + canonical_json({"n": revision["n"], "updated": iso_time(revision["updated"])}, ensure_ascii=True, compact=False)).encode()).hexdigest()
 
     def watch_directories(self) -> list[Path]:
         return []
@@ -623,7 +623,7 @@ class MailboxTodoAdapter(_PathsAdapter):
     def fingerprint(self):
         from management_portal import mailbox_todos
         rows = mailbox_todos.all_items()
-        return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        return canonical_json_digest(rows, ensure_ascii=True, compact=False)
 
     def project_record(self, resource_type, item):
         from management_portal import mailbox_todos

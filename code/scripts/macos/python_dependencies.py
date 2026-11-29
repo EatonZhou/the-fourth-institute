@@ -9,7 +9,7 @@ import tempfile
 from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.windows.python_dependencies import bundle, target_settings, validate
+from scripts.desktop_wheelhouse import bundle, target_settings, validate
 
 
 # These are the last compatible published Intel wheels and their matching

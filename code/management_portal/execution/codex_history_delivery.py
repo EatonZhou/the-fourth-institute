@@ -5,8 +5,8 @@ is ambiguous: the append-only provider operation must not be retried blindly.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import hashlib
-import json
 from typing import Any, Callable, Mapping, Sequence
 
 from .agent_data_store import AgentDataStore, get_agent_data_store
@@ -72,9 +72,7 @@ class CodexHistoryDelivery:
         items = response_items_from_segments(self.store.fork_context_segments(pending))
         if not items:
             return  # No provider append or acknowledgement is needed for display-only history.
-        digest = hashlib.sha256(json.dumps(
-            items, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
-        ).encode()).hexdigest()
+        digest = canonical_json_digest(items)
         evidence = {
             "provider": "codex", "backend_route_id": self.route_id,
             "backend_session_id": thread_id, "history_sha256": digest,

@@ -1,6 +1,7 @@
 """Resident domain responsibilities: intake."""
 from __future__ import annotations
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from . import (
     lineage_message_events,
     family_facade,
@@ -192,9 +193,7 @@ def existing_resident_delivery(
             previous_input_state = repository.input_state(resident_id, message_id)
         except KeyError:
             previous_input_state = {}
-        if str(previous_input_state.get("state") or "") in {
-            "completed", "failed", "cancelled",
-        }:
+        if str(previous_input_state.get("state") or "") in TERMINAL_STATUSES:
             return True
         job = dict(bound_job or {})
         queued = resident_execution_work.input_location(resident_id, message_id, job)
@@ -222,7 +221,7 @@ def existing_resident_delivery(
         input_state = repository.input_state(resident_id, message_id)
     except KeyError:
         input_state = {}
-    if str(input_state.get("state") or "") in {"completed", "failed", "cancelled"}:
+    if str(input_state.get("state") or "") in TERMINAL_STATUSES:
         return True
     job = dict(bound_job or {})
     return resident_execution_work.input_location(resident_id, message_id, job) is not None
@@ -934,16 +933,15 @@ def _deliver_to_facade(
 
     if family_role_quota_questions.question_of(record_id, facade_message) is not None:
         # The facade asked this itself; the Router never routes the answer.
-        # DeliverMessage carries out the choice once the answer is stored.
-        if not existing_resident_delivery(record_id, facade_item):
-            with _input_commit(request):
-                resident_lifecycle_domain.accept_resident_user_message(request.resident_id, facade_message)
-                resident_conversation_stream.get_repository().set_input_state(
-                    request.resident_id, facade_message_id, "completed",
-                )
-            invariant_locks.defer_until_state_unlock(
-                lambda: family_facade.show_request(request.resident_id, facade_message_id)
+        # Publish the answer before completing it, since completing an
+        # undelivered input removes its Mailbox entry.
+        repository = resident_conversation_stream.get_repository()
+        existing_resident_delivery(record_id, facade_item)
+        with _input_commit(request):
+            repository.commit_user_message(
+                record_id, facade_message, activated_at=resident_domain_common.now_iso(),
             )
+            repository.set_input_state(record_id, facade_message_id, "completed")
         return _receipt(request)
     replayed = existing_resident_delivery(record_id, facade_item)
     if not replayed:
@@ -1075,7 +1073,7 @@ def _already_in_active_turn(request: ResidentInput, record: dict[str, Any], capa
         or resident_execution_work.is_execution_held(current)
         or not resident_execution_work.submitted_execution_id(current)
         or current.get("stop_requested_at")
-        or current.get("execution_terminal_status") in {"completed", "failed", "cancelled"}
+        or current.get("execution_terminal_status") in TERMINAL_STATUSES
         or resident_execution_work.is_compact(current)
     ):
         raise ValueError("当前 Resident 没有可注入的活动工作，请使用正常发送")

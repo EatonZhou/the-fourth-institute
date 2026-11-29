@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json, canonical_json_digest
 import hashlib
 from dataclasses import dataclass
-import json
 import threading
 import time
 import weakref
@@ -45,12 +45,7 @@ def definition_refresh_signature(lineage: dict[str, Any]) -> str:
         "refresh_signature",
     }:
         definition.pop(field, None)
-    encoded = json.dumps(
-        stable(definition),
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    encoded = canonical_json(stable(definition)).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -186,7 +181,7 @@ def definition_fingerprint(
     # Invocation history changes independently of relation-work revisions.
     observations = [(node.get("id"), node.get("status"), node.get("last_execution"))
                     for node in lineage.get("nodes") or [] if isinstance(node, dict)]
-    digest = hashlib.sha256(json.dumps(observations, sort_keys=True).encode()).hexdigest()
+    digest = canonical_json_digest(observations, ensure_ascii=True, compact=False)
     fingerprint.append((f"resident-observations:{digest}", 0, 0))
     paths: list[Path] = []
     for component in (lineage.get("program") or {}).get("components") or []:

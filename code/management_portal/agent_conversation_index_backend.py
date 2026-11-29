@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 from typing import Any
 
 from management_portal.society_service import get_society_service
@@ -221,14 +220,7 @@ def decorate_entries(
         }
         for entry in public_entries
     ]
-    content_signature = hashlib.sha256(
-        json.dumps(
-            signature_payload,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()[:24]
+    content_signature = canonical_json_digest(signature_payload)[:24]
     rows = read_state.get("rows") if isinstance(read_state, dict) else None
     return {
         "schema": SCHEMA,

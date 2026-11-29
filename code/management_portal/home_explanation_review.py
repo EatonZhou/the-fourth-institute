@@ -3,6 +3,7 @@
 Delivery receipts never assert a review outcome. The checker reads the fixed
 assets with its own permissions and returns evidence through its normal channel.
 """
+from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
 import os
@@ -112,7 +113,7 @@ class ReviewService:
         core = {k: value[k] for k in ('kind', 'ref', 'version', 'digest', 'quality', 'author')}
         if value['responsible_resident_id'] and value['responsible_resident_id'] != value['author']:
             core['responsible_resident_id'] = value['responsible_resident_id']
-        return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        return canonical_json_digest(core, compact=False)
 
     @staticmethod
     def _task_context(subject, previous=None):

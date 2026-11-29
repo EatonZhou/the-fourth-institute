@@ -1,6 +1,9 @@
 """
 :module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import socketserver
 import threading
@@ -27,7 +30,7 @@ def test_authenticator_startup_and_requests_do_not_open_database_pools(tmp_path,
     with monkeypatch.context() as scoped:
         scoped.setattr(psycopg, "connect", unexpected)
         scoped.setattr(PostgresDatabase, "_connection_pool", unexpected)
-        scoped.delenv("PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE", raising=False)
+        configure_runtime(signing_key_path=None)
         path = tmp_path / "service.sock"
         key_path = rpc_signing_key_file(socket_path=path)
         assert not key_path.exists()

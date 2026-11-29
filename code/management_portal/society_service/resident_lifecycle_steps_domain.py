@@ -4,6 +4,7 @@ The lifecycle step table: each journaled step kind maps to its handler."""
 from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.execution.contracts import ExecutionRequest
 from . import (
     resident_backend,
@@ -151,7 +152,7 @@ def _compensate_resident_registration(operation_id: str, step: dict[str, Any]) -
         )
         result = snapshot.get("result") or {}
         if (
-            snapshot.get("status") not in {"completed", "failed", "cancelled"}
+            snapshot.get("status") not in TERMINAL_STATUSES
             or result.get("status") != snapshot.get("status")
             or result.get("execution_id", request.execution_id) != request.execution_id
         ):

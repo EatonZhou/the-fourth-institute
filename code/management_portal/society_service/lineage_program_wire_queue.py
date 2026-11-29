@@ -9,6 +9,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any
 
+from management_common.backoff import delay_at
 from . import lineage_primitives, lineage_program_runtime, lineage_recurring_schedule, trigger_paths
 from .lineage_program_occurrences import _subscriber_cursor, _subscriber_occurrence_claimed
 from .lineage_program_runtime import (
@@ -51,7 +52,7 @@ def refresh_owner_recovery_holds(lineage_id: str) -> None:
 
 def retry_delay_seconds(attempt_count: int) -> int:
     """Wait before retrying a failed delivery: 5 s, doubling to at most 60 s."""
-    return min(60, 5 * 2 ** min(4, max(1, attempt_count) - 1))
+    return delay_at(5, 60, attempt_count - 1)
 
 
 def next_retry_seconds(lineage_id: str) -> int:

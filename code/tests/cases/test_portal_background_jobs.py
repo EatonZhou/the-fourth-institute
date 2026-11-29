@@ -1,4 +1,7 @@
-"""Detached maintenance jobs leave the Web process and receive only explicit environment."""
+"""Detached maintenance jobs leave the Web process and receive only explicit environment.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import os
@@ -6,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts import portal_background_jobs
+from management_common import portal_background_jobs
 
 
 @pytest.mark.parametrize("platform", ["darwin", "win32"])

@@ -3,9 +3,11 @@
 :module: resource.service
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import threading
-from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -39,8 +41,8 @@ def knowledge_service(tmp_path, monkeypatch):
         ['information'], {'information': 'information'},
         {'information': 'information'}, 'visibility-fixture',
     ))
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '0')
-    monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE', str(tmp_path / 'unused.key'))
+    configure_runtime(component='resource' if str('0') == '1' else '')
+    configure_runtime(signing_key_path=Path(str(tmp_path / 'unused.key')))
     store = backend.IndexStore()
     adapter = resource_index_knowledge.ProjectKnowledgeAdapter()
     store.publish_snapshot(adapter.name, [], {'fixture_generation': 0})

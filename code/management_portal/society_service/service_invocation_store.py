@@ -5,12 +5,12 @@ import threading
 from copy import deepcopy
 from contextlib import contextmanager
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.portal_database import portal_database
 from management_portal.service_invocation_contract import PLAN_SCHEMA, ServiceInvocationConflict
 from . import service_invocation_storage as storage
 
 
-TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 class ServiceInvocationStore:
     def __init__(self, database=None):

@@ -18,8 +18,7 @@ sys.path[:0] = [str(REPO), str(REPO / "code")]
 from prepare_install import digest
 from management_common import host_instances
 from management_common.distribution_targets import identify_host
-from management_common.code_environment import GENERATED_CODE_DIRECTORIES, source_inventory
-from scripts.windows.build import public_seed, bundle_seed, bundle_native_dependencies, verify_prepared_payload
+from scripts.desktop_package import stage_sources, bundle_native_dependencies, verify_prepared_payload
 from scripts.macos.python_dependencies import bundle as bundle_python_dependencies, cache_directory
 from scripts.macos.native_smoke import INSTANCE, InstalledSession, registered_instance, verify_background
 
@@ -231,15 +230,7 @@ def build(repo, output):
     contents = image_root / "The Fourth Institute.app/Contents"
     payload = contents / "Resources/platform"
     payload.mkdir(parents=True)
-    source_inventory(repo / "code")
-    shutil.copytree(repo / "code", payload / "code",
-                    ignore=shutil.ignore_patterns(*GENERATED_CODE_DIRECTORIES, "*.pyc", "*.pyo"))
-    for name in ("prepare_install.py", "INSTALL.md", "README.md", "README_CN.md", "LICENSE"):
-        shutil.copyfile(repo / name, payload / name)
-    shutil.copytree(repo / "code/scripts/windows/branding", payload / "branding")
-    seed = public_seed(repo)
-    for included, name in ((True, "example-seed.zip"), (False, "base-seed.zip")):
-        bundle_seed(seed, payload / name, include_examples=included)
+    stage_sources(repo, payload, extra_documents=("LICENSE",))
     with tarfile.open(archive) as bundled:
         if any(not entry.name.startswith("python/") for entry in bundled.getmembers()):
             raise ValueError("Unexpected Python archive layout")

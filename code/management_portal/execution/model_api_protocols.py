@@ -142,7 +142,7 @@ class ChatProtocol:
             except Exception as exc:
                 if attempt >= retries or not AIProviderRegistry.retryable_error(exc):
                     raise
-                time.sleep(min(2.0, 0.25 * (attempt + 1)))
+                time.sleep(AIProviderRegistry.retry_delay(attempt))
         choice = (response.get("choices") or [{}])[0]
         message = choice.get("message") if isinstance(choice, dict) else {}
         content = message.get("content") if isinstance(message, dict) else ""
@@ -217,7 +217,7 @@ class ResponsesProtocol(ChatProtocol):
             except Exception as exc:
                 if attempt >= retries or not AIProviderRegistry.retryable_error(exc):
                     raise
-                time.sleep(min(2.0, 0.25 * (attempt + 1)))
+                time.sleep(AIProviderRegistry.retry_delay(attempt))
         if self.wire_protocol == "anthropic_messages":
             parts = response.get("content") or []
         else:

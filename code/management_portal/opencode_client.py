@@ -6,6 +6,7 @@ for the account and shell authority, with the session's working directory.  ``Op
 bridge when the session has none and speaks the native agent protocol to it.
 """
 from __future__ import annotations
+from management_common.canonical_json import canonical_json, canonical_json_digest
 from management_common.portal_paths import path as portal_path
 
 from management_common.file_lock import lock_stream
@@ -153,7 +154,7 @@ class OpenCodeSubagentCards:
 
 
 def account_scope(route, identity, inherit_database):
-    return digest(json.dumps([route, identity, bool(inherit_database)], sort_keys=True))
+    return digest(canonical_json([route, identity, bool(inherit_database)], ensure_ascii=True, compact=False))
 
 
 class OpenCodeClient:
@@ -192,21 +193,18 @@ class OpenCodeClient:
                 "version": opencode_provider_catalog.version(),
                 "snapshot": session_features_enabled("opencode"),
                 # The whole shell environment the bridge checks each turn against.
-                "identity_fingerprint": hashlib.sha256(
-                    json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest(),
+                "identity_fingerprint": canonical_json_digest(identity),
                 # The Resident alone: Workspace bindings may change between turns.
-                "resident_fingerprint": hashlib.sha256(json.dumps(
-                    resident_identity_only(identity), sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-                ).encode()).hexdigest(),
+                "resident_fingerprint": canonical_json_digest(resident_identity_only(identity)),
             }
             # Existing session databases stay at their original location. New native
             # sessions share storage only within the account and inherited shell authority.
             scope = account_scope(route, resident_identity_only(identity), config["inherit_portal_database"])
             # A changed environment (new Workspace variables) is a new generation:
             # an idle bridge is relaunched so its shells see the current values.
-            generation = digest(json.dumps([scope, config["binary"], config["version"], config["provider"],
+            generation = digest(canonical_json([scope, config["binary"], config["version"], config["provider"],
                                             digest(key or ""), BRIDGE.stat().st_mtime_ns,
-                                            config["identity_fingerprint"]], sort_keys=True))
+                                            config["identity_fingerprint"]], ensure_ascii=True, compact=False))
             # OpenCode registers MCP servers per host/directory. Concurrent sessions
             # in the same workspace must never replace or invoke each other's servers.
             if (params.get("native_mcp") or {}).get("servers"):

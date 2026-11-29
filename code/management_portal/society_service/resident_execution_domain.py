@@ -1,6 +1,7 @@
 """Resident domain responsibilities: execution."""
 from __future__ import annotations
 
+from management_common.terminal_status import canonical_status_spelling
 from management_portal.execution.account_selection_contract import QUOTA_SETTINGS
 
 import hashlib
@@ -311,10 +312,7 @@ def _notify_lineage_message_terminal(
 ) -> None:
     """Notify Lineage after a non-success Resident terminal is durable."""
 
-    status = str(terminal_status or "").strip().lower()
-    status = {
-        "canceled": "cancelled",
-    }.get(status, status)
+    status = canonical_status_spelling(str(terminal_status or "").strip().lower())
     if status == "completed":
         _notify_lineage_message_completed(
             resident_id,

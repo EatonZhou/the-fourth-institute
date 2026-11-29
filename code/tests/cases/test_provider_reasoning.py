@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 from tests.cases.agent_data_test_support import session_transcript_ids
 
@@ -120,6 +123,7 @@ def test_streaming_empty_and_non_reasoning_events_are_not_segments(subtests, iso
     {"method": "item/reasoning/textDelta", "params": {"delta": "partial"}},
     _event({"type": "reasoning", "summary": [], "content": []}),
     _event({"type": "reasoning", "content": ["partial"], "status": "incomplete"}),
+    _event({"type": "reasoning", "content": ["partial"], "status": "canceled"}),
     _event({"type": "agentMessage", "text": "answer"}),
     {"method": "thread/tokenUsage/updated", "params": {"usage": {"reasoningOutputTokens": 100}}},
 ]:

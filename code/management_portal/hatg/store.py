@@ -9,8 +9,8 @@ failure — never full responses, Lineage snapshots or message bodies.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import hashlib
-import json
 import logging
 import threading
 import time
@@ -144,9 +144,7 @@ def fingerprint(call: InstructionCall, declaration: Any = None) -> str:
         "arguments": arguments,
         "expected_version": call.expected_version,
     }
-    return hashlib.sha256(
-        json.dumps(body, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
+    return canonical_json_digest(body, compact=False, default=str)
 
 
 def _record(row: Any) -> dict[str, Any]:

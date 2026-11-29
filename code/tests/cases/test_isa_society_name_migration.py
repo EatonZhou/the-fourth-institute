@@ -2,6 +2,9 @@
 
 :module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 from copy import deepcopy
 from hashlib import sha256
@@ -400,7 +403,7 @@ def test_family_cutover_uses_real_resource_rpc(primitive_store, monkeypatch, res
     instructions.write_text('Use PreviewPromptInjection for this Resident.\n')
     with tempfile.TemporaryDirectory(prefix='isa-resource-rpc-') as directory:
         socket=Path(directory)/'resource.sock'
-        monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE',str(Path(directory)/'resource-rpc-signing.key'))
+        configure_runtime(signing_key_path=Path(str(Path(directory) / 'resource-rpc-signing.key')))
         monkeypatch.setattr(resource_server,'rpc_auth_required',lambda:True)
         from management_portal.resource_index_backend import ResourceIndexService
         from management_portal.resource_index_registries import CollaborationRegistryAdapter

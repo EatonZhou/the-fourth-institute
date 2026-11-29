@@ -2,6 +2,9 @@
 :module: operations.test-framework
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import dataclasses
 import hashlib
@@ -13,7 +16,6 @@ import sys
 import threading
 import time
 from collections import Counter
-from pathlib import Path
 
 import pytest
 from management_portal.society_service import SocietyServiceUnavailable
@@ -485,9 +487,9 @@ def test_public_case_metadata_is_the_cases_own_text_contracts(monkeypatch, subte
         assert case.workspace_summary()['title'] == case.title
     with subtests.test(contract='test_tau_parallel_limit_is_bounded'), isolated_portal_case():
         with monkeypatch.context() as monkeypatch:
-            monkeypatch.setenv('PORTAL_TEST_TAU_MAX_PARALLEL_MODULES', '999')
+            configure_option('PORTAL_TEST_TAU_MAX_PARALLEL_MODULES', '999')
             assert tau_max_parallel_modules() == 32
-            monkeypatch.setenv('PORTAL_TEST_TAU_MAX_PARALLEL_MODULES', 'invalid')
+            configure_option('PORTAL_TEST_TAU_MAX_PARALLEL_MODULES', 'invalid')
             assert tau_max_parallel_modules() == 8
 
 
@@ -954,7 +956,7 @@ def test_local_plan_shards_pytest_files(tmp_path: Path) -> None:
     assert all(group["continue_on_failure"] for group in groups)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.delenv("PORTAL_TEST_MAX_CONCURRENCY", raising=False)
+        configure_option('PORTAL_TEST_MAX_CONCURRENCY', None)
         budget_selected = []
         for index in range(6):
             source = f"tests/cases/test_sample_{index}.py"
@@ -999,9 +1001,9 @@ def test_host_slots_bound_concurrency_across_executors(tmp_path: Path, monkeypat
     lease.release()
 
     select_instance(monkeypatch, tmp_path / "global-slots")
-    monkeypatch.delenv("PORTAL_TEST_MAX_CONCURRENCY", raising=False)
+    configure_option('PORTAL_TEST_MAX_CONCURRENCY', None)
     assert slots.max_concurrency() == 32
-    monkeypatch.setenv("PORTAL_TEST_MAX_CONCURRENCY", "2")
+    configure_option('PORTAL_TEST_MAX_CONCURRENCY', '2')
     assert slots.max_concurrency() == 2
     browser = slots.acquire("browser", 2, stop=lambda: False)
     assert browser is not None and browser.count == 2
@@ -1014,12 +1016,12 @@ def test_host_slots_bound_concurrency_across_executors(tmp_path: Path, monkeypat
     pytest_lease.release()
     browser_lease.release()
     for value in ("0", "33", "invalid"):
-        monkeypatch.setenv("PORTAL_TEST_MAX_CONCURRENCY", value)
+        configure_option('PORTAL_TEST_MAX_CONCURRENCY', value)
         with pytest.raises(ValueError, match="PORTAL_TEST_MAX_CONCURRENCY"):
             slots.max_concurrency()
 
     select_instance(monkeypatch, tmp_path / "process-global-slots")
-    monkeypatch.setenv("PORTAL_TEST_MAX_CONCURRENCY", "1")
+    configure_option('PORTAL_TEST_MAX_CONCURRENCY', '1')
     holder = subprocess.Popen(
         [sys.executable, "-c", (
             "import time; from management_portal.test_framework import slots; "
@@ -1109,7 +1111,7 @@ def test_tau_campaign_runs_modules_concurrently_and_cases_in_module_order(tmp_pa
 
 def test_tau_campaign_bounds_parallel_modules(tmp_path: Path, monkeypatch) -> None:
     """TAU 运行同时执行的模块数不超过 max_parallel_modules"""
-    monkeypatch.setenv("PORTAL_TEST_MAX_CONCURRENCY", "1")
+    configure_option('PORTAL_TEST_MAX_CONCURRENCY', '1')
     source = "tests/cases/test_test_framework.py"
     digest = hashlib.sha256((ROOT / source).read_bytes()).hexdigest()
     modules = ["module-a", "module-b", "module-c"]
@@ -1191,11 +1193,11 @@ def test_executor_unit_gets_the_service_environment_only_for_a_campaign(tmp_path
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(executor_module.subprocess, "run", record)
-    monkeypatch.setenv("PORTAL_DATABASE_URL", "postgresql://portal:fixture-database-secret@127.0.0.1/portal")
+    configure_runtime(database_url='postgresql://portal:fixture-database-secret@127.0.0.1/portal')
     monkeypatch.setenv("PORTAL_FIXTURE_TOKEN", "fixture-token-secret")
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_SOCKET", "/run/fixture/society-service.sock")
-    monkeypatch.setenv("PORTAL_TEST_TAU_MODEL", "fixture-model")
-    monkeypatch.delenv("PORTAL_ISA_ROUTING", raising=False)
+    configure_socket('society', '/run/fixture/society-service.sock')
+    configure_option('PORTAL_TEST_TAU_MODEL', 'fixture-model')
+    configure_runtime(isa_routing='socket')
     launch_unit("testrun_0123456789abcdef", tmp_path, tau=True)
     launch_unit("testrun_fedcba9876543210", tmp_path)
     campaign, local = commands
@@ -1206,8 +1208,7 @@ def test_executor_unit_gets_the_service_environment_only_for_a_campaign(tmp_path
     from management_common.postgres_configuration import postgres_env_file
     assert f"--property=EnvironmentFile={postgres_env_file()}" in campaign
     assert {
-        "--setenv=PORTAL_SOCIETY_SERVICE_SOCKET=/run/fixture/society-service.sock",
-        "--setenv=PORTAL_ISA_ROUTING=socket",
+        "--setenv=PORTAL_PROCESS_COMPONENT=",
         "--setenv=PORTAL_TEST_TAU_MODEL=fixture-model",
         "--property=RuntimeMaxSec=infinity",
         "--unit=tfi-testrun-0123456789abcdef",
@@ -1453,7 +1454,7 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
 def test_shared_tau_identity_is_exclusive_without_consuming_test_capacity(tmp_path, monkeypatch):
     """同一 TAU 模块身份互斥使用，不同模块互不阻塞，且不占用测试并发容量"""
     select_instance(monkeypatch, tmp_path / "slot-instance")
-    monkeypatch.setenv("PORTAL_TEST_MAX_CONCURRENCY", "1")
+    configure_option('PORTAL_TEST_MAX_CONCURRENCY', '1')
     entered = threading.Event()
     def another_campaign():
         with slots.exclusive("tau-module:resident.chat", stop=lambda: False, poll_seconds=0.01) as acquired:
@@ -2467,7 +2468,7 @@ def test_contract_subchecks_reset_stores_on_the_canonical_database(isolated_port
     """每个契约子检查重建存储对象，但仍连接同一个规范数据库"""
     from management_portal.execution.agent_data_store import get_agent_data_store
 
-    namespace = os.environ["PORTAL_DATABASE_NAMESPACE"]
+    namespace = configuration().database_namespace
     with isolated_portal_case() as first_path:
         first_store = get_agent_data_store()
         first_identity = first_store.database_identity
@@ -2476,7 +2477,7 @@ def test_contract_subchecks_reset_stores_on_the_canonical_database(isolated_port
         second_store = get_agent_data_store()
         assert second_store is not first_store
         assert second_store.database_identity == first_identity
-    assert os.environ["PORTAL_DATABASE_NAMESPACE"] == namespace
+    assert configuration().database_namespace == namespace
 
 
 def test_run_cleanup_failure_changes_passed_outcome_to_error(tmp_path):

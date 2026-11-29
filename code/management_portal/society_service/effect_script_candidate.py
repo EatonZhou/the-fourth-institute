@@ -1,8 +1,7 @@
 """Pure Effect configuration and candidate review rules."""
 
+from management_common.canonical_json import canonical_json_digest
 from copy import deepcopy
-import hashlib
-import json
 from typing import Any
 
 from management_common.principal import actor_principal
@@ -69,7 +68,7 @@ def normalize_effect_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def digest(draft):
-    return hashlib.sha256(json.dumps({k: v for k, v in draft.items() if k != 'hash'}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return canonical_json_digest({k: v for k, v in draft.items() if k != 'hash'}, compact=False)
 
 
 def shape(raw):

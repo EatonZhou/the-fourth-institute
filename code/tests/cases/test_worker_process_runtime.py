@@ -1,5 +1,11 @@
-"""Worker/service process ownership without deployed services or model calls."""
+"""Worker/service process ownership without deployed services or model calls.
+
+:module: operations.runtime
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import os
 import signal
@@ -38,7 +44,7 @@ def managed(tmp_path, process=None):
 
 @pytest.fixture
 def manager(monkeypatch, tmp_path):
-    monkeypatch.setenv("PORTAL_EXECUTION_WORKER_HEALTH_PATH", str(tmp_path / "manager.json"))
+    configure_option('PORTAL_EXECUTION_WORKER_HEALTH_PATH', str(tmp_path / 'manager.json'))
     instance = worker_manager.ExecutionWorkerManager()
     instance.kill_grace = .2
     instance.drain_timeout = 1

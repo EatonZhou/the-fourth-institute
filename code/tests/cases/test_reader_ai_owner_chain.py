@@ -3,7 +3,13 @@
 No production identities or model traffic. Each owner below is the real local
 implementation. External sockets remain forbidden; subprocess access is restored
 only to launch the browser, whose HTTP requests are bridged to disposable ASGI.
+
+
+:module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import subprocess
 _REAL_POPEN = subprocess.Popen
 from tests.cases.test_cross_owner_storage_integration import owners, ACTOR, PROJECT
@@ -14,8 +20,8 @@ def bind_paper(owners, monkeypatch):
     from management_portal.workbench_projections import service, native
     from management_portal.resources.providers import workbench
     from management_portal import society_service, resident_workspace_adapter as adapter
-    monkeypatch.setenv('PORTAL_SOCIETY_SERVICE_MODE', 'local')
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_service_mode('society', 'local')
+    configure_runtime(component='resource' if str('1') == '1' else '')
     for install in (workbench.install_resolver, workbench.install_mutation_provider):
         install(owners.resource)
     from management_portal.resource_index_registries import WorkbenchAdapter

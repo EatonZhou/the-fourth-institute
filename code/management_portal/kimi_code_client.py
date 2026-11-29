@@ -6,13 +6,15 @@ import re
 import threading
 import time
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request
+from management_common.backoff import next_delay
+from management_common.clock import utc_now_iso_auto as _now_iso
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from management_common.loopback_http import urlopen
 
 from .kimi_live_events import KimiLiveItems, KimiLiveStream
@@ -65,10 +67,6 @@ class KimiCodeTurnResult:
     usage: dict[str, Any]
     duration_ms: int
     tool_policy_receipt: dict[str, Any] | None = None
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _safe_nonnegative_int(value: object) -> int:
@@ -256,6 +254,9 @@ class KimiCodeClient:
 
     def get_snapshot(self, session_id: str) -> dict[str, Any]:
         data = self._request("GET", f"sessions/{quote(session_id, safe='')}/snapshot", timeout=30.0)
+        session = data.get("session") if isinstance(data, dict) else None
+        if isinstance(session, dict) and "last_turn_reason" in session:
+            session["last_turn_reason"] = canonical_status_spelling(session["last_turn_reason"])
         return data if isinstance(data, dict) else {}
 
     def _sequence_before_prompt(self, session_id):
@@ -692,7 +693,7 @@ class KimiCodeClient:
                     ) from None
                 live_stream.drain(live.observe)
                 time.sleep(retry_delay)
-                retry_delay = min(5.0, retry_delay * 1.5)
+                retry_delay = next_delay(retry_delay, 5.0, multiplier=1.5)
                 continue
             last_snapshot = snapshot
             session = snapshot.get("session") if isinstance(snapshot.get("session"), dict) else {}
@@ -736,7 +737,7 @@ class KimiCodeClient:
             reason = str(session.get("last_turn_reason") or "")
             if not busy and (observed_busy or resumed):
                 break
-            if not busy and submitted_user_seen and reason in {"completed", "cancelled", "failed"}:
+            if not busy and submitted_user_seen and reason in TERMINAL_STATUSES:
                 break
             if not busy and time.monotonic() - started_at >= max(1.0, self.poll_seconds * 2):
                 if any(

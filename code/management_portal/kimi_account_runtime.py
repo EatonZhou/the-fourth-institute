@@ -130,7 +130,7 @@ def _stop_server(account, target, state):
         raise RuntimeError("Kimi account has an active turn; activation deferred")
     descendants = process.children(recursive=True)
     if state.get('supervised'):
-        from scripts.portal_service_units import kimi_account_service
+        from management_common.portal_service_units import kimi_account_service
         kimi_account_service(account['account_id'], action='stop')
     else:
         terminate_process_tree(state["pid"], tree_id=process_tree_id(account))
@@ -169,7 +169,7 @@ def _running_clients():
     for _, target, state in running_accounts():
         yield _client(target, state["port"])
     if any(account["kind"] == "service" for account in registrations("kimi")):
-        from scripts.portal_service_units import provider_runtime_services
+        from management_common.portal_service_units import provider_runtime_services
         if provider_runtime_services("portal-kimi-code.service"):
             from .kimi_code_client import shared_client
             yield shared_client()
@@ -238,7 +238,7 @@ def client_for_route(route, *, for_control=False, probe_timeout=3):
         marker = control(account) / "server.json"
         state = _read(marker)
         version = _version(account)
-        binary = Path(os.getenv("PORTAL_KIMI_CODE_BINARY", str(kimi_code_server.DEFAULT_BINARY)))
+        binary = Path(kimi_code_server.DEFAULT_BINARY)
         runtime = str(binary.resolve())
         if _owned_process(target, state) is not None:
             client = _client(target, state["port"])
@@ -258,7 +258,7 @@ def client_for_route(route, *, for_control=False, probe_timeout=3):
             _stop_server(account, target, state)
         if not binary.is_file():
             raise KimiCodeUnavailable("Kimi Code runtime is missing")
-        from scripts.portal_service_units import kimi_account_service
+        from management_common.portal_service_units import kimi_account_service
         service = kimi_account_service(account['account_id'], action='start')
         client = _client(target, service['port'])
         deadline = time.monotonic() + 45
@@ -295,6 +295,6 @@ def remove_account(account):
     with (control(account) / "launch.lock").open("a+") as stream, lock_stream(stream):
         state = _read(control(account) / "server.json")
         _stop_server(account, target, state)
-        from scripts.portal_service_units import kimi_account_service
+        from management_common.portal_service_units import kimi_account_service
         kimi_account_service(account['account_id'], action='remove')
     shutil.rmtree(control(account))

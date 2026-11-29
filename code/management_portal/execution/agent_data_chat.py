@@ -8,7 +8,8 @@ from management_common.json_columns import json_value
 
 from .agent_data_messages import chat_role
 from .agent_data_segments import existing_segment_ids, read_segments
-from .agent_data_store import canonical_json, in_batches
+from management_common.canonical_json import canonical_json
+from .agent_data_store import in_batches
 from .agent_data_traces import PROVIDER_TURN_SQL, trace_id
 from .conversation_projection import CHAT_PREDICATE, TYPED_BY_USER
 from .message_projection import content_text, inline_message_text, project_message, unwrap_message, wrap_message

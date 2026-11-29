@@ -1,6 +1,6 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 from pathlib import Path
 
 from management_common.instance_manifest import load, instance_runtime_root
@@ -11,8 +11,7 @@ def instance_name() -> str:
 
 
 def execution_service_socket() -> Path:
-    configured = str(os.getenv("PORTAL_EXECUTION_SERVICE_SOCKET") or "").strip()
-    return Path(configured) if configured else instance_runtime_root() / "s/execution-service.sock"
+    return configuration().service_socket('execution')
 
 
 def execution_state_root() -> Path:

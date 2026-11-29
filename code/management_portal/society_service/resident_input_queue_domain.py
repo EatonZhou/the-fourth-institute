@@ -10,6 +10,8 @@ import hashlib
 import secrets
 import sys
 import time
+from management_common.backoff import delay_at
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
 from . import (
     invariant_locks,
@@ -57,7 +59,7 @@ def acknowledge_execution(job: dict[str, Any]) -> bool:
                         file=sys.stderr,
                     )
                     return False
-                time.sleep(0.1 * (2 ** attempt))
+                time.sleep(delay_at(0.1, 0.8, attempt))
                 continue
             print(
                 "Resident Execution acknowledgement failed: "
@@ -347,7 +349,7 @@ def _submit_active_turn_input(
             or not resident_execution_work.is_active(job)
             or str(job.get("stop_requested_at") or "").strip()
             or str(job.get("execution_terminal_status") or "").strip()
-            in {"completed", "failed", "cancelled"}
+            in TERMINAL_STATUSES
         ):
             return {
                 "requested": False,
@@ -440,7 +442,7 @@ def submit_active_turn_settings(
         current_record = resident_record_domain.find_resident(resident_id) or record
         job = resident_execution_work.read(current_record)
         if (not resident_execution_work.is_active(job) or job.get("stop_requested_at")
-                or job.get("execution_terminal_status") in {"completed", "failed", "cancelled"}):
+                or job.get("execution_terminal_status") in TERMINAL_STATUSES):
             return {"requested": False, "status": "inactive", "resident_id": resident_id}
         execution_id = resident_execution_work.submitted_execution_id(job)
         expected_execution_id = str(job.get("execution_id") or "")

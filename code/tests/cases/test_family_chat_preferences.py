@@ -3,6 +3,9 @@
 :module: lineage.team
 :importance: P1
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import pytest
 from management_portal.society_service import family_facade, resident_record_domain
 from tests.cases.isa_test_support import ACTOR, ok
@@ -189,8 +192,7 @@ def legacy_family_chat(request, monkeypatch, tmp_path):
     # Truncating rows between cases cannot restore column definitions.
     import os
     from uuid import uuid4
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE",
-        os.environ["PORTAL_DATABASE_NAMESPACE"][:24] + "_" + uuid4().hex[:12])
+    configure_runtime(database_namespace=os.environ['PORTAL_DATABASE_NAMESPACE'][:24] + '_' + uuid4().hex[:12])
     from tests.cases.account_registration_test_support import register_site_defaults
     register_site_defaults(monkeypatch, tmp_path)
     return request.getfixturevalue("family_chat")

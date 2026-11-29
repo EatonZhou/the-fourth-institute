@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Protocol
 
-
-def now():
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+from management_common.clock import utc_now_iso_auto as now
 
 
 def template_id(key):

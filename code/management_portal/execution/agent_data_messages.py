@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from management_common.text_values import stripped_text
+
 
 def message_segment_type(role: str) -> str:
     clean = str(role or "").strip().casefold()
@@ -15,7 +17,7 @@ def message_segment_type(role: str) -> str:
 
 
 def chat_role(value: object) -> str:
-    role = str(value or "").strip().casefold()
+    role = stripped_text(value).casefold()
     if role in {"assistant", "agent"}:
         return "agent"
     if role in {"user", "human"}:

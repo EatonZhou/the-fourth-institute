@@ -5,14 +5,11 @@ import math
 import os
 import urllib.request
 import urllib.error
-from datetime import datetime, timezone
 from typing import Any
+from management_common.clock import utc_now_offset_auto as _now_iso
 from management_portal.ai_provider_registry import shared_ai_provider_registry
 
 PROVIDER_BALANCE_TIMEOUT_SECONDS = float(os.getenv("AGENT_STATUS_PROVIDER_TIMEOUT_SECONDS", "24"))
-
-def _now_iso():
-    return datetime.now(timezone.utc).isoformat()
 
 BILLING = {
     "deepseek": ("balance", "https://platform.deepseek.com/top_up"),

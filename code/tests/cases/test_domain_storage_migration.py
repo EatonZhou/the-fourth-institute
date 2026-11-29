@@ -1,4 +1,10 @@
-"""Current domain identities, store startup and commit boundaries."""
+"""Current domain identities, store startup and commit boundaries.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import os
 
 import psycopg
@@ -65,7 +71,7 @@ def test_search_identity_notifications_observe_commit_and_skip_rollback(monkeypa
         # the surface lock was nested inside an identity-wide transaction.
         with psycopg.connect(os.environ['PORTAL_DATABASE_URL']) as connection:
             rows = connection.execute(sql.SQL('SELECT search_id FROM {}').format(
-                sql.Identifier(os.environ['PORTAL_DATABASE_NAMESPACE'] + '_semantic_search', 'jobs'))).fetchall()
+                sql.Identifier(configuration().database_namespace + '_semantic_search', 'jobs'))).fetchall()
         seen.append((set(identifiers), {row[0] for row in rows}))
 
     monkeypatch.setattr(store, '_notify', notify)

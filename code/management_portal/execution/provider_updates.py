@@ -8,6 +8,7 @@ activation waits for the affected provider to drain before replacing its runtime
 
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -70,10 +71,10 @@ def run_command(*command: str, timeout: int = 1800, env: dict[str, str] | None =
 def _service_control():
     if sys.platform in {"win32", "darwin"}:
         from management_common.instance_manifest import load
-        from scripts.instance_services import controller
+        from management_common.instance_services import controller
         return controller(load())
-    from scripts.portal_service_control import ServiceControl
-    from scripts.portal_service_units import _run as run_unit_command
+    from management_common.portal_service_control import ServiceControl
+    from management_common.portal_service_units import _run as run_unit_command
     def run(*command, check=True):
         if command[:2] == ("systemctl", "--user"):
             return run_unit_command(*command, check=check)
@@ -278,7 +279,7 @@ class CodexRuntime(ProviderRuntime):
         states = (codex_instance_state(row["account_id"]) for row in registrations("codex"))
         services = tuple(state["unit"] for state in states if state["active"] == "active")
         if services and sys.platform in {"win32", "darwin"}:
-            from scripts.portal_service_units import verify_native_codex_services
+            from management_common.portal_service_units import verify_native_codex_services
             verify_native_codex_services(services)
         return services
 
@@ -349,7 +350,7 @@ class ClaudeRuntime(ProviderRuntime):
 
     @diagnosed("service_activation")
     def ensure_ready(self):
-        from scripts.portal_service_units import start_claude_service
+        from management_common.portal_service_units import start_claude_service
         if self.ready():
             return
         def wait_ready():
@@ -362,7 +363,7 @@ class ClaudeRuntime(ProviderRuntime):
 
     @property
     def services(self) -> tuple[str, ...]:
-        from scripts.portal_service_units import provider_account_services, provider_runtime_services
+        from management_common.portal_service_units import provider_account_services, provider_runtime_services
         return provider_runtime_services(self.unit_files[0]) + provider_account_services("claude")
 
     def available(self) -> tuple[str, ...]:
@@ -405,7 +406,7 @@ class ClaudeRuntime(ProviderRuntime):
     @diagnosed("dependency_install")
     def stage(self, versions: tuple[str, ...]) -> Path:
         from management_portal.claude_runtime import PROVIDER_REVISION
-        from scripts.claude_app_server_package import stage_release
+        from management_portal.execution.claude_app_server_package import stage_release
         sdk, cli, revision = versions
         if revision != str(PROVIDER_REVISION):
             raise ValueError("Unknown Claude provider revision")
@@ -480,7 +481,7 @@ class KimiRuntime(ProviderRuntime):
 
     @property
     def services(self) -> tuple[str, ...]:
-        from scripts.portal_service_units import provider_runtime_services
+        from management_common.portal_service_units import provider_runtime_services
         return provider_runtime_services(self.unit_files[0])
 
     def available(self) -> tuple[str, ...]:
@@ -633,7 +634,7 @@ class DshRuntime(ProviderRuntime):
             "module.exports = require(" + json.dumps(str(ipc_module)) + ");\n",
             encoding="utf-8",
         )
-        expected_marker = hashlib.sha256(json.dumps(package, sort_keys=True).encode("utf-8")).hexdigest()
+        expected_marker = canonical_json_digest(package, ensure_ascii=True, compact=False)
         if not marker.is_file() or marker.read_text(encoding="utf-8").strip() != expected_marker:
             run_command("npm", "install", "--prefix", str(root), "--omit=dev", "--no-audit", "--no-fund", timeout=3600)
         if versions == self.stdio_revision_versions:
@@ -760,7 +761,7 @@ def _validated_candidate(provider, root, baseline):
     from .provider_candidate import validate
     if provider == "claude" and root.name.startswith("claude-agent-sdk-"):
         # Pending updates recorded by the SDK-only updater before migration.
-        from scripts.claude_app_server_package import stage_release
+        from management_portal.execution.claude_app_server_package import stage_release
         found = _claude_sdk(venv_python(root))
         if not found:
             raise ValueError("Incomplete pending Claude SDK")
@@ -1173,12 +1174,12 @@ def resume_pending_activation():
     state = _read_state()
     failures = state.get("activation_failures", {})
     if any(failures.get(name) != path for name, path in state.get("pending", {}).items()):
-        from scripts import update_provider_runtimes
+        from management_portal.execution import provider_activation_jobs
         if sys.platform.startswith("linux"):
-            update_provider_runtimes._start_job("--activate-pending")
+            provider_activation_jobs._start_job("--activate-pending")
         else:
             from management_portal import business_tasks
-            business_tasks.start("provider-activation", update_provider_runtimes._watch_pending)
+            business_tasks.start("provider-activation", provider_activation_jobs._watch_pending)
 
 
 def pending_provider_updates():
@@ -1311,7 +1312,7 @@ def register_migrations(versions, claude_accounts, *, review=()):
 def _activate_account_migration(key, account_id, deadline):
     from management_common.instance_manifest import load
     from management_portal.claude_code_client import ClaudeCodeClient, ClaudeCodeUnavailable, account_socket
-    from scripts.portal_service_units import claude_account_service
+    from management_common.portal_service_units import claude_account_service
 
     route = _claude_route(account_id)
     if key != "claude-account@" + route:

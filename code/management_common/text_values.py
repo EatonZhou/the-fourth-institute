@@ -31,3 +31,13 @@ def unique_texts(values: Iterable[object]) -> list[str]:
         seen.add(key)
         output.append(item)
     return output
+
+
+def compact_text(value: object) -> str:
+    """Collapse Unicode whitespace into single spaces for plain-text matching."""
+    return " ".join(str(value or "").split())
+
+
+def limited_text(value: object, limit: int = 240) -> str:
+    """Trim first, then take the requested prefix in Unicode code points."""
+    return stripped_text(value)[:limit]

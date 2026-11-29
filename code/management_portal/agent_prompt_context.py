@@ -1,10 +1,9 @@
 from __future__ import annotations
+from management_common.canonical_json import canonical_json_digest
 from management_common.portal_paths import path as portal_path
 
 from collections.abc import Iterable
 import re
-import hashlib
-import json
 from pathlib import Path
 
 from management_common.skill_paths import CORE_SKILLS_ROOT, normalize_additional_skills
@@ -36,8 +35,7 @@ def system_parts_revision(instructions: SystemInstructions) -> str:
     instructions.validate()
     parts = [{'name': p.name, 'content': p.content, 'timing': p.timing,
               'placement': p.placement} for p in instructions.parts]
-    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True,
-                                     separators=(',', ':')).encode()).hexdigest()
+    return canonical_json_digest(parts)
 
 
 def _resolve_skill_resource_path(skill_id: str, *, actor: str) -> str:

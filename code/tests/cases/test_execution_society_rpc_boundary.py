@@ -3,8 +3,10 @@
 :module: execution.service
 :importance: P1
 """
-from contextlib import contextmanager, nullcontext
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+from contextlib import contextmanager, nullcontext
 from threading import Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -63,7 +65,7 @@ def test_signed_lookup_bypasses_a_saturated_society_read_pool(tmp_path, monkeypa
     from management_portal.society_service.transport import SocietyServiceClient
 
     path = tmp_path / "society-service.sock"
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_SOCKET", str(path))
+    configure_socket('society', str(path))
     expected = {"available": False, "reason": "execution_not_associated"}
     permission = Mock(side_effect=lambda actor, instruction, args: actor == "reader")
     monkeypatch.setattr(resident_input_diagnostics.permission_system, "allows", permission)
@@ -117,7 +119,7 @@ def test_signed_lookup_bypasses_a_saturated_society_read_pool(tmp_path, monkeypa
     (TimeoutError("private response"), "society_timeout"),
 ])
 def test_lookup_transport_failure_never_reads_execution(tmp_path, monkeypatch, failure, reason):
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_SOCKET", str(tmp_path / "absent.sock"))
+    configure_socket('society', str(tmp_path / 'absent.sock'))
     if isinstance(failure, FileNotFoundError):
         connect = Mock(side_effect=failure)
     else:
@@ -140,7 +142,7 @@ def test_runtime_activation_uses_only_the_signed_maintenance_write(tmp_path, mon
     from management_portal.society_service.transport import SocietyServiceClient
 
     path = tmp_path / "society-service.sock"
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_SOCKET", str(path))
+    configure_socket('society', str(path))
     provider = "codex" if mode == "codex" else "kimi"
     monkeypatch.setattr(provider_updates, "activation_window", lambda _: nullcontext(mode != "window_closed"))
     monkeypatch.setattr(provider_updates, "_active_executions", lambda _: 1)

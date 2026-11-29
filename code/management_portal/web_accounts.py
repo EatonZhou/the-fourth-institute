@@ -6,6 +6,7 @@ password, the administrator's access actions and deleting a User's own data run
 against these stores.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import os
 import shutil
@@ -36,11 +37,12 @@ from management_portal.shared_state import exclusive_file_lock
 from management_portal.user_enrollment import UserEnrollment
 
 
-_PORTAL_ALLOWED_USERS = {
-    item.strip()
-    for item in os.getenv("PORTAL_ALLOWED_USERS", "").split(",")
-    if item.strip()
-}
+def _allowed_users():
+    return {
+        item.strip()
+        for item in configuration().option('PORTAL_ALLOWED_USERS').split(",")
+        if item.strip()
+    }
 
 _SESSION_SIGNING_KEY_PATH = session_signing_key_path()
 _TWO_FACTOR_KEY_PATH = two_factor_key_path()
@@ -186,7 +188,7 @@ def _portal_user_allowed(username: str) -> bool:
     return bool(
         actor
         and _PORTAL_ACCESS.is_active(actor)
-        and (not _PORTAL_ALLOWED_USERS or actor in _PORTAL_ALLOWED_USERS)
+        and (not _allowed_users() or actor in _allowed_users())
     )
 
 

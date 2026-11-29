@@ -5,11 +5,12 @@ the Codex app-server and to answer /status, /goal, /plan, /model, /fast,
 /permissions and /compact in a Codex session.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 import time
 from copy import deepcopy
 from typing import Any
+from management_common.text_values import stripped_text
 from .provider_catalog import NATIVE_COMMANDS
 from .resident_runtime_settings import PERMISSION_PRESETS, _clean_effort, _clean_model, _clean_service_tier, _permission_preset, _permission_preset_id, mark_portal_manual_authority, merge_settings, normalize_settings, with_permission_preset
 from .slash_commands import _result, _split_command, _token_usage_content, parse_goal_command
@@ -21,19 +22,12 @@ BUILTIN_PORTAL_DEFAULT_MODEL = "gpt-6.2-sol"
 BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT = "high"
 
 
-PORTAL_DEFAULT_MODEL = (
-    os.getenv("PORTAL_CODEX_DEFAULT_MODEL", BUILTIN_PORTAL_DEFAULT_MODEL).strip()
-    or BUILTIN_PORTAL_DEFAULT_MODEL
-)
+def portal_default_model():
+    return configuration().option('PORTAL_CODEX_DEFAULT_MODEL').strip() or BUILTIN_PORTAL_DEFAULT_MODEL
 
 
-PORTAL_DEFAULT_REASONING_EFFORT = (
-    os.getenv(
-        "PORTAL_CODEX_DEFAULT_REASONING_EFFORT",
-        BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT,
-    ).strip().lower()
-    or BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT
-)
+def portal_default_reasoning_effort():
+    return configuration().option('PORTAL_CODEX_DEFAULT_REASONING_EFFORT').strip().lower() or BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT
 
 
 def codex_runtime_catalog(*, account_id: str = "") -> dict[str, Any]:
@@ -64,9 +58,9 @@ def resolve_codex_runtime_catalog(provider_catalog: dict[str, Any]) -> dict[str,
     catalog.update({
         "defaults_source": (
             "portal"
-            if defaults["model"] == PORTAL_DEFAULT_MODEL
+            if defaults["model"] == portal_default_model()
             and defaults["reasoning_effort"]
-            == PORTAL_DEFAULT_REASONING_EFFORT
+            == portal_default_reasoning_effort()
             else "provider_account"
         ),
         "default_model": defaults["model"],
@@ -233,9 +227,9 @@ def codex_cli_overrides(settings: object) -> dict[str, str]:
 def effective_codex_runtime_settings(settings: object) -> dict[str, Any]:
     data = normalize_settings(settings)
     if not data.get("model"):
-        data["model"] = _clean_model(PORTAL_DEFAULT_MODEL)
+        data["model"] = _clean_model(portal_default_model())
     if not data.get("reasoning_effort"):
-        data["reasoning_effort"] = _clean_effort(PORTAL_DEFAULT_REASONING_EFFORT)
+        data["reasoning_effort"] = _clean_effort(portal_default_reasoning_effort())
     return with_permission_preset(data)
 
 
@@ -390,8 +384,8 @@ def _codex_status_content(
         "",
         # The Provider first, as on the other Providers' /status.
         "- Provider: `Codex`",
-        f"- Model: `{effective.get('model') or PORTAL_DEFAULT_MODEL}`",
-        f"- Reasoning effort: `{effective.get('reasoning_effort') or PORTAL_DEFAULT_REASONING_EFFORT}`",
+        f"- Model: `{effective.get('model') or portal_default_model()}`",
+        f"- Reasoning effort: `{effective.get('reasoning_effort') or portal_default_reasoning_effort()}`",
         f"- Fast mode: `{_service_tier_label(effective.get('service_tier') or '')}`",
         f"- Permissions: `{_permission_label(effective)}`",
     ]
@@ -402,7 +396,7 @@ def _codex_status_content(
 
 
 def _clean_goal_text(value: object, limit: int = 1200) -> str:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text:
         return ""
     text = "\n".join(line.rstrip() for line in text.splitlines()).strip()
@@ -455,7 +449,7 @@ def _codex_goal_content(goal: object, scope_label: str) -> str:
 
 
 def _service_tier_signature(value: object) -> str:
-    text = str(value or "").strip().lower()
+    text = stripped_text(value).lower()
     if text in {"fast", "priority", "2x"}:
         return "fast"
     if text in {"", "default", "standard", "1x"}:
@@ -608,30 +602,30 @@ def _applied_content(settings: dict[str, Any], scope_label: str, headline: str) 
         f"{headline}\n\n"
         f"- Session: `{scope_label}`\n"
         f"- Backend: `{effective.get('backend') or 'codex'}`\n"
-        f"- Model: `{effective.get('model') or PORTAL_DEFAULT_MODEL}`\n"
-        f"- Reasoning effort: `{effective.get('reasoning_effort') or PORTAL_DEFAULT_REASONING_EFFORT}`\n"
+        f"- Model: `{effective.get('model') or portal_default_model()}`\n"
+        f"- Reasoning effort: `{effective.get('reasoning_effort') or portal_default_reasoning_effort()}`\n"
         f"- Fast mode: `{_service_tier_label(effective.get('service_tier') or '')}`\n"
         f"- Permissions: `{_permission_label(effective)}`"
     )
 
 
 def _clean_session_id(value: object) -> str:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text or len(text) > 160:
         return ""
     return text if all(ch.isalnum() or ch in "._:-" for ch in text) else ""
 
 
 def _is_fast_tier(value: object) -> bool:
-    return str(value or "").strip().lower() == "priority"
+    return stripped_text(value).lower() == "priority"
 
 
 def _is_service_tier_token(value: object) -> bool:
-    return str(value or "").strip().lower() in {"fast", "priority", "standard", "default", "1x", "2x"}
+    return stripped_text(value).lower() in {"fast", "priority", "standard", "default", "1x", "2x"}
 
 
 def _service_tier_label(value: object) -> str:
-    tier = str(value or "").strip()
+    tier = stripped_text(value)
     if not tier:
         return "1x (default)"
     if _service_tier_signature(tier) == "standard":

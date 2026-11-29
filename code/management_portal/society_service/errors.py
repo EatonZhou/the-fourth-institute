@@ -21,6 +21,15 @@ class ResourceProjectionConflict(ResourceOperationError):
         return isinstance(error, ResourceOperationError) and error.code == cls.CODE
 
 
+class WorkspaceBindingPending(OperationError, ValueError):
+    """A Resident lifecycle operation must finish before the binding can be saved."""
+
+    code = "lineage.workspace_binding_pending"
+    http_status = 400
+    retryable = True
+    commit_state = "not_committed"
+
+
 class SocietyServiceUnavailable(OperationError):
     code = "lineage.unavailable"
     http_status = 503

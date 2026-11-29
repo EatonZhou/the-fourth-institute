@@ -2,6 +2,9 @@
 
 :module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import asyncio
 import json
 import os
@@ -38,7 +41,7 @@ def test_shell_mirrors_identity_and_keeps_allowlist_proxy_boundary(monkeypatch):
     identity = NEW
     monkeypatch.setenv('PATH', '/test/bin')
     monkeypatch.setenv('HTTP_PROXY', 'http://worker.invalid')
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only')
+    configure_runtime(database_url='postgresql://fixture-only')
     monkeypatch.setenv('PORTAL_RESIDENT_ID', 'resident_999999999999')
     monkeypatch.setenv('ARCHIVE_LINEAGE_ID', 'lineage_999999999999')
     monkeypatch.setenv('UNRELATED_SECRET', 'fixture-only')
@@ -74,7 +77,7 @@ def test_shell_rejects_bad_identity_without_database_lookup(monkeypatch, identit
 def test_shell_human_does_not_inherit_identity_or_database(monkeypatch):
     for key, value in DUAL.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only')
+    configure_runtime(database_url='postgresql://fixture-only')
     assert shell.resident_process_environment({}) == ({'PORTAL_INSTANCE_ROOT': os.environ['PORTAL_INSTANCE_ROOT']}, {})
     with pytest.raises(ValueError, match='requires Resident identity'):
         shell.resident_process_environment({'inherit_portal_database': True})
@@ -123,9 +126,9 @@ def test_database_permission_gate_and_file_fallback_are_unchanged(monkeypatch, t
         'resident_environment': NEW, 'inherit_portal_database': True})
     assert env == {'PORTAL_INSTANCE_ROOT': os.environ['PORTAL_INSTANCE_ROOT'], **NEW,
                    'PORTAL_DATABASE_URL': 'postgresql://fixture-only'}
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://direct-fixture')
+    configure_runtime(database_url='postgresql://direct-fixture')
     assert shell.portal_database_environment(True) == {'PORTAL_DATABASE_URL': 'postgresql://direct-fixture'}
-    monkeypatch.delenv('PORTAL_DATABASE_URL')
+    configure_runtime(database_url=None)
     config.unlink()
     with pytest.raises(RuntimeError, match="secrets/postgres.env"):
         shell.portal_database_environment(True)
@@ -178,7 +181,7 @@ def test_daemon_human_masks_ambient_identity_and_database(sdk_sink, monkeypatch)
     instance, params, factory, _ = sdk_sink
     for key, value in DUAL.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only')
+    configure_runtime(database_url='postgresql://fixture-only')
     asyncio.run(instance._create_handle(params))
     env = factory.call_args.args[0].env
     assert all(env[key] == '' for key in NEW)
@@ -191,7 +194,7 @@ def test_daemon_human_masks_ambient_identity_and_database(sdk_sink, monkeypatch)
 
 def test_daemon_authorized_identity_receives_existing_database_contract(sdk_sink, monkeypatch):
     instance, params, factory, _ = sdk_sink
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only')
+    configure_runtime(database_url='postgresql://fixture-only')
     asyncio.run(instance._create_handle({**params, 'resident_environment': NEW, 'inherit_portal_database': True}))
     env = factory.call_args.args[0].env
     assert env['PORTAL_DATABASE_URL'] == 'postgresql://fixture-only'
@@ -210,7 +213,7 @@ def test_daemon_signature_uses_only_canonical_identity(sdk_sink):
 
 
 def test_fork_still_excludes_database_from_process_environment(monkeypatch, tmp_path):
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only')
+    configure_runtime(database_url='postgresql://fixture-only')
     monkeypatch.setenv('PATH', '/test/bin')
     child = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b'{"session_id":"fork-test"}', b'')))
     launch = AsyncMock(return_value=child)

@@ -96,7 +96,7 @@ def test_kimi_service_account_check_explains_a_missing_shared_service(monkeypatc
 def test_empty_route_service_check_keeps_explicit_account_selection(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from management_portal import kimi_code_server
-    from scripts import portal_service_units
+    from management_common import portal_service_units
     from management_portal.execution import account_adapters, accounts, account_registrations
     row = {'account_id': 'kimi_default', 'provider': 'kimi', 'kind': 'service',
            'enabled': True, 'config': {}, 'route_id': '', 'max_concurrency': 1}

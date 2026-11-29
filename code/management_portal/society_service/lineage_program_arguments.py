@@ -4,7 +4,7 @@ profile a target uses, and resolving a mapping against one activation.
 
 from __future__ import annotations
 
-import json
+from management_common.canonical_json import canonical_json
 import re
 from copy import deepcopy
 from typing import Any
@@ -326,12 +326,7 @@ def resolve_invocation_argument_mapping(
             if isinstance(value, str):
                 return value
             if isinstance(value, (dict, list)):
-                return json.dumps(
-                    value,
-                    ensure_ascii=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
-                )
+                return canonical_json(value)
             if isinstance(value, bool):
                 return "true" if value else "false"
             return str(value)

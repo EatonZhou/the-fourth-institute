@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from management_common.async_questions import normalize_async_questions
 
 from .message_projection import provider_agent_message_phase
@@ -45,11 +46,11 @@ class ItemEvent:
 
 def _item_status(item: dict[str, Any], default: str) -> str:
     status = str(item.get("status") or "").strip()
-    normalized = re.sub(r"[^a-z]", "", status.casefold())
+    normalized = canonical_status_spelling(re.sub(r"[^a-z]", "", status.casefold()))
     if normalized in {"inprogress", "queued", "running", "working"}:
         return "running"
-    if normalized in {"cancelled", "canceled", "completed", "failed", "suspended"}:
-        return normalized.replace("canceled", "cancelled")
+    if normalized in TERMINAL_STATUSES | {"suspended"}:
+        return normalized
     return status or default
 
 

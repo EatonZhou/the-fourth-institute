@@ -1,4 +1,10 @@
-"""Bounded Paper SQL reads use the existing PostgreSQL projection and personal favorites."""
+"""Bounded Paper SQL reads use the existing PostgreSQL projection and personal favorites.
+
+:module: workflow.paper
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import urllib.request
 from unittest import mock
@@ -122,7 +128,7 @@ def test_paper_rows_through_resource_rpc(resource_connection, monkeypatch, share
     """Use the production service boundary with dedicated and schema-sharing pools."""
     from management_portal.resource_index_backend import ResourceIndexService
 
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1" if shared_pool else "0")
+    configure_runtime(society_read_worker=str('1' if shared_pool else '0').lower() not in {'0', 'false', 'no', 'off', ''})
     store = IndexStore()
     records = seed(store, 4)
     service, client = resource_connection

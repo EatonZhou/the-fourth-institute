@@ -11,7 +11,7 @@ from management_portal.http_routes import RouteDefinition
 
 def _archive_service() -> str:
     """The knowledge archive agent's unit as this installation names it, for a 503 answer."""
-    from scripts.portal_service_units import installation_service_name
+    from management_common.portal_service_units import installation_service_name
     return installation_service_name("knowledge-archive-agent.service")
 
 

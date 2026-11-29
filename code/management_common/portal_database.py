@@ -1,6 +1,6 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 import re
 
 from .postgres_database import PostgresDatabase
@@ -12,12 +12,11 @@ _IDENTIFIER_PART = re.compile(r"[^a-z0-9_]+")
 def portal_database_url() -> str:
     """Return the required unified Portal PostgreSQL endpoint."""
 
-    dsn = str(os.getenv("PORTAL_DATABASE_URL") or "").strip()
+    dsn = str(configuration().database_url or "").strip()
     if not dsn:
-        from .instance_manifest import load
         from .secret_environment import secret_environment
         try:
-            dsn = secret_environment(load(), "postgres.env").get("PORTAL_DATABASE_URL", "")
+            dsn = secret_environment(configuration().manifest, "postgres.env").get("PORTAL_DATABASE_URL", "")
         except FileNotFoundError:
             raise RuntimeError("Instance secrets/postgres.env requires its database endpoint") from None
         if not dsn:
@@ -26,7 +25,7 @@ def portal_database_url() -> str:
 
 
 def _database_schema(schema: str) -> str:
-    namespace = str(os.getenv("PORTAL_DATABASE_NAMESPACE") or "").strip().lower()
+    namespace = configuration().database_namespace.strip().lower()
     clean_schema = _IDENTIFIER_PART.sub("_", schema.lower()).strip("_")
     clean_namespace = _IDENTIFIER_PART.sub("_", namespace).strip("_")
     if not clean_schema or namespace and not clean_namespace:
@@ -49,7 +48,7 @@ def portal_database(
 
     selected_min = 0 if min_size is None else min_size
     selected_max = int(
-        os.getenv("PORTAL_POSTGRES_DOMAIN_POOL_SIZE") or 8
+        configuration().postgres_domain_pool_size
     ) if max_size is None else max_size
     return PostgresDatabase(
         portal_database_url(),

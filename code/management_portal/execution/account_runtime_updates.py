@@ -6,8 +6,8 @@ from management_common.instance_manifest import load
 from management_portal.claude_code_client import ClaudeCodeClient, ClaudeCodeUnavailable, account_socket
 from management_portal.codex_app_server_client import CodexAppServerClient
 from management_portal.codex_app_server_protocol import CodexAppServerUnavailable
-from scripts.instance_services import unit_name
-from scripts.portal_service_units import claude_account_service, provider_runtime_services
+from management_common.instance_services import unit_name
+from management_common.portal_service_units import claude_account_service, provider_runtime_services
 from .account_hosting import codex_socket_path
 from .account_registrations import registrations
 from .provider_activation import activation_window, publish_activation_ready

@@ -114,7 +114,7 @@ def test_watcher_queues_on_postgres_without_blocking_other_updates(monkeypatch, 
     import json
     import threading
     import time
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
 
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)
     state_file = tmp_path / "provider-updates.json"
@@ -310,7 +310,7 @@ def test_deferred_preparation_revalidates_after_baseline_changes(monkeypatch, tm
 def test_new_candidate_wakes_listener_while_another_provider_waits(monkeypatch, tmp_path):
     import json
     import threading
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
 
     state_path = tmp_path / "provider-updates.json"
     state_path.write_text(json.dumps({"pending": {"kimi": "old"}}))
@@ -352,7 +352,7 @@ def test_new_candidate_wakes_listener_while_another_provider_waits(monkeypatch, 
 
 
 def test_activation_failure_waits_for_another_update_request(monkeypatch):
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
 
     monkeypatch.setattr(script, "pending_provider_updates", lambda: {"kimi": "candidate"})
     activate = Mock(return_value={"status": "failed", "phase": "service_activation"})
@@ -424,7 +424,7 @@ def test_listener_reconnect_samples_idle_without_a_second_release(monkeypatch):
 
 def test_execution_maintenance_rearms_only_an_actionable_local_candidate(monkeypatch, tmp_path):
     import json
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
     from types import SimpleNamespace
     monkeypatch.setattr(updates, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)

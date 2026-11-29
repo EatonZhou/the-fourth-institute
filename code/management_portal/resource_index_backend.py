@@ -1,7 +1,7 @@
 """The resource index service: its default adapters, its change notifications and the process-wide index."""
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 import threading
 from typing import Any, Iterable
 
@@ -38,7 +38,7 @@ DEFAULT_ADAPTERS = (
 
 
 def _publish_projection_change(adapter: str, result: dict[str, Any]) -> None:
-    if str(os.getenv("PORTAL_RESOURCE_SERVICE_PROCESS", "") or "").strip() != "1":
+    if not configuration().owns_service('resource'):
         return
     changed_ids = sorted(
         {

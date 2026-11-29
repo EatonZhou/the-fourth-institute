@@ -1,9 +1,8 @@
 """Activity-gated organizational review; Family owns watermarks and dispatch intent."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import copy
-import hashlib
-import json
 
 from management_common.message_identity import derived_message_identity
 
@@ -17,7 +16,7 @@ REF = "family-activity-review"
 
 
 def review_message_id(facade, steward, activity):
-    digest = hashlib.sha256(json.dumps([steward, activity], sort_keys=True).encode()).hexdigest()
+    digest = canonical_json_digest([steward, activity], ensure_ascii=True, compact=False)
     return derived_message_identity(REF, facade, digest)
 
 

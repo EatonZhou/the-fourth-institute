@@ -35,7 +35,6 @@ _DEPLOYED_INSTANCE_ROOTS = tuple(sorted({
     Path(root) for root in (*host_instances.read_registry().values(), os.environ.get("PORTAL_INSTANCE_ROOT", ""))
     if root}))
 _PYTEST_DATABASE_URL = choose_test_database(dict(os.environ))
-os.environ["PORTAL_DATABASE_URL"] = _PYTEST_DATABASE_URL
 os.environ["PORTAL_POSTGRES_TEST_DSN"] = _PYTEST_DATABASE_URL
 
 # Every directory a case works in comes from this disposable instance's
@@ -91,38 +90,25 @@ def production_database_addresses():
 _PYTEST_DATABASE_NAMESPACE = (
     f"pytest_{os.getpid()}_{secrets.token_hex(4)}"
 )
-os.environ["PORTAL_DATABASE_NAMESPACE"] = _PYTEST_DATABASE_NAMESPACE
 
 # Runtime credentials belong to the invoking Resident, never to isolated
 # tests. Authorization transport cases install their own explicit files.
 for environment_key in ("PORTAL_EXECUTION_CONTEXT_FILE", "PORTAL_AUTHORIZATION_CONTEXT_FILE"):
     os.environ.pop(environment_key, None)
-# A Worker's small deployment pools would starve the concurrency cases; tests
-# use the code defaults, and cases that size a pool set it themselves.
-for environment_key in ("PORTAL_POSTGRES_DOMAIN_POOL_SIZE", "PORTAL_POSTGRES_POOL_SIZE"):
-    os.environ.pop(environment_key, None)
-# A case never reaches a deployed service: an owner socket inherited from a
-# Worker's environment is dropped, so every socket comes from the case's
-# instance runtime directory.
-for environment_key in ("PORTAL_SOCIETY_SERVICE_SOCKET", "PORTAL_RESOURCE_SERVICE_SOCKET",
-                        "PORTAL_EXECUTION_SERVICE_SOCKET"):
-    os.environ.pop(environment_key, None)
-
-
 # Directories left by sessions that were killed are removed first.
 mark_owner(_PYTEST_DATABASE_ROOT)
 sweep_abandoned_roots(Path(tempfile.gettempdir()))
-# File-watcher cases create their own bounded temporary watches.
-os.environ["PORTAL_RESOURCE_INDEX_WATCH"] = "0"
-# Domain tests use the in-process notification hub, not a deployed NATS
-# server. Transport cases explicitly enable or replace their own client.
-os.environ["PORTAL_NATS_ENABLED"] = "0"
-# Cases run SocietyService, ResourceService and every HATG owner in process
-# over the namespaced test database, even when started from a deployed Worker
-# or a Resident, whose environment selects the deployed services' clients.
-os.environ["PORTAL_SOCIETY_SERVICE_MODE"] = "local"
-os.environ["PORTAL_RESOURCE_SERVICE_MODE"] = "local"
-os.environ["PORTAL_ISA_ROUTING"] = "local"
+from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration, configuration, using_configuration
+
+_TEST_CONFIGURATION = RuntimeConfiguration(
+    database_url=_PYTEST_DATABASE_URL,
+    database_namespace=_PYTEST_DATABASE_NAMESPACE,
+    local_services=frozenset({'society', 'resource'}),
+    isa_routing='local', resource_schema='resources',
+    notifications_enabled=False, watch_filesystem=False,
+)
+bind_configuration(_TEST_CONFIGURATION)
+
 
 from management_portal.society_service.application import (
     configure_default_domain_ports,
@@ -344,7 +330,7 @@ def _register_test_site(request, monkeypatch, root):
 
 
 @pytest.fixture(autouse=True)
-def isolate_portal_databases(request, monkeypatch, tmp_path):
+def isolate_portal_databases(request, monkeypatch, tmp_path, process_configuration_scope):
     from management_common import host_instances
     monkeypatch.setattr(host_instances, "user_home", lambda: tmp_path / "host-home")
     _truncate_test_schemas()
@@ -460,3 +446,9 @@ def isolated_portal_case(tmp_path: Path, request, isolate_portal_databases):
             _truncate_test_schemas()
 
     return isolate
+
+
+@pytest.fixture(autouse=True)
+def process_configuration_scope():
+    with using_configuration(_TEST_CONFIGURATION):
+        yield

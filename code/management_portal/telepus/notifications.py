@@ -5,6 +5,7 @@ import json
 import math
 import time
 
+from management_common.backoff import delay_at
 from .router_store import now_iso
 from .weixin_store import WeixinStore, chat_key
 
@@ -284,7 +285,7 @@ class Notifications:
             with self.store.lock(actor):
                 if any(self.preferences(actor).values()):
                     state['failures'] = min(state.get('failures', 0) + 1, 7)
-                    state['retry_at'] = self.clock() + min(300, 2 ** state['failures'])
+                    state['retry_at'] = self.clock() + delay_at(1, 300, state['failures'])
                     self.router.set_meta(key, json.dumps(state))
                     transient = transient_read_failure(exc)
                     if (not transient and state['failures'] == 1) or (transient and state['failures'] == 4):

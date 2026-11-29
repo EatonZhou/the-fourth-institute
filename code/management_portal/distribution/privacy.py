@@ -178,9 +178,6 @@ def release_code_text(text, path, users=()):
         for user in users:
             text = text.replace('parser.add_argument("--actor", default=' + json.dumps(user) + ')',
                                 'parser.add_argument("--actor", required=True)')
-    if path.endswith('management_portal/portal_deployment_router.py'):
-        text = re.sub(r'os.getenv\("PORTAL_ROUTER_DEV_USERS", "[^"]*"\)',
-                      'os.getenv("PORTAL_ROUTER_DEV_USERS", "")', text)
     text = _standalone_test_identity(text, path, users)
     fixture = '/tests/' in '/' + path or path.endswith('legacy-definitions.json')
     if fixture and path.endswith('.fixture.mjs'):

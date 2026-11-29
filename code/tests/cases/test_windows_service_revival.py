@@ -1,6 +1,9 @@
 """Windows user units report a terminated supervisor as failed and get revived.
 
 This provides parity with systemd Restart= and launchd KeepAlive for desktop installs.
+
+
+:module: platform.core
 """
 import json
 from types import SimpleNamespace
@@ -8,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common.instance_manifest import load
-from scripts import instance_services, tfi_windows_user_services as services
+from management_common import instance_services, tfi_windows_user_services as services
 from tests.cases.instance_test_support import write_instance
 
 

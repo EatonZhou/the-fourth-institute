@@ -1,7 +1,7 @@
 """Forks: an Agent trace made from another's, and the promotion of a prepared session."""
 from __future__ import annotations
 
-import hashlib
+from management_common.canonical_json import canonical_json_digest
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -13,7 +13,7 @@ from .agent_data_contexts import AgentContexts
 from .agent_data_executions import ExecutionRecords
 from .agent_data_segments import existing_segment_ids, read_segments
 from .agent_data_sessions import ProviderSessions
-from .agent_data_store import canonical_json, stable_segment_id, utc_now
+from .agent_data_store import stable_segment_id, utc_now
 from .agent_data_trace_edits import TraceEdits
 from .agent_data_traces import (
     agent_trace,
@@ -61,7 +61,7 @@ class AgentForks:
                 raise ValueError("Fork selection contains unknown Segments")
             operation_id = stable_segment_id("fork", target_id)
             facts = {"source_agent_id": source_id, "segment_count": len(identities),
-                     "selection_sha256": hashlib.sha256(canonical_json(identities).encode()).hexdigest()}
+                     "selection_sha256": canonical_json_digest(identities)}
             receipt = connection.execute("SELECT operation_id FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone()
             if not receipt:
                 existing = sequence_ids(connection, target_sequence_id)
@@ -88,7 +88,7 @@ class AgentForks:
             ids = [str(r['segment_id']) for r in c.execute(
                 'SELECT segment_id FROM sequence_segments WHERE sequence_id=%s ORDER BY ordinal LIMIT %s',
                 (trace_id(c, agent_id), int(facts.get('segment_count') or 0)),).fetchall()]
-            if hashlib.sha256(canonical_json(ids).encode()).hexdigest() != facts.get('selection_sha256'):
+            if canonical_json_digest(ids) != facts.get('selection_sha256'):
                 raise ValueError('原 Fork 冻结片段已变化，不能猜测恢复上下文')
             return ids
 

@@ -1,9 +1,9 @@
 """Durable release inputs and runs. IDs here are local operation identities."""
 from __future__ import annotations
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 
-import hashlib
-import json
-import os
+from management_common.canonical_json import canonical_json, canonical_json_digest
 import uuid
 from functools import lru_cache
 
@@ -39,11 +39,11 @@ STATES = {"awaiting_supervisor", "resolving", "generating", "generated", "instal
 
 
 def canonical(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return canonical_json(value, allow_nan=False)
 
 
 def digest(value):
-    return hashlib.sha256(canonical(value).encode()).hexdigest()
+    return canonical_json_digest(value, allow_nan=False)
 
 
 def record(row):
@@ -58,7 +58,7 @@ def _database(dsn, namespace):
 
 
 def database():
-    return _database(os.getenv("PORTAL_DATABASE_URL"), os.getenv("PORTAL_DATABASE_NAMESPACE"))
+    return _database(portal_database_url(), configuration().database_namespace)
 
 
 class ReleaseStore:

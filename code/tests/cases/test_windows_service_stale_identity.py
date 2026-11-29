@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import tfi_windows_user_services as services
+from management_common import tfi_windows_user_services as services
 
 
 @pytest.fixture

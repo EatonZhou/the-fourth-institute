@@ -1,8 +1,13 @@
+"""
+:module: execution.service
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import json
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -228,7 +233,7 @@ def test_worker_rollout_waits_for_new_worker_before_draining_old_contracts(monke
             generation_env = instance_root / 'deployments/release/generation.env'
             generation_env.parent.mkdir(parents=True)
             generation_env.write_text('PORTAL_BUILD_ID=worker-current\n')
-            monkeypatch.setenv('PORTAL_BUILD_ID', 'started-build')
+            configure_runtime(build_id='started-build')
 
             manager = ExecutionWorkerManager()
 

@@ -2,11 +2,13 @@
 
 :module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import ctypes
 import json
 import multiprocessing
 import os
-from pathlib import Path
 import shutil
 import signal
 import subprocess
@@ -79,7 +81,7 @@ def test_git_native_writer_protects_abort_and_rebuild(lineage_store, tmp_path):
     assert cluster.parent==Path('/tmp') and cluster.name.startswith('tfi-portal-pytest-pg-')
     assert int((cluster/'owner.pid').read_text())==os.getpid()
     assert data.stat().st_uid==os.getuid()
-    assert os.environ['PORTAL_DATABASE_NAMESPACE'].startswith('pytest_'+str(os.getpid())+'_')
+    assert configuration().database_namespace.startswith('pytest_'+str(os.getpid())+'_')
     proof={'db':{'data_directory':str(data),'owner_pid':os.getpid(),'uid':os.getuid(),'namespace':namespace},'tmp_path':str(tmp_path)}
     # Become the reaper only for our own orphaned native child.
     libc=ctypes.CDLL(None, use_errno=True)

@@ -2,7 +2,6 @@ from __future__ import annotations
 from management_common.portal_paths import path as portal_path
 from management_common.clock import utc_now_iso
 
-import os
 import copy
 import time
 from functools import lru_cache
@@ -12,13 +11,7 @@ from typing import Any
 from .resource_refs import append_resource_references, resolve_resource_references
 
 
-HOST_SKILLS_ROOT = Path(
-    os.getenv("PORTAL_AGENT_CONTEXT_SKILLS_ROOT", str(portal_path('skills')))
-).expanduser()
-HOST_AGENTS_ROOT = Path(
-    os.getenv("PORTAL_AGENT_CONTEXT_AGENTS_ROOT", str(portal_path('lineages')))
-).expanduser()
-THIRD_PARTY_SKILLS_ROOT = HOST_SKILLS_ROOT / "third-party"
+
 
 
 def _markdown_identity(path: Path) -> tuple[str, str]:
@@ -90,7 +83,7 @@ def _list_context_directory(
 
 def list_options() -> dict[str, list[dict[str, str]]]:
     return copy.deepcopy(_cached_options(
-        HOST_SKILLS_ROOT, HOST_AGENTS_ROOT, THIRD_PARTY_SKILLS_ROOT, int(time.monotonic() // 60),
+        portal_path('skills'), portal_path('lineages'), (portal_path('skills') / 'third-party'), int(time.monotonic() // 60),
     ))
 
 
@@ -157,7 +150,7 @@ def _selected_option(kind: str, item_id: str, private: list) -> dict[str, str] |
             or (len(parts) != 1 and not (kind == "skills" and len(parts) == 2 and parts[0] == "third-party"))
             or item_id == "third-party"):
         return None
-    root = HOST_SKILLS_ROOT if kind == "skills" else HOST_AGENTS_ROOT
+    root = portal_path('skills') if kind == "skills" else portal_path('lineages')
     child = root.joinpath(*parts)
     if not child.is_dir() or not child.resolve().is_relative_to(root.resolve()):
         return None
@@ -224,9 +217,9 @@ def marker_path(kind: str, item_id: str) -> Path:
     if relative.is_absolute() or not relative.parts or ".." in relative.parts:
         raise ValueError("invalid agent context item ID")
     if kind == "skills":
-        return HOST_SKILLS_ROOT.joinpath(*relative.parts, "SKILL.md")
+        return portal_path('skills').joinpath(*relative.parts, "SKILL.md")
     if kind == "agents":
-        return HOST_AGENTS_ROOT.joinpath(*relative.parts, "README.md")
+        return portal_path('lineages').joinpath(*relative.parts, "README.md")
     raise ValueError(f"unsupported agent context kind: {kind}")
 
 

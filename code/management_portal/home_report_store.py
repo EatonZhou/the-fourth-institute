@@ -6,6 +6,7 @@ No caller-supplied file path, HTML or source snapshot is accepted for writes.
 from __future__ import annotations
 
 import copy
+from management_common.clock import utc_now_offset_auto as now
 from management_common.file_lock import lock_stream
 import hashlib
 import json
@@ -15,7 +16,6 @@ import uuid
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
 from contextlib import contextmanager, nullcontext
-from datetime import datetime, timezone
 from pathlib import Path
 
 from management_common.portal_paths import path as portal_path
@@ -38,10 +38,6 @@ def authored_package_required():
         '新汇报需要作者完成的固定解释包；请使用 /api/home-report/explanations 登记 address 与 sha256。',
         422,
     )
-
-
-def now():
-    return datetime.now(timezone.utc).isoformat()
 
 
 def require_permission(actor, instruction, resource_id):

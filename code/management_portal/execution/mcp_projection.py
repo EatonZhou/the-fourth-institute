@@ -1,12 +1,11 @@
 """Build an ephemeral provider configuration from the Resident's selected Tool records."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-import hashlib
-import json
 from threading import Lock
 
 from management_portal import permission_system
@@ -41,7 +40,7 @@ def turn_projection():
 
 
 def _digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return canonical_json_digest(value, ensure_ascii=True)
 
 
 def _version(metadata):

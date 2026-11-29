@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES as FINISHED_INPUT_STATES
 from management_portal.hatg.contracts import InstructionError
 from management_portal.hatg.kernel import Invocation
 
@@ -142,7 +143,6 @@ def _relayed_message(resident_id: str, message_id: str) -> tuple[bool, tuple[str
     return True, (holder if via else None)
 
 
-FINISHED_INPUT_STATES = frozenset({"completed", "failed", "cancelled"})
 
 
 def _stored_input_state(resident_id: str, message_id: str) -> dict[str, Any]:

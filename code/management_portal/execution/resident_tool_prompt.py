@@ -1,6 +1,7 @@
 """Session-scoped delivery of the current Resident tool documentation."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json, canonical_json_digest
 from dataclasses import replace
 import hashlib
 import json
@@ -36,7 +37,7 @@ def attach(invocation):
         if ref in notes:
             data["mount_notes"] = sorted(notes[ref])
         definitions[ref] = data
-        fingerprints[ref] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        fingerprints[ref] = canonical_json_digest(data, ensure_ascii=True, compact=False)
 
     sid = invocation.session.backend_session_id
     previous = {}
@@ -53,8 +54,7 @@ def attach(invocation):
     removed = sorted(previous.keys() - definitions.keys())
     if not changed and not removed:
         return invocation, None
-    body = json.dumps({"tools": changed, "removed_tool_refs": removed}, ensure_ascii=False,
-                      sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
+    body = canonical_json({"tools": changed, "removed_tool_refs": removed}).replace("<", "\\u003c")
     material = "<resident-tool-definitions>\n" + body + "\n</resident-tool-definitions>"
     return replace(invocation, user_prompt=material + "\n\n" + invocation.user_prompt), (fingerprints, material, generation)
 

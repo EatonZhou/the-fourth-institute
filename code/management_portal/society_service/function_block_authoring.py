@@ -7,17 +7,14 @@ remain ordinary graph objects.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
 import math
 import re
 import secrets
 
+from management_common.clock import utc_now_iso_auto as _now
+
 
 BLOCK_ID_RE = re.compile(r"^fbi_[0-9a-f]{12}$")
-
-
-def _now():
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def element_kinds(body):

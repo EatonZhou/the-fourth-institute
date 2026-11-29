@@ -40,7 +40,7 @@ def run_registered_service(path):
 
 
 def _registered_environment(definition):
-    from scripts.portal_native_service_child import load_environment_files
+    from management_common.portal_native_service_child import load_environment_files
     environment = os.environ.copy()
     environment.update(definition.get("environment", {}))
     return load_environment_files(definition.get("env_files", ()), environment)

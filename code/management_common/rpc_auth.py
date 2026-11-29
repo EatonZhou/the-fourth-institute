@@ -1,9 +1,10 @@
 """Shared message authentication for Portal's local service sockets."""
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
+from management_common.canonical_json import canonical_json
 import hashlib
 import hmac
-import json
 import os
 import secrets
 import sys
@@ -25,12 +26,7 @@ def rpc_signing_key_file(
     socket_path: Path | str | None = None,
     platform: str | None = None,
 ) -> Path:
-    configured = str(os.getenv("PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE", "") or "").strip()
-    if configured:
-        return Path(configured)
-    if socket_path is not None:
-        return Path(socket_path).with_name("resource-rpc-signing.key")
-    return instance_runtime_root() / "s/resource-rpc-signing.key"
+    return configuration().rpc_signing_key_file(socket_path)
 
 
 def load_rpc_signing_key(
@@ -91,12 +87,7 @@ def _signature_payload(
     nonce: str,
     schema: str = RPC_AUTH_SCHEMA,
 ) -> bytes:
-    params_bytes = json.dumps(
-        dict(params),
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    params_bytes = canonical_json(dict(params)).encode("utf-8")
     payload = {
         "schema": schema,
         "method": str(method or ""),
@@ -105,12 +96,7 @@ def _signature_payload(
         "nonce": str(nonce or ""),
         "params_sha256": hashlib.sha256(params_bytes).hexdigest(),
     }
-    return json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    return canonical_json(payload).encode("utf-8")
 
 
 def sign_rpc_auth(

@@ -10,8 +10,8 @@ import pytest
 
 
 def test_real_account_host_install_is_refused_before_writing(tmp_path, monkeypatch):
-    from scripts import portal_service_units as units
-    from scripts import instance_services, tfi_release_platform_linux as linux
+    from management_common import portal_service_units as units
+    from management_common import instance_services, tfi_release_platform_linux as linux
     from types import SimpleNamespace
     import sys
     from tests.cases.instance_test_support import write_instance
@@ -36,7 +36,7 @@ def test_unmocked_systemctl_mutation_never_spawns():
 
 
 def test_service_tests_can_use_isolated_directory_and_explicit_runner(tmp_path, monkeypatch):
-    from scripts import tfi_release_platform_linux as linux
+    from management_common import tfi_release_platform_linux as linux
     calls = []
     monkeypatch.setattr(subprocess, 'run', lambda args, **kwargs:
                         calls.append(args) or subprocess.CompletedProcess(args, 0))

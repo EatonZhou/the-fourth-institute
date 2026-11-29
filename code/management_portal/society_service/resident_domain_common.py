@@ -1,4 +1,6 @@
 from __future__ import annotations
+from management_common.clock import utc_now_iso as now_iso
+from management_common.canonical_json import canonical_json
 from management_common.portal_paths import path as portal_path
 
 import copy
@@ -6,7 +8,6 @@ import os
 from dataclasses import dataclass
 from typing import Any, Mapping
 from datetime import datetime, timezone
-import json
 import re
 
 from management_common.operation_errors import OperationError
@@ -127,7 +128,7 @@ def truncate_text(text: str, limit: int = MAX_MESSAGE_CHARS) -> str:
 
 
 def resident_status_signature(payload: dict[str, Any]) -> str:
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return canonical_json(payload)
 
 
 @dataclass(frozen=True)
@@ -184,10 +185,6 @@ def execution_token_usage_contract(
         "model_context_window": app_server_usage.model_context_window,
         "context_updated_at": "",
     }
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _slugify(value: str) -> str:

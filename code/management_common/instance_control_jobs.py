@@ -1,0 +1,92 @@
+"""Instance management job requests and status."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from management_common.process_runtime import process_alive
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def supervisor_environment():
+    """Never carry another instance's DB, HOME, sockets or service registry."""
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
+                            "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432", "LANG", "TMP", "TEMP"}}
+    if os.name == "nt":
+        import ctypes
+        def folder(identifier):
+            buffer = ctypes.create_unicode_buffer(32768)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, identifier, None, 0, buffer):
+                raise RuntimeError("Cannot locate the service owner's Windows profile")
+            return buffer.value
+        env.update(USERPROFILE=folder(40), HOME=folder(40), LOCALAPPDATA=folder(28),
+                   APPDATA=folder(26))
+    else:
+        import pwd
+        owner = pwd.getpwuid(os.getuid())
+        env.update(HOME=owner.pw_dir, USER=owner.pw_name, LOGNAME=owner.pw_name)
+        if sys.platform.startswith("linux"):
+            env.update(XDG_RUNTIME_DIR=f"/run/user/{os.getuid()}",
+                       DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{os.getuid()}/bus")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+def command(action, *, name=None, current=""):
+    args = [sys.executable, str(Path(__file__).resolve().parents[1] / "scripts/tfi_instance_manager.py"), action]
+    if name is not None:
+        args += ["--name", name]
+    if current:
+        args += ["--current", current]
+    result = subprocess.run(args, env=supervisor_environment(), capture_output=True,
+                            text=True, timeout=135)
+    try:
+        value = json.loads(result.stdout)
+    except ValueError:
+        raise RuntimeError("Instance controller returned no valid result") from None
+    if result.returncode:
+        raise ValueError(value.get("error", "Instance operation failed"))
+    return value
+
+
+def control_path(root):
+    runtime = root / "runtime"
+    if runtime.is_symlink():
+        raise ValueError("Instance runtime cannot be a symlink")
+    runtime.mkdir(exist_ok=True, mode=0o700)
+    path = runtime / "portal-control.json"
+    if path.is_symlink():
+        raise ValueError("Invalid instance control record")
+    return path
+
+
+def job_alive(record):
+    if sys.platform.startswith("linux"):
+        check = subprocess.run(
+            ["systemctl", "--user", "show", record["unit"], "-p", "ActiveState", "--value"],
+            capture_output=True, text=True, timeout=15)
+        if check.returncode:
+            raise RuntimeError("Cannot query instance control job")
+        return check.stdout.strip() in {"active", "activating", "deactivating"}
+    if sys.platform == "darwin":
+        check = subprocess.run(["launchctl", "list", record["unit"]],
+                               capture_output=True, text=True, timeout=15)
+        return check.returncode == 0 and '"PID"' in check.stdout
+    return process_alive(int(record.get("pid") or 0))
+
+
+def operation(root):
+    path = control_path(root)
+    if not path.exists():
+        return None
+    record = read_json(path)
+    if record["status"] in {"queued", "running"}:
+        if not job_alive(record) and time.time() - record["created_at"] > 30:
+            return {**record, "status": "failed", "error": "Instance control job was interrupted"}
+    return record

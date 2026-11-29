@@ -49,7 +49,7 @@ def test_invalid_explicit_shell_is_not_silently_replaced(windows, monkeypatch):
 
 
 def test_pinned_shell_publishes_only_after_validation(windows, monkeypatch):
-    from scripts import tfi_release_native_dependencies as native
+    from management_common import native_download as native
     downloads, runs = [], []
     def download(entry, path):
         downloads.append(entry)
@@ -73,7 +73,7 @@ def test_pinned_shell_publishes_only_after_validation(windows, monkeypatch):
 
 
 def test_failed_download_never_executes_archive(windows, monkeypatch):
-    from scripts import tfi_release_native_dependencies as native
+    from management_common import native_download as native
     monkeypatch.setattr(native, "download", Mock(side_effect=ValueError("checksum mismatch")))
     command = Mock()
     monkeypatch.setattr(shell, "run_process", command)

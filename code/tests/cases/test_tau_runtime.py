@@ -1,6 +1,9 @@
 """
 :module: operations.test-framework
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -19,15 +22,15 @@ def test_tau_configuration_uses_current_keys_and_explicit_storage(tmp_path, monk
     monkeypatch.setenv("PORTAL_TEST_AGENT_PROVIDER", "retired-provider")
     monkeypatch.setenv("PORTAL_TEST_AGENT_MODEL", "retired-model")
     storage = tmp_path / "isolated-storage.json"
-    monkeypatch.setenv("PORTAL_TEST_STORAGE_STATE", str(storage))
+    configure_option('PORTAL_TEST_STORAGE_STATE', str(storage))
     config = tau.TauConfig.from_environment()
     assert (config.enabled, config.provider, config.model) == (True, "codex", "")
     assert config.storage_state == storage
     assert not storage.exists()
 
-    monkeypatch.setenv("PORTAL_TEST_TAU_ENABLED", "off")
-    monkeypatch.setenv("PORTAL_TEST_TAU_PROVIDER", " current-provider ")
-    monkeypatch.setenv("PORTAL_TEST_TAU_MODEL", " current-model ")
+    configure_option('PORTAL_TEST_TAU_ENABLED', 'off')
+    configure_option('PORTAL_TEST_TAU_PROVIDER', ' current-provider ')
+    configure_option('PORTAL_TEST_TAU_MODEL', ' current-model ')
     config = tau.TauConfig.from_environment()
     assert (config.enabled, config.provider, config.model) == (False, "current-provider", "current-model")
     assert config.storage_state == storage

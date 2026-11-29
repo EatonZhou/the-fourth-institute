@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import subprocess
@@ -23,7 +26,7 @@ def test_installer_commands_have_finite_timeout_and_owned_tree(monkeypatch, tmp_
 
 
 def test_native_environment_file_is_loaded_at_service_start(tmp_path):
-    from scripts.portal_native_service_child import load_environment_files
+    from management_common.portal_native_service_child import load_environment_files
 
     path = tmp_path / "private settings.env"
     path.write_text("# comment\nexport PORTAL_DATABASE_URL='postgresql://host/db name'\n"

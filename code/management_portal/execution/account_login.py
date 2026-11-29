@@ -1,8 +1,10 @@
 """Subscription login sessions; Provider CLIs exclusively own credentials."""
 from __future__ import annotations
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from functools import lru_cache
 import hashlib
 import json
@@ -18,6 +20,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from management_common.clock import utc_now as now
 from management_common.instance_manifest import instance_runtime_root
 from management_common.file_lock import try_lock_descriptor
 from management_common.local_ipc import LocalListener, connect_local
@@ -32,10 +35,6 @@ from .provider_catalog import AGENT_PROVIDERS
 ACTIVE = ("pending", "awaiting_user")
 LOGIN_SECONDS = 900
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-
-
-def now():
-    return datetime.now(timezone.utc)
 
 
 def _public(row):
@@ -143,7 +142,7 @@ def _login_store(dsn, namespace):
 
 
 def login_store():
-    return _login_store(os.environ.get("PORTAL_DATABASE_URL", ""), os.environ.get("PORTAL_DATABASE_NAMESPACE", ""))
+    return _login_store(portal_database_url(), configuration().database_namespace)
 
 
 def get_login_state(registration, *, states=None):
@@ -176,6 +175,8 @@ def local_login_environment(provider, account_id):
         raise NotImplementedError(f'Unsupported login platform: {sys.platform}')
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(Path.home()), "LANG": "C.UTF-8",
            "NO_COLOR": "1"}
+    if instance_root := os.environ.get("PORTAL_INSTANCE_ROOT"):
+        env["PORTAL_INSTANCE_ROOT"] = instance_root
     if sys.platform == 'win32':
         allowed = {'SYSTEMROOT': 'SystemRoot', 'WINDIR': 'WINDIR', 'COMSPEC': 'COMSPEC',
                    'PATHEXT': 'PATHEXT', 'TEMP': 'TEMP', 'TMP': 'TMP'}
@@ -201,6 +202,36 @@ def _login_profile(provider):
 
 
 login_environment = local_login_environment
+
+
+def codex_runtime_binary() -> Path:
+    from .provider_updates import CodexRuntime, npm_binary
+
+    entry = CodexRuntime().link()
+    return npm_binary(entry, "codex") if sys.platform == "win32" else entry
+
+
+def claude_runtime_binary() -> Path | None:
+    from .provider_updates import ClaudeRuntime
+
+    root = ClaudeRuntime().link()
+    candidates = [
+        *root.glob("lib/python*/site-packages/claude_agent_sdk/_bundled/claude"),
+        root / "Lib/site-packages/claude_agent_sdk/_bundled/claude.exe",
+    ]
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def reload_codex_after_login(account_id, store):
+    from .account_hosting import codex_socket_path
+    from management_portal.codex_app_server_client import client_for_socket
+
+    start_codex_instance(account_id)
+    # A running app-server needs to read the credentials written by the CLI.
+    observed_at = now()
+    client_for_socket(codex_socket_path(account_id)).request(
+        "account/read", {"refreshToken": True}, timeout=30.0)
+    store.observe(account_id, "logged_in", observed_at=observed_at)
 
 
 def provider_binary(provider):
@@ -421,18 +452,10 @@ class LoginManager:
                     success = process.returncode == 0 and provider_logged_in(registration["provider"], session["account_id"])
                     changed = self.store.transition(session, "succeeded" if success else "failed",
                                                     error="" if success else parser.error or "Provider 未确认登录成功，请重试")
-                    if changed and success:
-                        if registration["provider"] == "codex" and registration.get("enabled", True):
-                            start_codex_instance(session["account_id"])
-                            # The CLI changed credentials on disk. An already
-                            # running app-server must reload its native auth;
-                            # starting the service alone keeps the old token.
-                            from .account_hosting import codex_socket_path
-                            from management_portal.codex_app_server_client import client_for_socket
-                            observed_at = now()
-                            client_for_socket(codex_socket_path(session["account_id"])).request(
-                                "account/read", {"refreshToken": True}, timeout=30.0)
-                            self.store.observe(session["account_id"], "logged_in", observed_at=observed_at)
+                    if changed and success and registration.get("enabled", True):
+                        profile = _login_profile(registration["provider"])
+                        if profile.after_login_hook:
+                            profile.hook("after_login")(session["account_id"], self.store)
                     return
         except Exception:
             # Neither command output nor exception strings cross the login boundary.

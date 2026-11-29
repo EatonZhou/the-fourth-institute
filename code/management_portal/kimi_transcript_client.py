@@ -9,6 +9,7 @@ import time
 from fnmatch import fnmatchcase
 from urllib.parse import quote
 
+from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from management_common.provider_user_input import REQUEST_ITEM, RESULT_ITEM, validate_response
 from management_common.provider_subagent_runs import PROGRESS_METHOD, SubagentRuns
 
@@ -90,7 +91,7 @@ class TurnItems:
         if card:
             self.event(PROGRESS_METHOD, {"item": card}, "main", None)
         if parent_frame["state"] in {"done", "error"} and turns and all(
-                t["state"] in {"completed", "failed", "cancelled"} for t in turns):
+                t["state"] in TERMINAL_STATUSES for t in turns):
             card = self.runs.finish(agent, turn_id=self.prompt,
                                     status="failed" if parent_frame["state"] == "error" else "completed",
                                     result=parent_frame.get("output"))
@@ -194,8 +195,12 @@ class KimiTranscriptClient(KimiCodeClient):
         return {**status, "max_context_tokens": (status.get("usage") or {}).get("context_limit")}
 
     def transcript(self, session, agent="main", before=None):
-        return self._request("GET", f"sessions/{quote(session, safe='')}/transcript",
+        page = self._request("GET", f"sessions/{quote(session, safe='')}/transcript",
                              query={"agent_id": agent, "before_turn": before, "page_size": 30})
+        for item in page["items"]:
+            if item.get("kind") == "turn" and "state" in item:
+                item["state"] = canonical_status_spelling(item["state"])
+        return page
 
     def _interaction(self, session, ident, response):
         return self._request("POST", f"sessions/{quote(session, safe='')}/interactions/{quote(ident, safe='')}", response)

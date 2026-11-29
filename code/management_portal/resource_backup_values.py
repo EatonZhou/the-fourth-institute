@@ -8,6 +8,9 @@ import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
+from management_common.terminal_status import canonical_status_spelling
+
+from management_common.text_values import stripped_text
 
 
 BACKUP_LABELS = {
@@ -26,7 +29,7 @@ def _mapping(value: object) -> dict[str, Any]:
 
 
 def _string(value: object, *, limit: int = 240) -> str:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     return text[:limit]
 
 
@@ -71,7 +74,7 @@ def _timestamp(value: object) -> str:
 
 
 def _run_status(value: object) -> str:
-    normalized = _string(value, limit=80).casefold().replace(" ", "_").replace("-", "_")
+    normalized = canonical_status_spelling(_string(value, limit=80).casefold().replace(" ", "_").replace("-", "_"))
     aliases = {
         "": "unknown",
         "accepted": "queued",
@@ -97,7 +100,6 @@ def _run_status(value: object) -> str:
         "partial": "incomplete",
         "blocked": "failed",
         "error": "failed",
-        "canceled": "cancelled",
         "skipped_locked": "skipped",
     }
     return aliases.get(normalized, normalized if normalized in {

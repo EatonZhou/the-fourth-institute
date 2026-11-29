@@ -21,6 +21,7 @@ Values follow the Design:
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import json
 import re
 from copy import deepcopy
@@ -780,7 +781,7 @@ def stringify(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return json.dumps(value)
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return canonical_json(value)
 
 
 def _lookup(variables: Mapping[str, Any], path: tuple[str, ...]) -> Any:

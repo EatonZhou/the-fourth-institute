@@ -1,4 +1,7 @@
-"""Native programs prepared beside the code, with no service or live database access."""
+"""Native programs prepared beside the code, with no service or live database access.
+
+:module: operations.deployment
+"""
 import hashlib
 import io
 import json
@@ -14,6 +17,7 @@ from unittest.mock import patch
 import zipfile
 import xml.etree.ElementTree as ET
 
+from management_common import native_download
 from scripts import tfi_release_native_dependencies as native
 from scripts import tfi_release_install as installer
 from scripts.windows import utf8_manifest as manifests
@@ -125,12 +129,12 @@ class NativeDependenciesTests(unittest.TestCase):
             stream.status = 200
             stream.headers = {}
             return stream
-        with patch.object(native, 'urlopen', return_value=response(entry['url'])):
+        with patch.object(native_download, 'urlopen', return_value=response(entry['url'])):
             native.download(entry, self.base / 'good')
-        with patch.object(native, 'urlopen', return_value=response(entry['url'])):
+        with patch.object(native_download, 'urlopen', return_value=response(entry['url'])):
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 native.download({**entry, 'sha256': '0' * 64}, self.base / 'bad')
-        with patch.object(native, 'urlopen', return_value=response('http://example.invalid/tool')):
+        with patch.object(native_download, 'urlopen', return_value=response('http://example.invalid/tool')):
             with self.assertRaisesRegex(ValueError, 'HTTPS'):
                 native.download(entry, self.base / 'redirect')
         with self.assertRaisesRegex(RuntimeError, '安装包缺少'):

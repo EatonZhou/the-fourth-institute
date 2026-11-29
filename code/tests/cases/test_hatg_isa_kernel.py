@@ -9,6 +9,9 @@ version tokens, streaming, argument validation and routing to the owner.
 """
 
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import uuid
 from datetime import datetime, timezone
@@ -243,7 +246,7 @@ def test_routing_sends_each_call_to_its_owner(monkeypatch, kernel, fake):
     assert fake.calls[0][0] == "UpdateProviderAccount"
 
     remote = []
-    monkeypatch.setenv("PORTAL_ISA_ROUTING", "socket")
+    configure_runtime(isa_routing='socket')
     from management_portal.hatg import socket_rpc
 
     def call_remote(owner, call, context, **controls):
@@ -272,7 +275,7 @@ def test_clear_mailbox_runs_where_its_target_mailbox_is_held(monkeypatch):
 
     remote = []
     monkeypatch.setattr(kernel_module, "_KERNELS", {})
-    monkeypatch.setenv("PORTAL_ISA_ROUTING", "socket")
+    configure_runtime(isa_routing='socket')
     monkeypatch.setattr(socket_rpc, "call_remote", lambda owner, call, context, **_: remote.append(owner) or "sent")
     assert routing.execute({"instruction": "ClearMailbox", "arguments": {"resident_id": "resident_aaaaaaaaaaaa"}}, CONTEXT) == "sent"
     assert routing.execute({"instruction": "ClearMailbox", "arguments": {"user_id": "alice", "mode": "all"}}, CONTEXT) == "sent"
@@ -293,7 +296,7 @@ def test_clear_mailbox_runs_where_its_target_mailbox_is_held(monkeypatch):
 def test_self_description_is_answered_by_the_entry(monkeypatch):
     """ListInstructions 显式展开完整目录，GetInstructionSchema 由入口直接应答"""
     monkeypatch.setattr(kernel_module, "_KERNELS", {})
-    monkeypatch.setenv("PORTAL_ISA_ROUTING", "socket")
+    configure_runtime(isa_routing='socket')
     listing = routing.execute({"instruction": "ListInstructions", "arguments": {"group": "all"}}, CONTEXT)
     assert listing.status == "committed"
     names = {item["instruction"] if "instruction" in item else item["name"] for item in listing.result["instructions"]}

@@ -1,5 +1,6 @@
 """Posts, replies, moderation and individual read receipts."""
-import os
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 from functools import lru_cache
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import read_rows as sql_rows, sync_rows as sql_sync
@@ -40,7 +41,7 @@ def _database(dsn,namespace):
 
 
 def database():
-    return _database(os.getenv('PORTAL_DATABASE_URL'),os.getenv('PORTAL_DATABASE_NAMESPACE'))
+    return _database(portal_database_url(),configuration().database_namespace)
 
 
 def permission_posts_readonly():

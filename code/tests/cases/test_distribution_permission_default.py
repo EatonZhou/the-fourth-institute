@@ -1,5 +1,10 @@
-"""Release permission defaults use the target's native owner, never source state."""
-import os
+"""Release permission defaults use the target's native owner, never source state.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -47,7 +52,7 @@ def test_permission_default_applies_on_fresh_target_and_preserves_local_choice(t
     resolution = resolve_features({'feature_states': {'permission_system': {'included': True, 'default_enabled': intent}}})
     manifest = {'feature_resolution': resolution}
     instance = load(write_instance(tmp_path / 'instance'))
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True, row_factory=dict_row) as c:
+    with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as c:
         try:
             result = initialize(manifest, c, instance)
             owner = ExecutionSettings(_TargetDatabase(c, 'execution_runtime'))

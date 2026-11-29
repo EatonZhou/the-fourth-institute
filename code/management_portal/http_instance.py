@@ -1,18 +1,22 @@
-"""This Portal Web process: its deployment name, build ID, service name and start time."""
-from __future__ import annotations
-
-import os
+"""Identity of this Web process, projected from the process configuration."""
 import time
-
-
-_PORTAL_DEPLOYMENT = os.getenv("PORTAL_DEPLOYMENT", "release").strip() or "release"
-_PORTAL_BUILD_ID = os.getenv("PORTAL_BUILD_ID", "").strip() or "development"
-
-from management_common.instance_manifest import load
-_manifest = load()
-if _PORTAL_DEPLOYMENT not in _manifest.deployments:
-    raise ValueError('Web deployment is not registered in the selected instance')
-_PORTAL_INSTANCE_NAME = _manifest.name
-_PORTAL_SERVICE_NAME = _manifest.service_name('dev-web' if _PORTAL_DEPLOYMENT == 'dev' else 'web') + '.service'
+from management_common.runtime_configuration import configuration
 
 _SERVER_STARTED_AT = time.time()
+
+
+def deployment() -> str:
+    return configuration().deployment
+
+
+def build_id() -> str:
+    return configuration().build_id or 'development'
+
+
+def instance_name() -> str:
+    return configuration().manifest.name
+
+
+def service_name() -> str:
+    component = 'dev-web' if deployment() == 'dev' else 'web'
+    return configuration().manifest.service_name(component) + '.service'

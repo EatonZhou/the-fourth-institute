@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import json
+from management_common.canonical_json import canonical_json
 from typing import TYPE_CHECKING, Any
 
 from . import folder_files, workspace
@@ -119,12 +119,7 @@ def _read_content(resolved: dict[str, Any], **context: Any):
         payload = service.lineage.get_family_resource_projection(resource_id)
     else:
         raise ValueError(f"{resource_type} resources expose no byte content")
-    data = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    data = canonical_json(payload).encode("utf-8")
     max_bytes = max(1, int(context.get("max_bytes") or 4 * 1024 * 1024))
     if len(data) > max_bytes:
         raise ValueError(

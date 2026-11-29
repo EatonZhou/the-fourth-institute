@@ -1,11 +1,15 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: execution.harness
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import asyncio
-import os
 from management_common.json_columns import json_value
 from tests.cases.database_test_support import connect
 from psycopg.errors import LockNotAvailable, UndefinedTable
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -380,10 +384,7 @@ def test_quality_feedback_supports_score_reason_and_last_label_wins_contracts(tm
     with subtests.test(contract='test_outdated_schema_connects_without_runtime_migration'), isolated_portal_case() as case_path:
         tmp_path = case_path
         with monkeypatch.context() as isolated:
-            isolated.setenv(
-                "PORTAL_DATABASE_NAMESPACE",
-                f"{os.environ['PORTAL_DATABASE_NAMESPACE'][:32]}_hc",
-            )
+            configure_runtime(database_namespace=f'{configuration().database_namespace[:32]}_hc')
             first = HarnessEffectivenessStore()
             with first._connect():
                 pass

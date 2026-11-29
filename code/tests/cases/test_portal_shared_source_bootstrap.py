@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from management_common.instance_manifest import load
-from scripts import tfi_release_platform_linux, tfi_release_platform_macos, tfi_release_platform_windows
+from management_common import tfi_release_platform_linux, tfi_release_platform_macos, tfi_release_platform_windows
 from tests.cases.instance_test_support import write_instance
 
 SOURCE = Path(__file__).resolve().parents[2]

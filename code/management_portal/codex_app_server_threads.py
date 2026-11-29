@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
+from management_common.backoff import next_delay
 from management_common.file_lock import try_lock_descriptor, unlock_descriptor
 from management_common.portal_paths import path as portal_path
 
@@ -78,7 +79,7 @@ def resume_thread(request, params: dict[str, Any], **options: Any) -> dict[str, 
                     if cancel and cancel():
                         raise InterruptedError("Codex app-server thread/resume cancelled") from error
                     time.sleep(min(0.05, max(0.0, wake - time.monotonic())))
-                delay = min(1.0, delay * 2)
+                delay = next_delay(delay, 1.0)
                 continue
             match = re.fullmatch(
                 r"(?:Codex app-server request failed: )?This chat uses ([\w-]+), but your current provider is ([\w-]+)\. Switch to \1 to continue\.",

@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
+from management_common.clock import utc_now as _now
 from management_common import secure_paths
 from management_common.upload_layout import new_payload_metadata, payload_parts, payload_parent
 from management_common.file_lock import lock_stream
@@ -42,10 +43,6 @@ def _service():
     from .runtime import get_resource_service
 
     return get_resource_service()
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _iso(moment: datetime) -> str:

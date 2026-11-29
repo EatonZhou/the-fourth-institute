@@ -2,7 +2,13 @@
 
 :importance: P2
 :design: decision_fd760e898f9a, decision_8b510cbd9c58
+
+
+:module: lineage.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import sys
 import threading
@@ -173,7 +179,7 @@ def test_script_failure_reports_call_path_without_credentials(monkeypatch, capsy
     # main() selects Release imports for its script process; keep that change
     # local to this in-process invocation instead of leaking into later tests.
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setenv("PORTAL_DATABASE_URL", "configured")
+    configure_runtime(database_url='configured')
     # The isolated database fixture already supplies a valid injected route.
     monkeypatch.setattr(flow, "read_site_config", lambda: {"deployment": {"system_workflow": {
         "harness_recording_lineage_id": "lineage_111111111111", "harness_release_tree": str(tmp_path)}}})

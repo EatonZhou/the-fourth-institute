@@ -10,12 +10,12 @@ duplicate activation reuses, and the journal record is deleted.
 """
 from __future__ import annotations
 
+from management_common.clock import utc_now_iso_millis as _now
 from management_common.operation_errors import OperationError
 
 import json
 import logging
 from copy import deepcopy
-from datetime import datetime, timezone
 from typing import Any
 
 from . import trigger_paths
@@ -130,10 +130,6 @@ class ScriptChanged(OperationError):
 
     code = "effect.script_changed"
     retryable = False
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _size(value: Any) -> int:

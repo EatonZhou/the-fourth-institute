@@ -17,7 +17,7 @@ def socket_path(account_id, portal_only=False):
 
 
 def connect_account(account_id, *, portal_only=False, **callbacks):
-    from scripts.portal_service_units import antigravity_account_service
+    from management_common.portal_service_units import antigravity_account_service
 
     path = socket_path(account_id, portal_only)
     deadline = time.monotonic() + 20

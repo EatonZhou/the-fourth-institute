@@ -1,11 +1,16 @@
 """Office document conversion and authorized HTTP content boundaries.
 
 :design: decision_61e50306cc79
+
+
+:module: workbench.preview
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from io import BytesIO
 import asyncio
 import os
-from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -58,7 +63,7 @@ def converter(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('applications', ['/Applications', '/service-home/Applications'])
 def test_discovers_macos_application_outside_path(tmp_path, monkeypatch, applications):
-    monkeypatch.delenv('PORTAL_LIBREOFFICE', raising=False)
+    configure_option('PORTAL_LIBREOFFICE', None)
     monkeypatch.setattr(preview.sys, 'platform', 'darwin')
     monkeypatch.setattr(preview.Path, 'home', lambda: Path('/service-home'))
     monkeypatch.setattr(preview, 'instance_runtime_root', lambda: tmp_path)
@@ -66,7 +71,7 @@ def test_discovers_macos_application_outside_path(tmp_path, monkeypatch, applica
     monkeypatch.setattr(preview.shutil, 'which', lambda command: executable if command == executable else None)
 
     assert preview.libreoffice() == executable
-    monkeypatch.setenv('PORTAL_LIBREOFFICE', '/custom/soffice')
+    configure_option('PORTAL_LIBREOFFICE', '/custom/soffice')
     assert preview.libreoffice() == '/custom/soffice'
 
 

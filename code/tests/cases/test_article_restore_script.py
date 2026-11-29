@@ -184,7 +184,9 @@ def running_check(preview_world, monkeypatch, tmp_path):
     root = Path(script.__file__).resolve().parents[1]
     monkeypatch.setattr(portal_operations, 'load', lambda: SimpleNamespace(
         code_root=lambda: root, directory=lambda _name: tmp_path / 'runtime'))
-    monkeypatch.setattr(portal_operations, 'read_site_config', lambda: {
+    from management_common import portal_operations as bindings
+    monkeypatch.setattr(bindings, 'load', portal_operations.load)
+    monkeypatch.setattr(bindings, 'read_site_config', lambda: {
         'deployment': {'portal_operations': {'lineage_id': owner}}})
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path / 'runtime/script_runs')
     payload = portal_operations.run_arguments('article_restore', {'step': 'check', **world.args})

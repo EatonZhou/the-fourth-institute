@@ -1,7 +1,7 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import json
-import os
 import re
 import sys
 import threading
@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from management_common.backoff import delay_at
 from management_common.database_time import iso_time
 
 from . import application_targets, system_application_flows
@@ -25,10 +26,11 @@ CLASSIFIER_ACTOR = "portal"
 # The application whose configured Resident classifies posts (application_targets.py).
 APPLICATION = "notice_classifier"
 APPLICATION_TARGETS = {APPLICATION: {"target": "resident"}}
-POLL_SECONDS = max(
-    2.0,
-    float(os.getenv("PORTAL_NOTICE_BOARD_CLASSIFIER_POLL_SECONDS", "5")),
-)
+def poll_interval():
+    return max(
+        2.0,
+        float(configuration().option('PORTAL_NOTICE_BOARD_CLASSIFIER_POLL_SECONDS')),
+    )
 MAX_ATTEMPTS = 5
 
 
@@ -49,11 +51,11 @@ class NoticeBoardClassifier:
         board: NoticeBoardBackend,
         *,
         deliver: object | None = None,
-        poll_seconds: float = POLL_SECONDS,
+        poll_seconds: float | None = None,
     ) -> None:
         self.board = board
         self.deliver = deliver or _deliver_classification
-        self.poll_seconds = max(0.05, float(poll_seconds))
+        self.poll_seconds = max(0.05, float(poll_interval() if poll_seconds is None else poll_seconds))
         self._thread_lock = threading.RLock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -291,7 +293,7 @@ class NoticeBoardClassifier:
                 "lineage_id": "",
                 "message_id": "",
                 "lease_until": 0,
-                "retry_after": time.time() + min(300.0, 5.0 * (2 ** (attempts - 1))),
+                "retry_after": time.time() + delay_at(5.0, 300.0, attempts - 1),
                 "updated_at": _now_iso(),
                 "last_error": str(exc)[:1000],
             })

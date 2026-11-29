@@ -1,5 +1,6 @@
 """:module: workbench.chat"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 
 import unittest
 from unittest import mock
@@ -65,12 +66,8 @@ class PortalSlashCommandsTest(unittest.TestCase):
         self.assertEqual(codex_runtime_settings.BUILTIN_PORTAL_DEFAULT_MODEL, "gpt-6.2-sol")
         self.assertEqual(codex_runtime_settings.BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT, "high")
         with (
-            mock.patch.object(codex_runtime_settings, "PORTAL_DEFAULT_MODEL", codex_runtime_settings.BUILTIN_PORTAL_DEFAULT_MODEL),
-            mock.patch.object(
-                codex_runtime_settings,
-                "PORTAL_DEFAULT_REASONING_EFFORT",
-                codex_runtime_settings.BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT,
-            ),
+            configured_option('PORTAL_CODEX_DEFAULT_MODEL', codex_runtime_settings.BUILTIN_PORTAL_DEFAULT_MODEL),
+            configured_option('PORTAL_CODEX_DEFAULT_REASONING_EFFORT', codex_runtime_settings.BUILTIN_PORTAL_DEFAULT_REASONING_EFFORT),
             mock.patch("management_portal.execution.get_execution_service") as service,
         ):
             service.return_value.runtime_catalog.return_value = codex_runtime_settings.resolve_codex_runtime_catalog(MODEL_CATALOG)

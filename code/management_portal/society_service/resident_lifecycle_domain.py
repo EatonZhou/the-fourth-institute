@@ -1,6 +1,7 @@
 """Resident domain responsibilities: lifecycle."""
 from __future__ import annotations
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from . import resident_backend, resident_catalog, resident_conversation_stream, resident_record_domain, resident_execution_work, directory_execution_admission
 from typing import Any, Mapping
 import copy
@@ -61,6 +62,8 @@ def require_idle_directory(path, *other_paths):
     store = get_lineage_data_store()
     for record in records:
         work = store.resident_execution_record(record['resident_id'])
+        if (work or {}).get('queue'):
+            raise RuntimeError('Directory has queued execution users; wait for their owner')
         if not resident_execution_work.is_active(work):
             continue
         execution_id = resident_execution_work.submitted_execution_id(work)
@@ -138,7 +141,7 @@ def _cancel_resident_execution(record, *, performed_by='', service=None):
     service = service or execution_port.service()
     service.cancel(execution_id, actor=actor, **({'performed_by': performed_by} if performed_by else {}))
     terminal = service.wait(execution_id, actor=actor, timeout_seconds=30)
-    if terminal.get('status') not in {'cancelled', 'failed', 'completed'}:
+    if terminal.get('status') not in TERMINAL_STATUSES:
         raise RuntimeError('Execution termination is not yet confirmed: ' + execution_id)
 
 

@@ -51,7 +51,7 @@ def installed_claude_sdk(monkeypatch):
     service definitions; SDK execution belongs to the adapter's own tests.
     """
     from management_portal.execution import provider_updates as updates
-    from scripts import claude_app_server_package
+    from management_portal.execution import claude_app_server_package
 
     sdk = updates.RUNTIMES / 'claude-agent-sdk-0.2.174'
     sdk.mkdir(exist_ok=True)

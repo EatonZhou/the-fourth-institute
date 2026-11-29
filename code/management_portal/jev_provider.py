@@ -204,7 +204,7 @@ class JevProvider:
             except Exception as exc:
                 if attempt + 1 >= attempts or not AIProviderRegistry.retryable_error(exc):
                     raise
-                time.sleep(min(2.0, 0.25 * (attempt + 1)))
+                time.sleep(AIProviderRegistry.retry_delay(attempt))
         return self._validate_response(response, clean_questions)
 
     @staticmethod

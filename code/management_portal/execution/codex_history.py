@@ -9,6 +9,7 @@ import copy
 import json
 from collections.abc import Mapping, Sequence
 from typing import Any
+from management_common.terminal_status import canonical_status_spelling
 
 
 def _json(value: Any) -> str:
@@ -157,7 +158,7 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
             outcome = {}
             if content.get("error") is not None:
                 outcome["error"] = content["error"]
-            if segment.get("status") in {"failed", "cancelled", "canceled"}:
+            if canonical_status_spelling(str(segment.get("status") or "")) in {"failed", "cancelled"}:
                 outcome["status"] = segment["status"]
             if outcome:
                 output = {"result": output, **outcome}

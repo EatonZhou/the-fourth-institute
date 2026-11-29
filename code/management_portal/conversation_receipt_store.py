@@ -20,8 +20,9 @@ Conversation event that causes it; table names carry their schema for
 connections bound to another one.
 """
 from __future__ import annotations
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 
-import os
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, Iterable
@@ -74,7 +75,7 @@ def _database(dsn, namespace):
 
 
 def database():
-    return _database(os.getenv('PORTAL_DATABASE_URL'), os.getenv('PORTAL_DATABASE_NAMESPACE'))
+    return _database(portal_database_url(), configuration().database_namespace)
 
 
 def actor_key(actor: object) -> str:

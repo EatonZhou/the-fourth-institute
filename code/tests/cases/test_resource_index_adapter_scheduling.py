@@ -1,3 +1,7 @@
+"""
+:module: resource.service
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -38,7 +42,7 @@ def test_wait_does_not_follow_later_refresh_batches(isolated_portal_case, monkey
     """刷新等待不被后到批次延长"""
     entered, release = threading.Event(), threading.Event()
     later, release_later, waiting = threading.Event(), threading.Event(), threading.Event()
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
 
     class Adapter:
         name = "resource_registry"
@@ -82,7 +86,7 @@ def test_wait_does_not_follow_later_refresh_batches(isolated_portal_case, monkey
 
 def test_short_change_burst_has_one_refresh(isolated_portal_case, monkeypatch):
     """密集资源变化合并为一次刷新"""
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
     class Adapter:
         name = "resource_registry"
         scans = 0
@@ -109,7 +113,7 @@ def test_background_adapters_refresh_serially_while_existing_records_remain_read
     """后台适配器串行刷新且旧索引记录持续可读"""
     entered, release = threading.Event(), threading.Event()
     articles_entered = threading.Event()
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
 
     class Knowledge:
         name = "project_knowledge"
@@ -157,7 +161,7 @@ def test_changes_during_a_scan_are_coalesced_and_committed_sequentially(
 ):
     """扫描期间多次变更合并后串行提交最新结果"""
     entered, release = threading.Event(), threading.Event()
-    monkeypatch.setattr(resource_index_refresh, "WATCH_FILESYSTEM", False)
+    configure_runtime(watch_filesystem=False)
 
     class Articles:
         name = "resource_registry"

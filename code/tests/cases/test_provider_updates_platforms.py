@@ -23,7 +23,7 @@ def isolated(tmp_path, monkeypatch):
 @pytest.fixture
 def windows(isolated, tmp_path, monkeypatch):
     """Simulate Windows service ownership over a private definition directory."""
-    from scripts import instance_services, portal_service_units as units, tfi_release_platform_windows as adapter
+    from management_common import instance_services, portal_service_units as units, tfi_release_platform_windows as adapter
     from tests.cases.provider_service_test_support import FakeControl
     directory = tmp_path / "service-units"
     directory.mkdir()
@@ -37,7 +37,7 @@ def windows(isolated, tmp_path, monkeypatch):
 
 def test_windows_activation_uses_the_instance_service_controller(isolated, monkeypatch):
     from management_portal.execution import provider_updates as updates
-    from scripts import instance_services
+    from management_common import instance_services
     controller = object()
     monkeypatch.setattr(updates, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(instance_services, "controller", lambda instance: controller

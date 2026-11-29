@@ -3,9 +3,10 @@
 :module: security.identity-access
 :importance: P1
 """
+from management_common.runtime_configuration import configuration
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 import hashlib
 import json
-import os
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -418,7 +419,7 @@ def test_setup_command_prints_the_link_once_and_reports_refusal(enrollment, monk
     """
     from scripts import portal_setup
     monkeypatch.setattr("management_portal.portal_access_control.get_portal_access_store", lambda: enrollment.access)
-    assert os.environ.get("PORTAL_DATABASE_URL"), "the enrollment store already runs on the test database"
+    assert configuration().database_url, "the enrollment store already runs on the test database"
     monkeypatch.setattr("sys.argv", ["portal_setup.py", "first-admin", "--username", "root", "--url", "https://portal.example/"])
     portal_setup.main()
     out = capsys.readouterr().out

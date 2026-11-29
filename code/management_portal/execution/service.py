@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration, configure_process
 
 import argparse
 import copy
@@ -804,7 +805,7 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
     def _revive_failed_units(self) -> None:
         """Windows user units have no service manager restarting a terminated
         supervisor (systemd Restart=, launchd KeepAlive); this pass does."""
-        from scripts import tfi_windows_user_services as services
+        from management_common import tfi_windows_user_services as services
 
         attempts: dict[str, tuple[int, float]] = {}
         while not self._closing.wait(services.REVIVE_INTERVAL_SECONDS):
@@ -1031,32 +1032,27 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument(
         "--max-concurrency",
         type=int,
-        default=int(os.getenv("PORTAL_EXECUTION_MAX_CONCURRENCY", "8")),
+        default=int(configuration().option('PORTAL_EXECUTION_MAX_CONCURRENCY')),
     )
     root.add_argument(
         "--dispatch-interval-min-seconds",
         type=float,
         default=float(
-            os.getenv(
-                "PORTAL_EXECUTION_DISPATCH_INTERVAL_MIN_SECONDS",
-                "2",
-            )
+            configuration().option('PORTAL_EXECUTION_DISPATCH_INTERVAL_MIN_SECONDS')
         ),
     )
     root.add_argument(
         "--dispatch-interval-max-seconds",
         type=float,
         default=float(
-            os.getenv(
-                "PORTAL_EXECUTION_DISPATCH_INTERVAL_MAX_SECONDS",
-                "6",
-            )
+            configuration().option('PORTAL_EXECUTION_DISPATCH_INTERVAL_MAX_SECONDS')
         ),
     )
     return root
 
 
 def main() -> int:
+    configure_process(component='execution')
     loaded_modules.track()
     args = parser().parse_args()
     from .service_lifecycle import ServiceLifecycle
@@ -1076,7 +1072,7 @@ def main() -> int:
         args.socket,
         scheduler,
         instance=load_instance().name,
-        build_id=os.getenv("PORTAL_BUILD_ID", ""),
+        build_id=configuration().build_id,
         agent_data=get_agent_data_store(),
     )
     return ServiceLifecycle(server).run()

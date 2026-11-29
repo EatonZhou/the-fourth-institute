@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import json
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Iterator
 
+from management_common.clock import utc_now as _now
 from .state_store import get_lineage_data_store
 from .lineage_primitives import now_iso as _now_iso
 
@@ -40,13 +42,7 @@ def _key(value: object) -> str:
 
 def _value(value: object) -> Any:
     try:
-        encoded = json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        encoded = canonical_json(value, allow_nan=False).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValueError("Graph State value 必须是 JSON 值") from exc
     if len(encoded) > MAX_VALUE_BYTES:
@@ -95,10 +91,6 @@ def _normalize(raw: object) -> dict[str, Any]:
     if receipts:
         result["expiration_observations"] = receipts
     return result
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _expiry_time(now: datetime, ttl_seconds: int) -> str:

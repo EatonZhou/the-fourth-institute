@@ -4,6 +4,7 @@
 :design: decision_d88306d0bd17
 :profiles: local.fixture
 :risk: no-external-side-effects"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 import hashlib
 import json
 import os
@@ -33,7 +34,7 @@ class ExamplePaths(unittest.TestCase):
                          ':lifecycle: retired'):
             self.assertFalse(obsolete in text, f'Seed Design still names removed interface: {obsolete}')
 
-    @patch.dict(os.environ, PORTAL_DATABASE_NAMESPACE="")
+    @configured_runtime(database_namespace='')
     def test_public_seed_bootstraps_current_lineage_schema(self):
         """Both installer choices must satisfy the domain startup contracts."""
         import psycopg

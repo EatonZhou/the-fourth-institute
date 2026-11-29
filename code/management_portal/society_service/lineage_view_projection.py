@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.principal import is_user_or_resident
 
 import json
@@ -79,7 +80,7 @@ def project_handoff_execution(view: dict[str, Any], actor: str) -> None:
         except (KeyError, PermissionError, OSError, ValueError):
             input_state = {}
         input_status = str(input_state.get("state") or "")
-        if input_status in {"completed", "failed", "cancelled"}:
+        if input_status in TERMINAL_STATUSES:
             execution["status"] = input_status
             execution["completed_at"] = str(input_state.get("updated_at") or "")
         edge["execution"] = execution

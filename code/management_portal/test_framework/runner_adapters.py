@@ -6,8 +6,10 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from functools import partial
 from typing import Any, Callable
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common import process_runtime
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service import SocietyServiceUnavailable
@@ -58,7 +60,7 @@ def _confirmed_terminal_input(resident_id: str, message_id: str) -> bool:
     except (InstructionError, SocietyServiceUnavailable, ResourceServiceUnavailable, KeyError, OSError):
         return False
     return (isinstance(state, dict) and state.get('message_id') == message_id
-            and state.get('state') in {'completed', 'failed', 'cancelled'})
+            and state.get('state') in TERMINAL_STATUSES)
 
 
 @dataclass(frozen=True)
@@ -207,9 +209,12 @@ class TauAdapter(RunnerAdapter):
         self.assignments = assignments or TauResidentAssignments(
             config.storage_state.parent / "tau-residents.json"
         )
-        self.verify_target = verify_target or DevTargetVerifier(
-            registry_path=config.deployment_registry
-        ).verify
+        if verify_target is None:
+            verifier = DevTargetVerifier(registry_path=config.deployment_registry)
+            self.verify_target = verifier.verify
+            self.observe_target = partial(verifier.verify, require_expected_build=False)
+        else:
+            self.verify_target = self.observe_target = verify_target
 
     @staticmethod
     def cleanup_ready(*, run_dir: Path) -> bool:
@@ -371,12 +376,13 @@ class _TauCaseRun:
             return self._abort(exc)
         return self._report(result)
 
-    def verify_ready_target(self) -> VerifiedDevTarget:
+    def verify_ready_target(self, *, observe_running_build: bool = False) -> VerifiedDevTarget:
         waiting = False
         build_wait_started = None
+        verify = self.adapter.observe_target if observe_running_build else self.adapter.verify_target
         while True:
             try:
-                return self.adapter.verify_target(self.adapter.config.storage_state)
+                return verify(self.adapter.config.storage_state)
             except DevTargetError as exc:
                 build_mismatch = isinstance(exc, DevBuildMismatch)
                 if self.cancelled() or (not build_mismatch and not exc.temporarily_unavailable):
@@ -788,7 +794,7 @@ class _TauCaseRun:
                 TAU_ACTOR,
                 submitted["message_id"],
             )
-            while state.get("state") not in {"completed", "failed", "cancelled"}:
+            while state.get("state") not in TERMINAL_STATUSES:
                 time.sleep(1.0)
                 state = self._read_input_state()
             self.save_checkpoint(submitted, safe=True)
@@ -886,7 +892,7 @@ class _TauCaseRun:
     def _postflight(self, parsed: dict[str, Any]) -> dict[str, Any]:
         """Record target observations; a transient interruption is not a product issue."""
         try:
-            completed_target = self.verify_ready_target()
+            completed_target = self.verify_ready_target(observe_running_build=True)
             observation = completed_target.result_details()
             baseline = self.original_target or self.target
             observation["build_changed"] = (completed_target.actual_build_id != self.original_target.actual_build_id

@@ -1,4 +1,8 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 
 
 from management_portal.society_service import business_fact_views
@@ -529,7 +533,7 @@ def test_query_exposes_all_private_resources_to_resident_contracts(subtests, iso
         adapter = FakeAdapter('paper', [])
         adapter.error = RuntimeError('broken source')
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter])
         try:
             assert layer.wait(['paper'], timeout=1) is False
@@ -540,7 +544,7 @@ def test_query_exposes_all_private_resources_to_resident_contracts(subtests, iso
         record = _record('paper_0123456789ab', 'paper', adapter='paper')
         adapter = FakeAdapter('paper', [record])
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter])
         try:
             assert layer.wait(timeout=1)
@@ -557,7 +561,7 @@ def test_query_exposes_all_private_resources_to_resident_contracts(subtests, iso
         record = _record('paper_0123456789ab', 'paper', adapter='paper')
         adapter = FakeAdapter('paper', [record])
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter], reconcile_seconds=0.05)
         try:
             assert layer.wait(timeout=1)
@@ -879,7 +883,7 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
         adapter = FakeAdapter('paper', [record], fingerprint='existing')
         store = backend.IndexStore()
         store.publish_snapshot('paper', [record], {'fingerprint': 'existing'})
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter], reconcile_seconds=60)
         try:
             time.sleep(0.1)
@@ -891,7 +895,7 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
         adapter = FakeAdapter('paper', [record], fingerprint='changed')
         store = backend.IndexStore()
         store.publish_snapshot('paper', [record], {'fingerprint': 'existing'})
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter], reconcile_seconds=60)
         try:
             assert layer.wait(timeout=1)
@@ -903,7 +907,7 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
         adapter = FakeAdapter('paper', [])
         adapter.error = RuntimeError('broken source')
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             runtime = backend.ResourceIndexRuntime(store=store, adapters=[adapter], adapter_layer_factory=resource_index_refresh.AdapterLayer)
         try:
             with pytest.raises(ResourceServiceUnavailable, match='resource projection unavailable: paper'):
@@ -922,7 +926,7 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
         skill = FakeAdapter('skill', [_record(skill_id, 'skill', adapter='skill')])
         project = FakeAdapter('project', [])
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             runtime = backend.ResourceIndexRuntime(store=store, adapters=[paper, skill, project], adapter_layer_factory=resource_index_refresh.AdapterLayer)
         try:
             assert runtime.status()['resource_types'] == ['paper', 'project', 'skill']
@@ -1235,7 +1239,7 @@ def test_reconcile_recovers_a_missed_change_while_other_adapters_stay_busy(isola
         busy = FakeAdapter('paper', [_record('paper_0123456789ab', 'paper', adapter='paper')])
         missed = FakeAdapter('skill', [_record('skill_0123456789ab', 'skill', adapter='skill')])
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [busy, missed], reconcile_seconds=0.05)
         stop = threading.Event()
 
@@ -1270,7 +1274,7 @@ def test_a_slow_or_long_queued_index_refresh_is_reported_with_its_adapter(isolat
         adapter = FakeAdapter('paper', [])
         adapter.error = RuntimeError('broken source')
         store = backend.IndexStore()
-        with mock.patch.object(resource_index_refresh, 'WATCH_FILESYSTEM', False):
+        with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter], reconcile_seconds=60)
         try:
             layer.wait(['paper'], timeout=1)

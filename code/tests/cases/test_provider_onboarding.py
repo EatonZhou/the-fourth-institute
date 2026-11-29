@@ -73,7 +73,7 @@ def test_a_broken_codex_on_path_is_left_alone_while_portal_prepares_its_own(monk
     """
     from management_common import site_config
     from management_portal import business_tasks
-    from management_portal.execution import account_login
+    from management_portal.execution import account_login, provider_candidate
     monkeypatch.setattr(site_config, "read_site_config", lambda: {})
     monkeypatch.setattr(updates, "RUNTIMES", tmp_path / "runtimes")
     monkeypatch.setattr(updates, "provider_entry", lambda key: updates.RUNTIMES / "codex")
@@ -95,6 +95,9 @@ def test_a_broken_codex_on_path_is_left_alone_while_portal_prepares_its_own(monk
 
     monkeypatch.setattr(updates.CodexRuntime, "available", lambda self: ("1.2.3",))
     monkeypatch.setattr(updates.CodexRuntime, "stage", stage)
+    validated = []
+    monkeypatch.setattr(provider_candidate, "validate",
+                        lambda provider, root, active: validated.append((provider, root, active)))
     monkeypatch.setattr(updates.CodexRuntime, "services", property(lambda self: ()))
     monkeypatch.setattr(updates, "runtimes", lambda: {"codex": updates.CodexRuntime()})
     monkeypatch.setattr(updates, "_active_executions", lambda provider: 0)
@@ -106,8 +109,10 @@ def test_a_broken_codex_on_path_is_left_alone_while_portal_prepares_its_own(monk
         updates.prepare_runtime("codex")
     finally:
         system.chmod(0o755)
-    assert updates.preparation_status("codex")["status"] == "ready"
+    receipt = updates.preparation_status("codex")
+    assert receipt["status"] == "ready", receipt
     managed = updates.RUNTIMES / "codex"
+    assert validated == [("codex", updates.RUNTIMES / "codex-cli-1.2.3", managed)]
     assert managed.resolve() == updates.CodexRuntime().link_target(updates.RUNTIMES / "codex-cli-1.2.3")
     assert updates.CodexRuntime().link() == managed
     assert account_login.provider_binary("codex") == str(managed)
@@ -194,7 +199,7 @@ def test_check_uses_normal_execution_owner(monkeypatch, tmp_path, provider):
         from management_portal.ai_provider_registry import shared_ai_provider_registry
         monkeypatch.setattr(shared_ai_provider_registry, "get", lambda _: {"kind": "openai"})
     if provider == "claude":
-        from scripts import portal_service_units
+        from management_common import portal_service_units
         monkeypatch.setattr(portal_service_units, "start_claude_service", lambda: None)
         monkeypatch.setattr(setup, "_started_claude_catalog", lambda _: {"models": ["model"]})
     monkeypatch.setattr(setup, "account", lambda _: account)

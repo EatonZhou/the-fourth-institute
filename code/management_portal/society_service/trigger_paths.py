@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import time
+from management_common.clock import utc_now_iso_millis as now
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import decode_times, iso_time
 from management_common.json_columns import json_value
 from copy import deepcopy
@@ -29,10 +31,6 @@ def data_store():
     from .state_store import get_lineage_data_store
     get_agent_data_store()
     return get_lineage_data_store()
-
-
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def execution_cause(resident_id: str, message_id: str) -> dict[str, str]:
@@ -587,7 +585,7 @@ def effect_finished(lineage_id: str, activation_key: str) -> dict[str, Any] | No
     with data_store().database.read_current() as connection:
         row = connection.execute("SELECT s.* FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
                                  "WHERE p.lineage_id=%s AND s.kind='effect' AND s.activation_key=%s "
-                                 "AND s.status IN ('completed','failed','cancelled')", (lineage_id, activation_key)).fetchone()
+                                 f"AND s.status IN {TERMINAL_STATUS_SQL}", (lineage_id, activation_key)).fetchone()
     if row is None:
         return None
     result = json_value(row["result_json"])

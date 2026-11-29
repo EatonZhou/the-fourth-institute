@@ -17,6 +17,7 @@ persisted values, so their formats are part of the runtime contract.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json, canonical_json_digest
 import hashlib
 import json
 import math
@@ -560,8 +561,7 @@ def _state_cell(scan: Scan, source: Source) -> ObservedValue | None:
     key = str(source.config.get("key") or "")
     cells = snapshot.get("cells") if isinstance(snapshot.get("cells"), dict) else {}
     if key in cells:
-        encoded = json.dumps(cells[key], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        value = "present:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:32]
+        value = "present:" + canonical_json_digest(cells[key])[:32]
     else:
         value = "absent"
     expiration = snapshot.get("expiration_observations", {}).get(key)
@@ -643,11 +643,8 @@ def _state_condition_met(scan: Scan, source: Source) -> None:
         existed=state_key in cells, value=cells.get(state_key),
         operator=operator, expected_value=expected_value,
     )
-    identity = json.dumps(
-        {"key": state_key, "operator": operator, "expected_value": expected_value,
-         "fire_on_initial_match": fire_on_initial_match},
-        ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"),
-    )
+    identity = canonical_json({"key": state_key, "operator": operator, "expected_value": expected_value,
+         "fire_on_initial_match": fire_on_initial_match}, allow_nan=False)
     locator = _locator("graph_state_condition_locator_", identity)
     condition = scan.edge(source, locator=locator, matched=matched, fire_on_initial_match=fire_on_initial_match)
     if condition is None:

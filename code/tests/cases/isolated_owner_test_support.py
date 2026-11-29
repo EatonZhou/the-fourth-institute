@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 
 import http.client
 import json
@@ -92,7 +93,7 @@ class PortalOwnerHTTP:
         authority = PortalSessionAuthority(signing_key, access_store=access)
         monkeypatch.setattr(web_accounts, "_session_authority", lambda: authority)
         monkeypatch.setattr(web_accounts, "_PORTAL_ACCESS", access)
-        monkeypatch.setattr(web_accounts, "_PORTAL_ALLOWED_USERS", {self.actor})
+        configure_option("PORTAL_ALLOWED_USERS", ",".join({self.actor}))
         monkeypatch.setattr(portal_ui_state, "_STORE", self.store)
         self.token = authority.issue(self.actor, max_age=3600)
         owner = self

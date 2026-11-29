@@ -1,3 +1,4 @@
+from tests.cases.runtime_configuration_support import configure_option
 """Temporal summary ownership, budget and per-input consolidation.
 
 :module: resident.identity
@@ -15,8 +16,8 @@ from management_portal.society_service.resident_context.evidence import characte
 
 def test_concurrent_consolidations_keep_recent_and_unseen_input(setup_work, monkeypatch):
     """并发归纳只确认共同读取的轮次，保留新的近期事实与待归纳输入。"""
-    monkeypatch.setenv("PORTAL_SUMMARY_PHASE_ROUNDS", "1")
-    monkeypatch.setenv("PORTAL_SUMMARY_LONG_TERM_ROUNDS", "2")
+    configure_option('PORTAL_SUMMARY_PHASE_ROUNDS', '1')
+    configure_option('PORTAL_SUMMARY_LONG_TERM_ROUNDS', '2')
     context, roles, *_ = setup_work
     first = work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     steward = roles["steward"][0]
@@ -55,7 +56,7 @@ def test_only_own_steward_can_consolidate_and_facades_keep_their_owner(setup_wor
 
 
 def test_summary_total_limit_counts_all_fields_and_layers_atomically(setup_work, monkeypatch):
-    monkeypatch.delenv("PORTAL_SUMMARY_TOTAL_CHARS", raising=False)
+    configure_option('PORTAL_SUMMARY_TOTAL_CHARS', None)
     context, roles, *_ = setup_work
     large = {"current_focus": "字" * 2500, "recent_results": ["字" * 2500]}
     assert validate_summary(large)["recent_results"] == large["recent_results"]
@@ -102,7 +103,7 @@ def test_unresolved_items_survive_even_when_agent_omits_them_and_close_explicitl
 
 
 def test_total_limit_includes_automatically_retained_unresolved_items(monkeypatch):
-    monkeypatch.delenv("PORTAL_SUMMARY_TOTAL_CHARS", raising=False)
+    configure_option('PORTAL_SUMMARY_TOTAL_CHARS', None)
     previous, state = layers.initial({})
     previous["phase"] = {"active_threads": ["待办"]}
     with pytest.raises(ValueError, match="5000"):
@@ -116,8 +117,8 @@ def test_total_limit_includes_automatically_retained_unresolved_items(monkeypatc
 
 def test_quantity_watermarks_and_maintenance_do_not_self_trigger(setup_work, monkeypatch):
     """归纳只按新覆盖轮次与容量到期，维护轮次和时间流逝都不触发"""
-    monkeypatch.setenv("PORTAL_SUMMARY_PHASE_ROUNDS", "2")
-    monkeypatch.setenv("PORTAL_SUMMARY_LONG_TERM_ROUNDS", "3")
+    configure_option('PORTAL_SUMMARY_PHASE_ROUNDS', '2')
+    configure_option('PORTAL_SUMMARY_LONG_TERM_ROUNDS', '3')
     context, roles, records, states, refs, *_ = setup_work
     first = work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     assert not first["consolidation"]["due"]
@@ -168,7 +169,7 @@ def test_legacy_oversized_is_readable_then_condensed_without_replaying_history(s
 
 
 def test_overview_contains_only_actionable_ids_and_deduplicated_notification(setup_work, monkeypatch):
-    monkeypatch.setenv("PORTAL_SUMMARY_PHASE_ROUNDS", "1")
+    configure_option('PORTAL_SUMMARY_PHASE_ROUNDS', '1')
     _, roles, *_ = setup_work
     work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     first = work.get_facade_summary_inputs(C, C, overview_only=True)
@@ -185,7 +186,7 @@ def test_overview_contains_only_actionable_ids_and_deduplicated_notification(set
 
 
 def test_family_summary_effect_delivers_the_same_overview_notice(setup_work, monkeypatch):
-    monkeypatch.setenv("PORTAL_SUMMARY_PHASE_ROUNDS", "1")
+    configure_option('PORTAL_SUMMARY_PHASE_ROUNDS', '1')
     work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     _, roles, *_ = setup_work
     steward = roles["steward"][0]
@@ -207,7 +208,7 @@ def test_personal_family_due_without_enabling_hourly_facade_summary(setup_work, 
     _, roles, *_ = setup_work
     monkeypatch.setattr(work, "_family", lambda record: ({"title": "个人", "goal": "", "personal_ama_id": "ama"}, roles))
     assert not work.get_facade_summary_inputs(C, C, overview_only=True)["needs_update"]
-    monkeypatch.setenv("PORTAL_SUMMARY_PHASE_ROUNDS", "1")
+    configure_option('PORTAL_SUMMARY_PHASE_ROUNDS', '1')
     work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     view = work.get_facade_summary_inputs(C, C, overview_only=True)
     assert view["needs_update"] and not view["facade_needs_update"]

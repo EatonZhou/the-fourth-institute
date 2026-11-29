@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Mapping
+from management_common.terminal_status import canonical_status_spelling
 
 
 def _blocks(value: object) -> list[str]:
@@ -57,7 +58,7 @@ def provider_reasoning(event: Mapping[str, Any]) -> ProviderReasoning | None:
         "reasoning", "thinking", "redacted_thinking",
     }:
         return None
-    if item.get("status") in {"in_progress", "incomplete", "failed", "cancelled"}:
+    if canonical_status_spelling(str(item.get("status") or "")) in {"in_progress", "incomplete", "failed", "cancelled"}:
         return None
     native_content = None
     item_id = str(item.get("id") or item.get("update_id") or "")

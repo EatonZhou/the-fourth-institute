@@ -50,7 +50,7 @@ from management_common.filesystem_paths import filesystem_path  # noqa: E402
 from management_common.installation_progress import report  # noqa: E402
 from management_common.instance_manifest import AREAS, FIXED_DIRECTORIES, SCHEMA, load, validate  # noqa: E402
 from management_common.native_output import run_native_capture, run_utf8_capture  # noqa: E402
-from scripts import instance_services  # noqa: E402
+from management_common import instance_services  # noqa: E402
 
 # Probes address this host's loopback only; system proxies must never route them.
 _LOCAL_HTTP = build_opener(ProxyHandler({}))

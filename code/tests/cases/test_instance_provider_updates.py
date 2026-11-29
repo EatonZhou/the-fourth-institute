@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import PropertyMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "code"))
-from scripts import portal_service_units as units
+from management_common import portal_service_units as units
 from management_portal.execution import provider_updates as updates
 
 
@@ -31,7 +31,7 @@ class InstanceProviderUpdateTests(unittest.TestCase):
         runtimes.start()
         self.addCleanup(runtimes.stop)
         from tests.cases.instance_test_support import write_instance
-        from scripts import tfi_release_platform_linux as linux
+        from management_common import tfi_release_platform_linux as linux
         code = self.root / 'checkout/code'
         root = write_instance(self.root / 'instance', code=code)
         source = patch.object(units, 'SOURCE_ROOT', code)
@@ -52,8 +52,8 @@ class InstanceProviderUpdateTests(unittest.TestCase):
         self.addCleanup(directory.stop)
         self.context = {'root': root}
         # Definition checks query the service manager through the same guarded runner.
-        from scripts import instance_services
-        from scripts.portal_service_control import ServiceControl
+        from management_common import instance_services
+        from management_common.portal_service_control import ServiceControl
         control = patch.object(instance_services, 'controller', return_value=ServiceControl(
             platform='linux', runner=lambda *arguments, check=True: units._run(*arguments, check=check)))
         control.start()

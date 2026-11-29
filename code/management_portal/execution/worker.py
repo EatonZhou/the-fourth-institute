@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import logging
 import os
@@ -572,18 +573,15 @@ class ExecutionWorkerDaemon:
             instance_name()
         )
         self.build_id = (
-            os.getenv("PORTAL_BUILD_ID", "development").strip()
+            (configuration().build_id or 'development').strip()
             or "development"
         )
         self.worker_id = (
-            os.getenv(
-                "PORTAL_EXECUTION_WORKER_ID",
-                f"{self.instance}:execution-worker",
-            ).strip()
+            configuration().option('PORTAL_EXECUTION_WORKER_ID').strip()
             or f"{self.instance}:execution-worker"
         )
         self._configured_max_parallel = int(
-            os.getenv("PORTAL_EXECUTION_WORKER_PARALLELISM", "0")
+            configuration().option('PORTAL_EXECUTION_WORKER_PARALLELISM')
         )
         self.max_parallel = max(1, self._configured_max_parallel)
         self._stopping = threading.Event()
@@ -595,12 +593,7 @@ class ExecutionWorkerDaemon:
             shutdown_requested=self._stopping.is_set,
         )
         self.health_path = Path(
-            os.getenv(
-                "PORTAL_EXECUTION_WORKER_HEALTH_PATH",
-                (
-                    f'{instance_runtime_root()}/{self.instance}/execution-worker-health.json'
-                ),
-            )
+            configuration().option('PORTAL_EXECUTION_WORKER_HEALTH_PATH')
         )
         self._active: dict[str, dict[str, Any]] = {}
         self._active_lock = threading.RLock()
@@ -610,10 +603,7 @@ class ExecutionWorkerDaemon:
         self.drain_timeout = max(
             1.0,
             float(
-                os.getenv(
-                    "PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS",
-                    "180",
-                )
+                configuration().option('PORTAL_EXECUTION_WORKER_DRAIN_TIMEOUT_SECONDS')
                 or 180
             ),
         )
@@ -828,7 +818,7 @@ class ExecutionWorkerDaemon:
                 int(scheduler_health.get("total_capacity") or 1),
             )
         initial_state = str(
-            os.environ["PORTAL_EXECUTION_WORKER_INITIAL_STATE"]
+            configuration().option('PORTAL_EXECUTION_WORKER_INITIAL_STATE')
             or "active"
         ).strip()
         self.worker.register(initial_state)
@@ -904,7 +894,7 @@ def main() -> int:
     try:
         return ExecutionWorkerDaemon().run()
     except Exception:
-        if os.getenv("PORTAL_EXECUTION_WORKER_FATAL_MODE") == "silent":
+        if configuration().option('PORTAL_EXECUTION_WORKER_FATAL_MODE') == "silent":
             return 1
         raise
 

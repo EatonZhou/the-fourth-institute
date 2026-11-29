@@ -5,12 +5,13 @@ keeps its account route.
 :importance: P2
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 from tests.cases.execution_test_support import run_worker_once
 
-import os
 from tests.cases.database_test_support import connect
-from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -157,10 +158,7 @@ def test_session_manager_rejects_backend_session_replacement_contracts(tmp_path,
     with subtests.test(contract='test_scheduler_reports_local_column_errors_without_rewriting_storage'), isolated_portal_case() as case_path:
         tmp_path = case_path
         with monkeypatch.context() as isolated:
-            isolated.setenv(
-                "PORTAL_DATABASE_NAMESPACE",
-                f"{os.environ['PORTAL_DATABASE_NAMESPACE'][:32]}_ec",
-            )
+            configure_runtime(database_namespace=f'{configuration().database_namespace[:32]}_ec')
             database = portal_database(schema="execution_runtime")
             with connect(database) as connection:
                 connection.execute(

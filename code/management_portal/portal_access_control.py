@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from management_common.clock import utc_now_offset_seconds as _now_iso
 from . import access_audit_store
 from .identity_store import IdentityState
 
@@ -9,7 +10,6 @@ import hmac
 import os
 import re
 import threading
-from datetime import datetime, timezone
 from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
@@ -34,10 +34,6 @@ def is_active_user_or_resident(actor: object) -> bool:
     """
     identity = str(actor or "").strip()
     return bool(identity) and get_portal_access_store().is_active(identity) and is_user_or_resident(identity)
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _normalize_user(username: str, value: object) -> dict[str, Any]:
@@ -530,4 +526,3 @@ _ACCESS_STORE = PortalAccessStore()
 
 def get_portal_access_store() -> PortalAccessStore:
     return _ACCESS_STORE
-

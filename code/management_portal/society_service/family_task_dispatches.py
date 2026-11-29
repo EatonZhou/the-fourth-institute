@@ -6,6 +6,7 @@ execution state remain owned by Resident intake; this is not a work queue.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import copy
 import json
 import re
@@ -193,7 +194,7 @@ def accepted_receipt(facade_id, target_id, trigger, message_id, *, family_id, fa
     expected_facts.update(facade=facade_id, lineage_id=facade["lineage_id"], family_id=family_id)
     expected = {"facade": facade_id, "target": target_id, "trigger": trigger,
                 "facts": expected_facts, "business_ref": f"duty/family-{trigger}"}
-    if json.dumps(intent["request"], sort_keys=True) != json.dumps(expected, sort_keys=True):
+    if canonical_json(intent["request"], ensure_ascii=True, compact=False) != canonical_json(expected, ensure_ascii=True, compact=False):
         from .resident_message_contract import MessageIdentityConflict
         raise MessageIdentityConflict("Family task receipt refers to a different request")
     repository = resident_conversation_stream.get_repository()
@@ -394,9 +395,7 @@ def deliver(facade, target, trigger, facts, actor, *, business_ref, message_id="
         if intent is not None:
             # Python considers 1 == True. JSON requests must retain their
             # types while ignoring only object-key ordering.
-            if json.dumps(intent["request"], sort_keys=True, separators=(",", ":")) != json.dumps(
-                request, sort_keys=True, separators=(",", ":"),
-            ):
+            if canonical_json(intent["request"], ensure_ascii=True) != canonical_json(request, ensure_ascii=True):
                 raise resident_message_contract.MessageIdentityConflict("Family task message_id refers to a different request")
         else:
             prior = repository.message(target_id, mid)

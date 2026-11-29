@@ -7,9 +7,11 @@ code-owned Codex entry, its Node runtime and the registered account ID.
 :profiles: local.fixture
 :risk: no-external-side-effects
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import os
-from pathlib import Path
 import plistlib
 import subprocess
 import sys
@@ -17,7 +19,7 @@ import time
 
 import pytest
 
-from scripts import tfi_release_platform_macos as adapter
+from management_common import tfi_release_platform_macos as adapter
 
 COMPONENT = "codex-app-server@one"
 
@@ -50,7 +52,7 @@ def account(tmp_path, monkeypatch):
     import shlex
     (root / "secrets/postgres.env").write_text(
         "PORTAL_DATABASE_URL=" + shlex.quote(portal_database_url()) + "\n"
-        + "PORTAL_DATABASE_NAMESPACE=" + shlex.quote(os.environ["PORTAL_DATABASE_NAMESPACE"]) + "\n")
+        + "PORTAL_DATABASE_NAMESPACE=" + shlex.quote(configuration().database_namespace) + "\n")
     monkeypatch.setenv("PATH", os.defpath)
     monkeypatch.setenv("CODEX_HOME", "/another/account/must-not-inherit")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key-must-not-be-in-definitions")

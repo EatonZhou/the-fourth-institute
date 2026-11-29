@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from scripts.instance_service_definitions import render, missing_launchers
+from management_common.instance_service_definitions import render, missing_launchers
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ def plan(instance, *, obsolete_units=(), renamed_units=None) -> list[Replacement
     missing = missing_launchers(instance)
     if missing:
         raise ValueError('Complete component launchers before conversion: ' + ', '.join(missing))
-    from scripts import tfi_release_platform_linux as adapter
+    from management_common import tfi_release_platform_linux as adapter
     directory = adapter.unit_directory()
     if directory != directory.resolve():
         raise ValueError('User unit directory is redirected')

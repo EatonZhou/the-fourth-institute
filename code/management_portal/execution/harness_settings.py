@@ -10,6 +10,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from management_common.text_values import stripped_text
 from .harness import DEFAULT_ENABLED_AGENT_HARNESS_FEATURE_IDS, HARNESS_FEATURES, HARNESS_TIMING_AFTER_TOOL_BATCH, HARNESS_TIMING_BEFORE_TURN
 from .harness_early_compaction import (
     EARLY_CONTEXT_COMPACTION_FEATURE_ID,
@@ -288,7 +289,7 @@ def boolean_setting(value: object, *, default: bool = True) -> bool:
 
 
 def _clean_harness_feature_id(value: object) -> str:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text or len(text) > 80:
         return ""
     return text if all(ch.isalnum() or ch in "._-" for ch in text) else ""

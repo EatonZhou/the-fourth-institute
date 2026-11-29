@@ -2,6 +2,9 @@
 :module: lineage.hatg
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import copy
 import socket
@@ -18,7 +21,7 @@ from tests.cases.isa_test_support import isolated_instruction_store, run  # noqa
 
 @pytest.fixture
 def projection_fixture(isolated_instruction_store, isolate_portal_databases, tmp_path, monkeypatch):
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_PROCESS", "0")
+    configure_runtime(component='society' if str('0') == '1' else '')
     monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
 
     def reject(*args, **kwargs):

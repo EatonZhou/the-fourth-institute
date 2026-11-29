@@ -1,6 +1,7 @@
 """RunScript domain: validation, authorization, atomic admission and observation."""
 from __future__ import annotations
 
+from management_common.clock import utc_now_offset_auto as now
 from management_common.principal import is_user_or_resident
 from management_common.instance_manifest import load
 from management_common import process_runtime
@@ -11,7 +12,7 @@ import base64
 from copy import deepcopy
 from contextlib import ExitStack
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -23,17 +24,11 @@ import time
 
 from . import runtime, store
 from .runner import atomic_json
-from scripts.portal_background_jobs import launch_job
-from scripts import portal_background_jobs
+from management_common.portal_background_jobs import launch_job
+from management_common import portal_background_jobs
 
 ACTIVATION = ContextVar('script_run_activation', default={})
 TERMINAL = frozenset({'succeeded', 'failed', 'timed_out', 'cancelled', 'lost'})
-
-
-def now():
-    return datetime.now(timezone.utc).isoformat()
-
-
 
 
 def _validate(arguments):

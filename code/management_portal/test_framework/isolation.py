@@ -19,7 +19,7 @@ def credential_paths(home: Path | None = None) -> list[Path]:
     """Only paths, never credential contents; include real targets of symlinks."""
     from management_common.host_instances import user_home
 
-    from scripts import portal_release
+    from management_common import portal_release
 
     home = home or Path.home()
     paths = [home / p for p in (

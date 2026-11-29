@@ -1,3 +1,6 @@
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from unittest import mock
 from types import SimpleNamespace
 
@@ -7,7 +10,7 @@ from management_portal.workbench_projections import service, store as storage
 
 
 def bind_resource_service(store, root, monkeypatch):
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_PROCESS", "1")
+    configure_runtime(component='resource' if str('1') == '1' else '')
     resources = ResourceService(index_provider=mock.Mock())
     monkeypatch.setattr(resources, "notify_source_changed", mock.Mock(return_value={}))
     monkeypatch.setattr(storage, "Store", lambda: store)

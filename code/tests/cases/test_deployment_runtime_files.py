@@ -5,9 +5,11 @@
 :profiles: local.fixture
 :risk: no-external-side-effects
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import os
 import stat
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -27,7 +29,7 @@ def paired(tmp_path, monkeypatch):
 def test_a_web_process_serves_its_own_deployments_socket(paired, monkeypatch, deployment):
     """Web 进程的指令 socket 在自己部署的运行目录中，不取自环境变量"""
     from management_portal.hatg.socket_rpc import web_service_socket
-    monkeypatch.setenv("PORTAL_DEPLOYMENT", deployment)
+    configure_runtime(web_deployment=deployment)
     monkeypatch.setenv("PORTAL_WEB_SERVICE_SOCKET", str(paired.root / "elsewhere.sock"))
     assert web_service_socket() == paired.root / "runtime/deployments" / deployment / "web-service.sock"
 
@@ -35,7 +37,7 @@ def test_a_web_process_serves_its_own_deployments_socket(paired, monkeypatch, de
 def test_shared_services_reach_the_web_that_runs_their_code(tmp_path, monkeypatch):
     """共享服务没有部署名，找有 Dev 时的 Dev Web，否则 Release Web"""
     from management_portal.hatg.socket_rpc import web_service_socket
-    monkeypatch.delenv("PORTAL_DEPLOYMENT", raising=False)
+    configure_runtime(web_deployment='')
     pair = select_instance(monkeypatch, tmp_path / "pair", dev=True)
     assert web_service_socket() == pair.root / "runtime/deployments/dev/web-service.sock"
     single = select_instance(monkeypatch, tmp_path / "single")
@@ -66,12 +68,13 @@ def test_the_two_deployments_have_separate_operation_locks(paired):
 
 def test_restart_requests_name_the_deployment(paired):
     """RestartPortal 与 request-restart 的参数是 deployment，只接受 dev 与 release"""
-    from scripts import tfi_development_runtime as paired_runtime
-    with patch.object(paired_runtime, "management_env", return_value={}), \
+    from management_common import paired_services as paired_runtime
+    (paired.root / "runtime").mkdir(exist_ok=True)
+    with patch.object(paired_runtime, "supervisor_environment", return_value={}), \
             patch.object(paired_runtime, "runtime_python", return_value=Path("/python")), \
-            patch.object(paired_runtime.subprocess, "run") as run:
+            patch.object(paired_runtime.instance_services.adapter(), "launch_control_job") as launch:
         result = paired_runtime.request_restart(paired.root, "dev", ["web"])
-    command = run.call_args.args[0]
+    command = launch.call_args.args[2]
     assert command[command.index("--deployment") + 1] == "dev" and "--instance" not in command
     assert result["deployment"] == "dev" and "instance" not in result
     with pytest.raises(ValueError, match="Unknown Web deployment"):
@@ -113,8 +116,7 @@ def test_the_preference_cookie_is_named_for_the_deployment():
 def test_health_and_setup_status_name_instance_and_deployment(paired, monkeypatch):
     """健康检查报告实例名（站点）和部署名（Dev 或 Release），两者分开"""
     from management_portal import http_instance, http_overview
-    monkeypatch.setattr(http_instance, "_PORTAL_DEPLOYMENT", "dev")
-    monkeypatch.setattr(http_instance, "_PORTAL_INSTANCE_NAME", "fixture")
+    configure_runtime(web_deployment="dev")
     with patch.dict(os.environ, {}):
         payload = http_overview._portal_health_payload()
     assert payload["deployment"] == "dev" and payload["instance"] == "fixture"

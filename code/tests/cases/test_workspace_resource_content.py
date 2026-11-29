@@ -1,7 +1,13 @@
 """
 :importance: P1
 :aspects: functional, behavior
+
+
+:module: resource.service
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import copy
 import hashlib
 import json
@@ -557,8 +563,8 @@ def resource_http(workspace, tmp_path, monkeypatch):
     key = tmp_path / "test-rpc.key"
     key.write_bytes(b"isolated-workspace-content-test-signing-key")
     key.chmod(0o600)
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_PROCESS", "1")
-    monkeypatch.setenv("PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE", str(key))
+    configure_runtime(component='resource' if str('1') == '1' else '')
+    configure_runtime(signing_key_path=Path(str(key)))
     monkeypatch.setattr(workspace.service, "status", lambda: {"resource_count": 1})
     rpc = ResourceServiceServer(tmp_path / "resource.sock", service=workspace.service, publisher=mock.Mock())
     worker = threading.Thread(target=rpc.serve_forever, daemon=True)

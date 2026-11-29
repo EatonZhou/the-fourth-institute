@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import calendar
 import hashlib
-import json
 import secrets
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Mapping
@@ -143,12 +143,7 @@ def fingerprint(config: Mapping[str, Any]) -> str:
     # generation when this field is introduced.
     if not normalized["jitter_seconds"]:
         normalized.pop("jitter_seconds")
-    encoded = json.dumps(
-        normalized,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
+    encoded = canonical_json(normalized).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 

@@ -1,5 +1,6 @@
 """DSH process lifecycle at the Provider boundary. No Portal database access."""
 from __future__ import annotations
+from management_common.canonical_json import canonical_json_digest
 from management_common.portal_paths import path as portal_path
 from management_common.code_environment import provider_entry
 from management_portal.execution.provider_session_features import MARKER as SESSION_CONTROLS
@@ -86,7 +87,7 @@ def _environment_digest(params) -> str:
     fingerprint = (params.get("mcp_projection") or {}).get("fingerprint")
     if fingerprint:
         identity = [identity, fingerprint]
-    return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return canonical_json_digest(identity, compact=False)
 
 
 def _mcp_patch(servers, module, env):

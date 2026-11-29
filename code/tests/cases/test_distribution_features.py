@@ -1,6 +1,11 @@
-"""Release defaults preserve intent, native switches, and local choices on retry."""
+"""Release defaults preserve intent, native switches, and local choices on retry.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
-import os
 from types import SimpleNamespace
 
 import psycopg
@@ -27,7 +32,7 @@ def test_copied_execution_owner_respects_omission_and_local_switches(tmp_path, i
     execution_feature_slice(tmp_path, included)
     namespace = {'__name__': 'copied_execution_settings'}
     exec(compile(target.read_text(), str(target), 'exec'), namespace)
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True, row_factory=dict_row) as connection:
+    with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as connection:
         try:
             settings = namespace['ExecutionSettings'](_TargetDatabase(connection, 'distribution_execution_test'))
             # Permission code and its native switch survive every optional slice.
@@ -165,7 +170,7 @@ def test_initialization_reports_only_ready_open_native_timer_sources(tmp_path, e
               'event_sources': [{'lineage_id': 'lineage_222222222222', 'source_id': 'event_source_222222222222'}]}
     manifest = {'feature_resolution': {'valid': True, 'initialization': {'actions': [action]}}}
     instance = load(write_instance(tmp_path / 'instance'))
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True, row_factory=dict_row) as c:
+    with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as c:
         c.execute('CREATE SCHEMA lineage')
         c.execute('CREATE TABLE lineage.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
         c.execute('CREATE TABLE lineage.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
@@ -197,7 +202,7 @@ def test_target_initialization_and_retry_preserve_local_values(tmp_path):
     manifest = {'feature_resolution': resolution}
     instance = load(write_instance(tmp_path / 'instance'))
     site = instance.root / 'site.json'
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True, row_factory=dict_row) as c:
+    with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as c:
         c.execute('CREATE SCHEMA lineage')
         c.execute('CREATE TABLE lineage.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
         c.execute('CREATE TABLE lineage.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')

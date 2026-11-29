@@ -6,6 +6,7 @@ import logging
 import signal
 import threading
 
+from management_common.backoff import next_delay
 from .weixin_adapter import WeixinAdapter
 
 
@@ -44,7 +45,7 @@ def main():
                     delay = 1
                 except Exception as exc:
                     LOGGER.warning('Weixin polling retry after failure: %s', type(exc).__name__)
-                    delay = min(delay * 2, 60)
+                    delay = next_delay(delay, 60)
                 stopped.wait(delay)
         finally:
             if account and account['bot_token'] == token:

@@ -58,7 +58,7 @@ def platform_instances(platform):
 def stop_all(platform, *, unregister=False, python=None):
     """Stop this platform's instances; unregistering also deletes their service
     definitions. Data, accounts and registrations stay."""
-    from scripts import instance_services
+    from management_common import instance_services
     for instance in platform_instances(platform):
         subprocess.run(command(platform, "stop", "--instance", instance.name, python=python), check=True)
         if unregister:
@@ -332,7 +332,7 @@ class DefaultStartup:
 
     def definitions_current(self, instance):
         """False after a code update: the definitions still name the old code environment."""
-        from scripts.instance_services import verify_definitions
+        from management_common.instance_services import verify_definitions
         from scripts.instance_update import current
         try:
             verify_definitions(instance)
@@ -423,7 +423,7 @@ class DefaultStartup:
         return []
 
     def run(self):
-        from scripts.instance_services import start_blocker, creation_record
+        from management_common.instance_services import start_blocker, creation_record
         if is_elevated_process():
             raise RuntimeError("请关闭此窗口，直接双击桌面图标启动 Portal；不要选择“以管理员身份运行”。"
                                "当前用户模式的数据库不能在提升的管理员进程中启动。")

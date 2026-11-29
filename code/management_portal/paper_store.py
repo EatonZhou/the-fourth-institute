@@ -16,6 +16,7 @@ import time
 from urllib.parse import urlparse
 import urllib.request
 
+from management_common.backoff import linear_delay
 from management_common.instance_manifest import AREAS
 from management_common import secure_paths
 from management_common.instance_locations import current_instance
@@ -521,7 +522,7 @@ class PaperStore:
                     except OSError:  # the download error above is the one reported
                         pass
                 if attempt + 1 < attempts:
-                    time.sleep(max(0.0, float(retry_backoff_s)) * (attempt + 1))
+                    time.sleep(linear_delay(max(0.0, float(retry_backoff_s)), attempt))
             raise RuntimeError(f"download failed after {attempts} attempts: {last_error}") from last_error
         src = _safe_file_path(text)
         if src and src.is_file() and src.resolve(strict=False) != target.resolve(strict=False):

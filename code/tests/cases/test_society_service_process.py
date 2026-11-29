@@ -1,5 +1,11 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: platform.core
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 
 import concurrent.futures
@@ -111,7 +117,7 @@ def test_read_worker_startup_does_not_open_database_pools(monkeypatch):
     with monkeypatch.context() as startup:
         startup.setattr(psycopg, "connect", unexpected)
         startup.setattr(PostgresDatabase, "_connection_pool", unexpected)
-        startup.setenv("PORTAL_LINEAGE_READ_WORKER", "0")
+        configure_runtime(society_read_worker=str('0').lower() not in {'0', 'false', 'no', 'off', ''})
         lineage_server._initialize_read_worker()
         # Spawn overlapping generations: patching the parent cannot hide a child
         # opening its own connections during initialization.
@@ -121,7 +127,7 @@ def test_read_worker_startup_does_not_open_database_pools(monkeypatch):
                 pools.append(lineage_server.LineageReadProcessPool(1))
             pids = [str(pid) for pool in pools for pid in pool.health()["worker_pids"]]
             assert len(pids) == 2
-            with connect(os.environ["PORTAL_DATABASE_URL"], autocommit=True) as db:
+            with connect(configuration().database_url, autocommit=True) as db:
                 count = db.execute(
                     "SELECT count(*) FROM pg_stat_activity "
                     "WHERE split_part(application_name, ':', 4) = ANY(%s)", (pids,),
@@ -292,7 +298,7 @@ def test_committed_execution_work_wakes_coordinator_across_client_boundary(
         "resume_resident_execution",
         staticmethod(lambda target: resumed.set() if target == resident_id else None),
     )
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_MODE", "client")
+    configure_service_mode('society', 'client')
     monkeypatch.setattr(society_service, "_CLIENT", client)
     # The Portal Web process has no in-process coordinator callback.
     monkeypatch.setattr(lifecycle, "_WAKE", None)
@@ -404,7 +410,7 @@ def test_society_service_process_pool_routes_only_reads_contracts(monkeypatch, s
         with monkeypatch.context() as monkeypatch:
             calls: list[tuple[str, str, str]] = []
             publisher = _Publisher()
-            monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_PROCESS", "1")
+            configure_runtime(component='society' if str('1') == '1' else '')
             monkeypatch.setattr(
                 lineage_changes,
                 "get_notification_publisher",
@@ -785,7 +791,7 @@ def test_read_pools_split_the_cores_between_dev_and_release(monkeypatch):
     :design: decision_1b2bdf5c33d6
     """
     # Four read processes and one for Inbox activity queued reads into 504s.
-    monkeypatch.delenv("PORTAL_LINEAGE_READ_WORKERS", raising=False)
+    configure_runtime(society_read_workers=min(12, os.cpu_count() or 1))
     monkeypatch.setattr(lineage_server.os, "cpu_count", lambda: 24)
     assert lineage_server.parser().parse_args([]).read_workers == lineage_server.DEFAULT_READ_WORKERS == 12
     assert lineage_server.CONVERSATION_INDEX_WORKERS == 3

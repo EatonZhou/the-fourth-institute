@@ -24,8 +24,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from datetime import datetime, timezone
 from typing import Any, Mapping
+
+from management_common.clock import utc_now_iso_millis as _now
 
 RESULT_CHARS = 4000
 STEP_CHARS = 300
@@ -274,10 +275,6 @@ def content_part(item: dict[str, Any], execution_id: str) -> dict[str, Any]:
         f"subagent-run:{execution_id}:{run['tool_use_id']}:{run.get('end_id') or ''}".encode()
     ).hexdigest()[:24]
     return {"type": "subagent_run", "execution_id": execution_id, "segment_id": "segment_" + identity, **run}
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 class SubagentRuns:

@@ -6,10 +6,12 @@ admission, assembly, sessions, queue, worker, backend and completion stay real.
 This is not evidence of a working external model or app-server protocol server.
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 from copy import deepcopy
 from io import BytesIO
-from pathlib import Path
 import time
 from uuid import uuid4
 
@@ -199,7 +201,7 @@ def install_execution_support(owners, monkeypatch, tmp_path=None, *,
     worker = ExecutionWorker(worker_id="isolated:reader-ai", build_id="reader-ai-test",
                              scheduler=scheduler, runtime=runtime, state_root=root)
     support = ReaderExecutionSupport(owners, runtime, worker, transport)
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_MODE", "local")
+    configure_service_mode('society', 'local')
     # Production coordinator schedules wakes; invoking resume inline from its
     # commit callback would recursively re-enter completion preparation.
     monkeypatch.setattr(lifecycle, "_WAKE", support.wakeups.add)

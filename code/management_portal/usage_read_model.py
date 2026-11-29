@@ -1,11 +1,9 @@
 """Content-free observation metadata and complete authorized usage buckets."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
-
-def collection_time() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+from management_common.clock import utc_now_iso_micros as collection_time
 
 
 def period_starts(today: date) -> dict[str, date]:

@@ -1,4 +1,7 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
+
+from management_common.test_source_paths import case_data_root
 
 import json
 import os
@@ -107,14 +110,14 @@ class TauConfig:
 
     @classmethod
     def from_environment(cls) -> "TauConfig":
-        enabled_value = os.getenv("PORTAL_TEST_TAU_ENABLED", "")
+        enabled_value = configuration().option('PORTAL_TEST_TAU_ENABLED')
         disabled = enabled_value.strip().lower() in {
             "0", "false", "no", "off"
         }
         return cls(
-            storage_state=Path(os.getenv("PORTAL_TEST_STORAGE_STATE", str(DEFAULT_STORAGE_STATE))).expanduser(),
-            provider=os.getenv("PORTAL_TEST_TAU_PROVIDER", "codex").strip() or "codex",
-            model=os.getenv("PORTAL_TEST_TAU_MODEL", "").strip(),
+            storage_state=Path(configuration().option('PORTAL_TEST_STORAGE_STATE')).expanduser(),
+            provider=configuration().option('PORTAL_TEST_TAU_PROVIDER').strip() or "codex",
+            model=configuration().option('PORTAL_TEST_TAU_MODEL').strip(),
             enabled=not disabled,
         )
 
@@ -166,7 +169,7 @@ def build_prompt(
     from management_portal.test_framework.tau_fixture_paths import fixture_root
     task_prompt = (str(planned["implementation"].get("task_prompt") or "").strip()
         .replace("<test-actor>", test_actor())
-        .replace("<tau-native-forms-fixture>", str(ROOT / "tests/cases/fixtures/tau_mcp_forms.py")))
+        .replace("<tau-native-forms-fixture>", str(case_data_root(ROOT) / "fixtures/tau_mcp_forms.py")))
     from management_portal.test_framework.tau_cleanup import team_marker
 
     marker = team_marker(run_id, str(planned["module"]))

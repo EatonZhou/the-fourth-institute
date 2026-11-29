@@ -7,6 +7,8 @@ import secrets
 import json
 from typing import Any
 
+from management_common.text_values import limited_text as _text
+
 
 ITEM_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{2,80}$")
 
@@ -14,9 +16,6 @@ ITEM_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{2,80}$")
 def _clone_json(payload: dict[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(payload, ensure_ascii=False))
 
-
-def _text(value: object, limit: int) -> str:
-    return str(value or "").strip()[:limit]
 
 
 def _integer(value: object, default: int = 0) -> int:

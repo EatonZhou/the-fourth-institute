@@ -1,4 +1,10 @@
-"""Shared write contracts: installed declarations, actual admission and errors."""
+"""Shared write contracts: installed declarations, actual admission and errors.
+
+:module: resource.service
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -328,7 +334,7 @@ def test_signed_rpc_contract_and_validation_details(admission, tmp_path, monkeyp
     load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=socket_path))
     monkeypatch.setattr(ResourceServiceServer, '_start_warmup', lambda self: None)
     monkeypatch.setattr(ResourceServiceServer, '_start_background_maintenance', lambda self: None)
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_runtime(component='resource' if str('1') == '1' else '')
     server = ResourceServiceServer(socket_path, service=service, publisher=FakePublisher())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

@@ -1,11 +1,10 @@
 """Normalize Resident Tool and Skill selections and project their application timing."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from management_portal.execution.account_selection_contract import QUOTA_SETTINGS
 
 from collections.abc import Mapping
-import hashlib
-import json
 import re
 from typing import Any
 import unicodedata
@@ -73,8 +72,7 @@ def desired_capability_config(settings: object) -> dict[str, Any]:
 def settings_revision(settings: Mapping[str, Any], *, backend: str = "", backend_route_id: str = "") -> str:
     """Content revision of the owner settings and their account configuration."""
     snapshot = {"backend": backend, "backend_route_id": backend_route_id, "settings": dict(settings)}
-    serialized = json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-    return "sha256:" + hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    return "sha256:" + canonical_json_digest(snapshot, allow_nan=False)
 
 
 def settings_application(settings: Mapping[str, Any], *, backend: str, revision: str) -> dict[str, Any]:

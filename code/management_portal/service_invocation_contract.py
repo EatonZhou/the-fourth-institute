@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from management_common.operation_errors import OperationError
 
-import hashlib
-import json
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -19,9 +18,7 @@ class ServiceInvocationConflict(OperationError):
 
 
 def digest(value: Any) -> str:
-    return hashlib.sha256(json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
-    ).encode("utf-8")).hexdigest()
+    return canonical_json_digest(value, allow_nan=False)
 
 
 def input_fingerprint(job: Mapping[str, Any], prompt: str) -> str:

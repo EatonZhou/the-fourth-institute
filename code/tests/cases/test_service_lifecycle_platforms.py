@@ -1,4 +1,7 @@
-"""Lifecycle capability boundaries, without installed services or model calls."""
+"""Lifecycle capability boundaries, without installed services or model calls.
+
+:module: platform.core
+"""
 import sys
 import threading
 from types import SimpleNamespace
@@ -7,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal.execution import service_lifecycle as lifecycle
-from scripts.portal_service_control import ServiceControl
+from management_common.portal_service_control import ServiceControl
 
 
 @pytest.fixture(autouse=True)

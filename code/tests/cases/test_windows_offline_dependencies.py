@@ -15,8 +15,9 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from scripts.windows import python_dependencies as wheels
+from scripts import desktop_wheelhouse as wheels
 from scripts import tfi_release_dependencies as dependencies
+from management_common import native_download
 from scripts import tfi_release_native_dependencies as native
 from scripts import tfi_windows_launcher as launcher
 
@@ -151,7 +152,7 @@ class OfflineDependencies(unittest.TestCase):
 
     def test_missing_native_archive_never_downloads_in_offline_mode(self):
         entry = {'name': 'nats', 'version': 'test', 'sha256': 'a' * 64}
-        with patch.object(native, 'urlopen', side_effect=AssertionError('network')):
+        with patch.object(native_download, 'urlopen', side_effect=AssertionError('network')):
             with self.assertRaisesRegex(RuntimeError, '缺少内置依赖'):
                 native.download(entry, self.root / 'missing.archive', offline=True)
 

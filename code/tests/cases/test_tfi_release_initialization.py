@@ -1,4 +1,9 @@
-"""Creation proves the imported history is frozen before applying feature defaults."""
+"""Creation proves the imported history is frozen before applying feature defaults.
+
+:module: operations.deployment
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
 import json
 
@@ -76,8 +81,7 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
     from management_common.portal_database import portal_database_url, _database_schema
     from scripts.tfi_release_initialization import initialize_directory_dependencies
 
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE",
-                       os.environ["PORTAL_DATABASE_NAMESPACE"] + "_fresh_" + uuid.uuid4().hex[:8])
+    configure_runtime(database_namespace=os.environ['PORTAL_DATABASE_NAMESPACE'] + '_fresh_' + uuid.uuid4().hex[:8])
     schema = _database_schema("directory_lifecycle")
     with psycopg.connect(portal_database_url(), autocommit=True) as connection:
         assert connection.execute("SELECT to_regnamespace(%s)", (schema,)).fetchone()[0] is None

@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import json
 import tempfile
 import unittest
@@ -91,12 +94,12 @@ class WindowsConversionTests(unittest.TestCase):
     def test_orphan_child_and_provider_supervisor_block_conversion(self):
         record = self.root / 'runtime/codex-extra.process.json'
         record.write_text(json.dumps(dict(pid=100, created=1, child_pid=101, child_created=2)))
-        with patch('scripts.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()), \
-             patch('scripts.tfi_windows_user_services.process_stamp', side_effect=lambda pid:2 if pid == 101 else None):
+        with patch('management_common.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()), \
+             patch('management_common.tfi_windows_user_services.process_stamp', side_effect=lambda pid:2 if pid == 101 else None):
             with self.assertRaisesRegex(ValueError, 'must be stopped'):
                 windows.require_stopped(self.root, self.target)
-        with patch('scripts.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()), \
-             patch('scripts.tfi_windows_user_services.process_stamp', return_value=None):
+        with patch('management_common.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()), \
+             patch('management_common.tfi_windows_user_services.process_stamp', return_value=None):
             windows.require_stopped(self.root, self.target)
 
     def test_changed_definition_prevents_any_mutation(self):
@@ -104,7 +107,7 @@ class WindowsConversionTests(unittest.TestCase):
         replacement = self.base / 'new/web.json'
         items = [Replacement(self.marker, None, original), Replacement(replacement, 'new', None)]
         self.marker.write_text('changed')
-        with patch('scripts.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()):
+        with patch('management_common.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()):
             with self.assertRaisesRegex(ValueError, 'changed after preflight'):
                 windows.apply(items)
         self.assertEqual(self.marker.read_text(), 'changed')
@@ -118,9 +121,9 @@ class WindowsConversionTests(unittest.TestCase):
             if path == replacement:
                 raise OSError('simulated publish failure')
             path.write_text(text)
-        with patch('scripts.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()), \
-             patch('scripts.tfi_windows_user_services.write_record', side_effect=write), \
-             patch('scripts.tfi_windows_user_services.remove_record', side_effect=lambda p:p.unlink(missing_ok=True)):
+        with patch('management_common.tfi_windows_user_services.read_record', side_effect=lambda p:p.read_text()), \
+             patch('management_common.tfi_windows_user_services.write_record', side_effect=write), \
+             patch('management_common.tfi_windows_user_services.remove_record', side_effect=lambda p:p.unlink(missing_ok=True)):
             with self.assertRaisesRegex(OSError, 'publish failure'):
                 windows.apply(items)
         self.assertEqual(self.marker.read_text(), original)

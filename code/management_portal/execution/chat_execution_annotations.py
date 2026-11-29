@@ -11,6 +11,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.json_columns import json_value
 
 from .scheduler_usage import normalize_token_usage
@@ -43,7 +44,7 @@ def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str,
     endings = connection.execute(
         "SELECT e.execution_id,e.usage_json,e.final_message_id AS message_id,e.provider,s.backend_route_id "
         "FROM executions e LEFT JOIN provider_sessions s USING(provider_session_ref) "
-        "WHERE e.execution_id=ANY(%s) AND e.status IN ('completed','failed','cancelled')",
+        f"WHERE e.execution_id=ANY(%s) AND e.status IN {TERMINAL_STATUS_SQL}",
         (list(by_execution),),
     ).fetchall()
     for ending in endings:

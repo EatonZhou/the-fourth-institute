@@ -32,12 +32,7 @@ def _operation_lock_path(deployment: str) -> Path:
         raise ValueError(f'unknown Portal deployment: {deployment}')
     return load().deployment_runtime(deployment) / 'portal-services.lock'
 
-def status(deployment: str='all') -> dict[str, Any]:
-    from scripts import tfi_development_runtime as paired
-    root = paired.configured_root()
-    if root:
-        return paired.status(root, deployment)
-    return {'ok': False, 'supported': False, 'reason': 'Standalone TFI instances use install_tfi_release status/cleanup; source Dev/Release service management is unavailable'}
+from management_common.paired_services import deployment_status as status
 
 def restart(deployment: str, *, components: tuple[str, ...] | list[str] | None=None, force_worker_restart: bool=False) -> dict[str, Any]:
     from scripts import tfi_development_runtime as paired

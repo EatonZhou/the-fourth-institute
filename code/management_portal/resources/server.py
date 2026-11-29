@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration, configure_process
 
 import argparse
 import gc
@@ -363,7 +364,7 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         if method == "resource.status":
             return {
                 **self._status(),
-                "build_id": str(os.getenv("PORTAL_BUILD_ID", "") or ""),
+                "build_id": str(configuration().build_id or ""),
                 "service": {
                     "schema": RESOURCE_SERVICE_SCHEMA,
                     "instance": load_instance().name,
@@ -520,6 +521,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    configure_process(component='resource')
     loaded_modules.track()
     gc.set_threshold(*COLLECTOR_THRESHOLDS)
     args = parser().parse_args()

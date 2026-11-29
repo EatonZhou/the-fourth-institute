@@ -1,6 +1,7 @@
 """Resident domain responsibilities: conversation projection."""
 from __future__ import annotations
 
+from management_common.text_values import compact_text as _compact_match_text
 from management_common.principal import is_user_or_resident
 
 from . import resident_backend, resident_conversation_stream, resident_domain_common
@@ -128,10 +129,6 @@ def conversation_family_summaries(
 
 def can_view_actual_sent_prompts(actor: str, resident_id: str) -> bool:
     return is_user_or_resident(actor)
-
-
-def _compact_match_text(value: object) -> str:
-    return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
 def _read_provider_actual_sent_prompts(

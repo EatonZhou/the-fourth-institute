@@ -1,4 +1,7 @@
-"""Persistent instance text and Python CLI pipes do not inherit the ANSI locale."""
+"""Persistent instance text and Python CLI pipes do not inherit the ANSI locale.
+
+:module: platform.core
+"""
 import json
 import os
 from pathlib import Path
@@ -7,7 +10,7 @@ import subprocess
 import sys
 
 import pytest
-from scripts import instance_services
+from management_common import instance_services
 from tests.cases.instance_test_support import write_instance
 
 

@@ -17,6 +17,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.portal_paths import path as portal_path
 
 RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
@@ -52,16 +53,10 @@ AUTOMATIC_ATTACHMENT_MIME_TYPES = {
 PORTAL_CHAT_ATTACHMENT_ROOTS = tuple(
     portal_path('uploads') / name for name in ('resident_chat_attachments', 'resident_chat_images')
 )
-TERMINAL_INPUT_STATES = {"completed", "failed", "cancelled", "rejected", "lost_input", "expired"}
+TERMINAL_INPUT_STATES = TERMINAL_STATUSES | {'rejected', 'lost_input', 'expired'}
 
 
 LOGGER = logging.getLogger(__name__)
-
-
-def _prepare_portal_runtime() -> None:
-    os.environ.setdefault("PORTAL_ISA_ROUTING", "socket")
-    os.environ.setdefault("PORTAL_SOCIETY_SERVICE_MODE", "client")
-    os.environ.setdefault("PORTAL_RESOURCE_SERVICE_MODE", "client")
 
 
 def message_text(message: dict[str, Any]) -> str:
@@ -95,7 +90,6 @@ class PortalClient:
     # -- transport ---------------------------------------------------------
 
     def call(self, actor: str, instruction: str, arguments: dict[str, Any], *, key: str = "") -> Any:
-        _prepare_portal_runtime()
         from management_portal import isa_client
 
         try:
@@ -106,7 +100,6 @@ class PortalClient:
 
     def first_batch(self, actor: str, instruction: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
         """The first batch of a streaming instruction; the subscription is closed after it."""
-        _prepare_portal_runtime()
         from management_portal.hatg import routing
         from management_portal.hatg.contracts import InstructionContext
 
@@ -130,7 +123,6 @@ class PortalClient:
     # -- targets -------------------------------------------------------------
 
     def personal_assistant(self, actor: str) -> dict[str, str]:
-        _prepare_portal_runtime()
         from management_portal.personal_ama import personal_assistant_target
 
         return personal_assistant_target(actor)

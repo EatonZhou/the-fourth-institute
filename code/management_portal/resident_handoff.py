@@ -9,11 +9,13 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_INPUT_STATES
 from management_common.principal import actor_principal
 from management_portal.execution.provider_catalog import provider_name
 
 from .hatg.contracts import InstructionError
 from .society_service import get_society_service, SocietyServiceUnavailable
+from .society_service.errors import WorkspaceBindingPending
 from .resources.errors import ResourceServiceUnavailable
 from .society_service.resident_protocol import (
     CONTEXT_TEXT_FIELD,
@@ -25,7 +27,6 @@ from .portal_access_control import get_portal_access_store
 from .portal_ui_state import get_portal_ui_state_store
 
 
-TERMINAL_INPUT_STATES = frozenset({"completed", "failed", "cancelled"})
 INVOCATION_ASSOCIATION_NAMESPACE = "resident-invocations"
 
 
@@ -55,7 +56,6 @@ def forget_resident_associations(resident_id: str) -> None:
 
 INVOCATION_LINEAGE_NAMESPACE = "resident-invocation-lineages"
 INVOCATION_CREATION_NAMESPACE = "resident-invocation-creations"
-_LIFECYCLE_FINALIZING_ERROR = "Resident 生命周期操作正在完成，请稍后编辑"
 
 
 class ResidentInputTerminated(RuntimeError):
@@ -71,8 +71,9 @@ def _retry_after_lifecycle_finalization(operation: Callable[[], Any]) -> Any:
     for attempt in range(40):
         try:
             return operation()
-        except ValueError as exc:
-            if str(exc) != _LIFECYCLE_FINALIZING_ERROR or attempt == 39:
+        except InstructionError as exc:
+            if (exc.details.get("reason") != WorkspaceBindingPending.code
+                    or exc.commit_state != "not_committed" or not exc.retryable or attempt == 39):
                 raise
             time.sleep(0.25)
     raise AssertionError("unreachable")

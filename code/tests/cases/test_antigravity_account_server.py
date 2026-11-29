@@ -2,6 +2,9 @@
 
 :module: platform.core
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -274,7 +277,7 @@ def test_supervised_account_uses_private_socket_without_tcp_listener(tmp_path, m
     from management_common.service_components import is_builtin
     from management_portal import service_runtime
     from management_portal.antigravity_account_host import socket_path
-    from scripts.instance_service_definitions import dependencies
+    from management_common.instance_service_definitions import dependencies
     from tests.cases.provider_service_test_support import provider_instance
 
     root, _ = provider_instance(monkeypatch, tmp_path)
@@ -341,7 +344,7 @@ def test_shared_google_environment_has_no_resident_caller(tmp_path, monkeypatch)
 
     monkeypatch.setenv("PORTAL_RESIDENT_ID", "resident_aaaaaaaaaaaa")
     monkeypatch.setenv("PORTAL_LINEAGE_ID", "lineage_bbbbbbbbbbbb")
-    monkeypatch.setenv("PORTAL_DATABASE_URL", "unused")
+    configure_runtime(database_url='unused')
     monkeypatch.setattr(accounts, "account_for_route", lambda _: {
         "account_id": "one", "kind": "subscription_login", "config": {"account_dir": str(tmp_path)}})
     monkeypatch.setattr(accounts, "environment", lambda _: {"GEMINI_HOME": str(tmp_path)})
@@ -364,7 +367,7 @@ def test_shared_google_environment_has_no_resident_caller(tmp_path, monkeypatch)
 
 def test_cold_client_waits_for_concurrent_registration(monkeypatch, tmp_path):
     from management_portal import antigravity_account_host as host
-    from scripts import portal_service_units
+    from management_common import portal_service_units
 
     attempts = []
     ready = object()

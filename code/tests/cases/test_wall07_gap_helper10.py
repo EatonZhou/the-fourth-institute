@@ -2,6 +2,9 @@
 
 :module: workflow.wall
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from management_portal.society_service import resident_lineage
 from management_portal.society_service.domain_ports import resident_lineage_host_port
 import copy
@@ -43,7 +46,7 @@ from tests.cases.effect_script_support import effect_config, lower_effect_call
 
 @pytest.fixture(autouse=True)
 def forbid_external_effects(tmp_path, monkeypatch, isolate_portal_databases):
-    monkeypatch.setenv('PORTAL_SOCIETY_SERVICE_PROCESS', '0')
+    configure_runtime(component='society' if str('0') == '1' else '')
     monkeypatch.setattr(invariant_locks, '_ROOT_PROVIDER', lambda: tmp_path / 'locks')
 
     def forbidden(*args, **kwargs):

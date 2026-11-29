@@ -126,13 +126,13 @@ class DesktopStartup(unittest.TestCase):
     def test_definition_check_reports_a_previous_code_environment(self):
         self.created()
         instance = load(self.root)
-        with patch('scripts.instance_services.verify_definitions', return_value=None), \
+        with patch('management_common.instance_services.verify_definitions', return_value=None), \
                 patch('scripts.instance_update.current', return_value=True):
             self.assertTrue(self.flow.definitions_current(instance))
-        with patch('scripts.instance_services.verify_definitions', return_value=None), \
+        with patch('management_common.instance_services.verify_definitions', return_value=None), \
                 patch('scripts.instance_update.current', return_value=False):
             self.assertFalse(self.flow.definitions_current(instance))
-        with patch('scripts.instance_services.verify_definitions',
+        with patch('management_common.instance_services.verify_definitions',
                    side_effect=ValueError('Instance service definition differs from its manifest')):
             self.assertFalse(self.flow.definitions_current(instance))
 
@@ -242,7 +242,7 @@ class PlatformInstances(unittest.TestCase):
             with patch.object(host_instances, "read_registry", return_value=registry):
                 self.assertEqual([i.root for i in launcher.platform_instances(platform)], [ours.root])
                 with patch.object(launcher.subprocess, "run") as run, \
-                        patch("scripts.instance_services.remove_definitions") as remove:
+                        patch("management_common.instance_services.remove_definitions") as remove:
                     launcher.stop_all(platform, unregister=True)
             self.assertEqual(run.call_args.args[0][2:5], ["stop", "--instance", ours.name])
             remove.assert_called_once()

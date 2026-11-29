@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -231,7 +234,7 @@ def test_bound_weixin_declares_missing_services_and_respects_stop(rig, monkeypat
 
 
 def test_local_service_settings_are_validated_and_rendered(tmp_path, monkeypatch):
-    from scripts.tfi_release_platform_macos import manifest_unit_text
+    from management_common.tfi_release_platform_macos import manifest_unit_text
     import plistlib
     instance = load(write_instance(tmp_path / 'instance'))
     settings = instance.document['services']
@@ -334,7 +337,8 @@ def test_independent_update_job_uses_updater_and_records_terminal_state(tmp_path
     monkeypatch.setattr(manager, 'state_for', lambda _: (instance.root, {}))
     launched = []
     monkeypatch.setattr(manager, 'launch', lambda root, record: launched.append(dict(record)))
-    monkeypatch.setattr(manager, 'job_alive', lambda _: True)
+    from management_common import instance_control_jobs
+    monkeypatch.setattr(instance_control_jobs, 'job_alive', lambda _: True)
     monkeypatch.setattr(manager.time, 'sleep', lambda _: None)
     def run(selected, **options):
         assert selected.instance_id == instance.instance_id

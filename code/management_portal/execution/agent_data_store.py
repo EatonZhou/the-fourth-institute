@@ -1,31 +1,18 @@
 """Canonical Agent facts: the vocabulary of their records and the store that composes them."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json as canonical_json, canonical_json_digest
 import hashlib
 import json
 import secrets
 import threading
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime, timezone
 from typing import Any
 
+from management_common.clock import utc_now_iso_millis as utc_now
 from management_common.json_columns import json_text
 from management_common.portal_database import portal_database
 
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
-        "+00:00", "Z"
-    )
-
-
-def canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
 
 
 def json_document(value: object) -> str:
@@ -86,7 +73,7 @@ def finish_conversation_summary(summary: dict[str, Any]) -> dict[str, Any]:
     if summary["actor_addressed_message_id"]:
         signature_facts += [summary["actor_addressed_message_id"], summary["actor_addressed_at"]]
     summary["conversation_signature"] = (
-        hashlib.sha256(canonical_json(signature_facts).encode("utf-8")).hexdigest()
+        canonical_json_digest(signature_facts)
         if any(signature_facts) else ""
     )
     return summary

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +47,7 @@ def project(payload: dict, actor: str) -> dict:
         except Exception:
             LOG.exception("Watchboard application projection failed: %s / %s", application.APPLICATION_ID, context.resident_id)
             result["application_error"] = "工作台应用投影暂不可用"
-    result["signature"] = hashlib.sha256(json.dumps(result, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    result["signature"] = canonical_json_digest(result, compact=False)
     return {**payload, "watchboard": result}
 
 

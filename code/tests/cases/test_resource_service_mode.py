@@ -3,8 +3,14 @@
 Processes that do not configure a ResourceService mode are clients of their
 instance's service; a process that runs it locally must name the index schema,
 so no process silently builds a second index of its own.
+
+
+:module: resource.service
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import pytest
 
@@ -18,8 +24,8 @@ def test_unconfigured_process_is_a_client_of_its_instance_service(monkeypatch, t
 
     未设置 PORTAL_RESOURCE_SERVICE_MODE 的进程通过实例的 resource-service.sock 访问 ResourceService，不在本进程建立资源索引。
     """
-    monkeypatch.delenv("PORTAL_RESOURCE_SERVICE_MODE", raising=False)
-    monkeypatch.setenv("PORTAL_RESOURCE_SERVICE_SOCKET", str(tmp_path / "resource-service.sock"))
+    configure_service_mode('resource', 'client')
+    configure_socket('resource', str(tmp_path / 'resource-service.sock'))
     monkeypatch.setattr(runtime, "_SERVICE", None)
     assert resource_service_mode() == "client"
     service = runtime.get_resource_service()
@@ -27,19 +33,12 @@ def test_unconfigured_process_is_a_client_of_its_instance_service(monkeypatch, t
     assert service.socket_path == tmp_path / "resource-service.sock"
 
 
-def test_local_index_schema_must_be_named_outside_test_namespaces(monkeypatch):
-    """本地资源索引必须指定 schema
+def test_index_schema_is_explicit_process_configuration():
+    configure_runtime(resource_schema='resource_release', database_namespace='')
+    assert resource_database_schema() == 'resource_release'
+    configure_runtime(resource_schema='resources', database_namespace='pytest_probe')
+    assert resource_database_schema() == 'resources'
 
-    在本进程运行 ResourceService 时必须设置 PORTAL_RESOURCE_DATABASE_SCHEMA；只有隔离的测试命名空间可回退到 resources。
-    """
-    monkeypatch.delenv("PORTAL_RESOURCE_DATABASE_SCHEMA", raising=False)
-    monkeypatch.delenv("PORTAL_DATABASE_NAMESPACE", raising=False)
-    with pytest.raises(RuntimeError, match="PORTAL_RESOURCE_DATABASE_SCHEMA"):
-        resource_database_schema()
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", "pytest_probe")
-    assert resource_database_schema() == "resources"
-    monkeypatch.setenv("PORTAL_RESOURCE_DATABASE_SCHEMA", "site_resources")
-    assert resource_database_schema() == "site_resources"
 
 
 def test_export_reads_the_configured_shared_index(monkeypatch):
@@ -55,11 +54,11 @@ def test_export_reads_the_configured_shared_index(monkeypatch):
 
     source = object.__new__(DatabaseSnapshot)
     source.connection = Connection()
-    monkeypatch.delenv("PORTAL_DATABASE_NAMESPACE", raising=False)
-    monkeypatch.delenv("PORTAL_RESOURCE_DATABASE_SCHEMA", raising=False)
-    with pytest.raises(RuntimeError, match="PORTAL_RESOURCE_DATABASE_SCHEMA"):
-        source.read_index()
-    monkeypatch.setenv("PORTAL_RESOURCE_DATABASE_SCHEMA", "site_resources")
+    configure_runtime(database_namespace='')
+    configure_runtime(resource_schema='resource_release')
+    assert source.read_index() == {}
+    assert source.connection.values == ("resource_release.resource_index_records",)
+    configure_runtime(resource_schema='site_resources')
     assert source.read_index() == {}
     assert source.connection.values == ("site_resources.resource_index_records",)
 
@@ -78,5 +77,5 @@ def test_only_the_installed_resource_component_runs_the_index_locally(monkeypatc
     monkeypatch.setattr(instance_runtime.code_environment, "native_binary", lambda code, name: tmp_path / name)
     local = [component for component in instance.document["services"]["components"]
              if component not in {"postgres", "nats"}
-             and instance_runtime.component_command(instance, component)[1]["PORTAL_RESOURCE_SERVICE_MODE"] == "local"]
+             and instance_runtime.component_command(instance, component)[1]["PORTAL_PROCESS_COMPONENT"] == "resource"]
     assert local == ["resource"]

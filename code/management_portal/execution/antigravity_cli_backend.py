@@ -6,6 +6,7 @@ import re
 import tempfile
 import threading
 
+from management_common.terminal_status import canonical_status_spelling
 from management_common.file_permissions import atomic_write_private_bytes
 from management_common.provider_turn_artifacts import ToolEditArtifacts
 from management_portal import antigravity_accounts as accounts
@@ -429,7 +430,7 @@ class AntigravityCliBackend:
                         event_processor=getattr(turn.invocation, "provider_event_processor", None), deliver=steer))
                 result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": content},
                                      timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
-            if result.get("stopReason") == "cancelled" or turn.context.is_cancelled():
+            if canonical_status_spelling(str(result.get("stopReason") or "")) == "cancelled" or turn.context.is_cancelled():
                 raise InterruptedError("Antigravity turn cancelled")
             return result
         except AcpTransportError as exc:

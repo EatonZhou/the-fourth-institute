@@ -10,16 +10,12 @@ from __future__ import annotations
 import json
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
+from management_common.clock import utc_now_iso as now_iso
 from .router_core import RouterCore
 from .telegram_adapter import TelegramAdapter
 from .telegram_client import TelegramClient
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def read_status(path: Path | None) -> dict:

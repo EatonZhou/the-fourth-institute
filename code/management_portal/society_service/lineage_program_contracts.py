@@ -5,7 +5,7 @@ these immutable fingerprints and impact summaries.
 """
 from __future__ import annotations
 
-import hashlib
+from management_common.canonical_json import canonical_json_digest
 import json
 from typing import Any
 
@@ -286,11 +286,4 @@ def _program_event_source_contract_fingerprint(
         **(({'subject_resident_ids': list(lineage_program_event_scope.event_source_subject_ids(event_source))} if lineage_program_event_scope.watches_many_residents(event_source) else {})),
         **(({'subject_effect_ids': list(event_source.get('subject_effect_ids') or []), 'outcome': str(event_source.get('outcome') or 'any')} if event_source.get('event_type') == 'script.finished' else {})),
     }
-    return hashlib.sha256(
-        json.dumps(
-            contract,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
+    return canonical_json_digest(contract)

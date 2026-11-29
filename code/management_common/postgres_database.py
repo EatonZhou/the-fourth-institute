@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import os
 import logging
@@ -10,6 +11,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
+
+from management_common.backoff import next_delay
 
 
 T = TypeVar("T")
@@ -277,13 +280,12 @@ class PostgresDatabase:
         self.schema = clean_schema
         self.identity = f"{self.dsn}#{self.schema}"
         self.display_name = f"{_display_dsn(self.dsn)}#{self.schema}"
-        read_worker = str(os.getenv("PORTAL_LINEAGE_READ_WORKER") or "") == "1"
+        read_worker = configuration().society_read_worker
         # Read workers share one bounded pool across domains. Schema belongs
         # to a transaction/statement, not to a retained physical connection.
         self._shared_schemas = read_worker
         configured_max = int(
-            os.getenv("PORTAL_POSTGRES_POOL_SIZE")
-            or (2 if read_worker else 16)
+            configuration().postgres_pool_size
         )
         selected_min = 0 if min_size is None else min_size
         selected_max = configured_max if max_size is None else max_size
@@ -295,14 +297,14 @@ class PostgresDatabase:
         self._min_size = max(0, int(selected_min))
         self._max_size = max(1, self._min_size, int(selected_max))
         self._max_idle = float(
-            os.getenv("PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS") or ("30" if read_worker else "1")
+            configuration().postgres_pool_idle
         )
         if self._max_idle <= 0:
             raise ValueError("PostgreSQL pool max idle seconds must be positive")
         instance = re.sub(
             r"[^a-zA-Z0-9_.-]+",
             "-",
-            str(os.getenv("PORTAL_DEPLOYMENT") or "portal"),
+            configuration().deployment,
         ).strip("-") or "portal"
         self._application_name = (
             f"tfi:{instance}:{'read' if read_worker else self.schema}:{os.getpid()}"
@@ -567,7 +569,7 @@ class PostgresDatabase:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(delay)
-                delay = min(0.1, delay * 2)
+                delay = next_delay(delay, 0.1)
 
     @contextmanager
     def advisory_lock(self, key: int, *, blocking: bool = True, shared: bool = False) -> Iterator[bool]:

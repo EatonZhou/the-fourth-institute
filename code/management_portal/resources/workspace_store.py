@@ -6,11 +6,12 @@ together. Resource descriptors are disposable projections of these typed rows.
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
+from management_common.text_values import stripped_text
+from management_common.clock import utc_now_offset_micros as now
 from management_common.portal_database import portal_database, _database_schema, portal_database_url
 from management_common.resource_identity import get_resource_type_registry
 from management_common.database_time import decode_times
@@ -33,7 +34,7 @@ LOCATION_CHECK = (
 
 
 def canonical_path(value: object) -> str:
-    raw = str(value or "").strip()
+    raw = stripped_text(value)
     if not raw or not Path(raw).expanduser().is_absolute():
         raise ValueError("Workspace path must be absolute")
     resolved = Path(raw).expanduser().resolve(strict=False)
@@ -69,10 +70,6 @@ def registrant_fields(actor: object) -> tuple[str, str]:
     return creator, owner if owner != creator else ""
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
-
-
 def refresh_directory_dependency(connection, workspace_id):
     from management_common import directory_dependencies as deps
     if not deps.installed(connection):
@@ -97,6 +94,8 @@ class WorkspaceStore:
         self.table = f'"{self.database.schema}".workspaces'
         self.cleanup = get_directory_cleanup_store()
         self.database.write(self._initialize)
+        # Load the Portal composition, including directory move participants.
+        from management_portal import directory_move_owner  # noqa: F401
 
     @property
     def registrants(self):

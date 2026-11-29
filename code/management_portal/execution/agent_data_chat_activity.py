@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import threading
 import time
@@ -14,7 +13,8 @@ from typing import Any
 from management_common.database_time import instant, iso_time
 
 from .agent_data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floors, chat_payload
-from .agent_data_store import canonical_json, finish_conversation_summary, in_batches
+from management_common.canonical_json import canonical_json, canonical_json_digest
+from .agent_data_store import finish_conversation_summary, in_batches
 from .agent_data_traces import trace_ids
 
 
@@ -226,7 +226,7 @@ class ChatActivity:
                             str(row["sequence_id"]), int(row["length"]), (iso_time(row["updated_at"]) or ""),
                         ]
         return {
-            agent_id: hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+            agent_id: canonical_json_digest(value)
             for agent_id, value in facts.items()
         }
 

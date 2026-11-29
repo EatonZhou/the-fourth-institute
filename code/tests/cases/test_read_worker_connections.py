@@ -1,4 +1,10 @@
-"""Projection reads must not retain one backend per process and schema."""
+"""Projection reads must not retain one backend per process and schema.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -9,9 +15,9 @@ from management_common.portal_database import portal_database
 
 def test_projection_and_service_pool_lifetimes_do_not_alias(monkeypatch):
     """投影读连接池与服务连接池互不共用，关闭投影池不影响服务池"""
-    monkeypatch.delenv("PORTAL_LINEAGE_READ_WORKER", raising=False)
+    configure_runtime(society_read_worker=False)
     service = portal_database(schema="reader_lifetime", max_size=2)
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     projection = portal_database(schema="reader_lifetime", max_size=2)
     try:
         with service.read() as service_connection:
@@ -32,7 +38,7 @@ def test_frequent_projection_reads_share_bounded_pool_across_domains(monkeypatch
     """投影读进程的各 schema 共用最多两个连接的池，每个事务切到自己的 schema
 
     :importance: P1"""
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     databases = [portal_database(schema=f"reader_release_{i}") for i in range(5)]
     borrowed = set()
     try:
@@ -54,7 +60,7 @@ def test_frequent_projection_reads_share_bounded_pool_across_domains(monkeypatch
 
 def test_projection_error_rolls_back_and_keeps_nested_domains_isolated(monkeypatch):
     """投影读中嵌套的另一 schema 事务出错只回滚自身，外层事务照常提交"""
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     first = portal_database(schema="reader_first")
     second = portal_database(schema="reader_second")
     try:
@@ -84,7 +90,7 @@ def test_projection_error_rolls_back_and_keeps_nested_domains_isolated(monkeypat
 
 def test_projection_connections_are_bounded_and_close_with_last_owner(monkeypatch):
     """投影读连接数满两个时新读取等待，所有使用者关闭后连接随之关闭"""
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     db = portal_database(schema="reader_concurrent", max_size=1)
     acquired = Event()
     started = Event()

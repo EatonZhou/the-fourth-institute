@@ -1,6 +1,6 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 
 from management_common.rpc_auth import load_rpc_signing_key, sign_rpc_auth
 
@@ -40,6 +40,4 @@ RPC_ACTOR_METHODS = frozenset(
 
 
 def rpc_auth_required() -> bool:
-    return str(
-        os.getenv("PORTAL_RESOURCE_SERVICE_PROCESS", "") or ""
-    ).strip() == "1"
+    return configuration().owns_service('resource')

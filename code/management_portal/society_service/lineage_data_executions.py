@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
 from management_common.database_time import iso_time
 from management_common.json_columns import json_text, json_value
 from . import lineage_data_mailbox, resident_delivery_storage, resident_execution_storage
@@ -95,8 +96,8 @@ class ResidentExecutions:
             "lifecycle_step": (row['lifecycle_step'] if row['lifecycle_step'] in
                                ('session_restart', 'execution_ack') else
                                'other' if row['lifecycle_pending'] else 'none'),
-            "outcome": row['outcome'] if row['outcome'] in ('completed', 'failed', 'cancelled') else 'unknown',
-            "terminal_status": row['terminal_status'] if row['terminal_status'] in ('completed', 'failed', 'cancelled') else 'unknown',
+            "outcome": row['outcome'] if row['outcome'] in TERMINAL_STATUSES else 'unknown',
+            "terminal_status": row['terminal_status'] if row['terminal_status'] in TERMINAL_STATUSES else 'unknown',
             **{key: row[key] if type(row[key]) is bool else 'unknown' for key in (
                 'acknowledged', 'stop_requested', 'request_persisted', 'request_matches_execution',
                 'registration_ready', 'intake_open', 'intake_admitted', 'lifecycle_pending')},
@@ -229,7 +230,7 @@ class ResidentExecutions:
                 f"JOIN {agent}.executions e USING(execution_id) "
                 "WHERE i.message_id=input.message_id AND e.agent_id=input.resident_id "
                 "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1) e ON TRUE "
-                "WHERE input.state IN ('queued','running') AND e.status IN ('completed','failed','cancelled') "
+                f"WHERE input.state IN ('queued','running') AND e.status IN {TERMINAL_STATUS_SQL} "
                 "AND e.finished_at>=input.updated_at "
                 "AND NOT EXISTS (SELECT 1 FROM resident_execution_work active WHERE active.resident_id=input.resident_id "
                 "AND active.input_message_id=input.message_id) "

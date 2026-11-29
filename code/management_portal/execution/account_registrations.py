@@ -4,13 +4,15 @@ Scheduler settings and login observations have their own owners. Registration
 contains only identity, initial capacity and non-secret Provider configuration.
 """
 from __future__ import annotations
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 
-import os
 import re
 from functools import lru_cache
 
 from psycopg.types.json import Jsonb
 
+from management_common.clock import utc_now_iso_micros as now
 from management_common.account_concurrency import (
     DEFAULT_ACCOUNT_CONCURRENCY,
     MAX_ACCOUNT_CONCURRENCY,
@@ -18,11 +20,7 @@ from management_common.account_concurrency import (
 )
 from management_common.domain_database import DomainDatabase
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
-from datetime import datetime, timezone
 
-
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 PROVIDER_KINDS = {
     "antigravity": ("subscription_login",),
@@ -63,7 +61,7 @@ def _database(dsn, namespace):
 
 
 def database():
-    return _database(os.getenv("PORTAL_DATABASE_URL"), os.getenv("PORTAL_DATABASE_NAMESPACE"))
+    return _database(portal_database_url(), configuration().database_namespace)
 
 
 def _decode(row):

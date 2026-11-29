@@ -9,6 +9,7 @@ import os
 import re
 from typing import Any
 
+from management_common.text_values import stripped_text
 from .harness_tool_semantics import inline_media_bytes, tool_call_reads
 
 
@@ -254,7 +255,7 @@ def _normalized_text(value: object) -> str:
 
 
 def _path_key(value: object, cwd: str) -> str:
-    path = str(value or "").strip()
+    path = stripped_text(value)
     if not path:
         return ""
     if not os.path.isabs(path) and cwd:

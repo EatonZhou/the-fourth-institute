@@ -1,4 +1,10 @@
+"""
+:module: platform.data
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +20,7 @@ def test_portal_database_url_is_required(monkeypatch: pytest.MonkeyPatch, tmp_pa
     """环境没有 PORTAL_DATABASE_URL 时，数据库地址取自实例 secrets 中的 postgres.env；两者都缺少时报错"""
     from tests.cases.instance_test_support import select_instance
     secrets = select_instance(monkeypatch, tmp_path / "instance").directory("secrets")
-    monkeypatch.delenv("PORTAL_DATABASE_URL", raising=False)
+    configure_runtime(database_url=None)
     with pytest.raises(RuntimeError, match="secrets/postgres.env"):
         portal_database_url()
     secrets.mkdir()
@@ -27,7 +33,7 @@ def test_every_domain_uses_the_canonical_postgresql_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """每个领域都由统一工厂创建 PostgresDatabase，schema 带命名空间前缀"""
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", "case-domain")
+    configure_runtime(database_namespace='case-domain')
     agent = portal_database(schema="agent")
     lineage = portal_database(schema="lineage")
     assert isinstance(agent, PostgresDatabase)
@@ -40,7 +46,7 @@ def test_repeated_domain_resolution_has_one_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """同一领域重复解析得到相同的数据库标识"""
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", "same")
+    configure_runtime(database_namespace='same')
     first = portal_database(schema="agent")
     second = portal_database(schema="agent")
     assert first.identity == second.identity
@@ -50,14 +56,14 @@ def test_domain_pool_is_demand_driven_and_attributable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """领域连接池按需建连，最小 0、最大 8，连接以实例名作 application_name"""
-    monkeypatch.setenv("PORTAL_DEPLOYMENT", "dev")
-    monkeypatch.delenv("PORTAL_POSTGRES_DOMAIN_POOL_SIZE", raising=False)
-    monkeypatch.delenv("PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS", raising=False)
+    configure_runtime(web_deployment='release')
+    configure_runtime(postgres_domain_pool_size=8)
+    configure_runtime(postgres_pool_max_idle_seconds=None)
     database = portal_database(schema="agent")
     assert database._min_size == 0
     assert database._max_size == 8
     assert database._max_idle == 1
-    assert database._application_name.startswith("tfi:dev:")
+    assert database._application_name.startswith("tfi:release:")
     assert len(database._application_name) <= 63
 
 
@@ -65,7 +71,7 @@ def test_domain_pool_idle_window_is_configurable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """领域连接池的空闲回收时间可由 PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS 配置"""
-    monkeypatch.setenv("PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS", "7.5")
+    configure_runtime(postgres_pool_max_idle_seconds=float('7.5'))
     assert portal_database(schema="agent")._max_idle == 7.5
 
 
@@ -73,9 +79,9 @@ def test_namespace_is_sanitized_and_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """数据库命名空间被规整为小写下划线名称，超长时报错"""
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", "Case / Alpha")
+    configure_runtime(database_namespace='Case / Alpha')
     assert _database_schema("Agent-Data") == "case_alpha_agent_data"
-    monkeypatch.setenv("PORTAL_DATABASE_NAMESPACE", "x" * 63)
+    configure_runtime(database_namespace='x' * 63)
     with pytest.raises(ValueError, match="too long"):
         _database_schema("agent")
 
@@ -88,10 +94,10 @@ def test_domain_schema_is_an_explicit_keyword() -> None:
 
 def test_read_worker_limits_apply_after_explicit_domain_sizes(monkeypatch):
     """Lineage 读 Worker 的连接上限覆盖显式池大小，每个池最多 2 个连接"""
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
-    monkeypatch.setenv("PORTAL_POSTGRES_DOMAIN_POOL_SIZE", "8")
-    monkeypatch.setenv("PORTAL_POSTGRES_POOL_SIZE", "16")
-    monkeypatch.setenv("PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS", "30")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
+    configure_runtime(postgres_domain_pool_size=int('8'))
+    configure_runtime(postgres_pool_size=int('16'))
+    configure_runtime(postgres_pool_max_idle_seconds=float('30'))
     for database in (portal_database(schema="agent"),
                      portal_database(schema="workspace", min_size=4, max_size=8)):
         assert database._min_size == 0
@@ -106,8 +112,8 @@ def test_read_worker_reuses_one_bounded_pool_across_domains(monkeypatch):
     """
     import time
 
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
-    monkeypatch.setenv("PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS", "1")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
+    configure_runtime(postgres_pool_max_idle_seconds=float('1'))
     databases = [portal_database(schema=f"projection_idle_{i}") for i in range(5)]
     try:
         pids = set()
@@ -137,7 +143,7 @@ def test_shared_read_pool_preserves_transactions_and_schema_isolation(monkeypatc
     """共享连接池保持 schema 与事务隔离"""
     from management_common.postgres_database import atomic_transaction
 
-    monkeypatch.setenv("PORTAL_LINEAGE_READ_WORKER", "1")
+    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     a, b = [portal_database(schema=f"shared_schema_{name}") for name in ("a", "b")]
     try:
         for db in (a, b):
@@ -173,8 +179,8 @@ def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(mo
     import time
     from concurrent.futures import ThreadPoolExecutor
 
-    monkeypatch.delenv("PORTAL_LINEAGE_READ_WORKER", raising=False)
-    monkeypatch.delenv("PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS", raising=False)
+    configure_runtime(society_read_worker=False)
+    configure_runtime(postgres_pool_max_idle_seconds=None)
     database = portal_database(schema="pool_burst", max_size=8)
     barrier = threading.Barrier(8, timeout=10)
 

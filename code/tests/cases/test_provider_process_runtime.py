@@ -1,4 +1,7 @@
-"""Provider service activation uses the OS capability without changing rollback."""
+"""Provider service activation uses the OS capability without changing rollback.
+
+:module: operations.runtime
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +11,7 @@ from management_portal.execution import account_login, provider_updates as updat
 
 @pytest.mark.parametrize("platform,executable", [("linux", "systemctl"), ("darwin", "launchctl"), ("win32", "sc.exe")])
 def test_provider_control_uses_platform_service_owner(monkeypatch, tmp_path, platform, executable):
-    from scripts import portal_service_control, portal_service_units
+    from management_common import portal_service_control, portal_service_units
     calls = []
     def run(command, **kwargs):
         calls.append((command, kwargs))

@@ -5,8 +5,7 @@ Every source records the ISA read used to reopen it with the current principal.
 """
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest as digest
 import re
 import time
 from collections import Counter
@@ -23,10 +22,6 @@ STATE_LABELS = {"running": "推进中", "queued": "排队中", "pending": "已�
 STANCE_LABELS = {"candidate": "候选", "focus": "主攻", "explore": "探索",
                  "watch": "观望", "concluded": "已收束", "dropped": "已放弃"}
 
-
-def digest(value) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
-                                     separators=(",", ":")).encode()).hexdigest()
 
 
 def text(value, limit=4000) -> str:

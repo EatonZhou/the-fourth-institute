@@ -1,4 +1,7 @@
-"""Shared lock behavior: real process exclusion plus Windows CRT contract probes."""
+"""Shared lock behavior: real process exclusion plus Windows CRT contract probes.
+
+:module: platform.core
+"""
 import errno
 import os
 import subprocess
@@ -94,7 +97,7 @@ def test_real_process_lock_release_and_exception(tmp_path):
 
 
 def test_instance_locks_remain_exclusive_after_root_relocation(tmp_path):
-    from scripts.instance_services import configuration_lock
+    from management_common.instance_services import configuration_lock
     from scripts.tfi_instance_manager import control_lock
     source, target = tmp_path / "source", tmp_path / "target"
     from tests.cases.instance_test_support import write_instance

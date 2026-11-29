@@ -1,8 +1,12 @@
-"""Optional Article participation in automatic registration and Repo classification."""
-from __future__ import annotations
+"""Optional Article participation in automatic registration and Repo classification.
 
-import os
+:module: resource.service
+"""
+from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
 from pathlib import Path
+
 import subprocess
 import sys
 
@@ -151,7 +155,7 @@ def test_article_installation_controls_registration(mode: str, action: str, tmp_
 
     Article absence permits Repo registration; installed classification and broken dependencies stay explicit.
     """
-    assert os.environ["PORTAL_DATABASE_NAMESPACE"].startswith("pytest_")
+    assert configuration().database_namespace.startswith("pytest_")
     completed = subprocess.run(
         [sys.executable, "-c", PROBE, mode, action, str(tmp_path)],
         cwd=REPO,

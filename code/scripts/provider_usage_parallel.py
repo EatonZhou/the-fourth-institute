@@ -2,12 +2,12 @@
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
-import hashlib
 import json
 import multiprocessing
 import os
 import sqlite3
 
+from management_common.canonical_json import canonical_json_digest
 from scripts.provider_usage_incremental import IncrementalCache, anchors, stamp
 from scripts.provider_usage_native import record_path
 from scripts import provider_usage_segments as segments
@@ -17,7 +17,7 @@ APPEND_FORMATS = frozenset(('codex', 'claude', 'kimi', 'dsh', 'requests'))
 
 
 def source_key(source):
-    return hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
+    return canonical_json_digest(source, ensure_ascii=True, compact=False)
 
 
 def parse_source(job):

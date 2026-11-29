@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 from management_portal.portal_access_control import is_active_user_or_resident
 
 import copy
@@ -53,7 +54,7 @@ def install(service, app, actor):
 
 
 def plan_hash(plan):
-    return hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    return canonical_json_digest(plan, compact=False)
 
 
 def _creation_call(instruction, arguments):

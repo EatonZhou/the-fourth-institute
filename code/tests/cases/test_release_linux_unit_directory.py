@@ -1,7 +1,10 @@
-"""The operator service manager, not a Resident's isolated HOME, owns units."""
+"""The operator service manager, not a Resident's isolated HOME, owns units.
+
+:module: operations.deployment
+"""
 from subprocess import CompletedProcess
 import pytest
-from scripts import tfi_release_platform_linux as linux
+from management_common import tfi_release_platform_linux as linux
 
 
 def test_unit_directory_uses_manager_search_path_under_isolated_home(monkeypatch, tmp_path):

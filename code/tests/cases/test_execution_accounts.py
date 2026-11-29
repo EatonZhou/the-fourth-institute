@@ -1,6 +1,8 @@
 """
 :module: execution.service
 """
+from management_common.runtime_configuration import configuration
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -115,8 +117,8 @@ def test_codex_runtime_catalog_rpc_uses_execution_defaults(monkeypatch):
            "default_model": "test-model", "default_reasoning_effort": "low",
            "efforts_by_model": {"test-model": ["low", "high"], "limited-model": ["low"]},
            "default_efforts_by_model": {"test-model": "low", "limited-model": "low"}}
-    monkeypatch.setattr(codex_runtime_settings, "PORTAL_DEFAULT_MODEL", "test-model")
-    monkeypatch.setattr(codex_runtime_settings, "PORTAL_DEFAULT_REASONING_EFFORT", "high")
+    configure_option('PORTAL_CODEX_DEFAULT_MODEL','test-model')
+    configure_option('PORTAL_CODEX_DEFAULT_REASONING_EFFORT','high')
     monkeypatch.setattr(codex_app_server_client, "client_for_socket", lambda path: object())
     monkeypatch.setattr(codex_capabilities, "runtime_catalog", lambda client, account: raw)
     routes = {name: SimpleNamespace(account_id=name, max_concurrency=1, socket_path=name)

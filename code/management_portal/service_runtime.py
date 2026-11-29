@@ -11,6 +11,7 @@ from management_common.instance_manifest import InstanceManifest, load
 from management_common.service_components import MODULES
 
 from management_common.secret_environment import secret_environment
+from management_common.runtime_configuration import launch_environment
 
 from management_common.service_components import BUILD_IDENTITY_COMPONENTS
 
@@ -59,7 +60,7 @@ def clean_environment(instance: InstanceManifest, *, component: str = '', postgr
     env.update(PORTAL_INSTANCE_ROOT=str(instance.root), PYTHONNOUSERSITE='1',
                PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1')
     if component:
-        env.update(instance.service_environment(component))
+        env.update(launch_environment(instance, component))
         build_id = build_identity(instance, component)
         if build_id:
             env['PORTAL_BUILD_ID'] = build_id
@@ -95,14 +96,7 @@ def clean_environment(instance: InstanceManifest, *, component: str = '', postgr
             env = portal_network.host_routed_environment(env)
         else:
             env.update(portal_network.inherited_proxy_environment(instance) if proxies is None else proxies)
-    env.update(PORTAL_RESOURCE_SERVICE_MODE='client', PORTAL_SOCIETY_SERVICE_MODE='client',
-               PORTAL_ISA_ROUTING='socket',
-               PORTAL_RESOURCE_DATABASE_SCHEMA='resource_release',
-               PORTAL_NATS_URL=f"nats://127.0.0.1:{instance.document['network']['nats_port']}",
-               PORTAL_URL=instance.internal_web_origin())
-    if component in {'resource', 'society'}:
-        env[f'PORTAL_{component.upper()}_SERVICE_MODE'] = 'local'
-        env[f'PORTAL_{component.upper()}_SERVICE_PROCESS'] = '1'
+    env['PORTAL_URL'] = instance.internal_web_origin()
     return env
 
 

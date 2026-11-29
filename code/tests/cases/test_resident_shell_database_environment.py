@@ -1,3 +1,9 @@
+"""
+:module: resident.identity
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +21,7 @@ def test_service_database_environment_is_loaded_only_for_authorized_resident(mon
     env_file = instance.directory("secrets") / "postgres.env"
     env_file.parent.mkdir()
     env_file.write_text('# service settings\nPORTAL_DATABASE_URL="postgresql://test-database"\n')
-    monkeypatch.delenv("PORTAL_DATABASE_URL", raising=False)
+    configure_runtime(database_url=None)
 
     request = SimpleNamespace(
         agent_id="resident_123456789abc",
@@ -44,7 +50,7 @@ def test_service_database_environment_is_loaded_only_for_authorized_resident(mon
 def test_missing_service_database_configuration_fails_without_secret_in_error(monkeypatch, tmp_path):
     """缺少数据库环境文件时报错，错误信息不含密钥"""
     select_instance(monkeypatch, tmp_path / "instance")
-    monkeypatch.delenv("PORTAL_DATABASE_URL", raising=False)
+    configure_runtime(database_url=None)
     with pytest.raises(RuntimeError, match="secrets/postgres.env") as error:
         portal_database_environment(True)
     assert "postgresql://" not in str(error.value)

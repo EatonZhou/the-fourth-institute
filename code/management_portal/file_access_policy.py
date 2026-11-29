@@ -5,8 +5,8 @@ come only from deployment settings, the User store and Resident descriptors;
 it must not import the permission engine or resource service/providers.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
-import os
 import re
 from collections.abc import Mapping
 from urllib.parse import parse_qsl, urlsplit
@@ -61,7 +61,7 @@ def _origins():
     auth = deployment.get('auth', {})
     if not isinstance(auth, dict):
         raise ValueError('deployment.auth must be an object')
-    public = os.environ.get('PORTAL_PUBLIC_ORIGIN', auth.get('public_origin', ''))
+    public = configuration().option('PORTAL_PUBLIC_ORIGIN')
     if not isinstance(public, str):
         raise ValueError('deployment.auth.public_origin must be a string')
     if public:

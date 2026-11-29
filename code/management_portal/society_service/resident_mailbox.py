@@ -34,6 +34,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Iterable, Mapping
 
+from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_STATES
 from management_common.actor_identity import canonical_actor_id
 
 from . import resident_conversation_stream, resident_execution_work, resident_lineage
@@ -42,7 +43,6 @@ from .state_store import get_lineage_data_store
 CONTENT_SCHEMA = "tfi.mailbox-content.v1"
 MIN_MEMBERS = 2
 SPLIT_REASON = "mailbox_split"
-TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
 
 
 class MailboxConflict(ValueError):

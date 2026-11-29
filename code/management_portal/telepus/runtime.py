@@ -7,7 +7,7 @@ from typing import Any
 
 from management_common.operation_errors import OperationError
 from management_common.instance_manifest import load
-from scripts import instance_services
+from management_common import instance_services
 
 
 def setting(name: str, default: Any = None) -> Any:

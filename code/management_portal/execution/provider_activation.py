@@ -5,11 +5,12 @@ updater holds the exclusive session lock while checking for idle and replacing
 the runtime. Existing work drains outside the lock.
 PostgreSQL releases the lock if the updater exits.
 """
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 import hashlib
 import json
 import time
 
+from management_common.postgres_notifications import listen, notifications, run_subscription
 from management_common.portal_database import portal_database
 
 
@@ -87,13 +88,9 @@ def notify_pending_updates(providers):
 
 @contextmanager
 def pending_update_listener():
-    import psycopg
-    from psycopg import sql
-
     database = portal_database(schema="execution_runtime")
     try:
-        with psycopg.connect(database.dsn, autocommit=True, connect_timeout=30) as connection:
-            connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(_pending_channel(database))))
+        with listen(database.dsn, _pending_channel(database), connect_timeout=30) as connection:
             yield connection
     finally:
         database.close()
@@ -113,34 +110,37 @@ def publish_activation_ready(provider, candidate):
 def wait_for_execution_idle(provider, is_busy, deadline):
     """Subscribe before sampling. Re-read after release, reconnect, or the deadline."""
     import psycopg
-    from psycopg import sql
     from .scheduler_changes import SCHEDULER_CHANGE_CHANNEL
 
     database = portal_database(schema="execution_runtime")
+
+    def wait(connection):
+        while is_busy(provider):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            with notifications(connection, timeout=remaining) as changes:
+                for change in changes:
+                    schema, _, kinds = change.payload.partition(":")
+                    # Releases change execution status or ownership. Heartbeats
+                    # only change the lease expiry and emit "execution" alone.
+                    categories = kinds.split(",")
+                    if schema == database.schema and "execution" in categories and (
+                        "claim" in categories or "control" in categories
+                    ):
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+        return True
+
+    def retry(_error):
+        time.sleep(min(1, max(0, deadline - time.monotonic())))
+
     try:
-        while time.monotonic() < deadline:
-            try:
-                with psycopg.connect(database.dsn, autocommit=True, connect_timeout=30) as connection:
-                    connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(SCHEDULER_CHANGE_CHANNEL)))
-                    while is_busy(provider):
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            return False
-                        with closing(connection.notifies(timeout=remaining)) as changes:
-                            for change in changes:
-                                schema, _, kinds = change.payload.partition(":")
-                                # Releases change execution status or ownership. Heartbeats
-                                # only change the lease expiry and emit "execution" alone.
-                                categories = kinds.split(",")
-                                if schema == database.schema and "execution" in categories and (
-                                    "claim" in categories or "control" in categories
-                                ):
-                                    break
-                                if time.monotonic() >= deadline:
-                                    break
-                    return True
-            except psycopg.OperationalError:
-                time.sleep(min(1, max(0, deadline - time.monotonic())))
-        return False
+        return bool(run_subscription(
+            database.dsn, SCHEDULER_CHANGE_CHANNEL, wait,
+            stopped=lambda: time.monotonic() >= deadline,
+            retry_errors=psycopg.OperationalError, on_error=retry, connect_timeout=30,
+        ))
     finally:
         database.close()

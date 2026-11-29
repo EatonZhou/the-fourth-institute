@@ -6,6 +6,7 @@ archive. Typed deletion facts and public history are never modified here.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ QUARANTINE_COLLECTION = 'domain_tombstone_quarantines'
 
 
 def _bytes(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+    return canonical_json(value).encode()
 
 
 def _digest(value):

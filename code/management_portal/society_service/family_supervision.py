@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import hashlib
 from copy import deepcopy
-from datetime import datetime, timezone
 
+from management_common.clock import utc_now_offset_auto as _now
 from . import family_facade, family_recovery, resident_conversation_stream
 from .state_store import get_lineage_data_store
 from . import lineage_aggregate
@@ -17,10 +17,6 @@ from . import lineage_aggregate
 MAX_REPAIR_ROUNDS = 3
 REF = "duty/family-recovery"
 TERMINAL = {"resolved", "cancelled", "escalated"}
-
-
-def _now():
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _id(value):

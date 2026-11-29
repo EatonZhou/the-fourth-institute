@@ -3,10 +3,12 @@
 :module: spec.design-governance
 :importance: P2
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import json
 import importlib.util
-from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -91,7 +93,7 @@ def test_codex_runtime_services_follow_registered_running_instances(monkeypatch)
 
 def test_antigravity_switch_reloads_only_running_account_hosts(monkeypatch, tmp_path):
     from management_portal.antigravity_runtime import AntigravityRuntime
-    from scripts import instance_services, portal_service_units
+    from management_common import instance_services, portal_service_units
 
     components = ["antigravity-account@one", "antigravity-account@two", "claude-account@one"]
     instance = SimpleNamespace(document={"services": {"components": components}})
@@ -336,12 +338,12 @@ def test_failed_refresh_preserves_pending_runtime(monkeypatch, tmp_path):
 
 
 def test_activation_watch_uses_manifest_code_and_only_instance_root(monkeypatch, tmp_path):
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
     from tests.cases.instance_test_support import write_instance
     root = write_instance(tmp_path / 'instance')
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(root))
-    monkeypatch.setenv('PORTAL_DATABASE_URL', 'foreign-endpoint-must-not-enter-unit')
-    from scripts import tfi_shutdown
+    configure_runtime(database_url='foreign-endpoint-must-not-enter-unit')
+    from management_common import tfi_shutdown
     commands, verified = [], []
     # The watcher is the instance's own job: an existing one must select this instance.
     monkeypatch.setattr(tfi_shutdown, 'verify_job', lambda unit, selected: verified.append((unit, selected)))
@@ -357,7 +359,7 @@ def test_activation_watch_uses_manifest_code_and_only_instance_root(monkeypatch,
 
 
 def test_activation_watch_requires_explicit_instance(monkeypatch):
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
     monkeypatch.delenv('PORTAL_INSTANCE_ROOT', raising=False)
     monkeypatch.setattr(script.subprocess, 'run', lambda *args, **kwargs: pytest.fail('No service manager without an instance'))
     with pytest.raises(ValueError, match='Select an instance'):
@@ -781,7 +783,7 @@ def test_live_failure_blocks_acceptance(monkeypatch, tmp_path, validation_superv
 
 
 def test_watcher_finishes_on_interface_failure(monkeypatch):
-    from scripts import update_provider_runtimes as script
+    from management_portal.execution import provider_activation_jobs as script
 
     monkeypatch.setattr(script, "pending_provider_updates", lambda: {"kimi": "/candidate"})
     monkeypatch.setattr(script, "activate_pending_provider", lambda *args: {"status": "failed", "phase": "interface_validation"})
@@ -841,7 +843,7 @@ def test_claude_account_migration_waits_and_routes_only_after_health(monkeypatch
     from contextlib import nullcontext
     from management_common import instance_manifest
     from management_portal import claude_code_client as clients
-    from scripts import portal_service_units
+    from management_common import portal_service_units
     _isolated(monkeypatch, tmp_path)
     key, route = "claude-account@claude_one", "claude_one"
     components = []

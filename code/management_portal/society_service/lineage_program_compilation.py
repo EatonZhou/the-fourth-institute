@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 import threading
 from collections import OrderedDict
 from copy import deepcopy
@@ -131,9 +130,7 @@ def compile_program(
         {field: node[field] for field in _COMPILED_NODE_FIELDS if field in node}
         for node in nodes if isinstance(node, dict)
     ]
-    key = hashlib.sha256(json.dumps(
-        [program, node_list], sort_keys=True, separators=(",", ":"), default=str,
-    ).encode()).hexdigest()
+    key = canonical_json_digest([program, node_list], ensure_ascii=True, default=str)
     with _COMPILED_PLANS_LOCK:
         plan = _COMPILED_PLANS.get(key)
         if plan is not None:

@@ -8,8 +8,7 @@ from contextlib import nullcontext
 from typing import Any
 from management_common.product_environment import read_product_env
 from management_common.clock import utc_now_iso
-from management_portal.execution.contracts import TERMINAL_STATUSES
-
+from management_common.terminal_status import TERMINAL_STATUSES
 
 
 from . import (

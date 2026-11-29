@@ -1,3 +1,9 @@
+"""
+:module: workflow.wall
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import socket
 import subprocess
@@ -13,7 +19,7 @@ from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F40
 
 @pytest.fixture(autouse=True)
 def no_external_actions(tmp_path, monkeypatch, isolate_portal_databases):
-    monkeypatch.setenv("PORTAL_SOCIETY_SERVICE_PROCESS", "0")
+    configure_runtime(component='society' if str('0') == '1' else '')
     monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
 
     def reject(*args, **kwargs):

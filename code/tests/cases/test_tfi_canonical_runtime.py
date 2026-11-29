@@ -1,8 +1,13 @@
-"""Runtime names remain canonical even when stale compatibility settings exist."""
+"""Runtime names remain canonical even when stale compatibility settings exist.
+
+:module: operations.runtime
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import re
 import importlib.util
-from pathlib import Path
 
 import pytest
 
@@ -50,7 +55,7 @@ def test_seed_and_plan_aliases_cannot_enable_deleted_formats(stale_site):
 def test_test_state_root_uses_the_instance_runtime_directory(stale_site, monkeypatch, tmp_path):
     from management_portal.test_framework.paths import state_root
     monkeypatch.setenv('HOME', str(tmp_path))
-    monkeypatch.setenv('PORTAL_DEPLOYMENT', 'dev')
+    configure_runtime(web_deployment='dev')
     assert state_root() == tmp_path / 'instance/runtime/test-framework/dev'
 
 

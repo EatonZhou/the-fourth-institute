@@ -1,4 +1,10 @@
+"""
+:module: execution.scheduled-triggered
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
@@ -135,6 +141,6 @@ def test_database_error_cannot_become_empty_registry(monkeypatch):
 
 def test_registry_requires_postgres_configuration(monkeypatch):
     """实例没有数据库端点时无法创建 Agent token 注册表"""
-    monkeypatch.delenv("PORTAL_DATABASE_URL", raising=False)
+    configure_runtime(database_url=None)
     with pytest.raises(RuntimeError, match="requires its database endpoint"):
         agent_token_auth.AgentTokenStore()

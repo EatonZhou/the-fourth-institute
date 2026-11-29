@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from management_common.text_values import stripped_text
+
 _BOUNDARY_MARKER = '"compact_boundary"'
 _SUMMARY_MARKER = '"isCompactSummary"'
 
@@ -66,7 +68,7 @@ def _message_text(entry: dict[str, Any]) -> str:
 
 
 def _timestamp(value: object) -> datetime | None:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text:
         return None
     try:

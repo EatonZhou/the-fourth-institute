@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from management_common.terminal_status import canonical_status_spelling
 from management_portal import conversation_read_state
 from management_portal.conversation_completion import completion_signature
 from management_portal.society_service import get_society_service
@@ -107,7 +108,7 @@ def _resident_status(snapshot: object) -> str:
     ).strip().lower()
     if terminal_status == "failed":
         return "failed"
-    if terminal_status in {"cancelled", "canceled", "interrupted"}:
+    if canonical_status_spelling(terminal_status) in {"cancelled", "interrupted"}:
         return "interrupted"
     return "idle"
 

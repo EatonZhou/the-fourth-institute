@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
 import json
 import os
@@ -143,12 +144,7 @@ def _read_record(path: Path, cipher: Fernet) -> dict[str, Any]:
 
 
 def _write_record(path: Path, record: dict[str, Any], cipher: Fernet) -> None:
-    encoded = json.dumps(
-        record,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+    encoded = canonical_json(record).encode("utf-8")
     _atomic_write(path, cipher.encrypt(encoded))
 
 

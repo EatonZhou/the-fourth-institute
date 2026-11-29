@@ -1,10 +1,10 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 from management_common.portal_paths import path as portal_path
 
 import copy
 from management_common.file_lock import lock_stream, try_lock_descriptor, unlock_descriptor
 import json
-import os
 import re
 import sys
 import threading
@@ -20,10 +20,6 @@ _ROOT_PROVIDER: Callable[[], Path] = lambda: portal_path("features") / "lineage_
 _SCOPE_LOCAL = threading.local()
 _LOCKS_GUARD = threading.Lock()
 _METRICS_GUARD = threading.Lock()
-_SLOW_SECONDS = max(
-    0.1,
-    float(os.getenv("PORTAL_LINEAGE_SLOW_LOCK_SECONDS", "1.0")),
-)
 _METRICS: dict[str, Any] = {
     "acquisition_count": 0,
     "contended_count": 0,
@@ -161,13 +157,13 @@ def health() -> dict[str, Any]:
             "owner_thread_id": record.owner_thread_id,
             "held_seconds": round(now - record.acquired_at, 6),
             **({"owner_stack": _thread_stack(record.owner_thread_id)}
-               if now - record.acquired_at >= _SLOW_SECONDS else {}),
+               if now - record.acquired_at >= max(0.1, configuration().society_slow_lock_seconds) else {}),
         }
         for scope_id, record in records
         if record.owner_thread_id and record.acquired_at
     ]
     snapshot["scope_count"] = len(records)
-    snapshot["slow_threshold_seconds"] = _SLOW_SECONDS
+    snapshot["slow_threshold_seconds"] = max(0.1, configuration().society_slow_lock_seconds)
     return snapshot
 
 
@@ -199,7 +195,7 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
     nested = int(depths.get(scope_id) or 0) > 0
     wait_started = time.monotonic()
     warned = False
-    while not record.lock.acquire(timeout=_SLOW_SECONDS):
+    while not record.lock.acquire(timeout=max(0.1, configuration().society_slow_lock_seconds)):
         if warned:
             continue
         warned = True
@@ -218,7 +214,7 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
         _METRICS["acquisition_count"] += 1
         if wait_seconds >= 0.001:
             _METRICS["contended_count"] += 1
-        if wait_seconds >= _SLOW_SECONDS:
+        if wait_seconds >= max(0.1, configuration().society_slow_lock_seconds):
             _METRICS["slow_wait_count"] += 1
         _METRICS["max_wait_seconds"] = max(
             float(_METRICS["max_wait_seconds"]), wait_seconds
@@ -238,7 +234,7 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
             flock_started = time.monotonic()
             file_handles.enter_context(lock_stream(lock_file))
             flock_wait = time.monotonic() - flock_started
-            if flock_wait >= _SLOW_SECONDS:
+            if flock_wait >= max(0.1, configuration().society_slow_lock_seconds):
                 _record_slow_event({
                     "phase": "file_wait",
                     "scope_id": scope_id,
@@ -267,12 +263,12 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
             depths.pop(scope_id, None)
             hold_seconds = time.monotonic() - outer_started
             with _METRICS_GUARD:
-                if hold_seconds >= _SLOW_SECONDS:
+                if hold_seconds >= max(0.1, configuration().society_slow_lock_seconds):
                     _METRICS["slow_hold_count"] += 1
                 _METRICS["max_hold_seconds"] = max(
                     float(_METRICS["max_hold_seconds"]), hold_seconds
                 )
-            if hold_seconds >= _SLOW_SECONDS:
+            if hold_seconds >= max(0.1, configuration().society_slow_lock_seconds):
                 slow_hold_event = {
                     "phase": "hold",
                     "scope_id": scope_id,

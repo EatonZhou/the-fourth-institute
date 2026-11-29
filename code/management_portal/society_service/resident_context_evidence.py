@@ -1,6 +1,7 @@
 """Content-free evidence for a Resident's canonical context and Fork delivery."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 from collections import Counter
 import hashlib
 import json
@@ -20,7 +21,7 @@ def _codex_response_items():
 
 def _native_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     """Use the delivery serializer's digest without returning prompts or images."""
-    encoded = json.dumps(items, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    encoded = canonical_json(items).encode()
     types = Counter(str(item.get("type") or "") for item in items)
     parts: Counter[str] = Counter()
     text_bytes = image_url_bytes = 0

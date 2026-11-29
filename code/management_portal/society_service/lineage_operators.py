@@ -6,6 +6,7 @@ the executor answers with one ``<filter-result>``, ``<selector-result>`` or
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import json
 import re
 from typing import Any
@@ -63,12 +64,7 @@ def reducer_event_prompt(
             ),
             f"priority: {int(packet.get('priority') or 0)}",
             "payload: "
-            + json.dumps(
-                (packet.get("message") or {}).get("data") or {},
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
+            + canonical_json((packet.get("message") or {}).get("data") or {}),
             lineage_primitives.packet_prompt(packet),
         ]
         sections.append("\n".join(lines))
@@ -150,12 +146,7 @@ def filter_event_prompt(
             ),
             f"priority: {int(packet.get('priority') or 0)}",
             "payload: "
-            + json.dumps(
-                (packet.get("message") or {}).get("data") or {},
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
+            + canonical_json((packet.get("message") or {}).get("data") or {}),
             lineage_primitives.packet_prompt(packet),
         ]
         sections.append("\n".join(lines))
@@ -253,12 +244,7 @@ def selector_event_prompt(
             ),
             f"priority: {int(packet.get('priority') or 0)}",
             "payload: "
-            + json.dumps(
-                (packet.get("message") or {}).get("data") or {},
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
+            + canonical_json((packet.get("message") or {}).get("data") or {}),
             lineage_primitives.packet_prompt(packet),
         ]
         sections.append("\n".join(lines))

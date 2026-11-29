@@ -1,16 +1,17 @@
 """Executions: the record of each provider call, its accepted input and its final reply."""
 from __future__ import annotations
 
-import hashlib
+from management_common.canonical_json import canonical_json_digest
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
 from management_common.database_time import instant, iso_time
 from management_common.json_columns import json_value
 
-from .agent_data_store import canonical_json, json_document, utc_now
+from .agent_data_store import json_document, utc_now
 from .agent_operations import put_operation
 from .conversation_projection import CHAT_PREDICATE, CHAT_SEGMENT, REPLY_SEGMENT
 from . import execution_inputs
@@ -61,7 +62,7 @@ def record_execution_submission_in(connection: Any, request: Any, *, request_dig
 
 
 def _session_input_acceptance_id(session_ref: str, agent_id: str) -> str:
-    digest = hashlib.sha256(canonical_json([session_ref, agent_id]).encode()).hexdigest()
+    digest = canonical_json_digest([session_ref, agent_id])
     return f"segment_session_input_acceptance_{digest}"
 
 
@@ -116,7 +117,7 @@ def _final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
     return connection.execute(
             "WITH selected_executions AS MATERIALIZED ("
             "SELECT execution_id,usage_json,status,trace_sequence_id FROM executions "
-            "JOIN agents USING(agent_id) WHERE execution_id=ANY(%s) AND status IN ('completed','failed','cancelled')), "
+            f"JOIN agents USING(agent_id) WHERE execution_id=ANY(%s) AND status IN {TERMINAL_STATUS_SQL}), "
             "replies AS ("
             "SELECT execution.*,segment.metadata_json,member.ordinal FROM selected_executions execution "
             "JOIN LATERAL (SELECT segment_id,metadata_json::jsonb AS metadata_json FROM segments segment "
@@ -149,7 +150,7 @@ def refresh_final_reply(connection: Any, execution_id: str) -> None:
     if not execution_id:
         return
     terminal = connection.execute(
-        "SELECT 1 FROM executions WHERE execution_id=%s AND status IN ('completed','failed','cancelled')",
+        f"SELECT 1 FROM executions WHERE execution_id=%s AND status IN {TERMINAL_STATUS_SQL}",
         (execution_id,),
     ).fetchone()
     if terminal is None:
@@ -161,13 +162,13 @@ def refresh_final_reply(connection: Any, execution_id: str) -> None:
         # that the projection was checked, unlike NULL (not backfilled).
         connection.execute(
             "UPDATE executions SET final_message_id='' WHERE execution_id=%s "
-            "AND status IN ('completed','failed','cancelled') AND final_message_id IS DISTINCT FROM ''",
+            f"AND status IN {TERMINAL_STATUS_SQL} AND final_message_id IS DISTINCT FROM ''",
             (execution_id,),
         )
         return
     connection.execute(
         "UPDATE executions SET final_message_id=%s WHERE execution_id=%s "
-        "AND status IN ('completed','failed','cancelled') AND final_message_id IS DISTINCT FROM %s",
+        f"AND status IN {TERMINAL_STATUS_SQL} AND final_message_id IS DISTINCT FROM %s",
         (str(rows[0]["message_id"] or ""), execution_id, str(rows[0]["message_id"] or "")),
     )
 
@@ -441,7 +442,7 @@ class ExecutionRecords:
                             provider_turn_id: str = "", only_if_running: bool = False) -> bool:
         """Finalize in a transaction whose search path addresses Agent tables."""
         clean_status = str(status or "").strip()
-        if clean_status not in {"completed", "failed", "cancelled"}:
+        if clean_status not in TERMINAL_STATUSES:
             raise ValueError(f"invalid terminal Execution status: {clean_status}")
         row = connection.execute(
             'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
@@ -454,7 +455,7 @@ class ExecutionRecords:
         desired_usage = json_document(dict(usage or {}))
         if only_if_running and row["status"] != "running":
             return False
-        if str(row["status"]) in {"completed", "failed", "cancelled"}:
+        if str(row["status"]) in TERMINAL_STATUSES:
             # Maintenance enumerates running rows before reading Scheduler.
             # A Worker may have finalized this row in that interval.
             if only_if_running:
@@ -503,7 +504,7 @@ class ExecutionRecords:
             row = connection.execute("SELECT * FROM executions WHERE execution_id=%s FOR UPDATE", (execution_id,)).fetchone()
             if row is None:
                 raise KeyError(execution_id)
-            if row["status"] in {"completed", "failed", "cancelled"}:
+            if row["status"] in TERMINAL_STATUSES:
                 return
             turn = provider_turn_id or row["provider_turn_id"]
             connection.execute("UPDATE executions SET usage_json=%s,provider_turn_id=%s WHERE execution_id=%s",

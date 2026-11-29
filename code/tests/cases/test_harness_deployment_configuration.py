@@ -1,7 +1,13 @@
 """Harness captured scripts use the site's binding without guessing host paths.
 
 :design: decision_15aab18c0ab3, decision_fd760e898f9a
+
+
+:module: execution.harness
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import json
 import sys
 from types import SimpleNamespace
@@ -24,7 +30,7 @@ def configure(tmp_path, monkeypatch):
     write()
     # Restore the test database route before the database fixture's teardown.
     with pytest.MonkeyPatch.context() as environment:
-        environment.delenv('PORTAL_DATABASE_URL', raising=False)
+        configure_runtime(database_url=None)
         yield write
 
 

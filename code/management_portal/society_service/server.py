@@ -1,7 +1,9 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration, configure_process, bind_configuration
 
 from importlib import import_module
 
+from management_common.clock import utc_now_offset_seconds as _now_iso
 from management_common.operation_errors import failure_payload
 
 import argparse
@@ -65,11 +67,13 @@ from .resident_resource_projection import ResidentResourceProjectionWorker
 from . import execution_client, principal_hierarchy_domain, resource_client
 
 
-def _initialize_read_worker(role: str = 'read') -> None:
+def _initialize_read_worker(role: str = 'read', runtime_configuration=None) -> None:
     """Initialize one read-only Lineage projection process."""
 
     loaded_modules.track()
-    os.environ["PORTAL_LINEAGE_READ_WORKER"] = "1"
+    if runtime_configuration is not None:
+        bind_configuration(runtime_configuration)
+    configure_process(component='society', society_read_worker=True)
     configure_default_domain_ports()
     from . import memory_profile
     memory_profile.install(role=role)
@@ -179,7 +183,7 @@ class LineageReadProcessPool:
             max_workers=self.workers,
             mp_context=multiprocessing.get_context("spawn"),
             initializer=_initialize_read_worker,
-            initargs=(self._role,),
+            initargs=(self._role, configuration()),
         )
 
     def _start(self) -> None:
@@ -288,10 +292,6 @@ def _terminate_executor(executor: concurrent.futures.ProcessPoolExecutor) -> Non
 _TIMER_LEASE_HOLDER = (
     f"{load_instance().name}:{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(4)}"
 )
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _json_value(value: Any) -> Any:
@@ -543,7 +543,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             self.socket_path.unlink(missing_ok=True)
         self.publisher = publisher or get_notification_publisher()
         self.projections_enabled = (
-            str(os.getenv("PORTAL_SOCIETY_SERVICE_PROCESS", "") or "").strip() == "1"
+            configuration().owns_service('society')
             if enable_projections is None
             else bool(enable_projections)
         )
@@ -853,7 +853,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 "schema": SOCIETY_SERVICE_SCHEMA,
 
                 "instance": load_instance().name,
-                "build_id": str(os.getenv("PORTAL_BUILD_ID", "") or ""),
+                "build_id": str(configuration().build_id or ""),
                 "pid": os.getpid(),
                 "started_at": self.started_at,
                 "read_pool": self.read_pool.health(),
@@ -887,7 +887,7 @@ def parser() -> argparse.ArgumentParser:
         "--housekeeping-seconds",
         type=float,
         default=float(
-            os.getenv("PORTAL_LINEAGE_HOUSEKEEPING_SECONDS", "300")
+            configuration().society_housekeeping_seconds
         ),
     )
     root.add_argument(
@@ -896,10 +896,7 @@ def parser() -> argparse.ArgumentParser:
         default=max(
             1,
             int(
-                os.getenv(
-                    "PORTAL_LINEAGE_READ_WORKERS",
-                    str(min(DEFAULT_READ_WORKERS, os.cpu_count() or 1)),
-                )
+                configuration().society_read_workers
             ),
         ),
     )
@@ -924,7 +921,7 @@ def main() -> int:
     from .memory_profile import install as install_memory_profile, start as start_memory_profile
     install_memory_profile()
     start_memory_profile()
-    os.environ.setdefault("PORTAL_SOCIETY_SERVICE_PROCESS", "1")
+    configure_process(component='society')
     get_lineage_data_store()
     get_resident_conversation_stream()
     server = SocietyServiceServer(

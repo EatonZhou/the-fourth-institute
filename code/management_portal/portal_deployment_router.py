@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 from management_common.site_config import read_site_config
 
 import argparse
@@ -7,7 +8,6 @@ import base64
 import http.client
 import ipaddress
 import json
-import os
 import select
 import socket
 import threading
@@ -574,9 +574,8 @@ def _listener_settings() -> tuple[list[str], int, list[ipaddress.IPv4Network | i
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Route Portal users between registered Portal deployments.")
-    parser.add_argument("--dev-users", default=os.getenv(
-        "PORTAL_ROUTER_DEV_USERS", ",".join(read_site_config().get("deployment", {}).get("router", {}).get("dev_users", []))))
-    parser.add_argument("--timeout", type=float, default=float(os.getenv("PORTAL_ROUTER_BACKEND_TIMEOUT", "10800")))
+    parser.add_argument("--dev-users", default=configuration().option('PORTAL_ROUTER_DEV_USERS'))
+    parser.add_argument("--timeout", type=float, default=float(configuration().option('PORTAL_ROUTER_BACKEND_TIMEOUT')))
     args = parser.parse_args()
 
     binds, port, networks = _listener_settings()

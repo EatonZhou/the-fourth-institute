@@ -7,6 +7,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from management_common.canonical_json import canonical_json
 from scripts import provider_usage_segments as segments
 from scripts.provider_usage_paths import USAGE_CACHE
 from scripts.provider_usage_native import record_path
@@ -15,7 +16,7 @@ from scripts.provider_usage_native import record_path
 def fingerprint(events):
     digest, count = hashlib.sha256(), 0
     for event in events:
-        digest.update(json.dumps(event, sort_keys=True, separators=(',', ':')).encode() + b'\n')
+        digest.update(canonical_json(event, ensure_ascii=True).encode() + b'\n')
         count += 1
     return count, digest.hexdigest()
 

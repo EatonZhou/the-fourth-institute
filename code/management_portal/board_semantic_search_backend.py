@@ -1,7 +1,8 @@
 """WALL candidate catalog for Saved Searches."""
 from __future__ import annotations
 
-import re
+
+from management_common.text_values import compact_text as _compact_text
 
 
 SURFACES = {"wall"}
@@ -12,11 +13,6 @@ def _surface(value: object) -> str:
     if surface not in SURFACES:
         raise ValueError("unsupported semantic search surface")
     return surface
-
-
-def _compact_text(value: object) -> str:
-    """Whitespace-normalized text, in full: the search layer sets no size limit."""
-    return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
 def _wall_catalog(project: str, actor: str) -> list[dict]:

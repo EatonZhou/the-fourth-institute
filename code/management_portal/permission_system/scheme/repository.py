@@ -12,8 +12,8 @@ saved with each scheme lives in the Store (``engine/store.py``).
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import copy
-import hashlib
 import json
 import logging
 import threading
@@ -45,7 +45,7 @@ class SchemeConflict(ValueError):
 def source_digest(document: Any) -> str:
     """The digest a copy compares its source on: the rules without their scheme ID and title (§5.11)."""
     material = {key: value for key, value in dict(document).items() if key not in ("scheme_id", "title")}
-    return hashlib.sha256(json.dumps(material, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+    return canonical_json_digest(material, compact=False)[:16]
 
 
 def builtin_documents() -> dict[str, dict[str, Any]]:

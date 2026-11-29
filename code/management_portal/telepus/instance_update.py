@@ -2,7 +2,7 @@
 from .router_store import RouterStore
 from .weixin_store import WeixinStore
 from .runtime import WEIXIN_COMPONENTS, COMPONENTS
-from scripts import instance_services
+from management_common import instance_services
 
 
 def update(instance, phase, plan):

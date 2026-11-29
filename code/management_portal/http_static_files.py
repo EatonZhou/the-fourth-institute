@@ -105,7 +105,7 @@ def _static_cache_control(handler: SimpleHTTPRequestHandler, version: str) -> st
     ).strip()
     # Only a digest of the bytes in this response is an immutable identity.
     if (
-        http_instance._PORTAL_DEPLOYMENT == "release"
+        http_instance.deployment() == "release"
         and requested
         and requested == version
     ):

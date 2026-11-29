@@ -1,8 +1,7 @@
 """The Provider session an execution runs in: its binding, inherited context and compactions."""
 from __future__ import annotations
 
-import hashlib
-import json
+from management_common.canonical_json import canonical_json_digest
 from typing import Any, Mapping
 
 from .agent_data_output_capture import json_safe, utc_moment
@@ -48,13 +47,7 @@ def persist_provider_compaction(
     segment_id = stable_segment_id(
         "provider-compaction",
         operation_id,
-        hashlib.sha256(
-            json.dumps(
-                canonical_content,
-                ensure_ascii=False,
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest(),
+        canonical_json_digest(canonical_content, compact=False),
     )
     if segment_id in skip_segment_ids:
         return segment_id, False

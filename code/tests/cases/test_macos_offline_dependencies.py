@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from scripts.windows import python_dependencies as wheels
+from scripts import desktop_wheelhouse as wheels
 from scripts import tfi_macos_launcher as launcher
 from scripts import tfi_release_dependencies as dependencies
 

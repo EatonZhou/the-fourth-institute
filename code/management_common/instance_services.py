@@ -19,7 +19,7 @@ import time
 
 from management_common.instance_manifest import load, service_configuration_errors
 from management_common import host_instances
-from scripts.instance_service_definitions import components, render
+from management_common.instance_service_definitions import components, render
 
 # Transient jobs the code starts for an instance, under its service prefix.
 # They are owned like registered components: stop includes them after their
@@ -57,7 +57,7 @@ def platform_name():
 
 
 def adapter():
-    return importlib.import_module('scripts.tfi_release_platform_' + platform_name())
+    return importlib.import_module('management_common.tfi_release_platform_' + platform_name())
 
 
 def unit_name(instance, component):
@@ -88,10 +88,10 @@ def definition_directory(instance):
 
 def controller(instance):
     if platform_name() == 'windows':
-        from scripts.tfi_windows_user_services import WindowsServiceControl
+        from management_common.tfi_windows_user_services import WindowsServiceControl
         return WindowsServiceControl(definition_directory(instance))
     if platform_name() == 'macos':
-        from scripts.portal_service_control import ServiceControl
+        from management_common.portal_service_control import ServiceControl
         return ServiceControl(platform='macos', agent_root=definition_directory(instance),
                               shutdown_state=instance.directory('runtime') / 'service-locks')
     return adapter().service_controller()
@@ -307,7 +307,7 @@ def start_blocker(instance):
     record = creation_record(instance)
     if record is not None:
         return 'Instance creation has not completed: ' + str(record.get('error') or record.get('phase'))
-    from scripts.instance_service_definitions import missing_launchers
+    from management_common.instance_service_definitions import missing_launchers
     missing = missing_launchers(instance)
     return 'Missing component launchers: ' + ', '.join(missing) if missing else ''
 
@@ -334,7 +334,7 @@ def lifecycle(action, root, *, shutdown_timeout=20.0, excluded_components=(), cr
         verify_definitions(instance, exact=action == 'start')
         control = controller(instance)
         if action == 'stop' and platform_name() == 'linux':
-            from scripts.tfi_shutdown import stop_instance
+            from management_common.tfi_shutdown import stop_instance
             return stop_instance(instance.root, timeout=shutdown_timeout, excluded_components=skipped)
         ordered = tuple(c for c in components(instance) if c not in skipped)
         if action == 'stop':

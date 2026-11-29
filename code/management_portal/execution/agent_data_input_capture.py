@@ -1,8 +1,8 @@
 """Capture of what a Provider was given in a turn: its input, system context and Harness reminders."""
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
-import json
 from typing import Any, Mapping
 
 from .agent_data_contexts import HARNESS_CONTROL_KIND
@@ -93,10 +93,7 @@ class InputCapture:
             content_type = "application/json" if input_media else "text/plain; charset=utf-8"
             target_id = stable_segment_id(
                 "harness-preparation", execution_id,
-                json.dumps(
-                    {"content": content, "content_type": content_type, "metadata": metadata},
-                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-                ),
+                canonical_json({"content": content, "content_type": content_type, "metadata": metadata}),
             )
             if target_id not in projection.persisted_segments:
                 at = utc_now()

@@ -25,11 +25,11 @@ sys.path.insert(0, str(REPO / "code"))
 sys.path.insert(0, str(REPO))
 from management_common.instance_manifest import load
 from scripts import tfi_windows_launcher as launcher
-from scripts import tfi_windows_user_services as services
-from scripts import tfi_release_platform_windows as windows
+from management_common import tfi_windows_user_services as services
+from management_common import tfi_release_platform_windows as windows
 from scripts import tfi_release_install as installer
 from management_common import native_output
-from scripts import portal_service_control
+from management_common import portal_service_control
 from tests.cases.instance_test_support import write_instance
 import prepare_install
 
@@ -383,7 +383,7 @@ class WindowsInstallerTests(unittest.TestCase):
             (platform / "code").mkdir(parents=True)
             instance = load(write_instance(base / "instance", code=platform / "code"))
             directory = instance.root / "runtime/service-units"
-            with code_environment(), patch("scripts.instance_services.platform_name", return_value="windows"):
+            with code_environment(), patch("management_common.instance_services.platform_name", return_value="windows"):
                 windows.register_services(directory, {instance.service_name("web"):
                                                       windows.manifest_unit_text(instance, "web")})
                 unrelated = directory / "other-installation.json"

@@ -1,3 +1,8 @@
+"""
+:module: platform.core
+"""
+from management_common.runtime_configuration import configuration
+from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 import json
 import hashlib
 import re
@@ -64,7 +69,7 @@ def test_html_response_injects_after_versioning_without_changing_identity_or_cac
     from management_portal import serve_management_portal as portal
     from management_portal import http_auth, http_documents, http_instance, http_responses, user_preferences
 
-    monkeypatch.setattr(http_instance, "_PORTAL_BUILD_ID", "boot-contract")
+    configure_runtime(build_id='boot-contract')
     monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "playwright")
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda username: {})
     monkeypatch.setattr(http_responses, "_serve_payload", lambda *args, **kwargs: (args, kwargs))
@@ -87,7 +92,7 @@ def test_html_response_expands_script_groups_before_versioning(monkeypatch):
     from management_portal import script_groups, serve_management_portal as portal
     from management_portal import http_auth, http_documents, http_instance, http_responses, user_preferences
 
-    monkeypatch.setattr(http_instance, "_PORTAL_BUILD_ID", "group-contract")
+    configure_runtime(build_id='group-contract')
     monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "playwright")
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda username: {})
     monkeypatch.setattr(http_responses, "_serve_payload", lambda *args, **kwargs: (args, kwargs))

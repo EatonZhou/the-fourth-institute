@@ -1,4 +1,7 @@
-"""Native Codex account hosts are registered components defined through the instance."""
+"""Native Codex account hosts are registered components defined through the instance.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import json
@@ -12,7 +15,7 @@ import pytest
 @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
 def test_stopping_a_codex_account_before_its_first_start_is_a_noop(tmp_path, monkeypatch, platform):
     """API credential preparation may stop a registered account that has no service yet."""
-    from scripts import instance_services, portal_service_units as units
+    from management_common import instance_services, portal_service_units as units
     from tests.cases.provider_service_test_support import provider_instance
 
     root, _ = provider_instance(monkeypatch, tmp_path)
@@ -28,8 +31,8 @@ def test_stopping_a_codex_account_before_its_first_start_is_a_noop(tmp_path, mon
 
 @pytest.fixture(params=["darwin", "win32"])
 def native(request, tmp_path, monkeypatch):
-    from scripts import instance_services, portal_service_units as units
-    from scripts import tfi_release_platform_macos, tfi_release_platform_windows
+    from management_common import instance_services, portal_service_units as units
+    from management_common import tfi_release_platform_macos, tfi_release_platform_windows
     from management_portal.execution import account_hosting
     from tests.cases.provider_service_test_support import FakeControl, provider_instance, real_provider_links
     links = real_provider_links()
@@ -112,7 +115,7 @@ def test_native_start_failure_rolls_back_new_registration(native, monkeypatch):
 
 def test_foreign_definition_is_never_replaced(native):
     from management_common.host_instances import add_service_component
-    from scripts.instance_services import unit_name
+    from management_common.instance_services import unit_name
     instance = add_service_component(native.root, "codex-app-server@sample")
     name = unit_name(instance, "codex-app-server@sample")
     path = native.adapter.unit_path(native.directory, name)

@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import iso_time
 from management_common.principal import OperationIdentity, actor_principal
 
@@ -363,7 +364,7 @@ class ExecutionQueue:
         with self.changes.connect() as connection:
             # Dev and Release prune side by side; each deletes the rows it locked.
             rows = connection.execute(
-                "\n                SELECT execution_id FROM executions\n                WHERE status IN ('completed', 'failed', 'cancelled')\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",
+                f"\n                SELECT execution_id FROM executions\n                WHERE status IN {TERMINAL_STATUS_SQL}\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",
                 (threshold, unacknowledged_threshold),
             ).fetchall()
             ids = [str(row["execution_id"]) for row in rows]

@@ -1,9 +1,12 @@
-"""Provider control only accepts registered services and registered code."""
+"""Provider control only accepts registered services and registered code.
+
+:module: operations.deployment
+"""
 import json
 import subprocess
 import pytest
-from scripts import portal_service_units as units
-from scripts import tfi_release_platform_linux as linux
+from management_common import portal_service_units as units
+from management_common import tfi_release_platform_linux as linux
 from tests.cases.instance_test_support import write_instance
 
 

@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from management_common.terminal_status import TERMINAL_STATUSES as FINISHED_STATES
 from . import resident_lineage
 from .state_store import get_lineage_data_store
 
 MAX_CHECKPOINTS = 10
-FINISHED_STATES = frozenset({"completed", "failed", "cancelled"})
 
 
 def address(record: Mapping[str, Any]) -> tuple[str, str]:

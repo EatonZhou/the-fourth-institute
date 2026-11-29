@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Iterable
 
 import yaml
 
+from management_common.text_values import stripped_text
 from management_portal.shared_state import exclusive_file_lock
 
 from .common import canonical_record
@@ -32,7 +33,7 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,79}$")
 
 
 def _text(value: object, limit: int = 0) -> str:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if limit and len(text) > limit:
         raise ValueError(f"value exceeds {limit} characters")
     if any(ord(char) < 32 and char not in {"\t"} for char in text):

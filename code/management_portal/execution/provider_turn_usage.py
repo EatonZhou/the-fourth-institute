@@ -27,6 +27,7 @@ attempt reports the same requests again; the ledger counts each identity once.
 """
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
@@ -35,6 +36,7 @@ from pathlib import Path
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from management_common.text_values import stripped_text
 from .contracts import positive_int
 
 TOKEN_USAGE_KEYS = (
@@ -147,7 +149,7 @@ def _lines(path: str | Path) -> list[str]:
 
 
 def _timestamp(value: object) -> datetime | None:
-    text = str(value or "").strip()
+    text = stripped_text(value)
     if not text:
         return None
     try:
@@ -334,7 +336,7 @@ def kimi_usage_identity(record: object, agent: str, occurrences: dict[str, int])
             or str(record.get('agentId') or 'main') != agent
             or not isinstance(record.get('usage'), dict)):
         return ''
-    digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    digest = canonical_json_digest(record, ensure_ascii=True, compact=False)
     occurrences[digest] = occurrences.get(digest, 0) + 1
     return str(record.get('requestId') or record.get('id') or
                f'{agent}:{digest}:{occurrences[digest]}')

@@ -1,10 +1,10 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import asyncio
 import logging
 import re
 import json
-import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 import threading
@@ -49,10 +49,11 @@ SSE_HEARTBEAT_SECONDS = 10.0
 SSE_PAYLOAD_TIMEOUT_SECONDS = 24.0
 SSE_PAYLOAD_WORKERS = 4
 SSE_SUBSCRIBER_QUEUE_SIZE = 64
-HTTP_HANDLER_WORKERS = max(
-    16,
-    int(os.getenv("PORTAL_HTTP_HANDLER_WORKERS", "32")),
-)
+def http_handler_workers():
+    return max(
+        16,
+        int(configuration().option('PORTAL_HTTP_HANDLER_WORKERS')),
+    )
 INSTRUCTION_HANDLER_WORKERS = 16
 STATIC_HANDLER_WORKERS = 4
 
@@ -760,7 +761,7 @@ async def lifespan(_app: Starlette):
         invalidate_sidebar_projection
     )
     http_handler_executor = ThreadPoolExecutor(
-        max_workers=HTTP_HANDLER_WORKERS,
+        max_workers=http_handler_workers(),
         thread_name_prefix="portal-http",
     )
     instruction_executor = ThreadPoolExecutor(

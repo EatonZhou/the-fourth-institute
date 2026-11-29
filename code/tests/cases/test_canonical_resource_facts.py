@@ -2,6 +2,9 @@
 
 :module: spec.design-governance
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import copy
 from types import SimpleNamespace
 
@@ -291,7 +294,7 @@ def test_real_socket_domain_projection_and_canonical_reads(canonical, projection
     from management_portal.resources.config import resource_rpc_signing_key_file
     from management_portal.resources.rpc_auth import load_rpc_signing_key
     from tests.cases.test_resource_service_process import FakePublisher
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '0')
+    configure_runtime(component='resource' if str('0') == '1' else '')
     path = tmp_path / 'canonical.sock'
     load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=path))
     server = ResourceServiceServer(path, service=projection.service, publisher=FakePublisher())

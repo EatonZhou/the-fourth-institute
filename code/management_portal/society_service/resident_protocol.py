@@ -9,6 +9,7 @@ from functools import cache
 from itertools import islice
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import question_set
 from management_portal.execution.accounts import shared_account_configuration
@@ -1450,7 +1451,7 @@ def get_input_reconciliation_state(
     return {
         "status": status if status != "completed" or evidence else "missing",
         "message_id": message_id,
-        "completed_at": str(state.get("updated_at") or "") if status in {"completed", "failed", "cancelled"} else "",
+        "completed_at": str(state.get("updated_at") or "") if status in TERMINAL_STATUSES else "",
         "evidence": evidence,
     }
 

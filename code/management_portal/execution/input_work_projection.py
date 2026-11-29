@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from collections import Counter
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.json_columns import json_value
 from management_common.database_time import iso_time
 
@@ -24,7 +25,7 @@ def _unknown() -> dict[str, str]:
 def _state(value: str) -> str:
     if value in {"preparing", "queued"}:
         return "queued"
-    return value if value in {"running", "completed", "failed", "cancelled"} else "unknown"
+    return value if value in TERMINAL_STATUSES | {'running'} else "unknown"
 
 
 def _updated(row: Any, *, delivered_at: Any = None) -> str:
@@ -34,7 +35,7 @@ def _updated(row: Any, *, delivered_at: Any = None) -> str:
     if state == "running":
         facts = [value for value in (row["started_at"], delivered_at) if value is not None]
         return iso_time(max(facts)) if facts else ""
-    if state in {"completed", "failed", "cancelled"}:
+    if state in TERMINAL_STATUSES:
         return iso_time(row["finished_at"]) or ""
     return ""
 

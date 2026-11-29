@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import json
 import os
@@ -12,6 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from pathlib import Path
+from management_common.text_values import limited_text as _short_text, stripped_text
 from management_common.portal_paths import path as portal_path
 PORTAL_ROOT = Path(__file__).resolve().parents[1]
 from management_common.instance_manifest import load
@@ -48,11 +50,6 @@ DISK_TRIAGE_LARGE_DIR_BYTES = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_LARGE_DIR_
 DISK_TRIAGE_MAX_LARGE_DIRS = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_MAX_LARGE_DIRS", "10"))
 AGENT_STATUS_SUMMARY_WAIT_SECONDS = 1.0
 RESIDENT_USAGE_REFRESH_SECONDS = int(os.getenv("AGENT_STATUS_RESIDENT_USAGE_REFRESH_SECONDS", "600"))
-PORTAL_DEPLOYMENT = re.sub(
-    r"[^a-zA-Z0-9_.-]+",
-    "-",
-    str(os.getenv("PORTAL_DEPLOYMENT", "local") or "local").strip(),
-)
 MAX_PROVIDER_ERROR_CHARS = 180
 CHART_TOP_RESIDENT_LIMIT = 20
 _CACHE_LOCK = threading.RLock()
@@ -220,9 +217,6 @@ def _nonnegative_int(value: object) -> int:
 def _safe_error(exc: BaseException) -> str:
     return str(exc).replace("\n", " ")[:MAX_PROVIDER_ERROR_CHARS]
 
-
-def _short_text(value: object, limit: int = 240) -> str:
-    return str(value or "").strip()[:limit]
 
 
 
@@ -774,7 +768,7 @@ def _flatten_lsblk_nodes(nodes: list[Any], inherited: dict[str, Any] | None = No
 def _mounted_path_from_lsblk(item: dict[str, Any]) -> str:
     mount = item.get("mountpoint")
     if isinstance(mount, list):
-        mount = next((str(value) for value in mount if str(value or "").strip()), "")
+        mount = next((str(value) for value in mount if stripped_text(value)), "")
     return str(mount or "").strip()
 
 
@@ -1733,11 +1727,11 @@ def _token_usage_payload(
 
 
 def _agent_status_summary_cache_key(actor: str) -> str:
-    return f"agent_status_summary:v10:{PORTAL_DEPLOYMENT}"
+    return f"agent_status_summary:v10:{configuration().deployment}"
 
 
 def _token_usage_cache_key(actor: str) -> str:
-    return f"token_usage:v13:{PORTAL_DEPLOYMENT}:{actor or 'anonymous'}"
+    return f"token_usage:v13:{configuration().deployment}:{actor or 'anonymous'}"
 
 
 def _build_token_usage_summary(actor: str) -> dict[str, Any]:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 from management_common.portal_paths import path as portal_path
@@ -14,8 +13,7 @@ def settings_file() -> Path:
 
 
 def model_directory() -> Path:
-    configured = os.getenv("PORTAL_RESIDENT_EMBEDDING_MODEL_DIR")
-    return Path(configured).expanduser() if configured else portal_path('runtime') / "models" / "resident-embeddings"
+    return portal_path('runtime') / "models" / "resident-embeddings"
 
 
 def platform_issue() -> str | None:

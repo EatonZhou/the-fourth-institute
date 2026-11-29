@@ -3,6 +3,9 @@
 :module: operations.test-framework
 :design: decision_4aa13bc21e8e
 """
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from threading import Event
 
@@ -11,6 +14,7 @@ import pytest
 from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, record_allocation
 from management_portal import business_tasks
 from management_portal.test_framework.records import RunRecords
+from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 
 
 @pytest.mark.parametrize('routing', [None, 'local'])
@@ -20,9 +24,9 @@ def test_maintenance_script_routes_recovery_to_running_owners(monkeypatch, routi
     from management_portal.hatg.routing import routing_mode
 
     if routing is None:
-        monkeypatch.delenv('PORTAL_ISA_ROUTING', raising=False)
+        configure_runtime(isa_routing='socket')
     else:
-        monkeypatch.setenv('PORTAL_ISA_ROUTING', routing)
+        configure_runtime(isa_routing=routing)
 
     def recover():
         assert routing_mode() == 'socket'
@@ -35,7 +39,7 @@ def test_maintenance_script_routes_recovery_to_running_owners(monkeypatch, routi
 def test_maintenance_installation_plan_does_not_start_recovery(monkeypatch):
     from scripts import directory_retention
     from management_portal import directory_maintenance
-    monkeypatch.setenv('PORTAL_ISA_ROUTING', 'local')
+    configure_runtime(isa_routing='local')
     monkeypatch.setattr(directory_maintenance, 'run', lambda: pytest.fail('plan started maintenance'))
     assert directory_retention.main(['--installation-plan']) == 0
 
@@ -208,7 +212,9 @@ def test_concurrent_retention_schema_upgrade():
         assert not store._needs_initialize(connection)
 
 
-def test_offline_retention_upgrade_and_import_without_source_classification(tmp_path):
+def test_offline_retention_upgrade_and_import_without_source_classification(tmp_path, directory_owners):
+    from management_common import directory_dependencies
+    from management_common.directory_paths import DirectoryComparison
     from management_common.directory_retention import RetentionStore
     from scripts.directory_protocol_retention_migration import migrate, backfill_known_artifacts
     store = RetentionStore()
@@ -228,6 +234,11 @@ def test_offline_retention_upgrade_and_import_without_source_classification(tmp_
                                          archive_receipts=[receipt(paths[1])])
         assert report == {'registered': list(map(str, paths)), 'unresolved': []}
         assert all('origin' not in row for row in connection.execute(f'SELECT * FROM {store.table}').fetchall())
+        directory_dependencies.require_ready(connection)
+        for path in paths:
+            rows = directory_dependencies.overlaps(
+                connection, path, comparison=DirectoryComparison(), kinds=['artifact'])
+            assert [row['owner_id'] for row in rows] == ['finished-task']
     assert store.sweep(now=now)['queued'] == 2
     store.queue.run_pending()
     assert all(not path.exists() for path in paths)

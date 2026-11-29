@@ -1,4 +1,7 @@
-"""Activation owns service coordinates; package availability is not readiness."""
+"""Activation owns service coordinates; package availability is not readiness.
+
+:module: platform.core
+"""
 import json
 import plistlib
 from types import SimpleNamespace
@@ -6,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import portal_service_units as units
+from management_common import portal_service_units as units
 from management_portal.execution import provider_updates as updates
 from management_portal.execution.provider_preparation import PreparationError
 
@@ -14,7 +17,7 @@ from management_portal.execution.provider_preparation import PreparationError
 @pytest.fixture(params=['win32', 'darwin'])
 def native(request, monkeypatch, tmp_path):
     """Native daemons are registered components defined through the instance."""
-    from scripts import instance_services, tfi_release_platform_windows as win, tfi_release_platform_macos as mac
+    from management_common import instance_services, tfi_release_platform_windows as win, tfi_release_platform_macos as mac
     from tests.cases.provider_service_test_support import FakeControl, provider_instance, real_provider_links
     links = real_provider_links()
     root, _ = provider_instance(monkeypatch, tmp_path, components=('claude-code', 'kimi-code'))
@@ -91,7 +94,7 @@ def test_native_first_start_rolls_back_failed_health(native, monkeypatch):
 
 
 def test_codex_update_leaves_existing_account_hosts_running(monkeypatch, tmp_path):
-    from scripts import instance_services
+    from management_common import instance_services
     from tests.cases.provider_service_test_support import provider_instance
     provider_instance(monkeypatch, tmp_path)
     monkeypatch.setattr(updates, 'sys', SimpleNamespace(platform='win32'))
@@ -107,7 +110,7 @@ def test_codex_update_leaves_existing_account_hosts_running(monkeypatch, tmp_pat
 
 
 def test_windows_user_restart_uses_same_directory():
-    from scripts.tfi_windows_user_services import WindowsServiceControl
+    from management_common.tfi_windows_user_services import WindowsServiceControl
     controller = WindowsServiceControl('/owned/units')
     controller.stop = Mock(); controller.start = Mock()
     controller.restart('owned-account')

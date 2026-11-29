@@ -8,6 +8,9 @@ uses; everything on Portal's side (``OpenCodeBackend``, ``OpenCodeClient``,
 :importance: P2
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import json
 import shutil
@@ -16,7 +19,6 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -282,7 +284,7 @@ def test_an_opencode_session_runs_in_the_residents_environment_and_portals_own_d
     """opencode 会话带 Resident 环境变量运行，配置和数据放在 Portal 自己的目录，数据库地址不落盘
 
     :module: platform.core"""
-    monkeypatch.setenv("PORTAL_DATABASE_URL", "postgresql://test-actor")
+    configure_runtime(database_url='postgresql://test-actor')
     identity = {"PORTAL_RESIDENT_ID": "resident_0123456789ab", "PORTAL_LINEAGE_ID": "lineage_0123456789ab"}
     identity.update(PORTAL_CONTEXT_TEAM="一组", PORTAL_TEAM_WORKSPACE=str(opencode.state / "共享 空间"))
     result = _run_turn(opencode, "turn-env", "plain", resident_environment=identity, inherit_portal_database=True)

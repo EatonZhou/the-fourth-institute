@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import iso_time
 from management_common.json_columns import json_value
 from .lineage_program_runtime import _iso_now, _item_id
@@ -79,7 +80,7 @@ def effect_runtime_view(
             "SELECT effect.node_id,s.step_id,s.trigger_path_id,s.status,s.finished_at,s.result_json "
             "FROM unnest(%s::text[]) AS effect(node_id) CROSS JOIN LATERAL ("
             "SELECT s.* FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
-            "WHERE s.node_id=effect.node_id AND s.kind='effect' AND s.status IN ('completed','failed','cancelled') "
+            f"WHERE s.node_id=effect.node_id AND s.kind='effect' AND s.status IN {TERMINAL_STATUS_SQL} "
             "AND p.lineage_id=%s ORDER BY s.finished_at DESC,s.step_id DESC LIMIT 1) s", (ids, lineage_id),
         ).fetchall()
         controls = connection.execute(

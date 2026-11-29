@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from management_common.canonical_json import canonical_json
 import hashlib
 import json
 from pathlib import Path
@@ -58,7 +59,7 @@ def projected_items(path: Path):
 
 
 def _body(item):
-    return json.dumps(item.get("content"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return canonical_json(item.get("content"))
 
 
 def _carry_items(source, replacement):
@@ -105,7 +106,7 @@ def _model_item(item):
 def _digest(items):
     digest = hashlib.sha256()
     for item in items:
-        digest.update(json.dumps(_model_item(item), sort_keys=True, separators=(",", ":")).encode())
+        digest.update(canonical_json(_model_item(item), ensure_ascii=True).encode())
         digest.update(b"\n")
     return digest.hexdigest()
 

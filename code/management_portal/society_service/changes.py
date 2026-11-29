@@ -1,7 +1,7 @@
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 import logging
-import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator
@@ -29,7 +29,7 @@ def set_local_change_handler(
 
 
 def _enabled() -> bool:
-    return str(os.getenv("PORTAL_SOCIETY_SERVICE_PROCESS", "") or "").strip() == "1"
+    return configuration().owns_service('society')
 
 
 @contextmanager

@@ -19,8 +19,8 @@ from management_common.code_environment import runtime_python
 
 def service_controller(instance=None):
     from management_common.instance_manifest import load
-    from scripts.instance_services import definition_directory
-    from scripts.tfi_windows_user_services import WindowsServiceControl
+    from management_common.instance_services import definition_directory
+    from management_common.tfi_windows_user_services import WindowsServiceControl
     return WindowsServiceControl(definition_directory(instance or load()))
 
 
@@ -113,7 +113,7 @@ def verify_service(name, content):
     """Ownership of an installed definition; startup separately requires the current text."""
     definition = json.loads(content)
     if definition.get("mode") == "user":
-        from scripts.tfi_windows_user_services import owned_definition
+        from management_common.tfi_windows_user_services import owned_definition
         owned_definition(definition, name)
         return
     actual = _service_binary(name)
@@ -160,7 +160,7 @@ def _delete_service(name):
 def command_unit_text(name, command, *, account, cwd, log_path, directory, python=None,
                       environment=None, env_files=()):
     """Define an arbitrary Portal child for the same SCM host as TFI components."""
-    script = Path(__file__).with_name("tfi_release_windows_service.py")
+    script = Path(__file__).resolve().parents[1] / "scripts/tfi_release_windows_service.py"
     marker = unit_path(directory, name)
     launcher = [python or os.sys.executable, str(script), "_registered", "--definition", str(marker)]
     return json.dumps({"name": name, "binary": subprocess.list2cmdline(launcher),
@@ -174,7 +174,7 @@ def register_services(directory, units, *, password_env="TFI_WINDOWS_SERVICE_PAS
     """User definitions of the same instance are replaced (instance_services has
     verified their ownership); an SCM registration is never silently replaced."""
     if units and all(json.loads(value).get("mode") == "user" for value in units.values()):
-        from scripts.tfi_windows_user_services import register
+        from management_common.tfi_windows_user_services import register
         return register(directory, units)
     if any(json.loads(value).get("mode") == "user" for value in units.values()):
         raise ValueError("Cannot mix Windows service modes in one registration")
@@ -217,7 +217,7 @@ def remove_services(directory, names):
                 raise ValueError(f"Refusing to remove symlinked Windows service marker: {name}")
             verify_service(name, path.read_text(encoding="utf-8"))
             if json.loads(path.read_text(encoding="utf-8")).get("mode") == "user":
-                from scripts.tfi_windows_user_services import WindowsServiceControl
+                from management_common.tfi_windows_user_services import WindowsServiceControl
                 WindowsServiceControl(directory).stop(name)
             else:
                 _delete_service(name)

@@ -3,6 +3,9 @@
 :module: resource.service
 :importance: P1
 """
+from tests.cases.runtime_configuration_support import configure_runtime
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import os
 import uuid
 
@@ -18,8 +21,7 @@ from tests.cases.test_workspace_resource_rename import workspace  # noqa: F401
 def isolated_storage_namespace(isolate_portal_databases, monkeypatch, tmp_path):
     # Installed-upgrade probes deliberately commit historical table shapes.
     # A failed preview must not leave those shapes in the next case's schema.
-    monkeypatch.setenv('PORTAL_DATABASE_NAMESPACE',
-                       os.environ['PORTAL_DATABASE_NAMESPACE'][:24] + '_' + uuid.uuid4().hex[:12])
+    configure_runtime(database_namespace=configuration().database_namespace[:24] + '_' + uuid.uuid4().hex[:12])
     # The session's default accounts belong to the previous namespace. Register
     # the same explicit synthetic site in this case's fresh schema as well.
     from tests.cases.account_registration_test_support import register_site_defaults

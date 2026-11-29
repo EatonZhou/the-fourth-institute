@@ -1,4 +1,7 @@
-"""Historical service ownership is accepted only by the offline converter."""
+"""Historical service ownership is accepted only by the offline converter.
+
+:module: platform.core
+"""
 import subprocess
 from types import SimpleNamespace
 
@@ -6,7 +9,7 @@ import pytest
 
 from management_common.instance_manifest import load
 from scripts import migrate_instance_units as units
-from scripts import tfi_release_platform_linux as linux
+from management_common import tfi_release_platform_linux as linux
 from tests.cases.instance_test_support import write_instance
 
 

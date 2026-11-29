@@ -2,6 +2,7 @@
 
 No HTTP route or production resolver is installed by this module.
 """
+from management_common.canonical_json import canonical_json
 from dataclasses import dataclass, asdict
 import hashlib
 import json
@@ -97,7 +98,7 @@ def _json(value, depth=0):
 
 def _canonical(value):
     _json(value)
-    raw = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    raw = canonical_json(value, allow_nan=False)
     if len(raw.encode('utf8')) > MAX_BYTES:
         raise ValueError('request size limit')
     return raw

@@ -15,9 +15,9 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from typing import Any, Protocol
 
+from management_common.clock import utc_now_iso_millis as _now
 from . import (
     lineage_effect_script,
     lineage_effect_syntax,
@@ -324,10 +324,6 @@ def _parsed_script(text: str) -> lineage_effect_syntax.Script:
             _PARSED_SCRIPTS.pop(next(iter(_PARSED_SCRIPTS)), None)
         _PARSED_SCRIPTS[text] = script
     return script
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 class _EffectPaused(lineage_effect_script_journal.RecoveryPending):

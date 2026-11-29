@@ -5,6 +5,7 @@ long as its test process runs. The kernel releases the lock when the holder
 exits, so a crashed executor never leaks a slot.
 """
 from __future__ import annotations
+from management_common.runtime_configuration import configuration
 
 from contextlib import ExitStack, contextmanager
 import hashlib
@@ -30,7 +31,7 @@ MAX_CONCURRENCY_CEILING = 32
 
 def max_concurrency() -> int:
     """The instance's budget for framework-managed work across all test kinds."""
-    raw = os.getenv("PORTAL_TEST_MAX_CONCURRENCY", str(DEFAULT_MAX_CONCURRENCY))
+    raw = configuration().option('PORTAL_TEST_MAX_CONCURRENCY')
     try:
         value = int(raw)
     except (TypeError, ValueError) as exc:

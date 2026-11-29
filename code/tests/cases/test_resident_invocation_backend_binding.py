@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from __future__ import annotations
 
 from unittest.mock import Mock
@@ -167,9 +170,12 @@ def test_a_business_working_directory_can_be_bound_again_after_unbind(monkeypatc
 
 def test_invocation_retries_update_while_lifecycle_finalizes(monkeypatch):
     """Resident 生命周期操作尚未完成时，调用重试挂载工作目录直到成功"""
+    from management_portal.hatg.contracts import normalize_error
+    from management_portal.society_service.errors import WorkspaceBindingPending
+
     service = _SocietyService()
     bind_workspace = Mock(side_effect=[
-        ValueError("Resident 生命周期操作正在完成，请稍后编辑"),
+        normalize_error(WorkspaceBindingPending("waiting on lifecycle")),
         {
             "resident_id": "resident_123456789abc",
             "lineage_id": "lineage_123456789abc",
@@ -197,6 +203,33 @@ def test_invocation_retries_update_while_lifecycle_finalizes(monkeypatch):
     assert configured == record
     assert bind_workspace.call_count == 2
     bind_workspace.assert_called_with("alice", record["resident_id"], "/target")
+
+
+def test_binding_pending_from_owner_survives_instruction_receipt(monkeypatch):
+    from management_portal.hatg.contracts import InstructionError, InstructionResult, failed_result, normalize_error
+    from management_portal.society_service import resident_workspace_domain as workspace
+
+    operations = Mock()
+    operations.pending.return_value = True
+    monkeypatch.setattr(workspace.resident_record_domain, "lifecycle_operations", lambda: operations)
+    with pytest.raises(ValueError) as owner:
+        workspace._save_resident_workspace_bindings({"resident_id": "resident_123456789abc"})
+    receipt = failed_result("id", "BindWorkspace", normalize_error(owner.value))
+    with pytest.raises(InstructionError) as remote:
+        InstructionResult.from_payload(receipt.to_payload()).raise_for_error()
+    assert remote.value.code == "instruction.invalid_arguments"
+    assert remote.value.retryable
+    assert remote.value.commit_state == "not_committed"
+    assert remote.value.details["reason"] == "lineage.workspace_binding_pending"
+
+
+def test_binding_error_message_alone_does_not_retry():
+    error = ValueError("Resident 生命周期操作正在完成，请稍后编辑")
+    operation = Mock(side_effect=error)
+    with pytest.raises(ValueError) as failure:
+        resident_handoff._retry_after_lifecycle_finalization(operation)
+    assert failure.value is error
+    operation.assert_called_once()
 
 
 @pytest.mark.parametrize("failure", [PermissionError, KeyError])

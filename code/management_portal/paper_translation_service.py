@@ -3,10 +3,10 @@
 No Resident route, daemon scheduler, browser identity, or provider credentials.
 Only the existing ExecutionService executes DeepSeek model requests.
 """
+from management_common.runtime_configuration import configuration as process_configuration
 import hashlib
 from dataclasses import asdict
 import json
-import os
 import time
 import threading
 import logging
@@ -436,5 +436,5 @@ def production_service():
             authorize_document=lambda context, doc: reader_service().read(authenticate(context), doc),
             configuration=configuration, execution=ExecutionService(), continue_auto=True,
             kimi_configuration=lambda context: kimi_api_configuration(shared_ai_provider_registry, SYSTEM),
-            google_timeout=float(os.environ.get('PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS', '3')))
+            google_timeout=float(process_configuration().option('PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS')))
     return _production

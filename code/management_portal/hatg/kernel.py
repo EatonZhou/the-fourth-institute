@@ -19,9 +19,9 @@ import threading
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Callable, ContextManager, Iterator, Mapping
 
+from management_common.clock import utc_now_iso_millis as now_iso
 from management_common.operation_identity import operation_identity_scope
 from management_common.principal import OperationIdentity
 from management_common.projection_receipts import CommittedProjectionError, collect_projection_failures
@@ -40,10 +40,6 @@ from .declarations import OWNER_MARKS, InstructionDeclaration
 from .store import ExecutionStore, PRUNE_BATCH_SIZE
 
 LOGGER = logging.getLogger(__name__)
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 _CURRENT_INSTRUCTION: ContextVar[str] = ContextVar("hatg_current_instruction", default="")

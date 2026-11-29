@@ -16,7 +16,7 @@ import uuid
 
 from management_common.configuration_files import atomic_json
 from management_common.instance_manifest import load
-from scripts import instance_services as services
+from management_common import instance_services as services
 
 
 def code_identity(instance):

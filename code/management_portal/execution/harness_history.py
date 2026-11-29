@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import hashlib
+from management_common.canonical_json import canonical_json as sorted_json, canonical_json_digest
 import json
 import math
-from typing import Any, Iterable
+from typing import Iterable
 
 
 def approximate_value_tokens(value: object) -> int:
@@ -45,20 +45,13 @@ def serialized_bytes(value: object) -> int:
 
 
 def canonical_json(value: object, *, pretty: bool = False) -> str:
-    options: dict[str, Any] = {
-        "ensure_ascii": False,
-        "sort_keys": True,
-        "default": str,
-    }
     if pretty:
-        options["indent"] = 2
-    else:
-        options["separators"] = (",", ":")
-    return json.dumps(value, **options)
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str, indent=2)
+    return sorted_json(value, default=str)
 
 
 def value_sha256(value: object) -> str:
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+    return canonical_json_digest(value, default=str)
 
 
 def output_text(value: object) -> str:

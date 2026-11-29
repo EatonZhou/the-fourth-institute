@@ -3,6 +3,9 @@
 :importance: P1
 """
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 import os
 import json
@@ -12,7 +15,6 @@ import tomllib
 import unittest
 import pytest
 from types import SimpleNamespace
-from pathlib import Path
 from unittest import mock
 
 
@@ -81,7 +83,7 @@ class KimiCodeServerTest(unittest.TestCase):
                            "base_url": "https://kimi.invalid/v1", "api_key_file": str(secret)})
             with selected_kimi(root, 'kimi_fixture', binary), mock.patch.object(kimi_code_server.kimi_portal_tools, "install"), \
                     mock.patch.object(kimi_code_server.os, "execvpe") as execvpe:
-                self.assertTrue(os.environ["PORTAL_DATABASE_URL"])
+                self.assertTrue(configuration().database_url)
                 kimi_code_server.main()
             payload = tomllib.loads((root / "home" / "config.toml").read_text(encoding="utf-8"))
         self.assertEqual(payload["providers"]["portal_kimi"]["base_url"], 'https://kimi.invalid/v1')

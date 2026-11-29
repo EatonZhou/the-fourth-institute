@@ -1,5 +1,9 @@
+"""
+:module: operations.deployment
+"""
 import pytest
-from scripts import portal_dev_commit as development, portal_release as release
+from scripts import portal_dev_commit as development
+from management_common import portal_release as release
 
 
 @pytest.fixture

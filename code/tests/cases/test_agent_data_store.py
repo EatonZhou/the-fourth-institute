@@ -1,11 +1,15 @@
+"""
+:module: execution.scheduled-triggered
+"""
 from __future__ import annotations
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 
 from tests.cases.database_test_support import connect, guard_queries
-import os
 import threading
 import time
 from contextlib import contextmanager
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -1022,10 +1026,7 @@ def test_distinct_chat_message_ids_never_share_a_segment_contracts(tmp_path, sub
     with subtests.test(contract='test_agent_database_uses_existing_schema_without_requiring_indexes'), isolated_portal_case() as case_path:
         tmp_path = case_path
         with monkeypatch.context() as isolated:
-            isolated.setenv(
-                "PORTAL_DATABASE_NAMESPACE",
-                f"{os.environ['PORTAL_DATABASE_NAMESPACE'][:32]}_ac",
-            )
+            configure_runtime(database_namespace=f'{configuration().database_namespace[:32]}_ac')
             store = AgentDataStore()
             with connect(store.database) as connection:
                 connection.execute("DROP INDEX executions_session_turn_idx")

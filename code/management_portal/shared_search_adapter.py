@@ -4,6 +4,7 @@ import json
 import re
 import time
 
+from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.principal import validate_user_id
 from management_portal import semantic_search_jobs, semantic_search_store
 from management_portal.semantic_search_surfaces import canonical_surface
@@ -234,7 +235,7 @@ def start_refreshed_run(previous: dict, current: dict, starter) -> dict:
             observed = get_shared_search_invocation(job=previous, surface=previous["surface"])
         except KeyError:
             observed = None
-        if observed and (observed.get("receipt") or {}).get("status") not in {"completed", "failed", "cancelled"}:
+        if observed and (observed.get("receipt") or {}).get("status") not in TERMINAL_STATUSES:
             cancel_run(previous)
     except Exception as exc:
         semantic_search_jobs.set_search(

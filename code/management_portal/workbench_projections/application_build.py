@@ -17,6 +17,7 @@ read_artifact accepts only a receipt from a saved, authorized workbench revision
 the HTTP/store owner performs that authorization, not this byte-storage module.
 """
 from __future__ import annotations
+from management_common.canonical_json import canonical_json
 from management_common.portal_paths import path as portal_path
 from management_common.file_durability import sync_directory
 from management_common.secure_paths import open_target
@@ -93,7 +94,7 @@ def _json(data: bytes) -> dict:
 
 
 def _canonical(value: dict) -> bytes:
-    return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
+    return canonical_json(value, ensure_ascii=True, allow_nan=False).encode()
 
 
 def _container_settings() -> dict[str, str]:

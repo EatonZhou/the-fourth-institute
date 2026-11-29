@@ -9,12 +9,10 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from management_common.backoff import delay_at
+from management_common.clock import utc_now_offset_seconds as _now_iso
 from management_common.service_shutdown import stopping_with
 from .lineage_automation_identity import AutomationConfigurationError
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class LineageCoordinator:
@@ -567,7 +565,7 @@ class LineageCoordinator:
             with self._lock:
                 failures = min(self._reconcile_failures.get(lineage_id, 0) + 1, 7)
                 self._reconcile_failures[lineage_id] = failures
-            self._schedule_lineage_retry(lineage_id, min(300.0, 5.0 * 2 ** (failures - 1)))
+            self._schedule_lineage_retry(lineage_id, delay_at(5.0, 300.0, failures - 1))
             return
         finally:
             with self._lock:

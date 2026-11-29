@@ -1,4 +1,10 @@
-"""Retire a Workspace identity without deleting or reassigning its contents."""
+"""Retire a Workspace identity without deleting or reassigning its contents.
+
+:module: platform.core
+"""
+from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_common.runtime_configuration import configuration
+from pathlib import Path
 import pytest
 
 from management_common import directory_dependencies as deps
@@ -236,7 +242,7 @@ def test_signed_rpc_preservation_uses_current_actor_and_confirms_index(workspace
     key = load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=socket))
     monkeypatch.setattr(ResourceServiceServer, '_start_warmup', lambda self: None)
     monkeypatch.setattr(ResourceServiceServer, '_start_background_maintenance', lambda self: None)
-    monkeypatch.setenv('PORTAL_RESOURCE_SERVICE_PROCESS', '1')
+    configure_runtime(component='resource' if str('1') == '1' else '')
     server = ResourceServiceServer(socket, service=workspace.service, publisher=FakePublisher())
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

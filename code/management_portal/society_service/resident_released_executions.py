@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import logging
+from management_common.terminal_status import TERMINAL_STATUSES as _TERMINAL
 from .domain_ports import execution_port
 from .state_store import get_lineage_data_store
 
 _log = logging.getLogger(__name__)
-_TERMINAL = {"completed","failed","cancelled"}
 
 
 def reconcile(*, limit: int = 128) -> int:

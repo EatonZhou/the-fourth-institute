@@ -1,6 +1,7 @@
 """Ordered provider acceptance timeouts. Only bounded public diagnostics cross to Lineage."""
+from management_common.portal_database import portal_database_url
+from management_common.runtime_configuration import configuration
 from functools import lru_cache
-import os
 
 from management_common.database_time import iso_time
 from management_common.domain_database import DomainDatabase
@@ -23,7 +24,7 @@ def _domain(dsn, namespace):
 
 
 def domain():
-    return _domain(os.getenv("PORTAL_DATABASE_URL"), os.getenv("PORTAL_DATABASE_NAMESPACE"))
+    return _domain(portal_database_url(), configuration().database_namespace)
 
 
 def register(attempt_id, provider, candidate, limit_seconds):
