@@ -28,9 +28,9 @@ Resident Folder 不创建 `knowledge_base/`。项目代码、实验和任务文�
 
 ## Workspace 与 Context fork
 
-Resident Folder 根目录和 Lineage Folder 都不能成为默认 cwd。每个节点使用自己的 `workspace/`。用户指定的其他目录登记为 Workspace 并加入 Binding。
+默认 cwd 是节点自己的 `workspace/`。用户指定的其他目录登记为 Workspace 并加入 Binding。
 
-默认 cwd 与 Binding 用于启动、导航和交接，不构成身份、资源授权或文件系统沙箱。Resident 可以按任务需要在 runtime 实际允许的任意目录工作；客户端不得根据当前目录选择 Resident 身份或 bearer。
+默认 cwd 与 Binding 用于启动、导航和交接，Resident 可以按任务需要在 runtime 实际允许的任意目录工作；Resident 身份和 bearer 取自 runtime 环境。
 
 Context fork 创建自己的节点和 `workspace/`，并继承父节点绑定的其他 Workspace。父节点自有 Workspace 不继承；继承不复制外部目录，也不生成 Workspace 交接边。新节点只使用当前 Lineage 节点布局，不创建其他 fork runtime 布局。
 

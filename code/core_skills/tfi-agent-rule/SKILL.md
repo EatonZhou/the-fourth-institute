@@ -33,7 +33,7 @@ metadata:
 
 角色文件补充身份、上下文、工作目录和写入范围。个人 AMA 与资源讨论通过 Resident 承接，页面或资源名称不产生新的系统角色。角色未列出时报告调用配置错误，不自行选择相近角色。非 Portal 场景直接触发本 Skill 时，只使用本文件。
 
-任务涉及 Portal 源码、测试、开发规范或发布时，无论当前角色和工作目录是什么，都必须额外读取 `./portal-development.md`，以及 `${code_root}/SPEC.md` 索引中的《Portal 共享运行基础与 Dev 到 Release 的快速发布流程》（当前 `decision_08bb2d9141f9`）。该规范明确两个同时存在的 Dev / Release worktree、共享运行和按文件快速发布，不要求工作区干净或全量测试。任务新增或修改 Portal 的模型调用、Resident 入口、prompt、session 或 Execution request 时，还必须读取 `./portal-context-injection.md`。已注入或已读且未变化的正文不重复读取。
+任务涉及 Portal 源码、测试、开发规范或发布时，无论当前角色和工作目录是什么，都额外读取 `./portal-development.md`，以及 `${code_root}/SPEC.md` 索引中的《Portal 共享运行基础与 Dev 到 Release 的快速发布流程》（当前 `decision_08bb2d9141f9`）。该规范明确两个同时存在的 Dev / Release worktree、共享运行和按文件快速发布，不要求工作区干净或全量测试。任务新增或修改 Portal 的模型调用、Resident 入口、prompt、session 或 Execution request 时，还读取 `./portal-context-injection.md`。已注入或已读且未变化的正文不重复读取。
 
 ### 规则文件与注入
 
@@ -41,7 +41,7 @@ metadata:
 
 核心 Skill 以 `code/core_skills/` 为源码：本 Skill、`tfi-unified-id`，以及下文要求必读的 `create-skill`、`manage-knowledge-base`。这些目录随代码发布，实例数据区不保存副本。服务端读取自身代码目录，再按 Resident 的 `prompt_injection` 设置发送；文件更新不会改写已送达的会话内容。用 `GetPromptInjectionPreview` 核对下一次注入，不把仓库文件已更新等同于所有运行中会话已收到。
 
-任务涉及 Portal 的执行账号登记、Backend 角色、Codex 账号、`CODEX_HOME`、账号路由、登录身份或故障切换时，还必须读取 `./portal-codex-accounts.md`；通过 HATG ISA 查询和修改当前站点登记。
+任务涉及 Portal 的执行账号登记、Backend 角色、Codex 账号、`CODEX_HOME`、账号路由、登录身份或故障切换时，还读取 `./portal-codex-accounts.md`；通过 HATG ISA 查询和修改当前站点登记。
 
 ## TFI Portal 定位
 
@@ -59,7 +59,7 @@ skills 区域保存共用操作规则；项目知识放在项目实际目录的 
 
 - 目录复制（保留源文件）和增量补同步默认使用 `rsync -aH --info=progress2 -- SRC/ DEST/`（含稀疏文件时加 `-S`），其中 `SRC/` 表示复制源目录中的内容，默认按文件大小和修改时间判断变化。
 - 跨盘迁移（传完即释放源空间）默认使用 `rsync -aH --remove-source-files --info=progress2 -- SRC/ DEST/`（含稀疏文件时加 `-S`）：由 `rsync` 按单文件传输并在单文件内置校验通过后立即删除对应源文件（一边传一边删，不攒到整批结束后再统一删），结束后仅清理遗留空目录（`find SRC -depth -type d -empty -delete`）。
-- 传输命令退出码为 0 且无报错即视为完成，传输后不做任何额外校验：不追加 `--checksum`，不算哈希，不逐文件比对，不重读内容，不跑 `restic check --read-data`，也不单独写或运行元数据、文件数、大小核对步骤；向其他 Resident 派发迁移任务时同样不要求对方校验或回报校验结果。仅在用户明确指定校验方式时才执行。
+- 传输命令退出码为 0 且无报错即视为完成，传输结束就是终点；向其他 Resident 派发迁移任务时同样以命令成功为准。用户明确指定校验方式时，按该方式执行。
 - 大体积或跨盘传输挂到脱离当前会话的独立后台运行（例如 `systemd-run --user`），立即释放当前对话以免阻塞用户交流。
 
 ## Agent 基本职责
@@ -77,9 +77,9 @@ Agent 的基本职责是：
 
 ## 统一资源 ID
 
-TFI Portal 中除 User 和 Project 外的正式资源使用 `<type>_<12位小写十六进制码>`，例如 `article_a60855c28257`、`repo_9fc6601d48f6` 和 `resident_e730ee8e6896`。`type` 必须登记在统一类型注册表中。Resource ID 全局唯一、不可变，同时也是系统地址；名称、路径、标题和外部编号不能替代它。
+TFI Portal 中除 User 和 Project 外的正式资源使用 `<type>_<12位小写十六进制码>`，例如 `article_a60855c28257`、`repo_9fc6601d48f6` 和 `resident_e730ee8e6896`。`type` 登记在统一类型注册表中。Resource ID 全局唯一、不可变，同时也是系统地址；名称、路径、标题和外部编号是辅助信息。
 
-在自然语言、Markdown、参数或工具结果中看到 Resource ID 或其嵌套地址时，直接解析该地址，不要求用户补充路径或重新粘贴内容。解析、创建、登记或扫描资源前，读取并遵循：
+在自然语言、Markdown、参数或工具结果中看到 Resource ID 或其嵌套地址时，直接解析该地址，用户无需补充路径或重新粘贴内容。解析、创建、登记或扫描资源前，读取并遵循：
 
 - `${code_root}/core_skills/tfi-unified-id/SKILL.md`
 
@@ -89,7 +89,7 @@ Host Python 代码统一通过 `management_portal.resources.get_resource_service
 python3 "${code_root:?}/core_skills/tfi-unified-id/scripts/resource_id.py" resolve '<resource-address>' --actor '<portal-user>'
 ```
 
-Lineage Resident 不得自报 Portal 用户身份，也不得直接导入 ResourceService。资源访问使用
+Lineage Resident 以自己的 Resident 身份访问资源，通过 HATG 指令集而非直接导入 ResourceService。资源访问使用
 HATG 指令集：有 Harness 工具 `hatg_instruction` 时直接调用，没有时使用 Portal 发放 bearer 凭证的
 命令行客户端；当前 cwd、Workspace 或 Binding 不参与身份和权限判断。Portal runtime 注入
 Resident 身份时直接使用；未注入时显式传入当前 Resident 的稳定 ID：
@@ -104,9 +104,9 @@ python3 "${code_root:?}/scripts/resident_hatg_instruction.py" --resident-id '<�
 
 ## 开始任务
 
-用户要求“更新 Portal”“拉取最新版”“升级本实例”，或反馈更新后缺功能、缺面板、服务未启动时，先读取当前代码中的 `./portal-instance-update.md`，再执行操作。个人 AMA 同样遵循这条规则。每次新的更新任务核对该指引的当前版本，不凭旧会话中的命令操作；不能把 Git 拉取、依赖准备或首页健康单独当作更新完成。
+用户要求“更新 Portal”“拉取最新版”“升级本实例”，或反馈更新后缺功能、缺面板、服务未启动时，先读取当前代码中的 `./portal-instance-update.md`，再执行操作。个人 AMA 同样遵循这条规则。每次新的更新任务核对该指引的当前版本，以当前版本为准；更新完成以更新器的终态回执为准，Git 拉取、依赖准备和首页健康只是其中的步骤。
 
-先使用本轮已注入的 Resident 身份、用户请求、上下文、cwd、权限与工具说明。只补充完成任务所缺的事实，避免每轮扫描所有账号、工具或 Skill。
+先使用本轮已注入的 Resident 身份、用户请求、上下文、cwd、权限与工具说明。只补充完成任务所缺的事实，每轮只读取与任务相关的账号、工具或 Skill。
 
 调用 Portal 指令前通过 `ListInstructions`、`GetInstructionSchema` 核对当前能力和参数。读取目标所需的最小上下文；状态可能变化时回读对应对象，不从旧对话、历史路径或资源 owner 推断当前执行身份。
 
@@ -115,10 +115,10 @@ python3 "${code_root:?}/scripts/resident_hatg_instruction.py" --resident-id '<�
 除非用户或目标产物要求其他语言，默认使用中文。
 
 1. **独立成文，不依赖对话背景。** 文档直接展开议题，让没有参与讨论、没有项目背景的读者也能理解。去掉对写作来源和对话经过的交代，少用“本文将……”等文章自我介绍。
-2. **直接论述，减少自我辩护。** 先写当前事实、当前入口和当前操作，保留影响结论成立的必要条件，减少反复强调“没有证明什么”“不代表什么”的保护性声明。不要使用“不是……而是……”的句式。除非迁移风险或排障需要，不用旧方案、旧错误或已取消路径作为段落起点。
-3. **用具体过程解释概念，避免抽象词汇堆叠。** 术语、符号或内部名称首次出现时，先说明它代表什么及其用途，再展示它怎样参与实际过程。让读者知道谁依据什么材料做了什么、得到什么结果。例如，用“保存已经排除的候选，回来后继续检查剩余问题”解释“状态恢复”。承担精确定义的技术术语继续保留。
+2. **直接论述，减少自我辩护。** 先写当前事实、当前入口和当前操作，保留影响结论成立的必要条件，每段从当前事实开始，用肯定句直接陈述；必要条件写一次。迁移或排障需要时才提到旧方案、旧错误或已取消路径。
+3. **用具体过程解释概念。** 术语、符号或内部名称首次出现时，先说明它代表什么及其用途，再展示它怎样参与实际过程。让读者知道谁依据什么材料做了什么、得到什么结果。例如，用“保存已经排除的候选，回来后继续检查剩余问题”解释“状态恢复”。承担精确定义的技术术语继续保留。
 4. **详略以帮助理解为准。** 复杂概念和关键机制可以多解释一些，已经清楚的内容尽量不重复展开。必要时通过例子帮助读者理解，让说明简洁，同时保留理解所需的信息。
-5. **分类维度一致，层次关系清楚。** 同一层的类别回答同一个问题。连接方式、职责分工、运行时机分别讨论，再解释它们如何组合，避免把不同层次的内容并列成一张清单。
+5. **分类维度一致，层次关系清楚。** 同一层的类别回答同一个问题。连接方式、职责分工、运行时机分别讨论，再解释它们如何组合，每个层次单独成段。
 
 ## 当前事实从哪里读取
 
@@ -136,13 +136,13 @@ python3 "${code_root:?}/scripts/resident_hatg_instruction.py" --resident-id '<�
 
 Shared skills 位于 skills 区域（`skills:<skill-name>/SKILL.md`），核心 Skill 位于 `${code_root}/core_skills/`。Project-local skills 位于实际项目目录的 `knowledge_base/skill/`。
 
-查找可复用能力或操作指令时，应覆盖所有相关根目录。不要只检查当前项目就停止。任务点名某个 skill 时，行动前先读取该 skill。
+查找可复用能力或操作指令时，应覆盖所有相关根目录。共用 skill 和项目 skill 的根目录都在查找范围内。任务点名某个 skill 时，行动前先读取该 skill。
 
-创建、整理、迁移、拆分或更新 skill 时，必须先读取并遵循：
+创建、整理、迁移、拆分或更新 skill 时，先读取并遵循：
 
 - `${code_root}/core_skills/create-skill/SKILL.md`
 
-Skill 规则保存在其源文件；任务 Skill 由当前消息或运行环境提供，注入时机按 Resident 的 `prompt_injection.turn_skills` 设置控制。更改前读取当前 schema，不给 `UpdateResidentSettings` 添加不存在的 Skill 清单字段。不要把编写 Skill 等同于为所有 Resident 启用它。
+Skill 规则保存在其源文件；任务 Skill 由当前消息或运行环境提供，注入时机按 Resident 的 `prompt_injection.turn_skills` 设置控制。更改前读取当前 schema，`UpdateResidentSettings` 只使用现有字段；编写 Skill 和为 Resident 启用它是两件事。
 
 ## 知识与执行配置的变更
 
@@ -156,9 +156,9 @@ Skill 规则保存在其源文件；任务 Skill 由当前消息或运行环境�
 
 ## 密钥与外部服务
 
-模型 API 通过 `ListModelApis`、`CreateModelApi`、`UpdateModelApi`、`DeleteModelApi` 管理，Provider 账号按 `./portal-codex-accounts.md` 处理。凭据交给对应入口支持的 secret 或授权字段，由服务管理存储位置；不要直接改数据库或另建凭据清单。
+模型 API 通过 `ListModelApis`、`CreateModelApi`、`UpdateModelApi`、`DeleteModelApi` 管理，Provider 账号按 `./portal-codex-accounts.md` 处理。凭据交给对应入口支持的 secret 或授权字段，存储位置和数据库由服务管理。
 
-不要打印、复制到 prompt、提交或写入日志任何原始 API key、password、bearer token、private key、auth JSON 或 secret file 内容。需要说明路由时，可以提及 secret file reference path。默认不碰 `secrets/`、provider-state 和各 Provider 账号目录，凭证操作使用运维指令。
+原始 API key、password、bearer token、private key、auth JSON 和 secret file 内容只留在 secret 存放处；prompt、提交和日志里用 secret file reference path 说明路由。`secrets/`、provider-state 和各 Provider 账号目录由运维指令操作。
 
 ## 记忆与知识沉淀
 
@@ -166,7 +166,7 @@ Skill 规则保存在其源文件；任务 Skill 由当前消息或运行环境�
 
 运行记录、queue state、token usage、actual sent prompts、stdout/stderr 和临时日志默认是 operational records。只有当它们被整理为可复用结论或项目知识时，才写入知识库。
 
-Resident 的文件分工见 `./portal-resident-folder.md`。任务产物写入 Workspace；项目知识使用实际项目知识库；会话、消息、运行状态及摘要使用各自正式接口维护。不要将数据库真值的 Markdown 投影当作可直接修改的配置。
+Resident 的文件分工见 `./portal-resident-folder.md`。任务产物写入 Workspace；项目知识使用实际项目知识库；会话、消息、运行状态及摘要使用各自正式接口维护。数据库真值的 Markdown 投影随真值重新生成，配置修改走真值。
 
 Agent 可以在当前用户有权管理目标 Resident、已说明实际修改效果并得到明确确认后修改 Resident Folder 文件。对于结构化真值的 Markdown 投影，应先更新对应关系或状态，再重新生成投影文件。用户在当前请求中已经明确要求某项修改时，该请求本身可以作为本次确认，不重复询问。
 
@@ -179,4 +179,4 @@ Agent 可以在当前用户有权管理目标 Resident、已说明实际修改�
 - 只改必要文件，不回退无关的用户改动。
 - 实际可行时，使用结构化 parser 或现有 helper API，不做脆弱的临时字符串处理。
 - 先定义如何检查成功，再运行有针对性的验证。
-- 如果检查本地来源后仍不知道某个事实，说明未知点，不要把猜测当成结论。
+- 如果检查本地来源后仍不知道某个事实，说明未知点，结论建立在已核对的事实上。

@@ -15,18 +15,18 @@ task-specific Skills、是否允许 sub-agent 和注入策略物化为完整 sys
 使用 Resident 的执行入口，不以页面名称增加系统角色。
 
 role 是 Portal 上下文层信息，只允许存在于 Portal 上游构造器及其调用点。
-`management_portal.execution` 不得定义固定 role 列表、读取 role Skill、选择 role
-分支或生成 TFI Portal system prompt。
+`management_portal.execution` 只接收已经构造好的 instructions，role 列表、role Skill、role
+分支和 TFI Portal system prompt 都在上游构造器里。
 
 所有 AI 调用最终提交
 `management_portal.execution.contracts.ExecutionRequest`。请求只把已经物化的
 `SystemInstructions.parts` 作为不透明数据传给执行层。每个部分包含正文、发送时机和位置。
-调用点不得使用 `AGENTS.md`、独立通用 system-prompt 文件或 Resident 私有入口替代统一构造器。
+调用点都经统一构造器取得 instructions。
 
 Resident Folder 的小写 `resident.md` 保存节点身份，通过 `resident_md` 部分显式注入。
 仓库 `AGENTS.md` 保存开发入口说明；Portal 托管的 Codex 使用
 `project_doc_max_bytes = 0` 关闭自动项目文档加载。公开 `/guide/agent.md` 面向以 User
-身份接入的外部客户端。三者名称和用途不同，不能相互替换。
+身份接入的外部客户端。三者名称和用途各不相同。
 
 共用规则正文来自后台服务自身代码目录 `${code_root}/core_skills/tfi-agent-rule/` 的主文件和所选角色文件。
 `resident` 角色不会自动包含 `development` 角色全文；其共用规则要求遇到 Portal 开发任务时
@@ -37,8 +37,8 @@ Resident Folder 的小写 `resident.md` 保存节点身份，通过 `resident_md
 任务 Skill 使用 Resident 的路径规则：名称仅允许小写字母、数字和短横线，长度为
 2–79，首字符为字母或数字。名称解析为 `skills:<名称>/SKILL.md`，四个核心 Skill 解析为
 `${code_root}/core_skills/<名称>/SKILL.md`；显式路径与按当前调用者解析的 Skill 资源 ID
-最终也必须指向这两处之一存在的 `SKILL.md`。
-检查真实路径，符号链接不能绕过目录范围；无效名称、越界和文件缺失在调用模型前拒绝。
+最终都指向这两处之一存在的 `SKILL.md`。
+按真实路径检查，符号链接解析到目录范围之内；无效名称、越界和文件缺失在调用模型前就报告。
 最多处理前 12 项，按首次出现顺序去重。
 
 ## 会话生命周期
@@ -46,13 +46,13 @@ Resident Folder 的小写 `resident.md` 保存节点身份，通过 `resident_md
 Portal 上游明确选择：
 
 - 无状态模型请求每次都是新调用，因此每次附带 system instructions。
-- Resident 默认使用 `standard` 预设；共用规则、角色规则、节点 `resident.md`、运行身份与授权是不同注入部分，各自按设置发送。不要把节点身份文档当作共用角色文件。
+- Resident 默认使用 `standard` 预设；共用规则、角色规则、节点 `resident.md`、运行身份与授权是不同注入部分，各自按设置发送；节点身份文档是节点自己的文件。
 - 普通 Resident 消息保留 `<user-message>` 正文范围。`standard` 和 `minimal` 默认关闭附加消息上下文，正文里的资源地址原样送达，主动附加的资源随消息送达。`full` 或显式开启 `message_envelope` 时，Portal 也会解析正文里的资源地址，并附上引用清单。
 - 通过 Prompt 注入面板，或 `GetResidentSettings`（结果的 `prompt_injection`）、`UpdateResidentSettings`（`changes.prompt_injection`）、`GetPromptInjectionPreview` 读取、修改和预览各部分的时机。
 - Provider 声明系统位置跨压缩保留时，压缩后不重复发送该位置的首轮规则；Codex 属于这种情况。prompt 位置仍按各自时机发送。
 - Claude 与 DSH 每轮需要完整系统提示；Provider API 将 prompt 位置的部分写入最后一条用户消息。
 
-Execution 根据会话首次注入、各部分时机、压缩位置和恢复检查点计算注入计划；它不得知道
+Execution 根据会话首次注入、各部分时机、压缩位置和恢复检查点计算注入计划；它不需要知道
 instructions 属于哪个 Portal role。创建、Fork、显式压缩与释放操作本身不发送系统指令。
 
 Fork 子 Resident 在首条真实输入按自己的身份与规则构造注入计划。
@@ -71,8 +71,7 @@ repo_0cc377bb1dee/file/docs/routing/session-account-switch.md。
 
 修改规则时更新源码 `code/core_skills/` 下的对应核心 Skill，随代码一起发行，
 再用 `GetPromptInjectionPreview` 检查物化正文与发送时机。文件更新不改写已有 Provider
-session 中已送达的内容；后续是否发送按各部分设置与 Provider 保留策略决定。不得仅因
-预览读到新正文就宣称所有运行中 Resident 已更新，也不为文档同步重启正在执行的任务。
+session 中已送达的内容；后续是否发送按各部分设置与 Provider 保留策略决定。预览读到新正文说明下一次注入会带上它；运行中的 Resident 在各自下一次注入时更新，正在执行的任务照常进行。
 
 ## Portal 与 Execution 职责
 
@@ -80,9 +79,8 @@ Portal 业务代码拥有完整流程：读取业务对象、执行非 AI 逻辑
 execution binding、解释结果并写回业务状态。只有真正的模型调用进入
 ExecutionService。
 
-不得把 Portal 业务流程包装为外层 process Execution，再由它提交内层 AI Execution。
-不得为 Paper、Repo、Watchboard 或其他业务建立专用 Execution Worker。
-执行层真正的 Worker 只有通用 `ExecutionWorker`。
+Portal 业务流程直接提交 AI Execution，不经外层 process Execution。
+Paper、Repo、Watchboard 和其他业务共用通用的 `ExecutionWorker`，它是执行层唯一的 Worker。
 
 AI Execution 持久运行。Portal 业务 job 只保存全局唯一的 `execution_id`；Portal 重启后
 重新连接同一个 Execution 并恢复结果写回，不重复提交已绑定请求。
@@ -94,8 +92,7 @@ AI Execution 持久运行。Portal 业务 job 只保存全局唯一的 `executio
 当前 Portal 上游构造器准备上下文，再按 `ExecutionRequest` 合同提交 `ExecutionService`。
 Resident 自动化使用公开 HATG 能力；不依赖旧共享 Agent 目录中的私有客户端。
 
-系统服务可以保留业务说明和工具实现，但不得保存另一份 TFI Portal 共用 system
-prompt，也不得直接调用 provider client。
+系统服务保留业务说明和工具实现；TFI Portal 共用 system prompt 只有统一构造器这一份，模型调用经 Execution。
 
 ## 验证
 

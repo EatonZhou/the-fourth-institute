@@ -19,7 +19,7 @@ Provider 的默认 cwd 始终使用 Resident 自有 Workspace。写入其他 Wor
 
 Resident 日常写入有两个去向：任务代码、过程记录和交付物写入相应的 `workspace/`；需要沉淀为项目知识的条目通过知识接口维护在 `knowledge_base/`。仅在团队约定或个人职责变化时，更新相应的 `LINEAGE.md` 或 `resident.md`。
 
-**Portal 保留目录。** Portal 后端可按需在 Lineage 和 Resident 目录下创建并维护 `runtime/`。用户、Resident 和任务脚本禁止将其用作工作目录，或在其中创建、修改、清理文件。处理消息时可读取 Portal 为该消息提供的附件；任务代码、缓存、临时文件和交付物均应写入相应的 Workspace。每日巡检按每个实体 runtime/ 的磁盘占用分别检查，试行告警线为 Lineage 1 MiB、Resident 64 MiB（为消息附件预留空间）。超过阈值记录路径和实际占用，读取失败记录巡检错误。
+**Portal 保留目录。** Portal 后端可按需在 Lineage 和 Resident 目录下创建并维护 `runtime/`。`runtime/` 由 Portal 后端维护。处理消息时可读取 Portal 为该消息提供的附件；任务代码、缓存、临时文件和交付物均应写入相应的 Workspace。每日巡检按每个实体 runtime/ 的磁盘占用分别检查，试行告警线为 Lineage 1 MiB、Resident 64 MiB（为消息附件预留空间）。超过阈值记录路径和实际占用，读取失败记录巡检错误。
 
 ```text
 projects:<项目>/
