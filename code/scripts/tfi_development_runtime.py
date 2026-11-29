@@ -22,6 +22,8 @@ SHARED = ("resource", "execution", "society", "worker")
 # These owners change persisted permission identities or executable definitions.
 # Their implementation can change without changing the old-name mapping table.
 PERSISTENT_CONTRACT_OWNERS = frozenset({
+    "management_portal/society_service/server.py",
+    "scripts/tfi_development_runtime.py",
     "management_portal/hatg/instruction_renames.py",
     "management_portal/permission_system/scheme/repository.py",
     "management_portal/permission_system/scheme/d066_migration.py",
@@ -290,6 +292,26 @@ def restart(root, deployment, components=None, *, force_worker_restart=True):
     return result
 
 
+def require_stopped(unit):
+    state = dict(line.split('=', 1) for line in control(
+        'show', unit, '-p', 'ActiveState', '-p', 'MainPID', '-p', 'ControlPID',
+        '-p', 'ControlGroup').splitlines() if '=' in line)
+    if (state.get('ActiveState') not in {'inactive', 'failed'}
+            or state.get('MainPID') != '0' or state.get('ControlPID') != '0'
+            or state.get('ControlGroup') != ''):
+        raise RuntimeError('Persistent cutover writer has not fully exited: ' + unit)
+
+
+def apply_isa_name_migration(manifest):
+    """Explicit owner maintenance, only after the activation stop barrier."""
+    code = manifest.service_code('society')
+    env = {**management_env(), **manifest.service_environment('society')}
+    env['PYTHONPATH'] = str(code)
+    subprocess.run([str(runtime_python(code)), '-m',
+                    'management_portal.society_service.server', '--apply-isa-name-migration'],
+                   cwd=code, env=env, check=True)
+
+
 def activate(root, paths, commit, *, initial=False):
     from management_common import loaded_modules
     from management_common.service_components import FUNCTIONAL_MODULES
@@ -315,21 +337,29 @@ def activate(root, paths, commit, *, initial=False):
         selected.append(component)
     quiesced = []
     if cutover:
-        # Renamed A nodes and executable definitions cannot coexist with old
-        # readers/writers. Stop ingress first, then drain every selected owner
-        # before the first new process can run its startup migration. systemctl
-        # stop waits for shutdown; failure deliberately prevents all restarts.
-        # Worker owns claimed provider processes, not permission rows: retain
-        # its usual generation handoff rather than interrupting executions.
+        # Validate process-tree shutdown before stopping any writer. A HUP
+        # handoff retains old Workers and is unsafe for a persistent cutover.
+        for component in selected:
+            unit = prefix + '-' + component + '.service'
+            if control('show', unit, '-p', 'KillMode', '--value') != 'control-group':
+                raise RuntimeError('Persistent cutover requires KillMode=control-group: ' + unit)
         for component in reversed(selected):
-            if component == 'worker':
-                continue
-            control('stop', prefix + '-' + component + '.service')
+            unit = prefix + '-' + component + '.service'
+            control('stop', unit)
+            require_stopped(unit)
             quiesced.append(component)
+        # New Resource serves signed owner reads/projections during cutover.
+        # Ingress and all old business writers have already stopped.
+        control('restart', prefix + '-resource.service')
+        apply_isa_name_migration(manifest)
     completed = []
     for component in selected:
         unit = prefix + '-' + component + '.service'
-        if component == "worker":
+        if component == "resource" and cutover:
+            # Retain the exact Resource process used by the maintenance step.
+            completed.append(component)
+            continue
+        if component == "worker" and not cutover:
             # Preserve claimed executions through the manager's handoff protocol.
             control("kill", "--kill-whom=main", "--signal=HUP", unit)
         else:

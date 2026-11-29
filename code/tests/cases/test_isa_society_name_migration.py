@@ -104,7 +104,7 @@ def test_definition_cutover_rejects_inflight_then_resumes_without_rewriting_hist
         patch.setattr(domain_work_storage, "list_work", read_work)
         patch.setattr(sys, "argv", ["society", "--check-isa-name-migration"])
         assert server.main() == 2
-        assert json.loads(capsys.readouterr().out) == report
+        assert json.loads(capsys.readouterr().out) == {**report, "deferred_count": 0, "deferred": []}
     with pytest.raises(RuntimeError, match="open-activation"):
         migration.migrate()
     assert catalog.get(lineage_id) == before
@@ -120,8 +120,9 @@ def test_definition_cutover_rejects_inflight_then_resumes_without_rewriting_hist
     assert migration.check()["blocked_count"] == 0
     monkeypatch.setattr(sys, "argv", ["society", "--check-isa-name-migration"])
     assert server.main() == 0
-    assert json.loads(capsys.readouterr().out) == {"blocked_count": 0, "blockers": []}
-    migration.migrate()
+    assert json.loads(capsys.readouterr().out) == {"blocked_count": 0, "blockers": [], "deferred_count": 0, "deferred": []}
+    monkeypatch.setattr(sys, "argv", ["society", "--apply-isa-name-migration"])
+    assert server.main() == 0
     after = catalog.get(lineage_id)
     assert after["revision"] == before["revision"] + 1
     assert after["layout_revision"] == before["layout_revision"]
@@ -254,7 +255,7 @@ def test_family_default_summary_uses_message_watermark_and_keeps_recent_layer():
 
 
 @pytest.mark.parametrize("blocked", [False, True])
-def test_startup_migration_gates_recovery_and_maintenance(monkeypatch, blocked):
+def test_normal_startup_never_runs_explicit_migration(monkeypatch, blocked):
     calls = []
 
     def migrate():
@@ -275,11 +276,183 @@ def test_startup_migration_gates_recovery_and_maintenance(monkeypatch, blocked):
                  "resident_resource_projection", "family_resource_projection",
                  "effect_recovery_worker", "coordinator"):
         setattr(service, name, SimpleNamespace(start=lambda name=name: calls.append(name)))
-    if blocked:
-        with pytest.raises(RuntimeError, match="unsettled Effect work"):
-            service.serve_forever()
-        assert calls == ["migration"]
-    else:
+    for _ in range(3):
         service.serve_forever()
-        assert calls[0:2] == ["migration", "restore"]
-        assert calls.index("effect_recovery_worker") < calls.index("coordinator") < calls.index("serve")
+    assert "migration" not in calls
+    assert calls.count("restore") == 3
+    assert calls.index("effect_recovery_worker") < calls.index("coordinator") < calls.index("serve")
+
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_explicit_cli_runs_owner_without_starting_service(monkeypatch, capsys, blocked):
+    calls = []
+    def migrate():
+        calls.append("migrate")
+        if blocked:
+            raise RuntimeError("unsettled Effect work")
+    monkeypatch.setattr(migration, "migrate", migrate)
+    monkeypatch.setattr(server.loaded_modules, "track", lambda: pytest.fail("service startup"))
+    monkeypatch.setattr(sys, "argv", ["society", "--apply-isa-name-migration"])
+    if blocked:
+        with pytest.raises(RuntimeError, match="unsettled Effect"):
+            server.main()
+        assert capsys.readouterr().out == ""
+    else:
+        assert server.main() == 0
+        assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert calls == ["migrate"]
+
+
+def test_normal_startup_migration_query_budget(primitive_store, monkeypatch, record_property):
+    """Measure only the moved migration branch; other startup owners are stubs."""
+    import time
+    import psycopg
+    lineage_lifecycle.create_lineage({
+        "title": "Already migrated startup budget", "nodes": [_worker(WORK_A)], "edges": [],
+    }, ACTOR)
+    migration.migrate()
+    counts = {"sql": 0, "enumerations": 0}
+    execute = psycopg.Connection.execute
+    enumerate_ids = migration._current_lineage_ids
+    def counted_execute(self, *args, **kwargs):
+        counts["sql"] += 1
+        return execute(self, *args, **kwargs)
+    def counted_ids(connection):
+        counts["enumerations"] += 1
+        return enumerate_ids(connection)
+    monkeypatch.setattr(psycopg.Connection, "execute", counted_execute)
+    monkeypatch.setattr(migration, "_current_lineage_ids", counted_ids)
+    start = time.perf_counter()
+    migration.migrate()
+    before = {**counts, "ms": (time.perf_counter()-start)*1000}
+    assert before["enumerations"] == 2
+    assert before["sql"] > 0
+    counts.update(sql=0, enumerations=0)
+    monkeypatch.setattr(system_workflow_switches, "restore", lambda: None)
+    monkeypatch.setattr(server.DrainingStreamServer, "serve_forever", lambda *_: None)
+    service = object.__new__(server.SocietyServiceServer)
+    service.projections_enabled = False
+    service.instruction_maintenance = SimpleNamespace(start=lambda: None)
+    service.coordinator = SimpleNamespace(start=lambda: None)
+    start = time.perf_counter()
+    for _ in range(3):
+        service.serve_forever()
+    after = {**counts, "ms": (time.perf_counter()-start)*1000, "starts": 3}
+    record_property("migration_branch_budget", json.dumps({"before_one_start": before, "after": after}))
+    assert counts == {"sql": 0, "enumerations": 0}
+
+
+# Capture product functions before primitive_store installs its synthetic port.
+from management_portal.society_service import resource_client as _resource_client, lineage_state as _lineage_state
+_REAL_SYNC_LINEAGE = _resource_client.sync_lineage
+_REAL_SYNC_IDENTITY = _lineage_state._sync_lineage_resource_identity
+
+
+@pytest.mark.parametrize('resource_available', [False, True])
+def test_family_cutover_uses_real_resource_rpc(primitive_store, monkeypatch, resource_available):
+    """Real PG, signed socket dispatch and Resource projection; no fake Resource."""
+    import tempfile
+    import threading
+    import socketserver
+    from pathlib import Path
+    from management_common.projection_receipts import CommittedProjectionError
+    from management_portal.resources.service import ResourceService
+    from management_portal.resources.server import ResourceServiceServer
+    from management_portal.resources.transport import ResourceServiceClient
+    from management_portal.resources import server as resource_server
+    from management_portal.society_service import family_role_composition, resident_record_domain, resident_runtime_domain
+    from management_portal.society_service.templates import role_recipes
+    from tests.cases.test_resource_service_process import FakePublisher
+
+    created = lineage_lifecycle.create_lineage({
+        'title':'Family cutover actual RPC', 'nodes':[_worker(WORK_A),_worker('resident_112233445566'),_worker('resident_6677889900aa')], 'edges':[],
+    }, ACTOR)
+    catalog=lineage_aggregate.lineage_catalog_store()
+    before=catalog.get(created['lineage_id'])
+    parent={'id':'fbi_123456abcdef', 'title':'Historical Family', 'elements':[],
+            'family':{'title':'Historical Family','facade':'resident_112233445566','router':'resident_6677889900aa','steward':WORK_A,'members':[]}}
+    parent.update(created_at=before['created_at'],created_by=ACTOR,updated_at=before['updated_at'],updated_by=ACTOR)
+    before['function_blocks']=[parent]
+    source={'template_id':role_recipes.references()['steward'],'version':5,
+            'body':deepcopy(role_recipes.definition('steward'))}
+    source['body']['duties']=[d for d in source['body']['duties'] if d['key']!='info_forward']
+    family_role_composition.install(before,parent,'steward',source,ACTOR)
+    catalog.upsert(before)
+    before=catalog.get(created['lineage_id'])
+    family_resource=next(b['family']['resource_id'] for b in before['function_blocks'] if b.get('family'))
+    original_ids={b['id'] for b in before['function_blocks']}
+    expected=deepcopy(before)
+    migration._normalize_definition(expected)
+    assert len({b['id'] for b in expected['function_blocks']} - original_ids)==1
+
+    # Restore the real projection port after fixture-only historical setup.
+    monkeypatch.setattr(_resource_client,'sync_lineage',_REAL_SYNC_LINEAGE)
+    monkeypatch.setattr(_lineage_state,'_sync_lineage_resource_identity',_REAL_SYNC_IDENTITY)
+    monkeypatch.delitem(_lineage_state.resource_port.__dict__,'sync_lineage',raising=False)
+    record=resident_record_domain.find_resident(WORK_A)
+    instructions=Path(resident_record_domain.resident_instructions_path(record))
+    instructions.parent.mkdir(parents=True,exist_ok=True)
+    instructions.write_text('Use PreviewPromptInjection for this Resident.\n')
+    with tempfile.TemporaryDirectory(prefix='isa-resource-rpc-') as directory:
+        socket=Path(directory)/'resource.sock'
+        monkeypatch.setenv('PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE',str(Path(directory)/'resource-rpc-signing.key'))
+        monkeypatch.setattr(resource_server,'rpc_auth_required',lambda:True)
+        from management_portal.resource_index_backend import ResourceIndexService
+        from management_portal.resource_index_registries import CollaborationRegistryAdapter
+        service=ResourceService(index_provider=ResourceIndexService(adapters=[CollaborationRegistryAdapter()]))
+        rs=ResourceServiceServer(socket,service=service,publisher=FakePublisher())
+        client=ResourceServiceClient(socket,timeout=.2)
+        monkeypatch.setattr(_resource_client,'get_resource_service',lambda:client)
+        # Observer delegates unchanged to the real Resource transaction.
+        sync=service.sync_collaboration_resources
+        observed=[]
+        def observe(resources, **kwargs):
+            observed.extend(item['descriptor']['resource_id'] for item in resources)
+            return sync(resources, **kwargs)
+        monkeypatch.setattr(service,'sync_collaboration_resources',observe)
+        thread=None
+        if resource_available:
+            # Serve real signed RPC; exclude unrelated scheduler/index warmup.
+            thread=threading.Thread(target=socketserver.BaseServer.serve_forever,args=(rs,.01),daemon=True)
+            thread.start()
+        else:
+            # No listening endpoint, as when the deployment stopped Resource.
+            rs.server_close()
+            socket.unlink(missing_ok=True)
+            # Bound only restart waiting; no RPC/content fallback is installed.
+            exchange=client._exchange
+            monkeypatch.setattr(client,'_exchange',lambda *a,**kw:exchange(*a,**kw,restart_wait=0))
+        try:
+            monkeypatch.setattr(sys,'argv',['society','--apply-isa-name-migration'])
+            if not resource_available:
+                with pytest.raises(CommittedProjectionError) as failure:
+                    server.main()
+                assert failure.value.details['domain_committed'] is True
+                assert failure.value.details['recovery']=='projection_only'
+                assert not observed
+                assert len(catalog.get(created['lineage_id'])['function_blocks']) == len(before['function_blocks'])+1
+                committed_revision=failure.value.details['committed_revision']
+                # Resume only the committed projection through its owning API;
+                # rerunning the normalized graph alone is not recovery evidence.
+                rs=ResourceServiceServer(socket,service=service,publisher=FakePublisher())
+                thread=threading.Thread(target=socketserver.BaseServer.serve_forever,args=(rs,.01),daemon=True)
+                thread.start()
+                _lineage_state._publish_lineage_resource_projection(created['lineage_id'],committed_revision)
+                assert catalog.state_store.lineage_resource_projection.get(created['lineage_id'])['revision']==committed_revision
+                assert family_resource in observed
+                assert server.main()==0
+                assert catalog.get(created['lineage_id'])['revision']==committed_revision
+                assert 'GetPromptInjectionPreview' in instructions.read_text()
+            else:
+                assert server.main()==0
+                after=catalog.get(created['lineage_id'])
+                assert len(after['function_blocks']) == len(before['function_blocks'])+1
+                assert family_resource in observed and created['lineage_id'] in observed
+                assert service._collaboration.get(family_resource)['resource_id']==family_resource
+                assert catalog.state_store.lineage_resource_projection.get(created['lineage_id'])['revision']==after['revision']
+                assert 'GetPromptInjectionPreview' in instructions.read_text()
+                assert 'PreviewPromptInjection' not in instructions.read_text()
+        finally:
+            if thread:
+                rs.shutdown();thread.join(2);rs.server_close()

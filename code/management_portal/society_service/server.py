@@ -656,10 +656,8 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 'read_pool': self.read_pool.health(), 'index_pool': self.conversation_index_pool.health()}
 
     def serve_forever(self, poll_interval: float = 0.2) -> None:
-        from .instruction_name_migration import migrate
         from .system_workflow_switches import restore
 
-        migrate()
         restore()
         self.instruction_maintenance.start()
         if self.projections_enabled:
@@ -875,7 +873,10 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="Run TFI Portal SocietyService")
-    root.add_argument("--check-isa-name-migration", action="store_true",
+    maintenance = root.add_mutually_exclusive_group()
+    maintenance.add_argument("--apply-isa-name-migration", action="store_true",
+                             help="Apply the ISA owner cutover with all old writers stopped, then exit")
+    maintenance.add_argument("--check-isa-name-migration", action="store_true",
                       help="Report unsettled Effect work blocking the ISA name cutover, then exit")
     root.add_argument("--socket", type=Path, default=society_service_socket())
     root.add_argument(
@@ -909,6 +910,12 @@ def main() -> int:
         report = check()
         print(json.dumps(report, sort_keys=True))
         return 2 if report["blocked_count"] else 0
+    if args.apply_isa_name_migration:
+        from .instruction_name_migration import migrate
+
+        migrate()
+        print(json.dumps({"ok": True, "maintenance": "isa_name_migration"}, sort_keys=True))
+        return 0
     loaded_modules.track()
     from .memory_profile import install as install_memory_profile, start as start_memory_profile
     install_memory_profile()

@@ -39,7 +39,11 @@ python3 code/scripts/tfi_development_runtime.py activate --root /实际实例目
 - `code/management_portal/society_service/isa_contract_migration.py`
 - `code/management_portal/society_service/facade_members.py`
 
-该路径选齐受管共享服务、Web、Dev Web、公共网关和已启用或仍在运行的功能服务。除 Worker 外，按反向顺序停止所选服务，全部停止成功后才按启动顺序重新启动。Worker 仍通过 HUP 平滑换代；PostgreSQL、NATS 和 Provider 账号服务继续运行。Society 先迁移现行可执行定义，再恢复工作流和启动 Effect、Family 后台处理。受影响 Effect 有未完成工作或待投递时，迁移拒绝继续，历史运行日志和回执保留。任何停止、迁移或健康检查失败均不能报告激活完成。
+该路径选齐受管共享服务、Web、Dev Web、公共网关和已启用或仍在运行的功能服务。先核全部所选 unit 的 `KillMode=control-group`，再按反向顺序停止，包括 Worker；逐项核 `ActiveState` 为 inactive/failed、MainPID/ControlPID 为 0、ControlGroup 为空。不能证明旧进程树退出时阻断，不采用保留旧 turn 的 HUP。PostgreSQL、NATS 和 Provider 账号服务继续运行。
+
+所有旧提交写者停止后，先启动新 Resource，供签名 owner RPC 查询及提交后身份投影使用；Web/网关、Execution、Society、Worker 仍停止。发布器使用 Society 实际代码及实例环境执行 `python -m management_portal.society_service.server --apply-isa-name-migration`，成功后才恢复其余新服务，Resource 不再重复重启。该入口复用原迁移 owner 的只读 check、在途 Effect 阻断、冻结历史保留和明确延期 Lineage 范围；异常不产生成功回执，也不恢复业务服务；Resource 可保持运行供诊断/投影恢复。图提交后的 RPC 失败为 projection.pending/domain_committed，不是图事务回滚；必须先按原投影 owner 恢复精确 revision，不能仅因再次迁移无变更就宣称投影已完成。`--check-isa-name-migration` 仍为独立只读预检，不能代替停写后的检查与迁移。人工执行 apply 的前置条件同样是停稳全部旧写者。
+
+普通 Society 启动不枚举全库做 ISA 迁移，只恢复工作流及启动后台处理；没有跨启动版本标记或缓存。首次激活以及上列合同文件变更执行显式切换；`server.py`、`scripts/tfi_development_runtime.py` 的修改也触发该屏障，包含本次启动入口迁出的发布。普通非合同发布保留 Worker HUP 行为。停止、迁移或健康检查失败均不能报告激活完成。
 
 ## Resident 从哪里读取规则
 
