@@ -70,9 +70,6 @@
 
     const restoredLayout = hasStateShape(stored);
     if (restoredLayout) {
-      // The sibling Panel snapshot reader still expects the current writer
-      // annotation. Adapt only the working copy after validating the layout.
-      if (!Object.isFrozen(stored)) stored.schemaVersion = SCHEMA_VERSION;
       shellState.layoutLocked = stored.layoutLocked === true;
     } else if (hasStoredBytes(stored)) {
       protectStore();
@@ -112,6 +109,16 @@
     }));
     if (!descriptors.size) throw new TypeError(`PortalWorkbench ${id} requires at least one panel.`);
     const panelIds = new Set(descriptors.keys());
+    function hasUnknownPanels(state, depth = 0) {
+      if (!hasStateShape(state) || depth > 64) return true;
+      const referenced = [...collectPanelIds(state.layout), ...(state.hidden || []), ...(state.collapsed || [])];
+      return referenced.some(panelId => !panelIds.has(panelId))
+        || Object.values(state.savedWorkspaces || {}).some(value => hasUnknownPanels(value, depth + 1));
+    }
+    // An unavailable Panel is not permission to overwrite its saved state.
+    // The current reader renders known Panels; explicit maintenance owns any
+    // conversion of the stored record, outside normal page loading.
+    if (restoredLayout && hasUnknownPanels(initial)) protectStore();
     const requiredIds = new Set([...descriptors.values()].filter(item => item.required).map(item => item.id));
     const factoryPresets = new Map((options.presets || []).map(preset => [String(preset.id), {
       id: String(preset.id),
@@ -121,11 +128,16 @@
     }]));
     const defaultPreset = factoryPresets.get(String(options.defaultPreset || "")) || factoryPresets.values().next().value;
     const defaultLayout = clone(options.defaultLayout || defaultPreset?.layout || stackNode([...panelIds]));
-    const storedPanelIds = new Set(
-      restoredLayout && Array.isArray(initial.panelIds)
-        ? initial.panelIds.map(String)
-        : [],
-    );
+    function storedPanelIds(state) {
+      const known = new Set([...(state.panelIds || []), ...(state.collapsed || [])]);
+      for (const descriptor of descriptors.values()) {
+        if (descriptor.defaultHidden && !known.has(descriptor.id)) {
+          collectPanelIds(state.layout).forEach(panelId => known.add(panelId));
+          break;
+        }
+      }
+      return known;
+    }
     const savedWorkspaces = restoredLayout && initial.savedWorkspaces
       ? { ...initial.savedWorkspaces }
       : {};
@@ -145,7 +157,7 @@
       restoredLayout
         ? (initial.hidden || [])
         : (defaultPreset?.hidden || []),
-      storedPanelIds,
+      restoredLayout ? storedPanelIds(initial) : [],
     );
     shellState.collapsed = new Set(
       restoredLayout
@@ -187,14 +199,16 @@
         persist();
         return;
       }
-      const state = hasStateShape(saved) ? {...saved, schemaVersion: SCHEMA_VERSION} : {};
+      const validLayout = hasStateShape(saved);
+      const state = validLayout ? {...saved, schemaVersion: SCHEMA_VERSION} : {};
+      if (validLayout && hasUnknownPanels(state)) protectStore();
       shellState.layoutLocked = state.layoutLocked === true;
       for (const record of [placements, savedWorkspaces]) {
         Object.keys(record).forEach(key => delete record[key]);
       }
       Object.assign(placements, state.placements || {});
       Object.assign(savedWorkspaces, state.savedWorkspaces || {});
-      shellState.hidden = hiddenPanelsForLayout(state.hidden || defaultPreset?.hidden || [], state.panelIds || []);
+      shellState.hidden = hiddenPanelsForLayout(state.hidden || (validLayout ? [] : defaultPreset?.hidden || []), storedPanelIds(state));
       shellState.collapsed = new Set(state.collapsed || []);
       shellState.model = normalizeNode(state.layout || defaultPreset?.layout || defaultLayout, visiblePanelIds());
       shellState.activeWorkspaceName = state.activeWorkspaceName || defaultPreset?.name || options.label || "工作区";
@@ -215,5 +229,5 @@
     };
   }
 
-  global.PortalWorkbenchLayoutModel = Object.freeze({ createLayoutModel, dependencies: DEPENDENCIES });
+  global.PortalWorkbenchLayoutModel = Object.freeze({ createLayoutModel, hasStateShape, dependencies: DEPENDENCIES });
 })(window);

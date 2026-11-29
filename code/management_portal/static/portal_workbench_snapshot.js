@@ -56,7 +56,6 @@
       });
       return {
         schemaVersion: SCHEMA_VERSION,
-        ...(options.contentSchemaVersion ? { contentSchemaVersion: options.contentSchemaVersion } : {}),
         layoutLocked: shellState.layoutLocked,
         panelIds: [...panelIds],
         openEditors,

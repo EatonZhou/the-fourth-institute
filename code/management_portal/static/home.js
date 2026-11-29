@@ -562,8 +562,6 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
     },
     {
       id: "home-agent-status",
-      contentSchemaVersion: 2,
-      migrateState: window.PortalHomeComponents.migrateAgentStatusState,
       root: "#agentStatusWorkbench",
       staging: "#agentStatusStaging",
       label: window.PortalI18n.t("Agent Status"),
@@ -579,8 +577,6 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
     },
     {
       id: "home",
-      contentSchemaVersion: 2,
-      migrateState: window.PortalHomeDialogueState.migrateHomeState,
       root: "#homeWorkbenchRoot",
       staging: "#homeWorkbenchStaging",
       // Reclaim the outer header row for both single and grouped components.
@@ -588,7 +584,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       autoHideTabHeader: true,
       label: window.PortalI18n.t("Home Workbench"),
       panels: [
-        { id: "dialogue-display", title: window.PortalI18n.t("对话与展示"), icon: "chat", source: '[data-home-component="dialogue-display"]', minHeight: 440 },
+        { id: "dialogue-display", defaultHidden: true, title: window.PortalI18n.t("对话与展示"), icon: "chat", source: '[data-home-component="dialogue-display"]', minHeight: 440 },
         { id: "get-me-aligned", title: window.PortalI18n.t("Get Me Aligned"), icon: "semantic", source: '#homeOverviewCard', minHeight: 320 },
         { id: "my-pulse-publish", title: window.PortalI18n.t("My Pulse / Publish"), icon: "send", source: '[data-home-component="my-pulse-publish"]', minHeight: 240 },
         { id: "agent-status", title: window.PortalI18n.t("Agent Status"), icon: "pulse", source: '[data-home-component="agent-status"]', minHeight: 420 },

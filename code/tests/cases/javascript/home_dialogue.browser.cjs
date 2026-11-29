@@ -19,10 +19,108 @@ const server = http.createServer((req,res) => {
   const file = path.join(root,pathname); if(!file.startsWith(root + '/static/') || !fs.existsSync(file)) {res.statusCode=404;return res.end();}
   res.setHeader('Content-Type', file.endsWith('.css')?'text/css':'text/javascript'); res.end(fs.readFileSync(file));
 });
+async function checkStoredWorkbench(page, errors) {
+  // The outgoing page can save its live layout. Seed the fixture after that
+  // save and before the incoming document starts its Workbench controllers.
+  await page.addInitScript(()=>{
+    const pending = sessionStorage.getItem('home-layout-fixture');
+    if (!pending) return;
+    sessionStorage.removeItem('home-layout-fixture');
+    for (const [key,value] of JSON.parse(pending)) localStorage.setItem(key,JSON.stringify(value));
+  });
+  assert.equal(await page.locator('.homeDialogueChat').count(),0,'optional component stays lazy on first visit');
+  const initial = await page.evaluate(()=>PortalWorkbench.get('home').getState());
+  assert.ok(initial.hidden.includes('dialogue-display')); assert.ok(initial.hidden.includes('get-me-aligned')); assert.ok(initial.hidden.includes('my-pulse-publish'));
+  const storeFixture = await page.evaluate(()=>{
+    const key = (id,user='home-fixture')=>PortalState.storage.key(PortalWorkbench.storage.userStorageKey('workbench',id,user));
+    const home = PortalWorkbench.get('home').getState();
+    const storedAgentStatus = {
+      layout: {type:'stack', id:'custom-stack', activePanelId:'scheduled-triggered', children:[
+        {type:'panel', id:'custom-accounts', panelId:'agent-accounts'},
+        {type:'panel', id:'custom-trigger', panelId:'scheduled-triggered'},
+      ]},
+      panelIds:['agent-accounts','scheduled-triggered'],
+      hidden:['system-resources','storage-resources','usage-attribution'], collapsed:[],
+      activeWorkspaceName:'My Agent Status',
+    };
+    const agent = {...storedAgentStatus, contentSchemaVersion:99};
+    // The old outer layout never included Dialogue. Its absence is a default,
+    // while a saved visible panel below is a user's explicit preference.
+    home.panelIds = home.panelIds.filter(id=>id!=='dialogue-display');
+    home.hidden = home.hidden.filter(id=>id!=='dialogue-display');
+    home.savedWorkspaces['workspace-fixture'] = {
+      id:'workspace-fixture', name:'My Home', layout:home.layout, hidden:home.hidden,
+      hostState:{workbenches:{'home-agent-status':storedAgentStatus}},
+    };
+    sessionStorage.setItem('home-layout-fixture',JSON.stringify([[key('home'),home],
+      [key('home-agent-status'),agent],[key('home-agent-status','another-user'),agent]]));
+    return agent;
+  });
+  await page.reload(); await page.waitForFunction(()=>!!window.PortalHome);
+  await page.evaluate(()=>PortalIdentity.load());
+  assert.equal(await page.evaluate(()=>PortalIdentity.username()),'home-fixture');
+  const ownerState = await page.evaluate(()=>{
+    const live = PortalWorkbench.get('home-agent-status').getState();
+    const stored = PortalWorkbench.storage.createUserStore({kind:'workbench',id:'home-agent-status',user:PortalIdentity.username()}).read();
+    return {live:live.activeWorkspaceName,stored:stored.activeWorkspaceName,keys:Object.keys(localStorage).filter(key=>key.includes('home-agent-status'))};
+  });
+  assert.equal(ownerState.live,'My Agent Status',JSON.stringify(ownerState));
+  assert.equal(await page.locator('.homeDialogueChat').count(),0,'old layout does not spontaneously add the new panel');
+  const repaired = await page.evaluate(()=>{
+    const storage = PortalWorkbench.storage;
+    const store = (id,user='home-fixture')=>storage.createUserStore({kind:'workbench',id,user});
+    return {
+      live:PortalWorkbench.get('home-agent-status').getState(),
+      stored:store('home-agent-status').read(),
+      nested:store('home').read().savedWorkspaces['workspace-fixture'].hostState.workbenches['home-agent-status'],
+      other:store('home-agent-status','another-user').read(),
+    };
+  });
+  for (const record of [repaired.live, repaired.stored, repaired.nested]) {
+    assert.equal(record.layout.id,'custom-stack');
+    assert.equal(record.layout.activePanelId,'scheduled-triggered');
+    assert.equal(record.layout.children[1].id,'custom-trigger');
+    assert.equal(record.layout.children[1].panelId,'scheduled-triggered');
+    assert.equal(record.hidden.includes('usage-attribution'),true);
+  }
+  assert.deepEqual(repaired.other,storeFixture,'another account is untouched');
+  // Unknown Panel identities never get silently dropped by a later save.
+  const unknown = structuredClone(repaired.stored);
+  unknown.layout.children[1].panelId = 'unregistered-panel';
+  unknown.layout.activePanelId = 'unregistered-panel';
+  await page.evaluate(value=>{
+    const key=PortalState.storage.key(PortalWorkbench.storage.userStorageKey('workbench','home-agent-status','home-fixture'));
+    sessionStorage.setItem('home-layout-fixture',JSON.stringify([[key,value]]));
+  },unknown);
+  await page.reload(); await page.waitForFunction(()=>!!window.PortalHome);
+  await page.evaluate(()=>PortalIdentity.load());
+  await page.evaluate(()=>{ const controller=PortalWorkbench.get('home-agent-status'); controller.showPanel('usage-attribution'); controller.hidePanel('usage-attribution'); });
+  assert.deepEqual(await page.evaluate(()=>PortalWorkbench.storage.createUserStore({kind:'workbench',id:'home-agent-status',user:'home-fixture'}).read()),unknown,'uninterpretable saved state remains intact');
+  await page.evaluate(value=>{
+    const key=PortalState.storage.key(PortalWorkbench.storage.userStorageKey('workbench','home-agent-status','home-fixture'));
+    sessionStorage.setItem('home-layout-fixture',JSON.stringify([[key,value]]));
+  },repaired.stored);
+  await page.reload(); await page.waitForFunction(()=>!!window.PortalHome);
+  await page.evaluate(()=>PortalIdentity.load());
+  await page.evaluate(()=>{
+    const home=PortalWorkbench.get('home');
+    home.showPanel('dialogue-display');
+    const state=home.getState();
+    // A visible saved node is sufficient, even without the panelIds inventory.
+    delete state.panelIds;
+    state.contentSchemaVersion=1;
+    const key=PortalState.storage.key(PortalWorkbench.storage.userStorageKey('workbench','home','home-fixture'));
+    sessionStorage.setItem('home-layout-fixture',JSON.stringify([[key,state]]));
+  });
+  await page.reload(); await page.waitForFunction(()=>PortalWorkbench.get('home')?.getState().panelIds.includes('dialogue-display')
+    && !PortalWorkbench.get('home').getState().hidden.includes('dialogue-display'));
+  await page.waitForSelector('.homeDialoguePreview',{state:'attached'});
+  assert.deepEqual(errors,[]);
+}
 (async()=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r)); const browser = await chromium.launch({headless:true});
   try {
-    const page = await browser.newPage({viewport:{width:1200,height:860}}); page.setDefaultTimeout(7000); const errors=[]; page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror', e.message);});
+    const page = await browser.newPage({viewport:{width:1200,height:860},locale:"zh-CN"}); page.setDefaultTimeout(7000); const errors=[]; page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror', e.message);});
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.evaluate(()=>{
       window.calls=[]; window.pending=[]; window.rejectSave=false; window.previewReads=0; window.denyPreview=false; window.canEditPreview=true;
@@ -33,7 +131,7 @@ const server = http.createServer((req,res) => {
       window.PortalInstructionClient={execute:async(name,args,options)=>{
         calls.push({name,args,options});
         if(name==='ResolveResource') return {target:{target_kind:'file',exists:true,address:args.address,file_reference:{workspace_id:'workspace_0123456789ab',relative_path:'notes 100%.md'}}};
-        if(name==='CheckPermission') {if(failPermission)throw new Error('权限服务暂不可用'); return {allowed:canEditPreview};}
+        if(name==='CheckInstructionPermission') {if(failPermission)throw new Error('权限服务暂不可用'); return {allowed:canEditPreview};}
         if(rejectSave)throw new Error('保存冲突');
         if(name==='UpdateWorkspaceFile') {window.workspaceContent=args.content; return {version:'updated'};}
         return {resource:{content:args.changes.text,version:2}};
@@ -52,6 +150,30 @@ const server = http.createServer((req,res) => {
       await require('./home_preview_tabs.cjs')(page, assert, homeAction);
       assert.deepEqual(errors, []);
       console.log('Home shared Preview replacement/pinning/dedup/dirty/error/race/history passed');
+      return;
+    }
+    if(process.argv.includes('--local-state')) {
+      for (const schemaVersion of [undefined, 'unrecognized-local-label']) {
+        const before = await page.evaluate(schemaVersion=>{
+          window.controller.destroy();
+          const store = PortalPageState.create('home-dialogue-display',{user:()=> 'home-fixture'});
+          const state = {entries:[
+            {intent:{view:'preview',target:{address:'article_0123456789ab'}},pinned:true},
+            {intent:{view:'preview',target:{address:'javascript:alert(1)'}}},
+          ]};
+          store.replace(schemaVersion === undefined ? state : {...state,schemaVersion});
+          window.controller = PortalHomeDialogue.connect({root:document.querySelector('#root'),
+            context:{currentUserReady:Promise.resolve({username:'home-fixture'})}});
+          return previewReads;
+        },schemaVersion);
+        await page.waitForFunction(()=>document.querySelectorAll('.homeDialogueEntry').length===1);
+        assert.equal(await page.evaluate(()=>previewReads),before,'restoration does not read resources automatically');
+        assert.equal(await page.locator('.homeDialoguePreview .portalDocumentTab.is-active').count(),0);
+      }
+      await page.goto(`http://127.0.0.1:${server.address().port}/home`);
+      await page.waitForFunction(()=>!!window.PortalHome);
+      await checkStoredWorkbench(page, errors);
+      console.log('Home local state browser: label-free deferred restoration, layouts, current panel identities and account isolation passed');
       return;
     }
     // Manual navigation and pinned late result.
@@ -130,7 +252,7 @@ const server = http.createServer((req,res) => {
     await page.evaluate(()=>{
       localStorage.clear(); document.querySelector('#root').style.maxWidth=''; window.denyPreview=true;
       window.readsBeforeRestore=previewReads;
-      PortalPageState.create('home-dialogue-display',{user:()=> 'home-fixture'}).write({schemaVersion:2,
+      PortalPageState.create('home-dialogue-display',{user:()=> 'home-fixture'}).write({schemaVersion:'unrecognized-local-label',
         entries:[{intent:{view:'preview',target:{address:'article_0123456789ab'}}}],active:0,pane:'display'});
       window.controller=PortalHomeDialogue.connect({root:document.querySelector('#root'),context:{currentUserReady:Promise.resolve({username:'home-fixture'})}});
     });
@@ -224,7 +346,7 @@ const server = http.createServer((req,res) => {
     const fileSave=await page.evaluate(()=>calls.find(c=>c.name==='UpdateWorkspaceFile'));
     assert.equal(fileSave.args.address,'workspace_0123456789ab/file/notes 100%25.md'); assert.equal(fileSave.args.content,'workspace saved');
     assert.equal(fileSave.options.expectedVersion[fileSave.args.address],require('node:crypto').createHash('sha256').update('workspace original').digest('hex'));
-    assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.name==='CheckPermission').at(-1).args),{principal_id:'home-fixture',a:'UpdateWorkspaceFile',resource_id:'workspace_0123456789ab'});
+    assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.name==='CheckInstructionPermission').at(-1).args),{principal_id:'home-fixture',instruction:'UpdateWorkspaceFile',arguments:{address:'workspace_0123456789ab/file/notes 100%25.md'}});
     await page.evaluate(async()=>{filePreview.destroy(); window.filePreview=mountFilePreview(); await filePreview.show({address:workspaceAddress});});
     assert.equal(await page.evaluate(()=>filePreview.snapshot().payload.content),'workspace saved','fresh read returns saved file content');
     assert.ok((await page.locator('.portalFileDocument').innerText()).includes('workspace saved'));
@@ -240,25 +362,13 @@ const server = http.createServer((req,res) => {
     await page.waitForFunction(()=>!!window.PortalHome);
     const quoted=await page.evaluate(reference=>PortalChatWorkspaceComposer.createConversationSelectionReference(reference),reference);
     assert.equal(quoted.content_type,'text/x-portal-preview-reference'); assert.ok(quoted.reference_text.includes('resident_0123456789ab/msg_abcdefabcdef'));
-    assert.equal(await page.locator('.homeDialogueChat').count(),0,'optional component stays lazy on first visit');
-    const initial = await page.evaluate(()=>PortalWorkbench.get('home').getState());
-    assert.ok(initial.hidden.includes('dialogue-display')); assert.ok(initial.hidden.includes('get-me-aligned')); assert.ok(initial.hidden.includes('my-pulse-publish'));
-    await page.evaluate(()=>{
-      for(const key of Object.keys(localStorage)) {
-        try {const stored=JSON.parse(localStorage.getItem(key)); if(stored?.panelIds?.includes('get-me-aligned')) {
-          stored.contentSchemaVersion=1; stored.panelIds=stored.panelIds.filter(id=>id!=='dialogue-display'); stored.hidden=stored.hidden.filter(id=>id!=='dialogue-display'); localStorage.setItem(key,JSON.stringify(stored));
-        }}catch{}
-      }
-    });
-    await page.reload(); await page.waitForFunction(()=>!!window.PortalHome);
-    assert.equal(await page.locator('.homeDialogueChat').count(),0,'old layout does not spontaneously add the new panel');
+    await checkStoredWorkbench(page, errors);
     await page.goto(`http://127.0.0.1:${server.address().port}/home?home_component=dialogue-display`);
     await page.waitForSelector('.homeDialoguePreview',{state:'attached'});
     await page.evaluate(()=>PortalPreview.request({resourceAddress:'article_0123456789ab'}));
     const beforeExpand=await page.evaluate(()=>JSON.stringify(PortalWorkbench.get('home').getState().layout));
     await homeAction(page,'展开'); await homeAction(page,'返回原布局');
     assert.equal(await page.evaluate(()=>JSON.stringify(PortalWorkbench.get('home').getState().layout)),beforeExpand);
-    assert.deepEqual(errors,[]);
-    console.log('Home dialogue browser: late results, pin, draft/save conflict, history, narrow layout, dispose, defaults, old layout and deep link passed');
+    console.log('Home dialogue browser: late results, pin, draft/save conflict, history, narrow layout, dispose, defaults, dashboard state restoration, account isolation and deep link passed');
   } finally {await browser.close(); await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

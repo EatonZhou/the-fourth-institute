@@ -16,13 +16,13 @@ async function registeredPackageContract(options) {
   let shows = 0, expectedShows = 1, closeDecision = deferred(), stored;
   root.addEventListener('portal:workbench-panel-event', event => domEvents.push(plain(event.detail)));
   try {
-    window.PortalWorkbench.registerPanelPackage({
-      type: 'lifecycle-fixture', version: 1,
+    const fixture = {
+      type: 'lifecycle-fixture',
       presentation: { title: 'Lifecycle', icon: 'component' },
       sizing: { minWidth: 180, minHeight: 140 }, instances: 'multiple',
       capabilities: ['lifecycle', 'snapshot', 'restore'],
       behavior: { canHide: true, canCollapse: true, canMove: true, closable: true },
-      context: { channels: ['scope'] }, persistence: { schemaVersion: 1 },
+      context: { channels: ['scope'] },
       create(options) {
         lifecycle.push(['create', options.panelId, options.context.context.scope]);
         options.root.textContent = 'factory panel';
@@ -41,8 +41,19 @@ async function registeredPackageContract(options) {
           destroy() { lifecycle.push(['destroy']); options.root.replaceChildren(); },
         };
       },
+    };
+    const register = window.PortalWorkbench.registerPanelPackage;
+    assert.throws(() => register({ ...fixture, persistence: [] }), /persistence must be an object/);
+    assert.throws(() => register({ ...fixture, persistence: { restore: true } }), /persistence.restore/);
+    assert.throws(() => register({ ...fixture, persistence: { legacyReader: true } }), /unsupported persistence fields/);
+    assert.throws(() => register({ ...fixture, instances: 'unknown' }), /instances/);
+    const metadata = register({
+      ...fixture, type: 'metadata-fixture', version: 'build-dev', persistence: { schemaVersion: 'snapshot-note' },
     });
-    const snapshot = { packageType: 'lifecycle-fixture', packageVersion: 1, schemaVersion: 1, value: { count: 7 } };
+    assert.equal(metadata.version, 'build-dev');
+    assert.equal(metadata.persistence.schemaVersion, 'snapshot-note');
+    register(fixture);
+    const snapshot = { packageType: 'lifecycle-fixture', value: { count: 7 } };
     const initial = {
       schemaVersion: 2, panelIds: ['automatic'], openEditors: [], activeWorkspaceName: 'Lifecycle fixture',
       layout: window.PortalWorkbench.model.stack(['automatic']), hidden: [], collapsed: [],

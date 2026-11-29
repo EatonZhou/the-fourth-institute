@@ -234,39 +234,6 @@
 
   const HOME_PANEL_PACKAGE = "home-dom-component";
 
-  // Home's panel identities have their own schema, independent of Workbench's
-  // layout shape. Migrate before mounting, including after identity resolves.
-  function migrateAgentStatusState(state) {
-    if (state.contentSchemaVersion >= 2) return state;
-    const next = JSON.parse(JSON.stringify(state));
-    const rename = id => id === "background-agents" ? "scheduled-triggered" : id;
-    function layout(node) {
-      if (!node) return;
-      if (node.type === "panel") node.panelId = rename(node.panelId);
-      if (node.activePanelId) node.activePanelId = rename(node.activePanelId);
-      (node.children || []).forEach(layout);
-    }
-    function workspace(value) {
-      layout(value.layout);
-      for (const key of ["panelIds", "hidden", "collapsed"]) {
-        if (Array.isArray(value[key])) value[key] = value[key].map(rename);
-      }
-    }
-    workspace(next);
-    Object.values(next.savedWorkspaces || {}).forEach(workspace);
-    for (const key of ["placements", "panelStates"]) {
-      const records = next[key];
-      if (records && Object.hasOwn(records, "background-agents")) {
-        records["scheduled-triggered"] = records["background-agents"];
-        delete records["background-agents"];
-      }
-    }
-    for (const editor of next.openEditors || []) editor.id = rename(editor.id);
-    if (next.activeOpenTargetPanelId) next.activeOpenTargetPanelId = rename(next.activeOpenTargetPanelId);
-    next.contentSchemaVersion = 2;
-    return next;
-  }
-
   function ensureWorkbenchPanelPackage() {
     const workbench = window.PortalWorkbench;
     if (!workbench?.registerPanelPackage) {
@@ -350,6 +317,7 @@
           canHide: panel.canHide !== false,
           canCollapse: panel.canCollapse !== false,
           canMove: panel.canMove !== false,
+          defaultHidden: panel.defaultHidden === true,
           options: {
             source: panel.source,
             returnHost: panel.returnHost || definition.staging,
@@ -360,8 +328,6 @@
           root: definition.root,
           toolbarHost: definition.toolbarHost,
           label: definition.label,
-          contentSchemaVersion: definition.contentSchemaVersion,
-          migrateState: definition.migrateState,
           initialEditors,
           defaultLayout: definition.defaultLayout,
           presets: initialWorkspace
@@ -423,6 +389,6 @@
   }
 
   window.PortalHomeComponents = Object.freeze({
-    create, createWorkbenchComposition, resolveRoute, migrateAgentStatusState, registerPanel, panels,
+    create, createWorkbenchComposition, resolveRoute, registerPanel, panels,
   });
 })();

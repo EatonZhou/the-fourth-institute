@@ -674,14 +674,14 @@
     if (typeof raw.create !== "function") {
       throw new TypeError(`PortalWorkbench Panel Package requires create(): ${type}`);
     }
-    const persistence = raw.persistence && typeof raw.persistence === "object"
-      ? raw.persistence
-      : {};
+    const persistence = raw.persistence === undefined ? {} : raw.persistence;
+    if (!persistence || typeof persistence !== "object" || Array.isArray(persistence)) {
+      throw new TypeError(`PortalWorkbench Panel Package persistence must be an object: ${type}`);
+    }
     const persistenceFields = new Set(["schemaVersion", "serialize", "restore"]);
     const unsupportedPersistenceFields = Object.keys(persistence)
       .filter(field => !persistenceFields.has(field));
     const required = [
-      [Number.isInteger(raw.version) && raw.version > 0, "version"],
       [raw.presentation && typeof raw.presentation === "object", "presentation"],
       [String(raw.presentation?.title || "").trim(), "presentation.title"],
       [String(raw.presentation?.icon || "").trim(), "presentation.icon"],
@@ -693,7 +693,8 @@
       [raw.behavior && typeof raw.behavior === "object", "behavior"],
       [Array.isArray(raw.context?.channels), "context.channels"],
       [raw.commands === undefined || Array.isArray(raw.commands), "commands"],
-      [Number.isInteger(persistence.schemaVersion) && persistence.schemaVersion > 0, "persistence.schemaVersion"],
+      [persistence.serialize === undefined || typeof persistence.serialize === "function", "persistence.serialize"],
+      [persistence.restore === undefined || typeof persistence.restore === "function", "persistence.restore"],
     ];
     const missing = required.filter(([valid]) => !valid).map(([, field]) => field);
     if (missing.length) {
@@ -864,7 +865,9 @@
       element.setAttribute("aria-label", String(descriptor.title || id));
     }
     element.dataset.portalPanelPackage = panelPackage.type;
-    element.dataset.portalPanelPackageVersion = String(panelPackage.version);
+    if (panelPackage.version !== undefined) {
+      element.dataset.portalPanelPackageVersion = String(panelPackage.version);
+    }
     element.dataset.portalPanelCapabilities = panelPackage.capabilities.join(" ");
     const requestedInset = String(
       descriptor.inset || element.dataset.portalWorkbenchInset || "none",

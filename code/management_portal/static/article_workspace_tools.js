@@ -14,7 +14,6 @@
     { id: "settings", title: "设置", icon: "settings", capability: "settings" },
     { id: "library", title: "Article 注册管理", icon: "book", capability: "navigation" },
   ]);
-  const ids = definitions.map(tool => tool.id);
 
   function createTool({ source, controller }) {
     if (!(source instanceof HTMLElement) || !controller) throw new TypeError("Article tool requires source and controller");
@@ -62,33 +61,5 @@
     }
   }
 
-  // Expand the old leaf in place, retaining splits, sizes and saved layouts.
-  function migrateState(saved, preferred = "files") {
-    if (!saved?.panelIds?.includes("navigation")) return saved;
-    const active = ids.includes(preferred) ? preferred : "files";
-    const expand = list => (list || []).flatMap(id => id === "navigation" ? ids : [id]);
-    const visit = node => {
-      if (!node) return node;
-      if (node.type === "panel" && node.panelId === "navigation") return window.PortalWorkbench.model.stack(ids, active);
-      if (node.type === "stack") return { ...node,
-        activePanelId: node.activePanelId === "navigation" ? active : node.activePanelId,
-        children: node.children.flatMap(child => child.panelId === "navigation"
-          ? ids.map(id => ({ type: "panel", id: `${child.id}-${id}`, panelId: id })) : [child]),
-      };
-      return node.children ? { ...node, children: node.children.map(visit) } : node;
-    };
-    const migrateLayout = value => ({ ...value, layout: visit(value.layout), hidden: expand(value.hidden), collapsed: expand(value.collapsed) });
-    const placements = { ...saved.placements };
-    if (placements.navigation) {
-      ids.forEach(id => { placements[id] = { ...placements.navigation }; });
-      delete placements.navigation;
-    }
-    const panelStates = { ...saved.panelStates };
-    delete panelStates.navigation;
-    return { ...migrateLayout(saved), panelIds: expand(saved.panelIds), placements, panelStates,
-      activeOpenTargetPanelId: saved.activeOpenTargetPanelId === "navigation" ? active : saved.activeOpenTargetPanelId,
-      savedWorkspaces: Object.fromEntries(Object.entries(saved.savedWorkspaces || {}).map(([key, value]) => [key, migrateLayout(value)])),
-    };
-  }
-  window.PortalArticleWorkspaceTools = Object.freeze({ definitions, register, migrateState });
+  window.PortalArticleWorkspaceTools = Object.freeze({ definitions, register });
 })();

@@ -180,7 +180,6 @@
           { id: "output", type: "article-output", presentation: "document", options: panels.output, title: window.PortalI18n.t("PDF / Build") },
         ],
         defaultLayout: writing,
-        migrateState: saved => tools.migrateState(saved, articleLayoutStore.read().sideView),
         presets: [
           { id: "writing", name: window.PortalI18n.t("写作"), layout: writing },
           { id: "focus", name: window.PortalI18n.t("专注编辑"), layout: focus, hidden: ["output"] },

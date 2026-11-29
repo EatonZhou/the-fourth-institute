@@ -35,13 +35,5 @@
       clear() { requests.clear(); entries.length = 0; active = null; },
     };
   }
-  function migrateHomeState(state) {
-    if (state.contentSchemaVersion >= 2) return state;
-    const next = JSON.parse(JSON.stringify(state));
-    for (const item of [next, ...Object.values(next.savedWorkspaces || {})]) {
-      item.hidden = [...new Set([...(item.hidden || []), "dialogue-display"])];
-    }
-    return next;
-  }
-  window.PortalHomeDialogueState = Object.freeze({ create, normalizeIntent, migrateHomeState, results, displayCommand, messageOriginKey, normalizeOriginKey, normalizeMessageOrigin });
+  window.PortalHomeDialogueState = Object.freeze({ create, normalizeIntent, results, displayCommand, messageOriginKey, normalizeOriginKey, normalizeMessageOrigin });
 })();

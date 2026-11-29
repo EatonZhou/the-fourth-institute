@@ -81,13 +81,7 @@ assert.ok(context.window.MD.render(fenced).includes('<pre>'),'ordinary Markdown 
 const incomplete = context.window.MD.fencedBlocks(fenced.slice(0,-3))[0];
 assert.equal(incomplete.complete,false); assert.equal(api.displayCommand(incomplete),null);
 assert.ok(context.window.MD.render(fenced.slice(0,-3),{renderCodeFence:b=>b.complete?null:'preparing'}).includes('preparing'));
-const stored = {schemaVersion:3, hidden:['agent-status'], layout:{id:'kept'}, savedWorkspaces:{custom:{hidden:[], layout:{id:'saved'}}}};
-const migrated = api.migrateHomeState(stored);
-assert.equal(migrated.layout.id, 'kept'); assert.equal(migrated.savedWorkspaces.custom.layout.id, 'saved');
-assert.ok(migrated.hidden.includes('dialogue-display')); assert.ok(migrated.savedWorkspaces.custom.hidden.includes('dialogue-display'));
-assert.equal(stored.hidden.length, 1, 'migration does not mutate caller state');
-assert.equal(api.migrateHomeState({contentSchemaVersion:2, hidden:[]}).hidden.length, 0, 'explicitly added component stays visible');
-console.log('Home dialogue navigation, protocol and layout migration passed');
+console.log('Home dialogue navigation and display protocol passed');
 dom.window.close();
 
 // The visible preview locator is the resource, never the serialized intent.

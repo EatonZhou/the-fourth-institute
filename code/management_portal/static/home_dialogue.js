@@ -119,7 +119,7 @@
     function snapshot() {
       // Page State stores only navigation descriptors. Domain content, drafts,
       // credentials and submitted-request nonces never become restoration input.
-      return { schemaVersion: 3, entries: (documentTabs?.snapshot().documents || []).map(document => { const entry=document.entry; return { intent: entry.intent, queued: entry.queued, pinned:document.pinned,
+      return { entries: (documentTabs?.snapshot().documents || []).map(document => { const entry=document.entry; return { intent: entry.intent, queued: entry.queued, pinned:document.pinned,
         ...(entry.originKey ? { originKey: entry.originKey } : {}),
         ...(entry.messageOrigin ? { messageOrigin: window.PortalHomeDialogueState.normalizeMessageOrigin(entry.messageOrigin) } : {}) }; }),
         history, ratio,
@@ -136,7 +136,7 @@
         // provides installation/user isolation and the current state transaction.
         pageState = window.PortalPageState.create("home-dialogue-display", { user: () => user, snapshot });
         const saved = pageState.read();
-        if (![1, 2, 3].includes(saved.schemaVersion) || !Array.isArray(saved.entries) || state.entries.length) return;
+        if (!Array.isArray(saved.entries) || state.entries.length) return;
         root.classList.toggle("homeDialogueExpanded", saved.expanded === true);
         root.dataset.pane = "conversation";
         if (Number.isFinite(saved.ratio)) setRatio(saved.ratio);

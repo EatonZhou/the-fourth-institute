@@ -4,7 +4,7 @@
   if (global.PortalWorkbenchStorage) return;
 
   // What a workbench starts from: the store of the signed-in user, the
-  // state read (and migrated) from it, whether that state locks the layout
+  // state read from it, whether that state locks the layout
   // and the Panel states the page passes.
 
   const DEPENDENCIES = Object.freeze([
@@ -21,10 +21,7 @@
     shellState.storageUser = global.PortalIdentity?.username?.() || "";
     shellState.storage = options.store || defaultWorkbenchStore(id, shellState.storageUser);
     function readStoredState() {
-      const state = shellState.storage.read();
-      const migrated = options.migrateState?.(state) || state;
-      if (migrated !== state) shellState.storage.replace(migrated);
-      return migrated;
+      return shellState.storage.read();
     }
     const stored = readStoredState();
     shellState.layoutLocked = stored?.layoutLocked === true;
