@@ -250,6 +250,7 @@ def test_engineering_real_content_no_history_or_auth(tmp_path):
         target = source / filename
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("{}" if filename.endswith(".json") else "test content\n")
+    (source / "scripts/build_frontend_assets.py").write_text("# fixture asset build\n")
     registry = Path(__file__).resolve().parents[2] / 'config/resource-types'
     import shutil
     shutil.copytree(registry, source / 'config/resource-types')

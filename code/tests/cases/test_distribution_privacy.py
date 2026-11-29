@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import gzip
 import json
 from management_portal.distribution.privacy import redact, portable_text, source_users
@@ -151,6 +154,7 @@ def test_fresh_engineering_article_content_after_install_expansion(tmp_path):
     subprocess.run(['git','init','-q',str(source)],check=True)
     for name in ('LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','scripts/install_tfi_release','scripts/tfi_release_install.py'):
         p=source/name;p.parent.mkdir(exist_ok=True,parents=True);p.write_text('# minimal source\n')
+    (source / "scripts/build_frontend_assets.py").write_text("# fixture asset build\n")
     original='import xml.etree.ElementTree as AB\nvalue=AB.Element("root")\n# AB 10-07\n'
     (source/'service.py').write_text(original)
     article=tmp_path/'article';article.mkdir();(article/'main.tex').write_text('Readable article正文')

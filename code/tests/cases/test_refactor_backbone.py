@@ -120,6 +120,7 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
         path = main / "code" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(code / name, path)
+    (main / "code/scripts/build_frontend_assets.py").write_text("# fixture asset builder\n")
     (main / "code/marker.txt").write_text("before")
     git(main, "add", ".")
     git(main, "commit", "-qm", "initial")

@@ -35,6 +35,7 @@ class WorkflowTest(unittest.TestCase):
         (self.root / 'code/scripts').mkdir(parents=True)
         (self.root / 'code/scripts/bootstrap_portal').write_text('# fixture dependency bootstrap\n')
         (self.root / 'code/requirements.txt').write_text('')
+        (self.root / 'code/scripts/build_frontend_assets.py').write_text('# fixture asset builder\n')
         dev.git(self.root, "add", "file", 'code')
         dev.git(self.root, "commit", "-m", "base")
         self.cfg = dev.init(self.root)

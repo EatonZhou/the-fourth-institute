@@ -29,6 +29,9 @@ def commit(root: Path, requested: tuple[str, ...], message: str, *, all_files=Fa
                 raise ValueError(f'No tracked or non-ignored source path: {name}')
             selected.update(matches)
         git(root, 'add', '-A', '--', *[':(literal)' + name for name in sorted(selected)])
+    from scripts.portal_frontend_assets import prepared_snapshot
+    with prepared_snapshot(root, git(root, 'write-tree').decode().strip()):
+        pass  # Fail before inventory/commit if the selected assets cannot build.
     from scripts.portal_seed_inventory import refresh_staged_inventory
     refresh_staged_inventory(root, baseline)
     # Pre-existing staged work may accompany a publication. Never reset the index

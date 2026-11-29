@@ -37,6 +37,7 @@ def test_stop_signal_ends_realtime_streams_without_waiting_for_them(monkeypatch)
 def test_entry_serves_portal_app_on_the_given_address(monkeypatch):
     """Web 入口按给定地址提供 Portal 应用，关闭访问日志，其他请求仍有关闭等待上限"""
     seen = {}
+    monkeypatch.setattr(web_server, "prepare", lambda code: None)
     monkeypatch.setattr(web_server.PortalWebServer, "run", lambda self: seen.update(config=self.config))
     web_server.main(["--host", "127.0.0.1", "--port", "19001"])
     config = seen["config"]

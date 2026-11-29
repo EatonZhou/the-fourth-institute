@@ -1,4 +1,7 @@
-"""Site-specific device instructions cannot re-enter through broad selections."""
+"""Site-specific device instructions cannot re-enter through broad selections.
+
+:module: execution.providers
+"""
 from pathlib import Path
 
 import pytest
@@ -94,6 +97,7 @@ def test_production_generate_obeys_skill_scope_and_rejects_immutable_bypass(tmp_
         file = source / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text('test content\n')
+    (source / "scripts/build_frontend_assets.py").write_text("# fixture asset build\n")
     shutil.copytree(Path(__file__).resolve().parents[2] / 'config/resource-types', source / 'config/resource-types')
     monkeypatch.setattr(engineering, 'source_files', lambda root: [p.relative_to(root) for p in root.rglob('*') if p.is_file()])
     local = skill(tmp_path / 'skills/local', True)
@@ -126,6 +130,7 @@ def test_fixed_project_artifact_can_be_reused_without_allowing_private_files(tmp
         file = source / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text('test content\n')
+    (source / "scripts/build_frontend_assets.py").write_text("# fixture asset build\n")
     shutil.copytree(Path(__file__).resolve().parents[2] / 'config/resource-types', source / 'config/resource-types')
     monkeypatch.setattr(engineering, 'source_files', lambda root: [p.relative_to(root) for p in root.rglob('*') if p.is_file()])
     project = tmp_path / 'fixed/data/projects/example'

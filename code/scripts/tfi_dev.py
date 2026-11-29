@@ -166,16 +166,23 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
             from scripts.portal_seed_inventory import verify_publication_inventory
             verify_publication_inventory(dev, source, base)
             result["dependency_environments"] = require_dependency_environments(dev, main, source, cfg['code_directory'])
-            # Git refuses only actual checkout collisions; unrelated uncommitted
-            # files in either worktree are not a publication gate.
-            stage = "fast_forward"
-            git(main, "merge", "--ff-only", source)
-            result["release_advanced"] = True
-            if push:
-                stage = "push"
-                git(main, "push", cfg["remote"], "main:main")
-                result["push"] = {"ok": True, "remote": cfg["remote"]}
-            result["pushed"] = push
+            from management_common.frontend_assets import prepare
+            from scripts.portal_frontend_assets import prepared_snapshot, install_generated
+            stage = "frontend_assets"
+            with prepared_snapshot(dev, source, cfg['code_directory']) as snapshot:
+                prepare(dev / cfg['code_directory'])
+                # Git refuses only actual checkout collisions; unrelated uncommitted
+                # files in either worktree are not a publication gate.
+                stage = "fast_forward"
+                git(main, "merge", "--ff-only", source)
+                result["release_advanced"] = True
+                stage = "frontend_install"
+                install_generated(snapshot, main / cfg["code_directory"])
+                if push:
+                    stage = "push"
+                    git(main, "push", cfg["remote"], "main:main")
+                    result["push"] = {"ok": True, "remote": cfg["remote"]}
+                result["pushed"] = push
         if activate:
             stage = "activation"
             from scripts.tfi_development_runtime import request_activation

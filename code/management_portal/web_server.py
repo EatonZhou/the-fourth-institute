@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from pathlib import Path
+
+from management_common.frontend_assets import prepare
 
 import uvicorn
 
@@ -48,6 +51,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--timeout-graceful-shutdown", type=int, default=GRACEFUL_SHUTDOWN_SECONDS)
     args = parser.parse_args(argv)
+    prepare(Path(__file__).resolve().parents[1])
     from .society_service.memory_profile import install
     install(role='web')
     PortalWebServer(uvicorn.Config(APP, host=args.host, port=args.port, access_log=False,

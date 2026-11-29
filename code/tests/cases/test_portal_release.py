@@ -14,6 +14,8 @@ def repo(tmp_path):
         development.git(root, *args)
     for name in ('a.txt', 'b.txt', 'removed.txt'):
         (root / name).write_text('original')
+    (root / 'code/scripts').mkdir(parents=True)
+    (root / 'code/scripts/build_frontend_assets.py').write_text('# fixture asset builder\n')
     (root / '.gitignore').write_text('*.secret\n__pycache__/\n')
     development.git(root, 'add', '.')
     development.git(root, 'commit', '-qm', 'base')
@@ -22,7 +24,7 @@ def repo(tmp_path):
 
 def test_released_commit_validation_uses_release_worktree_history(repo, tmp_path, monkeypatch):
     """按 Release 工作树的提交历史校验已发布提交（代码目录在工作树之下），拒绝未发布、标签、缩写和无关历史的提交"""
-    (repo / 'code').mkdir()
+    (repo / 'code').mkdir(exist_ok=True)
     (repo / 'code/app.py').write_text('value = 1\n')
     development.git(repo, 'add', '.')
     development.git(repo, 'commit', '-qm', 'code')

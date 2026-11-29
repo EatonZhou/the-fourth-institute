@@ -1,4 +1,7 @@
-"""Code repair rebuilds engineering bytes with new code and the same frozen data."""
+"""Code repair rebuilds engineering bytes with new code and the same frozen data.
+
+:module: platform.core
+"""
 import contextlib
 import copy
 import json
@@ -24,6 +27,7 @@ def repair(tmp_path, monkeypatch):
         path = source / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('# fixture\n')
+    (source / "scripts/build_frontend_assets.py").write_text("# fixture asset build\n")
     subprocess.run(['git', '-C', str(source), 'add', '.'], check=True)
     subprocess.run(['git', '-C', str(source), '-c', 'user.name=Fixture', '-c',
                     'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture'], check=True)
@@ -123,7 +127,8 @@ def test_distribution_keeps_selected_test_catalog_and_fixtures(repair, include_t
     """打包 Test 时保留可执行用例和夹具，且不带旧 UI 套件与阶段运行历史"""
     contents = {
         'tests/__init__.py': '',
-        'tests/cases/conftest.py': '# isolated fixture\n',
+        'tests/conftest.py': '# isolated fixture\n',
+        'tests/features/example/test_nested.py': 'def test_nested(): assert True\n',
         'tests/cases/test_sample.py': 'def test_sample(): assert True\n',
         'tests/cases/tau_cases.json': '{"cases": []}\n',
         'tests/cases/fixtures/sample.json': '{"synthetic": true}\n',
@@ -140,7 +145,7 @@ def test_distribution_keeps_selected_test_catalog_and_fixtures(repair, include_t
         resolved={'features': ['test_framework'] if include_test else []}, database_sql='SELECT 1;\n')
     for relative, content in contents.items():
         path = destination / 'code' / relative
-        expected = include_test and (relative == 'tests/__init__.py' or relative.startswith('tests/cases/'))
+        expected = include_test and relative.startswith('tests/') and not relative.startswith('tests/ui/')
         assert path.exists() == expected, relative
         if expected:
             if path.suffix == '.json':

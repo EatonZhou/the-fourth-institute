@@ -1,4 +1,7 @@
-"""Projection dependencies are declared files, not a Workspace traversal."""
+"""Projection dependencies are declared files, not a Workspace traversal.
+
+:module: workflow.project
+"""
 import hashlib
 import json
 from copy import deepcopy
@@ -298,6 +301,7 @@ def test_fresh_engineering_preserves_evidence_hash_and_installed_bindings(tmp_pa
         path = source.checkout / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('# minimal source\n')
+    (source.checkout / "scripts/build_frontend_assets.py").write_text("# fixture asset build\n")
     rules = source.checkout / 'core_skills/tfi-agent-rule'
     rules.mkdir(parents=True)
     for name in ('SKILL.md', 'portal-resident.md', 'portal-development.md'):

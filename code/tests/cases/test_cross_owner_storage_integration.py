@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from management_portal.society_service import business_fact_views
 from management_portal.society_service.lineage_state_domains import definition_projection
 import builtins
@@ -84,7 +87,7 @@ def install_resolvers(service):
 
 
 @pytest.fixture
-def owners(tmp_path, monkeypatch):
+def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     def forbidden(*args, **kwargs):
         raise AssertionError("Network, Provider and subprocess access is forbidden")
 
@@ -92,9 +95,17 @@ def owners(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", forbidden)
     original_open = builtins.open
     original_io_open = io.open
+    guard_active = True
+
+    def deactivate_guard():
+        nonlocal guard_active
+        guard_active = False
+
+    # Libraries may retain open by value; this guard belongs to this fixture only.
+    request.addfinalizer(deactivate_guard)
 
     def check_file(path, mode="r"):
-        if isinstance(path, int):
+        if not guard_active or isinstance(path, int):
             return
         target = Path(path).expanduser().resolve(strict=False)
         if target.is_relative_to(Path(__file__).resolve().parents[2]) and not any(flag in mode for flag in "wax+"):

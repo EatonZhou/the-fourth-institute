@@ -325,6 +325,8 @@ def generate(*, source_root, destination, snapshot, resolved, database_sql, sour
             encoding="utf-8")
         if (source_root / 'INSTALL.md').is_file():
             copy_content(source_root / 'INSTALL.md', destination / 'INSTALL.md', selected=selected, anonymize=False, source_usernames=source_usernames)
+        from management_common.frontend_assets import prepare
+        prepare(code, with_paper='paper' in resolved.get('features', []))
         files = inventory(destination)
         code_files = [{**item, "path": item["path"][5:]} for item in files if item["path"].startswith("code/")]
         manifest = {

@@ -13,12 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from prepare_install import inventory
 from management_common.code_environment import GENERATED_CODE_DIRECTORIES, source_inventory
 from management_common.native_download import download
+from management_common.frontend_assets import prepare
 from scripts.tfi_release_native_dependencies import artifact_name, unpack, package_root
 from scripts.tfi_seed_selection import plan
 
 
 def stage_sources(repo, destination, extra_documents=()):
     seed = public_seed(repo)
+    prepare(repo / "code")
     source_inventory(repo / "code")
     shutil.copytree(repo / "code", destination / "code",
                     ignore=shutil.ignore_patterns(*GENERATED_CODE_DIRECTORIES, "*.pyc", "*.pyo"))

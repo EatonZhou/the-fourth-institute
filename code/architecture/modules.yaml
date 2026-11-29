@@ -1342,6 +1342,8 @@ modules:
     instruction_owners: []
     code_paths:
       - "scripts/tfi_dev.py"
+      - "scripts/portal_frontend_assets.py"
+      - "management_common/frontend_assets.py"
       - "scripts/tfi_windows_uninstall.py"
       - "scripts/windows"
       - "scripts/macos"

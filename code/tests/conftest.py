@@ -335,7 +335,13 @@ def isolate_portal_databases(request, monkeypatch, tmp_path, process_configurati
     monkeypatch.setattr(host_instances, "user_home", lambda: tmp_path / "host-home")
     _truncate_test_schemas()
     try:
-        yield _register_test_site(request, monkeypatch, tmp_path)
+        site = _register_test_site(request, monkeypatch, tmp_path)
+        # Normal installed sites register code-owned Tools in ResourceService
+        # startup. A database reset removes those records along with case data.
+        # Tool registry contract tests exercise the empty registry themselves.
+        if request.path.stem not in {"test_portal_builtin_tools", "test_tool_resource"}:
+            _install_test_portal_tools()
+        yield site
     finally:
         _truncate_test_schemas()
 
@@ -363,6 +369,10 @@ def registered_execution_defaults(isolate_portal_databases):
 @pytest.fixture
 def registered_portal_tools(isolate_portal_databases):
     """Install the code-owned Tool identities in this case's Resource registry."""
+    return _install_test_portal_tools()
+
+
+def _install_test_portal_tools():
     from management_portal.resources.providers.tool import ensure_portal_tools
 
     return ensure_portal_tools()
