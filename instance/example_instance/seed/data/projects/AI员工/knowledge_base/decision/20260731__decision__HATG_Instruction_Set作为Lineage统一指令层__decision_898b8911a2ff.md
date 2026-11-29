@@ -55,12 +55,12 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 125
+  number: 126
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T04:54:55Z"
+  updated_at: "2026-11-29T05:49:13Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -358,7 +358,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 所有指令遵守同一套规则，执行则发生在拥有目标对象的服务中。每条指令在声明中写明自己的拥有服务，入口按声明把调用通过该服务的 RPC 送过去；拥有服务在自己的进程中运行指令内核并执行领域操作。这样，读取资源的请求直接到达 ResourceService，不经过其他服务中转；一个服务暂时不可用时，也只影响由它执行的那些指令。
 
-指令的执行服务由指令声明中的 `owner` 确定（核心类别的声明随核心目录，可选功能的声明随功能），`ListInstructions` 与 `GetInstructionSchema` 返回同一目录。ResourceService、Portal Web、SocietyService、ExecutionService 分别执行声明归属自己的指令；不按类别推测例外指令的服务。
+指令的执行服务由指令声明中的 `owner` 确定（核心类别的声明随核心目录，可选功能的声明随功能），`ListInstructions` 与 `GetInstructionSchema` 返回同一目录。ResourceService、Portal Web、SocietyService、ExecutionService、ToolService 分别执行声明归属自己的指令（ToolService 只拥有 `ProbeTool`）；不按类别推测例外指令的服务。
 
 一条指令操作的状态分在两个服务时，声明用 `argument_owners` 列出 (参数, 服务)：调用带了该参数（非空）就在那个服务执行，否则在 `owner` 执行。入口路由、服务端的本地执行检查和内核启动时的实现核对都按这条规则；每个相关服务都要登记实现，`GetInstructionSchema` 返回 `argument_owners`。目前 `GetMailbox` 和 `ClearMailbox` 使用：带 `resident_id` 在 SocietyService 读取或取消该 Resident 的等待消息，带 `user_id` 在 Portal Web 读取或清理 User Mailbox（decision_c54e68a82d7a）。聊天室由 Portal Web 登记 `SearchChatroomMessages` 和 `ListChatroomInputHistory`；Resident 对话由 SocietyService 登记对应的读取指令。
 

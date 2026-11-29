@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:28:29Z"
+  updated_at: "2026-11-29T05:49:11Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -53,7 +53,7 @@ links:
 ---
 # Portal 内部本地 RPC、服务身份与错误语义
 
-Portal 由几个运行在同一台主机上的进程组成：浏览器应用层 Portal Web，以及三个后台领域服务——管理资源的 ResourceService、管理 Resident 与 Lineage 的 SocietyService、管理模型执行的 ExecutionService。页面请求要查询领域数据，执行进程（ExecutionWorker）要领取任务，服务之间也要互相调用。它们通过内部 RPC 交换请求和结果。RPC（远程过程调用）是把一次跨进程调用包装成“发送方法名和参数、等待结果”的通信方式。
+Portal 由几个运行在同一台主机上的进程组成：浏览器应用层 Portal Web，以及四个后台服务——管理资源的 ResourceService、管理 Resident 与 Lineage 的 SocietyService、管理模型执行的 ExecutionService，和托管 MCP 工具连接的 ToolService（decision_21c09c81ae3e）。页面请求要查询领域数据，执行进程（ExecutionWorker）要领取任务，服务之间也要互相调用。它们通过内部 RPC 交换请求和结果。RPC（远程过程调用）是把一次跨进程调用包装成“发送方法名和参数、等待结果”的通信方式。
 
 本篇说明这套内部 RPC 的共同规则：请求怎样到达、怎样返回、调用者的身份怎样确认，以及失败时调用方看到什么。各服务提供哪些方法、每个方法的业务规则，由各领域的 Design 说明；SocietyService 的领域方法见 decision_d918ebebc062，HATG ISA 指令见 decision_898b8911a2ff。
 
@@ -73,7 +73,7 @@ Portal 由几个运行在同一台主机上的进程组成：浏览器应用层 
 | 领域客户端 | 生成请求 ID、编码参数、连接 socket、解析结果，把远端错误还原成本地异常 | `resources/transport.py`、`society_service/transport.py`、`execution/transport.py` |
 | 服务连接 | 连接服务 socket；服务正在重启时等它重新监听 | `management_common/service_socket.py` |
 | 服务端 | 监听 socket，每个连接处理一个请求，把允许的方法交给领域实现 | `resources/server.py`、`society_service/server.py`、`execution/service.py`、`web_instruction_server.py` |
-| 指令接口 | 四个服务共用的 `instruction.execute` 方法的客户端和服务端 | `hatg/socket_rpc.py` |
+| 指令接口 | 各服务共用的 `instruction.execute` 方法的客户端和服务端 | `hatg/socket_rpc.py` |
 | 请求认证 | 为各服务请求签名，统一验证签名和 nonce；资源方法集合由资源服务声明 | `management_common/rpc_auth.py`、`resources/rpc_auth.py` |
 
 各服务的逻辑路径位于实例目录下：`<实例根目录>/<实例名>/resource-service.sock`、`society-service.sock`、`execution-service.sock` 和 `web-service.sock`，可以分别用环境变量 `PORTAL_RESOURCE_SERVICE_SOCKET`、`PORTAL_SOCIETY_SERVICE_SOCKET`、`PORTAL_EXECUTION_SERVICE_SOCKET`、`PORTAL_WEB_SERVICE_SOCKET` 改到别处。Linux 和 macOS 把逻辑路径作为 Unix socket 地址；Windows 由系统分配 `127.0.0.1` 临时 TCP 端口，通过当前用户私有目录的端点描述文件发现。完整安装路径和服务名构成端点身份，不使用固定 Dev/Release 端口，也不要求安装目录只能叫 dev 或 release。`management_common/service_endpoint.py` 负责逻辑端点，`management_common/local_ipc.py` 负责监听、私有描述文件和应用字节之前的双向随机挑战 HMAC 认证；业务层 RPC 签名和权限检查继续保留。未知 Windows 服务名直接报错，防止误用其他本地端点。
@@ -107,7 +107,7 @@ sequenceDiagram
 
 请求格式为 `{"id": "<随机 ID>", "method": "<方法名>", "params": {...}}`。成功响应为 `{"id": ..., "ok": true, "result": ...}`；失败响应为 `{"id": ..., "ok": false, "error": {...}}`，`error` 的字段由各服务的错误格式决定（见下文）。
 
-四个服务端都按端点地址族监听：每个连接在单独的后台线程中处理，连接等待队列的长度为系统允许的最大值（`socket.SOMAXCONN`）。Unix socket 启动时清理旧 socket 文件、绑定后设 `0660`，关闭时删除；Windows TCP 只绑定本机回环地址，端点描述文件须原子写入且仅当前用户可读写。读取核对回环地址、端口及握手密钥，格式标签仅作描述；退出时仅清理本代描述，不能删除新一代端点。认证失败不能把任何字节送入业务处理器。当前 Linux 部署由各自的 systemd 用户服务管理进程。
+各服务端都按端点地址族监听：每个连接在单独的后台线程中处理，连接等待队列的长度为系统允许的最大值（`socket.SOMAXCONN`）。Unix socket 启动时清理旧 socket 文件、绑定后设 `0660`，关闭时删除；Windows TCP 只绑定本机回环地址，端点描述文件须原子写入且仅当前用户可读写。读取核对回环地址、端口及握手密钥，格式标签仅作描述；退出时仅清理本代描述，不能删除新一代端点。认证失败不能把任何字节送入业务处理器。当前 Linux 部署由各自的 systemd 用户服务管理进程。
 
 ## 服务停止与工作恢复
 
@@ -119,7 +119,7 @@ SocietyService 与 ResourceService 收到 SIGTERM 后停止接受新连接，关
 
 ## 服务重启期间的连接等待
 
-一次发布会依次重启 SocietyService、ResourceService 和 ExecutionService。旧进程停止时删除自己的 socket 文件，新进程完成初始化后重新绑定；这段时间里连接 socket 会得到“文件不存在”（ENOENT）或“连接被拒绝”（ECONNREFUSED），监听队列满时得到 EAGAIN。三种情况下请求都还没有送达服务。
+一次发布会依次重启 SocietyService、ResourceService、ExecutionService 和 ToolService。旧进程停止时删除自己的 socket 文件，新进程完成初始化后重新绑定；这段时间里连接 socket 会得到“文件不存在”（ENOENT）或“连接被拒绝”（ECONNREFUSED），监听队列满时得到 EAGAIN。三种情况下请求都还没有送达服务。
 
 各领域客户端和指令接口通过 `management_common/service_socket.py` 的 `connect_service` 建立连接。遇到上述三种错误时，它按退避间隔重连：第一次隔 0.25 秒，之后每次翻倍，最长 2 秒一次（`retry_delays`，即 0.25、0.5、1、2、2…秒），最多等 30 秒（`SERVICE_RESTART_WAIT_SECONDS`）。一次重连只是本机内核里一次失败的 `connect`，实测约 8 微秒；退避把一次 10 秒重启期间的重连从约 40 次减到约 8 次，服务回来后请求最多晚 2 秒接上。服务重新监听后，请求照常发送一次，不会重复。30 秒后仍连不上，客户端才抛出原来的服务不可用错误，提交状态为“未提交”。其他连接错误（例如权限错误）不等待。给了多个 socket 时（ExecutionService 的本实例与另一个实例），一轮里任一 socket 接受连接就立即使用它，只有全部都不接受时才等待。
 

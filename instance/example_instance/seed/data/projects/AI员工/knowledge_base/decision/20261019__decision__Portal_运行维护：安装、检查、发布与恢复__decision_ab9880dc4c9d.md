@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 25
+  number: 26
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_20bd82ebf4c6"
-  updated_at: "2026-11-26T10:19:57Z"
+  updated_at: "2026-11-29T05:49:12Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -34,7 +34,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # Portal 运行维护：安装、检查、发布与恢复
 
 Portal 的运行维护依次包含依赖准备、定向检查、发布验收和故障恢复。下列 `./scripts/…` 与 `python3 scripts/…` 命令在 Portal 代码目录 `code/` 执行，发布命令 `python3 code/scripts/tfi_dev.py` 在它的上一级仓库根执行；以实际服务状态和激活结果判断是否完成。Dev 和 Release 有各自的 Web 入口，但共享数据库、Session 和同一组后台服务；操作共享服务前要同时考虑两个部署。日常管理入口见 `docs/guide/admin.md`。
@@ -51,7 +50,7 @@ python3 scripts/bootstrap_portal install core test tau provider article embeddin
 python3 scripts/bootstrap_portal doctor core test tau provider article embeddings
 ```
 
-可用 `--venv <目录>` 指向已有环境，`install --dry-run` 预览，`doctor --json` 获取机器可读结果。`doctor` 检查所选档的依赖，不代表数据库、外部 Provider 或所有服务已就绪。新主机的服务由安装器 `scripts/install_tfi_release`（实现在 `scripts/tfi_release_install.py`）在安装阶段按平台注册：Linux 为 systemd 用户服务，macOS 为 launchd，Windows 为 SCM；组件为 postgres、nats、resource、execution、society、worker、web，服务名为 `<service_prefix>-<组件>.service`（Windows 不带 `.service` 后缀）。需要 Dev 部署的实例再运行 `scripts/tfi_development_runtime.py configure --root <实例安装根目录>`（目前只支持 Linux 用户服务），注册 `<service_prefix>-dev-web.service` 和入口网关 `<service_prefix>-gateway.service`，并用同一脚本的 `activate --root <实例安装根目录>` 完成首次激活。Linux 单元中处理请求的服务（postgres、nats、resource、execution、society、web，以及 dev-web、gateway）设 `CPUWeight=1000`；worker 运行 Provider 适配器，保持默认的 100；测试运行用 20（`management_portal/test_framework/executor.py`）。测试占满主机时，请求路径上的服务仍先得到 CPU。旧安装器写的、只缺这一行的单元仍算本实例所有：安装器 `start` 注册服务时把它们改写为当前定义，dev-web 与 gateway 由 `configure` 重新生成；systemd 在 daemon-reload 时把新权重应用到运行中的服务，不需要重启。数据库连接来自站点环境中的 `PORTAL_DATABASE_URL`。测试用 `PORTAL_DATABASE_NAMESPACE` 隔离 schema，不对生产 schema 做实验。
+可用 `--venv <目录>` 指向已有环境，`install --dry-run` 预览，`doctor --json` 获取机器可读结果。`doctor` 检查所选档的依赖，不代表数据库、外部 Provider 或所有服务已就绪。新主机的服务由安装器 `scripts/install_tfi_release`（实现在 `scripts/tfi_release_install.py`）在安装阶段按平台注册：Linux 为 systemd 用户服务，macOS 为 launchd，Windows 为 SCM；组件为 postgres、nats、resource、execution、society、tool、worker、web，服务名为 `<service_prefix>-<组件>.service`（Windows 不带 `.service` 后缀）。需要 Dev 部署的实例再运行 `scripts/tfi_development_runtime.py configure --root <实例安装根目录>`（目前只支持 Linux 用户服务），注册 `<service_prefix>-dev-web.service` 和入口网关 `<service_prefix>-gateway.service`，并用同一脚本的 `activate --root <实例安装根目录>` 完成首次激活。Linux 单元中处理请求的服务（postgres、nats、resource、execution、society、web，以及 dev-web、gateway）设 `CPUWeight=1000`；worker 运行 Provider 适配器，保持默认的 100；测试运行用 20（`management_portal/test_framework/executor.py`）。测试占满主机时，请求路径上的服务仍先得到 CPU。旧安装器写的、只缺这一行的单元仍算本实例所有：安装器 `start` 注册服务时把它们改写为当前定义，dev-web 与 gateway 由 `configure` 重新生成；systemd 在 daemon-reload 时把新权重应用到运行中的服务，不需要重启。数据库连接来自站点环境中的 `PORTAL_DATABASE_URL`。测试用 `PORTAL_DATABASE_NAMESPACE` 隔离 schema，不对生产 schema 做实验。
 
 数据目录在 Portal 管理 → 数据目录中查看和修改。页面显示实例根目录和各区域的位置、大小与所在磁盘的剩余空间。管理员给某个区域填写新的绝对路径后，控制作业执行「移动区域」（《Portal 实例协议》）：停止使用该区域的服务、复制、检查复制结果、更新清单、启动服务，服务在新位置正常运行后删除原目录。提交后从页面跟踪作业，失败时先看作业记录，不要手动删除源目录。页面按实例清单中的区域显示，迁移请求交给 `scripts/tfi_move_area.py`；区域列表与路径不再由旧四根配置推断。
 
@@ -92,7 +91,7 @@ python3 code/scripts/tfi_dev.py publish --message '本次改动' \
 python3 code/scripts/tfi_dev.py publish --all --message '全量同步'
 ```
 
-`request-restart dev` 不带 `--component` 时重启 Dev Web 和 resource、execution、society 三个共享服务；只需加载 Dev 页面代码时加 `--component web`。
+`request-restart dev` 不带 `--component` 时重启 Dev Web 和 resource、execution、society、tool 四个共享服务；只需加载 Dev 页面代码时加 `--component web`。
 
 发布工具在 Dev 工作树提交指定路径（选中文件所属的浏览器兼容单元整组随行），把 Release 工作树快进到该提交，从 Release 推送 `main`，再经 `systemd-run --user` 排队一个激活任务后立即返回。检查输出中的 `ok`、`commit`、`changed_paths`、`release_unit_paths`、`push` 和 `activation.receipt`。激活任务按改动文件重启受影响的 `<service_prefix>-<组件>.service`，Worker 经 HUP 平滑换代，PostgreSQL、NATS 和 Provider 账号服务不重启；完成后把结果写入 receipt（`<实例安装根目录>/runtime/tfi-pair-publish-<id>-result.json`），检查其中的 `ok`、`components` 和 `health`（`dev`、`release`、`public`）。最近一次成功激活另存于 `runtime/development-activation.json`，激活过程的输出在 `journalctl --user -u tfi-pair-publish-<id>`。推送在排队激活之前执行：推送失败时命令报错退出，Release 工作树已经快进，但激活没有排队，服务仍运行原来的代码。以输出的 commit 核对 Release，勿用并行开发后可能已经前进的 Dev HEAD 代替。系统发布脚本（经 `RunScript` 运行）调用同一流程，其 `paths` 相对 `code/` 目录。
 

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 15
+  number: 17
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T05:09:05Z"
+  updated_at: "2026-11-29T05:50:47Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -63,7 +63,7 @@ links:
 - **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `name`、`title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式共同满足字符预算。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
 - **挂载内容有明确的传递形式。** 内置接入为 `{type: "builtin", name: "实际模块名"}`；MCP 挂载为 `{type: "mcp", connection: <连接文档>}`。没有挂载时省略 `mount`。
 - **`mount` 的校验由对应适配器负责。** `builtin` 的 `name` 必须是 Portal 实际提供的模块名；`mcp` 的连接按连接文档的格式校验：`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
-- **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `builtin`，其 `name`、说明和使用方式由代码声明，用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
+- **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `builtin`，其 `name`（模块名）、说明和使用方式由代码声明；使用方式只写这个模块的整体用法，各项能力的参数 schema 来自能力声明，不重复写进使用方式。用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
 - **Portal 的功能模块随系统带来的能力都是 Portal 自带的工具，没有“应用工具”这一类；一个模块是一个工具，它的各个操作是这个工具的能力。**现有的自带工具：`builtin:paper`（导出 BibTeX、翻译绑定）、`builtin:pulse`（读取、发布、取消发布）、`builtin:telepus`（微信绑定与通知、Telegram 绑定、状态与启停）、`builtin:notice_board`（帖子与回复）、`builtin:research_map`（研究地图）、`builtin:template_store`（Society 模板商店）和 `builtin:hatg_instruction`。工具键为 `builtin:<模块>`，各功能通过 `tools.handlers`、`tools.declarations` 贡献。页面和 Resident 通过同一个工具调用通道（`/api/tools/execute`）调用，请求给出工具（键或 ID）、操作名和参数；页面代码用工具键，服务端解析成工具 ID。以后 Portal 扩展出来的新功能同样以一个工具的形式提供。指令与工具的分界见 decision_898b8911a2ff。
 
 ### 工具与 Skill
@@ -77,11 +77,11 @@ links:
 
 ### Resident 怎样选择工具
 
-- **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；每个有能力列表的工具都带 `capabilities`（选中的能力名称）和 `loading`（`eager` 或 `on_demand`，保存时写成明确的值）：省略或 `[]` 表示没有选择任何能力，不解释为全部；工具分栏默认勾选全部能力，保存时写成明确的名称列表。原来的 `mcp` 分组并入 `tools` 分组，`skills` 分组不变。
+- **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；每个选择项由 `ref`（工具 ID）、`enabled`、`required` 组成，有能力列表的工具再带 `capabilities`（选中的能力名称）和 `loading`（`eager` 或 `on_demand`，保存时写成明确的值）：省略或 `[]` 表示没有选择任何能力，不解释为全部；工具分栏默认勾选全部能力，保存时写成明确的名称列表。原来的 `mcp` 分组并入 `tools` 分组，`skills` 分组不变。
 - **选中的每个工具，Portal 把它的名称、说明和使用方式放进上下文，**让模型知道它的存在和用法；带 `mount` 的工具额外挂载为模型可调用的函数：`loading` 为 `eager`（缺省）时，每个被选中的能力是一个函数，函数名为 `<工具名>__<能力名>`；为 `on_demand` 时，被选中的能力通过固定函数 `tool_describe` 与 `tool_call` 使用，上下文里只列出能力名和说明首行（decision_21c09c81ae3e）。没有被选中的能力不挂载。工具分栏第一次勾选时，能力数不超过 20 个的工具默认 `eager` 并全选，超过 20 个的默认 `on_demand` 并全选；分栏显示每个工具和每项能力的估算大小。没有 `mount` 的工具，Portal 不执行它。
-- **上下文的送达沿用 Prompt 注入设置（decision_c616d197abbb）：**工具的名称、说明和使用方式属于“工具定义”一类，在会话开始和内容变化时送达，内容没有变化的不重复送达。单个工具的说明与使用方式合计不超过 16000 字符，超过时登记和修改被拒绝。工具内容修改后，已有会话按“能力变化不自动重建会话”的规则处理：新内容在下一次送达时生效，不强制重建会话。
+- **上下文按会话回执送达（decision_21c09c81ae3e）：**每个工具的定义有指纹，首次或指纹变化的定义以 `<resident-tool-definitions>` 块随用户消息送达，不再选中的工具列在 `removed_tool_refs` 里，内容没有变化的不重复送达；这一路径独立于 Prompt 注入的六个类别（decision_c616d197abbb）。单个工具的说明与使用方式合计不超过 16000 字符（MCP 工具再加服务器 `instructions`），超过时登记和修改被拒绝。工具内容修改后，已有会话不重建：新内容在下一次送达时生效。会话工具固定的 Provider 上，函数列表的变化在新会话里才生效（decision_21c09c81ae3e）。
 - **`mount` 只在 Provider 的 Adapter 具备 `portal_tools` 能力时生效（decision_5c62deb8253a）。**不具备时工具降级为说明性：说明和使用方式照常进入上下文，装配记录注明未能挂载。
-- **Harness 插件自己提供给模型的函数**（搜索与读取资源、读取卸载的结果、Jev 决策、读取会话环境）由 Harness 配置控制，不是 `tool` 资源，也不出现在“工具”分栏里。
+- **Harness 插件自己提供给模型的函数**（搜索与读取资源、读取卸载的结果、Jev 决策、读取会话环境，以及按需载入用的 `tool_describe` 与 `tool_call`）由 Harness 配置控制，不是 `tool` 资源，也不出现在“工具”分栏里。
 - **`hatg_instruction` 对每个 Resident 始终提供。** 它有自己的工具资源，在 Resident 的“工具”分栏里显示为“始终提供”，不能取消，也不出现在 `capability_config` 中。
 - **登记、选择和使用是三件事。** 登记只是让工具有了身份和说明，任何人都可以登记；选择由有权修改某个 Resident 设置的人在“工具”分栏完成；使用发生在 Resident 的对话里。配置在 Resident 上的工具，Resident 可以任意使用：Portal 不对“使用已选工具”增加任何工具级的权限检查，也没有相关代码。工具运行起来能做什么（例如工具本身可以执行 `sudo`）由工具和它所在的环境决定，不在 Portal 的权限管理范围内，登记、修改和选择也不因此增加额外限制。`mount` 为 `builtin` 的函数执行的是 Portal 自己的操作，操作本身的权限按它所属指令或操作的规定，不因它是工具而增加或减少。
 - 已保存的 `application:<名称>` 引用换成对应内置工具的 ID，原来的操作成为该工具被选中的能力（例如 `application:paper.export_bibtex` 成为 `builtin:paper` 的 `ExportPaperBibtex`）；`mcp` 分组里指向连接文档的引用，升级时为每个连接文档登记一个 `mount` 为 `mcp` 的工具（连接内容复制进来，原文档不改），再把引用换成新工具 ID，选中的能力名称随之带过去。**旧配置的改写。** 旧形式的数据一次性改写成现在的形式，代码只认现在的形式，不保留兼容分支，也不按版本判断数据。

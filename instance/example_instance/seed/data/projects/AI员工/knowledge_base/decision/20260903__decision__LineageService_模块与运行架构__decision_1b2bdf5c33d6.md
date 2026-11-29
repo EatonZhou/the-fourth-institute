@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 44
+  number: 45
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-05T04:15:52Z"
+  updated_at: "2026-11-29T05:49:12Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -59,7 +59,7 @@ links:
 
 Portal 是 TFI Portal 中让人管理 Agent 身份、协作关系和运行过程的网页应用。Resident 是可以跨多次对话和执行持续存在的 Agent 身份；Lineage 是一组 Resident 以及它们之间的协作定义：哪些事件会触发谁工作、结果交给谁、由哪些组件筛选和汇总。
 
-SocietyService 是 Portal 的四个服务进程之一，负责 Resident 与 Lineage 这两类对象。另外三个进程是：浏览器应用层 Portal Web、管理资源与权限的 ResourceService、管理模型执行的 ExecutionService。SocietyService 保存 Resident 的身份、消息和工作状态，保存 Lineage 的成员、组件与连线，并在 Lineage 运行时推动事件、调用 Resident、执行动作。用户在 Society 页面编辑团队或启动工作，Resident 在工作中调用指令，Portal 的其他服务查询协作事实，最终都由 SocietyService 读取或修改这些数据。
+SocietyService 是 Portal 的五个服务进程之一，负责 Resident 与 Lineage 这两类对象。另外四个进程是：浏览器应用层 Portal Web、管理资源与权限的 ResourceService、管理模型执行的 ExecutionService、托管 MCP 工具连接的 ToolService。SocietyService 保存 Resident 的身份、消息和工作状态，保存 Lineage 的成员、组件与连线，并在 Lineage 运行时推动事件、调用 Resident、执行动作。用户在 Society 页面编辑团队或启动工作，Resident 在工作中调用指令，Portal 的其他服务查询协作事实，最终都由 SocietyService 读取或修改这些数据。
 
 本篇说明 SocietyService 负责什么、由哪些模块组成、一次指令和一次运行怎样流过这些模块，以及进程重启后怎样恢复。逐个内部方法的参数、返回值与并发条件见《SocietyService Domain RPC 与并发控制协议》（decision_d918ebebc062）；指令本身的格式与执行规则见 decision_898b8911a2ff。
 

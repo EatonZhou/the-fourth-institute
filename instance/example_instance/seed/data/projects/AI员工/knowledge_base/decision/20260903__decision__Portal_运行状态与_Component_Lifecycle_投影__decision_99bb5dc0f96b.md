@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 14
+  number: 15
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:17:52Z"
+  updated_at: "2026-11-29T05:49:47Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -123,7 +123,7 @@ SELECT value FROM agent_store_meta WHERE key = 'schema'
 
 ### Web 健康接口
 
-`GET /api/health` 无需登录，返回 `ok`、`instance`（实例清单中的 name）、`deployment`（当前 Web 部署 ID）、`build_id`、`port`、`started_at`（当前 Web 进程的启动时间）和 `now`，并附 `execution_layer`（ExecutionService 健康）与 `society_service`（SocietyService 健康）；下层检查失败时对应字段为 `ok: false` 和错误文本，接口本身照常返回。登录后的 `/api/me` 同样返回 `portal_deployment` 和 `build_id`。Web 不读取发布清单，这两个接口都不提供发布时间或源码提交字段。
+`GET /api/health` 无需登录，返回 `ok`、`instance`（实例清单中的 name）、`deployment`（当前 Web 部署 ID）、`build_id`、`port`、`started_at`（当前 Web 进程的启动时间）和 `now`，并附 `execution_layer`（ExecutionService 健康）、`society_service`（SocietyService 健康）与 `tool_service`（ToolService 健康）；下层检查失败时对应字段为 `ok: false` 和错误文本，接口本身照常返回。登录后的 `/api/me` 同样返回 `portal_deployment` 和 `build_id`。Web 不读取发布清单，这两个接口都不提供发布时间或源码提交字段。
 
 ### 组件状态接口
 

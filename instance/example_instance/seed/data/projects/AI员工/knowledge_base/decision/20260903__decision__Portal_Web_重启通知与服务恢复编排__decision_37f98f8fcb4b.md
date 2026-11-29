@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 17
+  number: 18
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-31T18:14:27Z"
+  updated_at: "2026-11-29T05:49:12Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -105,22 +105,24 @@ Dev Web 和 Release Web 都由 Portal 的入口 `python -m management_portal.web
 
 ### 后台组件的重启顺序
 
-`restart` 把组件名映射为单元：`web` 对应该实例的 Web 单元，`resource`、`execution-service`、`lineage`、`execution-worker` 依次对应 `<前缀>-resource`、`<前缀>-execution`、`<前缀>-society`、`<前缀>-worker`。后台组件由 Dev 和 Release 共用，从 Dev 工作树运行，所以对任一实例重启后台组件，重启的都是同一组单元。缺省组件为 `web`、`resource`、`execution-service`、`lineage`，不含 ExecutionWorker。
+`restart` 把组件名映射为单元：`web` 对应该实例的 Web 单元，`resource`、`execution-service`、`lineage`、`tool`、`execution-worker` 依次对应 `<前缀>-resource`、`<前缀>-execution`、`<前缀>-society`、`<前缀>-tool`、`<前缀>-worker`。后台组件由 Dev 和 Release 共用，从 Dev 工作树运行，所以对任一实例重启后台组件，重启的都是同一组单元。缺省组件为 `web`、`resource`、`execution-service`、`lineage`、`tool`，不含 ExecutionWorker。
 
 组件按调用方给出的顺序逐个处理，中间不等待健康检查：
 
-- Web、ResourceService、ExecutionService 和 SocietyService 执行 `systemctl --user restart`。
+- Web、ResourceService、ExecutionService、SocietyService 和 ToolService 执行 `systemctl --user restart`。
 - ExecutionWorker 的管理进程收到 USR1 后用新 Worker 替换当前 Worker，构建标识相同也替换；控制面等待 `runtime/worker-health.json` 出现新的 `worker_id`，最多 270 秒。`portal_services restart --generation-only` 改发 HUP，构建标识未变时保留当前 Worker。交接过程见 `decision_075f66430606`。
 
 全部组件处理完后，控制面检查该实例 Web 的 `/api/health`。
 
-发布激活按固定顺序处理受影响的组件：ResourceService、ExecutionService、SocietyService、ExecutionWorker、Release Web、Dev Web、用户入口路由器；ExecutionWorker 只发 HUP。全部处理后检查 Dev、Release 和用户入口三处健康，结果写入 receipt（见 `decision_99bb5dc0f96b`）。
+发布激活按固定顺序处理受影响的组件：ResourceService、ExecutionService、SocietyService、ToolService、ExecutionWorker、Release Web、Dev Web、用户入口路由器；ExecutionWorker 只发 HUP。全部处理后检查 Dev、Release 和用户入口三处健康，结果写入 receipt（见 `decision_99bb5dc0f96b`）。
 
 ### 后台组件怎样停止
 
 SocietyService 和 ResourceService 收到 SIGTERM 后，先关闭监听 socket，唤醒空闲的读取和 Watch 流，给已接受的操作最多 5 秒送出结果，再断开剩余连接；随后同时通知各个后台工作停止，共用 24 秒等待它们退出。整个停止过程最多 30 秒：到时进程直接退出，打印所有线程的调用栈，未提交的事务随进程回滚，已提交的任务、回执和租约由新进程按原有恢复协议接手。
 
 新进程每次启动都会做一轮全量对账，逐个检查每个 Lineage 的事件来源与运行状态，并修复各 Lineage 中 Resident 完成与 Resident 调用的记录。停止开始后，这一轮在两个 Lineage 之间、单个 Lineage 内两个节点或两次 Resident 调用之间结束，跳过收尾清理，剩下的交给下一轮。修复的每一步都按 Message ID 观察和提交，下一轮从停下的地方接着做。协调器停止时，排队但尚未开始的工作直接取消，不计入等待；正在等待 Resident 回合结束的任务运行在后台线程中，也不会拖住进程退出。
+
+ToolService 收到 SIGTERM 后先停止接收新调用，给进行中的调用最多 20 秒，之后取消它们，关闭全部 MCP 连接并终止子进程树；子进程由 Portal 进程运行时拥有，ToolService 被强行终止时也随之结束。进行中的调用得到“结果未知”，调用方不重发（decision_21c09c81ae3e）。
 
 停止超过 3 秒时，进程先打印一次所有线程的调用栈（“Service shutdown still waiting”），到 30 秒上限时再打印一次（“Service shutdown deadline reached”）。排查慢停止时，从 `journalctl --user -u <前缀>-society.service`（ResourceService 为 `<前缀>-resource.service`）中这两段输出找到停止在等待的线程。
 

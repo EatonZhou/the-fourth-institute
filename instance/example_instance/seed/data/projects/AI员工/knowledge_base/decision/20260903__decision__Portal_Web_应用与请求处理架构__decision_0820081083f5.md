@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 20
+  number: 21
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-12T15:11:31Z"
+  updated_at: "2026-11-29T05:49:12Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 3
 ai_generated: true
@@ -67,7 +67,7 @@ Portal Web 是 Portal 的浏览器应用层，位于浏览器与后台领域服�
 | 路由目录 | 登记全部同步 GET 和 POST 路由，检查重复；可选功能的路由由功能声明的 `web.routes` 接入点提供（decision_15aab18c0ab3） | `http_routes.py`、`serve_management_portal.py` 中的 `_portal_route_definitions` |
 | 各模块的 HTTP 处理类 | 解析某个页面模块的请求参数并调用后端 | `http_*.py`（例如 `http_resources.py`、`http_paper.py`、`http_lineage.py`） |
 | 错误格式 | 把异常转换成统一的 JSON 错误 | `http_errors.py`、`management_common/operation_errors.py` |
-| 领域客户端 | 调用三个领域服务 | `resources/transport.py`、`society_service/transport.py`、`execution/transport.py` |
+| 领域客户端 | 调用后台领域服务与 ToolService | `resources/transport.py`、`society_service/transport.py`、`execution/transport.py`、`tools/transport.py` |
 
 ## 设计点
 
