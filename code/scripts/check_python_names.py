@@ -13,8 +13,6 @@ Annotations are not checked: with ``from __future__ import annotations`` they
 are never evaluated.  Modules with ``import *`` are skipped, since their
 globals cannot be known without importing.
 
-:module: spec.design-governance
-:importance: P1
 """
 from __future__ import annotations
 
@@ -22,7 +20,7 @@ import builtins
 import symtable
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("management_portal", "management_common", "knowledge_board_lan", "skill_board_lan", "scripts", "tests")
 MODULE_NAMES = {"__file__", "__name__", "__doc__", "__spec__", "__loader__", "__package__", "__builtins__", "__path__", "__annotations__"}
 KNOWN = set(dir(builtins)) | MODULE_NAMES
@@ -58,13 +56,15 @@ def _undefined_names(path: Path) -> list[str]:
     return found
 
 
-def test_every_global_a_function_reads_is_defined_in_its_module() -> None:
-    """Portal 函数读取的全局名称都在所在模块中定义
-
-    读取 Portal、共享包、脚本和测试的每个 Python 文件的符号表，检查函数读取的每个全局名称都在模块顶层赋值、导入或是内建名称。漏掉的 import 只在那一行运行时才报 NameError，替换了该函数或没走到该分支的测试照样通过；例如 Session 重启清空上下文曾因 execution_client 没有导入 get_agent_data_store 而失败。
-    """
+def main() -> int:
     undefined = [
         f"{path.relative_to(ROOT)}: {problem}"
         for path in _python_files() for problem in _undefined_names(path)
     ]
-    assert undefined == []
+    for problem in undefined:
+        print(problem)
+    return int(bool(undefined))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

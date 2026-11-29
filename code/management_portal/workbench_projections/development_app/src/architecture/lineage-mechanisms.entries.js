@@ -16,6 +16,8 @@ export const LINEAGE_OBJECT_ENTRIES = Object.freeze({
   'lineage.automation': composition(['mechanism.lineage.event-occurrence', 'mechanism.lineage.packet-operators', 'mechanism.lineage.effect-journal', 'mechanism.lineage.event-effect-pipeline']),
   'lineage.family': composition(['mechanism.lineage.family-routing', 'mechanism.lineage.family-admission', 'mechanism.lineage.family-projection', 'mechanism.lineage.family-supervision']),
   'operation-identity': leaf('mechanism.lineage.operation-identity'),
+  // Each batch routes only an object present under its exact identity.
+  'lineage-service': leaf('mechanism.lineage.rpc-dispatch'),
   'society-service': leaf('mechanism.lineage.rpc-dispatch'),
   'lineage-events-effects': leaf('mechanism.lineage.event-effect-pipeline'),
   'lineage.rpc-dispatch': leaf('mechanism.lineage.rpc-dispatch'),

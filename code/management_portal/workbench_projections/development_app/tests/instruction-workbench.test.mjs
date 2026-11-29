@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {readContent, visibleInstructions, restoreState, experiment, declarationExplanation,
   lessonFor, representativeFor, purposeSummary, sourceForLesson, declarationOwners} from '../src/architecture/instruction-workbench.model.js';
@@ -17,12 +18,12 @@ test('catalog needs no commit or timestamp to be read', () => {
 });
 
 test('the published ISA has renamed instructions and no deleted entry points', () => {
-  for (const name of ['Functionalize', 'Unfunctionalize', 'UpdatePostMarks', 'UpdateProviderAccount', 'UpdateUserCategory'])
+  for (const name of ['Functionalize', 'Unfunctionalize', 'UpdateProviderAccount', 'UpdateUserCategory'])
     assert.ok(catalog.schemas[name], name);
   for (const name of ['Functionlize','Unfunctionlize','GetProjectTags','UpdateProjectTags','UpdateSchedulerSettings',
     'ListFunctionBlocks','GetResidentState','CancelMailboxItem','ListMailbox','EmitEvent','GetTriggerPathStep','GetFunctionBlock',
     'PublishRelease', 'SetColabSessionRunning', 'InstallProviderRuntime', 'CheckArticleRestore', 'RestoreArticle', 'GetResearchMapDigest',
-    'SetPostPinned', 'SetPostFeatured', 'GetKnowledgeTags', 'UpdateKnowledgeTags',
+    'UpdatePostMarks', 'SetPostPinned', 'SetPostFeatured', 'GetKnowledgeTags', 'UpdateKnowledgeTags',
     'CreateWire', 'MoveResident', 'RelayFamilyMessage']) {
     assert.equal(catalog.schemas[name], undefined, name);
     assert.equal(catalog.instructions.some(item => item.instruction === name), false, name);
@@ -32,7 +33,16 @@ test('the published ISA has renamed instructions and no deleted entry points', (
 });
 
 test('post marks retain the post target and the choice of either mark', () => {
-  const marks = catalog.schemas.UpdatePostMarks;
+  const source = [
+    'import json',
+    'from management_portal.notice_board_instructions import DECLARATIONS',
+    'print(json.dumps(next(item.schema() for item in DECLARATIONS if item.name == "UpdatePostMarks")))',
+  ].join('\n');
+  const marks = JSON.parse(execFileSync(process.env.PROJECTION_TEST_PYTHON || 'python3', ['-c', source], {
+    cwd: new URL('../../../../', import.meta.url), encoding:'utf8',
+  }));
+  assert.equal(marks.tool, 'notice_board');
+  assert.equal(marks.surface, 'tool');
   assert.equal(marks.target, 'post_id');
   assert.deepEqual(marks.parameters.map(({name, type, required}) => [name, type, required]), [
     ['post_id', 'string', true],

@@ -9,7 +9,7 @@ const input = () => structuredClone({...content,mechanisms:model.mechanisms});
 test('explicit declarations cover the frozen Lineage objects without inventing a multi-mechanism leaf', () => {
   const ids = new Set(model.mechanisms.filter(m => m.adapter === 'lineage.declarative-transitions.v1').map(m => m.id));
   const objects = model.objects.filter(o => o.mechanism_ids?.some(id => ids.has(id)));
-  assert.deepEqual(Object.keys(LINEAGE_OBJECT_ENTRIES).sort(),objects.map(o => o.id).sort());
+  assert.deepEqual(Object.keys(LINEAGE_OBJECT_ENTRIES).sort(),[...objects.map(o => o.id), 'society-service'].sort());
   for (const object of objects) {
     const entry = LINEAGE_OBJECT_ENTRIES[object.id];
     assert.deepEqual([...entry.mechanismIds].sort(),[...object.mechanism_ids].sort(),object.id);
@@ -23,9 +23,18 @@ test('explicit declarations cover the frozen Lineage objects without inventing a
 test('protocol defaults enter their specific body and never alias Effect', () => {
   const expected = {
     'operation-identity':'mechanism.lineage.operation-identity',
-    'society-service':'mechanism.lineage.rpc-dispatch',
+    'lineage-service':'mechanism.lineage.rpc-dispatch',
     'lineage-events-effects':'mechanism.lineage.event-effect-pipeline',
   };
+  const current = {kind:'protocol', objectId:'society-service', mechanismId:null};
+  const currentEntries = {'society-service': LINEAGE_OBJECT_ENTRIES['society-service'].defaultMechanismId};
+  assert.equal(currentEntries['society-service'], 'mechanism.lineage.rpc-dispatch');
+  assert.deepEqual(resolveDomainEntry(model,current,currentEntries), current);
+  assert.equal(resolveLineageObjectEntry(current.objectId,input()), null);
+  const currentModel = {mechanisms:model.mechanisms, objects:[{
+    id:current.objectId, kind:'protocol', child_ids:[], mechanism_ids:['mechanism.lineage.rpc-dispatch'],
+  }]};
+  assert.deepEqual(resolveDomainEntry(currentModel,current,currentEntries), {...current,mechanismId:'mechanism.lineage.rpc-dispatch'});
   for (const [objectId,mechanismId] of Object.entries(expected)) {
     assert.equal(LINEAGE_OBJECT_ENTRIES[objectId].defaultMechanismId,mechanismId);
     assert.deepEqual(resolveDomainEntry(model,{kind:'protocol',objectId,mechanismId:null},expected),{kind:'protocol',objectId,mechanismId});

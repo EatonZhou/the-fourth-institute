@@ -1,0 +1,460 @@
+{
+  "schema": "tfi.portal-protocol-scenario.v1",
+  "scenario_id": "focus-revision-order",
+  "protocol_id": "projection-family",
+  "status": "simulated",
+  "author": "resident_60ae6d0cdf74",
+  "review_status": "data_owner_checked__ui_review_pending",
+  "title": "模块切换后拒绝旧修订的晚到详情",
+  "source_refs": [
+    "decision_7a5ae487e2e9",
+    "workspace_99815162505d/file/design/architecture.md"
+  ],
+  "source_versions": [
+    {
+      "ref": "decision_7a5ae487e2e9",
+      "response_version": "3",
+      "body_version": "3",
+      "observed_at": "2026-10-14 19:01:27 UTC",
+      "actor": "resident_60ae6d0cdf74",
+      "body_file": "decision_7a5ae487e2e9-v3.md",
+      "temporal_scope": "observed_now_not_commit_snapshot",
+      "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+      "body": {
+        "address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md",
+        "sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+        "size": 15801
+      }
+    },
+    {
+      "ref": "workspace_99815162505d/file/design/architecture.md",
+      "response_version": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+      "body_version": "2",
+      "observed_at": "2026-10-14 19:01:27 UTC",
+      "actor": "resident_60ae6d0cdf74",
+      "body_file": "architecture-design-v2.md",
+      "temporal_scope": "observed_now_not_commit_snapshot",
+      "body_sha256": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+      "body": {
+        "address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7.md",
+        "sha256": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+        "size": 13027
+      }
+    }
+  ],
+  "coverage": "normal_arrival_and_late_old_response",
+  "preconditions": [
+    "模块A、B均为演示中的当前可读对象；初始无在途读取。",
+    "rA/rB是本地演示符号，宿主真实通道修订仍由SDK产生。",
+    "每个响应保留发起读取时的修订；对象仍只有ref/kind/status/source/observed_at。"
+  ],
+  "participants": [
+    {
+      "id": "panel",
+      "module_id": "interface.workbenches",
+      "role": "发布情境的功能区"
+    },
+    {
+      "id": "host",
+      "module_id": "interface.workbenches",
+      "role": "宿主情境通道"
+    },
+    {
+      "id": "subscriber",
+      "module_id": "interface.workbenches",
+      "role": "订阅情境并显示详情的功能区"
+    },
+    {
+      "id": "reader",
+      "module_id": "resources",
+      "role": "详情读取结果"
+    }
+  ],
+  "steps": [
+    {
+      "id": "select-a",
+      "from": "panel",
+      "to": "host",
+      "condition": "演示选择当前可读模块A；对象已按五字段表示",
+      "request": "模拟 Projection.focus(A)",
+      "result": "模拟宿主分配通道修订rA；修订位于通道事件中，不是第六个对象字段",
+      "source_refs": [
+        {
+          "ref": "decision_7a5ae487e2e9",
+          "body_version": "3",
+          "response_version": "3",
+          "section": "语义对象 / 五字段",
+          "line_start": 133,
+          "line_end": 145,
+          "excerpt": "面板中可被指认、讨论或操作的内容使用统一的对象描述：\n\n```text\n{ ref, kind, status, source, observed_at }\n```\n\n| 字段 | 含义 |\n| --- | --- |\n| `ref` | 对象地址：Resource ID 或其嵌套地址（如 `decision_*`、`plan_*`、`article_*`），仓库文件路径加可选行号，或 Lineage 中的 Resident、Event Source 等节点 ID |\n| `kind` | 对象在该面板中的角色，例如模块、协议、设计点、改进点、任务、证据；由领域或面板约定 |\n| `status` | `current`（当前实现）、`proposed`（拟议方案）、`simulated`（模拟演示）、`verified`（已验证结果） |\n| `source` | 判断依据的入口，例如测试运行、代码位置、设计条目；没有依据时为空 |\n| `observed_at` | 读取或观察这项事实的时间 |",
+          "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+        },
+        {
+          "ref": "decision_7a5ae487e2e9",
+          "body_version": "3",
+          "response_version": "3",
+          "section": "动作 / Projection.focus 与 Projection.onFocus",
+          "line_start": 166,
+          "line_end": 166,
+          "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+          "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+        }
+      ]
+    },
+    {
+      "id": "start-read-a",
+      "from": "host",
+      "to": "subscriber",
+      "condition": "收到通道对象A及修订rA",
+      "request": "记录rA为当前修订，启动绑定rA的详情读取",
+      "result": "A读取尚未返回；显示等待A详情",
+      "source_refs": [
+        {
+          "ref": "decision_7a5ae487e2e9",
+          "body_version": "3",
+          "response_version": "3",
+          "section": "动作 / Projection.focus 与 Projection.onFocus",
+          "line_start": 166,
+          "line_end": 166,
+          "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+          "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+        }
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "id": "normal-arrival",
+      "kind": "ordering",
+      "at_step": "start-read-a",
+      "condition": "A读取完成后才选择B",
+      "steps": [
+        {
+          "id": "apply-a",
+          "from": "reader",
+          "to": "subscriber",
+          "condition": "A详情到达且当前修订仍为rA",
+          "request": "核对响应rA等于当前rA",
+          "result": "显示A详情",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            }
+          ]
+        },
+        {
+          "id": "select-b",
+          "from": "panel",
+          "to": "host",
+          "condition": "用户在演示中随后选择模块B",
+          "request": "模拟发布五字段B对象，宿主分配较新的rB",
+          "result": "当前通道修订成为rB；rB大于rA",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "语义对象 / 五字段",
+              "line_start": 133,
+              "line_end": 145,
+              "excerpt": "面板中可被指认、讨论或操作的内容使用统一的对象描述：\n\n```text\n{ ref, kind, status, source, observed_at }\n```\n\n| 字段 | 含义 |\n| --- | --- |\n| `ref` | 对象地址：Resource ID 或其嵌套地址（如 `decision_*`、`plan_*`、`article_*`），仓库文件路径加可选行号，或 Lineage 中的 Resident、Event Source 等节点 ID |\n| `kind` | 对象在该面板中的角色，例如模块、协议、设计点、改进点、任务、证据；由领域或面板约定 |\n| `status` | `current`（当前实现）、`proposed`（拟议方案）、`simulated`（模拟演示）、`verified`（已验证结果） |\n| `source` | 判断依据的入口，例如测试运行、代码位置、设计条目；没有依据时为空 |\n| `observed_at` | 读取或观察这项事实的时间 |",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            },
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            }
+          ]
+        },
+        {
+          "id": "start-read-b",
+          "from": "host",
+          "to": "subscriber",
+          "condition": "订阅端收到B与rB",
+          "request": "更新当前修订为rB，发起绑定rB的详情读取",
+          "result": "A/B读取可同时在途；接收focus不反向发布",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            },
+            {
+              "ref": "workspace_99815162505d/file/design/architecture.md",
+              "body_version": "2",
+              "response_version": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+              "section": "数据、状态与联动契约 / 历史选择与五字段对象",
+              "line_start": 73,
+              "line_end": 74,
+              "excerpt": "- 模块 `kind=module:<完整id>`；协议 `kind=protocol:<局部id>`；ref为modules.yaml当前真实行锚点，source为文件地址。Design `kind=design/ref=decision_*`；文件保留真实仓库地址。线上对象只有ref/kind/status/source/observed_at五字段；模块key不作为ResourceService地址。\n- 当前事实选中才发布五字段对象；历史回放仅保存区内时点和选择。历史检查栏提供“查看当前模块”：点击后重读当前地图，按相同module id确认存在且可读，取得当前ref/版本，再发布module对象并导航。当前模块不存在/不可读时解释无法跳转，保留历史；不复用旧ref。接收外部focus不回发，按通道修订号拒绝迟到读取。",
+              "body_sha256": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7.md"
+            }
+          ]
+        },
+        {
+          "id": "apply-b",
+          "from": "reader",
+          "to": "subscriber",
+          "condition": "B详情到达，响应携带的读取修订rB等于当前rB",
+          "request": "比较响应绑定修订与当前通道修订",
+          "result": "显示B详情",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            }
+          ]
+        }
+      ],
+      "source_refs": [
+        {
+          "ref": "decision_7a5ae487e2e9",
+          "body_version": "3",
+          "response_version": "3",
+          "section": "动作 / Projection.focus 与 Projection.onFocus",
+          "line_start": 166,
+          "line_end": 166,
+          "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+          "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+        }
+      ],
+      "demo_trace": [
+        {
+          "event": "focus",
+          "revision": 1,
+          "object": "A"
+        },
+        {
+          "event": "response",
+          "revision": 1,
+          "object": "A",
+          "expected": "apply"
+        },
+        {
+          "event": "focus",
+          "revision": 2,
+          "object": "B"
+        },
+        {
+          "event": "response",
+          "revision": 2,
+          "object": "B",
+          "expected": "apply"
+        }
+      ]
+    },
+    {
+      "id": "a-arrives-after-b",
+      "kind": "concurrency",
+      "at_step": "start-read-a",
+      "condition": "A读取仍在途时选择B，B详情先于A到达",
+      "steps": [
+        {
+          "id": "select-b",
+          "from": "panel",
+          "to": "host",
+          "condition": "用户在演示中随后选择模块B",
+          "request": "模拟发布五字段B对象，宿主分配较新的rB",
+          "result": "当前通道修订成为rB；rB大于rA",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "语义对象 / 五字段",
+              "line_start": 133,
+              "line_end": 145,
+              "excerpt": "面板中可被指认、讨论或操作的内容使用统一的对象描述：\n\n```text\n{ ref, kind, status, source, observed_at }\n```\n\n| 字段 | 含义 |\n| --- | --- |\n| `ref` | 对象地址：Resource ID 或其嵌套地址（如 `decision_*`、`plan_*`、`article_*`），仓库文件路径加可选行号，或 Lineage 中的 Resident、Event Source 等节点 ID |\n| `kind` | 对象在该面板中的角色，例如模块、协议、设计点、改进点、任务、证据；由领域或面板约定 |\n| `status` | `current`（当前实现）、`proposed`（拟议方案）、`simulated`（模拟演示）、`verified`（已验证结果） |\n| `source` | 判断依据的入口，例如测试运行、代码位置、设计条目；没有依据时为空 |\n| `observed_at` | 读取或观察这项事实的时间 |",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            },
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            }
+          ]
+        },
+        {
+          "id": "start-read-b",
+          "from": "host",
+          "to": "subscriber",
+          "condition": "订阅端收到B与rB",
+          "request": "更新当前修订为rB，发起绑定rB的详情读取",
+          "result": "A/B读取可同时在途；接收focus不反向发布",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            },
+            {
+              "ref": "workspace_99815162505d/file/design/architecture.md",
+              "body_version": "2",
+              "response_version": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+              "section": "数据、状态与联动契约 / 历史选择与五字段对象",
+              "line_start": 73,
+              "line_end": 74,
+              "excerpt": "- 模块 `kind=module:<完整id>`；协议 `kind=protocol:<局部id>`；ref为modules.yaml当前真实行锚点，source为文件地址。Design `kind=design/ref=decision_*`；文件保留真实仓库地址。线上对象只有ref/kind/status/source/observed_at五字段；模块key不作为ResourceService地址。\n- 当前事实选中才发布五字段对象；历史回放仅保存区内时点和选择。历史检查栏提供“查看当前模块”：点击后重读当前地图，按相同module id确认存在且可读，取得当前ref/版本，再发布module对象并导航。当前模块不存在/不可读时解释无法跳转，保留历史；不复用旧ref。接收外部focus不回发，按通道修订号拒绝迟到读取。",
+              "body_sha256": "c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-c568e2e04d7d30cafbd12df053cd5512023126ba1d7808c07225bfe86015a1e7.md"
+            }
+          ]
+        },
+        {
+          "id": "apply-b",
+          "from": "reader",
+          "to": "subscriber",
+          "condition": "B详情到达，响应携带的读取修订rB等于当前rB",
+          "request": "比较响应绑定修订与当前通道修订",
+          "result": "显示B详情",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            }
+          ]
+        },
+        {
+          "id": "discard-late-a",
+          "from": "reader",
+          "to": "subscriber",
+          "condition": "A详情晚到，响应rA与当前rB不同",
+          "request": "比较后丢弃旧修订结果",
+          "result": "保持B详情；A不能覆盖B",
+          "source_refs": [
+            {
+              "ref": "decision_7a5ae487e2e9",
+              "body_version": "3",
+              "response_version": "3",
+              "section": "动作 / Projection.focus 与 Projection.onFocus",
+              "line_start": 166,
+              "line_end": 166,
+              "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+              "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+            }
+          ]
+        }
+      ],
+      "source_refs": [
+        {
+          "ref": "decision_7a5ae487e2e9",
+          "body_version": "3",
+          "response_version": "3",
+          "section": "动作 / Projection.focus 与 Projection.onFocus",
+          "line_start": 166,
+          "line_end": 166,
+          "excerpt": "- `Projection.focus(obj)` 与 `Projection.onFocus(fn)`：发布和订阅情境通道中的当前对象。宿主把它转成 Workbench Context 的通道修订号；订阅的功能区收到对象引用后各自读取详情，用修订号拒绝晚到的结果。",
+          "body_sha256": "36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-36959cc39e7891cd40526914c57da5a1e4b2491a74ac0f6721da07c5aa003fb6.md"
+        }
+      ],
+      "demo_trace": [
+        {
+          "event": "focus",
+          "revision": 1,
+          "object": "A"
+        },
+        {
+          "event": "focus",
+          "revision": 2,
+          "object": "B"
+        },
+        {
+          "event": "response",
+          "revision": 2,
+          "object": "B",
+          "expected": "apply"
+        },
+        {
+          "event": "response",
+          "revision": 1,
+          "object": "A",
+          "expected": "discard"
+        }
+      ]
+    }
+  ],
+  "concurrency": {
+    "status": "specified_by_design",
+    "branches": [
+      "normal-arrival",
+      "a-arrives-after-b"
+    ],
+    "rule": "仅接受响应所绑定的读取修订等于当前通道修订的结果"
+  },
+  "local_state_fields": [
+    "current_revision",
+    "pending_reads",
+    "visible_detail",
+    "selected_branch",
+    "step_id"
+  ],
+  "semantic_object_fields": [
+    "ref",
+    "kind",
+    "status",
+    "source",
+    "observed_at"
+  ],
+  "limitations": [
+    "步骤顺序来自明确的用户动作及通道规则，不来自协议modules数组。",
+    "是否取消旧网络读取未由本场景规定；演示只说明迟到结果不得覆盖。",
+    "修订号和演示选择只在本地状态/模拟通道中。播放器读取场景和证据产物；演示中的focus与详情请求由本地夹具回放。",
+    "历史及simulated选择不发布全局focus；查看当前模块必须另行重读并验证当前对象。"
+  ]
+}

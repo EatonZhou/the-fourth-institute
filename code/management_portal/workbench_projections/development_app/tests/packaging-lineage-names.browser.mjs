@@ -29,7 +29,12 @@ try{
  await page.getByRole('button',{name:'搜索 Lineage',exact:true}).click();assert.equal(await row.getByLabel('真实团队',{exact:true}).count(),1);
  await page.evaluate(async()=>{value=editor.read();await mount();});assert.equal(await row.getByLabel('真实团队',{exact:true}).count(),1);
  await page.evaluate(async()=>{lineageTitle='团队新名称';await editor.refresh();});assert.equal(await row.getByLabel('团队新名称',{exact:true}).count(),1);
- await page.evaluate(async()=>{denied=true;await editor.refresh();});assert.equal(await row.getByLabel('团队新名称',{exact:true}).count(),0);assert.match(await row.innerText(),/名称待核实/);
+ await page.evaluate(async()=>{denied=true;await editor.refresh();});assert.equal(await row.getByLabel('团队新名称',{exact:true}).count(),0);assert.equal(await row.count(),0);
+ const invalid=page.locator('[data-invalid-lineage-id="lineage_111111111111"]');
+ assert.match(await invalid.innerText(),/lineage_111111111111.*读取失败/);
+ assert.equal(await invalid.getByRole('checkbox').count(),0);
+ assert.equal(await page.getByText('团队新名称',{exact:true}).count(),0);
+ assert((await page.evaluate(()=>editor.read().issues)).length>0);
  assert.equal(await page.evaluate(()=>editor.read().lineages[0].history),true);
  await page.evaluate(async()=>{denied=false;lineageTitle=null;searchName='搜索提供的名称';await editor.refresh();});
  await page.getByRole('button',{name:'搜索 Lineage',exact:true}).click();assert.equal(await row.getByLabel('搜索提供的名称',{exact:true}).count(),1);

@@ -791,7 +791,8 @@ def test_read_pools_split_the_cores_between_dev_and_release(monkeypatch):
     :design: decision_1b2bdf5c33d6
     """
     # Four read processes and one for Inbox activity queued reads into 504s.
-    configure_runtime(society_read_workers=min(12, os.cpu_count() or 1))
+    from management_common.runtime_configuration import RuntimeConfiguration
     monkeypatch.setattr(lineage_server.os, "cpu_count", lambda: 24)
+    configure_runtime(society_read_workers=RuntimeConfiguration().society_read_workers)
     assert lineage_server.parser().parse_args([]).read_workers == lineage_server.DEFAULT_READ_WORKERS == 12
     assert lineage_server.CONVERSATION_INDEX_WORKERS == 3

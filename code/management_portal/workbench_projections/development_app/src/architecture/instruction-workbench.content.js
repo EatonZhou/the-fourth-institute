@@ -9,6 +9,11 @@ const request = (instruction, args, id, label, before, after, result, explanatio
 });
 const lesson = (question, meaning, visual, parameters, variants, source) => ({question, meaning, visual, parameters, variants, source});
 export const lessons = {
+  GetChatroom: lesson('谁可以读取聊天室详情？', 'Portal Web 按调用者的读取权限返回指定聊天室的详情。', 'receipt',
+    {chatroom_id:'要查看的聊天室 ID。'}, [
+      request('GetChatroom', {chatroom_id:'chatroom_111111111111'}, 'member', '成员读取', ['调用者是房间成员'], ['读取房间详情'], {chatroom:{chatroom_id:'chatroom_111111111111',title:'讨论',active_deliveries:[]}}, 'active_deliveries 表示正在处理的召唤。'),
+      request('GetChatroom', {chatroom_id:'chatroom_111111111111'}, 'denied', '没有读取权限', ['调用者没有读取权限'], ['不返回房间内容'], {error:'instruction.forbidden'}, '知道聊天室 ID 不能取得读取资格。'),
+    ], 'management_portal/chatroom_web_isa.py'),
   ReadResource: lesson('读到的究竟是正文，还是一个下载入口？', '统一资源地址定位资源或内部文件。ResourceService 用真实调用者读取，并在回执中标明内容类型、大小与版本。', 'receipt',
     {address:'读取哪一个资源或内部文件。', max_bytes:'直接返回正文的字节上限；默认 4 MiB。'}, [
       variant('text', '小文本', ['address → 示例说明文件', 'max_bytes = 4 MiB'], ['text：欢迎阅读', 'content_type：text/plain', 'size：正文实际字节数', 'version：正文 SHA256'], {text:'欢迎阅读',content_type:'text/plain',size:12,version:'<正文 SHA256>'}, '内部文件按原始字节给出摘要；同样的标题不代表同一个正文版本。'),
@@ -169,7 +174,7 @@ export const categoryNotes = {
   family:'把成员、接待、路由与团队维护组织在一起。',
   family_internal:'门面成员、原消息转交、关联回复与汇总；策略由工作流和共享状态表达。',
   template:'按登记类型复用结构与生成规则。',
-  discussion:'公开帖子、回复和聊天室。',
+  discussion:'聊天室、消息与成员互动。',
   organization:'组织归属与迁移保持对象身份连续。',
   permission:'权限方案、权限表项、临时凭证和有效权限由权限领域负责。', environment:'查询运行环境，或请求改变服务和模型配置。',
   isa:'查询指令本身，以及仍保留的修改执行记录。',

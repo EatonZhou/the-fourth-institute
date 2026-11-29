@@ -9,7 +9,8 @@ remain under ``deployment.auth`` are the cookie name and the public origin.
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
-import ast
+import subprocess
+import sys
 import hashlib
 import hmac
 import json
@@ -53,20 +54,14 @@ def access(active=True, version=3):
 
 
 def web_paths():
-    # Execute only the real approved config assignments/imports. Full Web import
-    # starts services and is deliberately excluded from this isolated check.
-    from management_portal import portal_session_auth as auth
-    source = Path(auth.__file__).with_name('web_accounts.py')
-    tree = ast.parse(source.read_text())
-    nodes = []
-    for n in tree.body:
-        if isinstance(n, ast.ImportFrom) and n.module == 'management_portal.portal_session_auth':
-            nodes.append(n)
-        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in {'_SESSION_SIGNING_KEY_PATH', '_TWO_FACTOR_KEY_PATH'} for t in n.targets):
-            nodes.append(n)
-    env = {}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), 'exec'), env)
-    return env['_SESSION_SIGNING_KEY_PATH'], env['_TWO_FACTOR_KEY_PATH']
+    # Web captures instance paths at import. Use a fresh interpreter per instance.
+    output = subprocess.check_output(
+        [sys.executable, '-c',
+         'import json; from management_portal import web_accounts as web; '
+         'print(json.dumps([str(web._SESSION_SIGNING_KEY_PATH), str(web._PORTAL_TWO_FACTOR.key_path)]))'],
+        text=True, cwd=Path(__file__).resolve().parents[2],
+    )
+    return tuple(map(Path, json.loads(output)))
 
 
 def test_keys_have_fixed_places_in_secrets_without_io(isolated):

@@ -5,7 +5,7 @@ import sys
 
 
 # Increment for changes to the packaged Portal adapter, including its dependencies.
-PROVIDER_REVISION = 5
+PROVIDER_REVISION = 6
 
 
 def provider_version(cli_version: str, revision: int = PROVIDER_REVISION) -> str:

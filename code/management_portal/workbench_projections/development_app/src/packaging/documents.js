@@ -23,10 +23,13 @@ export function parseDocumentIndex(text,kind,address) {
       for(const id of ids)if(kind!=='IMPROVE.md'||id.startsWith('plan_'))add(id,cells[0]);
     }
     else if(token.type==='list')for(const item of token.items){
-      for(const nested of item.tokens||[])for(const link of nested.tokens||[]){
-        if(link.type!=='link'||!link.href?.endsWith('.md')||link.href.includes('://')||link.href.startsWith('/')||link.href.split('/').includes('..'))continue;
-        if(kind==='IMPROVE.md'&&!link.href.startsWith('.wall/plans/'))continue;
-        add(base+link.href,link.text);break;
+      const first=item.tokens?.[0]?.tokens?.[0];
+      if(first?.type!=='link')continue;
+      const resource=/^\/r\/([a-z][a-z0-9_]*_[0-9a-f]{12})$/.exec(first.href);
+      if(resource){
+        if(kind!=='IMPROVE.md'||resource[1].startsWith('plan_'))add(resource[1],first.text);
+      }else if(first.href.endsWith('.md')&&!first.href.includes(':')&&!first.href.startsWith('/')&&!first.href.split('/').includes('..')){
+        if(kind!=='IMPROVE.md'||first.href.startsWith('.wall/plans/'))add(base+first.href,first.text);
       }
     }
   }

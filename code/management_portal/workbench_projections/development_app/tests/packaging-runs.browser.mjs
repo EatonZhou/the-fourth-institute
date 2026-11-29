@@ -10,6 +10,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({headless:true});
 try {
   const page=await browser.newPage();await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.clock.install();
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   const dragText=async locator=>{
     await locator.scrollIntoViewIfNeeded();
@@ -19,10 +20,10 @@ try {
     return page.evaluate(()=>getSelection().toString());
   };
   await page.evaluate(()=>{
-    window.state={};window.draft={version:'same',notes:'draft'};window.configs=new Map();window.runs=new Map();window.lost=false;window.starts=0;
+    window.state={};window.draft={version:'same',notes:'draft'};window.configs=new Map();window.runs=new Map();window.lost=false;window.starts=0;window.runReads=0;
     const api={configs:async()=>[...configs.values()],config:async id=>structuredClone(configs.get(id)),
       saveConfig:async v=>{const id=v.config_id||'server_config_'+configs.size,previous=configs.get(id);const c={config_id:id,name:v.name,checklist:structuredClone(v.checklist)};configs.set(c.config_id,c);return c;},
-      runs:async()=>[...runs.values()],run:async id=>{if(!runs.has(id))throw Error('not found');return runs.get(id);},
+      runs:async()=>[...runs.values()],run:async id=>{window.runReads++;if(!runs.has(id))throw Error('not found');return runs.get(id);},
       startRun:async v=>{let run=[...runs.values()].find(r=>r.request_key===v.request_key);if(!run){starts++;run={...v,run_id:'server_'+starts,state:'queued',supervisor_resident_id:'resident_e4f55ad12dae'};runs.set(run.run_id,run);}if(lost){lost=false;throw Error('回执丢失');}return run;}};
     window.controller=new AbortController();
     window.panel=ReleaseUI.releasePanel({configRoot:document.querySelector('#configs'),resultRoot:document.querySelector('#results'),api,sdk:{openPage:async()=>{}},signal:controller.signal,
@@ -68,19 +69,24 @@ try {
     document.querySelector('main').append(ReleaseUI.instancePicker({sdk:{hatg:async()=>({items:[{resource_id:'concept_111111111111',title:'选择中的对象'}]})},type:'concept',selected:[],signal:controller.signal,onSelect:()=>{window.picked=true;}}));
     return panel.refresh();
   });
+  const advancePoll=async()=>{
+    const reads=await page.evaluate(()=>runReads);
+    await page.clock.runFor(5000);
+    await page.waitForFunction(before=>runReads>before,reads);
+  };
   const runID=page.getByText('运行 ID：server_2',{exact:true});
   const copied=await dragText(runID);assert.match(copied,/server_2/);
-  await page.waitForTimeout(5500);
+  await advancePoll();
   assert.equal(await page.evaluate(()=>getSelection().toString()),copied,'Polling must preserve selected result text');
   await page.evaluate(()=>{state.run_id='server_1';return panel.refresh();});
   await page.getByText('运行 ID：server_1',{exact:true}).waitFor();
   await page.evaluate(()=>{state.run_id='server_2';return panel.refresh();});
   const picker=page.getByRole('combobox',{name:'concept · 名称或 ID'});
   await picker.click();await page.getByRole('option',{name:'选择中的对象 · concept_111111111111'}).waitFor();
-  await page.waitForTimeout(5500); // A real background status poll must not blur editing.
+  await advancePoll(); // A real background status poll must not blur editing.
   assert.equal(await picker.getAttribute('aria-expanded'),'true');
   await picker.evaluate(el=>el.blur()); // Scrollbar/window focus loss has no outside focus target.
-  await page.waitForTimeout(20);assert.equal(await picker.getAttribute('aria-expanded'),'true');
+  assert.equal(await picker.getAttribute('aria-expanded'),'true');
   const candidate=page.getByRole('option',{name:'选择中的对象 · concept_111111111111'});
   assert.match(await dragText(candidate),/选择中的对象/,'Candidate names must support mouse text selection');
   assert.notEqual(await page.evaluate(()=>window.picked),true,'Dragging text must not choose the resource');

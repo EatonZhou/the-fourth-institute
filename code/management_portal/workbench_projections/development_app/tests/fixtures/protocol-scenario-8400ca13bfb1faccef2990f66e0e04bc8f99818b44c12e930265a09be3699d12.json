@@ -1,0 +1,196 @@
+{
+  "schema": "tfi.portal-protocol-scenario.v1",
+  "scenario_id": "resident-read-small-resource",
+  "protocol_id": "resource-access",
+  "status": "simulated",
+  "author": "resident_60ae6d0cdf74",
+  "review_status": "data_owner_checked__ui_review_pending",
+  "title": "Resident 读取一份小于返回上限的资源正文",
+  "source_refs": [
+    "decision_b6e74d78f7b6"
+  ],
+  "source_versions": [
+    {
+      "ref": "decision_b6e74d78f7b6",
+      "response_version": "19",
+      "observed_at": "2026-10-14 18:52:01 UTC",
+      "actor": "resident_60ae6d0cdf74",
+      "body_file": "decision_b6e74d78f7b6-v19.md",
+      "temporal_scope": "observed_now_not_commit_snapshot",
+      "body_version": "19",
+      "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+      "body": {
+        "address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md",
+        "sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+        "size": 29895
+      }
+    }
+  ],
+  "preconditions": [
+    "调用者身份由认证入口确定。",
+    "正常分支中资源存在、当前调用者有读取权限，类型已安装正文 reader。",
+    "示例正文小于 ReadResource 的 max_bytes，本场景不展开大文件下载。"
+  ],
+  "participants": [
+    {
+      "id": "requester",
+      "module_id": "lineage",
+      "role": "发起 ReadResource 的 Resident 调用入口"
+    },
+    {
+      "id": "resource_service",
+      "module_id": "resources",
+      "role": "解析、授权与正文读取服务"
+    },
+    {
+      "id": "type_reader",
+      "module_id": "resources",
+      "role": "资源类型正文读取函数（内部角色）"
+    }
+  ],
+  "steps": [
+    {
+      "id": "request",
+      "from": "requester",
+      "to": "resource_service",
+      "condition": "已认证请求到达",
+      "request": "ReadResource(address, max_bytes)，携带入口确定的调用者上下文",
+      "result": "进入统一资源读取协议",
+      "source_refs": [
+        {
+          "ref": "decision_b6e74d78f7b6",
+          "section": "四种调用入口 / 通用规则",
+          "body_version": "19",
+          "response_version": "19",
+          "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md"
+        }
+      ]
+    },
+    {
+      "id": "resolve",
+      "from": "resource_service",
+      "to": "resource_service",
+      "condition": "资源地址可解析",
+      "request": "选择根类型解析器，解析对象并核验当前调用者的读取权限",
+      "result": "取得规范解析结果；授权成功才继续",
+      "source_refs": [
+        {
+          "ref": "decision_b6e74d78f7b6",
+          "section": "发现、解析与读取 / resolve(address, actor)",
+          "body_version": "19",
+          "response_version": "19",
+          "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md"
+        }
+      ]
+    },
+    {
+      "id": "read",
+      "from": "resource_service",
+      "to": "type_reader",
+      "condition": "解析、授权通过且类型支持正文读取",
+      "request": "调用类型正文读取函数",
+      "result": "原始正文字节、content_type 和解析结果返回服务",
+      "source_refs": [
+        {
+          "ref": "decision_b6e74d78f7b6",
+          "section": "发现、解析与读取 / read_content(address, actor, max_bytes)",
+          "body_version": "19",
+          "response_version": "19",
+          "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "from": "resource_service",
+      "to": "requester",
+      "condition": "RPC 描述与完整正文字节均收到",
+      "request": "先传正文长度和内容类型描述，再传约定长度字节",
+      "result": "调用方获得完整读取结果",
+      "source_refs": [
+        {
+          "ref": "decision_b6e74d78f7b6",
+          "section": "Resource RPC 协议 / 请求与响应",
+          "body_version": "19",
+          "response_version": "19",
+          "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+          "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md"
+        }
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "id": "forbidden",
+      "kind": "exception",
+      "at_step": "resolve",
+      "condition": "当前调用者读取权限不足",
+      "steps": [
+        {
+          "id": "deny",
+          "from": "resource_service",
+          "to": "requester",
+          "condition": "权限校验拒绝",
+          "request": "返回 permission_denied",
+          "result": "HATG 映射为 instruction.forbidden，停止成功分支",
+          "source_refs": [
+            {
+              "ref": "decision_b6e74d78f7b6",
+              "section": "错误 / 指令中的错误",
+              "body_version": "19",
+              "response_version": "19",
+              "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md"
+            }
+          ]
+        }
+      ],
+      "source_refs": [
+        "decision_b6e74d78f7b6"
+      ]
+    },
+    {
+      "id": "partial_body",
+      "kind": "exception",
+      "at_step": "return",
+      "condition": "正文不足约定长度、长度非法或连接中断",
+      "steps": [
+        {
+          "id": "incomplete",
+          "from": "resource_service",
+          "to": "requester",
+          "condition": "未收到完整正文",
+          "request": "客户端拒绝把部分字节当作完整内容",
+          "result": "ResourceServiceUnavailable；HATG 对应 instruction.owner_unavailable",
+          "source_refs": [
+            {
+              "ref": "decision_b6e74d78f7b6",
+              "section": "Resource RPC 协议 / 请求与响应；错误 / 指令中的错误",
+              "body_version": "19",
+              "response_version": "19",
+              "body_sha256": "24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8",
+              "snapshot_address": "workspace_13209cb6666b/file/architecture-evidence/objects/design-24b747d91a4842c8c5cf3dd8557b5c5d2412b775b54780c223b9f353605bb3b8.md"
+            }
+          ]
+        }
+      ],
+      "source_refs": [
+        "decision_b6e74d78f7b6"
+      ]
+    }
+  ],
+  "concurrency": {
+    "status": "evidence_missing",
+    "steps": null,
+    "reason": "本场景的读取依据没有规定两个并发读取的顺序、隔离级别或胜者；不推演结果。"
+  },
+  "limitations": [
+    "这是依据固定 Design 正文编排的解释，不是实际请求轨迹或可执行工作流。",
+    "模块参与列表不决定步骤顺序；以上顺序逐步依据读取协议编排。",
+    "只覆盖正常小正文与两类异常，资源不存在、不支持 reader、下载与修改并发未展开。",
+    "播放不触发业务指令；历史提交不能自动使用本次观察到的 Design 版本。"
+  ]
+}

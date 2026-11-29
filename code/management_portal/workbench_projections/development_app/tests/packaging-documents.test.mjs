@@ -9,8 +9,12 @@ test('real source indexes retain domain headings and only actual indexed entries
  const root=new URL('../../../../',import.meta.url);
  const spec=readFileSync(new URL('SPEC.md',root),'utf8'),improve=readFileSync(new URL('IMPROVE.md',root),'utf8');
  const rows=parseDocumentIndex(spec,'SPEC.md','repo_111111111111/file/SPEC.md');
- assert.ok(rows.length>50);assert.equal(new Set(rows.map(v=>v.path[0])).size,11);
- assert.ok(rows.some(v=>v.id==='decision_15aab18c0ab3'));assert.ok(rows.some(v=>v.path.length===2));
+ assert.ok(rows.length>50);assert.deepEqual(rows.map(v=>v.id).filter(id=>!id.includes('/')),
+   [...new Set([...spec.matchAll(/^- \[.*?\]\(\/r\/([a-z][a-z0-9_]*_[0-9a-f]{12})\)$/gm)].map(m=>m[1]))]);
+ assert.ok(rows.some(v=>v.id==='decision_15aab18c0ab3'));assert.deepEqual(rows.find(v=>v.id==='decision_15aab18c0ab3').path,[]);
+ const nested='## Domain\n### Section\n- [Entry](/r/decision_111111111111)\n- See [reference](/r/decision_222222222222)\n- [external](https://host/r/decision_333333333333)';
+ assert.deepEqual(parseDocumentIndex(nested,'SPEC.md','repo/file/SPEC.md'),[{id:'decision_111111111111',title:'Entry',path:['Domain','Section']}]);
+ assert.deepEqual(parseDocumentIndex(nested,'IMPROVE.md','repo/file/IMPROVE.md'),[]);
  const plans=parseDocumentIndex(improve,'IMPROVE.md','repo_111111111111/file/IMPROVE.md');
  assert.ok(plans.length>0);assert.ok(plans.every(v=>v.id.startsWith('plan_')||v.id.includes('/.wall/plans/')));
  assert.ok(!plans.some(v=>v.id==='decision_9c258743f91e'));

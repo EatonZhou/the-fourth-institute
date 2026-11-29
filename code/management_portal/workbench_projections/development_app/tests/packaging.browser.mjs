@@ -2,6 +2,7 @@ import {resolveFeatureFixture} from './packaging-feature-fixture.mjs';
 // Real Chromium interaction test; SDK transport is controlled to exercise
 // accepted-but-response-lost and failed/completed inputs without publishing.
 import assert from 'node:assert/strict';
+import {EventEmitter, once} from 'node:events';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -25,8 +26,9 @@ let finishCatalogue, denyFolder=false, denyPermission=false, denyTemplates=false
 let projectionsEnabled=false,denyProjection=false;
 let projectionGate=null;
 let themeList=[{id:'auto',label:'自动'},{id:'light',label:'浅色'},{id:'moonwalker',label:'Moon Walker'},{id:'future',label:'未来主题'}];
-let resourceSearchGate=null,resourceSearchStarted=false;
-let runReadGate=null,runReadStarted=false,denyRunRead=false;
+const requests = new EventEmitter();
+let resourceSearchGate=null;
+let runReadGate=null,denyRunRead=false;
 const testProjection='workbench_aaaaaaaaaaaa';
 const projection='workbench_111111111111',brokenProjection='workbench_222222222222';
 const folderReads=[];
@@ -60,7 +62,7 @@ try {
         const config={config_id,name:a.name,revision:(previous?.revision||0)+1,snapshot:structuredClone(a.snapshot)};
         namedConfigs.set(config_id,config);return {config};
       }
-      if(payload.operation==='runs.list'){runReadStarted=true;if(runReadGate)await runReadGate;if(denyRunRead)throw Error('运行服务重启中');return {runs:[...releaseRuns.values()]};}
+      if(payload.operation==='runs.list'){requests.emit('runs.list');if(runReadGate)await runReadGate;if(denyRunRead)throw Error('运行服务重启中');return {runs:[...releaseRuns.values()]};}
       if(payload.operation==='runs.get')return {run:releaseRuns.get(a.run_id)};
       if(payload.operation==='runs.start'){
         let run=[...releaseRuns.values()].find(v=>v.request_key===a.request_key);
@@ -111,7 +113,7 @@ try {
         if(payload.args.resource_type==='project')return {items:[{resource_id:'AI员工',title:'AI员工'},{resource_id:'Other',title:'Other'}]};
         if(payload.args.resource_type==='workbench')return {items:[{resource_id:testProjection,title:'测试工作台'},...(projectionsEnabled?[{resource_id:projection,title:'跨项目投影'},{resource_id:brokenProjection,title:'不可读投影'}]:[])]};
         if(payload.args.resource_type==='paper'){
-          if(payload.args.q==='slow'){resourceSearchStarted=true;await resourceSearchGate;}
+          if(payload.args.q==='slow'){requests.emit('slowSearch', true);await resourceSearchGate;}
           if(payload.args.q==='none')return {items:[]};
           if(payload.args.q==='fail')throw Error('查询不可用');
           return {items:[{resource_id:'paper_111111111111',title:'示例论文'}]};
@@ -139,7 +141,11 @@ try {
         resource:(operation,args)=>window.transport('resource',{operation,args}),
         release:(operation,args)=>window.transport('release',{operation,args}),
         directories:args=>window.transport('directories',args),
-        hatg:(name,args,options)=>window.transport('hatg',{name,args,options}),inputResult:id=>window.transport('result',id),
+        hatg:(name,args,options)=>{
+          const result=window.transport('hatg',{name,args,options});
+          if(name==='SearchResources' && args.q==='slow')window.slowSearch=result;
+          return result;
+        },inputResult:id=>window.transport('result',id),
       }}).then(runtime=>{window.runtime=runtime;});
     });
     await page.getByLabel('版本名称',{exact:true}).waitFor();
@@ -160,16 +166,16 @@ try {
   assert.equal(await page.locator('.packaging').evaluate(node=>node.inert),false);
   finishCatalogue();await page.evaluate(()=>window.mountPromise);
   assert.equal(await page.getByLabel('版本名称',{exact:true}).inputValue(),'while-candidates-load');
-  let finishRunRead;runReadGate=new Promise(resolve=>{finishRunRead=resolve;});runReadStarted=false;
+  let finishRunRead;runReadGate=new Promise(resolve=>{finishRunRead=resolve;});let runReadStarted=once(requests,'runs.list');
   await page.evaluate(()=>{window.runtime.hide();window.runtime.show();});
-  while(!runReadStarted)await new Promise(resolve=>setTimeout(resolve,10));
+  await runReadStarted;
   await page.getByLabel('版本名称',{exact:true}).fill('while-runs-load',{timeout:1500});
   denyRunRead=true;finishRunRead();
   await page.getByText(/运行服务重启中/).waitFor();
   await page.getByLabel('版本名称',{exact:true}).fill('after-run-read-failure',{timeout:1500});
-  denyRunRead=false;runReadStarted=false;runReadGate=new Promise(resolve=>{finishRunRead=resolve;});
+  denyRunRead=false;runReadStarted=once(requests,'runs.list');runReadGate=new Promise(resolve=>{finishRunRead=resolve;});
   await page.getByRole('button',{name:'刷新运行结果',exact:true}).click();
-  while(!runReadStarted)await new Promise(resolve=>setTimeout(resolve,10));
+  await runReadStarted;
   await page.getByLabel('版本名称',{exact:true}).fill('during-manual-read',{timeout:1500});
   assert.equal(await page.locator('.packaging').evaluate(node=>node.inert),false);
   finishRunRead();runReadGate=null;
@@ -448,11 +454,11 @@ try {
   const resourcePicker=paper.getByRole('combobox',{name:'paper · 名称或 ID'});
   await resourcePicker.click();await paper.getByRole('option',{name:'示例论文 · paper_111111111111',exact:true}).waitFor();
   let releaseSearch;resourceSearchGate=new Promise(resolve=>{releaseSearch=resolve;});
+  const resourceSearchStarted=once(requests,'slowSearch');
   await resourcePicker.fill('slow');
-  for(let i=0;!resourceSearchStarted&&i<150;i++)await page.waitForTimeout(20);
-  assert.ok(resourceSearchStarted,'dynamic query started');
+  assert.ok((await resourceSearchStarted)[0],'dynamic query started');
   await resourcePicker.fill('none');await paper.getByText('没有匹配的可读资源',{exact:true}).waitFor();
-  releaseSearch();await page.waitForTimeout(100);
+  releaseSearch();await page.evaluate(()=>window.slowSearch);
   assert.equal(await paper.getByRole('option').count(),0); // Late old response ignored.
   await resourcePicker.fill('fail');await paper.getByText('查询失败：查询不可用',{exact:true}).waitFor();
   await resourcePicker.fill('lineage_8794980b1bb7');await paper.getByText('查询失败：资源类型不匹配或不可读取',{exact:true}).waitFor();

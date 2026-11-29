@@ -262,6 +262,19 @@
           }
         ]
       }
+    },
+    {
+      "id": "test_0678508dc441",
+      "key": "tests/cases/test_python_names_resolve.py::test_every_global_a_function_reads_is_defined_in_its_module",
+      "title": "Portal 函数读取的全局名称都在所在模块中定义",
+      "description": "原 pytest 入口 tests/cases/test_python_names_resolve.py::test_every_global_a_function_reads_is_defined_in_its_module 已退役。符号表检查迁入 scripts/check_python_names.py。",
+      "importance": "P1",
+      "module": "spec.design-governance",
+      "aspects": [
+        "functional"
+      ],
+      "lifecycle": "obsolete",
+      "implementations": []
     }
   ]
 }

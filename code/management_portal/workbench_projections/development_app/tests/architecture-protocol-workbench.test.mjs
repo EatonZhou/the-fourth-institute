@@ -2,19 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {createPlayback, movePlayback, selectPlaybackBranch, timelineFor, sceneFor} from '../src/architecture/playback.js';
 
 // Ignore presentation CSS in Node; exercise the exact production projection functions.
-const bundle = await build({entryPoints:[new URL('../src/architecture/protocol-workbench.js', import.meta.url).pathname],
+const bundle = await build({entryPoints:[fileURLToPath(new URL('../src/architecture/protocol-workbench.js', import.meta.url))],
   bundle:true, write:false, format:'esm', loader:{'.css':'empty'}});
 const {supportsProtocolWorkbench, protocolWorkbenchView} = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
-const facts = JSON.parse(readFileSync(new URL('../../../../tests/cases/fixtures/development_projection/product-architecture.json', import.meta.url))).facts;
 const load = hash => {
-  const entry = Object.entries(facts).find(([key]) => key.endsWith(`protocol-scenario-${hash}.json`));
-  assert.ok(entry, 'frozen scene must exist');
-  assert.equal(createHash('sha256').update(entry[1].text).digest('hex'), hash);
-  return JSON.parse(entry[1].text);
+  const text = readFileSync(new URL(`./fixtures/protocol-scenario-${hash}.json`, import.meta.url), 'utf8');
+  assert.equal(createHash('sha256').update(text).digest('hex'), hash);
+  return JSON.parse(text);
 };
 const resource = load('8400ca13bfb1faccef2990f66e0e04bc8f99818b44c12e930265a09be3699d12');
 const focus = load('670d1462921e73fa8b131bfcc6f7947fa2860ff02c646444ee1fc90d8de1eefb');

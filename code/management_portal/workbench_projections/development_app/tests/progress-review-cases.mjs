@@ -47,14 +47,14 @@ export async function runReviewCases(page, out) {
   await page.getByLabel("反馈内容").focus();
   await page.getByLabel("反馈内容").evaluate((e) => e.setSelectionRange(1, 3));
   await page.evaluate(() => window.scrollTo(0, 300));
-  await page.waitForTimeout(70);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   const before = await page.evaluate(() => ({
     y: scrollY,
     body: document.querySelector(".pDocument")?.textContent,
     draft: document.querySelector("textarea").value,
   }));
   await page.evaluate(() => probe.refresh());
-  await page.waitForTimeout(100);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   assert.equal(await page.getByLabel("反馈内容").inputValue(), before.draft);
   assert.equal(await page.locator(".pDocument").textContent(), before.body);
   assert.equal(
@@ -74,7 +74,7 @@ export async function runReviewCases(page, out) {
     document.getElementById("app").style.display = "";
     await probe.runtime.show();
   });
-  await page.waitForTimeout(100);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   assert.ok(
     Math.abs((await page.evaluate(() => scrollY)) - before.y) < 3,
     "hide/show scroll retained",

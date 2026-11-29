@@ -1,20 +1,19 @@
-"""Lock-only checks: no live Lineage, publication, or Harness operation."""
+"""Lock-only checks: no live Lineage, publication, or Harness operation.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
-import ast
-import sys
 import threading
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from management_common.file_lock import lock_stream, try_lock_descriptor, unlock_descriptor
+from management_common.file_lock import try_lock_descriptor, unlock_descriptor
 from management_portal.society_service import invariant_locks as locks
 from scripts import harness_lineage
 
-ROOT = Path(__file__).resolve().parents[2]
 
 def available(path):
     with path.open("a+b") as stream:
@@ -88,11 +87,8 @@ def test_file_lock_failure_releases_in_process_scope(tmp_path, monkeypatch, fail
 
 
 def test_projection_publication_lock_covers_read_sync_and_receipt(tmp_path, monkeypatch):
-    # Load the exact owner function with isolated ports; importing the complete
-    # Society runtime is neither needed nor permitted for a lock-only probe.
-    name = "_publish_lineage_resource_projection"
-    path = ROOT / "management_portal/society_service/lineage_state.py"
-    function = next(n for n in ast.parse(path.read_text()).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    from management_portal.society_service import lineage_state
+
     lock_path = tmp_path / "runtime/resource-projection.lock"
     events = []
     def check(event):
@@ -103,21 +99,17 @@ def test_projection_publication_lock_covers_read_sync_and_receipt(tmp_path, monk
         check("receipt")
         yield {}
     projection = SimpleNamespace(get=lambda _: (check("read") or {}), transaction=transaction)
-    namespace = {"__name__": "isolated_projection_lock", "__package__": "management_portal.society_service",
-                 "invariant_locks": SimpleNamespace(lock_held=lambda: False),
-                 "lineage_aggregate": SimpleNamespace(lineage_catalog_store=lambda: SimpleNamespace(
-                     state_store=SimpleNamespace(lineage_resource_projection=projection))),
-                 "_lineage_dir": lambda _: tmp_path, "_clone_json": dict,
-                 "_sync_lineage_resource_identity": lambda _: check("sync"), "lock_stream": lock_stream}
-    if sys.platform != "win32":
-        import fcntl
-        namespace["fcntl"] = fcntl
-    monkeypatch.setitem(sys.modules, "management_portal.society_service.resource_client", SimpleNamespace())
-    module = ast.Module(body=[ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0), function], type_ignores=[])
-    exec(compile(ast.fix_missing_locations(module), str(path), "exec"), namespace)
-    namespace[name]("lineage_test", committed_revision=1, creation={"revision": 1})
+    store = SimpleNamespace(lineage_resource_projection=projection)
+    monkeypatch.setattr(lineage_state.lineage_aggregate, "lineage_catalog_store", lambda: SimpleNamespace(state_store=store))
+    monkeypatch.setattr(lineage_state, "_lineage_dir", lambda _: tmp_path)
+    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", lambda _: check("sync"))
+    publish = lineage_state._publish_lineage_resource_projection
+    publish("lineage_test", committed_revision=1, creation={"revision": 1})
     assert events == ["read", "sync", "receipt"] and available(lock_path)
-    namespace["_sync_lineage_resource_identity"] = lambda _: (_ for _ in ()).throw(RuntimeError("sync failed"))
+    def fail_sync(_):
+        raise RuntimeError("sync failed")
+
+    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", fail_sync)
     with pytest.raises(RuntimeError, match="sync failed"):
-        namespace[name]("lineage_test", committed_revision=2, creation={"revision": 2})
+        publish("lineage_test", committed_revision=2, creation={"revision": 2})
     assert available(lock_path)

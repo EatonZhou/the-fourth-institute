@@ -22,14 +22,18 @@ try{
  const requests=await page.evaluate(async()=>{
   let snapshot={marker:0,feature_states:{}},active=0,maxActive=0,calls=0,finalMarker;
   const root=document.createElement('section');document.body.append(root);
+  let markStarted, finishFirst;
+  const started=new Promise(resolve=>{markStarted=resolve;});
+  const firstResponse=new Promise(resolve=>{finishFirst=resolve;});
   const f=UI.featureStateEditor(root,{signal:new AbortController().signal,value:snapshot,getSnapshot:()=>snapshot,onChange:()=>{},sdk:{release:async(_,args)=>{
    active++;maxActive=Math.max(maxActive,active);calls++;
-   await new Promise(resolve=>setTimeout(resolve,120));active--;finalMarker=args.arguments.snapshot.marker;
+   if(calls===1){markStarted();await firstResponse;}
+   active--;finalMarker=args.arguments.snapshot.marker;
    return {features:[],resolution:{states:{}}};
   }}});
-  void f.ready();await new Promise(resolve=>setTimeout(resolve,20));
+  void f.ready();await started;
   for(let marker=1;marker<=40;marker++){snapshot={...snapshot,marker};void f.refresh();}
-  await f.settle();return {calls,maxActive,finalMarker};
+  finishFirst();await f.settle();return {calls,maxActive,finalMarker};
  });
  assert.equal(requests.maxActive,1);assert.equal(requests.finalMarker,40);assert.equal(requests.calls,2);
  console.log(JSON.stringify({ok:true,before,after,redraws:80,requests}));

@@ -43,9 +43,9 @@ try {
   }
   const testDirectory = fileURLToPath(new URL('./', import.meta.url));
   const arguments_ = process.argv.slice(2);
-  const selected = arguments_.filter(name => name.endsWith('.test.mjs'));
+  const selected = arguments_.filter(name => name.endsWith('.mjs'));
   const tests = selected.length ? selected : readdirSync(testDirectory).filter(name => name.endsWith('.test.mjs')).sort();
-  const options = arguments_.filter(name => !name.endsWith('.test.mjs'));
+  const options = arguments_.filter(name => !name.endsWith('.mjs'));
   const result = spawnSync(process.execPath, ['--test', ...options, ...tests.map(name => join(testDirectory, name))], {
     env, stdio: 'inherit',
   });
