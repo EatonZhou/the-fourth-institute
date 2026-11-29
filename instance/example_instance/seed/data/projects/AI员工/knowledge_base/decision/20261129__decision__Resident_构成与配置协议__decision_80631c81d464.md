@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 5
+  number: 6
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T21:08:36Z"
+  updated_at: "2026-11-29T03:16:48Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -109,6 +109,8 @@ links:
 Skill 和知识库是项目内所有 Resident 共享的资源，不属于某个 Resident 的记忆，不在本协议范围内；一个 Resident 选用哪些 Skill 是它的能力配置（第一节“能力”）。黑板和共享状态是 Lineage 层面的对象，由连线接入 Resident（例如黑板通过 `attach` 连线，共享状态通过事件源和 Effect），不是 Resident 的配置或记忆，不在本协议范围内；见 decision_ed2c1ed5c245 和 decision_71ba0494b93e。
 
 工作摘要只有一份权威数据（时间分层），对外的当前视图由它投影得到，不另存第二份；覆盖轮次只有一处计数。
+
+摘要漏写提醒以 Resident 与最早未覆盖的已完成输入确定稳定消息 ID。返回可投递提醒前，摘要 owner 经对话 owner 读取该 ID 在 Mailbox、对话轨迹及已消费群组中的受理事实；已存在同一摘要提醒时不再生成正文，无论是否仍挂起，均不因模板修订或再次检查创建替代 ID。抑制重复提醒不改变缺口、摘要或覆盖记录。同 ID 的其他业务、缺失受理正文或读取失败必须显式报错，不视为从未投递；消息不可变身份校验保持。
 
 ## 六、与现有设计的关系
 

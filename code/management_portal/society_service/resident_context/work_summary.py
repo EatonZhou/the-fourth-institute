@@ -138,8 +138,25 @@ def _work_summary_reminder(record: dict, resident_id: str, missing_ids: list[str
     if not completed:
         return None
     _, oldest_id = min(completed)
+    message_id = derived_message_identity(REMINDER_REF, resident_id, oldest_id)
+    key = (resident_id, message_id)
+    accepted = repo.messages.stored_messages_many([key]).get(key)
+    if accepted is not None:
+        # The trace, Mailbox or consumed group is the acceptance authority.
+        # A delivered info is no longer held, but its ID still belongs to that
+        # immutable message. Template updates must not rebuild its old body.
+        if (accepted.get("message_id") != message_id or accepted.get("role") != "user"
+                or accepted.get("business_ref") != REMINDER_REF
+                or not isinstance(accepted.get("content_parts"), list) or not accepted["content_parts"]):
+            from ..resident_message_contract import MessageIdentityConflict
+            raise MessageIdentityConflict(f"Summary reminder identity has conflicting acceptance: {message_id}")
+        return None
+    if repo.input_statuses_by_id([key]).get(key) is not None:
+        # Missing content is not proof that this ID has never been accepted.
+        from ..resident_message_contract import MessageIdentityConflict
+        raise MessageIdentityConflict(f"Summary reminder acceptance content is unavailable: {message_id}")
     return {
-        "message_id": derived_message_identity(REMINDER_REF, resident_id, oldest_id),
+        "message_id": message_id,
         "content_parts": [{"type": "text", "text": REMINDER}],
     }
 
