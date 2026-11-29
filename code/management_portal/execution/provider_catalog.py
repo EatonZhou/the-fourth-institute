@@ -19,6 +19,7 @@ from .harness_capabilities import (
     ERROR_CONTINUATION,
     INPUT_IMAGE_DETAIL,
     NATIVE_IMAGE_INPUT,
+    NATIVE_MCP,
     NATIVE_TOOL_EVENTS,
     PORTAL_TOOLS,
     SUBAGENT_EVENTS,
@@ -379,7 +380,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       },
                       # Codex subagents stay off until a Resident turns them on.
                       # A subagent runs in a thread of its own, whose turn is interrupted alone.
-                      harness=frozenset({CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD,
+                      harness=frozenset({NATIVE_MCP, CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD,
                                          ERROR_CONTINUATION, INPUT_IMAGE_DETAIL, TURN_REASONING_EFFORT,
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP})),
         AgentProvider("claude", "Claude Code", frozenset({"turn", "fork", "compact", "release"}),
@@ -390,7 +391,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       active_turn_input=True,
                       # The daemon keeps the turn across Worker connections (``turn_reattach``).
                       handover_keeps_turn=True,
-                      harness=frozenset({CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD, ERROR_CONTINUATION,
+                      harness=frozenset({NATIVE_MCP, CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD, ERROR_CONTINUATION,
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP}),
                       subagents_by_default=True, upstream="anthropic", api_protocol="anthropic_messages", api_protocol_conversion=True,
                       system_instructions_place="系统提示，每次进程启动都带；关闭以外的时机效果相同",
@@ -434,7 +435,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       # The bridge keeps the turn across Worker connections.
                       handover_keeps_turn=True,
                       # A subagent is an agent of its own, which the bridge cancels alone.
-                      harness=frozenset({CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD, ERROR_CONTINUATION,
+                      harness=frozenset({NATIVE_MCP, CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD, ERROR_CONTINUATION,
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP}),
                       subagents_by_default=True, upstream="deepseek", api_protocol="anthropic_messages",
                       credential_paths_provider="management_portal.dsh_client.credential_paths",
@@ -450,7 +451,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       # The bridge keeps the turn across Worker connections.
                       handover_keeps_turn=True,
                       # A subagent runs in a child session, which the bridge aborts alone.
-                      harness=frozenset({CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, ERROR_CONTINUATION, SUBAGENTS, SUBAGENT_EVENTS,
+                      harness=frozenset({NATIVE_MCP, CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, ERROR_CONTINUATION, SUBAGENTS, SUBAGENT_EVENTS,
                                          SUBAGENT_STOP}),
                       subagents_by_default=True, upstream="opencode",
                       system_instructions_place="每轮消息的 system 字段（OpenCode 只让它作用于这一轮）",

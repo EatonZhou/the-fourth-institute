@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 23
+  number: 24
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T06:58:02Z"
+  updated_at: "2026-11-29T19:20:22Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -60,7 +60,7 @@ links:
 ### 工具资源的内容
 
 - **所有工具都有：** `name`、`title`、`description`、`usage`，可选 `mount`。`name` 在一个部署里唯一，内置工具的 `name` 是模块名。
-- **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `name`、`title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式合计不超过 256 KiB。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
+- **登记：** `RegisterResource`，`resource_type` 为 `tool`，`fields` 给出 `name`、`title`、`description`、`usage` 和可选的 `mount`；`GetResourceType("tool").contracts` 给出字段契约。修改用 `UpdateResource`，撤销用 `UnregisterResource`。修改按字段合并，省略的字段保持不变，`mount: null` 移除挂载；合并后的说明与使用方式按 UTF-8 编码合计不超过 256 KiB。修改可携带读取时的 `expected_version`，版本过期时拒绝，不覆盖其他修改。
 - **挂载内容有明确的传递形式。** 内置接入为 `{type: "builtin", name: "实际模块名"}`；MCP 挂载为 `{type: "mcp", connection: <连接文档>}`。没有挂载时省略 `mount`。
 - **`mount` 的校验由对应适配器负责。** `builtin` 的 `name` 必须是 Portal 实际提供的模块名；`mcp` 的连接按连接文档的格式校验（文档里没有协议版本字段，可选 `startup_timeout_seconds`、`tool_timeout_seconds` 与 stdio 的 `cwd`），只校验形状：`stdio` 给出命令，`streamable_http` 给出 URL，地址中不带凭据与查询，`env` 与请求头的取值只写成对凭据资源的引用，超时大于 0；命令是否绝对路径、HTTP 还是 HTTPS 都不限制，由后端按自己的规则运行。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `builtin`，其 `name`（模块名）、说明和使用方式由代码声明；使用方式只写这个模块的整体用法，各项能力的参数 schema 来自能力声明，不重复写进使用方式。用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
@@ -79,7 +79,7 @@ links:
 
 - **`capability_config` 的 `tools` 分组用工具 ID 作引用。** 保存时校验引用的工具存在、不重复；每个选择项由 `ref`（工具 ID）、`enabled`、`required` 组成，内置工具再带 `capabilities`（选中的能力名称）：省略或 `[]` 表示没有选择任何能力，不解释为全部；工具分栏默认勾选全部能力，保存时写成明确的名称列表。MCP 工具的选择项没有 `capabilities`，选中即整个服务器。原来的 `mcp` 分组并入 `tools` 分组，`skills` 分组不变。
 - **选中的每个工具，Portal 把它的名称、说明和使用方式放进上下文，**让模型知道它的存在和用法；带 `mount` 的工具再按接入方式到达模型：内置工具的每个被选中的能力是一个函数，函数名为 `<工具名>__<能力名>`，没有被选中的能力不挂载；MCP 工具由 Portal 投影成后端的原生 MCP 配置，后端自己连接和调用（decision_21c09c81ae3e）。没有 `mount` 的工具，Portal 不执行它。
-- **上下文按会话回执送达（decision_21c09c81ae3e）：**每个工具的定义有指纹，首次或指纹变化的定义以 `<resident-tool-definitions>` 块随用户消息送达，不再选中的工具列在 `removed_tool_refs` 里，内容没有变化的不重复送达；这一路径独立于 Prompt 注入的六个类别（decision_c616d197abbb）。单个工具的说明与使用方式合计不超过 256 KiB（只防存储失控），分栏显示估算大小作提示，不因篇幅拒绝。工具内容修改后，已有会话不重建：新内容在下一次送达时生效。会话工具固定的 Provider 上，内置函数列表的变化在新会话里才生效（decision_21c09c81ae3e）。
+- **上下文按会话回执送达（decision_21c09c81ae3e）：**每个工具的定义有指纹，首次或指纹变化的定义以 `<resident-tool-definitions>` 块随用户消息送达，不再选中的工具列在 `removed_tool_refs` 里，内容没有变化的不重复送达；这一路径独立于 Prompt 注入的六个类别（decision_c616d197abbb）。单个工具的说明与使用方式按 UTF-8 编码合计不超过 256 KiB（只防存储失控），分栏显示估算大小作提示，不因篇幅拒绝。工具内容修改后，已有会话不重建：新内容在下一次送达时生效。会话工具固定的 Provider 上，内置函数列表的变化在新会话里才生效（decision_21c09c81ae3e）。
 - **`mount` 在 Provider 的 Adapter 具备对应能力时生效（decision_5c62deb8253a）：** `builtin` 需要 `portal_tools`，`mcp` 需要 `native_mcp`。不具备时工具降级为说明性：说明和使用方式照常进入上下文，装配记录注明未能挂载。
 - **Harness 插件自己提供给模型的函数**（搜索与读取资源、读取卸载的结果、Jev 决策、读取会话环境）由 Harness 配置控制，不是 `tool` 资源，也不出现在“工具”分栏里。
 - **`hatg_instruction` 对每个 Resident 始终提供。** 它有自己的工具资源，在 Resident 的“工具”分栏里显示为“始终提供”，不能取消，也不出现在 `capability_config` 中。

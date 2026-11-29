@@ -1,4 +1,7 @@
-"""Tool prompt and delivery consume structure rather than descriptive tags."""
+"""Tool prompt and delivery consume structure rather than descriptive tags.
+
+:module: resident.identity
+"""
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -11,16 +14,16 @@ from management_portal.execution.session_manager import RuntimeSession
 
 @pytest.mark.parametrize('tag', [None, 'unrelated-format.v999', 77])
 def test_tool_prompt_and_delivery_use_content_without_matching_format_tag(tag):
-    doc = {'resource_id': 'tool_111111111111', 'title': 'Lookup',
+    doc = {'name': 'lookup', 'resource_id': 'tool_111111111111', 'title': 'Lookup',
            'description': 'Read records', 'usage': 'Use lookup'}
-    assembly = {'tool_definitions': [doc], 'observations': [], 'tools': [
+    assembly = {'tool_definitions': {doc['resource_id']: resident_capability_assembly.digest(doc)}, 'observations': [], 'tools': [
         {'ref': doc['resource_id'], 'alias': 'lookup', 'expose_schema': True}]}
     if tag is not None:
         assembly['schema'] = tag
     request = SimpleNamespace(metadata={'resident_id': 'resident_111111111111'},
         provider='codex', operation='turn', runtime_options={'resident_assembly': assembly})
     call = BackendInvocation(request, RuntimeSession('stateless', '', '', True),
-                             'Question', '', False, True)
+                             'Question', '', False, True, resident_tool_definitions=(doc,))
     rendered, receipt = resident_tool_prompt.attach(call)
     assert 'Read records' in rendered.user_prompt and receipt
     events = []

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .codex_app_server_host import connect_transport
+from .codex_app_server_mcp import echoes_mcp_credential
 from .codex_app_server_protocol import (
     CodexAppServerError,
     CodexAppServerUnavailable,
@@ -209,6 +210,8 @@ class CodexRpcConnection:
                         f"Codex app-server {method} timed out"
                     )
             if pending.error:
+                if echoes_mcp_credential((params or {}).get("config"), pending.error):
+                    raise CodexAppServerError("Codex rejected the native MCP configuration") from None
                 thread_id = str((params or {}).get("threadId") or "")
                 if thread_id and str(pending.error) in {
                     f"Codex app-server request failed: thread not found: {thread_id}",

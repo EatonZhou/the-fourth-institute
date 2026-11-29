@@ -2,6 +2,11 @@
   "use strict";
 
   const t = value => window.PortalI18n.t(value);
+  const definitionLimit = 256 * 1024;
+  const encoder = new TextEncoder();
+  const definitionBytes = (description, usage) =>
+    encoder.encode(description || "").length + encoder.encode(usage || "").length;
+  const estimate = bytes => window.PortalI18n.text`说明和使用方式约 ${(bytes / 1024).toFixed(1)} KiB`;
   const create = (tag, text, className) => {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
@@ -23,6 +28,7 @@
   }
   function select(parent, label, values, value) {
     const input = field(parent, label, "", "select");
+    input.setAttribute("aria-label", t(label));
     for (const [key, title] of values) {
       const option = create("option", t(title));
       option.value = key;
@@ -101,49 +107,48 @@
         } finally { confirmDelete = false; }
       }));
       summary.append(identifier, actions);
+      if (document.name) {
+        const name = create("div", undefined, "toolDetailIdentity");
+        name.append(create("span", t("工具名"), "toolDetailLabel"), create("code", document.name));
+        summary.append(name);
+      }
       body.replaceChildren(summary, receipt,
         detailSection("说明", create("p", document.description || t("未填写"), "toolDetailProse")),
-        usageSection(document));
+        detailSection("使用方式", create("p", document.usage || t("未填写"), "toolDetailProse")),
+        create("small", estimate(definitionBytes(document.description, document.usage)), "toolDetailLabel"));
       const mount = document.mount;
       const transport = mount?.connection?.transport;
       const mounting = create("div", undefined, "toolMountSummary");
-      mounting.append(create("span", mount?.type === "portal" ? "Portal" : mount?.type === "mcp" ? "MCP" : t("未挂载"), "toolDetailBadge"));
-      if (mount?.type === "portal") mounting.append(create("code", mount.name));
+      mounting.append(create("span", mount?.type === "builtin" ? "Portal" : mount?.type === "mcp" ? "MCP" : t("未挂载"), "toolDetailBadge"));
+      if (mount?.type === "builtin") mounting.append(create("code", mount.name));
       if (transport) {
         mounting.append(create("span", transport.type, "toolDetailBadge"),
           create("code", transport.command || transport.url));
+        const connection = mount.connection;
+        if (transport.cwd) mounting.append(create("code", transport.cwd));
+        if (connection.startup_timeout_seconds != null) {
+          mounting.append(create("span", window.PortalI18n.text`启动超时：${connection.startup_timeout_seconds} 秒`));
+        }
+        if (connection.tool_timeout_seconds != null) {
+          mounting.append(create("span", window.PortalI18n.text`调用超时：${connection.tool_timeout_seconds} 秒`));
+        }
         const names = Object.keys(transport.env || transport.headers || {});
         if (names.length) {
           mounting.append(create("p", window.PortalI18n.text`凭据引用名称：${names.join("、")}`, "toolDetailLabel"));
         }
       }
-      body.append(detailSection("挂载", mounting));
+      body.append(detailSection("接入方式", mounting));
+      if (mount?.type === "builtin" && document.capabilities?.length) {
+        const list = create("ul");
+        for (const capability of document.capabilities) list.append(create("li", capability));
+        body.append(detailSection("能力", list));
+      }
     }
 
     function detailSection(label, ...content) {
       const section = create("section", undefined, "toolDetailSection");
       section.append(create("h3", t(label)), ...content);
       return section;
-    }
-
-    function usageSection(document) {
-      const usage = document.usage || t("未填写");
-      if (document.tool_key) {
-        const newline = usage.indexOf("\n");
-        if (newline >= 0) {
-          try {
-            const schema = JSON.parse(usage.slice(newline + 1));
-            if (schema && typeof schema === "object" && !Array.isArray(schema)) {
-              const code = create("pre");
-              code.append(create("code", JSON.stringify(schema, null, 2)));
-              return detailSection("使用方式", create("p", usage.slice(0, newline)), code);
-            }
-          } catch (error) {
-            if (!(error instanceof SyntaxError)) throw error;
-          }
-        }
-      }
-      return detailSection("使用方式", create("p", usage, "toolDetailProse"));
     }
 
     function credentialEditor(parent, refs) {
@@ -202,17 +207,36 @@
       const transport = connection?.transport;
       const title = field(form, "名称", original?.title);
       title.required = true;
+      const name = field(form, "工具名", original?.name);
+      name.maxLength = 20;
+      name.pattern = "[A-Za-z0-9_]{1,20}";
+      name.autocomplete = "off";
       const description = field(form, "说明", original?.description, "textarea");
       const usage = field(form, "使用方式", original?.usage, "textarea");
-      const kind = select(form, "挂载", [["", "仅说明"], ["mcp", "MCP"]], connection ? "mcp" : "");
+      const size = status();
+      const updateSize = () => {
+        const bytes = definitionBytes(description.value, usage.value);
+        size.textContent = bytes > definitionLimit
+          ? t("说明和使用方式合计不得超过 256 KiB。") : estimate(bytes);
+      };
+      description.addEventListener("input", updateSize);
+      usage.addEventListener("input", updateSize);
+      form.append(size);
+      updateSize();
+      const kind = select(form, "接入方式", [["", "仅说明"], ["mcp", "MCP"]], connection ? "mcp" : "");
       const connectionFields = create("fieldset", undefined, "toolEditorConnection");
       const protocol = select(connectionFields, "传输类型", [["stdio", "stdio"], ["streamable_http", "streamable_http"]], transport?.type || "stdio");
-      const timeout = field(connectionFields, "超时秒数", connection?.timeout_seconds ?? 30);
-      timeout.type = "number"; timeout.min = "0.05"; timeout.max = "120"; timeout.step = "any";
+      const startup = field(connectionFields, "启动超时（秒，可选）", connection?.startup_timeout_seconds);
+      const timeout = field(connectionFields, "调用超时（秒，可选）", connection?.tool_timeout_seconds);
+      for (const input of [startup, timeout]) {
+        input.type = "number";
+        input.min = "0";
+        input.step = "any";
+      }
       const stdio = create("fieldset");
-      const command = field(stdio, "可执行文件路径", transport?.command);
+      const command = field(stdio, "启动命令", transport?.command);
       const args = field(stdio, "参数（每行一项）", transport?.args?.join("\n"), "textarea");
-      const allow = field(stdio, "允许继承的环境变量（每行一项）", transport?.env_allowlist?.join("\n"), "textarea");
+      const cwd = field(stdio, "工作目录（可选）", transport?.cwd);
       const env = credentialEditor(stdio, transport?.env);
       const http = create("fieldset");
       const url = field(http, "服务器 URL", transport?.url);
@@ -221,6 +245,7 @@
       form.append(connectionFields);
       function update() {
         connectionFields.hidden = kind.value !== "mcp";
+        name.required = !connectionFields.hidden || Boolean(original?.name);
         connectionFields.disabled = connectionFields.hidden;
         stdio.hidden = protocol.value !== "stdio"; stdio.disabled = stdio.hidden;
         http.hidden = !stdio.hidden; http.disabled = http.hidden;
@@ -240,18 +265,16 @@
       heading.textContent = t(original ? "编辑工具" : "登记工具");
       const lines = value => value ? value.split("\n") : [];
       function readMount() {
-        if (kind.value === "mcp") {
-          const stdioSelected = protocol.value === "stdio";
-          return {type: "mcp", connection: {
-            schema: "tfi.mcp-connection.v1",
-            protocol_version: "2025-06-18",
-            timeout_seconds: Number(timeout.value),
-            transport: stdioSelected
-              ? {type: "stdio", command: command.value.trim(), args: lines(args.value), env_allowlist: lines(allow.value), env: env.values()}
-              : {type: "streamable_http", url: url.value.trim(), headers: headers.values()},
-          }};
-        }
-        return null;
+        if (kind.value !== "mcp") return null;
+        const stdioSelected = protocol.value === "stdio";
+        return {type: "mcp", connection: {
+          ...(startup.value ? {startup_timeout_seconds: startup.valueAsNumber} : {}),
+          ...(timeout.value ? {tool_timeout_seconds: timeout.valueAsNumber} : {}),
+          transport: stdioSelected
+            ? {type: "stdio", command: command.value.trim(), args: lines(args.value),
+              ...(cwd.value.trim() ? {cwd: cwd.value.trim()} : {}), env: env.values()}
+            : {type: "streamable_http", url: url.value.trim(), headers: headers.values()},
+        }};
       }
       const initialMount = JSON.stringify(readMount());
       // Reuse the key when retrying identical arguments after a transport failure.
@@ -263,10 +286,14 @@
         try {
           const fields = {title: title.value.trim(), description: description.value, usage: usage.value};
           if (!fields.title) throw new Error(t("请输入工具名称。"));
-          if ([...fields.description, ...fields.usage].length > 16000) {
-            throw new Error(t("说明和使用方式合计不得超过 16000 字符。"));
+          if (definitionBytes(fields.description, fields.usage) > definitionLimit) {
+            throw new Error(t("说明和使用方式合计不得超过 256 KiB。"));
           }
+          if (name.value) fields.name = name.value;
           const mount = readMount();
+          if (mount && [startup, timeout].some(input => input.value && !(input.valueAsNumber > 0))) {
+            throw new Error(t("超时必须大于 0。"));
+          }
           if (original ? JSON.stringify(mount) !== initialMount : mount) fields.mount = mount;
           const arguments_ = original ? {
             resource_id: original.resource_id,

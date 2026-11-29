@@ -1,0 +1,102 @@
+--- a/node_modules/@modelcontextprotocol/client/dist/index.mjs
++++ b/node_modules/@modelcontextprotocol/client/dist/index.mjs
+@@ -2870,61 +2870,41 @@
+ 	return typeof params === "object" && params !== null && typeof params.command === "string" ? params : void 0;
+ }
+ /**
+-* stdio era negotiation on a DISPOSABLE SIBLING: stdio servers built on SDKs
+-* that terminate on any pre-`initialize` request exit when the probe arrives,
+-* so the probe must not spend the caller's one process life. `server/discover`
+-* runs on a short-lived sibling spawned from the same parameters; the caller's
+-* transport starts exactly once, after the era is known. The sibling is
+-* invisible infrastructure: its stderr is discarded, and it is reaped before
+-* this resolves (signal escalation awaiting process exit — a helper holding
+-* its pipes never blocks disposal). A caller `close()` on the session
+-* transport during the probe aborts the connect with the typed negotiation
+-* error, and the session transport is never started.
+-*/
+-async function negotiateStdioViaSibling(negotiation, sessionTransport, params, deps) {
+-	const SiblingTransport = sessionTransport.constructor;
+-	const sibling = new SiblingTransport({
+-		...params,
+-		stderr: "ignore"
+-	});
+-	const originalClose = sessionTransport.close;
++* Probe the session pipe once. A legacy peer that exits on server/discover
++* needs a fresh pipe for initialize. A peer that answered can continue on
++* the same pipe, with the time remaining in the original startup budget.
++*/
++async function negotiateStdio(negotiation, transport, deps) {
++	const start = transport.start;
++	const close = transport.close;
++	const onclose = transport.onclose;
++	let peerClosed = false;
+ 	let callerClosed = false;
+-	let signalClosed;
+-	const closedSignal = new Promise((_, reject) => {
+-		signalClosed = () => reject(callerCloseAbortError());
+-	});
+-	sessionTransport.close = async function() {
++	let restartForInitialize = false;
++	transport.onclose = () => { peerClosed = true; };
++	transport.close = function() {
+ 		callerClosed = true;
+-		signalClosed?.();
+-		return originalClose.call(sessionTransport);
++		return close.call(this);
+ 	};
+-	let result;
+ 	try {
+-		const negotiated = negotiateEra(negotiation, {
+-			...deps,
+-			transport: sibling,
+-			transportKind: "stdio",
+-			disposableProbe: true
++		const result = await negotiateEra(negotiation, {
++			...deps, transport, transportKind: "stdio", disposableProbe: true
+ 		});
+-		negotiated.catch(() => {});
+-		result = await Promise.race([negotiated, closedSignal]);
++		if (callerClosed) throw new SdkError(SdkErrorCode.EraNegotiationFailed, "Connection closed during negotiation");
++		if (peerClosed) {
++			if (result.era !== "legacy") throw new SdkError(SdkErrorCode.EraNegotiationFailed, "Peer closed during negotiation");
++			// The next start must open a clean pipe for the legacy handshake.
++			transport.start = start;
++			transport._readBuffer.clear();
++			restartForInitialize = true;
++		}
++		return result;
+ 	} finally {
+-		await disposeSibling(sibling);
+-		sessionTransport.close = originalClose;
+-	}
+-	if (callerClosed) throw callerCloseAbortError();
+-	return result;
+-}
+-/** The typed abort for a caller `close()` landing while the sibling probes. */
+-function callerCloseAbortError() {
+-	return new SdkError(SdkErrorCode.EraNegotiationFailed, "Version negotiation failed: the transport was closed during the server/discover probe");
+-}
+-/** Reap a probe sibling — best-effort; a sibling that cannot be reaped must not turn a settled verdict into an error. */
+-async function disposeSibling(sibling) {
+-	try {
+-		const dispose = sibling._dispose;
+-		await (typeof dispose === "function" ? dispose.call(sibling) : sibling.close());
+-	} catch {}
++		disarmSpentCloseGuard(transport);
++		transport.onclose = onclose;
++		transport.close = close;
++		if (peerClosed && !restartForInitialize) onclose?.();
++	}
+ }
+ 
+ //#endregion
+@@ -3387,7 +3367,7 @@
+ 				...baseDeps,
+ 				transport,
+ 				transportKind
+-			}) : await negotiateStdioViaSibling(negotiation, transport, stdioParams, baseDeps);
++			}) : await negotiateStdio(negotiation, transport, baseDeps);
+ 		} catch (error) {
+ 			await transport.close().catch(() => {});
+ 			disarmSpentCloseGuard(transport);

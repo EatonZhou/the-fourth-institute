@@ -83,6 +83,13 @@ def test_real_cli_converts_every_installed_legacy_operation(tmp_path):
                 "mount": {"type": "portal", "name": operation}, "title": operation, "description": "",
                 "usage": "", "created_at": "then", "version": 1})
 
+    mcp_id = "tool_abcdef012345"
+    with registry.writer("tool") as writer:
+        writer.put("tool", mcp_id, {"resource_id": mcp_id, "resource_type": "tool", "name": "native",
+            "title": "native", "description": "", "usage": "", "created_at": "original", "version": 1,
+            "mount": {"type": "mcp", "connection": {"protocol_version": "old", "timeout_seconds": 240,
+                "transport": {"type": "stdio", "command": "npx", "env_allowlist": ["PATH"]}}}})
+
     def cli(mode):
         result = subprocess.run([sys.executable, "-m", "scripts.migrate_builtin_tools", mode],
                                 cwd=Path(__file__).resolve().parents[2], text=True, capture_output=True, check=True)
@@ -94,6 +101,12 @@ def test_real_cli_converts_every_installed_legacy_operation(tmp_path):
     assert cli("--apply") == dict(preview, mode="apply")
     assert cli("--preflight") == dict(mode="preflight", resource_updates=0, retired_tools=0, resident_updates=0)
     records = tool_store.list_tools()
-    assert {r["name"] for r in records} == {"paper", "pulse", "telepus", "hatg_instruction"}
-    assert {op for r in records if r["name"] != "hatg_instruction"
+    assert {r["name"] for r in records} == {"paper", "pulse", "telepus", "hatg_instruction", "native"}
+    assert {op for r in records if r["name"] not in {"hatg_instruction", "native"}
             for op in r["capabilities"]} == set(tool_migration.OLD_OPERATIONS.values())
+
+    migrated = tool_store.get_tool(mcp_id)
+    assert migrated["mount"]["connection"] == {"tool_timeout_seconds": 240,
+        "transport": {"type": "stdio", "command": "npx"}}
+    assert migrated["version"] == 2
+    assert registry.documents("tool_versions")[mcp_id + ":2"]["actor"] == "system:migration"

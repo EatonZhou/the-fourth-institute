@@ -2,6 +2,8 @@
 from management_portal.tool_mounts import validate_mount, valid_tool_name
 from .errors import ResourceOperationError
 
+MAX_TOOL_TEXT_BYTES = 256 * 1024
+
 _PROPERTIES = {
     "name": {"type": "string", "pattern": "^(?!.*__)[A-Za-z0-9_]{1,20}$", "description": "部署内唯一的工具名。带挂载时必填，系统名和内置模块名保留。"},
     "title": {"type": "string", "pattern": r"\S", "description": "工具名称。"},
@@ -13,7 +15,7 @@ _PROPERTIES = {
                   {"type": "object", "required": ["type", "name"], "additionalProperties": False,
                    "properties": {"type": {"const": "builtin", "description": "Portal 函数挂载。"}, "name": {"type": "string", "description": "内置模块名。"}}},
                   {"type": "object", "required": ["type", "connection"], "additionalProperties": False,
-                   "properties": {"type": {"const": "mcp", "description": "MCP 服务器挂载。"}, "connection": {"type": "object", "description": "MCP 连接文档；包含 transport 与 protocol_version。"}}},
+                   "properties": {"type": {"const": "mcp", "description": "MCP 服务器挂载。"}, "connection": {"type": "object", "description": "原生 MCP 连接文档：transport；可选正数 tool_timeout_seconds/startup_timeout_seconds；stdio 可带 cwd；环境变量与请求头仅保存凭据引用。"}}},
               ]},
 }
 REGISTER_CONTRACT = {
@@ -36,6 +38,8 @@ def normalize_fields(fields, *, builtin=False):
     from .mutation_contracts import validate_mutation_payload
     validate_mutation_payload(REGISTER_CONTRACT, fields, resource_type="tool", operation="register")
     result = {key: fields[key] for key in ("title", "description", "usage")}
+    if sum(len(result[key].encode("utf-8")) for key in ("description", "usage")) > MAX_TOOL_TEXT_BYTES:
+        raise ResourceOperationError("invalid_argument", "工具说明与使用方式合计不得超过 256 KiB")
     result["title"] = result["title"].strip()
     mount = validate_mount(fields.get("mount"))
     if mount is not None or "name" in fields:

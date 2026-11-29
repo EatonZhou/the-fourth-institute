@@ -5,8 +5,7 @@ This module performs no network requests and never reads credential content.
 from __future__ import annotations
 
 import copy
-import ipaddress
-import os
+import math
 import re
 from urllib.parse import urlsplit
 
@@ -16,12 +15,9 @@ class MountValidationError(ValueError):
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
-_RESERVED_HEADERS = {"host", "content-length", "connection", "transfer-encoding", "accept",
-                     "content-type", "mcp-session-id", "mcp-protocol-version", "origin"}
+def _text(value):
+    return isinstance(value, str) and bool(value) and not any(ord(c) < 32 for c in value)
 
-
-def _text(value, max_length=4096):
-    return isinstance(value, str) and bool(value) and len(value) <= max_length and not any(ord(c) < 32 for c in value)
 
 def _keys(value, allowed, required=()):
     if not isinstance(value, dict) or set(value) - set(allowed) or not set(required) <= set(value):
@@ -29,32 +25,33 @@ def _keys(value, allowed, required=()):
 
 def _ref(value):
     _keys(value, {"ref"}, {"ref"})
-    if not _text(value["ref"], 512):
+    if not _text(value["ref"]):
         raise MountValidationError("invalid_connection")
 
 def validate_mcp_connection(document):
     doc = copy.deepcopy(document)
-    _keys(doc, {"schema", "protocol_version", "timeout_seconds", "transport"},
+    _keys(doc, {"schema", "tool_timeout_seconds", "startup_timeout_seconds", "transport"},
           {"transport"})
-    timeout = doc.setdefault("timeout_seconds", 30)
-    if type(timeout) not in (float, int) or not 0.05 <= timeout <= 120:
-        raise MountValidationError("invalid_connection")
+    for field in ("tool_timeout_seconds", "startup_timeout_seconds"):
+        if field in doc:
+            timeout = doc[field]
+            if type(timeout) not in (float, int) or (isinstance(timeout, float) and not math.isfinite(timeout)) or timeout <= 0:
+                raise MountValidationError("invalid_connection")
     transport = doc["transport"]
     if not isinstance(transport, dict):
         raise MountValidationError("invalid_connection")
     if transport.get("type") == "stdio":
-        _keys(transport, {"type", "command", "args", "env_allowlist", "env"}, {"type", "command"})
+        _keys(transport, {"type", "command", "args", "env", "cwd"}, {"type", "command"})
         command = transport["command"]
-        if not _text(command) or not os.path.isabs(command):
+        if not _text(command):
             raise MountValidationError("invalid_connection")
         args = transport.get("args", [])
-        allowlist = transport.get("env_allowlist", [])
-        if not isinstance(args, list) or len(args) > 128 or any(not isinstance(a, str) or "\0" in a for a in args):
+        if not isinstance(args, list) or any(not isinstance(a, str) or "\0" in a for a in args):
             raise MountValidationError("invalid_connection")
-        if not isinstance(allowlist, list) or any(not isinstance(k, str) or not _NAME.fullmatch(k) for k in allowlist):
+        if "cwd" in transport and not _text(transport["cwd"]):
             raise MountValidationError("invalid_connection")
         refs = transport.get("env", {})
-        if not isinstance(refs, dict) or any(not _NAME.fullmatch(k) for k in refs):
+        if not isinstance(refs, dict) or any(not isinstance(k, str) or not _NAME.fullmatch(k) for k in refs):
             raise MountValidationError("invalid_connection")
     elif transport.get("type") == "streamable_http":
         _keys(transport, {"type", "url", "headers"}, {"type", "url"})
@@ -62,20 +59,15 @@ def validate_mcp_connection(document):
             raise MountValidationError("invalid_connection")
         try:
             url = urlsplit(transport["url"])
-            loopback = url.hostname == "localhost"
-            if not loopback:
-                try:
-                    loopback = ipaddress.ip_address(url.hostname or "").is_loopback
-                except ValueError:
-                    pass
-            if not url.hostname or url.username or url.password or url.query or url.fragment or (
-                    url.scheme != "https" and not (url.scheme == "http" and loopback)):
+            if (not url.hostname or url.username is not None or url.password is not None
+                    or "?" in transport["url"] or "#" in transport["url"]
+                    or url.scheme not in {"http", "https"}):
                 raise ValueError()
             _ = url.port
         except ValueError:
             raise MountValidationError("invalid_connection") from None
         refs = transport.get("headers", {})
-        if (not isinstance(refs, dict) or any(not _HEADER.fullmatch(k) or k.lower() in _RESERVED_HEADERS for k in refs)
+        if (not isinstance(refs, dict) or any(not isinstance(k, str) or not _HEADER.fullmatch(k) for k in refs)
                 or len({k.lower() for k in refs}) != len(refs)):
             raise MountValidationError("invalid_connection")
     else:

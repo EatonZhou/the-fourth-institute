@@ -85,6 +85,17 @@ class SchedulerViews:
             "scheduler": scheduler_state,
         }
 
+    def tool_observations(self, execution_id: str, resident_id: str) -> list[dict]:
+        from .mcp_observations import observation
+        with self.changes.connect() as connection:
+            row = connection.execute(
+                "SELECT checkpoint_json::jsonb #> '{capability_assembly,observations}' AS observations "
+                "FROM executions WHERE execution_id=%s AND request_json::jsonb->>'agent_id'=%s",
+                (execution_id, resident_id),
+            ).fetchone()
+        observations = row["observations"] if row is not None else None
+        return [safe for item in observations or [] if (safe := observation(item))]
+
     def input_diagnostics(self, execution_id: str, *, resident_id: str) -> dict[str, Any] | None:
         """Lifecycle facts only, after the RPC has authorized the admitted input."""
         with self.changes.connect() as connection:

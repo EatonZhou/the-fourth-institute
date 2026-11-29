@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 10
+  number: 12
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T08:42:35Z"
+  updated_at: "2026-11-29T19:31:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -58,11 +58,11 @@ links:
 
 ### 第三方 MCP 的原生投影
 
-- **投影内容。**解析在 Worker 一侧的适配器完成：Worker 以 Resident 身份读取凭据引用，把解析后的描述交给后端；Claude 经已有的本地 IPC 请求参数交给 Claude 守护进程（与 `resident_environment` 同一路径），Codex 与 OpenCode 的适配器本来就在 Worker 一侧。连接文档给出命令（绝对路径、参数、环境变量与凭据引用，可选 `cwd`）或 HTTP 地址（请求头与凭据引用）。装配时 Portal 以 Resident 的身份读取凭据引用，得到解析后的值，生成各后端的原生配置，服务器名取工具名。
+- **投影内容。**解析在 Worker 一侧的适配器完成：Worker 以 Resident 身份读取凭据引用，把解析后的描述交给后端；Claude 经已有的本地 IPC 请求参数交给 Claude 守护进程（与 `resident_environment` 同一路径），Codex 与 OpenCode 的适配器本来就在 Worker 一侧。连接文档给出命令（命令名或绝对路径、参数、环境变量与凭据引用，可选 `cwd`）或 HTTP 地址（请求头与凭据引用）。装配时 Portal 以 Resident 的身份读取凭据引用，得到解析后的值，生成各后端的原生配置，服务器名取工具名。
 - **选择粒度。**第三方 MCP 工具按整个服务器选择：选中就是该服务器的全部工具对模型可用，模型看到的是后端的原生名字。Portal 不连接服务器，也不保存它的能力列表；Resident 选择项里 `capabilities` 只用于内置工具。
 - **Claude Code。**加入 `ClaudeAgentOptions.mcp_servers`（stdio：`command`、`args`、`env`；http：`url`、`headers`），`allowed_tools` 加 `mcp__<工具名>`（整个服务器），并设置 `strict_mcp_config`，使账号目录里已有的 MCP 配置不会串入。投影内容并入会话签名：选择变化时，下一个 `run_turn` 开始前断开 CLI 并以 `resume` 重新启动；签名只在 `run_turn` 里比较，turn 进行中追加的输入（`steer`）不比较，也就不会触发“cannot change Claude Code session options”。工具超时用每个服务器自己的 `timeout` 字段，启动超时用整个 CLI 的 `MCP_TIMEOUT`（取各服务器的最大值）。Claude Code 默认不等 MCP 服务器启动，CLI 重启后的第一个 turn 可能还看不到慢服务器的工具：Portal 在 `run_turn` 前调用 `get_mcp_status`，带 `required` 的服务器等到就绪或超过启动超时，其余最多等 10 秒，之后不再等，状态写入装配记录。Claude 守护进程在 `health.capabilities` 里声明 `native_mcp`，客户端投影非空而守护进程没有声明时，写 `provider_mcp_unsupported`，不静默丢失。
 - **Codex。**写入线程配置的 `mcp_servers.<工具名>`（stdio：`command`、`args`、`env`、`cwd`；http：`url`、`http_headers`），随 `thread/start`、`thread/resume`、`thread/fork` 的 `config` 传入；已加载线程的配置变化由 Portal 已有的“配置指纹变化则先卸载再恢复”处理，不改账号共用的 `config.toml`。配置指纹改存摘要而不是序列化后的整份配置；线程开始、恢复、Fork、压缩和 goal 的每条配置构造路径都经同一个取得投影的函数，使指纹一致，避免压缩之后又被卸载重载；线程加载后读取 Codex 的 MCP 启动状态（`mcpServerStatus/list`，传 `threadId`、`detail` 取 `toolsAndAuthOnly`，加上 `mcpServer/startupStatus/updated` 通知），写入装配记录；Codex 对写错的配置键不报错，状态记录是发现它们的唯一途径。线程在第一个 turn 之前收到的配置变化不会生效，推迟到第一个 turn 之后；账号共用的 `config.toml` 里宿主自己写的 `mcp_servers` 仍会进入每个线程，那是宿主的配置，Portal 不碰。
-- **OpenCode。**每个 session 经 `POST /mcp` 注册 `local`（`command` 数组、`environment`）或 `remote`（`url`、`headers`，`oauth` 为假）条目，并在每个 prompt 的 `tools` 映射里放开 `<工具名>_*`；注册只在账号主机内存里，桥进程在会话关闭、退出和选择变化时断开自己注册过的服务器，主机重启后桥重新注册。同一个 Resident 同时选中的两个工具，名字不得互为 `<名字>_` 前缀（否则 `a_*` 会匹配 `a_b` 的工具），装配发现时只投影按名字排序靠前的一个，另一个写 `name_ambiguous` 观察记录。
+- **OpenCode。**每个 session 经 `POST /mcp` 注册 `local`（`command` 数组、`environment`）或 `remote`（`url`、`headers`，`oauth` 为假）条目，并在每个 prompt 的 `tools` 映射里放开 `<工具名>_*`；选有 MCP 的会话使用专属的原生注册主机，保留原账号与原生会话存储归属，避免同一工作目录中的并发会话替换或调用彼此的服务器。注册只在主机内存里，桥进程在会话关闭、退出和选择变化时断开自己注册过的服务器，主机重启后桥重新注册。同一个 Resident 同时选中的两个工具，名字不得互为 `<名字>_` 前缀（否则 `a_*` 会匹配 `a_b` 的工具），装配发现时只投影按名字排序靠前的一个，另一个写 `name_ambiguous` 观察记录。
 - **DSH。**每个 Portal DSH session 是一个独立进程，在启动时生成的 `cordis.patch.yml` 里为每个选中的服务器加一行 `@deepseek-ai/dsh-mcp-client`（`serverName`、`transport`、`command`/`args`/`env`/`cwd` 或 `url`/`headers`）；凭据值不写进这个文件：文件里的 `env` 与 `headers` 取值引用 DSH 进程的环境变量（`!!js process.env.<变量>`），变量由 Portal 在启动进程时放进它的环境；投影列表的摘要并入进程的环境摘要，变化时空闲进程重启。`startupTimeoutMs` 取 `min(配置, 60 秒)`，`failOnStartupError` 为假：Portal 启动 DSH 进程最多等 75 秒，MCP 初始连接不能把进程杀掉；超时之后服务器在后台继续连接。DSH 的 MCP 客户端没有逐工具白名单，按整个服务器选择。没有 MCP 投影时，进程的环境摘要与现在逐字相同，不会因发布而重启空闲进程。Portal 控制桥要求 DSH 启动器提供 `appReady.onReady`；就绪接口缺失或不可调用时，控制插件报告启动配置错误，桥保持未激活。启动器完成 profile 插件的初始连接、工具发现与启动检查并发出就绪信号后，控制桥才接收首轮。初始连接在 60 秒预算内成功时，首个模型请求可见已注册的原生工具；初始连接超时且 `failOnStartupError` 为假时，首轮只包含当时已注册的工具。
 - **Kimi 与 Antigravity 暂不投影。**Kimi 的会话创建接口不接受会话级 MCP，用户级 `mcp.json` 由账号下所有 Resident 共用；Antigravity 目前只确认能声明 HTTP，没有原生工具白名单，非受限会话对任何调用自动放行。对这两个后端，选中的第三方 MCP 工具在装配记录里写明 `provider_mcp_unsupported`，说明与使用方式仍照常送达；以后补上对应的投影适配即可，不影响其他后端。
 - Harness 能力集新增 `native_mcp`（`harness_capabilities.py`），Provider 声明里 Claude、Codex、OpenCode、DSH 具备；装配只对声明了它的后端投影。
@@ -92,7 +92,7 @@ links:
 
 - 内置函数名总长 48：Provider 的函数名上限 64 减去最长前缀（OpenCode 的 `ptl<12 位>_`，16 个字符）。
 - 工具名长度 20、只含字母数字和下划线、不含连续下划线、`portal`、`ptl` 开头和内置模块名保留：模型看到的完整名字不超过 64 个字符，各后端对服务器名的规范化差异（Claude 会把非字母数字字符改成下划线），以及函数命名的唯一性。
-- 单个工具的说明与使用方式合计不超过 256 KiB：防止存储失控；超过工具分栏显示的估算大小只作提示。
+- 单个工具的说明与使用方式按 UTF-8 编码合计不超过 256 KiB：防止存储失控；超过工具分栏显示的估算大小只作提示。
 - 连接文档只校验形状：传输类型、命令或地址存在，地址是 URL 且不带凭据，凭据只写成引用，超时大于 0。HTTP 或 HTTPS、命令是否绝对路径、参数个数与长度都不限制，由后端按自己的规则运行。
 
 ### Execution 恢复

@@ -12,6 +12,7 @@ from typing import Any
 # The Adapter offers Portal-executed tools (Harness tools) to the model and
 # hands every result to the Harness before the model reads it.
 PORTAL_TOOLS = "portal_tools"
+NATIVE_MCP = "native_mcp"
 # The Adapter reports the Provider's own tool calls of a running turn to the
 # Harness, in the common tool-event shape (see ``native_tool_events``).
 NATIVE_TOOL_EVENTS = "native_tool_events"
@@ -53,6 +54,7 @@ SUBAGENT_STOP = "subagent_stop"
 
 HARNESS_CAPABILITIES = frozenset({
     PORTAL_TOOLS,
+    NATIVE_MCP,
     NATIVE_TOOL_EVENTS,
     ACTIVE_TURN_INPUT,
     AUTO_COMPACT_THRESHOLD,

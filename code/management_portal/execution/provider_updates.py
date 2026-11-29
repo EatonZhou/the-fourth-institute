@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import threading
+import tempfile
 from urllib.request import urlopen
 
 import psycopg
@@ -557,7 +558,8 @@ class KimiRuntime(ProviderRuntime):
 
 class DshRuntime(ProviderRuntime):
     session_controls_since = "0.2.2-rc.5"
-    release_editions = {"0.2.2-rc.5": 1}
+    stdio_revision_versions = ("0.2.2-rc.5", "0.2.2-rc.5")
+    release_editions = {stdio_revision_versions[0]: 2}
     """DSH and its LLM package are released separately; the bridge comes from the Portal tree."""
 
     PACKAGES = ("@deepseek-ai/dsh", "@deepseek-ai/dsh-llm")
@@ -634,6 +636,8 @@ class DshRuntime(ProviderRuntime):
         expected_marker = hashlib.sha256(json.dumps(package, sort_keys=True).encode("utf-8")).hexdigest()
         if not marker.is_file() or marker.read_text(encoding="utf-8").strip() != expected_marker:
             run_command("npm", "install", "--prefix", str(root), "--omit=dev", "--no-audit", "--no-fund", timeout=3600)
+        if versions == self.stdio_revision_versions:
+            self.install_stdio_revision(root, source, package["portalStdioRevision"])
         run_command("node", "--check", str(root / "bridge.mjs"), timeout=60)
         run_command("node", "--input-type=module", "-e", "const m=await import(process.argv[1]); if(typeof m.apply !== 'function') process.exit(1)", (root / "bridge.mjs").as_uri(), timeout=90)
         self.mark_edition(root, version)
@@ -641,6 +645,26 @@ class DshRuntime(ProviderRuntime):
             (root / "PROVIDER_EDITION").write_text(label.rsplit("-", 1)[1] + "\n")
         marker.write_text(expected_marker + "\n")
         return root
+
+    @staticmethod
+    def install_stdio_revision(root: Path, source: Path, fingerprints: dict) -> None:
+        relative = Path("node_modules/@modelcontextprotocol/client/dist/index.mjs")
+        entry = root / relative
+        digest = hashlib.sha256(entry.read_bytes()).hexdigest()
+        if digest == fingerprints["installed"]:
+            return
+        if digest != fingerprints["upstream"]:
+            raise RuntimeError("Unexpected DSH MCP SDK entry fingerprint")
+        with tempfile.TemporaryDirectory(dir=root) as scratch:
+            staged = Path(scratch) / relative
+            staged.parent.mkdir(parents=True)
+            shutil.copy2(entry, staged)
+            subprocess.run(["git", "apply", "--no-index", str(source / "mcp-client-2.2.0-stdio.patch")],
+                           cwd=scratch, check=True, timeout=30,
+                           env={**os.environ, "GIT_CEILING_DIRECTORIES": str(root.resolve())})
+            if hashlib.sha256(staged.read_bytes()).hexdigest() != fingerprints["installed"]:
+                raise RuntimeError("DSH MCP SDK stdio revision fingerprint mismatch")
+            os.replace(staged, entry)
 
     def link(self) -> Path:
         return provider_entry("dsh_runtime_current")

@@ -8,5 +8,9 @@
     "@deepseek-ai/dsh": "*",
     "@deepseek-ai/dsh-llm": "*"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "portalStdioRevision": {
+    "upstream": "b5891864a6ebcef27d8d999d662d03d7095368a2c0ff072ac578c2f31b27afa4",
+    "installed": "5f1887cbb760cf23b2c0e86e7ad3e6f088fa63ed2d4f8d6ba138aacb96c268e3"
+  }
 }

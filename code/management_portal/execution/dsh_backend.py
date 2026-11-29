@@ -33,6 +33,22 @@ class DshBackend(NativeSocketBackend):
     session_state_dir = "dsh"
     marks_answer_phases = False
 
+    def turn_options(self, options):
+        from .mcp_projection import projected_mcp
+
+        resident_id = (options.get("resident_environment") or {}).get("PORTAL_RESIDENT_ID", "")
+        projection = projected_mcp(resident_id, self.provider_id, options)
+        result = super().turn_options(options)
+        if projection["servers"] or projection["observations"]:
+            result["mcp_projection"] = projection
+        return result
+
+    def client_turn_options(self, invocation, context, catalog):
+        options = super().client_turn_options(invocation, context, catalog)
+        for observation in options.get("mcp_projection", {}).get("observations", []):
+            context.emit("resident_mcp_observation", observation)
+        return options
+
     def interrupt(
         self,
         *,

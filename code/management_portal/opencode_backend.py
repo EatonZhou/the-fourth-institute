@@ -42,8 +42,21 @@ class OpenCodeBackend(NativeSocketBackend):
 
         return shared_client()
 
-    def turn_options(self, options):
+    def client_turn_options(self, invocation, context, catalog):
+        options = invocation.request.runtime_options
+        resident_id = invocation.request.metadata.get("resident_id", "")
+        return {**self.turn_options(options, resident_id), "observe_mcp": context.emit}
+
+    def compaction_control(self, context):
+        return {"observe_mcp": context.emit}
+
+    def turn_options(self, options, resident_id=""):
         result = super().turn_options(options)
+        if options.get("native_mcp_refs"):
+            from management_portal.execution.mcp_projection import projected_mcp
+
+            actor = resident_id or (options.get("resident_environment") or {}).get("PORTAL_RESIDENT_ID", "")
+            result["native_mcp"] = projected_mcp(actor, PROVIDER, options)
         if 'turn_timeout_seconds' in options:
             result['turn_timeout_seconds'] = options['turn_timeout_seconds']
         return result

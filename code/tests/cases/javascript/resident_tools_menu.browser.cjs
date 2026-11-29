@@ -25,6 +25,12 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     }
     await page.evaluate(() => {
       window.calls = []; window.approve = false; window.deferSave = false;
+      window.PortalToolClient = {list: async () => ({tools: [{
+        resource_id: 'tool_000000000002', name: 'paper', capabilities: [
+          {name: 'ExportPaperBibtex', description: 'Export bibliography'},
+          {name: 'GetPaperTranslationBinding', description: 'Show translation binding'},
+        ],
+      }]})};
       PortalUI.confirm = async () => approve;
       window.PortalSocietyService = {createClient: () => ({})};
       window.PortalAvatarEditor = {read: async () => null, paint() {}, mount: () => ({close() {}, destroy() {}, isBusy: () => false})};
@@ -46,9 +52,14 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
         if (name === 'SearchResources') {
           calls.push(['search', structuredClone(args)]);
           return {items: args.resource_type === 'tool'
-            ? [{resource_id: 'tool_000000000001', title: 'Paper2', mount_type: 'mcp'}]
+            ? [{resource_id: 'tool_000000000001', title: 'Paper2', mount_type: 'mcp'},
+               {resource_id: 'tool_000000000002', title: 'Built-in Paper', mount_type: 'builtin'}]
             : [{resource_id: 'skill_000000000001', title: 'Paper reading'}]};
         }
+        if (name === 'ReadResource') return {text: JSON.stringify({
+          resource_id: args.address, description: args.address.endsWith('001') ? 'x'.repeat(17000) : 'Paper',
+          usage: 'Use the selected tool', mount: {connection: {secret: 'must not render'}},
+        })};
         throw Error('Unexpected instruction ' + name);
       }};
       const config = {tools: [], skills: []};
@@ -62,7 +73,12 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
         request: async (url, options) => {
           calls.push(['save', structuredClone(options.body)]);
           if (deferSave) await new Promise(resolve => {window.finishSave = resolve;});
-          return {settings: {capability_config: options.body.capability_config}, settings_revision: 'rev2'};
+          return {settings: {capability_config: options.body.capability_config}, settings_revision: 'rev2',
+            application: {observations: [
+              {ref: 'tool_000000000001', observation: 'unknown', reason: 'provider_mcp_unsupported'},
+              {ref: 'tool_000000000001', observation: 'unknown', reason: 'credential_unavailable'},
+              {ref: 'tool_000000000001', observation: 'unknown', reason: 'mcp_startup_failed', message: 'must not render'},
+            ]}};
         },
       };
       window.openResident = async id => {
@@ -78,7 +94,10 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     assert.deepEqual(await page.evaluate(() => calls.find(row => row[0] === 'search' && row[1].resource_type === 'skill')[1]),
       {resource_type: 'skill', q: '', limit: 50, project_id: 'project_fixture'});
     await page.evaluate(() => {deferSave = true;});
-    await tools.getByRole('checkbox', {name: '选择', exact: true}).click();
+    const mcp = tools.locator('[data-tool-ref="tool_000000000001"]');
+    await mcp.getByText('MCP · 整服选择', {exact: true}).waitFor();
+    await mcp.getByText(/说明较长/).waitFor();
+    await mcp.getByRole('checkbox', {name: '选择', exact: true}).click();
     await page.waitForFunction(() => !!window.finishSave);
     assert.equal(await page.evaluate(() => calls.find(row => row[0] === 'save')[1].resident_id), a);
     await page.locator('#nodeHarnessTab').click();
@@ -96,6 +115,17 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     });
     assert.equal(writes[1].expected_revision, 'rev2');
     await tools.getByText('已保存', {exact: true}).waitFor();
+    for (const label of ['当前后端不支持原生 MCP', 'MCP 凭据不可用', 'MCP 启动失败']) {
+      await mcp.getByText(label, {exact: true}).waitFor();
+    }
+    assert.equal(await mcp.getByText(/必须不显示|must not render|发现能力|ExportPaperBibtex/).count(), 0);
+    const builtin = tools.locator('[data-tool-ref="tool_000000000002"]');
+    await builtin.getByRole('checkbox', {name: '选择', exact: true}).click();
+    await builtin.getByRole('checkbox', {name: 'ExportPaperBibtex', exact: true}).uncheck();
+    await page.waitForFunction(() => calls.filter(row => row[0] === 'save').length === 4);
+    assert.deepEqual(await page.evaluate(() => calls.filter(row => row[0] === 'save').at(-1)[1].capability_config.tools),
+      [{ref: 'tool_000000000001', enabled: true, required: false},
+       {ref: 'tool_000000000002', enabled: true, required: false, capabilities: ['GetPaperTranslationBinding']}]);
     await tools.getByRole('button', {name: '安装 Watchboard'}).click();
     await tools.getByRole('button', {name: '移除 Watchboard'}).waitFor();
     assert.deepEqual(await page.evaluate(() => calls.find(row => row[0] === 'watchboard')), ['watchboard', 'add', a]);

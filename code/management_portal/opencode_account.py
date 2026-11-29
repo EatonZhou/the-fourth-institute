@@ -97,7 +97,7 @@ def serve(config):
             with lock:
                 clients.discard(conn)
                 if not clients and not stopped.is_set():
-                    timer = threading.Timer(300, idle)
+                    timer = threading.Timer(0 if config.get("session_mcp_host") else 300, idle)
                     timer.daemon = True
                     timer.start()
 

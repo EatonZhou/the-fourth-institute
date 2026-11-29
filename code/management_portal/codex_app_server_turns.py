@@ -229,6 +229,8 @@ class CodexTurnRunner:
                     resumed_thread_id,
                     config=None if load.config_reload_deferred else load.requested_config,
                 )
+                if not load.config_reload_deferred:
+                    self._threads.observe_mcp(resumed_thread_id, config, cancellation_requested, loaded_now=not load.loaded)
                 # The input is checked before the turn is registered: a
                 # rejected input leaves no waiter or tool handler behind.
                 items = turn_input(prompt, images=images, image_urls=image_urls, image_detail=image_detail)
@@ -574,6 +576,7 @@ class CodexTurnRunner:
                     timeout=self.timeouts.lifecycle,
                     cancellation_requested=cancellation_requested,
                 )
+                self._threads.observe_mcp(safe_thread_id, config, cancellation_requested)
                 active_turn = self._reads.read_active_turn(safe_thread_id)
                 if (active_turn is not None
                         and str(active_turn.get("id") or "") != waiter.turn_id

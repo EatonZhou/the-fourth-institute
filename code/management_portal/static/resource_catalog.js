@@ -452,7 +452,7 @@
         <div class="portalCollectionCardMeta">
           <span class="portalCollectionItemMeta">${isTool ? window.PortalI18n.html`<code>${esc(id)}</code>` : esc(modified)}</span>
           <span class="portalCollectionBadges">${isTool
-            ? (["portal", "mcp"].includes(record.mount_type) ? esc(record.mount_type === "mcp" ? "MCP" : "Portal") : "")
+            ? (["builtin", "mcp"].includes(record.mount_type) ? esc(record.mount_type === "mcp" ? "MCP" : "Portal") : "")
             : renderCardBadges(record)}</span>
         </div>
         <p class="portalItemPreview">${esc(record.summary || "")}</p>

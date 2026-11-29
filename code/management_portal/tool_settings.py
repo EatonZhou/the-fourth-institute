@@ -1,7 +1,7 @@
 """Tool settings project the existing Resident configuration, without a second registry."""
 from __future__ import annotations
 
-from .hatg.contracts import InstructionCall, InstructionContext, InstructionError, invalid
+from .hatg.contracts import InstructionCall, InstructionContext, invalid
 
 
 def _resident_id(value):
@@ -52,21 +52,3 @@ def save(context, payload):
     return _call('UpdateResidentSettings', {'resident_id': resident_id,
         'expected_revision': payload['expected_revision'], 'changes': {'capability_config': config}}, context)
 
-
-def discover(context, payload, *, is_cancelled=None):
-    if not isinstance(payload, dict) or set(payload) != {'resident_id', 'ref'}:
-        raise invalid('发现工具需要 Resident 和连接资源地址')
-    resident_id = _resident_id(payload['resident_id'])
-    ref = payload['ref']
-    if not isinstance(ref, str) or not ref.strip() or len(ref) > 512:
-        raise invalid('请输入 MCP 连接资源地址')
-    # Configuring this Resident is the authority to prepare its tools. Neither
-    # a viewer nor a caller-supplied identity may turn resource reads into execution.
-    stored = _call('GetResidentSettings', {'resident_id': resident_id}, context)
-    if stored['runtime_settings_resident_id'] != resident_id:
-        raise invalid('请使用运行设置中的实际 Resident 进行工具发现',
-                      runtime_settings_resident_id=stored['runtime_settings_resident_id'])
-    if not _can_edit(context.caller, resident_id):
-        raise InstructionError('instruction.forbidden', '没有管理该 Resident 工具的权限')
-    from .execution.resident_mcp import discover_mcp_directory
-    return discover_mcp_directory(ref.strip(), caller=resident_id, is_cancelled=is_cancelled)

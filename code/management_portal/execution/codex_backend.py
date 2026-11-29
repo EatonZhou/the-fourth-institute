@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from management_common.product_environment import mirror_product_env
+from management_portal.codex_app_server_mcp import CodexMcpConfig
 from management_portal.codex_app_server_client import client_for_socket
 from management_portal.codex_app_server_threads import codex_thread_execution_lock
 from management_portal.codex_app_server_compaction import (
@@ -396,7 +397,7 @@ class CodexBackend:
         return None
 
     @staticmethod
-    def _thread_config(options: dict[str, Any]) -> dict[str, Any]:
+    def _thread_config(options: dict[str, Any], projection=None, emit=None) -> dict[str, Any]:
         raw_overrides = options.get("config_overrides")
         if raw_overrides is not None and not isinstance(
             raw_overrides,
@@ -434,21 +435,32 @@ class CodexBackend:
         agents["interrupt_message"] = False
         config["agents"] = agents
         config["compact_prompt"] = _CODEX_COMPACTION_PROMPT
-        if isinstance(options.get("goal"), dict):
+        if isinstance(options.get("goal"), dict) or (projection and projection["servers"]):
             raw_features = config.get("features")
             if raw_features is not None and not isinstance(raw_features, dict):
                 raise ValueError(
                     "Codex config_overrides.features must be an object"
                 )
             features = dict(raw_features or {})
-            features["goals"] = True
+            # Keep the same native feature set when a projected thread switches
+            # between ordinary turns, goal operations and compaction.
+            if isinstance(options.get("goal"), dict):
+                features["goals"] = True
+            else:
+                features.setdefault("goals", True)
             config["features"] = features
         config["project_doc_max_bytes"] = 0
+        if projection and projection["servers"]:
+            return CodexMcpConfig(config, projection, emit)
         return config
 
     @classmethod
-    def _runtime_thread_config(cls, request: ExecutionRequest, *, backend_route_id: str = "", backend_session_id: str = "") -> dict[str, Any]:
-        config = cls._thread_config(request.runtime_options)
+    def _runtime_thread_config(cls, request: ExecutionRequest, *, backend_route_id: str = "", backend_session_id: str = "", emit=None) -> dict[str, Any]:
+        projection = None
+        if request.runtime_options.get("native_mcp_refs"):
+            from .mcp_projection import projected_mcp
+            projection = projected_mcp(request.metadata.get("resident_id"), "codex", request.runtime_options)
+        config = cls._thread_config(request.runtime_options, projection, emit)
         database = portal_database_environment(may_inherit_portal_database(request))
         environment = {**config.get("shell_environment_policy.set", {}), **database}
         environment.pop("PORTAL_EXECUTION_ID", None)
@@ -628,6 +640,7 @@ class CodexBackend:
         harness_tools: tuple[HarnessTool, ...] = (),
         developer_instructions: str = "",
         backend_route_id: str = "",
+        emit=None,
     ) -> str:
         options = request.runtime_options
         params = {
@@ -635,7 +648,7 @@ class CodexBackend:
             "ephemeral": bool(options.get("ephemeral", False)),
             "threadSource": str(options.get("thread_source") or "user"),
         }
-        thread_config = cls._runtime_thread_config(request)
+        thread_config = cls._runtime_thread_config(request, emit=emit)
         params["config"] = thread_config
         if str(developer_instructions or "").strip():
             params["developerInstructions"] = str(developer_instructions)
@@ -706,7 +719,7 @@ class CodexBackend:
         client = self.client_factory(route.socket_path)
         return (route, client, self._start_thread(
             client, request, context.is_cancelled, invocation.harness_tools,
-            invocation.system_context if invocation.attach_system_context else "", backend_route_id=route.account_id),
+            invocation.system_context if invocation.attach_system_context else "", backend_route_id=route.account_id, emit=getattr(context, "emit", None)),
             bool(invocation.attach_system_context and invocation.system_context))
 
     def configure_auto_compact_threshold(
@@ -1067,7 +1080,7 @@ class CodexBackend:
     def _fork(self, session: CodexSession) -> BackendResult:
         try:
             forked = session.client.fork_thread(
-                self._fork_params(session.request, session.thread_id),
+                self._fork_params(session.request, session.thread_id, emit=session.context.emit),
                 cancellation_requested=session.provider_cancelled,
             )
         except CodexAppServerError as exc:
@@ -1095,7 +1108,7 @@ class CodexBackend:
         )
 
     @classmethod
-    def _fork_params(cls, request: ExecutionRequest, thread_id: str) -> dict[str, Any]:
+    def _fork_params(cls, request: ExecutionRequest, thread_id: str, *, emit=None) -> dict[str, Any]:
         options = request.runtime_options
         sandbox, sandbox_policy = cls._sandbox_options(options)
         if not sandbox:
@@ -1105,7 +1118,7 @@ class CodexBackend:
             "ephemeral": bool(options.get("ephemeral", False)),
             "excludeTurns": bool(options.get("exclude_turns", True)),
             "threadSource": str(options.get("thread_source") or "user"),
-            "config": cls._runtime_thread_config(request),
+            "config": cls._runtime_thread_config(request, emit=emit),
         }
         for source, target in (
             ("cwd", "cwd"),
@@ -1142,7 +1155,7 @@ class CodexBackend:
             validate_codex_preservation(references)
         replacement = self._start_thread(
             session.client, request, session.context.is_cancelled, session.invocation.harness_tools,
-            backend_route_id=session.route.account_id,
+            backend_route_id=session.route.account_id, emit=session.context.emit,
         )
         delivery = session.history_delivery(references, agent_id=agent_id, store=store)
         delivery.initialize(replacement)
@@ -1171,7 +1184,7 @@ class CodexBackend:
         try:
             usage = session.client.compact_thread(
                 thread_id,
-                config=self._runtime_thread_config(request, backend_route_id=route.account_id, backend_session_id=thread_id),
+                config=self._runtime_thread_config(request, backend_route_id=route.account_id, backend_session_id=thread_id, emit=context.emit),
                 cancellation_requested=session.provider_cancelled,
                 **self._compaction_wait_options(),
             )

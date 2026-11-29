@@ -26,12 +26,17 @@ def mount_record(record, capabilities, *, invocation, context):
     if not isinstance(caller, str) or not caller.startswith("resident_") or not request.execution_id:
         raise ValueError("invalid_execution_identity")
     ref = record["resource_id"]
-    result = MountResult(definitions=[{k: record[k] for k in ("resource_id", "title", "description", "usage")}])
+    result = MountResult(definitions=[{k: record[k] for k in ("resource_id", "name", "title", "description", "usage")}])
     status = "found"
     try:
         mount = validate_mount(record.get("mount"))
         if not mount:
             reason = "description_only"
+        elif mount["type"] == "mcp":
+            if "native_mcp" in capabilities_of(invocation):
+                reason = "mcp_server"
+            else:
+                reason, status = "provider_mcp_unsupported", "unknown"
         elif "portal_tools" not in capabilities_of(invocation):
             reason = "provider_tools_unsupported"
         elif mount["type"] == "builtin":
@@ -47,8 +52,6 @@ def mount_record(record, capabilities, *, invocation, context):
                 return result
             else:
                 reason = "unselected"
-        else:
-            reason = "mcp_server"
     except MountValidationError as exc:
         reason, status = str(exc), "unknown"
     result.observations.append({"ref": ref, "observation": status, "reason": reason})

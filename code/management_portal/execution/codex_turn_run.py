@@ -184,7 +184,8 @@ class CodexTurnRun:
             turn_options["sandbox_policy"] = sandbox_policy
         turn_options["cwd"] = self.request.cwd
         turn_options["config"] = self.backend._runtime_thread_config(
-            self.request, backend_route_id=self.session.route.account_id, backend_session_id=self.session.thread_id)
+            self.request, backend_route_id=self.session.route.account_id, backend_session_id=self.session.thread_id,
+            emit=getattr(self.context, "emit", None))
         portal_message_id = str(
             options.get("client_user_message_id") or ""
         )
@@ -969,10 +970,10 @@ class CodexTurnRun:
         lost_thread_id = session.thread_id
         session.thread_id = self.backend._start_thread(
             session.client, self.request, self.context.is_cancelled, self.invocation.harness_tools,
-            backend_route_id=session.route.account_id,
+            backend_route_id=session.route.account_id, emit=self.context.emit,
         )
         self.turn_options['config'] = self.backend._runtime_thread_config(
-            self.request, backend_route_id=session.route.account_id, backend_session_id=session.thread_id)
+            self.request, backend_route_id=session.route.account_id, backend_session_id=session.thread_id, emit=self.context.emit)
         self.backend._write_execution_context(
             self.request, backend_route_id=session.route.account_id, backend_session_id=session.thread_id)
         sessions.replace_unaccepted_session(

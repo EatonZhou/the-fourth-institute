@@ -3,6 +3,18 @@
   if (window.PortalToolSettings) return;
   const clone = value => JSON.parse(JSON.stringify(value));
   const t = value => window.PortalI18n.t(value);
+  const encoder = new TextEncoder();
+  const longDefinition = 16 * 1024;
+  const observationLabels = Object.freeze({
+    provider_mcp_unsupported: "当前后端不支持原生 MCP",
+    credential_unavailable: "MCP 凭据不可用",
+    invalid_connection: "MCP 连接定义无效",
+    name_ambiguous: "MCP 服务器名称冲突",
+    mcp_startup_pending: "MCP 正在启动",
+    mcp_startup_ready: "MCP 已连接",
+    mcp_startup_failed: "MCP 启动失败",
+    mcp_startup_unknown: "MCP 启动状态未知",
+  });
 
   function mount(root, {residentId, inline = false, projectId = ""} = {}) {
     const selected = String(residentId || "").trim();
@@ -13,6 +25,17 @@
     let builtinCapabilities = new Map();
     const selectedTools = new Map(), selectedSkills = new Map(), lookupFailures = new Map();
     let candidates = new Map(), skills = new Map(), cursor = "", skillCursor = "", catalogRead, searching = false, searchTimer, failedSave = false;
+    const definitionSizes = new Map(), definitionQueue = new Map(), definitionsInFlight = new Set();
+    const definitionObserver = new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting || !target.isConnected) continue;
+        definitionObserver.unobserve(target);
+        const ref = target.dataset.definitionRef;
+        if (definitionSizes.has(ref)) definitionText(target, definitionSizes.get(ref));
+        else definitionQueue.set(ref, target);
+      }
+      loadDefinitionSizes();
+    }, {rootMargin: "120px"});
     const dirty = () => !!draft && JSON.stringify(draft) !== baseline;
     const current = epoch => !destroyed && epoch === generation;
     const runtimeTarget = () => data?.resident?.runtime_settings_access === "available"
@@ -86,6 +109,7 @@
       if (destroyed || saving || (!initial && !await discard()) || destroyed) return;
       cancelReads(); const epoch = ++generation;
       loading = true; data = null; draft = null; baseline = ""; builtinCapabilities.clear();
+      definitionSizes.clear();
       candidates = new Map(); skills = new Map(); selectedTools.clear(); selectedSkills.clear(); lookupFailures.clear();
       cursor = skillCursor = ""; failedSave = false;
       catalogStatus.replaceChildren();
@@ -203,6 +227,61 @@
       const wrapper = node("label"); const input = node("input"); input.type = "checkbox"; input.checked = checked; input.disabled = disabled;
       input.addEventListener("change", () => action(input.checked)); wrapper.append(input, node("span", label)); return wrapper;
     }
+    function definitionText(target, bytes) {
+      target.textContent = bytes == null ? t("工具大小暂不可读")
+        : window.PortalI18n.text`说明和使用方式约 ${(bytes / 1024).toFixed(1)} KiB`;
+      if (bytes > longDefinition) target.append(" · ", t("说明较长，可能占用更多上下文。"));
+    }
+
+    function renderDefinitionSize(row, ref) {
+      const label = node("small", "正在估算工具大小…");
+      label.dataset.definitionRef = ref;
+      row.append(label);
+      if (definitionSizes.has(ref)) definitionText(label, definitionSizes.get(ref));
+      else definitionObserver.observe(label);
+    }
+
+    function loadDefinitionSizes() {
+      for (const [ref, target] of definitionQueue) {
+        if (definitionsInFlight.size >= 4) return;
+        if (definitionsInFlight.has(ref)) continue;
+        definitionQueue.delete(ref);
+        if (!target.isConnected) continue;
+        definitionsInFlight.add(ref);
+        const epoch = generation;
+        void read(signal => window.PortalInstructionClient.execute("ReadResource", {address: ref}, {signal}))
+          .then(result => {
+            const definition = JSON.parse(result.text);
+            return encoder.encode(definition.description || "").length + encoder.encode(definition.usage || "").length;
+          })
+          .catch(() => null)
+          .then(bytes => {
+            if (!current(epoch)) return;
+            definitionSizes.set(ref, bytes);
+            const label = definitionQueue.get(ref) || target;
+            definitionQueue.delete(ref);
+            if (label.isConnected) definitionText(label, bytes);
+          })
+          .finally(() => {
+            definitionsInFlight.delete(ref);
+            if (!destroyed) loadDefinitionSizes();
+          });
+      }
+    }
+
+    function renderObservations(row, ref) {
+      const labels = new Set();
+      for (const item of data?.resident?.application?.observations || []) {
+        if (item.ref !== ref || !Object.hasOwn(observationLabels, item.reason)) continue;
+        labels.add(observationLabels[item.reason]);
+      }
+      if (!labels.size) return;
+      const list = node("ul");
+      list.setAttribute("aria-label", t("最近一轮工具观察"));
+      for (const label of labels) list.append(node("li", label));
+      row.append(list);
+    }
+
     function applicationState(ref) {
       const state = data?.resident?.application?.items?.find(item => item.path === "capability_config.tools" && item.ref === ref)?.status;
       return {disabled: "已保存：停用", pending_session: "等待新 Session", next_turn: "下一轮应用",
@@ -217,6 +296,8 @@
       if (tool.summary) row.append(node("p", tool.summary));
       const issue = lookupFailures.get(ref);
       if (issue) row.append(node("p", issue));
+      else renderDefinitionSize(row, ref);
+      if (tool.mount_type === "mcp") row.append(node("p", "MCP · 整服选择"));
       const controls = node("div", undefined, "toolSettingsActions");
       row.append(controls);
       if (!item) {
@@ -234,6 +315,7 @@
         }, locked));
       const application = applicationState(ref);
       if (application) row.append(node("small", application));
+      renderObservations(row, ref);
       if (tool.mount_type !== "builtin") return row;
       const capabilities = builtinCapabilities.get(ref) || [];
       const selectedNames = item.capabilities ?? [];
@@ -251,6 +333,8 @@
     }
     function render() {
       if (destroyed) return;
+      definitionObserver.disconnect();
+      definitionQueue.clear();
       content.replaceChildren();
       if (!inline && runtimeTarget() && runtimeTarget() !== selected) {
         content.append(node("p", window.PortalI18n.text`工具设置属于 ${runtimeTarget()}`, "paneNote"));
@@ -258,7 +342,12 @@
       const always = data?.resident?.always_provided_tools || [];
       const fixed = new Set(always.map(tool => tool.ref));
       content.append(node("h3", inline ? "始终提供的工具" : "始终提供"));
-      for (const {name, ref} of always) content.append(node("p", name || ref));
+      for (const {name, ref} of always) {
+        const row = node("div", undefined, "toolSettingsTool");
+        row.append(node("strong", name || ref));
+        if (ref) renderDefinitionSize(row, ref);
+        content.append(row);
+      }
       content.append(node("h3", inline ? "可选工具与 Skill" : "可选工具"));
       for (const {ref} of draft?.tools || []) {
         if (!fixed.has(ref)) content.append(renderTool(selectedTools.get(ref) || {resource_id: ref}));
@@ -311,7 +400,7 @@
     }
     void load(true);
     return {isBusy: () => saving, hasUnsavedChanges: dirty,
-      destroy() { destroyed = true; generation++; cancelReads(); root.replaceChildren(); },
+      destroy() { destroyed = true; generation++; definitionObserver.disconnect(); definitionQueue.clear(); cancelReads(); root.replaceChildren(); },
     };
   }
   window.PortalToolSettings = Object.freeze({mount});

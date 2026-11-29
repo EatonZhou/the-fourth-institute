@@ -45010,5 +45010,97 @@
   "运行设置已发生变化，请离开后重新打开并核对。": {
     "en": "Runtime settings changed. Reopen this tab to review the latest settings.",
     "zh-CN": "运行设置已发生变化，请离开后重新打开并核对。"
+  },
+  "工具名": {
+    "en": "Tool name",
+    "zh-CN": "工具名"
+  },
+  "说明和使用方式约 {p0} KiB": {
+    "en": "Description and usage: about {p0} KiB",
+    "zh-CN": "说明和使用方式约 {p0} KiB"
+  },
+  "说明和使用方式合计不得超过 256 KiB。": {
+    "en": "Description and usage must total 256 KiB or less.",
+    "zh-CN": "说明和使用方式合计不得超过 256 KiB。"
+  },
+  "启动超时（秒，可选）": {
+    "en": "Startup timeout (seconds, optional)",
+    "zh-CN": "启动超时（秒，可选）"
+  },
+  "调用超时（秒，可选）": {
+    "en": "Call timeout (seconds, optional)",
+    "zh-CN": "调用超时（秒，可选）"
+  },
+  "启动超时：{p0} 秒": {
+    "en": "Startup timeout: {p0} s",
+    "zh-CN": "启动超时：{p0} 秒"
+  },
+  "调用超时：{p0} 秒": {
+    "en": "Call timeout: {p0} s",
+    "zh-CN": "调用超时：{p0} 秒"
+  },
+  "启动命令": {
+    "en": "Launch command",
+    "zh-CN": "启动命令"
+  },
+  "工作目录（可选）": {
+    "en": "Working directory (optional)",
+    "zh-CN": "工作目录（可选）"
+  },
+  "超时必须大于 0。": {
+    "en": "The timeout must be greater than 0.",
+    "zh-CN": "超时必须大于 0。"
+  },
+  "MCP · 整服选择": {
+    "en": "MCP · Entire server",
+    "zh-CN": "MCP · 整服选择"
+  },
+  "工具大小暂不可读": {
+    "en": "Tool size unavailable",
+    "zh-CN": "工具大小暂不可读"
+  },
+  "正在估算工具大小…": {
+    "en": "Estimating tool size…",
+    "zh-CN": "正在估算工具大小…"
+  },
+  "说明较长，可能占用更多上下文。": {
+    "en": "This long description may take up more context.",
+    "zh-CN": "说明较长，可能占用更多上下文。"
+  },
+  "最近一轮工具观察": {
+    "en": "Tool observations from the latest turn",
+    "zh-CN": "最近一轮工具观察"
+  },
+  "当前后端不支持原生 MCP": {
+    "en": "The current backend does not support native MCP",
+    "zh-CN": "当前后端不支持原生 MCP"
+  },
+  "MCP 凭据不可用": {
+    "en": "MCP credentials are unavailable",
+    "zh-CN": "MCP 凭据不可用"
+  },
+  "MCP 连接定义无效": {
+    "en": "The MCP connection definition is invalid",
+    "zh-CN": "MCP 连接定义无效"
+  },
+  "MCP 服务器名称冲突": {
+    "en": "MCP server names conflict",
+    "zh-CN": "MCP 服务器名称冲突"
+  },
+  "MCP 正在启动": {
+    "en": "MCP is starting",
+    "zh-CN": "MCP 正在启动"
+  },
+  "MCP 已连接": {
+    "en": "MCP connected",
+    "zh-CN": "MCP 已连接"
+  },
+  "MCP 启动失败": {
+    "en": "MCP failed to start",
+    "zh-CN": "MCP 启动失败"
+  },
+  "MCP 启动状态未知": {
+    "en": "MCP startup status is unknown",
+    "zh-CN": "MCP 启动状态未知"
   }
 }

@@ -27,6 +27,25 @@ OLD_OPERATIONS = {
 }
 
 
+def native_connection(document):
+    """Convert retired MCP fields only at the explicit, locked cutover."""
+    from copy import deepcopy
+    from management_portal.tool_mounts import validate_mcp_connection
+    connection = deepcopy(document)
+    if not isinstance(connection, dict):
+        raise ValueError("Invalid stored MCP connection")
+    connection.pop("protocol_version", None)
+    if "timeout_seconds" in connection:
+        previous = connection.pop("timeout_seconds")
+        if "tool_timeout_seconds" in connection and connection["tool_timeout_seconds"] != previous:
+            raise ValueError("Conflicting MCP tool timeouts")
+        connection["tool_timeout_seconds"] = previous
+    transport = connection.get("transport")
+    if isinstance(transport, dict):
+        transport.pop("env_allowlist", None)
+    return validate_mcp_connection(connection)
+
+
 def plan_resources(records, definitions, *, apply):
     from .tool_store import normalized_definitions
     modules = normalized_definitions(definitions)
@@ -81,6 +100,9 @@ def plan_resources(records, definitions, *, apply):
                 mappings[rid] = (rid, op)
             if mount.get("type") == "mcp":
                 mcp.add(rid)
+                connection = native_connection(mount.get("connection"))
+                if connection != mount.get("connection"):
+                    fields["mount"] = {"type": "mcp", "connection": connection}
             if fields:
                 updates[rid] = fields
     seen = set()

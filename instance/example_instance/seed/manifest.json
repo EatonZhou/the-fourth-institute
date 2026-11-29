@@ -15761,8 +15761,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "96859d00df209281cc7c6f54c9f1d0f02c0edd1f5b217a05fbc7a76c24fc16e3",
-      "size": 53763
+      "sha256": "26d93fca0b189201689b140e5707859143a9dfd46f23c9d386ba23f6ff6e3734",
+      "size": 54161
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
@@ -15981,13 +15981,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "edbea41fe0c667e150af45ab9f01c3719d31c8549df0544b6c8e24c552ed9b66",
-      "size": 16741
+      "sha256": "af01a9dea5aa80abe89af2eae4554aedc22c14f595ccd197b4601f0a23759221",
+      "size": 16773
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_运行时：函数名、统一调用入口、结果格式、MCP_连接与发现快照、按需载入__decision_21c09c81ae3e.md",
-      "sha256": "8f2c8bf5e8dab0ceea3663f62ba4a6cb7563bfbb53f56c8425fc7e67b3aa2947",
-      "size": 16944
+      "sha256": "ae82cf6fb1af1f2e5ab831d523b3c883c9ab8e3122806879a9cb31fb69b8d02e",
+      "size": 17145
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",

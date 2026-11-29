@@ -96,6 +96,7 @@ class OpenCodeServer:
     """The native HTTP server owned by an account host or a legacy session."""
 
     def __init__(self, config: dict, mcp_url: str = "", mcp_token: str = "") -> None:
+        self.session_mcp_host = bool(config.get("session_mcp_host"))
         self.password = secrets.token_hex(24)
         self.auth = "Basic " + base64.b64encode(f"opencode:{self.password}".encode()).decode()
         settings = {
@@ -167,7 +168,7 @@ class OpenCodeServer:
 
     def _drain(self) -> None:
         for line in self.process.stdout:
-            if line.strip() and "OPENCODE_SERVER_PASSWORD" not in line:
+            if not self.session_mcp_host and line.strip() and "OPENCODE_SERVER_PASSWORD" not in line:
                 log("opencode: " + line.rstrip()[:2000])
 
     def request(self, method: str, path: str, body=None, timeout: float = 180):
@@ -180,7 +181,8 @@ class OpenCodeServer:
             response = connection.getresponse()
             raw = response.read()
             if response.status >= 400:
-                raise BridgeError(f"OpenCode {method} {path} failed: {response.status} {raw[:500].decode(errors='replace')}")
+                detail = "" if self.session_mcp_host else " " + raw[:500].decode(errors="replace")
+                raise BridgeError(f"OpenCode {method} {path} failed: {response.status}{detail}")
             return json.loads(raw) if raw.strip() else None
         finally:
             connection.close()
@@ -208,6 +210,7 @@ class AccountSession(OpenCodeServer):
 
     def __init__(self, config):
         from management_portal.opencode_account import lease
+        self.session_mcp_host = bool(config.get("session_mcp_host"))
         self.connection, address = lease(config)
         self.host, self.port, self.auth = address["host"], address["port"], address["auth"]
         self.proof_key = base64.b64decode(self.auth.removeprefix("Basic ")).split(b":", 1)[1]
@@ -315,6 +318,7 @@ class Bridge:
         self.matched_calls: set[str] = set()
         self.tools: list[dict] = []
         self.tools_key = fingerprint([])
+        self.native_servers: dict[str, str] = {}
         self.last_used = time.monotonic()
         self.mcp_token = secrets.token_hex(24)
         self.mcp = ThreadingHTTPServer(("127.0.0.1", 0), self._mcp_handler())
@@ -373,6 +377,65 @@ class Bridge:
             self.server.request("POST", f"/mcp/{MCP_SERVER}/disconnect")
             self.server.request("POST", f"/mcp/{MCP_SERVER}/connect")
         self.tools_key = key
+
+    def sync_native_servers(self, projection, emit):
+        """Reconcile the account host registry. Keep only names and config hashes."""
+        if projection.get("servers") and not self.config.get("session_mcp_host"):
+            # Admission returned a busy bridge for reattachment. If that turn
+            # finished first, a new submission needs a session-scoped host.
+            raise BridgeError("OpenCode MCP host generation changed; reopen the session")
+        active = {}
+        observations = []
+        for server in sorted(projection.get("servers", []), key=lambda item: item["name"]):
+            name = server["name"]
+            if not valid_function_name(name) or name == self.mcp_name or any(
+                name.startswith(prefix + "_") for prefix in active
+            ):
+                observations.append((server, "unknown", "name_ambiguous"))
+                continue
+            active[name] = server
+
+        def observe(server, status, reason):
+            emit({"type": "event", "event": {"method": "resident_mcp_observation", "params": {
+                "ref": server["ref"], "observation": status, "reason": reason}}})
+
+        for name in self.native_servers.keys() - active.keys():
+            self.server.request("POST", f"/mcp/{name}/disconnect")
+            del self.native_servers[name]
+        enabled = {}
+        for name, server in active.items():
+            transport = server["transport"]
+            timeout = server["startup_timeout_seconds"]
+            if transport["type"] == "stdio":
+                config = {"type": "local", "command": [transport["command"], *transport.get("args", [])],
+                          "environment": transport.get("env", {})}
+            else:
+                config = {"type": "remote", "url": transport["url"], "headers": transport.get("headers", {}),
+                          "oauth": False}
+            # OpenCode has one timeout (milliseconds) for MCP requests.
+            config["timeout"] = max(1, round(timeout * 1000))
+            key = fingerprint(config)
+            connected = self.native_servers.get(name) == key
+            if not connected:
+                if name in self.native_servers:
+                    self.server.request("POST", f"/mcp/{name}/disconnect")
+                self.native_servers[name] = ""
+                try:
+                    status = self.server.request("POST", "/mcp", {"name": name, "config": config},
+                                                 timeout=timeout + 5)
+                    connected = (status.get(name) or {}).get("status") == "connected"
+                except (OSError, BridgeError, http.client.HTTPException, ValueError):
+                    connected = False
+                if connected:
+                    self.native_servers[name] = key
+            enabled[name + "_*"] = connected
+            observations.append((server, "found" if connected else "unknown",
+                                 "connected" if connected else "startup_failed"))
+        for server, status, reason in observations:
+            observe(server, status, reason)
+        if any(server["required"] and status != "found" for server, status, _ in observations):
+            raise BridgeError("A required OpenCode MCP server is unavailable")
+        return enabled
 
     def owns_session(self, session):
         seen = set()
@@ -767,6 +830,8 @@ class Bridge:
             raise BridgeError("Stable turn ID is required")
         with self.start_lock:
             with self.lock:
+                if self.compacting:
+                    raise BridgeError("Session is compacting")
                 turn = self.current
                 if turn is not None:
                     if turn.id != turn_id:
@@ -826,6 +891,7 @@ class Bridge:
                 "tools": {SUBAGENT_TOOL: params.get("allow_subagents") is not False}}
         if self.shared:
             body["tools"].update({"ptl*": False, self.mcp_name + "_*": True})
+        body["tools"].update(self.sync_native_servers(params.get("native_mcp") or {}, emit))
         if params.get("system_prompt_append"):
             body["system"] = str(params["system_prompt_append"])
         if params.get("effort"):
@@ -838,8 +904,6 @@ class Bridge:
             turn.deadline = time.monotonic() + max(0, limit - max(0, now_ms() - int((record or {}).get('started_ms') or turn.started_ms)) / 1000)
         turn.settings = {key: value for key, value in body.items() if key != "parts"}
         with self.lock:
-            if self.compacting:
-                raise BridgeError("Session is compacting")
             # What the bridge learned of earlier turns' messages is not needed again.
             for seen in (self.roles, self.message_sessions, self.tool_parts, self.part_types, self.matched_calls):
                 seen.clear()
@@ -1020,15 +1084,16 @@ class Bridge:
         except Exception as error:  # noqa: BLE001
             log(f"subagent session {child} abort: {error}")
 
-    def compact(self, params: dict) -> dict:
+    def compact(self, params: dict, emit) -> dict:
         self.check(params)
-        with self.lock:
+        with self.start_lock, self.lock:
             if self.current is not None or self.compacting:
                 return {"compacted": False, "reason": "busy"}
             if not self.opencode_session:
                 return {"compacted": False, "reason": "no_session"}
             self.compacting = True
         try:
+            self.sync_native_servers(params.get("native_mcp") or {}, emit)
             before = self.server.request("GET", f"/session/{self.opencode_session}/message", timeout=360) or []
             if len([m for m in before if (m.get("info") or {}).get("role") == "user"]) < 2:
                 return {"compacted": False, "reason": "nothing_to_compact", "session_id": self.session_id}
@@ -1100,6 +1165,11 @@ class Bridge:
         return {"closed": True}
 
     def shutdown(self) -> None:
+        for name in tuple(self.native_servers):
+            try:
+                self.server.request("POST", f"/mcp/{name}/disconnect", timeout=3)
+            except (OSError, BridgeError, http.client.HTTPException):
+                pass
         if self.shared and self.tools and self.mcp_name != MCP_SERVER:
             try:
                 self.server.request("POST", f"/mcp/{self.mcp_name}/disconnect", timeout=3)
@@ -1170,7 +1240,7 @@ class Bridge:
                 self.server.request("POST", path, body)
                 return {"completed": action}
         if method == "session/compact":
-            return self.compact(params)
+            return self.compact(params, send)
         if method == "usage/read":
             return self.requests(params)
         if method == "compaction/read":

@@ -161,7 +161,8 @@ def test_named_mount_selection_change_and_replay(alias, operation, client, monke
     assert context.plans[0]["tool_dependencies"][rid][OP]["tool"] == "telepus"
 
 
-def test_recovery_freezes_named_function_contract(alias):
+def test_recovery_freezes_named_function_contract(alias, monkeypatch):
+    monkeypatch.setattr(assembly, "_current_tool_selections", lambda resident_id: [])
     rid = alias["resource_id"]
     before = invocation(selections=[{"ref": rid, "capabilities": [OP]}])
     context = Context()
@@ -185,7 +186,7 @@ def test_required_unsupported_or_missing_records_reason(alias):
         context = Context()
         assert not assembly.prepare(before, context).harness_tools
         assert context.plans[0]["observations"][0]["reason"] == reason
-        assert context.plans[0]["tool_definitions"][0]["usage"] == alias["usage"]
+        assert len(context.plans[0]["tool_definitions"][rid]) == 64
 
 
 def test_fixed_session_records_pending_required_mount(alias):
@@ -388,8 +389,8 @@ def test_registered_builtin_mount_uses_declared_name_and_authenticated_operation
     remote = Mock(return_value={"status": "committed"})
     monkeypatch.setattr(resident_tools, "rpc", remote)
     mounted = assembly.prepare(before, context).harness_tools
-    assert context.plans[0]["tool_definitions"] == [
-        {key: alias[key] for key in ("resource_id", "title", "description", "usage")}]
+    assert context.plans[0]["tool_definitions"] == {alias["resource_id"]: assembly.digest(
+        {key: alias[key] for key in ("resource_id", "name", "title", "description", "usage")})}
     if supported:
         tool, = mounted
         assert (tool.capability_ref, tool.name) == (alias["resource_id"], "contacts__" + OP)
@@ -412,13 +413,13 @@ def test_mount_record_dispatches_through_existing_business_authorization(alias, 
     assert len(operation.writes) == 1
 
 
-@pytest.mark.parametrize("supported,reason", [(False, "provider_tools_unsupported"), (True, "mcp_server")])
+@pytest.mark.parametrize("supported,reason", [(False, "provider_mcp_unsupported"), (True, "mcp_server")])
 def test_mount_record_retains_mcp_usage_without_discovery(supported, reason):
     record = {"resource_id": "tool_0123456789ab", "name": "lookup", "title": "Lookup", "description": "Look up",
               "usage": "Pass a name", "mount": {"type": "mcp", "connection": {
                   "transport": {"type": "stdio", "command": "/missing/test-server"}}}}
-    before = invocation(harness_capabilities=frozenset({"portal_tools"} if supported else ()))
+    before = invocation(harness_capabilities=frozenset({"native_mcp"} if supported else ()))
     mounted = mount_record(record, [], invocation=before, context=Context())
     assert mounted.tools == []
-    assert mounted.observations == [{"ref": record["resource_id"], "observation": "found", "reason": reason}]
-    assert mounted.definitions == [{k: record[k] for k in ("resource_id", "title", "description", "usage")}]
+    assert mounted.observations == [{"ref": record["resource_id"], "observation": "found" if supported else "unknown", "reason": reason}]
+    assert mounted.definitions == [{k: record[k] for k in ("resource_id", "name", "title", "description", "usage")}]

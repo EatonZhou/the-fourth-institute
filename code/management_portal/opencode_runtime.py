@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from management_portal import opencode_provider_catalog as catalog
+from management_portal import opencode_sdk_build
 from management_portal.execution import provider_updates as updates
 from management_portal.execution.provider_updates import ProviderRuntime
 from management_common.process_runtime import run_process
@@ -36,7 +37,7 @@ def agent_models(binary: Path, service: str, env: dict[str, str] | None = None, 
 class OpenCodeRuntime(ProviderRuntime):
     PACKAGE = "opencode-ai"
     session_controls_since = "1.19.6"
-    release_editions = {"1.19.6": 2}
+    release_editions = {"1.19.6": 3}
 
     def available(self) -> tuple[str, ...]:
         return (updates.npm_version(self.PACKAGE, "latest"),)
@@ -53,6 +54,13 @@ class OpenCodeRuntime(ProviderRuntime):
         if not marker.is_file():
             updates.run_command("npm", "install", "--global", "--prefix", str(root), "--omit=dev", "--no-audit",
                                 "--no-fund", f"{self.PACKAGE}@{version}", timeout=3600)
+            if version == opencode_sdk_build.VERSION:
+                opencode_sdk_build.rebuild(root)
+        if version == opencode_sdk_build.VERSION:
+            package_root = root / ("node_modules" if os.name == "nt" else "lib/node_modules")
+            recorded = (root / "OPENCODE_BUILD_SHA256").read_text(encoding="ascii").strip()
+            if opencode_sdk_build.digest(package_root / "opencode-ai/bin/opencode.exe") != recorded:
+                raise RuntimeError("OpenCode staged build fingerprint mismatch")
         # OpenCode runs in the directories Portal's sessions give it, never the host user's.
         with tempfile.TemporaryDirectory(prefix="opencode-stage-") as scratch:
             env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": scratch,

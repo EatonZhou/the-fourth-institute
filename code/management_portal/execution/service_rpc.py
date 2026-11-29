@@ -157,6 +157,19 @@ def execution_status(server: Any, params: dict[str, Any]) -> Any:
     return result
 
 
+def execution_tool_observations(server, params):
+    """Look up the latest admitted turn belonging to the authorized settings target."""
+    from management_portal import permission_system
+    from .execution_inputs import recent
+    resident_id = required(params, "resident_id")
+    actor = required(params, "actor")
+    if not permission_system.allows(actor, "GetResidentSettings", {"resident_id": resident_id}):
+        raise PermissionError("Resident settings access required")
+    latest = recent(server.agent_data, resident_id, limit=1)
+    return {"observations": server.scheduler.views.tool_observations(latest[0]["execution_id"], resident_id)
+            if latest else []}
+
+
 def execution_generation_source(server: Any, params: dict[str, Any]) -> Any:
     """A readable Resident's original invocation facts, without its prompt/output."""
     from management_portal import permission_system
@@ -585,6 +598,7 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "execution.states": execution_states,
     "execution.status": execution_status,
     "execution.generation_source": execution_generation_source,
+    "execution.tool_observations": execution_tool_observations,
     "execution.input_diagnostics": execution_input_diagnostics,
     "execution.record": execution_record,
     "execution.token_usage": execution_token_usage,

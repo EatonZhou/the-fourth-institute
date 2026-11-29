@@ -608,3 +608,82 @@ esac
         assert config == str(root / "config") and not data.startswith(str(Path.home()))
     OpenCodeRuntime().stage(("9.9.9",))
     assert len(installs) == 1
+
+
+def test_native_mcp_registration_rotation_removal_and_failure():
+    from management_portal.opencode_bridge import Bridge, BridgeError
+
+    bridge = object.__new__(Bridge)
+    bridge.config = {"session_mcp_host": True}
+    bridge.server = mock.Mock()
+    bridge.mcp_name = "portal"
+    bridge.native_servers = {}
+    local = {"name": "files", "ref": "tool_000000000001", "required": True, "startup_timeout_seconds": 120,
+             "transport": {"type": "stdio", "command": "example", "args": ["serve"], "env": {"KEY": "fixture"}}}
+    remote = {"name": "maps", "ref": "tool_000000000002", "required": False, "startup_timeout_seconds": 60,
+              "transport": {"type": "streamable_http", "url": "https://fixture.invalid",
+                            "headers": {"X-Key": "fixture"}}}
+    ambiguous = {**local, "name": "files_extra", "ref": "tool_000000000003", "required": False}
+    connected = {"files": {"status": "connected"}, "maps": {"status": "connected"}}
+    bridge.server.request.return_value = connected
+    events = []
+    projection = {"servers": [ambiguous, remote, local]}
+    enabled = bridge.sync_native_servers(projection, events.append)
+    assert enabled == {"files_*": True, "maps_*": True}
+    assert bridge.server.request.call_args_list == [
+        mock.call("POST", "/mcp", {"name": "files", "config": {"type": "local", "command": ["example", "serve"],
+                  "environment": {"KEY": "fixture"}, "timeout": 120000}}, timeout=125),
+        mock.call("POST", "/mcp", {"name": "maps", "config": {"type": "remote", "url": "https://fixture.invalid",
+                  "oauth": False, "headers": {"X-Key": "fixture"}, "timeout": 60000}}, timeout=65)]
+    assert events[0]["event"]["params"]["reason"] == "name_ambiguous"
+    bridge.server.request.reset_mock()
+    bridge.sync_native_servers(projection, events.append)
+    bridge.server.request.assert_not_called()
+    local["transport"]["env"]["KEY"] = "replacement"
+    bridge.server.request.return_value = {"files": {"status": "failed", "error": "replacement"}}
+    with pytest.raises(BridgeError, match="required"):
+        bridge.sync_native_servers({"servers": [local]}, events.append)
+    assert bridge.server.request.call_args_list[:2] == [
+        mock.call("POST", "/mcp/maps/disconnect"), mock.call("POST", "/mcp/files/disconnect")]
+    assert events[-1]["event"]["params"]["reason"] == "startup_failed"
+    assert "replacement" not in json.dumps([events, bridge.native_servers])
+
+
+def test_native_mcp_session_receives_registration_status_and_scoped_tool_filter(opencode):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    headers = []
+
+    class Fixture(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            headers.append(self.headers.get("X-Key"))
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            payload = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {"tools": []}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as fixture:
+        threading.Thread(target=fixture.serve_forever, daemon=True).start()
+        try:
+            remote = {"name": "maps", "ref": "tool_000000000002", "required": True, "startup_timeout_seconds": 120,
+                      "transport": {"type": "streamable_http", "url": f"http://127.0.0.1:{fixture.server_port}/",
+                                    "headers": {"X-Key": "synthetic-test-value"}}}
+            events = []
+            result = _run_turn(opencode, "with-native-mcp", "first", native_mcp={"servers": [remote]},
+                               observe_mcp=lambda method, params: events.append((method, params)))
+            assert result.session_id
+            assert headers == ["synthetic-test-value"] * 2
+            assert events == [("resident_mcp_observation",
+                               {"ref": remote["ref"], "observation": "found", "reason": "connected"})]
+            assert opencode.prompts()[-1]["tools"]["maps_*"]
+            assert opencode.client.close_session("k", result.session_id) == {"closed": True}
+            for path in opencode.state.rglob("*"):
+                if path.suffix in {".json", ".log"}:
+                    assert b"synthetic-test-value" not in path.read_bytes()
+        finally:
+            fixture.shutdown()

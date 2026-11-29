@@ -5,18 +5,17 @@
 import pytest
 
 @pytest.mark.parametrize('tag',[None,'other.v999',43])
-def test_mcp_labels_do_not_choose_protocol_but_negotiation_stays_strict(tag):
+def test_mcp_schema_is_descriptive_and_retired_fields_are_rejected(tag):
     from management_portal import tool_mounts as module
     doc = {'transport': {'type': 'stdio', 'command': '/usr/bin/true'}}
     if tag is not None:
         doc['schema'] = tag
-    assert module.validate_mcp_connection(doc) == {**doc, 'timeout_seconds': 30}
-    # Local labels are descriptive; real wire negotiation is covered by the
-    # stdio/HTTP owner tests in test_resident_mcp, not by this validator.
-    for protocol_label in (tag, 'unsupported'):
-        labelled = {**doc, 'protocol_version': protocol_label}
-        assert module.validate_mcp_connection(labelled) == {**labelled, 'timeout_seconds': 30}
-        assert 'timeout_seconds' not in labelled
+    assert module.validate_mcp_connection(doc) == doc
+    # External negotiation belongs to the native backend. The stored document
+    # has no protocol selector or proxy timeout defaults.
+    for field, value in [('protocol_version', tag), ('timeout_seconds', 30)]:
+        with pytest.raises(module.MountValidationError, match='invalid_connection'):
+            module.validate_mcp_connection({**doc, field: value})
     with pytest.raises(module.MountValidationError, match='invalid_connection'):
         module.validate_mcp_connection({**doc, 'unknown_business_option': True})
     with pytest.raises(module.MountValidationError, match='invalid_connection'):

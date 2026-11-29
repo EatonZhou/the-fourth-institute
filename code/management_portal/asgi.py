@@ -425,7 +425,6 @@ def _same_origin(request: Request) -> bool:
 async def tool_settings_api(request: Request):
     from . import tool_settings
     from .hatg.contracts import InstructionContext, ERROR_STATUS, normalize_error
-    from .execution.resident_mcp_transport import MCPError
     caller, entry = await asyncio.to_thread(_instruction_principal, request)
     if not caller:
         return _json_error(401, '需要登录或有效凭证')
@@ -437,28 +436,8 @@ async def tool_settings_api(request: Request):
             value = await asyncio.to_thread(tool_settings.view, context, request.query_params.get('resident_id'))
         else:
             payload = await request.json()
-            if request.method == 'PUT':
-                value = await asyncio.to_thread(tool_settings.save, context, payload)
-            else:
-                cancelled = threading.Event()
-                async def observe_disconnect():
-                    while True:
-                        if (await request.receive())['type'] == 'http.disconnect':
-                            cancelled.set()
-                            return
-                observer = asyncio.create_task(observe_disconnect())
-                try:
-                    value = await asyncio.to_thread(tool_settings.discover, context, payload,
-                        is_cancelled=cancelled.is_set)
-                finally:
-                    cancelled.set()
-                    observer.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await observer
+            value = await asyncio.to_thread(tool_settings.save, context, payload)
         return JSONResponse(value)
-    except MCPError as exc:
-        return _json_error(400 if exc.status != 'unknown' else 503,
-            f'MCP 工具发现失败（{exc.reason}）', code='tools.discovery.' + exc.reason)
     except Exception as exc:
         error = normalize_error(exc)
         fields = error.to_dict()
@@ -860,7 +839,6 @@ app = Starlette(
     routes=[
         Route("/api/events", _independent_api_error_boundary(portal_events), methods=["GET"]),
         Route("/api/tool-settings", _independent_api_error_boundary(tool_settings_api), methods=["GET", "PUT"]),
-        Route("/api/tool-settings/discover", _independent_api_error_boundary(tool_settings_api), methods=["POST"]),
         Route("/api/tools", _independent_api_error_boundary(tools_api), methods=["GET"]),
         Route("/api/tools/execute", _independent_api_error_boundary(tools_api), methods=["POST"]),
         Route("/api/instructions/execute", _independent_api_error_boundary(instruction_execute), methods=["POST"]),

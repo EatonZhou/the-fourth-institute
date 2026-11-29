@@ -1,4 +1,4 @@
-"""User tool setup reuses Resident permission/CAS truth, with explicit MCP discovery.
+"""User tool setup reuses Resident permission/CAS truth, without Portal-side MCP discovery.
 
 :module: workbench.shell
 """
@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 from starlette.applications import Starlette
-from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from management_portal import asgi, tool_settings
@@ -46,16 +45,13 @@ def setup(monkeypatch):
     monkeypatch.setattr(tool_settings, '_can_edit', lambda caller, rid: caller == 'alice')
     monkeypatch.setattr(asgi, '_instruction_principal', lambda request: ('alice', 'web'))
     monkeypatch.setattr(asgi, '_same_origin', lambda request: True)
-    client = TestClient(Starlette(routes=[
-        Route('/api/tool-settings', asgi.tool_settings_api, methods=['GET', 'PUT']),
-        Route('/api/tool-settings/discover', asgi.tool_settings_api, methods=['POST'])]))
+    client = TestClient(Starlette(routes=[route for route in asgi.app.routes
+        if route.path.startswith('/api/tool-settings')]))
     return client, state, calls
 
 
 def test_catalog_is_passive_and_resident_view_never_opens_mcp(setup, monkeypatch):
     client, state, calls = setup
-    from management_portal.execution import resident_mcp
-    monkeypatch.setattr(resident_mcp, 'discover_mcp_directory', lambda *a, **k: pytest.fail('passive view opened MCP'))
     assert client.get('/api/tool-settings').json() == {}
     assert calls == []
     view = client.get('/api/tool-settings', params={'resident_id': RID}).json()
@@ -79,43 +75,33 @@ def test_save_is_conditioned_on_the_existing_revision_and_preserves_other_settin
     assert client.put('/api/tool-settings', json=payload | {'caller': 'admin'}).status_code == 400
 
 
-def test_discovery_requires_edit_authority_and_uses_target_resident_resource_permissions(setup, monkeypatch):
+def test_discovery_service_and_http_entry_are_removed(setup):
+    client, state, calls = setup
+    assert not hasattr(tool_settings, 'discover')
+    assert client.post('/api/tool-settings/discover',
+                       json={'resident_id': RID, 'ref': 'tool_123456789abc'}).status_code == 404
+    assert not calls and state['revision'] == 'r1'
+
+
+def test_read_only_user_cannot_save_tools(setup, monkeypatch):
     client, state, _ = setup
-    from management_portal.execution import resident_mcp
-    seen = []
-    def discover(ref, *, caller, is_cancelled=None):
-        seen.append((ref, caller))
-        return {'ref': ref, 'title': ref, 'tools': [{'name': 'echo', 'inputSchema': {'type': 'object'}}]}
-    monkeypatch.setattr(resident_mcp, 'discover_mcp_directory', discover)
-    payload = {'resident_id': RID, 'ref': 'file_123456789abc'}
-    assert client.post('/api/tool-settings/discover', json=payload).status_code == 200
-    assert seen == [(payload['ref'], RID)]
-    assert state['revision'] == 'r1' and state['settings']['capability_config'] == CONFIG
     monkeypatch.setattr(asgi, '_instruction_principal', lambda request: ('reader', 'web'))
     assert client.get('/api/tool-settings', params={'resident_id': RID}).json()['resident']['can_edit'] is False
-    assert client.post('/api/tool-settings/discover', json=payload).status_code == 403
     assert client.put('/api/tool-settings', json={'resident_id': RID, 'expected_revision': 'r1',
         'capability_config': CONFIG}).status_code == 403
-    assert len(seen) == 1
+    assert state['revision'] == 'r1' and state['settings']['capability_config'] == CONFIG
 
 
-def test_authentication_origin_arguments_and_safe_discovery_errors(setup, monkeypatch):
-    client, _, _ = setup
-    from management_portal.execution import resident_mcp
-    from management_portal.execution.resident_mcp_transport import MCPError
-    def refused(*a, **k):
-        raise MCPError('access_denied')
-    monkeypatch.setattr(resident_mcp, 'discover_mcp_directory', refused)
-    payload = {'resident_id': RID, 'ref': 'file_123456789abc'}
-    failed = client.post('/api/tool-settings/discover', json=payload)
-    assert failed.status_code == 400
-    assert failed.json()['code'] == 'tools.discovery.access_denied'
-    assert client.post('/api/tool-settings/discover', json=payload | {'caller': 'someone'}).status_code == 400
+def test_authentication_origin_and_arguments_remain_required(setup, monkeypatch):
+    client, state, _ = setup
+    payload = {'resident_id': RID, 'expected_revision': 'r1', 'capability_config': CONFIG}
     assert client.get('/api/tool-settings?resident_id=not-a-resident').status_code == 400
     monkeypatch.setattr(asgi, '_same_origin', lambda request: False)
-    assert client.post('/api/tool-settings/discover', json=payload).status_code == 403
+    assert client.put('/api/tool-settings', json=payload).status_code == 403
     monkeypatch.setattr(asgi, '_instruction_principal', lambda request: ('', ''))
     assert client.get('/api/tool-settings').status_code == 401
+    assert client.put('/api/tool-settings', json=payload).status_code == 401
+    assert state['revision'] == 'r1'
 
 
 @pytest.mark.parametrize('runtime_id', ['resident_abcdef123456', ''])
@@ -134,10 +120,6 @@ def test_facade_tool_view_names_runtime_target_and_never_discovers_as_facade(mon
     assert view['runtime_settings_resident_id'] == runtime_id
     assert view['can_edit'] == bool(runtime_id)
     assert permission_targets == ([runtime_id] if runtime_id else [])
-    with pytest.raises(InstructionError) as error:
-        tool_settings.discover(context, {'resident_id': RID, 'ref': 'file_123456789abc'})
-    assert error.value.code == 'instruction.invalid_arguments'
-    assert error.value.details['runtime_settings_resident_id'] == runtime_id
 
 
 def test_lazy_tool_panel_has_a_public_static_route():

@@ -214,6 +214,9 @@ class CodexEventRouter:
 
     def dispatch_notification(self, method: str, raw_params: object) -> None:
         params = raw_params if isinstance(raw_params, dict) else {}
+        if method == "mcpServer/startupStatus/updated":
+            self._threads.mcp_updated(params)
+            return
         if self._subagents.route(method, params):
             return
         thread_id = str(params.get("threadId") or "")

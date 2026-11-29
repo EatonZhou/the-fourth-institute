@@ -83,7 +83,39 @@ def _digest(value):
 def _environment_digest(params) -> str:
     """The Resident environment (identity and Workspace variables) a process was launched with."""
     identity = resident_identity_fingerprint(params.get("resident_environment"))
+    fingerprint = (params.get("mcp_projection") or {}).get("fingerprint")
+    if fingerprint:
+        identity = [identity, fingerprint]
     return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _mcp_patch(servers, module, env):
+    """Append Cordis insert rows. Only generated variable names enter YAML expressions."""
+    chunks = []
+    for index, server in enumerate(sorted(servers, key=lambda item: item["name"])):
+        transport = server["transport"]
+        local = transport["type"] == "stdio"
+        config = {"serverName": server["name"], "transport": "stdio" if local else "streamable-http",
+                  "startupTimeoutMs": max(1, int(min(server["startup_timeout_seconds"], 60) * 1000)),
+                  "failOnStartupError": False}
+        for field in (("command", "args", "cwd") if local else ("url",)):
+            if field in transport:
+                config[field] = transport[field]
+        if "tool_timeout_seconds" in server:
+            config["toolCallTimeoutMs"] = max(1, int(server["tool_timeout_seconds"] * 1000))
+        # JSON flow scalars keep user-controlled strings literal, including newlines and YAML tags.
+        row = ("  - id: " + json.dumps("portal-mcp-" + server["name"]) + "\n"
+               "    name: " + json.dumps(module) + "\n    config:\n")
+        row += "".join(f"      {key}: {json.dumps(value)}\n" for key, value in config.items())
+        field = "env" if local else "headers"
+        if transport.get(field):
+            row += f"      {field}:\n"
+            for offset, (key, value) in enumerate(sorted(transport[field].items())):
+                variable = f"PORTAL_MCP_{index}_{offset}"
+                env[variable] = value
+                row += f"        {json.dumps(key)}: !!js process.env.{variable}\n"
+        chunks.append(row)
+    return "".join(chunks)
 
 
 def _read_text(path) -> str:
@@ -263,11 +295,19 @@ class DshClient:
                 "pythonExecutable": sys.executable,
                 "route": params["provider_profile"],
                 "identityFingerprint": hashlib.sha256(json.dumps(identity, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()}})
-            modules = _profile_code(profile, [row["name"] for row in rows if row["name"].startswith("@deepseek-ai/")])
+            names = [row["name"] for row in rows if row["name"].startswith("@deepseek-ai/")]
+            servers = (params.get("mcp_projection") or {}).get("servers") or []
+            mcp_module = "@deepseek-ai/dsh-mcp-client"
+            if servers:
+                names.append(mcp_module)
+            modules = _profile_code(profile, names)
             for plugin_row in rows:
                 if plugin_row["name"] in modules:
                     plugin_row["name"] = modules[plugin_row["name"]]
-            (profile / "cordis.patch.yml").write_text(yaml.safe_dump([{"insert": rows}], sort_keys=False))
+            patch = yaml.safe_dump([{"insert": rows}], sort_keys=False)
+            if servers:
+                patch += _mcp_patch(servers, modules[mcp_module], env)
+            (profile / "cordis.patch.yml").write_text(patch, encoding="utf-8")
             launcher = RUNTIME / "node_modules/@deepseek-ai/dsh/lib/bin.js"
             if not launcher.is_file():
                 raise RuntimeError("DSH runtime missing; install a validated shared DSH runtime")
@@ -309,6 +349,7 @@ class DshClient:
         session_id = params.get("session_id") or session_id_for(params["turn_id"])
         params["session_id"] = session_id
         transport = self._start(session_id, params)
+        params.pop("mcp_projection", None)
         if event_callback:
             event_callback({"method": "thread/started", "params": {"thread": {"id": session_id}}})
             # The subagents' cards follow the events they come from.
@@ -327,7 +368,9 @@ class DshClient:
     def session_goal(self, params, argument):
         params = {**params, "resident_environment": resident_identity_fingerprint(params["resident_environment"])}
         params["model"], params["effort"] = self._settings(params)
-        return self._start(params["session_id"], params)._request("session/goal", {**params, "argument": argument})
+        transport = self._start(params["session_id"], params)
+        params.pop("mcp_projection", None)
+        return transport._request("session/goal", {**params, "argument": argument})
 
     def fork_session(self, *, source_session_id, cwd, provider_profile, fork_key, at_seq=None, **options):
         # Only history crosses the fork. The new execution establishes its own shell identity.

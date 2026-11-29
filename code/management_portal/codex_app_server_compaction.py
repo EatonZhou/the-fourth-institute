@@ -113,14 +113,19 @@ class CodexCompactionRunner:
         safe_thread_id = str(thread_id or "").strip()
         if not safe_thread_id:
             raise ValueError("thread_id required")
-        if not self._threads.is_loaded(safe_thread_id):
+        load = self._threads.prepare_reload(
+            safe_thread_id, config, cancellation_requested=cancellation_requested, native_mcp_changes_only=True,
+        )
+        if not load.loaded:
             resume_thread(
                 self._rpc.request,
                 {"threadId": safe_thread_id, "excludeTurns": True, **({"config": config} if config is not None else {})},
                 timeout=self.timeouts.lifecycle,
                 cancellation_requested=cancellation_requested,
             )
-            self._threads.mark_loaded(safe_thread_id)
+            self._threads.mark_loaded(safe_thread_id, config=load.requested_config)
+        if not load.config_reload_deferred:
+            self._threads.observe_mcp(safe_thread_id, config, cancellation_requested, loaded_now=not load.loaded)
         waiter = CompactWaiter(thread_id=safe_thread_id)
         with self._state_lock:
             if safe_thread_id in self._work.compactions:

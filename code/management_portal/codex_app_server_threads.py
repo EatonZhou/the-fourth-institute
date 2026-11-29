@@ -15,6 +15,7 @@ import logging
 import re
 import threading
 import time
+from weakref import WeakValueDictionary
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from management_common.file_lock import try_lock_descriptor, unlock_descriptor
 from management_common.portal_paths import path as portal_path
 
+from .codex_app_server_mcp import CodexMcpConfig
 from .codex_app_server_protocol import (
     TASK_COMPLETE_GOAL_STATUSES,
     CodexAppServerError,
@@ -165,10 +167,32 @@ class CodexLoadedThreads:
         self._locks: dict[str, threading.Lock] = {}
         self._activity: dict[str, float] = {}
         self._configs: dict[str, str] = {}
+        self._mcp_observers = WeakValueDictionary()
+        self._native_mcp_threads: set[str] = set()
         # thread/start returns before a zero-turn thread has a durable rollout.
         # Reloading that thread through unsubscribe/resume would remove its only
         # in-memory representation before the first turn can materialize it.
         self._unmaterialized: set[str] = set()
+
+    def observe_mcp(self, thread_id, config, cancel, *, loaded_now=True):
+        with self._state_lock:
+            if not isinstance(config, CodexMcpConfig):
+                self._mcp_observers.pop(thread_id, None)
+                self._native_mcp_threads.discard(thread_id)
+                return
+            self._native_mcp_threads.add(thread_id)
+            self._mcp_observers[thread_id] = config
+        if loaded_now:
+            config.observe_inventory(self._rpc, thread_id, cancel)
+
+    def mcp_updated(self, params):
+        with self._state_lock:
+            config = self._mcp_observers.get(params.get("threadId"))
+        if config is not None:
+            state = params.get("status")
+            if params.get("failureReason") == "reauthenticationRequired":
+                state = "authenticationRequired"
+            config.report(params.get("name"), state)
 
     def counts(self) -> tuple[int, int]:
         """The numbers of loaded and of busy threads."""
@@ -213,6 +237,8 @@ class CodexLoadedThreads:
         with self._state_lock:
             self._activity.pop(thread_id, None)
             self._configs.pop(thread_id, None)
+            self._mcp_observers.pop(thread_id, None)
+            self._native_mcp_threads.discard(thread_id)
             self._unmaterialized.discard(thread_id)
 
     def forget_all(self) -> None:
@@ -221,6 +247,8 @@ class CodexLoadedThreads:
         with self._state_lock:
             self._activity.clear()
             self._configs.clear()
+            self._mcp_observers.clear()
+            self._native_mcp_threads.clear()
             self._unmaterialized.clear()
 
     def lock_for(self, thread_id: str) -> threading.Lock:
@@ -272,6 +300,7 @@ class CodexLoadedThreads:
                 self._unmaterialized.add(thread_id)
                 if "config" in params:
                     self._configs[thread_id] = config_fingerprint(params.get("config"))
+            self.observe_mcp(thread_id, params.get("config"), cancellation_requested)
         return result
 
     def fork(
@@ -292,6 +321,7 @@ class CodexLoadedThreads:
                 self._activity[thread_id] = time.monotonic()
                 if "config" in params:
                     self._configs[thread_id] = config_fingerprint(params.get("config"))
+            self.observe_mcp(thread_id, params.get("config"), cancellation_requested)
         return result
 
     def prepare_reload(
@@ -300,6 +330,7 @@ class CodexLoadedThreads:
         config: dict[str, Any] | None,
         *,
         cancellation_requested: Callable[[], bool] | None,
+        native_mcp_changes_only: bool = False,
     ) -> ThreadLoad:
         """Unload a loaded thread whose configuration the run changes.
 
@@ -311,7 +342,9 @@ class CodexLoadedThreads:
             loaded = thread_id in self._activity
             loaded_config = self._configs.get(thread_id)
             unmaterialized = thread_id in self._unmaterialized
-        requested_config = config_fingerprint(config) if config is not None else None
+            track_config = (not native_mcp_changes_only or thread_id in self._native_mcp_threads
+                            or isinstance(config, CodexMcpConfig))
+        requested_config = config_fingerprint(config) if config is not None and track_config else None
         reconfigured = bool(loaded and requested_config is not None and loaded_config != requested_config)
         if reconfigured and not unmaterialized:
             self._rpc.request(

@@ -1,4 +1,8 @@
-"""Preview or apply the offline Tool module migration in the selected instance."""
+"""Preview (read-only) or apply the offline Tool/MCP migration in the selected instance.
+
+Stop Tool/configuration writers before --apply and finish before Resource restart.
+Retired protocol_version/env_allowlist are removed; timeout_seconds becomes the
+optional tool_timeout_seconds. Startup defaults belong to native projection only."""
 import argparse
 import json
 

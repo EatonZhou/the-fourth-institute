@@ -7,6 +7,7 @@ in the registered secret file; registration and traces use isolated test SQL.
 :module: platform.core
 """
 from tests.cases.agent_data_test_support import session_transcript_ids
+from tests.cases.mcp_fixture_support import http_server  # noqa: F401
 import os
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -347,3 +348,106 @@ def test_live_dsh_postgres_result_recovery_and_followup(tmp_path):
             database.close()
         with psycopg.connect(dsn, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
+
+
+def test_mcp_profile_renders_only_generated_references():
+    import hashlib
+    import json
+    from management_portal import dsh_client
+
+    env = {}
+    remote = {"name": "z", "transport": {"type": "streamable_http", "url": "http://intranet",
+              "headers": {"Authorization": "synthetic-token"}}, "startup_timeout_seconds": 120}
+    local = {"name": "a", "transport": {"type": "stdio", "command": "runner", "cwd": "/tmp",
+             "args": ["line\n!!js unexpected"], "env": {"KEY": "synthetic-key"}},
+             "startup_timeout_seconds": 2.5, "tool_timeout_seconds": 3.75}
+    patch = dsh_client._mcp_patch([remote, local], "module", env)
+    assert env == {"PORTAL_MCP_0_0": "synthetic-key", "PORTAL_MCP_1_0": "synthetic-token"}
+    assert all(value not in patch for value in env.values())
+    assert '"Authorization": !!js process.env.PORTAL_MCP_1_0' in patch
+    assert '"KEY": !!js process.env.PORTAL_MCP_0_0' in patch
+    assert 'args: ["line\\n!!js unexpected"]' in patch
+    assert "startupTimeoutMs: 2500" in patch and "startupTimeoutMs: 60000" in patch
+    assert patch.count("toolCallTimeoutMs:") == 1 and "toolCallTimeoutMs: 3750" in patch
+    assert 'transport: "streamable-http"' in patch and 'cwd: "/tmp"' in patch
+    identity = dsh_client.resident_identity_fingerprint(None)
+    expected = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    assert dsh_client._environment_digest({"mcp_projection": {"fingerprint": ""}}) == expected
+    assert dsh_client._environment_digest({"mcp_projection": {"fingerprint": "new"}}) != expected
+
+
+def test_native_mcp_profile_passes_http_credential_to_dsh(monkeypatch, tmp_path, http_server):
+    """Installed DSH reads the launch file and uses the generated environment reference."""
+    import time
+    from management_portal import dsh_client
+
+    url, requests = http_server
+    session = dsh_client.session_id_for(uuid.uuid4().hex)
+    monkeypatch.setattr(dsh_client, "STATE", tmp_path / "state")
+    monkeypatch.setattr(dsh_client, "SOCKETS", tmp_path / "ipc")
+    monkeypatch.setattr(dsh_client.dsh_provider_catalog, "profile", lambda _: {
+        "base_url": "http://127.0.0.1:1", "provider": "deepseek", "kind": "openai_compatible_chat",
+        "default_model": "fixture"})
+    registry = dsh_client.shared_ai_provider_registry
+    monkeypatch.setattr(registry, "secret_path", lambda _: "fixture")
+    monkeypatch.setattr(registry, "read_secret", lambda _: "synthetic-api")
+    params = {"cwd": str(tmp_path), "provider_profile": "fixture", "allow_subagents": False,
+              "mcp_projection": {"fingerprint": "fixture", "servers": [{"name": "probe",
+                  "startup_timeout_seconds": 120, "transport": {"type": "streamable_http", "url": url,
+                  "headers": {"X-Fixture-Value": "synthetic-http-credential"}}}]}}
+    client = dsh_client.DshClient()
+    try:
+        client._start(session, params)
+        deadline = time.monotonic() + 8
+        while not any(item.get("method") == "tools/list" for item in requests["messages"]):
+            assert time.monotonic() < deadline, "DSH did not list tools from the fixture"
+            time.sleep(0.05)
+        assert any(dict((k.lower(), v) for k, v in h.items()).get("x-fixture-value")
+                   == "synthetic-http-credential" for h in requests["headers"])
+        root = dsh_client.STATE / session
+        for path in (root / "runtime.log", root / "profiles/portal-resident/cordis.patch.yml"):
+            assert "synthetic-http-credential" not in path.read_text()
+    finally:
+        client.close_session("", session)
+
+
+def test_mcp_projection_on_turn_compact_and_goal(monkeypatch):
+    import json
+    from management_portal import dsh_client
+    from management_portal.execution import mcp_projection, provider_session_commands
+
+    identity = {"PORTAL_RESIDENT_ID": "resident_123456789abc", "PORTAL_LINEAGE_ID": "lineage_123456789abc"}
+    settings = {"capability_config": {"tools": [{"ref": "tool_123456789abc"}]}}
+    projection = {"servers": [{"name": "fixture", "transport": {"env": {"VALUE": "fixture-value"}}}],
+                  "fingerprint": "stable", "observations": []}
+
+    def project(resident_id, provider, options):
+        assert (resident_id, provider) == (identity["PORTAL_RESIDENT_ID"], "dsh")
+        assert options["runtime_settings"] == settings
+        return projection
+
+    monkeypatch.setattr(mcp_projection, "projected_mcp", project)
+    client = dsh_client.DshClient()
+    starts = []
+    requests = []
+
+    def start(session_id, params):
+        assert params["mcp_projection"] == projection
+        starts.append(dsh_client._environment_digest(params))
+        return SimpleNamespace(_request=lambda method, payload, **_: requests.append((method, dict(payload))) or {})
+
+    monkeypatch.setattr(client, "_settings", lambda params: ("fixture", ""))
+    monkeypatch.setattr(client, "_start", start)
+    monkeypatch.setattr(dsh_client, "shared_client", lambda: client)
+    params = {"provider_profile": "fixture", "cwd": "/fixture", "resident_environment": identity}
+    options = {**params, "runtime_settings": settings}
+    backend = DshBackend()
+    turn = invocation("dsh", options)
+    client.run_turn(**params, turn_id="fixture", permission_profile="owner", is_owner=True,
+                    **backend.client_turn_options(turn, None, []))
+    client.compact_session(**params, session_id="dsh-fixture", **backend.turn_options(options))
+    provider_session_commands.execute("dsh", "goal", "goal", "dsh-fixture", "fixture", "/fixture",
+                                      identity, runtime_settings=settings)
+    assert [method for method, _ in requests] == ["turn/run", "session/compact", "session/goal"]
+    assert len(set(starts)) == 1
+    assert "fixture-value" not in json.dumps(requests)

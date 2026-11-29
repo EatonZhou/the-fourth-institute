@@ -503,12 +503,9 @@ def thread_sandbox_from_policy(
 
 def config_fingerprint(config: object) -> str:
     payload = config if isinstance(config, dict) else {}
-    return json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    projection = getattr(config, "projection_fingerprint", "")
+    encoded = json.dumps([payload, projection], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def item_identity(item: Mapping[str, Any]) -> str:

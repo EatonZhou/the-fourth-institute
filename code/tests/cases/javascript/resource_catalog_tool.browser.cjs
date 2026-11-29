@@ -41,9 +41,10 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
 
       const builtIn = "tool_000000000001", editable = "tool_000000000002", created = "tool_000000000003";
       const records = new Map([
-        [builtIn, {resource_id: builtIn, resource_type: "tool", title: "Built-in", description: "<img src=x onerror=alert(1)>", usage: 'Use ISA\n{"type":"object","properties":{}}', version: 1, tool_key: "portal:hatg_instruction", mount: {type: "portal", name: "hatg_instruction"}}],
-        [editable, {resource_id: editable, resource_type: "tool", title: "MCP sample", description: "Example", usage: "Use sparingly", version: 3,
-          mount: {type: "mcp", connection: {schema: "tfi.mcp-connection.v1", protocol_version: "2025-06-18", transport: {type: "streamable_http", url: "https://fixture.invalid/mcp",
+        [builtIn, {resource_id: builtIn, resource_type: "tool", title: "Built-in", name: "hatg_instruction", description: "<img src=x onerror=alert(1)>", usage: "Use ISA", version: 1, tool_key: "builtin:hatg_instruction",
+          capabilities: ["hatg_instruction"], mount: {type: "builtin", name: "hatg_instruction"}}],
+        [editable, {resource_id: editable, resource_type: "tool", title: "MCP sample", name: "mcp_sample", description: "Example", usage: "Use sparingly", version: 3,
+          mount: {type: "mcp", connection: {transport: {type: "streamable_http", url: "https://fixture.invalid/mcp",
             headers: {Authorization: {ref: "workspace_000000000001/file/old"}}}}}}],
       ]);
       window.externalUpdate = () => { records.get(editable).version++; };
@@ -98,7 +99,8 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await detail.getByText("tool_000000000001", {exact: true}).waitFor();
     await detail.getByRole("button", {name: "复制 Tool ID"}).click();
     assert.equal(await page.evaluate(() => window.copied), "tool_000000000001");
-    assert.match(await detail.locator("pre").innerText(), /\n  "type": "object"/);
+    await detail.getByRole("listitem").filter({hasText: "hatg_instruction"}).waitFor();
+    await detail.getByText("Use ISA", {exact: true}).waitFor();
     assert.equal(await detail.getByRole("button", {name: "编辑"}).count(), 0);
     assert.equal(await detail.getByRole("button", {name: "删除"}).count(), 0);
     assert.equal(await page.locator("#resourceFilterToggle").isVisible(), false);
@@ -107,6 +109,8 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await page.getByRole("button", {name: "查看 MCP sample"}).click();
     await page.setViewportSize({width: 390, height: 720});
     await detail.getByText("凭据引用名称：Authorization").waitFor();
+    await detail.getByText("mcp_sample", {exact: true}).waitFor();
+    assert.equal(await detail.getByRole("heading", {name: "能力", exact: true}).count(), 0);
     assert.equal(await detail.getByText(/workspace_.*file\/old/).count(), 0);
     const mobile = await panel.boundingBox();
     assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 390);
@@ -115,6 +119,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await form.getByText("tool_000000000002", {exact: true}).waitFor();
     async function editDraft() {
       await form.getByLabel("名称", {exact: true}).fill("MCP edited");
+      await form.getByLabel("启动超时（秒，可选）").fill("180");
       await form.getByLabel("凭据资源地址").filter({visible: true}).fill("workspace_000000000001/file/new");
       await form.getByLabel("变量或请求头名称").filter({visible: true}).fill("X-Example");
       await form.getByRole("button", {name: "选择资源引用"}).click();
@@ -130,10 +135,12 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await page.locator("#resourceReload").click();
     await page.locator("#toolLoadMore").click();
     await page.getByRole("button", {name: "查看 MCP sample"}).click();
+    await page.setViewportSize({width: 1440, height: 900});
     await detail.getByRole("button", {name: "编辑"}).click();
     await editDraft();
     await form.getByRole("button", {name: "保存"}).click();
     await detail.getByText("MCP edited").waitFor();
+    await detail.getByText("启动超时：180 秒").waitFor();
     await detail.getByRole("button", {name: "删除", exact: true}).click();
     assert.equal(await detail.isVisible(), true);
     await page.evaluate(() => { window.approve = true; });
@@ -141,12 +148,32 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.join(root, "
     await detail.waitFor({state: "hidden"});
     await page.locator("#toolRegisterOpen").click();
     await form.getByLabel("名称", {exact: true}).fill("CLI sample");
+    await form.getByLabel("接入方式", {exact: true}).selectOption("mcp");
+    await form.getByLabel("工具名", {exact: true}).fill("cli_sample");
+    await form.getByLabel("启动命令", {exact: true}).fill("npx");
+    await form.getByLabel("工作目录（可选）").fill("/fixture/project");
+    await form.getByLabel("调用超时（秒，可选）").fill("300");
+    await form.getByLabel("参数（每行一项）").fill(Array(129).fill("arg").join("\n"));
+    assert.equal(await form.getByText(/允许继承|发现能力/).count(), 0);
+    await form.getByLabel("使用方式", {exact: true}).fill("用".repeat(87382));
+    await form.getByRole("button", {name: "保存"}).click();
+    await form.getByText("说明和使用方式合计不得超过 256 KiB。").first().waitFor();
+    assert.equal(await page.evaluate(() => calls.filter(call => call.name === "RegisterResource").length), 0);
+    await form.getByLabel("说明", {exact: true}).fill("说明");
+    await form.getByLabel("使用方式", {exact: true}).fill("x".repeat(17000));
     await form.getByRole("button", {name: "保存"}).click();
     await detail.getByText("CLI sample").waitFor();
+    await detail.getByText("调用超时：300 秒").waitFor();
     const calls = await page.evaluate(() => window.calls);
     assert.deepEqual(calls.filter(call => call.name === "UpdateResource").map(call => call.args.changes.expected_version), ["3", "4"]);
     assert.deepEqual(calls.find(call => call.name === "UpdateResource").args.changes.mount.connection.transport.headers["X-Example"],
       {ref: "workspace_000000000001/file/new"});
+    const registered = calls.find(call => call.name === "RegisterResource").args.fields;
+    assert.equal(registered.name, "cli_sample");
+    assert.equal(registered.usage.length, 17000);
+    assert.deepEqual(registered.mount, {type: "mcp", connection: {
+      tool_timeout_seconds: 300, transport: {type: "stdio", command: "npx", cwd: "/fixture/project",
+        args: Array(129).fill("arg"), env: {}}}});
     assert.deepEqual(calls.filter(call => call.name === "UnregisterResource").map(call => call.args), [{resource_id: "tool_000000000002"}]);
     assert.equal(calls.filter(call => call.url?.startsWith("/api/resources/reference?")).length, 2);
     assert.ok(calls.filter(call => call.name === "ReadResource").every(call => call.args.address.startsWith("tool_")));

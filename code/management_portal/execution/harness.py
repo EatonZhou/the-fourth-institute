@@ -243,7 +243,6 @@ class HarnessTool:
     stable_result: Callable[[str], str] | None = None
     # Selection identity is separate from the provider-facing alias.
     capability_ref: str = ""
-    connection_ref: str = ""
     local_name: str = ""
 
 

@@ -5,7 +5,7 @@ import json
 from uuid import UUID
 
 
-def execute(provider, command, argument, session_id, route, cwd, identity):
+def execute(provider, command, argument, session_id, route, cwd, identity, *, runtime_settings=None):
     if command in {"archive", "unarchive", "checkpoints", "diff", "unrevert"} and argument:
         raise ValueError(f"/{command} 不接受参数")
     if command in {"rename", "rewind", "revert"} and not argument:
@@ -30,6 +30,9 @@ def execute(provider, command, argument, session_id, route, cwd, identity):
         result = shared_client().session_command(command, params, argument)
     elif provider == "dsh" and command == "goal":
         from management_portal.dsh_client import shared_client
+        from .mcp_projection import projected_mcp
+        params["mcp_projection"] = projected_mcp(identity.get("PORTAL_RESIDENT_ID", ""), provider,
+                                                 {"runtime_settings": runtime_settings or {}})
         result = shared_client().session_goal(params, argument)
     else:
         raise ValueError("Unsupported native session command")

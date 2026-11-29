@@ -1,3 +1,6 @@
+"""
+:module: workflow.project
+"""
 from __future__ import annotations
 from tests.cases.agent_data_test_support import session_transcript_ids
 
@@ -615,7 +618,14 @@ def test_pre_turn_compaction_replaces_context_before_new_input_is_bound(
     )
     store.append_agent_segments(agent_id, ['segment_old_context'], actor_ref='codex')
     projector = AgentDataProjector(store)
-    request = _turn_request(agent_id)
+    from dataclasses import replace
+    from management_portal.execution import resident_tool_prompt
+    from management_portal.resources.registry_store import get_registry_store
+    request = replace(_turn_request(agent_id), metadata={"resident_id": agent_id})
+    receipt_key = resident_tool_prompt._session_key(agent_id, "codex", "zero", "thread_existing")
+    collection = "resident_tool_prompt_receipts"
+    with get_registry_store().writer(collection) as writer:
+        writer.put(collection, receipt_key, {"fingerprints": {"tool_test": "old"}})
     session = _runtime_session(request, "thread_existing")
 
     projector.begin(request, session)
@@ -647,6 +657,7 @@ def test_pre_turn_compaction_replaces_context_before_new_input_is_bound(
     _deliver_captured_message(store, agent_id, final_segment_id)
 
     context_ids = store.session_context_ids(session_ref)
+    assert get_registry_store().get(collection, receipt_key) == {"generation": context_ids[0]}
     assert store.segment(context_ids[0])["segment_type"] == "compaction"
     assert store.segment(context_ids[0])["content"]["replacement_history"][0][
         "content"

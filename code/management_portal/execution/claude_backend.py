@@ -135,7 +135,7 @@ class ClaudeBackend(NativeSocketBackend):
 
     def compaction_options(self, options: Mapping[str, Any], backend_session_id: str = "") -> dict[str, Any]:
         tokens = positive_int(options.get("auto_compact_window_tokens"))
-        return {"auto_compact_window_tokens": tokens} if tokens else {}
+        return {**({"auto_compact_window_tokens": tokens} if tokens else {}), **self._mcp_options}
 
 
     def media_options(self, invocation: BackendInvocation) -> dict[str, Any]:
@@ -147,11 +147,29 @@ class ClaudeBackend(NativeSocketBackend):
         return {"input_media": [item.to_payload() for item in invocation.request.input_media]}
 
     _route = ""
+    _mcp_options = {}
 
     def execute(self, invocation, context):
         backend = copy(self)
         backend._route = (invocation.request.runtime_options.get("provider_profile")
                           or invocation.session.backend_route_id or AGENT_PROVIDERS["claude"].default_route)
+        resident = (getattr(invocation.request, "metadata", None) or {}).get("resident_id")
+        if resident and invocation.request.operation in {"turn", "compact"}:
+            from .mcp_projection import projected_mcp
+            options = invocation.request.runtime_options
+            projection = projected_mcp(resident, "claude", options)
+            if projection["observations"]:
+                config = (options.get("runtime_settings") or {}).get("capability_config") or {}
+                required = {tool["ref"] for tool in config.get("tools", []) if tool.get("required")}
+                for row in projection["observations"]:
+                    context.emit("resident_mcp_observation", row)
+                if any(row["ref"] in required for row in projection["observations"]):
+                    raise ValueError("Required Claude MCP projection unavailable")
+            if projection["servers"]:
+                backend._mcp_options = {
+                    "mcp_projection": projection,
+                    "observe_mcp": lambda row: context.emit("resident_mcp_observation", row),
+                }
         return super(ClaudeBackend, backend).execute(invocation, context)
 
     def interrupt(self, **kwargs):

@@ -7,6 +7,7 @@ the request's Provider (``AGENT_PROVIDERS``), through the Agent Harness;
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from typing import Any, Protocol
 
@@ -68,8 +69,18 @@ class AgentSessionService:
                 f"{invocation.request.provider}"
             ) from exc
         from .native_options import prepare_invocation
+        capability_config = (invocation.request.runtime_options.get("runtime_settings") or {}).get("capability_config")
         invocation = prepare_invocation(invocation)
+        # Native account/model settings have been consumed by the adapter. The
+        # Resident's selections still belong to the Harness and turn assembly.
+        if capability_config and invocation.request.metadata.get("resident_id"):
+            options = dict(invocation.request.runtime_options)
+            options["runtime_settings"] = {**options.get("runtime_settings", {}), "capability_config": capability_config}
+            invocation = replace(invocation, request=replace(invocation.request, runtime_options=options))
         invocation = self.harness.prepare_invocation(invocation, provider)
+        from .mcp_projection import turn_projection
+
+        @turn_projection()
         def execute_with_context_seed(
             prepared: BackendInvocation,
             backend_context: BackendContext,

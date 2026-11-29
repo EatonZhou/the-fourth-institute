@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 67
+  number: 68
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-29T17:45:18Z"
+  updated_at: "2026-11-29T19:31:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -66,8 +66,8 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 调用与责任路径为：四视图 → interface.conversation 的 `portal_resident_runtime_controller.js` → interface.shell 的 `portal_resident_service.js` → 既有 Society ISA / 已鉴权目录读取。控制器按 resident_id 共用设置、目录、权限和刷新状态，统一差量保存与弹窗生命周期；Service 是浏览器 ISA/HTTP 与重启 receipt 的唯一责任方。通用 Workspace action、Harness 与 Prompt 保持既有职责。
 
 - 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录，显示同一张单页运行设置面板：上部选择账号，下部编辑运行参数（形式见 decision_ccbb1cac24aa）。Resident Menu 的 Settings 页内嵌该面板，其他入口在弹窗中打开它。保存参数与切换账号独立核验权限；只有编辑权限时面板不显示账号选择，只有切换权限时不显示参数区。
-- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（所有工具都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools（含 MCP 能力选择）与 Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
-- 工具分栏按当前用户对该 Resident 的权限显示可编辑或只读状态，修改后显式保存。切换分栏、切换 Resident 或关闭菜单前确认放弃未保存修改；保存期间阻止离开。离开销毁编辑器，过期的异步读取不得覆盖新 Resident 的内容。配置保存不授予资源权限，也不表示旧 Session 已完成工具装配。
+- 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（所有工具都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools（内置工具按能力、MCP 按整个服务器选择）与 Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
+- 工具分栏按当前用户对该 Resident 的权限显示可编辑或只读状态，修改后显式保存。切换分栏、切换 Resident 或关闭菜单前确认放弃未保存修改；保存期间阻止离开。离开销毁编辑器，过期的异步读取不得覆盖新 Resident 的内容。配置保存不授予资源权限，也不表示旧 Session 已完成工具装配。工具分栏的 `application.observations` 来自获准读取的实际运行设置目标最近已受理输入的 Execution 装配记录，只返回当前选中且启用的工具的 `ref`、`observation`、`reason`。没有装配记录、记录已回收或运行服务暂不可读时不报告就绪；不返回凭据或后端错误原文。
 - “保存”只提交相对已读取版本的实际变化，携带 settings_revision 作为 expected_revision；从适用的下一轮生效，不换账号、不创建会话、不发起模型整理。冲突时保留用户编辑并重新读取，由调用方合并，不能覆盖较新设置。
 - 账号选择只更新表单。提交跨 Provider 切换时明确目标模型，由 `RestartSession` 校验完整有效上下文并等待当前执行结束，准备失败时保留原绑定。更换目标重新核验能力，刷新保留未提交编辑。
 - Agent 或脚本用 `RestartSession` 重新建立同一账号的会话；调用时只传目标 Resident 和确需变更的配置。若用户明确要求停止在途工作，先对该输入调用 `CancelInput`，核实其执行已结束，再重启。后续队列保留。清空上下文由 `ClearContext` 或 `CreateContextReset` 负责，失败输入由独立恢复入口处理。
@@ -244,7 +244,7 @@ Portal Web 通过已鉴权 SocietyService 接口读取当前 Provider、稳定�
 
 ### 设置怎样进入下一轮
 
-构造执行请求时从唯一设置 owner 读取完整配置，校验 capability_config 引用并形成当轮 Tool（含 MCP 能力）/Skill 与 Prompt 装配计划；Harness 结构进入 runtime_options.agent_harness。记录设置修订号、实际发送位置及接受证据。该请求只是一轮快照，不能替代之后的权威设置读取，也不能把 Provider 未确认的能力标记为已生效。
+构造执行请求时从唯一设置 owner 读取完整配置，校验 capability_config 引用并形成当轮 Tool（内置工具能力或整个 MCP 服务器）/Skill 与 Prompt 装配计划；Harness 结构进入 runtime_options.agent_harness。记录设置修订号、实际发送位置及接受证据。该请求只是一轮快照，不能替代之后的权威设置读取，也不能把 Provider 未确认的能力标记为已生效。
 
 Execution 的 capability_assembly 是可更新的运行检查点，不设写入后不可变保护。后续尝试可替换当前装配信息、会话元数据、工具声明与观察；相同内容不重复写检查点，变化通过原执行锁与持久检查点入口保存。恢复时记录本次实际装配，不为避免更新而保留整份旧快照。原执行身份、请求配置一致性、远端依赖校验、权限和已结束执行边界分别沿各自合同核验；历史执行事件保留。
 

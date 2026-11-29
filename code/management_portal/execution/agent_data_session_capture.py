@@ -289,4 +289,9 @@ class SessionCapture:
         if created:
             projection.persisted_segments.add(segment_id)
             projection.compaction_segment_id = segment_id
+            resident_id = projection.request.metadata.get("resident_id")
+            if resident_id and projection.backend_session_id:
+                from .resident_tool_prompt import compacted
+                compacted(resident_id, projection.provider, projection.backend_route_id,
+                          projection.backend_session_id, segment_id)
         return segment_id, created

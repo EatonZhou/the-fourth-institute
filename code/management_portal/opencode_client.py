@@ -207,6 +207,11 @@ class OpenCodeClient:
             generation = digest(json.dumps([scope, config["binary"], config["version"], config["provider"],
                                             digest(key or ""), BRIDGE.stat().st_mtime_ns,
                                             config["identity_fingerprint"]], sort_keys=True))
+            # OpenCode registers MCP servers per host/directory. Concurrent sessions
+            # in the same workspace must never replace or invoke each other's servers.
+            if (params.get("native_mcp") or {}).get("servers"):
+                config["session_mcp_host"] = True
+                generation = digest(generation + session_id)
             config["generation"] = generation
             if not (root / "opencode.db").exists():
                 config.update(account_state=str(STATE / "accounts" / scope),
@@ -231,6 +236,11 @@ class OpenCodeClient:
                 self._close_transport(transport, session_id)
             except NativeAgentUnavailable:
                 pass
+            if config.get("account_socket") and config.get("session_mcp_host"):
+                # A replacement bridge must start with an empty MCP registry, also
+                # when the previous bridge died before disconnecting its servers.
+                import secrets
+                config["account_socket"] = str(SOCKETS / ("a" + secrets.token_hex(16) + ".sock"))
             temporary = root / f".launch.{os.getpid()}.tmp"
             temporary.write_text(json.dumps(config))
             os.chmod(temporary, 0o600)
@@ -265,7 +275,7 @@ class OpenCodeClient:
         return AGENT_PROVIDERS[PROVIDER].validate_settings(
             params["provider_profile"], params.get("model", ""), params.get("effort", ""))
 
-    def run_turn(self, *, event_callback=None, tool_callback=None, detach_requested=None, **params):
+    def run_turn(self, *, event_callback=None, tool_callback=None, detach_requested=None, observe_mcp=None, **params):
         """Run a turn, or attach to the running turn with this ``turn_id``."""
 
         params["model"], params["effort"] = self._settings(params)
@@ -280,6 +290,10 @@ class OpenCodeClient:
             cards, provider_callback = OpenCodeSubagentCards(session_id), event_callback
 
             def event_callback(event):
+                if event.get("method") == "resident_mcp_observation":
+                    if observe_mcp:
+                        observe_mcp("resident_mcp_observation", event["params"])
+                    return
                 if event.get("method") != STOPPING_METHOD:
                     provider_callback(event)
                 for card in cards.observe(event):
@@ -353,13 +367,14 @@ class OpenCodeClient:
         except NativeAgentUnavailable:
             return {}
 
-    def compact_session(self, *, session_key="", session_id, **params):
+    def compact_session(self, *, session_key="", session_id, observe_mcp=None, **params):
         """Have OpenCode summarize the session's history now (its /compact)."""
 
         params["model"], params["effort"] = self._settings(params)
-        request = {key: params[key] for key in ("cwd", "provider_profile", "model", "resident_environment", "inherit_portal_database") if key in params}
+        request = {key: params[key] for key in ("cwd", "provider_profile", "model", "resident_environment", "inherit_portal_database", "native_mcp") if key in params}
         return self._start(session_id, params)._request(
-            "session/compact", {**request, "session_id": session_id}, response_timeout=COMPACT_TIMEOUT_SECONDS)
+            "session/compact", {**request, "session_id": session_id}, response_timeout=COMPACT_TIMEOUT_SECONDS,
+            event_callback=lambda event: observe_mcp(event["method"], event["params"]) if observe_mcp else None)
 
     def steer(self, session_key, session_id, *, turn_id, text, control_id=""):
         if not session_id or not turn_id:

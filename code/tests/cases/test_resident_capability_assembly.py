@@ -19,12 +19,13 @@ ABSENT = "tool_000000000004"
 
 @pytest.fixture(autouse=True)
 def registered_tool_records(monkeypatch):
+    monkeypatch.setattr(assembly, "_current_tool_selections", lambda resident_id: [])
     from management_portal.resources import tool_store
-    builtin = {"resource_id": HATG, "title": "HATG", "description": "Portal ISA", "usage": "Call instructions"}
+    builtin = {"name": "hatg_instruction", "resource_id": HATG, "title": "HATG", "description": "Portal ISA", "usage": "Call instructions"}
     monkeypatch.setattr(tool_store, "builtin_tool_id", lambda key: HATG)
-    records = {HATG: builtin, MCP: {"resource_id": MCP, "title": "MCP", "description": "MCP", "usage": "Search",
+    records = {HATG: builtin, MCP: {"name": "lookup", "version": 1, "resource_id": MCP, "title": "MCP", "description": "MCP", "usage": "Search",
         "mount": {"type": "mcp", "connection": {"schema": "tfi.mcp-connection.v1",
-          "protocol_version": "2025-06-18", "transport": {"type": "stdio", "command": "/fixture/mcp"}}}},
+          "transport": {"type": "stdio", "command": "/fixture/mcp"}}}},
         PORTAL: {"name": "hatg_instruction", "resource_id": PORTAL, "title": "HATG copy", "description": "Portal tool", "usage": "Read", "mount": {"type": "builtin", "name": "hatg_instruction"}}}
     monkeypatch.setattr(tool_store, "get_tools", lambda refs: {ref: records[ref] for ref in refs if ref in records})
     return records
@@ -42,6 +43,7 @@ class Request:
 
 @dataclass(frozen=True)
 class Invocation:
+    resident_tool_definitions: tuple = ()
     user_prompt: str = "test input"
     request: Request = field(default_factory=Request)
     harness_tools: tuple = ()
@@ -308,12 +310,12 @@ def test_empty_session_operations_do_not_claim_they_sent_tools(operation):
     assert context.events[-1][1]["delivery"] == "unknown"
 
 
-@pytest.mark.parametrize("selection", [{"ref": MCP, "required": True},
-                                      {"ref": MCP, "required": True, "capabilities": []}])
-def test_unselected_mcp_is_not_a_required_provider_capability(selection):
+def test_required_mcp_fails_unsupported_provider():
+    selection = {"ref": MCP, "required": True}
     before = Invocation(request=Request(provider="provider_api", operation="generate", runtime_options={
         "runtime_settings": {"capability_config": {"tools": [selection]}}}), harness_capabilities=frozenset())
-    assert assembly.prepare(before, Context()).harness_tools == ()
+    with pytest.raises(ValueError, match="provider_mcp_unsupported"):
+        assembly.prepare(before, Context())
 
 
 def test_provider_without_tool_support_skips_required_mount_discovery(monkeypatch):
@@ -326,13 +328,13 @@ def test_provider_without_tool_support_skips_required_mount_discovery(monkeypatc
     before = invocation((tool(),), [{"ref": PORTAL, "required": True}],
                         harness_capabilities=frozenset())
     config = before.request.runtime_options["runtime_settings"]["capability_config"]
-    config["tools"].append({"ref": MCP, "required": True})
+    config["tools"].append({"ref": MCP})
     context = Context()
     result = assembly.prepare(before, context)
     assert result.harness_tools == ()
     assert result.user_prompt == before.user_prompt
     assert [(o["ref"], o["reason"]) for o in context.plans[0]["observations"]] == [
-        (PORTAL, "provider_tools_unsupported"), (MCP, "provider_tools_unsupported")]
+        (PORTAL, "provider_tools_unsupported"), (MCP, "provider_mcp_unsupported")]
 
 
 def test_colliding_tool_names_leave_other_tools_available():
@@ -383,3 +385,104 @@ def test_module_operations_share_a_batch_but_recover_independently(registered_to
     assert [entry.name for entry in resumed.harness_tools] == ["hatg_instruction", "pulse__PublishPulseItem"]
     assert any(item.get("operation") == "GetPulse" and item["reason"] == "recovery_tool_changed"
                for item in recovered.plans[0]["observations"])
+
+
+def test_recovery_reads_current_mcp_selection(monkeypatch):
+    before = invocation(harness_capabilities=frozenset({"native_mcp"}))
+    first = Context()
+    assembly.prepare(before, first)
+    monkeypatch.setattr(assembly, "_current_tool_selections", lambda resident_id: [{"ref": MCP, "required": True}])
+    from dataclasses import replace
+    retry = replace(before, recovery_checkpoint={"capability_assembly": first.plans[0]})
+    prepared = assembly.prepare(retry, Context())
+    assert prepared.request.runtime_options["native_mcp_refs"] == [MCP]
+    assert prepared.request.runtime_options["runtime_settings"]["capability_config"]["tools"][0]["required"]
+    assert not prepared.harness_tools
+
+
+def test_native_status_updates_the_durable_assembly():
+    from management_portal.execution.runtime import _ExecutionAttempt
+    row = {"ref": MCP, "observation": "found", "reason": "mcp_server"}
+    initial = {"observations": [row]}
+    active = SimpleNamespace(capability_assembly=initial)
+    emitted = []
+    attempt = SimpleNamespace(_checkpoint_change=lambda change: change(active),
+                              request=Request(), context=Context(),
+                              _runtime=SimpleNamespace(agent_data_projector=SimpleNamespace(
+                                  observe_runtime_event=lambda *args: emitted.append(args))))
+    ready = {**row, "reason": "connected"}
+    _ExecutionAttempt.emit(attempt, "resident_mcp_observation", ready)
+    assert initial["observations"] == [row]
+    ready = {**ready, "reason": "mcp_startup_ready"}
+    assert active.capability_assembly["observations"] == [row, ready]
+    assert emitted[-1][-1] == ready
+
+
+@pytest.mark.parametrize("required", (True, False))
+def test_credential_failure_is_observed_before_adapter_call(required, monkeypatch):
+    from management_portal.execution import mcp_projection
+    def unavailable(resident, provider, options, *, records):
+        assert options["native_mcp_refs"] == [MCP]
+        return {"servers": [], "fingerprint": "", "observations": [
+            {"ref": MCP, "reason": "credential_unavailable", "observation": "unknown"}]}
+    monkeypatch.setattr(mcp_projection, "projected_mcp", unavailable)
+    before = invocation(selections=[{"ref": MCP, "required": required}], harness_capabilities={"native_mcp"})
+    context = Context()
+    if required:
+        with pytest.raises(ValueError, match="credential_unavailable"):
+            assembly.prepare(before, context)
+    else:
+        prepared = assembly.prepare(before, context)
+        assert prepared.resident_tool_definitions[0]["name"] == "lookup"
+    assert context.plans[0]["observations"][-1]["reason"] == "credential_unavailable"
+
+
+def test_native_selection_survives_provider_option_translation(monkeypatch):
+    from dataclasses import replace
+    from management_portal.execution.backend_contracts import BackendResult
+    from management_portal.execution.backend_services import AgentSessionService
+    from tests.cases.test_dsh_backend import invocation as native_invocation
+
+    config = {"tools": [{"ref": MCP, "required": True}]}
+    turn = native_invocation("dsh", {"runtime_settings": {"capability_config": config}}, "fixture")
+    turn.session.mode = "persistent"
+    turn = replace(turn, request=replace(turn.request, metadata={"resident_id": "resident_000000000001"}))
+    from management_portal.execution.mcp_projection import projected_mcp
+    from management_portal.resources import tool_store
+    from unittest.mock import Mock
+    batch = Mock(wraps=tool_store.get_tools)
+    monkeypatch.setattr(tool_store, "get_tools", batch)
+    class Provider:
+        def execute(self, prepared, context):
+            assert prepared.request.runtime_options["native_mcp_refs"] == [MCP]
+            assert projected_mcp(prepared.request.metadata["resident_id"], "dsh", prepared.request.runtime_options)["servers"][0]["ref"] == MCP
+            batch.assert_called_once()
+            assert not prepared.harness_tools
+            assert "Search" in prepared.user_prompt
+            return BackendResult(output={"message": "fixture complete"})
+    harness = SimpleNamespace(prepare_invocation=lambda inv, provider: replace(inv, harness_capabilities={"native_mcp"}),
+                              should_run=lambda inv: False)
+    response = AgentSessionService({"dsh": Provider()}, harness).execute(turn, Context())
+    assert response.output["message"] == "fixture complete"
+
+
+@pytest.mark.parametrize("backend", ["kimi", "antigravity"])
+def test_unsupported_native_mcp_preserves_docs_and_enforces_required(backend):
+    from dataclasses import replace
+    from management_portal.execution.provider_catalog import AGENT_PROVIDERS
+    from management_portal.execution.resident_tool_prompt import attach
+    for required in (False, True):
+        turn = invocation(selections=[{"ref": MCP, "required": required}],
+                          harness_capabilities=AGENT_PROVIDERS.declaration(backend).harness_capabilities())
+        turn = replace(turn, request=replace(turn.request, provider=backend), is_new_backend_session=True)
+        turn.session.mode = "persistent"
+        context = Context()
+        if required:
+            with pytest.raises(ValueError, match="provider_mcp_unsupported"):
+                assembly.prepare(turn, context)
+        else:
+            prepared = assembly.prepare(turn, context)
+            assert not prepared.request.runtime_options["native_mcp_refs"]
+            assert "Search" in attach(prepared)[0].user_prompt
+        assert any(row["ref"] == MCP and row["reason"] == "provider_mcp_unsupported"
+                   for row in context.plans[-1]["observations"])

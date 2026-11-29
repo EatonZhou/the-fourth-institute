@@ -19,7 +19,7 @@ from management_portal.tool_mounts import validate_mount, validate_mcp_connectio
 from tests.cases.permission_test_support import permissions, Fact
 
 FIELDS = {"title": "EDA", "description": "Logic simulation", "usage": "Run /usr/bin/eda"}
-MCP = {"schema": "tfi.mcp-connection.v1", "protocol_version": "2025-06-18",
+MCP = {"schema": "tfi.mcp-connection.v1", 
        "transport": {"type": "stdio", "command": "/usr/bin/eda"}}
 
 
@@ -78,7 +78,7 @@ def test_search_index_bounds_summary_and_excludes_usage(service):
 
 def test_mount_update_removal_and_builtin_protection(service):
     first = service.register('tool', FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': MCP}}, actor='alice')
-    assert first['mount']['connection']['timeout_seconds'] == 30
+    assert first['mount']['connection'] == MCP
     second = service.update(first['resource_id'], {'mount': None}, actor='bob')
     assert 'mount' not in second
     store = tool_store.get_registry_store()
@@ -143,9 +143,7 @@ def test_concurrent_cas_allows_only_one_writer(service):
 
 
 @pytest.mark.parametrize('transport', [
-    {'type':'stdio', 'command':'relative'},
     {'type':'stdio', 'command':'/bin/tool', 'env':{'TOKEN':'secret'}},
-    {'type':'streamable_http', 'url':'http://remote.example/mcp'},
     {'type':'streamable_http', 'url':'https://a:secret@example.com/mcp'},
     {'type':'streamable_http', 'url':'https://example.com/mcp?token=secret'},
     {'type':'streamable_http', 'url':'https://example.com/mcp', 'headers':{'Authorization':'secret'}},
@@ -165,7 +163,7 @@ def test_mount_adapter_validation_uses_actual_portal_names():
     for url in ['https://example.com/mcp', 'http://127.0.0.1/mcp', 'http://[::1]/mcp']:
         doc = MCP | {'transport': {'type':'streamable_http', 'url':url, 'headers':{'Authorization':{'ref':'article_0123456789ab/file/key'}}}}
         before = copy.deepcopy(doc)
-        assert validate_mcp_connection(doc)['timeout_seconds'] == 30
+        assert validate_mcp_connection(doc) == doc
         assert doc == before
 
 
@@ -277,14 +275,14 @@ def test_tool_unregister_version_precheck_and_builtin_json_at_real_entry(service
 
 
 @pytest.mark.parametrize('label', ['missing', '2025-06-18', 'opaque-label', None, {'note': 'self-description'}])
-def test_mcp_protocol_label_is_optional_description_without_rewriting(service, label):
+def test_mcp_schema_label_is_optional_description_without_rewriting(service, label):
     document = copy.deepcopy(MCP)
     if label == 'missing':
-        document.pop('protocol_version')
+        document.pop('schema', None)
     else:
-        document['protocol_version'] = label
+        document['schema'] = label
     original = copy.deepcopy(document)
-    expected = {**original, 'timeout_seconds': 30}
+    expected = original
     assert validate_mcp_connection(document) == expected
     assert document == original
     fields = FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': document}}

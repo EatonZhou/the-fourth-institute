@@ -67,6 +67,18 @@ class ClaudeCodeClient(NativeAgentClient):
             identity.update((k, v) for k, v in environment.items() if LEGACY_WORKSPACE_FIELD.fullmatch(k))
         return identity
 
+    def _native_mcp(self, projection, observe):
+        if not projection or not projection["servers"]:
+            return {}
+        servers = projection["servers"]
+        if not (self.health().get("capabilities") or {}).get("native_mcp"):
+            for server in servers if observe else ():
+                observe({"ref": server["ref"], "observation": "unknown", "reason": "provider_mcp_unsupported"})
+            if any(server["required"] for server in servers):
+                raise ClaudeCodeError("provider_mcp_unsupported")
+            return {}
+        return {"mcp_servers": servers, "mcp_fingerprint": projection["fingerprint"]}
+
     def session_command(self, command, params):
         if "resident_environment" in params:
             params = {**params, "resident_environment": self._resident_environment(params["resident_environment"])}
@@ -99,6 +111,8 @@ class ClaudeCodeClient(NativeAgentClient):
         tools: list[dict[str, Any]] | None = None,
         tool_callback: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         resident_environment: dict[str, str] | None = None,
+        mcp_projection: dict | None = None,
+        observe_mcp: Callable[[dict], None] | None = None,
         inherit_portal_database: bool = False,
         input_media: list[dict[str, str]] | None = None,
         auto_compact_window_tokens: int = 0,
@@ -114,9 +128,17 @@ class ClaudeCodeClient(NativeAgentClient):
         turn an earlier attempt started: a daemon that no longer has it
         continues it with this prompt once the CLI had taken its input.
         """
+        def on_event(event):
+            if event.get("method") == "resident_mcp_observation":
+                if observe_mcp:
+                    observe_mcp(event["params"])
+            elif event_callback:
+                event_callback(event)
+
         result = self._request(
             "turn/run",
             {
+                **self._native_mcp(mcp_projection, observe_mcp),
                 "session_key": session_key,
                 "session_id": session_id,
                 "prompt": prompt,
@@ -139,7 +161,7 @@ class ClaudeCodeClient(NativeAgentClient):
                 "allow_subagents": bool(allow_subagents),
                 **({"continue_prompt": continue_prompt} if continue_prompt else {}),
             },
-            event_callback=event_callback,
+            event_callback=on_event,
             tool_callback=tool_callback,
             detach_requested=detach_requested,
         )
@@ -183,6 +205,8 @@ class ClaudeCodeClient(NativeAgentClient):
         add_dirs: list[str] | None = None,
         effort: str = "",
         resident_environment: dict[str, str] | None = None,
+        mcp_projection: dict | None = None,
+        observe_mcp: Callable[[dict], None] | None = None,
         inherit_portal_database: bool = False,
         auto_compact_window_tokens: int = 0,
         request_id: str = "",
@@ -196,6 +220,7 @@ class ClaudeCodeClient(NativeAgentClient):
         """
 
         return self._request("session/compact", {
+            **self._native_mcp(mcp_projection, observe_mcp),
             "session_key": session_key,
             "session_id": session_id,
             "cwd": cwd,

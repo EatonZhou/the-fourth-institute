@@ -7,6 +7,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import math
 import os
 import re
 import signal
@@ -293,6 +294,7 @@ class SessionHandle:
     session_id: str = ""
     active_turn_id: str = ""
     interrupted_turn_id: str = ""
+    mcp_startup_observed: bool = False
     invalidated: bool = False
     last_used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -713,6 +715,71 @@ def _cli_environment(
     return env
 
 
+def _mcp_options(servers):
+    """Keep credential values exclusively in the environment passed to the CLI."""
+    entries, env = {}, {}
+    for index, server in enumerate(sorted(servers, key=lambda item: item["name"])):
+        transport = server["transport"]
+        if transport["type"] == "stdio":
+            field = "env"
+            entry = {"type": "stdio", "command": transport["command"], "args": transport.get("args", [])}
+            if transport.get("cwd"):
+                # The Claude stdio configuration has no cwd option.
+                entry["args"] = ["-c", "import os,sys; os.chdir(sys.argv[1]); os.execvp(sys.argv[2],sys.argv[2:])",
+                                 transport["cwd"], entry["command"], *entry["args"]]
+                entry["command"] = sys.executable
+        else:
+            field = "headers"
+            entry = {"type": "http", "url": transport["url"]}
+        entry[field] = {}
+        for number, (key, value) in enumerate(sorted(transport.get(field, {}).items())):
+            variable = f"PORTAL_MCP_{index}_{number}"
+            env[variable] = value
+            entry[field][key] = "${" + variable + "}"
+        if server.get("tool_timeout_seconds") is not None:
+            entry["timeout"] = math.ceil(server["tool_timeout_seconds"] * 1000)
+        entries[server["name"]] = entry
+    if entries:
+        env["MCP_TIMEOUT"] = str(math.ceil(max(row["startup_timeout_seconds"] for row in servers) * 1000))
+    return entries, env
+
+
+async def _report_mcp_startup(client, servers, emit):
+    """Wait on concurrent server startup with a separate deadline for each selection."""
+    started = time.monotonic()
+    pending = {row["name"]: row for row in servers}
+    deadlines = {name: started + (row["startup_timeout_seconds"] if row["required"]
+                                  else min(10, row["startup_timeout_seconds"])) for name, row in pending.items()}
+    required_failed = False
+    while pending:
+        remaining = min(deadlines[name] for name in pending) - time.monotonic()
+        statuses = {}
+        if remaining > 0:
+            try:
+                response = await asyncio.wait_for(client.get_mcp_status(), remaining)
+                statuses = {item["name"]: item["status"] for item in response["mcpServers"]}
+            except TimeoutError:
+                pass
+            except Exception:
+                statuses = dict.fromkeys(pending, "unavailable")
+        for name, row in list(pending.items()):
+            status = statuses.get(name)
+            if status not in {"connected", "failed", "disabled", "needs-auth", "unavailable"}:
+                if time.monotonic() < deadlines[name]:
+                    continue
+                status = "timeout"
+            await emit({"method": "resident_mcp_observation", "params": {
+                "ref": row["ref"], "observation": "found" if status == "connected" else "unknown",
+                "reason": "mcp_" + status.replace("-", "_"),
+            }})
+            required_failed |= row["required"] and status != "connected"
+            del pending[name]
+        if pending:
+            await asyncio.sleep(max(0, min(.25, min(deadlines[name] for name in pending) - time.monotonic())))
+    if required_failed:
+        raise RuntimeError("Required Claude MCP server unavailable")
+
+
 def _agent_options(
     params: dict[str, Any], *, model: str, effort: str, cwd: Path, session_id: str,
     permission_mode: str, env: dict[str, str], bridge: ClaudeToolBridge,
@@ -726,14 +793,17 @@ def _agent_options(
     system_prompt_append = str(params.get("system_prompt_append") or "").strip()
     if system_prompt_append:
         system_prompt["append"] = system_prompt_append
+    native_servers, mcp_env = _mcp_options(params.get("mcp_servers") or [])
     return ClaudeAgentOptions(
         model=model,
         cwd=cwd,
         resume=session_id or None,
         effort=effort or None,
         system_prompt=system_prompt,
-        allowed_tools=[*(OWNER_TOOLS if is_owner else NON_OWNER_TOOLS), *bridge.allowed_tools],
-        mcp_servers=bridge.servers,
+        allowed_tools=[*(OWNER_TOOLS if is_owner else NON_OWNER_TOOLS), *bridge.allowed_tools,
+                       *("mcp__" + name for name in native_servers)],
+        mcp_servers={**bridge.servers, **native_servers},
+        strict_mcp_config=bool(native_servers or params.get("resident_environment")),
         disallowed_tools=[
             *([] if is_owner else NON_OWNER_DISALLOWED_TOOLS),
             *([] if _allows_subagents(params) else SUBAGENT_TOOLS),
@@ -744,8 +814,8 @@ def _agent_options(
         setting_sources=[],
         skills=[],
         include_partial_messages=False,
-        env={**env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"},
-        stderr=lambda line: print(f"Claude Code stderr: {line}", flush=True),
+        env={**env, **mcp_env, "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"},
+        stderr=(lambda _line: None) if native_servers else lambda line: print(f"Claude Code stderr: {line}", flush=True),
         max_buffer_size=CLI_MESSAGE_BUFFER_BYTES,
         enable_file_checkpointing=True,
         extra_args={**CLI_ARGS, "replay-user-messages": None},
@@ -1372,6 +1442,7 @@ class ClaudeCodeDaemon:
             # Bind the native session to the canonical Resident identity.
             json.dumps(resident_session_environment(params.get("resident_environment")), sort_keys=True),
             _allows_subagents(params),
+            params.get("mcp_fingerprint") or "",
         )
 
     async def _create_handle(self, params: dict[str, Any]) -> SessionHandle:
@@ -1538,9 +1609,12 @@ class ClaudeCodeDaemon:
         prompt, media, blocks = await self._turn_prompt(params)
         handle = await self._handle_for(params)
         turn_id = str(params.get("turn_id") or f"claude_turn_{os.urandom(8).hex()}")
-        delivery = await _turn_delivery(params, handle, turn_id, prompt, blocks, media)
-        turn = ClaudeTurn(self, handle, params, emit, turn_id)
         async with handle.lock:
+            if params.get("mcp_servers") and not handle.mcp_startup_observed:
+                await _report_mcp_startup(handle.client, params["mcp_servers"], emit)
+                handle.mcp_startup_observed = True
+            delivery = await _turn_delivery(params, handle, turn_id, prompt, blocks, media)
+            turn = ClaudeTurn(self, handle, params, emit, turn_id)
             return await turn.run(delivery)
 
     async def _turn_prompt(self, params: dict[str, Any]) -> tuple[str, list[Any], Any]:
@@ -1981,7 +2055,7 @@ class ClaudeCodeDaemon:
             "component_versions": PROVIDER_COMPONENTS,
             "app_server_version": APP_SERVER_VERSION,
             "protocol_version": APP_SERVER_PROTOCOL_VERSION,
-            "capabilities": {"harness_tools": True, "resident_environment": True, "resident_session_environment": True,
+            "capabilities": {"native_mcp": True, "harness_tools": True, "resident_environment": True, "resident_session_environment": True,
                              "account_usage": True, "input_media": True, "auto_compact_window": True, "turn_steer": True, "session_compact": True, "turn_reattach": True, "turn_continue": True, "subagent_switch": True},
             "provider_profile": self.default_profile,
             # Retain legacy keys, with null meaning untested rather than an

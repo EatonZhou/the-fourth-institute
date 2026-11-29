@@ -52,10 +52,20 @@ def _contract_changes(saved: list[dict], current: list[dict]) -> list[dict]:
             for alias in sorted(before.keys() | after.keys()) if before.get(alias) != after.get(alias)]
 
 
+def _current_tool_selections(resident_id):
+    from management_portal.hatg import routing
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+    result = routing.execute(InstructionCall("GetResidentSettings", {"resident_id": resident_id}),
+                             InstructionContext(caller=resident_id, entry="harness")).raise_for_error()
+    if result.get("runtime_settings_access") != "available":
+        raise PermissionError("Resident settings unavailable")
+    return result["settings"].get("capability_config", {}).get("tools", [])
+
+
 def prepare(invocation: Any, context: Any) -> Any:
     request = invocation.request
     resident_id = str((request.metadata or {}).get("resident_id") or "")
-    if request.operation not in {"turn", "generate", "create", "fork"} or not resident_id.startswith("resident_"):
+    if request.operation not in {"turn", "generate", "create", "fork", "compact"} or not resident_id.startswith("resident_"):
         return invocation
     options = dict(request.runtime_options or {})
     config = dict((options.get("runtime_settings") or {}).get("capability_config") or {})
@@ -69,10 +79,23 @@ def prepare(invocation: Any, context: Any) -> Any:
     supports_tools = "portal_tools" in capabilities_of(invocation)
     resource_selections = [item for item in config.get("tools", []) if item.get("enabled", True)]
     definitions = []
+    native_refs = []
+    required_mcp = set()
     hatg_ref = None
     if supports_tools and any(tool.name == "hatg_instruction" for tool in tools):
         hatg_ref = tool_store.builtin_tool_id("builtin:hatg_instruction")
     refs_to_read = {item["ref"] for item in resource_selections}
+    current_selections = None
+    selection_unavailable = False
+    if saved is not None:
+        try:
+            current_selections = _current_tool_selections(resident_id)
+        except InterruptedError:
+            raise
+        except Exception:
+            current_selections = []
+            selection_unavailable = True
+        refs_to_read.update(item["ref"] for item in current_selections if item.get("enabled", True))
     if hatg_ref:
         refs_to_read.add(hatg_ref)
     records = {}
@@ -84,6 +107,21 @@ def prepare(invocation: Any, context: Any) -> Any:
             raise
         except Exception:
             batch_unavailable = True
+    def is_mcp(ref):
+        return ((records.get(ref) or {}).get("mount") or {}).get("type") == "mcp"
+
+    if current_selections is not None:
+        if selection_unavailable:
+            for item in resource_selections:
+                if is_mcp(item["ref"]):
+                    observations.append({"ref": item["ref"], "observation": "unknown", "reason": "tool_unavailable"})
+                    if item.get("required"):
+                        required_mcp.add(item["ref"])
+        resource_selections = [item for item in resource_selections if not is_mcp(item["ref"])]
+        resource_selections.extend(item for item in current_selections
+                                   if item.get("enabled", True) and is_mcp(item["ref"]))
+        options["runtime_settings"] = {
+            **options.get("runtime_settings", {}), "capability_config": {**config, "tools": resource_selections}}
     if resource_selections:
         from .resident_tool_mounts import mount_record
         for selection in resource_selections:
@@ -92,7 +130,10 @@ def prepare(invocation: Any, context: Any) -> Any:
                 observations.append({"ref": ref, "observation": "unknown", "reason": "tool_unavailable"})
                 continue
             try:
-                mounted = mount_record(records[ref], selection.get("capabilities", []),
+                record = records[ref]
+                if (record.get("mount") or {}).get("type") == "mcp" and selection.get("required"):
+                    required_mcp.add(ref)
+                mounted = mount_record(record, selection.get("capabilities", []),
                                        invocation=invocation, context=context)
             except InterruptedError:
                 raise
@@ -104,10 +145,17 @@ def prepare(invocation: Any, context: Any) -> Any:
                 continue
             definitions.extend(mounted.definitions)
             observations.extend(mounted.observations)
+            if any(item["reason"] == "mcp_server" for item in mounted.observations):
+                native_refs.append(ref)
             tool_dependencies.update(mounted.tool_dependencies)
             for tool in mounted.tools:
                 if tool.name != "hatg_instruction":
                     tools.append(tool)
+    options["native_mcp_refs"] = native_refs
+    if native_refs:
+        from .mcp_projection import projected_mcp
+        projection = projected_mcp(resident_id, request.provider, options, records=records)
+        observations.extend(projection["observations"])
     if saved is not None:
         accepted = saved.get("tool_dependencies", {})
         changed = {(ref, name) for ref, operations in tool_dependencies.items()
@@ -128,15 +176,15 @@ def prepare(invocation: Any, context: Any) -> Any:
                 if record is None or any(item["resource_id"] == hatg_ref for item in definitions):
                     continue
                 definitions.append({key: record[key] for key in
-                                    ("resource_id", "title", "description", "usage")})
+                                    ("resource_id", "name", "title", "description", "usage")})
     counts = Counter(tool.name for tool in tools)
     observations.extend({"ref": tool.capability_ref or f"portal:{tool.name}", "observation": "unknown",
                          "reason": "alias_collision"} for tool in tools if counts[tool.name] > 1)
     tools = [tool for tool in tools if counts[tool.name] == 1]
     refs = {tool.capability_ref or f"portal:{tool.name}" for tool in tools}
     refs.update(item["ref"] for item in observations)
-    for item in config.get("tools", []):
-        if item.get("enabled", True) and item["ref"] not in refs:
+    for item in resource_selections:
+        if item["ref"] not in refs:
             observations.append({"ref": item["ref"], "observation": "missing", "reason": "tool_missing"})
     declarations = []
     guarded = []
@@ -153,6 +201,7 @@ def prepare(invocation: Any, context: Any) -> Any:
                              "expose_schema": bool(enabled and tool.expose_schema),
                              "observation": "found", "delivery": "not_sent", "application": application})
         guarded.append(_guard(tool, context))
+    frozen_config = {**config, "tools": [item for item in config.get("tools", []) if not is_mcp(item["ref"])]}
     snapshot = {"schema": "tfi.resident-assembly.v1", "resident_id": resident_id,
                 "execution_id": request.execution_id, "provider": request.provider,
                 "backend_session_id": str(invocation.session.backend_session_id or ""),
@@ -160,23 +209,22 @@ def prepare(invocation: Any, context: Any) -> Any:
                 "settings_revision": (options.get("resident_assembly") or {}).get("settings_revision", ""),
                 "adapter": str(getattr(provider, "adapter", "") or "model_api"),
                 "runtime_package": str(getattr(provider, "runtime_package", "") or ""),
-                "selection_digest": digest(config), "tools": declarations,
+                "selection_digest": digest(options.get("runtime_settings", {}).get("capability_config", {})),
+                "frozen_selection_digest": digest(frozen_config), "tools": declarations,
                 "observations": observations,
                 "tool_dependencies": tool_dependencies, "provider_managed": "unknown"}
-    if definitions:
-        snapshot["tool_definitions"] = definitions
+    snapshot["tool_definitions"] = {item["resource_id"]: digest(item) for item in definitions}
     if saved is not None:
         # Only a changed Resident configuration fails recovery. A release that
         # restarts the Worker mid-turn may change Portal tool definitions (the
         # HATG tool lists every instruction); the turn continues on them.
         if (saved.get("execution_id") != request.execution_id or
-                saved.get("selection_digest") != snapshot["selection_digest"]):
+                saved.get("frozen_selection_digest", digest(frozen_config)) != snapshot["frozen_selection_digest"]):
             raise ValueError("Resident capability configuration changed during execution recovery")
         changes = _contract_changes(saved.get("tools", []), declarations)
         if changes:
             context.emit("resident_capability_contract_changed", {"reason": "execution_recovery", "changes": changes})
-        # Preserve remote recovery dependency checks, while the assembly itself
-        # records this attempt's current declarations and observations.
+        # Keep the originally accepted builtin operation contracts across retries.
         snapshot["tool_dependencies"] = deepcopy(saved.get("tool_dependencies", {}))
     # Unlike best-effort telemetry, this checkpoint must survive acceptance.
     # Persist this attempt's current assembly, including recovery observations
@@ -184,7 +232,11 @@ def prepare(invocation: Any, context: Any) -> Any:
     context.record_capability_assembly(snapshot)
     options["resident_assembly"] = {**dict(options.get("resident_assembly") or {}), **snapshot}
     context.emit("resident_capability_assembly", snapshot)
+    for item in observations:
+        if item["ref"] in required_mcp and item["observation"] != "found":
+            raise ValueError(f"Required MCP tool {item['ref']}: {item['reason']}")
     return replace(invocation, request=replace(request, runtime_options=options),
+                   resident_tool_definitions=tuple(definitions),
                    harness_tools=tuple(guarded))
 
 

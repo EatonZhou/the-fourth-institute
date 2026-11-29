@@ -87,6 +87,7 @@ class BackendInvocation:
     # starts (a new Codex thread) or its system prompt is given anew at every
     # process start (Claude Code).
     session_system_context: str = ""
+    resident_tool_definitions: tuple[dict, ...] = field(default=(), repr=False)
 
 
 def full_system_context(invocation: object) -> str:

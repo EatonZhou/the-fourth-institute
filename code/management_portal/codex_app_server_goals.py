@@ -155,6 +155,8 @@ class CodexGoalRunner:
             if config is not None:
                 resume_params["config"] = dict(config)
             resume_thread(lambda method, params: self._goal_request(method, params, cancellation_requested), resume_params)
+        if not load.config_reload_deferred:
+            self._threads.observe_mcp(thread_id, config, cancellation_requested, loaded_now=not load.loaded)
         with self._state_lock:
             self._threads.mark_loaded(
                 thread_id,

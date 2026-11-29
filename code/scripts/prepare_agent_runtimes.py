@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Prepare native runtime packages declared by execution adapters."""
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
-from management_portal.execution.provider_updates import _link
+from management_portal.execution.provider_updates import DshRuntime, _link
 
 
 def npm_executable() -> str:
@@ -28,6 +29,11 @@ def _ensure_runtime_link(definition, package: Path) -> None:
         return
     if current.exists():
         raise RuntimeError(f"Refusing to replace non-link {definition.label} runtime: {current}")
+    if isinstance(runtime, DshRuntime):
+        versions = tuple(json.loads((package / "node_modules" / name / "package.json").read_text())["version"]
+                         for name in runtime.PACKAGES)
+        if versions == runtime.stdio_revision_versions:
+            package = runtime.stage(versions)
     _link(current, runtime.link_target(package))
 
 

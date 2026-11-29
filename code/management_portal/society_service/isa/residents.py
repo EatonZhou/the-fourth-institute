@@ -418,26 +418,36 @@ def get_resident_text_input_snapshot(inv: Invocation) -> dict[str, Any]:
     return text_only_input_snapshot(inv.argument('resident_id'), inv.caller, text=text)
 
 
-def _runtime_settings_result(result: dict[str, Any]) -> dict[str, Any]:
+def _runtime_settings_result(result: dict[str, Any], actor: str) -> dict[str, Any]:
     settings = result["runtime_settings"]
     revision = result.get("settings_revision", "")
     from management_portal.execution.resident_tool_settings_projection import desired_capability_config, tool_settings_projection
     metadata = {"always_provided_tools": [], "missing_tool_refs": []}
+    application = dict(result.get("application") or {})
     if result.get("runtime_settings_resident_id"):
         settings = {**settings, "capability_config": desired_capability_config(settings)}
         metadata = tool_settings_projection(settings)
+        selected = {item["ref"] for item in settings["capability_config"]["tools"] if item["enabled"]}
+        if selected:
+            from management_portal.execution.service import get_execution_service
+            from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
+            try:
+                rows = get_execution_service().tool_observations(result["runtime_settings_resident_id"], actor=actor)
+            except (ExecutionResponseUnknown, ExecutionServiceUnavailable, PermissionError):
+                rows = []
+            application["observations"] = [row for row in rows if row["ref"] in selected]
     return {**metadata, "settings": settings, "prompt_injection": _prompt_injection_view(settings, result.get("backend", "")),
             "runtime_settings_resident_id": result["runtime_settings_resident_id"],
             "runtime_settings_revision": revision,
             "settings_revision": revision,
-            "application": result.get("application", {}),
+            "application": application,
             "quota_switch": result.get("quota_switch", {}),
             "runtime_settings_access": result.get("runtime_settings_access", "available")}
 
 
 def get_resident_settings(inv: Invocation) -> dict[str, Any]:
     result = protocol().get_resident_runtime_settings(inv.argument("resident_id"), inv.caller)
-    return {**_runtime_settings_result(result), "reporting": result["reporting"],
+    return {**_runtime_settings_result(result, inv.caller), "reporting": result["reporting"],
             "reporting_effective": result["reporting_effective"],
             "reporting_revision": result["reporting_revision"]}
 
@@ -487,7 +497,7 @@ def update_resident_settings(inv: Invocation) -> dict[str, Any]:
     if inv.argument("expected_revision") is not None:
         payload["expected_revision"] = inv.argument("expected_revision")
     result = protocol().update_resident_runtime_settings(resident_id, inv.caller, payload)
-    return {**_runtime_settings_result({**result, "runtime_settings_resident_id": resident_id}),
+    return {**_runtime_settings_result({**result, "runtime_settings_resident_id": resident_id}, inv.caller),
             "next_turn_fields": list(result["next_turn_fields"])}
 
 

@@ -352,6 +352,11 @@ class ExecutionService:
             raise ValueError("execution capability does not match the request")
         return snapshot
 
+    def tool_observations(self, resident_id: str, *, actor: str) -> list[dict]:
+        result = self.client.request("execution.tool_observations", {"resident_id": resident_id, "actor": actor},
+                                     timeout=1.0, restart_wait=0.0, retry_on_unavailable=False)
+        return result["observations"]
+
     def generation_source(self, execution_id: str, *, actor: str) -> dict[str, Any]:
         """Safe historical model/account projection for a readable Resident."""
         return self.client.request("execution.generation_source", {"execution_id": execution_id, "actor": actor})

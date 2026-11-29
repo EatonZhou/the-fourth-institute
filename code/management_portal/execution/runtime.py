@@ -604,6 +604,13 @@ class _ExecutionAttempt:
         return result
 
     def emit(self, event_type: str, details: dict[str, Any]) -> None:
+        if event_type == "resident_mcp_observation":
+            from . import mcp_observations
+            row = mcp_observations.observation(details)
+            if row is None:
+                return
+            self._checkpoint_change(lambda active: mcp_observations.record(active, row))
+            details = row
         if event_type == RECOVERY_INPUT_EVENT:
             details = stamp_recovery_input(self.request.execution_id, details)
         self._runtime.agent_data_projector.observe_runtime_event(
