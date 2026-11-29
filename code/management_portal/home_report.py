@@ -50,8 +50,23 @@ def normalize_target(target: dict) -> dict:
 
 def isa_reader(actor: str) -> Callable:
     context = InstructionContext(caller=actor, entry="web")
-    return lambda instruction, arguments: execute_or_raise(
-        {"instruction": instruction, "arguments": arguments}, context)
+    def read(instruction, arguments):
+        if instruction == "GetResearchMap":
+            # Reports reopen saved source names under the current caller's
+            # permissions; a source snapshot never grants access.
+            from management_portal import permission_system, research_map_web_isa
+            from management_portal.hatg.catalog import declaration
+            from management_portal.hatg.contracts import InstructionCall
+            from management_portal.hatg.kernel import Invocation, new_instruction_id
+
+            operation = declaration(instruction, scope="tool")
+            operation.validate_arguments(arguments)
+            call_id = new_instruction_id("web")
+            permission_system.authorize_instruction(operation, arguments, context, instruction_id=call_id)
+            return research_map_web_isa.get_research_map(Invocation(
+                operation, InstructionCall(instruction, arguments), context, call_id))
+        return execute_or_raise({"instruction": instruction, "arguments": arguments}, context)
+    return read
 
 
 class ReportReader:

@@ -1,4 +1,5 @@
 'use strict';
+const installFeatureToolFixture = require('./optional_feature_tool_fixture.cjs');
 // The real Project list, Project page and header-menu dialogs in Chromium.
 // Instructions are answered by fixtures and recorded; nothing reaches an instance.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
@@ -79,6 +80,7 @@ const ALPHA = {
       } };
       window.PortalProjectsFixture = { now: Date.parse('2026-10-20T12:00:00Z') };
     }, { projects: PROJECTS, alpha: ALPHA });
+    await page.evaluate(installFeatureToolFixture);
     for (const name of ['project_common', 'project_list', 'project_settings', 'project_map_layout', 'project_home']) {
       await page.addScriptTag({ path: path.join(root, 'static', name + '.js') });
     }
@@ -253,6 +255,7 @@ const ALPHA = {
       };
       window.PortalInstructionClient = { execute: async name => JSON.parse(JSON.stringify(answers[name] || {})) };
     }, { projects: PROJECTS, alpha: ALPHA });
+    await english.evaluate(installFeatureToolFixture);
     for (const name of ['project_common', 'project_list', 'project_settings', 'project_map_layout', 'project_home']) {
       await english.addScriptTag({ path: path.join(root, 'static', name + '.js') });
     }

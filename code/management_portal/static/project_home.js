@@ -337,7 +337,7 @@
         const [result, researchMap] = await Promise.all([
           common().execute("GetProject", { project_id: id, include_resources: false }),
           // Without the Projects feature's map the card offers to start one.
-          common().execute("GetResearchMap", { project_id: id, include_outputs: false }).catch(() => null),
+          window.PortalToolClient.execute("builtin:research_map", "GetResearchMap", { project_id: id, include_outputs: false }).catch(() => null),
         ]);
         if (current !== generation) return null;
         data = { ...result, research_map: researchMap, resources_state: "loading" };

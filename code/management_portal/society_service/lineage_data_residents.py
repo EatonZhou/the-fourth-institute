@@ -230,7 +230,8 @@ class ResidentRecords:
             )
             if prior is None:
                 from management_portal.execution.account_selection_contract import initial_quota_policy
-                record['execution_settings'] = {**initial_quota_policy(), **record['execution_settings']}
+                from .resident_tool_defaults import initial_settings
+                record['execution_settings'] = {**initial_quota_policy(), **initial_settings(connection, record)}
             if record.get('deleted_at') or (prior and prior['deleted_at'] is not None):
                 raise ValueError('Deleted Resident identity cannot be updated or restored')
             for field in ('deleted_at', 'deleted_by', 'historical_project_id'):

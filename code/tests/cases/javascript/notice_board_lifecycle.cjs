@@ -1,4 +1,5 @@
 'use strict';
+const installFeatureToolFixture = require('./optional_feature_tool_fixture.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -45,6 +46,7 @@ function fixture(t, {linked = false, initialList = null, detail = null} = {}) {
     if (name === 'UpdatePostReadVersion') return Promise.resolve({unread: false});
     throw Error('Unexpected instruction ' + name);
   }};
+  installFeatureToolFixture(w);
   for (const name of ['portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_refresh_coordinator.js', 'notice_board_home.js']) {
     w.eval(fs.readFileSync(path.join(root, 'static', name), 'utf8'));
   }

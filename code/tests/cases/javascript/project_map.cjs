@@ -1,4 +1,5 @@
 'use strict';
+const installFeatureToolFixture = require('./optional_feature_tool_fixture.cjs');
 // The real research map page and its direction drawer in Chromium.
 // Instructions are answered by fixtures and recorded; nothing reaches an instance.
 const path = require('node:path'), assert = require('node:assert/strict');
@@ -81,6 +82,7 @@ const HISTORY = [
         return {};
       } };
     }, { map: MAP, project: PROJECT, history: HISTORY });
+    await page.evaluate(installFeatureToolFixture);
     for (const name of ['project_common', 'project_map_layout', 'project_map_drawer', 'project_map']) {
       await page.addScriptTag({ path: path.join(root, 'static', name + '.js') });
     }
@@ -228,10 +230,10 @@ const HISTORY = [
 
     // An empty map invites the first direction.
     await page.evaluate(async () => {
-      const execute = PortalInstructionClient.execute;
-      PortalInstructionClient.execute = async (name, args) => name === 'GetResearchMap'
+      const execute = PortalToolClient.execute;
+      PortalToolClient.execute = async (tool, name, args) => name === 'GetResearchMap'
         ? { project_id: args.project_id, revision: 0, goal: '', directions: [], relations: [], layout: {}, layout_revision: 0, notes: [], outputs: {} }
-        : execute(name, args);
+        : execute(tool, name, args);
       document.body.innerHTML = '<main id="empty" style="height:600px"></main>';
       window.empty = PortalProjectMap.create({ root: document.getElementById('empty') });
       await empty.load('Beta');
@@ -261,6 +263,7 @@ const HISTORY = [
       window.PortalInstructionClient = { execute: async name => JSON.parse(JSON.stringify(answers[name] || {})) };
     }, { map: MAP, project: PROJECT,
       history: HISTORY.map(entry => ({ ...entry, changes: entry.changes.map(change => change.op === 'add_note' ? { ...change, text: 'decided' } : change) })) });
+    await english.evaluate(installFeatureToolFixture);
     for (const name of ['project_common', 'project_map_layout', 'project_map_drawer', 'project_map']) {
       await english.addScriptTag({ path: path.join(root, 'static', name + '.js') });
     }

@@ -1,4 +1,4 @@
-// One browser, real native surfaces; only the instruction transport is an isolated fixture.
+// One browser, real native surfaces; only the instruction and tool transport is an isolated fixture.
 const { chromium } = require('../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
 const { readFileSync, existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path'), http = require('node:http'), assert = require('node:assert/strict');
@@ -27,6 +27,8 @@ if (homeNarrow) Object.assign(state.items[0], {
 });
 let denied = false, sourceDenied = false, conflict = false;
 const calls = [];
+const dispatch = {PortalInstructionClient: {execute: name => name}};
+require('./optional_feature_tool_fixture.cjs')(dispatch);
 const scripts = ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_api', 'portal_instruction_client', 'portal_page_state', 'portal_ui_primitives', 'portal_ui', 'project_common', 'project_map_layout', 'project_map_drawer', 'project_map', 'home_map_view'];
 const groups=JSON.parse(readFileSync(path.join(staticRoot,'../script_groups.json'),'utf8'));
 const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
@@ -49,9 +51,19 @@ const server = http.createServer(async (req, res) => {
       <header id="fixture-nav" class="portalSiteHeader">Home</header><div id="frame" class="portalWorkbenchPanelFrame"><section id="root" data-home-component="dialogue-display" data-portal-workbench-panel="dialogue-display"></section></div>`);
     return res.end(`<!doctype html><meta charset="utf-8">${['portal_components','portal_design_system','project','project_map',...(narrow?['home_dialogue']:[])].map(n=>`<link rel="stylesheet" href="/static/${n}.css">`).join('')}<style>body{margin:0;font:${narrow ? '1rem' : '14px'} system-ui;--panel:white;--text:#123;--border:#ccc;--accent:teal;--muted:#567}#root{height:${narrow?540:760}px;max-width:100%}</style>${scripts.map(n=>`<script src="/static/${n}.js"></script>`).join('')}<div id="root" class="${narrow?'homeDialogue':''}"></div><script>window.events=[];window.opens=[];window.view=PortalHomeMapView.create({root:document.querySelector('#root'),onSelection:x=>events.push(x),onOpen:x=>opens.push(x)});</script>`);
   }
-  if (url.pathname === '/api/instructions/execute') {
+  if (url.pathname === '/api/instructions/execute' || url.pathname === '/api/tools/execute') {
     let raw = ''; for await (const chunk of req) raw += chunk;
-    const { instruction: name, arguments: args } = JSON.parse(raw); calls.push({ name, args });
+    const {instruction, operation, tool, arguments: args} = JSON.parse(raw);
+    const viaTool = url.pathname === '/api/tools/execute';
+    let name;
+    try {
+      name = viaTool ? dispatch.PortalToolClient.execute(tool, operation) : dispatch.PortalInstructionClient.execute(instruction);
+      if (viaTool ? instruction !== undefined : tool !== undefined || operation !== undefined) throw Error('Mixed instruction and tool envelope');
+    } catch (error) {
+      res.writeHead(400, {'Content-Type':'application/json'});
+      return res.end(JSON.stringify({error:{code:'instruction.invalid_arguments',message:error.message}}));
+    }
+    calls.push({name, args, ...(viaTool ? {tool} : {})});
     let result = {};
     if ((denied && ['GetResearchMap','GetLineage','GetSharedState'].includes(name)) || (sourceDenied && name === 'ResolveResource')) {
       res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { code:'instruction.permission_denied',message: 'No access' } }));
@@ -205,7 +217,8 @@ async function checkNarrow(page, checks) {
     conflict=false;await page.locator('[data-edit-form] button[type="submit"]').click();
     await page.locator('[data-edit-form]').waitFor({state:'detached'});
     assert.equal(map.directions[0].question,'Draft survives hidden surface');
-    assert.ok(calls.some((c,i)=>c.name==='ApplyResearchMapChanges' && calls.slice(i+1).some(n=>n.name==='GetResearchMap')));
+    assert.ok(calls.some((c,i)=>c.tool==='builtin:research_map' && c.name==='ApplyResearchMapChanges'
+      && calls.slice(i+1).some(n=>n.tool===c.tool && n.name==='GetResearchMap')));
     checks.push('native project focus, selection, camera/draft restoration, conflict and save/readback');
     await page.locator('[data-map-frontier]').click();await page.locator('.graphNode[data-kind="seed"]').waitFor();
     await page.locator('#fit').click();

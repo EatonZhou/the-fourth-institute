@@ -200,7 +200,7 @@ Publication, Provider runtime installation, Colab session changes, and Article r
 - Set `arguments.step` to `check` for a read-only Article preview or `apply` for partial recovery to the original ID. Checks on the original Article, registering Resident, source, and destination Project still apply. The preview digest is for comparison. Applying also requires an authorized user's decision on the actual sharing proposal. See `decision_ad3e21094f14` and `decision_956154cd02f6` for inputs and evidence requirements.
 - Use `UpdatePostMarks` with `post_id` and at least one of the Boolean fields `pinned` and `featured`. Omitted marks retain their values, and `post` returns the updated post. The default scheme requires `@admin` on Shared.
 
-The daily review runs `research_map_digest` in the Project Lineage. It pages through `ListResearchMapChanges`, reads visible direction outputs from `GetResearchMap`, and filters both by the cutoff and the authenticated caller. It advances the watermark after accepted delivery or after a run finds no changes.
+The daily review runs `research_map_digest` in the Project Lineage. It calls the `builtin:research_map` tool using the unchanged capability names, pages through `ListResearchMapChanges`, reads visible direction outputs from `GetResearchMap`, and filters both by the cutoff and the authenticated caller. It advances the watermark after accepted delivery or after a run finds no changes.
 
 ### Usage and quota
 

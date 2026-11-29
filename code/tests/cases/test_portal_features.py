@@ -91,13 +91,8 @@ print(json.dumps({
 }))
 """
 # The instructions the installed features add (``isa.instructions``).
-FEATURE_INSTRUCTIONS = {
-    "ResolveMessageContextReferences", "ListPosts", "GetPost", "CreatePost", "UpdatePost", "DeletePost", "CreateReply", "DeleteReply", "UpdatePostMarks",
-    "UpdatePostReadVersion", "ListChatrooms", "GetChatroom", "CreateChatroom", "UpdateChatroom",
-    "LeaveChatroom", "DeleteChatroom", "ListChatroomMessages", "SearchChatroomMessages",
-    "UpdateChatroomMessage", "RetractChatroomMessage", "UpdateChatroomReaction", "CreateChatroomMessage",
-    "UpdateChatroomReadPosition", "GetResearchMap", "ApplyResearchMapChanges", "ListResearchMapChanges", "UpdateResearchMapLayout",
-}
+FEATURE_INSTRUCTIONS = {'DeleteChatroom', 'UpdateChatroomReadPosition', 'ListChatroomMessages', 'RetractChatroomMessage', 'UpdateChatroom', 'UpdateChatroomMessage', 'CreateChatroom', 'CreateChatroomMessage', 'GetChatroom', 'ResolveMessageContextReferences', 'UpdateChatroomReaction', 'SearchChatroomMessages', 'ListChatrooms', 'LeaveChatroom'}
+FEATURE_TOOLS = {'CreatePost', 'UpdatePostReadVersion', 'ApplyResearchMapChanges', 'UpdatePostMarks', 'GetResearchMap', 'UpdatePost', 'DeleteReply', 'CreateReply', 'GetPost', 'ListPosts', 'ListResearchMapChanges', 'DeletePost', 'UpdateResearchMapLayout', 'SetPostUnread'}
 from management_portal.permission_system.scheme import repository
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
 
@@ -298,17 +293,20 @@ def test_installed_features_add_their_instructions_to_the_catalog_and_web_kernel
     from management_portal.hatg.catalog import categories, instruction_catalog
 
     for hook in ("isa.instructions", "web.instructions"):
-        assert {key for key, _ in portal_features.contributions(hook)} == {"projects", "notice_board", "chatroom", "paper"}
+        assert {key for key, _ in portal_features.contributions(hook)} == {"chatroom", "paper"}
     catalog = instruction_catalog()
     assert FEATURE_INSTRUCTIONS <= set(catalog)
-    handlers = web_isa.binding().handlers
+    from management_portal.hatg.kernel import InstructionKernel
+    handlers = InstructionKernel(web_isa.binding(), store=None).binding.handlers
+    assert FEATURE_TOOLS <= handlers.keys()
+    assert FEATURE_TOOLS.isdisjoint(catalog)
     assert FEATURE_INSTRUCTIONS <= set(handlers)
     assert {"SetPostPinned", "SetPostFeatured", "GetResearchMapDigest"}.isdisjoint(set(catalog) | set(handlers))
     assert {catalog[name].owner for name in FEATURE_INSTRUCTIONS} == {"web"}
     assert categories()["discussion"] == "公共讨论"
     assert "pulse" not in categories() and "paper" not in categories()
-    assert {key for key, _ in portal_features.contributions("tools.handlers")} == {"paper", "pulse", "telepus"}
-    assert categories()["research"] == "研究地图"
+    assert {key for key, _ in portal_features.contributions("tools.handlers")} == {"paper", "pulse", "telepus", "notice_board", "projects"}
+    assert "research" not in categories()
     category = next(parameter for parameter in catalog["ListInstructions"].parameters if parameter.name == "category")
     assert set(category.enum) == set(categories())
 

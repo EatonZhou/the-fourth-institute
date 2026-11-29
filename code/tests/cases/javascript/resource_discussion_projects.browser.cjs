@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
+const installFeatureToolFixture = require('./optional_feature_tool_fixture.cjs');
 const {portalWorkbenchScripts} = require('./portal_workbench_scripts.cjs');
 const root = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.join(root, 'management_portal/test_framework/tau_runtime/node_modules/playwright'));
@@ -125,7 +126,18 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
     assert.equal(await page.evaluate(() => calls.filter(c => c.post).at(-1).body.purpose), 'settings');
     assert.equal(await page.evaluate(() => sent.length), 3, 'settings needs no choice and sends nothing');
 
-    await page.evaluate(async () => {window.home = PortalProjectHome.create({root: document.getElementById('project')}); await home.load('one');});
+    await page.evaluate(installFeatureToolFixture);
+    await page.evaluate(async () => {
+      const execute = PortalToolClient.execute;
+      PortalToolClient.execute = (tool, operation, args, options) => {
+        calls.push({tool, operation, args});
+        return execute(tool, operation, args, options);
+      };
+      window.home = PortalProjectHome.create({root: document.getElementById('project')});
+      await home.load('one');
+    });
+    assert.ok(await page.evaluate(() => calls.some(c => c.tool === 'builtin:research_map' &&
+      c.operation === 'GetResearchMap' && c.args.project_id === 'one')));
     const list = page.locator('#projectDiscussions');
     await list.getByRole('link', {name: '原资源讨论'}).waitFor();
     assert.equal(await list.getByRole('link').getAttribute('href'), '/articles?article=article_a');

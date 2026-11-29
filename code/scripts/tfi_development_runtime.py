@@ -321,14 +321,17 @@ def apply_isa_name_migration(manifest):
 
 TOOL_MIGRATION_OWNERS = {"management_portal/resources/tool_migration.py",
                          "management_portal/society_service/tool_selection_migration.py",
-                         "scripts/migrate_builtin_tools.py"}
+                         "scripts/migrate_builtin_tools.py",
+                         "management_portal/society_service/resident_tool_default_migration.py",
+                         "management_portal/society_service/resident_tool_defaults.py",
+                         "scripts/migrate_resident_tool_defaults.py"}
 
 
 def run_tool_migration(manifest, mode):
     code = manifest.service_code("resource")
     env = {**management_env(), **manifest.service_environment("resource"), "PYTHONPATH": str(code)}
-    subprocess.run([str(runtime_python(code)), "-m", "scripts.migrate_builtin_tools", mode],
-                   cwd=code, env=env, check=True)
+    for module in ("scripts.migrate_builtin_tools", "scripts.migrate_resident_tool_defaults"):
+        subprocess.run([str(runtime_python(code)), "-m", module, mode], cwd=code, env=env, check=True)
 
 
 def activate(root, paths, commit, *, initial=False):

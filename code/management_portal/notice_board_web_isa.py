@@ -1,9 +1,11 @@
-"""Portal Web handlers of the Notice Board instructions (``web.instructions``).
+"""Portal Web handlers of the Notice Board tool capabilities (``tools.handlers``).
 
 The declarations are in ``notice_board_instructions.py``; this module also
 gives a post's version token.
 """
 from __future__ import annotations
+
+OWNER = "web"
 
 from contextlib import contextmanager
 from typing import Any, Iterator

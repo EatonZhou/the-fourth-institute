@@ -14,25 +14,28 @@ const seeds=[
 let state={schema:'tfi.exploration-frontier.v1',items:seeds}, denied=false, conflict=false, delivered=0, input='running';
 const server=http.createServer(async(req,res)=>{
   let name=new URL(req.url,'http://localhost').pathname;
-  if(name==='/fixture') {res.writeHead(200,{'Content-Type':'text/html'});return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style><script src="/static/portal_state.js"></script><script src="/static/portal_api.js"></script><script src="/static/portal_instruction_client.js"></script><script src="/static/portal_page_state.js"></script><div id="surface" style="height:100vh"></div><script type="module">import {mountFrontier} from '/static/frontier.js';window.frontier=mountFrontier(document.querySelector('#surface'),{lineage:'${lineage}'});</script>`);}
+  if(name==='/fixture') {res.writeHead(200,{'Content-Type':'text/html'});return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style><script src="/static/portal_state.js"></script><script src="/static/portal_text.js"></script><script src="/static/portal_translations.js"></script><script src="/static/portal_i18n.js"></script><script src="/static/portal_ui_primitives.js"></script><script src="/static/portal_ui.js"></script><script src="/static/portal_api.js"></script><script src="/static/portal_instruction_client.js"></script><script src="/static/portal_page_state.js"></script><div id="surface" style="height:100vh"></div><script type="module">import {mountFrontier} from '/static/frontier.js';window.frontier=mountFrontier(document.querySelector('#surface'),{lineage:'${lineage}'});</script>`);}
 
   if(name==='/map-fixture') {res.writeHead(200,{'Content-Type':'text/html'});return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;--border:#dde4df;--accent:#286050;--muted:#718078;--panel:#fff;--text:#253e36;--warn:#a57b30;--ok:#25835a;font:14px system-ui}button{font:inherit}</style><link rel="stylesheet" href="/static/portal_components.css"><link rel="stylesheet" href="/static/portal_design_system.css"><link rel="stylesheet" href="/static/project.css"><link rel="stylesheet" href="/static/project_map.css">${['portal_state','portal_text','portal_translations','portal_i18n','portal_api','portal_instruction_client','portal_page_state','portal_ui_primitives','portal_ui','project_common','project_map_layout','project_map_drawer','project_map'].map(n=>'<script src="/static/'+n+'.js"></script>').join('')}<main id="map"></main><script>window.map=PortalProjectMap.create({root:document.querySelector('#map')});map.load('example');</script>`);}
-  if(name==='/api/instructions/execute'){
+  if(name==='/api/instructions/execute' || name==='/api/tools/execute'){
     let text='';for await(const chunk of req)text+=chunk;const body=JSON.parse(text),a=body.arguments;let result={};
-    if(body.instruction==='GetLineage')result={lineage:{title:'研究协作 · 实际内容预览',nodes:[{id:owner,title:'研究伙伴'}],project_id:'example'}};
-    if(body.instruction==='GetSharedState')result={value:a.lineage_id===lineage ? state : {schema:'tfi.exploration-frontier.v1',items:[{...seeds[0],title:'Project team seed'}]}};
-    if(body.instruction==='GetProject')result={project:{resource_id:'example'},team:{project_lineage_id:'lineage_abcdefabcdef',lineages:[{lineage_id:lineage,title:'Research team'}]}};
-    if(body.instruction==='GetResearchMap')result={project_id:'example',revision:1,goal:'Explore with context',relations:[],notes:[],outputs:{},layout:{},directions:[{direction_id:'direction_aaaaaaaaaaaa',title:'Research judgement',stance:'focus',teams:[lineage]},{direction_id:'direction_bbbbbbbbbbbb',title:'Unassigned question',stance:'explore',teams:[]}]};
-    if(body.instruction==='ResolveResource'){
+    if (body.operation) { assert.equal(name, '/api/tools/execute'); assert.equal(body.tool, 'builtin:research_map'); assert.equal(body.operation, 'GetResearchMap'); }
+    else assert.notEqual(body.instruction, 'GetResearchMap');
+    const operation=body.operation || body.instruction;
+    if(operation==='GetLineage')result={lineage:{title:'研究协作 · 实际内容预览',nodes:[{id:owner,title:'研究伙伴'}],project_id:'example'}};
+    if(operation==='GetSharedState')result={value:a.lineage_id===lineage ? state : {schema:'tfi.exploration-frontier.v1',items:[{...seeds[0],title:'Project team seed'}]}};
+    if(operation==='GetProject')result={project:{resource_id:'example'},team:{project_lineage_id:'lineage_abcdefabcdef',lineages:[{lineage_id:lineage,title:'Research team'}]}};
+    if(operation==='GetResearchMap')result={project_id:'example',revision:1,goal:'Explore with context',relations:[],notes:[],outputs:{},layout:{},directions:[{direction_id:'direction_aaaaaaaaaaaa',title:'Research judgement',stance:'focus',teams:[lineage]},{direction_id:'direction_bbbbbbbbbbbb',title:'Unassigned question',stance:'explore',teams:[]}]};
+    if(operation==='ResolveResource'){
       if(denied){res.writeHead(403,{'Content-Type':'application/json'});return res.end(JSON.stringify({error:{message:'来源不可读'}}));}
       result={resource:{title:a.address.startsWith('thinking')?'科研选题的思想框架与研究品味':'地图视图：持续呈现探索前沿',version:{number:1}}};
     }
-    if(body.instruction==='UpdateSharedState'){
+    if(operation==='UpdateSharedState'){
       const matched=!conflict && JSON.stringify(a.expected_value)===JSON.stringify(state);
       if(matched)state=a.value;result={matched,value:state};
     }
-    if(body.instruction==='DeliverMessage'){delivered++;result={accepted:true,message_id:a.message.message_id};}
-    if(body.instruction==='GetInputState')result={input_state:{state:input,reply_message_ids:input==='completed'?['msg_result']:[]}};
+    if(operation==='DeliverMessage'){delivered++;result={accepted:true,message_id:a.message.message_id};}
+    if(operation==='GetInputState')result={input_state:{state:input,reply_message_ids:input==='completed'?['msg_result']:[]}};
     res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({status:'committed',result}));
   }
   if(name.startsWith('/api/')){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(name==='/api/me'?{username:'fixture',principal:{kind:'user',id:'fixture'}}:{}));}
@@ -40,7 +43,7 @@ const server=http.createServer(async(req,res)=>{
 });
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1050}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const browser=await chromium.launch({headless:true});const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:1050}});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE_ERROR',e.message)});
   try{
     await page.goto(`http://127.0.0.1:${server.address().port}/fixture?lineage=${lineage}`);await page.waitForSelector('[data-kind="seed"]');
     assert.equal(await page.locator('[data-kind="seed"]').count(),3);

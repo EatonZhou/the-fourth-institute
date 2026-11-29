@@ -258,7 +258,7 @@ function ensureNoticeBoardRefresh() {
     interval: 60000,
     initialDelay: 60000,
     repairInterval: 60000,
-    fetch: ({ signal }) => noticeBoardInstruction("ListPosts", {}, { signal }),
+    fetch: ({ signal }) => noticeBoardTool("ListPosts", {}, { signal }),
     apply: renderNoticeBoard,
     subscribe: window.PortalRefreshCoordinator.portalSubscription({
       domains: ["projection"],
@@ -313,10 +313,10 @@ function renderNoticeBoardPost(payload) {
   window.PortalChatWorkspace.bindImagePreview(noticeBoardDetailBody);
 }
 
-// Notice board reads and changes are HATG ISA instructions.
-function noticeBoardInstruction(name, args = {}, options = {}) {
+// Notice board operations use their feature tool.
+function noticeBoardTool(name, args = {}, options = {}) {
   const mutates = !["ListPosts", "GetPost"].includes(name);
-  return window.PortalInstructionClient.execute(name, args, {
+  return window.PortalToolClient.execute("builtin:notice_board", name, args, {
     ...options,
     ...(mutates ? { idempotencyKey: `notice:${name}:${globalThis.PortalUIPrimitives.randomUUID()}` } : {}),
   });
@@ -352,13 +352,13 @@ async function openNoticeBoardPost(postId) {
   noticeBoardReplyAttachments.clear();
   noticeBoardDetailDialog.open();
   try {
-    const payload = await noticeBoardInstruction("GetPost", { post_id: cleanPostId });
+    const payload = await noticeBoardTool("GetPost", { post_id: cleanPostId });
     if (requestId !== noticeBoardDetailRequest) return;
     renderNoticeBoardPost(payload);
     const notificationRevision = Number(payload?.post?.notification_revision || 0);
     if (notificationRevision > 0) {
       try {
-        const readResult = await noticeBoardInstruction("UpdatePostReadVersion", {
+        const readResult = await noticeBoardTool("UpdatePostReadVersion", {
           post_id: cleanPostId,
           notification_revision: notificationRevision,
         });
@@ -694,15 +694,15 @@ async function submitNoticeBoardPost(event) {
   noticeBoardComposeSubmit.textContent = editingPost ? window.PortalI18n.t("保存中…") : window.PortalI18n.t("发布中…");
   try {
     const payload = editingPost
-      ? await noticeBoardInstruction("UpdatePost", {
+      ? await noticeBoardTool("UpdatePost", {
           post_id: editingPost.post_id,
           changes: { title, content, category },
         })
-      : await noticeBoardInstruction("CreatePost", { title, content, category });
+      : await noticeBoardTool("CreatePost", { title, content, category });
     noticeBoardComposeDialog.close();
     await loadNoticeBoard();
     if (editingPost) {
-      renderNoticeBoardPost(await noticeBoardInstruction("GetPost", { post_id: editingPost.post_id }));
+      renderNoticeBoardPost(await noticeBoardTool("GetPost", { post_id: editingPost.post_id }));
       window.PortalUI.toast(window.PortalI18n.t("帖子已更新"), "success");
     } else {
       window.PortalUI.toast(window.PortalI18n.t("帖子已发布"), "success");
@@ -733,9 +733,9 @@ async function submitNoticeBoardReply(event) {
   noticeBoardReplySubmit.disabled = true;
   noticeBoardReplySubmit.textContent = window.PortalI18n.t("回复中…");
   try {
-    await noticeBoardInstruction("CreateReply", { post_id: postId, content });
+    await noticeBoardTool("CreateReply", { post_id: postId, content });
     noticeBoardReplyAttachments.clear();
-    renderNoticeBoardPost(await noticeBoardInstruction("GetPost", { post_id: postId }));
+    renderNoticeBoardPost(await noticeBoardTool("GetPost", { post_id: postId }));
     await loadNoticeBoard();
   } catch (err) {
     window.PortalUI.toast(window.PortalUI.errorMessage(window.PortalI18n.t("回复帖子"), err), "error");
@@ -752,8 +752,8 @@ async function toggleNoticeBoardPin() {
   const pinned = noticeBoardPinBtn.dataset.pinned !== "1";
   noticeBoardPinBtn.disabled = true;
   try {
-    await noticeBoardInstruction("UpdatePostMarks", { post_id: postId, pinned });
-    renderNoticeBoardPost(await noticeBoardInstruction("GetPost", { post_id: postId }));
+    await noticeBoardTool("UpdatePostMarks", { post_id: postId, pinned });
+    renderNoticeBoardPost(await noticeBoardTool("GetPost", { post_id: postId }));
     await loadNoticeBoard();
     window.PortalUI.toast(pinned ? window.PortalI18n.t("帖子已置顶") : window.PortalI18n.t("已取消置顶"), "success");
   } catch (err) {
@@ -769,8 +769,8 @@ async function toggleNoticeBoardFeatured() {
   const featured = noticeBoardFeaturedBtn.dataset.featured !== "1";
   noticeBoardFeaturedBtn.disabled = true;
   try {
-    await noticeBoardInstruction("UpdatePostMarks", { post_id: postId, featured });
-    renderNoticeBoardPost(await noticeBoardInstruction("GetPost", { post_id: postId }));
+    await noticeBoardTool("UpdatePostMarks", { post_id: postId, featured });
+    renderNoticeBoardPost(await noticeBoardTool("GetPost", { post_id: postId }));
     await loadNoticeBoard();
     window.PortalUI.toast(featured ? window.PortalI18n.t("帖子已设为精华") : window.PortalI18n.t("已取消精华"), "success");
   } catch (err) {
@@ -789,7 +789,7 @@ async function deleteNoticeBoardPost() {
   if (!confirmed) return;
   noticeBoardDeletePostBtn.disabled = true;
   try {
-    await noticeBoardInstruction("DeletePost", { post_id: post.post_id });
+    await noticeBoardTool("DeletePost", { post_id: post.post_id });
     noticeBoardCurrentPost = null;
     noticeBoardDetailDialog.close();
     await loadNoticeBoard();
@@ -816,11 +816,11 @@ async function deleteNoticeBoardReply(replyId) {
   );
   if (button) button.disabled = true;
   try {
-    await noticeBoardInstruction("DeleteReply", {
+    await noticeBoardTool("DeleteReply", {
       post_id: post.post_id,
       reply_id: cleanReplyId,
     });
-    renderNoticeBoardPost(await noticeBoardInstruction("GetPost", { post_id: post.post_id }));
+    renderNoticeBoardPost(await noticeBoardTool("GetPost", { post_id: post.post_id }));
     await loadNoticeBoard();
     window.PortalUI.toast(window.PortalI18n.t("回复已删除"), "success");
   } catch (err) {

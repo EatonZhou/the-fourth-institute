@@ -20,6 +20,12 @@ const call = async (...args) => {
   controller.signal.throwIfAborted();
   return result;
 };
+const mapCall = async args => {
+  controller.signal.throwIfAborted();
+  const result = await window.PortalToolClient.execute('builtin:research_map', 'GetResearchMap', args, {signal: controller.signal});
+  controller.signal.throwIfAborted();
+  return result;
+};
 let presented = true, openDialogs = [], loading, editDocument;
 const uid = () => crypto.randomUUID().replaceAll('-','');
 let lineage='', project='', doc=null, rows=[], members=[], selected=null, editing=null, filter='all', epoch=0, busy=false, actor='', prefs, later=[];
@@ -79,7 +85,7 @@ async function load() {
       doc=s.value; members=(l.lineage.nodes||[]).filter(n=>/^resident_[a-f0-9]{12}$/.test(n.id)).map(n=>({...n,resident_id:n.id}));
       rows=readItems(doc).map(r=>({...r,_lineage:lineage}));
     } else if(project) {
-      const [map,info]=await Promise.all([call('GetResearchMap',{project_id:project,include_outputs:false}),call('GetProject',{project_id:project,include_resources:false})]);
+      const [map,info]=await Promise.all([mapCall({project_id:project,include_outputs:false}),call('GetProject',{project_id:project,include_resources:false})]);
       const teams=[...new Set([...map.directions.flatMap(d=>d.teams),...(info.team?.lineages||[]).map(t=>t.lineage_id),info.team?.project_lineage_id].filter(Boolean))].filter(id=>!config.teams || config.teams.includes(id));
       projectMap={...map,directions:map.directions.filter(d=>config.showDropped || d.stance!=='dropped')};scopeTitle=map.goal || info.project?.description || config.title || project;
       projectTeams=[...(info.team?.lineages||[]),...(info.team?.project_lineage_id?[{lineage_id:info.team.project_lineage_id,title:'项目团队'}]:[])];

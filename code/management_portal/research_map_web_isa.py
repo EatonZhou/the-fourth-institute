@@ -1,10 +1,12 @@
-"""Portal Web handlers of the research map instructions (``web.instructions``).
+"""Portal Web handlers of the research map tool capabilities (``tools.handlers``).
 
 The declarations are in ``research_map_instructions.py``; the map itself in
 ``research_map_store.py``.  A direction's outputs come from the resource
 index: the readable resources of the Project whose ``links.related`` name it.
 """
 from __future__ import annotations
+
+OWNER = "web"
 
 from typing import Any
 

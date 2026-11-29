@@ -19,6 +19,9 @@
   function create({ root, onBack, onSelectionChange, onTeam, onOpen, onFrontierSelection, embedded = false } = {}) {
     if (!root) throw new TypeError("PortalProjectMap.create requires root");
     const { esc, execute, avatarHtml, relativeTime } = common();
+    const mapCall = (name, args, keyPrefix = "") => window.PortalToolClient.execute(
+      "builtin:research_map", name, args,
+      keyPrefix ? { idempotencyKey: `${keyPrefix}:${globalThis.PortalUIPrimitives.randomUUID()}` } : {});
     const state = {
       projectId: "", project: null, team: null, map: null, states: new Map(), summaries: new Map(),
       view: { x: 0, y: 0, scale: 1 }, showDropped: false, generation: 0, replay: null, live: true,
@@ -271,10 +274,10 @@
         root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "loading", title: t("正在读取研究地图…"), message: "" });
       }
       const project = state.project ? null : execute("GetProject", { project_id: projectId, include_resources: false });
-      const complete = execute("GetResearchMap", { project_id: projectId });
+      const complete = mapCall("GetResearchMap", { project_id: projectId });
       project?.catch(() => null);
       complete.catch(() => null);
-      const map = await execute("GetResearchMap", { project_id: projectId, include_outputs: false });
+      const map = await mapCall("GetResearchMap", { project_id: projectId, include_outputs: false });
       if (current !== state.generation) return null;
       // Until the outputs arrive the map keeps the ones it showed before.
       state.map = { ...map, outputs: first ? {} : state.map?.outputs || {} };
@@ -303,7 +306,7 @@
 
     async function apply(changes, { select: key = "", expectedRevision = state.map.revision } = {}) {
       try {
-        const result = await execute("ApplyResearchMapChanges", {
+        const result = await mapCall("ApplyResearchMapChanges", {
           project_id: state.projectId, expected_revision: expectedRevision, changes,
         }, "research-map");
         await load(state.projectId);
@@ -419,7 +422,7 @@
       const entries = [];
       let cursor = "";
       do {
-        const page = await execute("ListResearchMapChanges", { project_id: state.projectId, limit: 500, ...(cursor ? { cursor } : {}) });
+        const page = await mapCall("ListResearchMapChanges", { project_id: state.projectId, limit: 500, ...(cursor ? { cursor } : {}) });
         entries.push(...(page.changes || []));
         cursor = page.next_cursor || "";
       } while (cursor && entries.length < 5000);
@@ -507,7 +510,7 @@
         const id = finished.node.dataset.node;
         const position = { x: parseFloat(finished.node.style.left), y: parseFloat(finished.node.style.top) };
         try {
-          const result = await execute("UpdateResearchMapLayout", { project_id: state.projectId, positions: { [id]: position } });
+          const result = await mapCall("UpdateResearchMapLayout", { project_id: state.projectId, positions: { [id]: position } });
           state.map.layout = result.layout;
           render();
         } catch (error) {

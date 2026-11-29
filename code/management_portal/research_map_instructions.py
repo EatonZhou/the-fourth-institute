@@ -1,13 +1,10 @@
-"""Research map instruction declarations, executed by Portal Web.
-
-The Projects feature's part of the instruction catalog (``isa.instructions``
-in ``portal_features.py``); every service reads it, Portal Web runs the
-handlers in ``research_map_web_isa.py``.  A Portal without the Projects page
-has none of these instructions.
-"""
+"""research_map tool capability declarations, executed by Portal Web."""
 from __future__ import annotations
 
-from management_portal.hatg.declarations import CURSOR, NEXT_CURSOR, InstructionDeclaration as D, On, P, R
+from dataclasses import replace
+from management_portal.tool_contracts import ToolDeclaration as D
+
+from management_portal.hatg.declarations import CURSOR, NEXT_CURSOR, On, P, R
 
 CATEGORIES = {"research": "研究地图"}
 
@@ -19,8 +16,8 @@ CHANGE = {"type": "object", "properties": {"op": {"type": "string", "enum": [
 
 
 def _d(name, description, parameters=(), result=(), *, mutates=False):
-    return D(name=name, category="research", owner="web", description=description, discovery_group="application",
-             parameters=tuple(parameters), result=tuple(result), mutates=mutates, target="project_id",
+    return D(name=name, category="research", owner="web", tool="research_map", description=description, discovery_group="application",
+             parameters=tuple(parameters), result=tuple(replace(item, replay=True) if mutates else item for item in result), mutates=mutates, target="project_id",
              decides=ON_PROJECT)
 
 

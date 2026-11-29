@@ -1,20 +1,17 @@
-"""Notice Board instruction declarations (decision_3e063aac15b3), executed by Portal Web.
-
-The Notice Board's part of the instruction catalog (``isa.instructions`` in
-``portal_features.py``); every service reads it, Portal Web runs the
-handlers in ``notice_board_web_isa.py``.  A Portal without the Notice Board
-has none of these instructions.
-"""
+"""notice_board tool capability declarations, executed by Portal Web."""
 from __future__ import annotations
 
-from management_portal.hatg.declarations import FIXED, InstructionDeclaration as D, On, P, R
+from dataclasses import replace
+from management_portal.tool_contracts import ToolDeclaration as D
+
+from management_portal.hatg.declarations import FIXED, On, P, R
 
 CATEGORIES = {"discussion": "公共讨论"}
 
 
 def _d(name, decides, description, parameters=(), result=(), *, mutates=False, target="", any_of=()):
-    return D(name=name, category="discussion", owner="web", description=description, discovery_group="application",
-             parameters=tuple(parameters), result=tuple(result), mutates=mutates, target=target,
+    return D(name=name, category="discussion", owner="web", tool="notice_board", description=description, discovery_group="application",
+             parameters=tuple(parameters), result=tuple(replace(item, replay=True) if mutates else item for item in result), mutates=mutates, target=target,
              decides=decides, any_of=any_of)
 
 

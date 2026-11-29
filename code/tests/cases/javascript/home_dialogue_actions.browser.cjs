@@ -6,6 +6,7 @@ const fs=require('node:fs'), path=require('node:path'), http=require('node:http'
 const {createHash}=require('node:crypto');
 const {chromium}=require('../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
 const {chatWorkspaceScripts}=require('./chat_workspace_modules.cjs');
+const installFeatureToolFixture = require('./optional_feature_tool_fixture.cjs');
 const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
 const homeAction=require('./home_dialogue_controls.cjs');
 const root=path.resolve(__dirname,'../../../management_portal');
@@ -103,6 +104,15 @@ const server=http.createServer((req,res)=>{
       }}};
       window.host=PortalHomeDialogue.connect({root:document.querySelector('#root'),context:{currentUserReady:Promise.resolve()}});
     });
+    await page.evaluate(installFeatureToolFixture);
+    await page.evaluate(() => {
+      window.toolCalls=[];
+      const execute=PortalToolClient.execute;
+      PortalToolClient.execute=(tool,name,args,options)=>{
+        toolCalls.push({tool,name,args});
+        return execute(tool,name,args,options);
+      };
+    });
     await page.waitForFunction(()=>!!window.panel);
     await page.evaluate(()=>{
       window.snap={messages:[],controls:{can_send:true},queue:{items:[]}};
@@ -185,7 +195,7 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{snap.messages=[message('msg_map',displayFence(command('map-history',{view:'map',target:{kind:'project',id:'demo'}})))];render();});
     await action('打开研究地图').click();
     await page.locator('.homeMapSurface:not([hidden]) svg.mapEdges').waitFor();
-    check('map action loads through the real native adapter',await page.evaluate(()=>instructionCalls.some(c=>c.name==='GetResearchMap'&&c.args.project_id==='demo')),true);
+    check('map action loads through the real native adapter',await page.evaluate(()=>toolCalls.some(c=>c.tool==='builtin:research_map'&&c.name==='GetResearchMap'&&c.args.project_id==='demo')),true);
     await page.screenshot({path:path.join(out,'05-map-action-390.png')});
     // The general Markdown renderer still treats protocol examples as code.
     check('global Markdown is unchanged for ordinary callers',await page.evaluate(()=>MD.render(displayFence(command())).includes('<pre>')),true);

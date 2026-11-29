@@ -194,9 +194,11 @@ curl -sS -N https://portal.example.com/api/instructions/execute \
 
 ### 4.6 工具
 
-Paper 导出、Pulse 和 Telepus 绑定等是 Portal 自带的工具（`tool` 资源），通过工具入口发现和调用。使用同一认证访问 `GET /api/tools` 发现工具键、工具 ID、能力列表和各能力的输入 schema，再向 `POST /api/tools/execute` 提交 `{"tool":"builtin:paper","operation":"ExportPaperBibtex","arguments":{"paper_ids":["paper_实际ID"]}}`；`tool` 可以是工具键或工具 ID，`operation` 是该工具的某个能力名称。可带 `idempotency_key`、`expected_version`，响应含 `call_id`、`status`、`replayed` 和结果或错误。
+Paper 导出、Pulse、Telepus 绑定、公告牌和研究地图等是 Portal 自带的工具（`tool` 资源），通过工具入口发现和调用。使用同一认证访问 `GET /api/tools` 发现工具键、工具 ID、能力列表和各能力的输入 schema，再向 `POST /api/tools/execute` 提交 `{"tool":"builtin:paper","operation":"ExportPaperBibtex","arguments":{"paper_ids":["paper_实际ID"]}}`；`tool` 可以是工具键或工具 ID，`operation` 是该工具的某个能力名称。可带 `idempotency_key`、`expected_version`，响应含 `call_id`、`status`、`replayed` 和结果或错误。
 
-User 按自身权限调用。Resident 在自己的 `capability_config.tools` 里用工具 ID 选择工具。工具分栏默认选中内置模块的全部能力，可取消勾选并保存所需能力。MCP 工具按整个工具选择。通过 `UpdateResidentSettings` 的 `expected_revision` 条件保存。不要把工具名交给 `hatg_instruction`。
+User 按自身权限调用。Resident 在自己的 `capability_config.tools` 里用工具 ID 选择工具。工具分栏默认选中内置模块的全部能力，可取消勾选并保存所需能力。MCP 工具按整个工具选择。通过 `UpdateResidentSettings` 的 `expected_revision` 条件保存。不要把工具能力名交给 `hatg_instruction`。公告牌的帖子与回复属于 `builtin:notice_board`，研究地图的读取、修改与布局属于 `builtin:research_map`，模板商店仍使用指令入口。
+
+例如读取研究地图：`POST /api/tools/execute`，正文为 `{"tool":"builtin:research_map","operation":"GetResearchMap","arguments":{"project_id":"实际ProjectID"}}`。现有 Resident 默认选择公告牌，Project Lineage 成员还默认选择研究地图；可在工具分栏取消。Fork 继承父 Resident 的选择。Codex 已有会话的函数列表固定，新选择在新会话生效。
 
 ## 5. 读发给你的消息
 

@@ -94,6 +94,6 @@ def declaration(name: str, *, scope: str = "instruction") -> InstructionDeclarat
         return item
     other = _catalog().get(name)
     if other and other.surface == "tool":
-        raise InstructionError("instruction.unknown", f"{name} 是工具 builtin:{other.tool} 的能力")
+        raise InstructionError("instruction.unknown", f"{name} 是工具 builtin:{other.tool} 的能力；请在“工具”分栏选择该工具。会话工具固定的后端需开启新会话后使用。")
     kind = {"instruction": "指令", "script": "脚本命令", "tool": "工具能力"}[scope]
     raise InstructionError("instruction.unknown", f"未登记的{kind}：{name}")

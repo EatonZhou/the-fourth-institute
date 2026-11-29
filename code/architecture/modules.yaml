@@ -177,6 +177,7 @@ features:
     title: "Telepus"
     modules: ["web.community"]
   - id: "home_report"
+    requires: ["projects"]
     python_modules: ["management_portal.home_report*", "management_portal.resources.providers.report"]
     title: "Persistent Reports"
     modules: ["web.projections", "resources.types", "delivery.services"]
@@ -821,6 +822,8 @@ modules:
       - "management_portal/society_service/resident_session_backend_domain.py"
       - "management_portal/society_service/resident_settings_contract.py"
       - "management_portal/society_service/tool_selection_migration.py"
+      - "management_portal/society_service/resident_tool_defaults.py"
+      - "management_portal/society_service/resident_tool_default_migration.py"
       - "management_portal/society_service/resident_reporting.py"
       - "management_portal/society_service/resident_reporting_policy.py"
       - "management_portal/society_service/resident_state.py"
@@ -1357,6 +1360,7 @@ modules:
       - "scripts/directory_protocol_retire.py"
       - "scripts/directory_protocol_resource_migration.py"
       - "scripts/migrate_builtin_tools.py"
+      - "scripts/migrate_resident_tool_defaults.py"
       - "scripts/directory_protocol_retention_migration.py"
       - "scripts/installed_article_migration.py"
       - "scripts/migrate_deleted_identities.py"

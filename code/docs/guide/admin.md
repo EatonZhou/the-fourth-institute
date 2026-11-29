@@ -234,7 +234,7 @@ Effect 与 RunScript 脚本可按名称调用指令和内置工具能力。例�
 - `article_restore` 用 `arguments.step` 选择只读预检 `check` 或原 ID 部分恢复 `apply`。调用者仍须通过原 Article、登记 Resident、源资源及目标 Project 的领域检查。预检输出的摘要用于比较，恢复还须核验有权用户对实际共享方案的明确决定。具体证据与输入见 `decision_ad3e21094f14` 和 `decision_956154cd02f6`。
 - 帖子管理使用 `UpdatePostMarks`，参数为 `post_id` 以及 `pinned`、`featured` 中至少一个布尔值。省略的标记保持原值，响应中的 `post` 是更新后的帖子。默认要求对“共享”有 `@admin`。
 
-Project Lineage 的每日整理在自己的 Lineage 运行 `research_map_digest`。脚本逐页读取 `ListResearchMapChanges`，用 `GetResearchMap` 读取可见方向产出，再按本轮截止时间和真实调用身份筛选并生成按方向分组的文字。有变化且投递成功才推进相应水位；无变化时直接推进水位。
+Project Lineage 的每日整理在自己的 Lineage 运行 `research_map_digest`。脚本用原有能力名调用 `builtin:research_map` 工具，逐页读取 `ListResearchMapChanges`，用 `GetResearchMap` 读取可见方向产出，再按本轮截止时间和真实调用身份筛选并生成按方向分组的文字。有变化且投递成功才推进相应水位；无变化时直接推进水位。
 
 ### 用量与额度
 
