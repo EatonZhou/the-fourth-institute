@@ -104,6 +104,10 @@ def is_admin(actor):
     return permission_system.manage("CheckPermission", {"principal_id": actor, "a": "@admin", "resource_id": "@public"}, actor=actor)["allowed"]
 
 
+def _installation_order(row):
+    return (-row["installed_store_version"], row["category"], row["title"], row["template_id"])
+
+
 def _store_inventory(connection, actor, records):
     templates = sorted(
         store.read_rows(connection, "templates"),
@@ -111,8 +115,11 @@ def _store_inventory(connection, actor, records):
     )
     annotated = annotate(templates, records)
     own = {row["template_id"]: row for row in annotated if row["created_by"] == actor}
-    installed = {row["installed_from_store_id"]: row for row in reversed(annotated)
-                 if row.get("installed_from_store_id") and row["created_by"] == actor}
+    installed = {}
+    for row in own.values():
+        identity = row.get("installed_from_store_id")
+        if identity and (identity not in installed or _installation_order(row) < _installation_order(installed[identity])):
+            installed[identity] = row
     return own, installed
 
 
@@ -249,10 +256,13 @@ def _installed_snapshot(item, actor, rows, *, previous=None):
                 refs.append(installed['template_id'])
                 continue
             child_id='template_'+secrets.token_hex(6)
-            rows[child_id]={**{key:deepcopy(source[key]) for key in store.CONTENT},
+            content = {key:deepcopy(source[key]) for key in store.CONTENT}
+            rows[child_id]={**content,
                 'template_id':child_id,'version':1,'builtin_key':None,'builtin_source':None,
                 'created_by':actor,'created_at':stamp,'updated_by':actor,'updated_at':stamp,
-                'installed_from_store_id':None,'installed_store_version':None,'installed_store_hash':None}
+                'installed_from_store_id':shared['store_id'] if shared else None,
+                'installed_store_version':shared['version'] if shared else None,
+                'installed_store_hash':store.content_hash(content) if shared else None}
             refs.append(child_id)
         body['duties']=refs
     value.update(
@@ -268,8 +278,9 @@ def _installed_snapshot(item, actor, rows, *, previous=None):
 
 def install(store_id, actor):
     with _installation(store_id) as (connection, item, rows, records):
-        value = next((row for row in rows.values()
-                      if row["created_by"] == actor and row["installed_from_store_id"] == store_id), None)
+        value = min((row for row in rows.values()
+                     if row["created_by"] == actor and row["installed_from_store_id"] == store_id),
+                    key=_installation_order, default=None)
         if value is None:
             value = _installed_snapshot(item, actor, rows)
             rows[value["template_id"]] = value

@@ -223,9 +223,18 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
     elif role_key=='steward':
         from .family_duty_sources import HANDOFFS
         effect_links=[{'effect':effect,'holder':'steward','duty':task,'label':label} for effect,task,label in HANDOFFS]
+    steward = roles.get('steward')
+    bound_effects = {
+        keys.get(wire['target'])
+        for wire in body['program']['wires']
+        if steward and wire['kind']=='route' and any(
+            profile.get('arguments',{}).get('steward',{}).get('value')==steward
+            for profile in wire.get('config',{}).get('invoke_profiles',{}).values()
+        )
+    }
     for link in effect_links:
         effect,target,task=link['effect'],link['holder']+'_resident',link['duty']
-        if effect not in visible or target not in visible:
+        if effect not in bound_effects or effect not in visible or target not in visible:
             continue
         edge='action:'+effect+':'+task
         interactions.append({'key':edge,'source':effect,'target':target,'label':link['label'],'kind':'target'})

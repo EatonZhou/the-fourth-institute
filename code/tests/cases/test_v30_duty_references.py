@@ -58,6 +58,62 @@ def test_ordered_references_and_atomic_store_bundle(lineage, users):
     bundled_ref,=bundled['body']['duties']
     assert bundled_ref not in {ref,copy['template_id']}
     assert ok('GetTemplate',{'template_id':bundled_ref},actor='store-admin')['template']['body']==copy['body']
+    from_bundle=ok('InstallStoreTemplate',{'store_id':own['store_id']},actor='store-admin')['template']
+    assert from_bundle['template_id']==bundled_ref
+
+
+def test_shared_marketplace_duties_keep_their_exact_version_across_role_installs(lineage, users):
+    templates=catalog()
+    author, reader = 'store-author', 'store-reader'
+    duty = payload(templates['family_duty_route'])
+    source = ok('CreateTemplate',{'template':duty},actor=author)['template']
+    duty_id = source['template_id']
+    item_id = ok('PublishTemplate',{'template_id':duty_id},actor=author)['item']['store_id']
+    role = payload(templates['family_role_router'])
+    role['body']['duties'] = [duty_id]
+    role_items = []
+    for title in ('路由角色甲', '路由角色乙'):
+        role['title'] = title
+        first = ok('CreateTemplate',{'template':role},actor=author)['template']
+        role_items.append(ok('PublishTemplate',{'template_id':first['template_id']},actor=author)['item']['store_id'])
+
+    duty['title'] = '新版路由职责'
+    ok('UpdateTemplate',{'template_id':duty_id,'template':duty},actor=author)
+    current = ok('PublishTemplate',{'template_id':duty_id},actor=author)['item']
+    direct = ok('InstallStoreTemplate',{'store_id':item_id},actor=reader)['template']
+    first, second = (ok('InstallStoreTemplate',{'store_id':item},actor=reader)['template'] for item in role_items)
+    older, = first['body']['duties']
+    assert second['body']['duties']==[older]
+    assert older!=direct['template_id']
+    historical = ok('GetTemplate',{'template_id':older},actor=reader)['template']
+    assert historical['store_status']['store_id']==item_id
+    assert historical['store_status']['installed_version']<current['version']
+    latest = ok('GetTemplateStoreItem',{'store_id':item_id},actor=reader)['item']
+    assert latest['installed_template_id']==direct['template_id']
+    assert ok('InstallStoreTemplate',{'store_id':item_id},actor=reader)['template']['template_id']==direct['template_id']
+
+
+def test_message_handoff_projection_follows_the_effect_invocation_binding(lineage):
+    from management_portal.society_service.templates import family_graph
+
+    recipe = catalog()['family']['body']
+    body, parent, roles = family_graph.generate(recipe,resolve_roles=True)
+    router = next(role for role in family_roles.role_blocks(body,parent) if role['role']['key']=='router')
+    route_duty, = family_roles.duties(body,router)
+    route_id = next(row['id'] for row in route_duty['elements'] if row['key']=='route')
+    route_wire = next(wire for wire in body['program']['wires'] if wire['id']==route_id)
+    route_args = route_wire['config']['invoke_profiles']['effect']['arguments']
+    steward = next(role for role in family_roles.role_blocks(body,parent) if role['role']['key']=='steward')
+    scopes = [parent,router,steward,route_duty,*family_roles.duties(body,steward)]
+
+    def handoff_edges():
+        projection = family_graph.project_body(body,parent,roles,scopes)
+        return {edge['key'] for edge in projection['body']['presentation']['interactions']}
+
+    assert {'action:router:recruit','action:route_relay:recruit'} <= handoff_edges()
+    route_args['steward'] = {'value':roles['router']}
+    assert 'action:router:recruit' not in handoff_edges()
+    assert 'action:route_relay:recruit' in handoff_edges()
 
 
 def test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects(lineage,charters):
