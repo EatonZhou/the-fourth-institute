@@ -23,7 +23,6 @@ SHARED = ("resource", "execution", "society", "worker")
 # Their implementation can change without changing the old-name mapping table.
 PERSISTENT_CONTRACT_OWNERS = frozenset({
     "management_portal/society_service/server.py",
-    "scripts/tfi_development_runtime.py",
     "management_portal/hatg/instruction_renames.py",
     "management_portal/permission_system/scheme/repository.py",
     "management_portal/permission_system/scheme/d066_migration.py",
@@ -325,12 +324,11 @@ TOOL_MIGRATION_OWNERS = {"management_portal/resources/tool_migration.py",
                          "scripts/migrate_builtin_tools.py"}
 
 
-def apply_tool_migration(manifest):
+def run_tool_migration(manifest, mode):
     code = manifest.service_code("resource")
     env = {**management_env(), **manifest.service_environment("resource"), "PYTHONPATH": str(code)}
-    for mode in ("--preflight", "--apply"):
-        subprocess.run([str(runtime_python(code)), "-m", "scripts.migrate_builtin_tools", mode],
-                       cwd=code, env=env, check=True)
+    subprocess.run([str(runtime_python(code)), "-m", "scripts.migrate_builtin_tools", mode],
+                   cwd=code, env=env, check=True)
 
 
 def activate(root, paths, commit, *, initial=False):
@@ -338,15 +336,17 @@ def activate(root, paths, commit, *, initial=False):
     from management_common.service_components import FUNCTIONAL_MODULES
     manifest = load(root)
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
-    tool_cutover = initial or any(str(p).removeprefix("code/") in TOOL_MIGRATION_OWNERS for p in paths)
-    cutover = tool_cutover or any(str(path).removeprefix('code/') in PERSISTENT_CONTRACT_OWNERS
-                             for path in paths)
+    changed = {str(path).removeprefix("code/") for path in paths}
+    isa_cutover = initial or bool(changed & PERSISTENT_CONTRACT_OWNERS)
+    tool_cutover = initial or bool(changed & TOOL_MIGRATION_OWNERS)
+    cutover = isa_cutover or tool_cutover
     components = (list((*managed, "web", "dev-web", "gateway")) if cutover
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
-    # Run the incoming Society code against a read-only snapshot while ingress is live.
-    # The migration owner checks again after quiescing to catch intervening changes.
-    if cutover:
+    # Each incoming migration plans against live data before any service is stopped.
+    if isa_cutover:
         check_isa_name_migration(manifest)
+    if tool_cutover:
+        run_tool_migration(manifest, "--preflight")
     # Code activation never stops PostgreSQL, NATS or provider account services.
     if components:
         manifest.deployment_runtime('release').mkdir(parents=True, exist_ok=True)
@@ -377,9 +377,10 @@ def activate(root, paths, commit, *, initial=False):
         # New Resource serves signed owner reads/projections during cutover.
         # Ingress and all old business writers have already stopped.
         if tool_cutover:
-            apply_tool_migration(manifest)
+            run_tool_migration(manifest, "--apply")
         control('restart', prefix + '-resource.service')
-        apply_isa_name_migration(manifest)
+        if isa_cutover:
+            apply_isa_name_migration(manifest)
     completed = []
     for component in selected:
         unit = prefix + '-' + component + '.service'

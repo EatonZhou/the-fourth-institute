@@ -404,7 +404,7 @@ class ExplicitCutoverTest(unittest.TestCase):
                         health.assert_not_called()
                         self.assertFalse((root/'runtime/development-activation.json').exists())
                     else:
-                        paired.activate(root, ['code/scripts/tfi_development_runtime.py'], 'cutover')
+                        paired.activate(root, ['code/management_portal/society_service/server.py'], 'cutover')
                         apply_at = calls.index(('apply',))
                         self.assertLess(calls.index(('check',)), min(i for i,c in enumerate(calls) if c[0]=='stop'))
                         self.assertLess(max(i for i,c in enumerate(calls) if c[0]=='stop'), apply_at)
@@ -424,32 +424,41 @@ class ExplicitCutoverTest(unittest.TestCase):
                     if args[-1] == "--value":
                         return "control-group"
                     return "ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup="
-                def migrate(manifest):
-                    calls.append(("tools",))
-                    if fail:
+                def migrate(manifest, mode):
+                    calls.append((mode,))
+                    if fail and mode == "--preflight":
                         raise RuntimeError("preflight rejected")
                 with patch.object(paired, "control", side_effect=control), \
-                     patch.object(paired, "apply_tool_migration", side_effect=migrate), \
-                     patch.object(paired, "check_isa_name_migration", side_effect=lambda m: calls.append(("check",))), \
-                     patch.object(paired, "apply_isa_name_migration"), patch.object(paired, "health", return_value={"ok": True}):
+                     patch.object(paired, "run_tool_migration", side_effect=migrate), \
+                     patch.object(paired, "check_isa_name_migration") as isa_check, \
+                     patch.object(paired, "apply_isa_name_migration") as isa_apply, \
+                     patch.object(paired, "health", return_value={"ok": True}):
                     paths = ["code/scripts/migrate_builtin_tools.py"]
                     if fail:
                         with self.assertRaisesRegex(RuntimeError, "preflight rejected"):
                             paired.activate(root, paths, "tools")
-                        self.assertFalse(any(call[0] == "restart" for call in calls))
+                        self.assertEqual(calls, [("--preflight",)])
+                        self.assertFalse((paired.load(root).deployment_runtime("release") / "generation.env").exists())
                     else:
                         paired.activate(root, paths, "tools")
-                        self.assertLess(max(i for i, c in enumerate(calls) if c[0] == "stop"), calls.index(("tools",)))
-                        self.assertLess(calls.index(("tools",)), calls.index(("restart", "tfi-fixture-resource.service")))
+                        stops = [i for i, c in enumerate(calls) if c[0] == "stop"]
+                        self.assertLess(calls.index(("--preflight",)), min(stops))
+                        self.assertLess(max(stops), calls.index(("--apply",)))
+                        self.assertLess(calls.index(("--apply",)), calls.index(("restart", "tfi-fixture-resource.service")))
+                    isa_check.assert_not_called()
+                    isa_apply.assert_not_called()
 
     def test_unsafe_kill_mode_prevents_all_stops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
             with patch.object(paired, 'control', return_value='process') as control, \
-                 patch.object(paired, 'check_isa_name_migration'), \
+                 patch.object(paired, 'check_isa_name_migration') as isa_check, \
+                 patch.object(paired, 'run_tool_migration') as tools, \
                  patch.object(paired, 'apply_isa_name_migration') as apply:
                 with self.assertRaisesRegex(RuntimeError, 'KillMode'):
                     paired.activate(root, [], 'initial', initial=True)
+                isa_check.assert_called_once()
+                self.assertEqual([c.args[1] for c in tools.call_args_list], ['--preflight'])
                 apply.assert_not_called()
                 self.assertFalse(any(c.args[0]=='stop' for c in control.call_args_list))
 
@@ -474,11 +483,13 @@ class ExplicitCutoverTest(unittest.TestCase):
             root = write_pair(Path(directory))
             with patch.object(paired, 'affected', return_value=['worker']), \
                  patch.object(paired, 'check_isa_name_migration') as check, \
+                 patch.object(paired, 'run_tool_migration') as tools, \
                  patch.object(paired, 'control', return_value='') as control, \
                  patch.object(paired, 'apply_isa_name_migration') as apply, \
                  patch.object(paired, 'health', return_value={'ok': True}):
-                result = paired.activate(root, ['code/management_portal/execution/worker_manager.py'], 'ordinary')
+                result = paired.activate(root, ['code/scripts/tfi_development_runtime.py', 'code/management_portal/execution/worker_manager.py'], 'ordinary')
             check.assert_not_called()
+            tools.assert_not_called()
             apply.assert_not_called()
             self.assertEqual(result['quiesced'], [])
             self.assertIn(unittest.mock.call('kill','--kill-whom=main','--signal=HUP','tfi-fixture-worker.service'), control.call_args_list)

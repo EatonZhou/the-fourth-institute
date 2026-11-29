@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from dataclasses import replace
+from ..lineage_versions import DEFINITION_MUTATIONS, VERSION_DESCRIPTION
 
 from ..declarations import CATEGORIES, InstructionDeclaration, merge
 from . import (
@@ -71,7 +72,8 @@ def _catalog() -> dict[str, InstructionDeclaration]:
         replace(parameter, enum=tuple(names)) if parameter.name == "category" else parameter
         for parameter in listing.parameters
     ))
-    return catalog
+    return {name: replace(item, description=item.description + VERSION_DESCRIPTION)
+            if name in DEFINITION_MUTATIONS else item for name, item in catalog.items()}
 
 
 @lru_cache(maxsize=3)
