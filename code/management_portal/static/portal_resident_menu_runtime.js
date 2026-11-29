@@ -57,7 +57,11 @@
       const root = $id("nodeMenuRuntime");
       const mountPanel = async () => {
         if (menuState.nodeMenuContext !== context || !context.runtimePanelHost) return;
-        try { await context.runtimeController.mount(context.runtimePanelHost); }
+        try {
+          await context.runtimeController.mount(context.runtimePanelHost);
+          const account = context.runtimePanelHost.querySelector('[data-runtime-section="account"]');
+          if (account) account.append(context.runtimeExtras);
+        }
         catch (error) {
           if (menuState.nodeMenuContext === context) context.runtimePanelHost.textContent = window.PortalI18n.text`运行设置读取失败：${error.message}`;
         }

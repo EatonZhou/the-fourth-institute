@@ -261,6 +261,17 @@
           const heading = document.createElement("h3");
           heading.textContent = "Harness";
           root.prepend(heading);
+          for (const helpText of root.querySelectorAll(".chatSessionSwitchText small, .chatHarnessTimingText small")) {
+            const row = helpText.closest("label, .chatHarnessTiming");
+            if (!row || !helpText.textContent.trim()) continue;
+            const help = document.createElement("details");
+            help.className = "residentMenuFieldHelp";
+            const summary = document.createElement("summary");
+            summary.textContent = "?";
+            summary.setAttribute("aria-label", row.querySelector("strong")?.textContent || "Harness");
+            help.append(summary, helpText);
+            row.after(help);
+          }
           if (promptInjection) {
             const prompt = document.createElement("section");
             container.prepend(prompt);

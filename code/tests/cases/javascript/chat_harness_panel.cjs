@@ -315,6 +315,19 @@ async function promptInjectionPage() {
     assert.ok(container.querySelector('[data-agent-harness-mode-toggle]'), 'back returns to the Harness rows');
     assert.match(text(container.querySelector('[data-prompt-injection-open] small')), /^自定义 · /);
 
+    const inlineHost = w.document.createElement('section');
+    w.document.body.append(inlineHost);
+    const inlineStart = executed.length;
+    const inlinePanel = chat.mountResidentHarnessPanel({container: inlineHost, residentId: 'resident_sample', inline: true});
+    await settle();
+    assert.ok(inlineHost.querySelector('[data-prompt-injection-preset]'), 'inline Prompt choices are visible without navigation');
+    assert.ok(inlineHost.querySelector('[data-agent-harness-mode-toggle]'), 'Harness remains on the same page');
+    assert.equal(inlineHost.querySelector('[data-sub-agent-toggle]'), null);
+    assert.ok(inlineHost.querySelector('details.residentMenuFieldHelp'));
+    assert.deepEqual(executed.slice(inlineStart).map(([name]) => name), ['GetResidentSettings', 'GetPromptInjectionPreview']);
+    inlinePanel.destroy();
+    inlineHost.remove();
+
     w.PortalInstructionClient.execute = async () => { throw new Error('settings offline'); };
     container.querySelector('[data-prompt-injection-open]').click();
     await settle();

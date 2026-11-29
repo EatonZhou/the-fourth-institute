@@ -29,10 +29,12 @@
       $id("nodeDetailsPanel")?.replaceChildren();
       $id("nodeToolsEditor")?.replaceChildren();
       $id("nodeMenuPrompt")?.replaceChildren();
+      const extensions = $id("nodeMenuExtensions");
+      if (extensions) { extensions.replaceChildren(); extensions.hidden = true; }
     }
 
     async function leaveNodeEditor() {
-      if (nodeEditorTransition || menuState.nodeTransferInFlight || menuState.nodeMenuContext?.busy || menuState.nodeMenuContext?.saving || menuState.nodeMenuContext?.intakeBusy) return false;
+      if (nodeEditorTransition || menuState.nodeTransferInFlight || menuState.nodeMenuContext?.busy || menuState.nodeMenuContext?.saving || menuState.nodeMenuContext?.intakeBusy || menuState.nodeMenuContext?.extensionBusy) return false;
       if (nodeEditorInstance?.isBusy?.() || nodeHarnessInstance?.isBusy?.()) {
         toast(window.PortalI18n.t(selectedTab() === "tools" ? "工具设置正在保存，请稍后再试。" : "凭证操作正在处理，请稍后再试。"), "info");
         return false;
@@ -117,6 +119,67 @@
       panel.prepend(notice);
     }
 
+    function mountWatchboardExtension(host, context) {
+      const service = window.PortalResidentService;
+      if (!service?.watchboard || !service?.updateWatchboard) return;
+      const t = value => window.PortalI18n.t(value);
+      const epoch = nodeEditorEpoch;
+      const active = () => epoch === nodeEditorEpoch && menuState.nodeMenuContext === context && selectedTab() === "tools";
+      const heading = document.createElement("h3");
+      heading.textContent = t("扩展");
+      const receipt = document.createElement("p");
+      receipt.setAttribute("role", "status");
+      function control(label, action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "portalButton is-compact";
+        button.textContent = t(label);
+        button.onclick = action;
+        return button;
+      }
+      async function load(message = "") {
+        try {
+          const result = await service.watchboard(context.residentId);
+          if (!active()) return;
+          const board = result.watchboard_capabilities;
+          if (!board) return;
+          const action = board.installed ? "remove" : "add";
+          const button = control(board.installed ? "移除 Watchboard" : "安装 Watchboard", async () => {
+            if (!active() || context.extensionBusy) return;
+            context.extensionBusy = true;
+            button.disabled = true;
+            try {
+              if (action === "remove" && !await window.PortalUI.confirm({title: t("移除 Watchboard？"),
+                message: t("只会解除 Portal 挂载，不会删除脚本文件。"), confirmLabel: t("移除")})) return;
+              if (!active()) return;
+              receipt.textContent = t("保存中");
+              const update = await service.updateWatchboard(action, {resident_id: context.residentId});
+              window.PortalResidentProjection?.invalidate?.(context.residentId);
+              const warning = update.lineageRefreshError?.message;
+              await changed({type: "watchboard", residentId: context.residentId, lineageId: context.lineageId, result: update})
+                .catch(error => toast(error.message, "warning"));
+              await load(warning || t("已保存"));
+            } catch (error) {
+              if (active()) await load(error.message || String(error));
+            } finally {
+              context.extensionBusy = false;
+              button.disabled = false;
+            }
+          });
+          button.disabled = board.installed ? !board.can_remove : !board.can_install;
+          receipt.textContent = message;
+          host.replaceChildren(heading, button, receipt);
+          host.hidden = false;
+        } catch (error) {
+          if (!active()) return;
+          receipt.textContent = error.message || String(error);
+          host.replaceChildren(heading, receipt, control("重试", () => void load()));
+          host.hidden = false;
+        }
+      }
+      void load();
+    }
+
     async function switchNodeSettingsTab(tab) {
       if (tab === "journal") tab = "memory";
       if (!tabs.has(tab) || selectedTab() === tab) return;
@@ -183,7 +246,7 @@
             const heading = document.createElement("h3");
             heading.textContent = window.PortalI18n.t("扩展");
             extensions.prepend(heading);
-          }
+          } else if (!menuState.options.renderExtensions) mountWatchboardExtension(extensions, menuState.nodeMenuContext);
           instance = window.PortalToolSettings.mount(container, {
             residentId: nodeResidentId(node), inline: true,
             projectId: menuState.lineage.project_id || node.project_id,

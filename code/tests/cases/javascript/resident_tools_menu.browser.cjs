@@ -31,6 +31,15 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       window.PortalResidentProjection = {invalidate() {}, subscribe: () => () => {}};
       window.PortalResidentRuntimeController = {invalidate() {}, bind: () => ({mount: async () => {}, destroy() {}})};
       window.PortalResidentService = {runtimeSettings: async () => ({settings: {}, settings_revision: 'rev1'}), projection: async () => ({allows: {}})};
+      let watchboardInstalled = false;
+      PortalResidentService.watchboard = async () => ({
+        watchboard_capabilities: {installed: watchboardInstalled, can_install: !watchboardInstalled, can_remove: watchboardInstalled},
+      });
+      PortalResidentService.updateWatchboard = async (action, args) => {
+        calls.push(['watchboard', action, args.resident_id]);
+        watchboardInstalled = action === 'add';
+        return {};
+      };
       window.PortalChatWorkspace = {mountResidentHarnessPanel: () => ({destroy() {}})};
       window.PortalInstructionClient = {execute: async (name, args) => {
         if (name === 'GetResident') return {resident: {title: 'Resident fixture'}};
@@ -87,6 +96,9 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     });
     assert.equal(writes[1].expected_revision, 'rev2');
     await tools.getByText('已保存', {exact: true}).waitFor();
+    await tools.getByRole('button', {name: '安装 Watchboard'}).click();
+    await tools.getByRole('button', {name: '移除 Watchboard'}).waitFor();
+    assert.deepEqual(await page.evaluate(() => calls.find(row => row[0] === 'watchboard')), ['watchboard', 'add', a]);
     for (const [width, theme] of [[1100, 'light'], [390, 'dark']]) {
       await page.setViewportSize({width, height: 850});
       await page.evaluate(theme => document.documentElement.dataset.portalTheme = theme, theme);
