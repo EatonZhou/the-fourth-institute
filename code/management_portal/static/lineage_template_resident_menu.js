@@ -15,7 +15,7 @@
     tabs.push(...['会话','运行','Harness','Mailbox'].map(label => ({key:label, label, disabled:true})));
     host.innerHTML = menu.frame({
       title: t('模板 Resident 菜单'), titleId, overlayClass: "templateResidentOverlay",
-      surfaceClass: "nodeSettingsSurface", titleAttributes: "data-template-menu-title",
+      surfaceClass: "nodeSettingsSurface", titleAttributes: "data-template-menu-title", closeAttributes: "data-menu-close",
       headerExtras: '<small class="residentMenuMeta" data-template-menu-provenance></small>',
       body: menu.layout({
         layoutClass: "nodeSettingsBody", panelsClass: "nodeSettingsPanels",
