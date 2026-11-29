@@ -487,6 +487,7 @@ def _resident_view(target: Any) -> dict[str, Any]:
     return {
         "resident_id": target.resident_id,
         "title": str(record.get("title") or target.resident_id),
+        "description": str(record.get("description") or ""),
         "lineage_id": resident_lineage.lineage_id(record),
         "lineage_title": str(record.get("lineage_title") or ""),
         "project_id": str(record.get("project_id") or ""),

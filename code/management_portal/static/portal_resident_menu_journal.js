@@ -31,7 +31,9 @@
       const button = $id("nodeJournalRetry"); button.disabled = true; button.hidden = true;
       $id("nodeJournalRows").textContent = window.PortalI18n.t("正在读取职责与活动摘要…");
       try {
-        const result = await window.PortalInstructionClient.execute("GetResidentSummaries", {resident_ids: [context.residentId]});
+        const result = await window.PortalInstructionClient.execute("GetResidentSummaries", {
+          resident_ids: [context.residentId], include_maintenance: true,
+        });
         if (menuState.nodeMenuContext !== context) return;
         const entry = (result.summaries || []).find(item => item.resident_id === context.residentId);
         const summary = entry?.summary;
@@ -40,12 +42,17 @@
         else {
           const updated = entry.summary_updated_at ? new Date(entry.summary_updated_at) : null;
           const timestamp = updated && !Number.isNaN(updated.getTime()) ? updated.toLocaleString(window.PortalI18n.locale(), {hour12: false}) : "";
+          const contents = layer => nodeJournalSection("职责范围", layer.primary_ownership)
+            + nodeJournalSection("当前重点", layer.current_focus) + nodeJournalSection("近期成果", layer.recent_results)
+            + nodeJournalSection("进行中的工作", layer.active_threads) + nodeJournalSection("近期变化", layer.branch_delta)
+            + nodeJournalSection("长期经验", layer.durable_expertise) + nodeJournalSection("协作能力", layer.supporting_expertise)
+            + nodeJournalSection("适合交给此 Resident", layer.route_when) + nodeJournalSection("不适合交给此 Resident", layer.avoid_when);
+          const layers = [["recent", "近期"], ["phase", "阶段"], ["long_term", "长期"]];
           rows.innerHTML = window.PortalI18n.html`<p class="residentMenuJournalMeta">摘要服务维护${timestamp ? window.PortalI18n.text` · 更新于 ${esc(timestamp)}` : ""}${entry.summary_stale ? window.PortalI18n.t(" · 有新活动，摘要待更新") : ""}</p>`
-            + nodeJournalSection("职责范围", summary.primary_ownership, "摘要尚未记录职责范围。")
-            + nodeJournalSection("当前重点", summary.current_focus)
-            + nodeJournalSection("近期成果", summary.recent_results, "暂无近期成果摘要。")
-            + nodeJournalSection("进行中的工作", summary.active_threads)
-            + nodeJournalSection("近期变化", summary.branch_delta);
+            + (entry.layers ? layers.map(([key, label]) => {
+              const body = contents(entry.layers[key] || {});
+              return `<section><h4>${esc(window.PortalI18n.t(label))}</h4>${body || `<p>${esc(window.PortalI18n.t("暂无摘要"))}</p>`}</section>`;
+            }).join("") : contents(summary));
         }
         context.journalLoaded = true;
       } catch (error) {

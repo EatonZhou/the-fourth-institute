@@ -233,6 +233,22 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       resident_id: 'resident_identity', expected_revision: 'run-5',
       changes: {prompt_context: {system_prompt: 'New instruction', messages: [{role: 'user', content: 'Keep me'}]}},
     });
+    await page.evaluate(() => {
+      const originalExecute = PortalInstructionClient.execute;
+      PortalInstructionClient.execute = async (name, args) => {
+        if (name === 'GetResidentSummaries') {
+          if (!args.include_maintenance) throw Error('Summary layers were not requested');
+          return {summaries: [{resident_id: 'resident_identity', summary: {}, layers: {
+            recent: {current_focus: 'Recent fixture'}, phase: {current_focus: 'Phase fixture'},
+            long_term: {current_focus: 'Long-term fixture'},
+          }}]};
+        }
+        return originalExecute(name, args);
+      };
+    });
+    await page.locator('#nodeMemoryTab').click();
+    await page.locator('#nodeJournalRows').getByText('Long-term fixture', {exact: true}).waitFor();
+    assert.deepEqual(await page.locator('#nodeJournalRows > section > h4').allTextContents(), ['近期', '阶段', '长期']);
     assert.deepEqual(errors, []);
     if (evidence) fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify({ status: 'passed', observations, errors,
       behavior: ['borderless right-aligned options', 'automatic save on radio change', 'two compact rows', 'narrow layout', 'expandable help without writes', 'English labels', 'native radio keys', 'CAS save/readback', 'failed save retry', 'readback retry without rewrite', 'read-only'],

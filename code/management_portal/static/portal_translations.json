@@ -44862,5 +44862,153 @@
   "说明和使用方式合计不得超过 16000 字符。": {
     "en": "Description and usage must total at most 16,000 characters.",
     "zh-CN": "说明和使用方式合计不得超过 16000 字符。"
+  },
+  "配置": {
+    "en": "Configuration",
+    "zh-CN": "配置"
+  },
+  "基本信息": {
+    "en": "Basic Information",
+    "zh-CN": "基本信息"
+  },
+  "指令与汇报": {
+    "en": "Instructions and Reporting",
+    "zh-CN": "指令与汇报"
+  },
+  "工具与 Skill": {
+    "en": "Tools and Skills",
+    "zh-CN": "工具与 Skill"
+  },
+  "Prompt 与 Harness": {
+    "en": "Prompt and Harness",
+    "zh-CN": "Prompt 与 Harness"
+  },
+  "工作摘要": {
+    "en": "Work Summary",
+    "zh-CN": "工作摘要"
+  },
+  "进入上下文的内容": {
+    "en": "Content Included in Context",
+    "zh-CN": "进入上下文的内容"
+  },
+  "后端与账号": {
+    "en": "Provider and Account",
+    "zh-CN": "后端与账号"
+  },
+  "模型与运行参数": {
+    "en": "Model and Runtime Parameters",
+    "zh-CN": "模型与运行参数"
+  },
+  "运行权限说明": {
+    "en": "About Runtime Permissions",
+    "zh-CN": "运行权限说明"
+  },
+  "运行权限": {
+    "en": "Runtime Permissions",
+    "zh-CN": "运行权限"
+  },
+  "运行权限控制后端程序访问文件和执行命令的方式。Portal 访问权限见权限页签。": {
+    "en": "Runtime permissions govern the provider program’s access to files and commands. See the Permissions tab for Portal access.",
+    "zh-CN": "运行权限控制后端程序访问文件和执行命令的方式。Portal 访问权限见权限页签。"
+  },
+  "额度切换": {
+    "en": "Quota Switching",
+    "zh-CN": "额度切换"
+  },
+  "允许子 Agent": {
+    "en": "Allow Subagents",
+    "zh-CN": "允许子 Agent"
+  },
+  "协作模式": {
+    "en": "Collaboration Mode",
+    "zh-CN": "协作模式"
+  },
+  "服务等级": {
+    "en": "Service Tier",
+    "zh-CN": "服务等级"
+  },
+  "这些设置属于 Router {p0}": {
+    "en": "These settings belong to Router {p0}",
+    "zh-CN": "这些设置属于 Router {p0}"
+  },
+  "打开 Router 菜单": {
+    "en": "Open Router Menu",
+    "zh-CN": "打开 Router 菜单"
+  },
+  "危险区": {
+    "en": "Danger Zone",
+    "zh-CN": "危险区"
+  },
+  "放弃未保存的基本信息？": {
+    "en": "Discard unsaved basic information?",
+    "zh-CN": "放弃未保存的基本信息？"
+  },
+  "业务指令": {
+    "en": "Business Instructions",
+    "zh-CN": "业务指令"
+  },
+  "正在读取业务指令…": {
+    "en": "Loading business instructions…",
+    "zh-CN": "正在读取业务指令…"
+  },
+  "搜索工具与 Skill": {
+    "en": "Search tools and skills",
+    "zh-CN": "搜索工具与 Skill"
+  },
+  "始终提供的工具": {
+    "en": "Always Provided Tools",
+    "zh-CN": "始终提供的工具"
+  },
+  "可选工具与 Skill": {
+    "en": "Optional Tools and Skills",
+    "zh-CN": "可选工具与 Skill"
+  },
+  "没有匹配的工具或 Skill。": {
+    "en": "No matching tools or skills.",
+    "zh-CN": "没有匹配的工具或 Skill。"
+  },
+  "近期": {
+    "en": "Recent",
+    "zh-CN": "近期"
+  },
+  "阶段": {
+    "en": "Phase",
+    "zh-CN": "阶段"
+  },
+  "长期": {
+    "en": "Long-Term",
+    "zh-CN": "长期"
+  },
+  "暂无摘要": {
+    "en": "No summary yet",
+    "zh-CN": "暂无摘要"
+  },
+  "长期经验": {
+    "en": "Durable Expertise",
+    "zh-CN": "长期经验"
+  },
+  "协作能力": {
+    "en": "Supporting Expertise",
+    "zh-CN": "协作能力"
+  },
+  "适合交给此 Resident": {
+    "en": "Suitable for This Resident",
+    "zh-CN": "适合交给此 Resident"
+  },
+  "不适合交给此 Resident": {
+    "en": "Unsuitable for This Resident",
+    "zh-CN": "不适合交给此 Resident"
+  },
+  "名称、说明或头像至少提供一项": {
+    "en": "Provide a name, description, or avatar",
+    "zh-CN": "名称、说明或头像至少提供一项"
+  },
+  "Resident 说明最多 8000 字符": {
+    "en": "Resident description is limited to 8,000 characters",
+    "zh-CN": "Resident 说明最多 8000 字符"
+  },
+  "运行设置已发生变化，请离开后重新打开并核对。": {
+    "en": "Runtime settings changed. Reopen this tab to review the latest settings.",
+    "zh-CN": "运行设置已发生变化，请离开后重新打开并核对。"
   }
 }

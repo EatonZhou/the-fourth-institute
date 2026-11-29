@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-20'
 version:
-  number: 65
+  number: 66
   created_at: "2026-09-20"
   created_by:
     user: ""
     agent: "resident_8be5b285cc4b"
-  updated_at: "2026-11-26T19:40:45Z"
+  updated_at: "2026-11-29T03:40:38Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_511e229bc8c3"
 importance: 8
 ai_generated: false
 links:
@@ -50,7 +50,6 @@ links:
   derived_from: []
 metaness: 2
 ---
-
 # Principal 个人卡片、Package 与头像
 
 Portal 中能够持有权限的参与者称为 **Principal**，包括人类用户（User）和 Resident。每个 Principal 有一张**个人卡片**：界面上的入口名为 “Menu”，里面显示这个 Principal 的身份资料和 **Package**（权限系统中它名下的权限表项与登记关联）。Project 与 Lineage 也有 Menu，它们的 Package 列出该资源上的表项，并提供写入、删除表项的入口。
@@ -66,16 +65,21 @@ Portal 中能够持有权限的参与者称为 **Principal**，包括人类用�
 ## 个人卡片
 
 - **个人卡片在当前页面上打开。** 入口有：页面右上角的账号菜单（打开自己的 User 卡片）、Resident 导航中的 Menu 命令、HATG 画布中双击 Resident 节点或节点三点菜单中的 Menu，以及 Chat Workspace 标题栏最右侧的 Menu 图标。旧地址 `/principal-backpack?principal=<ID>` 打开同一张卡片。打开卡片不改变当前页面和登录会话。
-- **User 与 Resident 的外层卡片统一叫 Menu，身份区固定在上方，分栏导航在左侧。** 导航文字沿右侧细竖线对齐，无按钮背景，选中项用文字强调与下划线区分。细竖线从身份区贯穿至卡片底部；身份区与分栏内容之间不画横向分割线。User 从上到下为 Settings、Appearance、Package，各栏内容来自原账号设置组件（decision_e486671af066）。User Menu 复用 Resident Menu 的身份区与分栏样式（`portal_resident_menu.css`），标题、头像尺寸、细竖线位置和卡片高度与 Resident Menu 相同，标题只写 Menu，不加副标题；身份区显示头像和显示名，用户名与显示名相同时不重复显示。Resident 从上到下为 Settings、Harness、Package、Mailbox、Work Journal，默认打开 Settings；各栏仍使用原业务接口和权限判断，键盘导航顺序与视觉顺序一致。
+- **User 与 Resident 的外层卡片统一叫 Menu，身份区固定在上方，分栏导航在左侧。** 导航文字沿右侧细竖线对齐，无按钮背景，选中项用文字强调与下划线区分。细竖线从身份区贯穿至卡片底部；身份区与分栏内容之间不画横向分割线。User 从上到下为 Settings、Appearance、Package，各栏内容来自原账号设置组件（decision_e486671af066）。User Menu 复用 Resident Menu 的身份区与分栏样式（`portal_resident_menu.css`），标题、头像尺寸、细竖线位置和卡片高度与 Resident Menu 相同，标题只写 Menu，不加副标题；身份区显示头像和显示名，用户名与显示名相同时不重复显示。 Resident 的左侧页签按身份、配置、工作分组，键盘导航按显示顺序移动；默认打开基本信息。
 - **有效登录用户可读取 User 卡片和名册。** Resident 卡片由 ResourceService 读取，入口确认真实身份与资源存在性。
 - **名册搜索和跨 Principal 管理在 Portal Management 中进行。** 个人卡片只显示一个 Principal。
 - **关闭卡片时保护未保存的修改。** 有未保存的编辑时先确认；保存等操作进行中时不能关闭；关闭后焦点回到打开卡片的控件，未完成的读取和监听被取消。
-- **Resident Menu 由共享 `PortalResidentMenu` 管理。** Chat Workspace、导航入口与 HATG 调用同一组件；HATG 只响应改名、转移和删除后的图更新，不维护另一套 Menu 模板、样式或分栏状态。Harness、Package 和 Mailbox 仅在选中对应分栏后加载，打开 Menu 不改变当前聊天目标。
-- **Resident 身份区显示头像、名称、Resident ID 与所属 Lineage 名称和 ID。** 名称旁的铅笔打开内联改名，保存成功后更新标题并保留 Menu；失败保留输入。接单状态直接显示 OPEN/CLOSED 并复用现有接单切换。Move 打开现有 Lineage 转移选择与确认，Leader 的转移限制保持不变。
+- **Resident Menu 由共享组件管理。** Chat Workspace、导航入口和 HATG 打开同一组件。每个页签按需读取该页数据，切换页签保持卡片大小，导航与内容可以分别滚动。打开菜单不改变当前聊天目标。Project、Lineage 和 User 的页签保持各自原有的平铺结构。
+- **Resident 页头显示头像、名称、Resident ID、所属 Lineage 与移动入口、接单状态。** 接单开关显示 OPEN / CLOSED。名称旁的编辑入口和移动入口进入基本信息。Leader 和 Family 专属成员的转移限制仍由 Lineage 规则决定。
 - **右上角星标管理当前用户的收藏，叉号关闭卡片。** 星标用黄色标识，通过 GetUserNavigation 与 SetUserNavigationFavorite 读取、修改收藏，成功后同步左侧“我的收藏”；失败保留原状态并提示。收藏不修改 Resident、Lineage 或权限。
 - **Mailbox 中每类消息均可展开全文。** 待处理请求、群体、info，以及处理中和最近已送达的请求及其随行 info，均以可点击、可键盘操作的正文预览提供“展开全文／收起全文”。第一次展开沿既有 GetMessage 读取，重复展开复用本次挂载的结果；群体分别读取成员消息。正文与附件名安全显示，读取失败可收起后重试，关闭后不渲染迟到结果。
-- **Work Journal 展示当前 Resident 的职责与活动摘要。** 正文直接展示摘要，不重复显示 Work Journal 栏目标题。 第一次打开时通过 GetResidentSummaries 只读取当前 Resident，按职责范围、当前重点、近期成果、进行中的工作和近期变化组织摘要服务已有内容；显示摘要更新时间与待更新状态。没有摘要或读取失败时明确提示，失败可重试；不以运行列表替代职责，不自动启动摘要重建。内容按文本显示，同卡片内重复打开复用结果，迟到读取不覆盖关闭或切换对象后的卡片。
-- **Resident Settings 以 Backend、Model、Effort、Fast 四行呈现当前运行设置。** Backend 打开现有 Session 切换界面，其余行使用共享运行设置编辑器与 Provider 能力目录；更改提交现有 Resident 设置接口，不创建第二套模型设置或绕过账号路由。运行设置下方以独立的紧凑小字信息行显示完整 Session ID，使用等宽字体、按宽度换行和专用复制按钮；尚未绑定时显示“尚未创建”并禁用复制，读取失败显示原因且不影响运行设置。Session 身份沿用共享 Resident 界面信息缓存，打开 Menu 时按需读取，完成 Backend 切换后重新读取；不新增轮询，迟到结果不覆盖关闭或切换对象后的菜单。Session ID 下方是同样排版的头像行，点击“编辑头像”展开头像编辑区（见“头像”）。删除节点保留在 Settings 底部，底栏滚动时盖住其下方内容。
+- **记忆页有工作摘要和进入上下文的内容两段。** 工作摘要由 GetResidentSummaries 读取当前 Resident 的近期、阶段和长期三层，可显示摘要更新时间与待更新状态。进入上下文的内容按既有四个记忆层级展示，并保留相关职责和 Harness 的入口。
+- **身份组**含基本信息和权限。基本信息可编辑头像、名称和说明，查看或转移所属 Lineage。删除节点位于危险区，沿用确认流程。权限只读展示以当前 Resident 为主体的权限表项和临时凭证。
+- **配置组**含运行、指令与汇报、工具与 Skill、Prompt 与 Harness。运行按后端与账号、模型与运行参数和运行权限组织，呈现 Provider 支持的控件。运行权限只有一个权限预设，使用帮助说明它与 Portal 权限的边界。会话 ID 有复制入口。需要切换会话绑定时使用现有账号切换及确认流程。
+- **业务指令**通过运行设置读写 `prompt_context`，汇报通过 UpdateResidentReporting 读写当前 Resident。工具页列出始终提供的工具、按资源 ID 选择工具和项目共享 Skill，并提供可用的扩展操作。MCP 工具按能力名称勾选。Prompt 注入预设、类别、时机及预览与 Harness 配置显示在同一页。
+- **工作组**含职责、记忆和 Mailbox。职责与 Mailbox 保留相应领域的权限和操作规则。
+- **设置保存跟随字段类型。** 选择、开关和勾选即时保存，显示保存状态，失败保留可重试的值。名称、说明和业务指令使用保存按钮，离开页签或关闭卡片前确认未保存的文本。无写权限时可读取权限允许的当前值。说明可通过帮助入口查看。
+- **Family 门面与 Router 各自拥有其设置。** 运行、工具、Prompt、Harness 和业务指令读取实际运行设置所属的 Router，并可打开 Router 的同一页签；汇报属于当前门面。各写入按相应目标和版本提交。
 - **Harness 分栏紧跟 Settings，集中 Resident 的 Harness 设置。** 分栏显示 Prompt 注入（点开进入预设、分类时机与预览子页面）、允许开启 sub agent（Provider 声明 `subagents` 能力时才出现）、失败后续跑一次、智能选择 Harness 和各项 Harness 功能；可用项由 Resident 投影中的 `runtime_capabilities` 推出。开关改动和 Prompt 注入改动（`changes.prompt_injection`）都通过 `UpdateResidentSettings` 保存为该 Resident 自己的设置，保存后重新读取 Resident 投影。Chat 扩展菜单中的“Harness”一行直接打开这个分栏。
 - **删除提交成功后立即关闭对应的 Resident Menu。** 页面所属组件的后续刷新失败，也不能继续显示已删除 Resident 的设置或删除按钮；删除失败时保留当前菜单并显示错误。
 - **卡片共用 Portal 的弹层、按钮、图标和焦点管理。** 切换分栏保持卡片尺寸，内容超长时内部滚动；长名称与 ID 可换行，窄屏仍保留身份区和左侧分栏，不使控件溢出视口。Package 在身份区下嵌入时省略重复头像资料。
@@ -122,7 +126,7 @@ User、Resident、Project 和 Lineage 都可以有头像。头像有两种：42 
 
 ### 修改头像
 
-- **四种 Menu 的 Settings 都有同样的头像行。** User Menu、Resident Menu（Session ID 下方；Family 门面没有运行设置表单，头像行在 Family 设置上方）、Project Menu 和 Lineage Menu 都由共享组件 `PortalAvatarEditor` 渲染：平时只显示“编辑头像”按钮，点击后展开图案网格和“上传图片”。选择或上传后，身份区的头像即时预览；点击“保存头像”后才提交，未修改或保存中时按钮不可用；“取消”撤销预览并收起编辑区，保存成功后编辑区也收起。Project 和 Lineage 的编辑区另有“恢复默认”，保存后回到名称首字。头像保存中不能切换分栏或关闭 Menu；切换分栏会收起编辑区并放弃未保存的选择。User Menu 关闭前确认未保存的头像选择，其他 Menu 关闭时直接放弃。
+- **各 Menu 共用头像行。** Resident Menu 放在基本信息页，User、Project 和 Lineage 的头像行放在 Settings 都由共享组件 `PortalAvatarEditor` 渲染：平时只显示“编辑头像”按钮，点击后展开图案网格和“上传图片”。选择或上传后，身份区的头像即时预览；点击“保存头像”后才提交，未修改或保存中时按钮不可用；“取消”撤销预览并收起编辑区，保存成功后编辑区也收起。Project 和 Lineage 的编辑区另有“恢复默认”，保存后回到名称首字。头像保存中不能切换分栏或关闭 Menu；切换分栏会收起编辑区并放弃未保存的选择。User Menu 关闭前确认未保存的头像选择，其他 Menu 关闭时直接放弃。
 - **上传的图片自动适配头像尺寸。** 选择 PNG、JPEG 或 WebP 原图时不限制为 2 MiB，也无需预先调整宽高。保存时浏览器在本地按图片方向等比缩小到 256×256 像素以内，较小图片不放大，保留透明度、去除原图元数据并生成 PNG；只把处理后的小图提交给 CreateUpload，原图字节不上传、不持久保存。压缩后的上传载荷继续接受服务端 2 MiB 上限、格式与完整性校验及权威头像归一化；这个载荷上限不作为原文件选择限制。动画仍不支持；读取或压缩失败时保留选择供重试，不回退上传原图。图片解码器的异常图片与解压资源保护继续生效。
 - **保存通过 ISA 指令完成。** 上传图片时先用 `CreateUpload`（用途 `avatar`）上传，得到 `upload_id`；选择图案时直接使用 `{"sprite_index": 0–41}`。四种对象分别提交：
 

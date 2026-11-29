@@ -10,7 +10,7 @@
     let destroyed = false, generation = 0;
     let data = null, draft = null, baseline = "", saving = false, loading = false, confirming = false;
     const reads = new Set(), discovered = new Map(), discoveries = new Map();
-    const selectedTools = new Map(), lookupFailures = new Map();
+    const selectedTools = new Map(), selectedSkills = new Map(), lookupFailures = new Map();
     let candidates = new Map(), skills = new Map(), cursor = "", skillCursor = "", catalogRead, searching = false, searchTimer, failedSave = false;
     const dirty = () => !!draft && JSON.stringify(draft) !== baseline;
     const current = epoch => !destroyed && epoch === generation;
@@ -86,7 +86,8 @@
       if (destroyed || saving || (!initial && !await discard()) || destroyed) return;
       cancelReads(); const epoch = ++generation;
       loading = true; data = null; draft = null; baseline = ""; discovered.clear();
-      candidates = new Map(); skills = new Map(); selectedTools.clear(); lookupFailures.clear(); cursor = skillCursor = ""; failedSave = false;
+      candidates = new Map(); skills = new Map(); selectedTools.clear(); selectedSkills.clear(); lookupFailures.clear();
+      cursor = skillCursor = ""; failedSave = false;
       catalogStatus.replaceChildren();
       content.replaceChildren(); notice("正在加载工具设置…"); update();
       try {
@@ -125,7 +126,13 @@
         ]);
         if (catalogRead !== request || destroyed) return;
         if (!more) { candidates = new Map(); skills = new Map(); }
-        for (const skill of skillResult?.items || []) skills.set(skill.resource_id, skill);
+        for (const skill of skillResult?.items || []) {
+          skills.set(skill.resource_id, skill);
+          if (draft?.skills?.some(item => item.ref === skill.resource_id)) {
+            selectedSkills.set(skill.resource_id, skill);
+            lookupFailures.delete(skill.resource_id);
+          }
+        }
         skillCursor = skillResult?.next_cursor || "";
         for (const tool of result?.items || []) {
           candidates.set(tool.resource_id, tool);
@@ -144,27 +151,28 @@
           catalogRead = null;
           searching = false;
           render();
-          void resolveSavedTools();
+          void resolveSaved(draft?.tools, selectedTools);
+          if (inline) void resolveSaved(draft?.skills, selectedSkills);
         }
       }
     }
     const entry = ref => draft?.tools.find(item => item.ref === ref);
-    async function resolveSavedTools() {
+    async function resolveSaved(items, selectedResources) {
       const epoch = generation;
-      const missing = (draft?.tools || []).filter(({ref}) => !selectedTools.has(ref) && !lookupFailures.has(ref));
+      const missing = (items || []).filter(({ref}) => !selectedResources.has(ref) && !lookupFailures.has(ref));
       // Only persisted selections absent from the current page need a metadata lookup.
       for (const {ref} of missing) {
-        if (!current(epoch) || selectedTools.has(ref) || lookupFailures.has(ref) || !entry(ref)) continue;
+        if (!current(epoch) || selectedResources.has(ref) || lookupFailures.has(ref)) continue;
         lookupFailures.set(ref, "");
         try {
           const result = await read(signal => window.PortalInstructionClient.execute("ResolveResource", {address: ref}, {signal}));
-          if (!current(epoch) || !entry(ref) || selectedTools.has(ref)) continue;
+          if (!current(epoch) || selectedResources.has(ref)) continue;
           const tool = result.resource;
-          if (tool) selectedTools.set(ref, {...tool, mount_type: tool.mount_type || tool.mount?.type});
-          else lookupFailures.set(ref, "暂时无法读取工具");
+          if (tool) selectedResources.set(ref, {...tool, mount_type: tool.mount_type || tool.mount?.type});
+          else lookupFailures.set(ref, "暂时无法读取资源");
         } catch (error) {
-          if (current(epoch) && entry(ref) && !selectedTools.has(ref)) {
-            lookupFailures.set(ref, error.code === "instruction.not_found" ? "工具已不存在" : "暂时无法读取工具");
+          if (current(epoch) && !selectedResources.has(ref)) {
+            lookupFailures.set(ref, error.code === "instruction.not_found" ? "已不存在" : "暂时无法读取资源");
           }
         }
         if (current(epoch)) render();
@@ -259,14 +267,19 @@
       if (inline && draft) {
         const chosen = new Map(draft.skills.map(item => [item.ref, item]));
         for (const ref of new Set([...chosen.keys(), ...skills.keys()])) {
-          const item = skills.get(ref);
+          const item = skills.get(ref) || selectedSkills.get(ref);
+          const issue = lookupFailures.get(ref);
           const row = node("div", undefined, "toolSettingsTool");
           row.append(checkbox(item?.title || ref, chosen.has(ref), !editable(), checked => {
             if (!editable()) return;
-            if (checked) draft.skills.push({ref, enabled: true, required: false});
+            if (checked) {
+              draft.skills.push({ref, enabled: true, required: false});
+              if (item) selectedSkills.set(ref, item);
+            }
             else draft.skills = draft.skills.filter(item => item.ref !== ref);
             persistSelection();
           }), node("small", "Skill"));
+          if (issue) row.append(node("p", issue));
           content.append(row);
         }
       }

@@ -26,11 +26,24 @@ def test_wrong_source_rejected_before_resident_mutation(lineage):
     assert result.error['code'] == 'instruction.invalid_arguments'
     assert ok('GetResident', {'resident_id': rid})['resident']['title'] == 'Protected source'
 
+def test_resident_description_edits_preserve_identity_and_allow_clearing(lineage):
+    """从 Resident 身份读写说明，保留名称并允许清除说明。"""
+    rid = resident(lineage, 'Unchanged title')
+    target = {'lineage_id': lineage, 'resident_id': rid}
+    result = ok('UpdateResident', {**target, 'description': 'Changes the Resident explanation.'})
+    assert result['resident']['title'] == 'Unchanged title'
+    assert result['resident']['description'] == 'Changes the Resident explanation.'
+    assert ok('GetResident', {'resident_id': rid})['resident']['description'] == 'Changes the Resident explanation.'
+    cleared = ok('UpdateResident', {**target, 'description': ''})
+    assert cleared['resident'].get('description', '') == ''
+
 
 def test_concurrent_source_removal_is_rechecked_under_commit_lock(lineage):
     """提交锁内重新检查并发移除的源对象并回滚修改"""
-    component = ok('CreateComponent', {'lineage_id': lineage, 'kind': 'event_source',
-                                      'config': {'event_type': 'manual.triggered'}})['component_id']
+    component = ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [
+        {'op': 'create', 'kind': 'component', 'value': {
+            'kind': 'event_source', 'config': {'event_type': 'manual.triggered'}}},
+    ]})['created_ids'][0]
     args = {'lineage_id': lineage, 'object_ids': [component]}
     inv = SimpleNamespace(argument=lambda name: args.get(name))
 
@@ -46,32 +59,24 @@ def test_concurrent_source_removal_is_rechecked_under_commit_lock(lineage):
     assert graph(lineage)['program']['components'] == []
 
 
-def test_delete_replay_uses_tombstone_after_source_lineage_deleted(monkeypatch):
-    """原团队删除后仍能用同一 Resident 的墓碑确认清理，不重新读取活跃图。"""
-    from management_portal.society_service import resident_catalog
-    args = {'lineage_id': 'lineage_0123456789ab', 'resident_id': 'resident_0123456789ab'}
-    record = {'lineage_id': args['lineage_id'], 'deleted_at': '2026-11-05T00:00:00Z'}
-    monkeypatch.setattr(resident_catalog, 'get_catalog', lambda: SimpleNamespace(get_historical=lambda _: record))
-    def missing(_):
-        pytest.fail('Deleted source must not be read as an active Lineage')
-    monkeypatch.setattr(scope.lineage_aggregate, 'read_lineage_state', missing)
-    inv = SimpleNamespace(argument=lambda name: args.get(name))
-    calls = []
-    scope.guard_source_scope('DeleteResident', lambda original: calls.append(original))(inv)
-    assert calls == [inv]
-    assert scope._SCOPE.get() is None
+def test_delete_replay_uses_tombstone_after_source_lineage_deleted(lineage):
+    """删除源团队后，另一次删除请求仍能按原归属确认清理。"""
+    target = resident(lineage, 'Deleted')
+    args = {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': target}]}
+    assert target in ok('ApplyLineageChanges', args, key='initial-delete')['deleted_ids']
+    ok('DeleteLineage', {'lineage_id': lineage})
+    assert ok('ApplyLineageChanges', args, key='confirm-delete')['deleted_ids'] == [target]
 
 
-@pytest.mark.parametrize('record', [
-    {'lineage_id': 'lineage_ffffffffffff', 'deleted_at': '2026-11-05T00:00:00Z'},
-    {'lineage_id': 'lineage_0123456789ab'},
-])
-def test_delete_replay_cannot_bypass_wrong_or_active_source(monkeypatch, record):
-    """不同源墓碑与活跃成员都保留源成员校验，不能借重试删除其他对象。"""
-    from management_portal.society_service import resident_catalog
-    args = {'lineage_id': 'lineage_0123456789ab', 'resident_id': 'resident_0123456789ab'}
-    monkeypatch.setattr(resident_catalog, 'get_catalog', lambda: SimpleNamespace(get_historical=lambda _: record))
-    monkeypatch.setattr(scope.lineage_aggregate, 'read_lineage_state', lambda _: {'nodes': []})
-    inv = SimpleNamespace(argument=lambda name: args.get(name))
-    with pytest.raises(InstructionError, match='对象不属于'):
-        scope.guard_source_scope('DeleteResident', lambda _: pytest.fail('Mutation must stay blocked'))(inv)
+@pytest.mark.parametrize('already_deleted', [False, True])
+def test_delete_replay_cannot_bypass_wrong_or_active_source(lineage, already_deleted):
+    """其他团队的活跃成员和墓碑都不能作为本团队的删除目标。"""
+    target = resident(lineage, 'Protected')
+    other = ok('CreateLineage', {'title': 'Other', 'project_id': 'project_test'})['lineage_id']
+    operations = [{'op': 'delete', 'kind': 'resident', 'id': target}]
+    if already_deleted:
+        ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': operations})
+    before = graph(lineage)
+    result = run('ApplyLineageChanges', {'lineage_id': other, 'operations': operations})
+    assert result.error
+    assert graph(lineage) == before
