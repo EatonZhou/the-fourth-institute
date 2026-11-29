@@ -220,6 +220,9 @@
         :scope .hatgNode:has(> .templateRoleTopline) {
           padding-inline: 10px;
         }
+        :scope .is-folded-recipe[data-semantic-zoom="overview"] .edgeLabelBtn {
+          display: block;
+        }
       }`;
     root.append(style);
   }
@@ -421,6 +424,30 @@
   const toWorld = ({x,y}) => ({x:x*100/graphWorld.width,y:y*100/graphWorld.height});
   const toPixels = ({x,y}) => ({x:x*graphWorld.width/100,y:y*graphWorld.height/100});
 
+  function collapsedRolePositions({nodes,edges},presentation) {
+    if(presentation?.level!=='role')return null;
+    const holders=nodes.filter(node=>!node._template_binding);
+    if(holders.length!==1)return null;
+    const holder=holders[0];
+    const position=(x,y)=>toWorld({x:graphWorld.width/2+x,y:graphWorld.height/2+y});
+    const positions=new Map([[holder.id,position(0,0)]]);
+    const ids=new Set(nodes.map(node=>node.id));
+    const chain=(presentation.main_chain || []).filter(key=>ids.has(key));
+    if(chain.includes(holder.id)){
+      chain.forEach((key,i)=>positions.set(key,position((i-chain.indexOf(holder.id))*224,0)));
+      nodes.filter(node=>!positions.has(node.id)).forEach((node,i)=>positions.set(node.id,position(i*180,180)));
+    }else{
+      // A folded holder and its interfaces form a hub, even if the
+      // underlying wiring visits several of those interfaces in sequence.
+      const inputs=new Set(edges.filter(edge=>edge.target===holder.id && edge.type!=='watch').map(edge=>edge.source));
+      const bindings=nodes.filter(node=>node!==holder);
+      const columns=[bindings.filter(node=>inputs.has(node.id)),bindings.filter(node=>!inputs.has(node.id))];
+      columns.forEach((column,side)=>column.forEach((node,i)=>positions.set(node.id,
+        position((side?1:-1)*224,(i-(column.length-1)/2)*172))));
+    }
+    return positions;
+  }
+
   function dutyColumns(nodes, edges) {
     // Rank triggers, actions and the holder from actual forward dependencies.
     // A watch points from the observer to its subject, so it is not a step.
@@ -592,6 +619,8 @@
     const program = window.PortalLineageProgram;
     const factory = window.PortalHatgGraph?.createGraph;
     if (!program || !factory) throw new Error(t('HATG 图形引擎未加载'));
+    const minFitScale=workshop ? .6 : .2;
+    const scaleExtent=[readOnly ? minFitScale : .2,2];
     let selected = '';
     let wireDraft = null;
     let current = { nodes: [], edges: [], wires: [] };
@@ -717,6 +746,7 @@
       const grouped = visibleDuties.some(duty=>duty.open) ? visibleDuties : [];
       current = project(body(), {workshop,groups:groups(),expanded:expanded(),duties:grouped,scope:scope()});
       dutyLayout = grouped.length ? layoutDuties(current,grouped) : null;
+      canvas.classList.toggle('is-folded-recipe',isFoldedRecipe());
       renderDuties();
       if (readOnly) {
         const automatic=arrangedPositions();
@@ -774,9 +804,19 @@
     }
 
     const point = position => ({ x: Math.round(position.x * 100) / 100, y: Math.round(position.y * 100) / 100 });
+    function isFoldedRecipe(){
+      return readOnly && !dutyLayout && !scope() && ['role','organization'].includes(body().presentation?.level);
+    }
     function arrangedPositions(){
       if(dutyLayout) return new Map([...dutyLayout.positions].map(([id,p])=>[id,toWorld(p)]));
-      const result=window.PortalHatgGraph.computeBranchAwareLayout(current.nodes,current.edges,{horizontalGap:24,verticalGap:22,nodeWidth:17,nodeHeight:14,feedbackEdgeTypes:['watch','target'],componentGap:24});
+      const presentation=body().presentation;
+      const folded=isFoldedRecipe();
+      const rolePositions=folded && collapsedRolePositions(current,presentation);
+      if(rolePositions)return rolePositions;
+      const result=window.PortalHatgGraph.computeBranchAwareLayout(current.nodes,current.edges,{
+        horizontalGap:folded?17.5:24,verticalGap:folded?19:22,
+        nodeWidth:folded?13:17,nodeHeight:14,feedbackEdgeTypes:['watch','target'],componentGap:folded?19:24
+      });
       const chain=body().presentation?.main_chain?.filter(key=>current.nodes.some(node=>node.id===key));
       if(chain?.length){chain.forEach((key,index)=>result.set(key,{x:12+index*24,y:50}));
         const others=current.nodes.filter(node=>!chain.includes(node.id));others.forEach((node,index)=>result.set(node.id,{x:36+index*25,y:82}));}
@@ -804,12 +844,12 @@
       else change(source=>{source.layout={...source.layout,...positions};});
       fit();
     }
-    const fitOptions={duration:0,maxScale:workshop?1:1.1,...(workshop?{minScale:.6,padding:40}:{})};
+    const fitOptions={duration:0,maxScale:workshop?1:1.1,minScale:minFitScale,...(workshop?{padding:40}:{})};
     function fit(dutyId){
       if(!dutyLayout || !canvas.clientWidth || !canvas.clientHeight){controller.fit(fitOptions);return;}
       const {left,top,right,bottom}=dutyLayout.bounds;
       const width=canvas.clientWidth-36,height=canvas.clientHeight-72;
-      const k=Math.max(.6,Math.min(1,width/(right-left),height/(bottom-top)));
+      const k=Math.max(minFitScale,Math.min(1,width/(right-left),height/(bottom-top)));
       const target=dutyLayout.groups.get(dutyId);
       const focusTop=height<(bottom-top)*k && target ? target.top : top;
       controller.setTransform({
@@ -934,7 +974,7 @@
       worldWidth: graphWorld.width,
       worldHeight: graphWorld.height,
       routeEdge:(...args)=>dutyLayout?.route(...args),
-      scaleExtent: [0.2, 2],
+      scaleExtent,
       zoomValue: root.querySelector('[data-graph-zoom]'),
       zoomInButton: null,
       zoomOutButton: null,
@@ -967,7 +1007,11 @@
     const roleCamera=new MutationObserver(()=>{
       positionRoleControls();
       syncInterfaceJump();
-      if(readOnly){viewState.camera=controller.getTransform();viewState.dutyLayout=!!dutyLayout;}
+      if(readOnly){
+        viewState.camera=controller.getTransform();
+        viewState.dutyLayout=!!dutyLayout;
+        viewState.foldedCamera=isFoldedRecipe();
+      }
     });
     roleCamera.observe(canvas.querySelector('.hatgWorld'),{attributes:true,attributeFilter:['style']});
     const summaryResize=new ResizeObserver(()=>{
@@ -986,7 +1030,7 @@
         return;
       }
       const zoom=event.target.closest('[data-graph-zoom-in],[data-graph-zoom-out]');
-      if(zoom){const old=controller.getTransform(),k=Math.max(.2,Math.min(2,old.k*(zoom.hasAttribute('data-graph-zoom-in')?1.25:.8))),ratio=k/old.k;
+      if(zoom){const old=controller.getTransform(),k=Math.max(scaleExtent[0],Math.min(scaleExtent[1],old.k*(zoom.hasAttribute('data-graph-zoom-in')?1.25:.8))),ratio=k/old.k;
         controller.setTransform({x:canvas.clientWidth/2-(canvas.clientWidth/2-old.x)*ratio,y:canvas.clientHeight/2-(canvas.clientHeight/2-old.y)*ratio,k},{duration:0});return;}
       const chip = event.target.closest('[data-add-role], [data-add-component], [data-add-found]');
       if (!chip) return;
@@ -1009,7 +1053,13 @@
     }, { signal: abort.signal });
 
     render();
-    if(readOnly&&viewState.camera&&(!dutyLayout||viewState.dutyLayout))controller.setTransform(viewState.camera,{duration:0});else fit();
+    const camera=viewState.camera;
+    // Refit cameras saved for the old default coordinates, while keeping
+    // deliberately arranged positions and their saved camera.
+    const oldFoldedCamera=isFoldedRecipe()&&!viewState.foldedCamera&&!Object.keys(viewState.positions || {}).length;
+    if(readOnly&&camera?.k>=scaleExtent[0]&&(!dutyLayout||viewState.dutyLayout)&&!oldFoldedCamera){
+      controller.setTransform(camera,{duration:0});
+    }else fit();
     return Object.freeze({
       render, select, reveal:key=>controller.ensureNodeVisible(key), addComponent, insertionPosition:center,
       position: event => controller.screenToPosition(event.clientX, event.clientY),
