@@ -11,11 +11,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from management_common.instance_manifest import InstanceManifest, load, validate
-from management_common.service_components import is_builtin
-
-ORDER = ('postgres', 'nats', 'resource', 'execution', 'society', 'worker',
-         'claude-code', 'claude', 'kimi-code', 'kimi', 'dev-web', 'web', 'gateway')
-
+from management_common.service_components import ORDER, component_dependencies, is_builtin
 
 def components(instance: InstanceManifest) -> tuple[str, ...]:
     registered = instance.document['services']['components']
@@ -24,15 +20,7 @@ def components(instance: InstanceManifest) -> tuple[str, ...]:
 
 def dependencies(instance: InstanceManifest, component: str) -> tuple[str, ...]:
     """Stable process ordering; registering an account does not rewrite other units."""
-    graph = {
-        'postgres': (), 'nats': (),
-        'resource': ('postgres', 'nats'),
-        'execution': ('postgres', 'nats', 'resource'),
-        'society': ('postgres', 'nats', 'resource', 'execution'),
-        'gateway': ('web', 'dev-web'),
-    }
-    required = (('postgres',) if component.startswith(('kimi-account@', 'antigravity-account@')) else
-                graph.get(component, ('postgres', 'nats', 'resource', 'execution', 'society')))
+    required = component_dependencies(component)
     return tuple(name for name in required if name in instance.document['services']['components'])
 
 

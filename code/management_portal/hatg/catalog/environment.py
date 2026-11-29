@@ -20,7 +20,7 @@ def _d(name, decides, description, parameters=(), result=(), *, mutates=False, t
              } else "operations"))
 
 
-COMPONENTS = ("web", "resource", "execution-service", "execution-worker", "lineage")
+from management_common.service_components import RESTART_COMPONENTS as COMPONENTS
 MODEL_API = R("api", "object", "模型接口登记：api_id、base_url、default_model、provider、enabled、version、routes…；不含密钥")
 SETTINGS = ("执行设置：model_request_timing_enabled、harness_recording_enabled、permission_system_enabled、"
             "harness_retention_days")

@@ -171,7 +171,7 @@ occurred. The SDK account snapshot is in memory, and the CLI `/usage` probe uses
 ## Automated Auxiliary Evidence
 
 Local CLI runs now enrich registered subscriptions with an independent
-`features:provider_usage/refresh-cache/refresh.sqlite` journal. Native token
+`features:provider_usage/refresh-cache-20261114/refresh.sqlite` journal. Native token
 indexes remain compatible. Claude quota metadata is scanned once, then resumed
 by file identity, byte offset and prefix anchors. Partial trailing lines wait for
 completion; rewrites replace that file's evidence atomically. Unchanged files
@@ -415,7 +415,7 @@ Native path references, manifest files, snapshots and output roots use that same
 resolver. Temporary ISA exports live under the selected instance runtime/tmp.
 
 `--write-report` saves versioned JSON/Markdown and latest files under the configured
-output area. `latest-manifest.json` records artifact references and SHA-256 hashes.
+output area. Ordinary reports default to `features:provider_usage/daily`, which retains the last three generated JSON/Markdown pairs and the latest copies. Explicit knowledge publications default to the durable parent directory. `latest-manifest.json` records artifact references and SHA-256 hashes.
 The JSON includes per-model, calendar/reset-period totals, comparison residuals,
 inferred boundary bounds and quota projections. No current API prices are fetched
 or extrapolated from obsolete pricing constants.
@@ -448,7 +448,7 @@ Local records are now the default with --resident-id; --local-records remains an
 explicit equivalent. --isa-export is a separate, opt-in bounded export, not the
 default incremental entry. Manifest inputs also use the incremental index.
 
-The index lives at `features:provider_usage/cache`; --cache-root uses the same
+The index lives at `features:provider_usage/cache-20261114`; --cache-root uses the same
 deployment resolver. Initialize once with the usual command plus `--rebuild`.
 Without an index, or when the parser fingerprint changes, the default command
 stops and requests --rebuild. It never silently scans all historical raw files.

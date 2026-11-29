@@ -24,6 +24,17 @@ def service_controller(instance=None):
     return WindowsServiceControl(definition_directory(instance or load()))
 
 
+def launch_control_job(instance, record, arguments, environment, log):
+    """Detach the instance control process from the requesting Web Job."""
+    with log.open("ab") as output:
+        child = subprocess.Popen(arguments, env=environment, stdin=subprocess.DEVNULL,
+                                 stdout=output, stderr=output, close_fds=True,
+                                 creationflags=subprocess.DETACHED_PROCESS
+                                 | subprocess.CREATE_NEW_PROCESS_GROUP
+                                 | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+        record['pid'] = child.pid
+
+
 def unit_path(directory, name):
     return directory / f"{name}.json"
 

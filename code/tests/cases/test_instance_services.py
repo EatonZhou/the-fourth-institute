@@ -1,4 +1,7 @@
-"""Manifest service ownership is checked before any process operation."""
+"""Manifest service ownership is checked before any process operation.
+
+:module: platform.core
+"""
 from pathlib import Path
 from types import SimpleNamespace
 import json
@@ -261,3 +264,25 @@ def test_macos_loaded_job_must_come_from_the_instance_plist(instance, monkeypatc
     paths['gui/1/tfi-fixture-web.service'] = '/Users/other/Library/LaunchAgents/foreign.plist'
     with pytest.raises(ValueError, match='different definition'):
         services.verify_definitions(selected, exact=False)
+
+
+def test_declared_inventory_preserves_accounts_aliases_external_programs():
+    from types import SimpleNamespace
+    from management_common import service_components as catalog
+    from scripts.instance_service_definitions import components, dependencies, missing_launchers
+    names = [*catalog.CORE_COMPONENTS, 'dev-web', 'gateway', 'claude', 'kimi',
+             'kimi-account@one', 'codex-app-server@two', 'external-job']
+    instance = SimpleNamespace(document={'services': {'components': names}},
+                               service_program=lambda name: ['external'] if name == 'external-job' else None)
+    assert components(instance) == ('postgres', 'nats', 'resource', 'execution', 'society', 'worker',
+                                     'claude', 'kimi', 'dev-web', 'web', 'gateway',
+                                     'codex-app-server@two', 'external-job', 'kimi-account@one')
+    assert dependencies(instance, 'kimi-account@one') == ('postgres',)
+    assert dependencies(instance, 'gateway') == ('web', 'dev-web')
+    assert dependencies(instance, 'external-job') == ('postgres', 'nats', 'resource', 'execution', 'society')
+    assert dependencies(instance, 'worker') == dependencies(instance, 'external-job')
+    assert missing_launchers(instance) == []
+    assert catalog.MODULES['claude'] == catalog.MODULES['claude-code']
+    assert not catalog.is_builtin('kimi-account@bad.name')
+    assert not catalog.is_builtin('codex-app-server')
+    assert catalog.RPC_SOCKET_NAMES == {'web-service.sock', 'execution-service.sock', 'resource-service.sock', 'society-service.sock'}

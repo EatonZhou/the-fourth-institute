@@ -54,7 +54,7 @@ from scripts import instance_services  # noqa: E402
 
 # Probes address this host's loopback only; system proxies must never route them.
 _LOCAL_HTTP = build_opener(ProxyHandler({}))
-CORE_COMPONENTS = ("postgres", "nats", "resource", "execution", "society", "worker", "web")
+from management_common.service_components import CORE_COMPONENTS
 DATABASE_ROLE = "tfi"
 DATABASE_NAME = "tfi_lineage"
 PORT_BASES = {"web": 28200, "postgres": 56500, "nats": 14300}

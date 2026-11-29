@@ -216,29 +216,7 @@ def launch(root, record):
     log = root / "runtime/portal-control.log"
     if log.is_symlink():
         raise ValueError("Invalid instance control log")
-    if sys.platform.startswith("linux"):
-        subprocess.run(["systemd-run", "--user", "--collect", "--quiet",
-                        "--unit", record["unit"], "--property=Type=exec",
-                        "--property=UMask=0077",
-                        "--property=RuntimeMaxSec=" + ("7200" if record.get('action') == 'update-code' else "1200"),
-                        f"--property=WorkingDirectory={CODE}",
-                        f"--property=StandardOutput=append:{log}",
-                        f"--property=StandardError=append:{log}",
-                        "--setenv=PORTAL_INSTANCE_ROOT=" + str(instance.root), *args],
-                       env=env, check=True, capture_output=True, timeout=45)
-    elif sys.platform == "win32":
-        with log.open("ab") as output:
-            child = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=output, stderr=output, close_fds=True,
-                                     creationflags=subprocess.DETACHED_PROCESS
-                                     | subprocess.CREATE_NEW_PROCESS_GROUP
-                                     | subprocess.CREATE_BREAKAWAY_FROM_JOB)
-            record["pid"] = child.pid
-    elif sys.platform == "darwin":
-        from scripts.tfi_release_platform_macos import launch_control_job
-        launch_control_job(instance, record, args, env, log)
-    else:
-        raise ValueError("Instance control is not supported on this platform")
+    instance_services.adapter().launch_control_job(instance, record, args, env, log)
 
 
 def enqueue(action, name, *, offline=False):

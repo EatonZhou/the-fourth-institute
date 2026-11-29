@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_portal.execution.scheduler_usage import normalize_token_usage
 from management_portal.execution.provider_turn_usage import anthropic_request_usage, _kimi_request_usage, _CAMEL_KEYS, kimi_usage_identity
 from management_portal.codex_app_server_client import codex_token_usage_delta
+from scripts.provider_usage_paths import USAGE_CACHE, REFRESH_CACHE, DAILY_REPORTS
 from scripts.provider_usage_native import expand_sources, opencode_rows, antigravity_rows, quota_rows, record_path
 from scripts.provider_usage_quota_scope import scope_quota_rows
 from scripts.provider_usage_events_import import provider_events
@@ -632,9 +633,9 @@ def main(argv=None, *, portal_call=None):
     parser.add_argument('--native-only', action='store_true', help='Read native history without querying Portal execution/session provenance')
     parser.add_argument('--isa-export', action='store_true', help='Explicit bounded ISA export instead of local incremental records')
     parser.add_argument('--rebuild', action='store_true', help='Explicitly rebuild the instance usage index from raw records')
-    parser.add_argument('--cache-root', default='features:provider_usage/cache')
+    parser.add_argument('--cache-root', default=USAGE_CACHE)
     parser.add_argument('--workers', type=int, default=8, help='Native file parsing processes, 1-16; 1 uses serial parsing')
-    parser.add_argument('--refresh-cache-root', default='features:provider_usage/refresh-cache')
+    parser.add_argument('--refresh-cache-root', default=REFRESH_CACHE)
     parser.add_argument('--skip-refresh-evidence', action='store_true', help='Skip retained Home/Claude quota evidence ingestion')
     parser.add_argument('--subscription-only', action='store_true', help='Only registered subscription accounts in local mode')
     parser.add_argument('--skip-reset-reminders', action='store_true', help='Do not send the default Portal administrator reset-card expiry reminders')
@@ -650,7 +651,7 @@ def main(argv=None, *, portal_call=None):
     parser.add_argument('--plan-periods', help='Declared plans: {account_id: [{plan, from, until}]}, used where samples carry none')
     parser.add_argument('--instance', help='Instance name in the host registry; otherwise PORTAL_INSTANCE_ROOT')
     parser.add_argument('--write-report', action='store_true')
-    parser.add_argument('--output-root', default='features:provider_usage', help='Deployment area reference for report artifacts')
+    parser.add_argument('--output-root', help='Deployment area reference for report artifacts')
     parser.add_argument('--knowledge-resource', help='Update this existing Knowledge resource; requires --local-records')
     args = parser.parse_args(argv)
     if args.isa_export and (not (args.resident_id or args.portal_script) or args.local_records):
@@ -750,7 +751,8 @@ def main(argv=None, *, portal_call=None):
         result['reset_card_reminders'] = reminders
     if args.write_report or args.knowledge_resource:
         from scripts.provider_usage_report import write_report, publish_report
-        artifacts = write_report(result, args.output_root)
+        output_root = args.output_root or ("features:provider_usage" if args.knowledge_resource else DAILY_REPORTS)
+        artifacts = write_report(result, output_root)
         publication = publish_report(call, args.knowledge_resource, result, artifacts) if args.knowledge_resource else None
         print(json.dumps({'artifacts': artifacts, 'publication': publication,
                           'reset_card_reminders': result.get('reset_card_reminders', {'status': 'offline'}),

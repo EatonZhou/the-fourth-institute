@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 19
+  number: 20
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:06:55Z"
+  updated_at: "2026-11-29T20:52:27Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -64,26 +64,26 @@ Portal 在发布新代码、Dev 加载源码修改或运维修复时，需要重
 
 ## 设计点
 
-- **受控重启直接替换进程，不向浏览器预告。** 配对运行时对选中的单元执行 `systemctl --user restart`；页面在事件流重连到新进程时重新加载。
+- **受控重启直接替换进程，不向浏览器预告。** 重启编排通过平台控制适配器替换选中的服务进程；页面在事件流重连到新进程时重新加载。
 - **Web 收到停止信号就结束实时连接，其他请求最多再用 15 秒。** 实时连接不会自己结束，等它们只会让停止中的进程空等；普通请求到 15 秒仍未结束时被取消。
 - **页面只在连上更新的 Web 进程时重新加载。** 依据是 `portal-ready` 中的 `server_started_at` 大于页面第一次连上时记下的值；同一进程的重连、网络抖动不触发重新加载。
 - **组件按调用方给出的顺序逐个重启，组件之间不等待健康。** 按组件重启的缺省顺序为 Web、ResourceService、ExecutionService、SocietyService，全部处理后检查该实例 Web 的健康。发布激活按固定顺序处理受影响的组件，最后检查 Dev、Release 和用户入口三处健康。
 - **ExecutionWorker 通过信号换代。** 按组件重启 ExecutionWorker 时发 USR1，即使构建标识相同也替换当前 Worker；发布激活和 `--generation-only` 发 HUP，构建标识未变时保留当前 Worker。
-- **重启任务在独立的临时单元中执行。** `request-restart` 和 `RestartPortal` 在 `tfi-pair-restart-<uuid>` 单元中运行，发布激活在 `tfi-pair-publish-<uuid>` 单元中运行。发起请求的 Web 被重启后，这些单元继续完成剩余组件和健康检查。
+- **重启任务在独立的临时单元中执行。** `request-restart`、`RestartPortal` 和发布激活沿安装运维的同一平台入口创建独立控制任务。请求 ID 与平台作业身份分别保存，任务继承显式选择的实例环境。发起请求的 Web 被重启后，这些单元继续完成剩余组件和健康检查。
 - **重启失败时，控制面报告错误并保持当前代码。** 普通重启不自动换回旧代码；需要撤销一次 Release 更新时，在 Dev 中修正或撤销改动后再发布（见 `decision_08bb2d9141f9`）。
 
 ## 一次受控重启的过程
 
-按组件重启由配对运行时的 `restart` 完成。`./scripts/portal_services restart <dev|release>` 在命令进程中执行，并持有该实例的 `portal-services.lock`；`./scripts/portal_services request-restart dev` 和 ISA `RestartPortal` 先校验组件名，再用 `systemd-run --user` 启动 `tfi-pair-restart-<uuid>` 单元执行同一过程，立即返回请求 ID。独立 TFI 实例没有配对运行时，这些入口返回错误，整站服务由 `install_tfi_release` 管理。
+按组件重启由配对运行时的 `restart` 完成。`./scripts/portal_services restart <dev|release>` 在命令进程中执行，并持有该实例的 `portal-services.lock`；`./scripts/portal_services request-restart dev` 和 ISA `RestartPortal` 先校验组件名，再通过平台适配器启动独立控制任务执行同一过程，立即返回请求 ID。独立 TFI 实例没有配对运行时，这些入口返回错误，整站服务由 `install_tfi_release` 管理。
 
 ```text
 portal_services restart <实例> [--component ...]
   │
   ├─ 按组件顺序逐个处理（缺省 web → resource → execution-service → lineage）
-  │    web：systemctl --user restart 该实例的 Web 单元
+  │    web：平台适配器重启该实例 Web
   │         旧 Web 立即结束实时连接，其余请求最多再用 15 秒
   │         浏览器重连新 Web，portal-ready 中的 server_started_at 变大，页面重新加载
-  │    resource / execution-service / lineage：systemctl --user restart 共享单元
+  │    resource / execution-service / lineage：平台适配器重启共享服务
   │    execution-worker：发 USR1，等待新 Worker（--generation-only 时发 HUP）
   │
   ├─ 检查该实例 Web 的 /api/health（每秒一次，最多 90 次）
@@ -109,10 +109,12 @@ Dev Web 和 Release Web 都由 Portal 的入口 `python -m management_portal.web
 
 组件按调用方给出的顺序逐个处理，中间不等待健康检查：
 
-- Web、ResourceService、ExecutionService 和 SocietyService 执行 `systemctl --user restart`。
+- Web、ResourceService、ExecutionService 和 SocietyService 通过平台适配器执行重启。
 - ExecutionWorker 的管理进程收到 USR1 后用新 Worker 替换当前 Worker，构建标识相同也替换；控制面等待 `runtime/worker-health.json` 出现新的 `worker_id`，最多 270 秒。`portal_services restart --generation-only` 改发 HUP，构建标识未变时保留当前 Worker。交接过程见 `decision_075f66430606`。
 
 全部组件处理完后，控制面检查该实例 Web 的 `/api/health`。
+
+组件身份、依赖、启动入口与可选重启名称由同一服务声明派生。编排选择组件与交接语义，平台适配器执行启停、信号和状态读取；持久启动策略更新与立即启动分开。平台不能满足所选流程的能力时，在修改服务前拒绝；不能用普通进程重启代替 Worker 交接，也不能用主进程退出代替完整写者退出证明。
 
 发布激活按固定顺序处理受影响的组件：ResourceService、ExecutionService、SocietyService、ExecutionWorker、Release Web、Dev Web、用户入口路由器；ExecutionWorker 只发 HUP。全部处理后检查 Dev、Release 和用户入口三处健康，结果写入 receipt（见 `decision_99bb5dc0f96b`）。
 

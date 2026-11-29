@@ -76,13 +76,15 @@ class ServiceControl:
             return (self.agent_root / f"{self.label(service)}.plist").is_file() and not (match and match[1] == "true")
         raise RuntimeError("Persistent service switches require Linux or macOS")
 
-    def set_enabled(self, service: str, enabled: bool) -> None:
+    def set_enabled(self, service: str, enabled: bool, *, converge: bool = True) -> None:
         """Persist startup policy and converge the process without restarting it."""
         if self.platform == "linux":
-            self.run("systemctl", "--user", "enable" if enabled else "disable", "--now", service)
+            self.run("systemctl", "--user", "enable" if enabled else "disable",
+                     *(("--now",) if converge else ()), service)
         elif self.platform == "macos":
             self.run("launchctl", "enable" if enabled else "disable", self._launch_target(service))
-            (self.start if enabled else self.stop)(service)
+            if converge:
+                (self.start if enabled else self.stop)(service)
         else:
             raise RuntimeError("Persistent service switches require Linux or macOS")
 
@@ -221,6 +223,37 @@ class ServiceControl:
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"{self.platform} service did not stop: {service}")
             time.sleep(0.2)
+
+    def signal(self, service: str, signal: str) -> None:
+        """Signal the manager only, preserving its Worker handoff protocol."""
+        if signal not in {'HUP', 'USR1'}:
+            raise ValueError('Unsupported service handoff signal: ' + signal)
+        if self.platform == 'linux':
+            self.run('systemctl', '--user', 'kill', '--kill-whom=main', '--signal=' + signal, service)
+        elif self.platform == 'macos':
+            self.run('launchctl', 'kill', 'SIG' + signal, self._launch_target(service))
+        else:
+            raise RuntimeError('Worker handoff signals are not supported on Windows')
+
+    def require_stop_barrier(self, service: str) -> None:
+        """Validate the ability to stop the complete writer tree before stopping."""
+        if self.platform != 'linux':
+            raise RuntimeError('Persistent cutover process-tree proof is unavailable on ' + self.platform)
+        result = self.run('systemctl', '--user', 'show', service, '-p', 'KillMode', '--value')
+        if result.stdout.strip() != 'control-group':
+            raise RuntimeError('Persistent cutover requires KillMode=control-group: ' + service)
+
+    def require_stopped(self, service: str) -> None:
+        """Prove all old writers exited; inactive alone is insufficient."""
+        if self.platform != 'linux':
+            raise RuntimeError('Persistent cutover process-tree proof is unavailable on ' + self.platform)
+        result = self.run('systemctl', '--user', 'show', service, '-p', 'ActiveState',
+                          '-p', 'MainPID', '-p', 'ControlPID', '-p', 'ControlGroup')
+        state = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+        if (state.get('ActiveState') not in {'inactive', 'failed'}
+                or state.get('MainPID') != '0' or state.get('ControlPID') != '0'
+                or state.get('ControlGroup') != ''):
+            raise RuntimeError('Persistent cutover writer has not fully exited: ' + service)
 
     def restart(self, service: str) -> None:
         if self.platform == "linux":

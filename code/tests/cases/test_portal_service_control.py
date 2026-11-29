@@ -1,4 +1,7 @@
-"""Service manager adapters keep the same Portal control contract."""
+"""Service manager adapters keep the same Portal control contract.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import subprocess
@@ -183,3 +186,120 @@ def test_portal_services_exposes_health_for_each_deployment():
     assert args.command == "health"
     assert args.deployment == "release"
 
+
+@pytest.mark.parametrize('platform,expected', [
+    ('linux', ('systemctl', '--user', 'kill', '--kill-whom=main', '--signal=HUP', 'worker.service')),
+    ('macos', ('launchctl', 'kill', 'SIGHUP', 'gui/501/com.tfi.portal.worker')),
+])
+def test_handoff_signal_targets_only_the_manager(platform, expected):
+    commands = []
+    control = ServiceControl(platform=platform, uid=501,
+                             runner=lambda *args, **kw: commands.append(args))
+    control.signal('worker.service', 'HUP')
+    assert commands == [expected]
+    with pytest.raises(ValueError):
+        control.signal('worker.service', 'TERM')
+    assert commands == [expected]
+
+
+@pytest.mark.parametrize('platform', ['linux', 'macos'])
+def test_persisting_enabled_policy_does_not_start_unselected_services(platform):
+    commands = []
+    control = ServiceControl(platform=platform, uid=501,
+                             runner=lambda *args, **kw: commands.append(args))
+    control.set_enabled('web.service', True, converge=False)
+    assert len(commands) == 1
+    assert 'enable' in commands[0]
+    assert '--now' not in commands[0]
+
+
+@pytest.mark.parametrize('platform', ['macos', 'windows'])
+def test_unavailable_tree_proof_refuses_before_any_service_operation(platform):
+    commands = []
+    control = ServiceControl(platform=platform, runner=lambda *args, **kw: commands.append(args))
+    with pytest.raises(RuntimeError, match='process-tree proof is unavailable'):
+        control.require_stop_barrier('worker.service')
+    assert commands == []
+
+
+def test_cutover_proof_checks_all_old_writer_processes():
+    safe = 'ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup='
+    response = safe
+    def run(*args, **kw):
+        return subprocess.CompletedProcess(args, 0, response, '')
+    control = ServiceControl(platform='linux', runner=run)
+    control.require_stopped('worker.service')
+    for response in ('', safe.replace('MainPID=0', 'MainPID=42'),
+                     safe.replace('ControlPID=0', 'ControlPID=43'),
+                     safe.replace('inactive', 'deactivating'), safe + '/old-tree'):
+        with pytest.raises(RuntimeError, match='has not fully exited'):
+            control.require_stopped('worker.service')
+
+
+def test_paired_requests_use_existing_native_control_job_adapter(tmp_path, monkeypatch):
+    from scripts import tfi_development_runtime as paired
+    from tests.cases.test_development_runtime import write_pair
+    root = write_pair(tmp_path)
+    (root / 'runtime').mkdir()
+    launched = []
+    adapter = SimpleNamespace(launch_control_job=lambda *args: launched.append(args))
+    monkeypatch.setattr(paired.instance_services, 'adapter', lambda: adapter)
+    monkeypatch.setattr(paired, 'management_env', lambda: {'PATH': '/test/bin'})
+    monkeypatch.setattr(paired, 'runtime_python', lambda _: '/test/python')
+    restart = paired.request_restart(root, 'dev', ['execution-worker'])
+    activation = paired.request_activation(root, ['code/example.py'], 'a' * 40)
+    assert restart['queued'] and activation['queued']
+    assert len(launched) == 2
+    for instance, record, command, env, log in launched:
+        assert record['unit'].startswith('tfi-control-')
+        assert command[0] == '/test/python'
+        assert env == {'PATH': '/test/bin', 'PORTAL_INSTANCE_ROOT': str(root)}
+        assert log.parent == root / 'runtime'
+    assert launched[0][2][-2:] == ['--component', 'execution-worker']
+    assert '--request' in launched[1][2]
+    with pytest.raises(ValueError):
+        paired.request_restart(root, 'dev', ['postgres'])
+    assert len(launched) == 2
+
+
+def test_linux_control_job_keeps_instance_and_detached_lifetime(tmp_path, monkeypatch):
+    from scripts import tfi_release_platform_linux as linux
+    from management_common.instance_manifest import load
+    from tests.cases.instance_test_support import write_instance
+    instance = load(write_instance(tmp_path))
+    calls = []
+    monkeypatch.setattr(linux.subprocess, 'run', lambda *a, **kw: calls.append((a, kw)))
+    linux.launch_control_job(instance, {'unit': 'tfi-control-fixture', 'action': 'update-code'},
+                             ['python', 'operation.py'], {'PATH': '/bin'}, tmp_path / 'job.log')
+    args, options = calls[0]
+    assert args[0][:4] == ['systemd-run', '--user', '--collect', '--quiet']
+    assert '--property=RuntimeMaxSec=7200' in args[0]
+    assert '--setenv=PORTAL_INSTANCE_ROOT=' + str(instance.root) in args[0]
+    assert args[0][-2:] == ['python', 'operation.py']
+    assert options['check'] is True
+
+
+def test_windows_control_job_keeps_breakaway_flags(tmp_path, monkeypatch):
+    from scripts import tfi_release_platform_windows as windows
+    for name, value in [('DETACHED_PROCESS', 8), ('CREATE_NEW_PROCESS_GROUP', 512), ('CREATE_BREAKAWAY_FROM_JOB', 16777216)]:
+        monkeypatch.setattr(windows.subprocess, name, value, raising=False)
+    calls = []
+    def popen(*args, **options):
+        calls.append((args, options))
+        return SimpleNamespace(pid=123)
+    monkeypatch.setattr(windows.subprocess, 'Popen', popen)
+    record = {}
+    windows.launch_control_job(None, record, ['python', 'job.py'], {'PATH': '/bin'}, tmp_path / 'job.log')
+    assert record['pid'] == 123
+    assert calls[0][1]['creationflags'] == 8 | 512 | 16777216
+    assert calls[0][1]['stdin'] == subprocess.DEVNULL
+
+
+def test_windows_paired_control_refuses_before_partial_activation(monkeypatch):
+    from scripts import tfi_development_runtime as paired
+    monkeypatch.setattr(paired.instance_services, 'platform_name', lambda: 'windows')
+    calls = []
+    monkeypatch.setattr(paired.instance_services, 'controller', lambda _: calls.append('controller'))
+    with pytest.raises(RuntimeError, match='unavailable on Windows'):
+        paired.control(None)
+    assert calls == []

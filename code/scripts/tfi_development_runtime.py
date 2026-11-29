@@ -17,21 +17,9 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 from management_common.instance_manifest import load, validate
 from management_common.code_environment import runtime_python
 
-SHARED = ("resource", "execution", "society", "worker")
+from management_common.service_components import SHARED, RESTART_TARGETS, DEFAULT_RESTART_COMPONENTS, migration_names
+from scripts import instance_services
 
-# These owners change persisted permission identities or executable definitions.
-# Their implementation can change without changing the old-name mapping table.
-PERSISTENT_CONTRACT_OWNERS = frozenset({
-    "management_portal/society_service/server.py",
-    "management_portal/hatg/instruction_renames.py",
-    "management_portal/permission_system/scheme/repository.py",
-    "management_portal/permission_system/scheme/d066_migration.py",
-    "management_portal/society_service/instruction_name_migration.py",
-    "management_portal/society_service/instruction_normalization.py",
-    "management_portal/society_service/isa_definition_normalization.py",
-    "management_portal/society_service/isa_contract_migration.py",
-    "management_portal/society_service/facade_members.py",
-})
 
 
 def configured_root():
@@ -58,9 +46,13 @@ def management_env():
     return supervisor_environment()
 
 
-def control(*args):
-    return subprocess.run(["systemctl", "--user", *args], env=management_env(),
-                          check=True, capture_output=True, text=True, timeout=300).stdout.strip()
+def control(manifest):
+    # Windows installation has start/stop control, but no Worker HUP/USR1
+    # handoff or persistent enable policy. Refuse the paired workflow before
+    # partially replacing services; standalone installation remains available.
+    if instance_services.platform_name() == 'windows':
+        raise RuntimeError('Dev/Release activation requires Worker handoff and startup policy; unavailable on Windows')
+    return instance_services.controller(manifest)
 
 
 def configure(root, repo, dev, dev_port, release_port):
@@ -89,37 +81,19 @@ def configure(root, repo, dev, dev_port, release_port):
 
 
 def affected(paths, loaded=None, *, managed=SHARED):
-    """Select the responsible processes, including both Web consumers.
+    """Restart only consumers whose running processes imported changed code.
 
-    ``loaded`` maps each shared component to the modules its running
-    processes have imported (management_common.loaded_modules). A changed
-    module restarts every component that has imported it, wherever the module
-    lives; a component without a record is restarted for any changed module.
+    All Python services, including Web and the gateway, record their imports.
+    A missing record cannot prove that a process is unaffected, so that
+    component is selected conservatively for Python changes. Files served
+    directly (HTML, CSS, JavaScript) do not require process replacement.
     """
     from management_common.loaded_modules import module_name
+    changed = {module for path in paths
+               if (module := module_name(str(path).removeprefix("code/"))) is not None}
     loaded = loaded or {}
-    components = set()
-    for path in paths:
-        path = path.removeprefix("code/")
-        if path.startswith(("scripts/", "management_common/", "management_portal/hatg/")):
-            components.update((*managed, "web", "dev-web", "gateway"))
-        elif path.startswith("management_portal/execution/"):
-            components.update(("execution", "worker", "web", "dev-web"))
-        elif path.startswith("management_portal/permission_system/"):
-            # Every HATG kernel authorizes through the permission port, and
-            # ResourceService also runs the permission instructions and the
-            # startup merge of built-in schemes.
-            components.update(("resource", "execution", "society", "web", "dev-web"))
-        elif path.startswith("management_portal/resources/"):
-            components.update(("resource", "web", "dev-web"))
-        elif path.startswith("management_portal/society_service/"):
-            components.update(("society", "web", "dev-web"))
-        elif path.startswith(("management_portal/", "knowledge_board_lan/")):
-            components.update(("web", "dev-web"))
-        module = module_name(path)
-        if module is not None:
-            components.update(c for c in managed if c not in loaded or module in loaded[c])
-    return [c for c in (*managed, "web", "dev-web", "gateway") if c in components]
+    return [component for component in (*managed, "web", "dev-web", "gateway")
+            if changed and (component not in loaded or changed.intersection(loaded[component]))]
 
 
 def health(port, expected=None):
@@ -164,9 +138,8 @@ def status(root, deployment="all"):
 def restart_components(deployment, components=None):
     if deployment not in ("dev", "release"):
         raise ValueError("Unknown Web deployment: " + deployment)
-    mapping = {"web": "dev-web" if deployment == "dev" else "web", "resource": "resource",
-               "execution-service": "execution", "execution-worker": "worker", "lineage": "society"}
-    requested = list(components or ("web", "resource", "execution-service", "lineage"))
+    mapping = {**RESTART_TARGETS, "web": "dev-web" if deployment == "dev" else "web"}
+    requested = list(components or DEFAULT_RESTART_COMPONENTS)
     if set(requested) - set(mapping):
         raise ValueError("Unknown restart components")
     return list(dict.fromkeys(mapping[c] for c in requested))
@@ -177,13 +150,17 @@ def request_restart(root, deployment, components=None):
     restart_components(deployment, components)  # Validate before accepting the job.
     manifest = load(root)
     request_id = "tfi-pair-restart-" + uuid.uuid4().hex
-    command = ["systemd-run", "--user", "--collect", "--unit=" + request_id,
-               "--setenv=PORTAL_INSTANCE_ROOT=" + str(manifest.root),
-               str(runtime_python(manifest.code_root())), str(Path(__file__).resolve()), "reload", "--root", str(root),
+    command = [str(runtime_python(manifest.code_root())), str(Path(__file__).resolve()), "reload", "--root", str(root),
                "--deployment", deployment]
     for component in components or ():
         command += ["--component", component]
-    subprocess.run(command, env=management_env(), capture_output=True, text=True, check=True, timeout=30)
+    record = {"unit": "tfi-control-" + request_id.rsplit("-", 1)[1]}
+    log = manifest.directory("runtime") / (request_id + ".log")
+    if log.is_symlink():
+        raise ValueError("Invalid activation control log")
+    instance_services.adapter().launch_control_job(
+        manifest, record, command,
+        {**management_env(), "PORTAL_INSTANCE_ROOT": str(manifest.root)}, log)
     return {"ok": True, "queued": True, "deployment": deployment,
             "request": {"request_id": request_id, "components": list(components or ())}}
 
@@ -196,19 +173,32 @@ def request_activation(root, paths, commit, *, parent_commit=""):
     receipt = root / "runtime" / (request_id + "-result.json")
     write(request, {"commit": commit, "paths": list(paths), "receipt": str(receipt),
                     "parent_commit": parent_commit, "requested_at": time.time()})
-    command = ["systemd-run", "--user", "--collect", "--unit=" + request_id,
-               "--setenv=PORTAL_INSTANCE_ROOT=" + str(manifest.root),
-               str(runtime_python(manifest.code_root())), str(Path(__file__).resolve()), "apply", "--root", str(root),
+    command = [str(runtime_python(manifest.code_root())), str(Path(__file__).resolve()), "apply", "--root", str(root),
                "--request", str(request)]
-    subprocess.run(command, env=management_env(), capture_output=True, text=True, check=True, timeout=30)
+    record = {"unit": "tfi-control-" + request_id.rsplit("-", 1)[1]}
+    log = manifest.directory("runtime") / (request_id + ".log")
+    if log.is_symlink():
+        raise ValueError("Invalid activation control log")
+    instance_services.adapter().launch_control_job(
+        manifest, record, command,
+        {**management_env(), "PORTAL_INSTANCE_ROOT": str(manifest.root)}, log)
     return {"queued": True, "request_id": request_id, "receipt": str(receipt)}
 
 
 def apply_request(root, request):
     from management_common.file_lock import lock_stream
-    payload = read(request)
-    try:
-        with (root / "runtime/development-activation.lock").open("a+") as stream, lock_stream(stream):
+    from scripts import publication_receipts
+    with (root / "runtime/development-activation.lock").open("a+") as stream, lock_stream(stream):
+        payload = read(request)
+        receipt = Path(payload["receipt"])
+        managed = publication_receipts.managed_request(root, request, receipt)
+        if managed and receipt.exists():
+            saved = read(receipt)
+            if saved.get("ok") and saved.get("requested_commit") == payload["commit"]:
+                request.unlink()
+                publication_receipts.rotate(receipt.parent, receipt)
+                return saved
+        try:
             manifest = load(root)
             current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=manifest.code_root("release"), text=True).strip()
             try:
@@ -219,11 +209,17 @@ def apply_request(root, request):
             result["requested_commit"] = payload["commit"]
             if result.get("ok") and current != previous:
                 result["release_event"] = record_release(root, payload, current)
-    except Exception as exc:
-        write(payload["receipt"], {"ok": False, "error": str(exc), "commit": payload["commit"]})
-        raise
-    write(payload["receipt"], result)
-    return result
+        except Exception as exc:
+            write(receipt, {"ok": False, "error": str(exc), "commit": payload["commit"]})
+            if managed:
+                publication_receipts.rotate(receipt.parent, receipt)
+            raise
+        write(receipt, publication_receipts.compact(result))
+        if managed:
+            if result["ok"]:
+                request.unlink()
+            publication_receipts.rotate(receipt.parent, receipt)
+        return result
 
 
 def record_release(root, payload, commit):
@@ -267,10 +263,10 @@ def wait_worker_replacement(root, previous_id, *, requested_at, timeout_seconds=
 
 def restart(root, deployment, components=None, *, force_worker_restart=True):
     manifest = load(root)
-    prefix = manifest.service_prefix
+    services = control(manifest)
     worker = None
     for component in restart_components(deployment, components):
-        unit = prefix + "-" + component + ".service"
+        unit = instance_services.unit_name(manifest, component)
         if component == "worker":
             if force_worker_restart:
                 current = worker_health(root).get("current") or {}
@@ -278,27 +274,17 @@ def restart(root, deployment, components=None, *, force_worker_restart=True):
                 requested_at = time.time()
                 # Explicit restart replaces even the current generation, using
                 # the manager's ready/activate/drain handoff. HUP is only reload.
-                control("kill", "--kill-whom=main", "--signal=USR1", unit)
+                services.signal(unit, "USR1")
                 worker = wait_worker_replacement(root, previous_id, requested_at=requested_at)
             else:
-                control("kill", "--kill-whom=main", "--signal=HUP", unit)
+                services.signal(unit, "HUP")
         else:
-            control("restart", unit)
+            services.restart(unit)
     manifest = load(root)
     result = {"ok": True, "deployment": deployment, "web": health(manifest.deployments[deployment]["web_port"], deployment)}
     if worker is not None:
         result["execution_worker"] = worker
     return result
-
-
-def require_stopped(unit):
-    state = dict(line.split('=', 1) for line in control(
-        'show', unit, '-p', 'ActiveState', '-p', 'MainPID', '-p', 'ControlPID',
-        '-p', 'ControlGroup').splitlines() if '=' in line)
-    if (state.get('ActiveState') not in {'inactive', 'failed'}
-            or state.get('MainPID') != '0' or state.get('ControlPID') != '0'
-            or state.get('ControlGroup') != ''):
-        raise RuntimeError('Persistent cutover writer has not fully exited: ' + unit)
 
 
 def _run_isa_maintenance(manifest, option):
@@ -319,12 +305,6 @@ def apply_isa_name_migration(manifest):
     _run_isa_maintenance(manifest, '--apply-isa-name-migration')
 
 
-TOOL_MIGRATION_OWNERS = {"management_portal/resources/tool_migration.py",
-                         "management_portal/society_service/tool_selection_migration.py",
-                         "scripts/migrate_builtin_tools.py",
-                         "management_portal/society_service/resident_tool_default_migration.py",
-                         "management_portal/society_service/resident_tool_defaults.py",
-                         "scripts/migrate_resident_tool_defaults.py"}
 
 
 def run_tool_migration(manifest, mode):
@@ -339,9 +319,9 @@ def activate(root, paths, commit, *, initial=False):
     from management_common.service_components import FUNCTIONAL_MODULES
     manifest = load(root)
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
-    changed = {str(path).removeprefix("code/") for path in paths}
-    isa_cutover = initial or bool(changed & PERSISTENT_CONTRACT_OWNERS)
-    tool_cutover = initial or bool(changed & TOOL_MIGRATION_OWNERS)
+    migrations = migration_names(paths, manifest.document["services"]["components"], initial=initial)
+    isa_cutover = "isa_names" in migrations
+    tool_cutover = "tools" in migrations
     cutover = isa_cutover or tool_cutover
     components = (list((*managed, "web", "dev-web", "gateway")) if cutover
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
@@ -354,14 +334,13 @@ def activate(root, paths, commit, *, initial=False):
     if components:
         manifest.deployment_runtime('release').mkdir(parents=True, exist_ok=True)
         (manifest.deployment_runtime("release") / "generation.env").write_text("PORTAL_BUILD_ID=portal-" + commit[:12] + "\n")
-    prefix = manifest.service_prefix
+    services = control(manifest)
     selected = []
     for component in components:
-        unit = prefix + "-" + component + ".service"
+        unit = instance_services.unit_name(manifest, component)
         if component in FUNCTIONAL_MODULES:
-            state = dict(line.split('=', 1) for line in control(
-                'show', unit, '-p', 'ActiveState', '-p', 'UnitFileState').splitlines() if '=' in line)
-            if state.get('ActiveState') in {'inactive', 'failed'} and state.get('UnitFileState') not in {'enabled', 'enabled-runtime'}:
+            state = services.status(unit)
+            if state['active'] in {'inactive', 'failed'} and not services.is_enabled(unit):
                 continue
         selected.append(component)
     quiesced = []
@@ -369,36 +348,36 @@ def activate(root, paths, commit, *, initial=False):
         # Validate process-tree shutdown before stopping any writer. A HUP
         # handoff retains old Workers and is unsafe for a persistent cutover.
         for component in selected:
-            unit = prefix + '-' + component + '.service'
-            if control('show', unit, '-p', 'KillMode', '--value') != 'control-group':
-                raise RuntimeError('Persistent cutover requires KillMode=control-group: ' + unit)
+            unit = instance_services.unit_name(manifest, component)
+            services.require_stop_barrier(unit)
         for component in reversed(selected):
-            unit = prefix + '-' + component + '.service'
-            control('stop', unit)
-            require_stopped(unit)
+            unit = instance_services.unit_name(manifest, component)
+            services.stop(unit)
+            services.require_stopped(unit)
             quiesced.append(component)
         # New Resource serves signed owner reads/projections during cutover.
         # Ingress and all old business writers have already stopped.
         if tool_cutover:
             run_tool_migration(manifest, "--apply")
-        control('restart', prefix + '-resource.service')
+        services.restart(instance_services.unit_name(manifest, 'resource'))
         if isa_cutover:
             apply_isa_name_migration(manifest)
     completed = []
     for component in selected:
-        unit = prefix + '-' + component + '.service'
+        unit = instance_services.unit_name(manifest, component)
         if component == "resource" and cutover:
             # Retain the exact Resource process used by the maintenance step.
             completed.append(component)
             continue
         if component == "worker" and not cutover:
             # Preserve claimed executions through the manager's handoff protocol.
-            control("kill", "--kill-whom=main", "--signal=HUP", unit)
+            services.signal(unit, "HUP")
         else:
-            control("restart", unit)
+            services.restart(unit)
         completed.append(component)
         print(json.dumps({"activated": component}), flush=True)
-    control("enable", prefix + "-dev-web.service", prefix + "-gateway.service")
+    for component in ("dev-web", "gateway"):
+        services.set_enabled(instance_services.unit_name(manifest, component), True, converge=False)
     checks = {name: health(entry["web_port"], name) for name, entry in manifest.deployments.items()}
     checks["public"] = health(manifest.document["network"]["entry_port"])
     result = {"ok": True, "commit": commit, "components": completed, "quiesced": quiesced, "health": checks}

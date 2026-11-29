@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import provider_usage_segments as segments
+from scripts.provider_usage_paths import USAGE_CACHE
 from scripts.provider_usage_native import record_path
 
 
@@ -51,7 +52,7 @@ def compact(db):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cache-root', default='features:provider_usage/cache')
+    parser.add_argument('--cache-root', default=USAGE_CACHE)
     parser.add_argument('--vacuum', action='store_true')
     args = parser.parse_args()
     path = record_path(args.cache_root) / 'usage.sqlite'

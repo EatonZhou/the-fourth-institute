@@ -12,7 +12,7 @@ from management_common.service_components import MODULES
 
 from management_common.secret_environment import secret_environment
 
-BUILD_IDENTITY_COMPONENTS = frozenset({'web', 'resource', 'execution', 'society', 'worker'})
+from management_common.service_components import BUILD_IDENTITY_COMPONENTS
 
 
 def build_identity(instance: InstanceManifest, component: str) -> str:
@@ -109,6 +109,9 @@ def clean_environment(instance: InstanceManifest, *, component: str = '', postgr
 def component_command(instance: InstanceManifest, component: str) -> tuple[list[str], dict[str, str]]:
     code = instance.service_code(component)
     env = clean_environment(instance, component=component, postgres=component == 'postgres')
+    from management_common import loaded_modules
+    env[loaded_modules.DIRECTORY_ENV] = str(loaded_modules.directory(instance.root))
+    env[loaded_modules.COMPONENT_ENV] = component
     if component == 'postgres':
         binary = Path(instance.document['dependencies']['postgres']['bin']) / ('postgres.exe' if os.name == 'nt' else 'postgres')
         command = [str(binary), '-D', str(instance.directory('database')),
@@ -178,9 +181,6 @@ def component_command(instance: InstanceManifest, component: str) -> tuple[list[
         module = MODULES[component]
     except KeyError:
         raise ValueError(f'No launcher registered for instance component: {component}') from None
-    from management_common import loaded_modules
-    env[loaded_modules.DIRECTORY_ENV] = str(loaded_modules.directory(instance.root))
-    env[loaded_modules.COMPONENT_ENV] = component
     return [python, '-m', module], env
 
 

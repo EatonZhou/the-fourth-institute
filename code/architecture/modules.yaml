@@ -482,6 +482,7 @@ modules:
     code_paths:
       - "scripts/tfi_dev.py"
       - "scripts/tfi_development_runtime.py"
+      - "scripts/publication_receipts.py"
       - "scripts/portal_services.py"
     designs: []
     layer: "service"

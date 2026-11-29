@@ -12802,6 +12802,15 @@
     "tests/cases/test_workspace_venv_relocation.py::test_legacy_absolute_link_and_shell_entrypoint_move": "test_0aba84a3af1e",
     "tests/cases/test_workspace_venv_relocation.py::test_moving_whole_workspace_rewrites_python_home_and_runnable_entrypoint": "test_fc5e39e6bad2",
     "tests/cases/test_workspace_venv_relocation.py::test_new_env_interpreter_becomes_relative_without_altering_external_or_arbitrary_links": "test_caab124c5ac6",
-    "tests/cases/test_workspace_venv_relocation.py::test_society_move_completion_reconciles_python_before_reporting_success": "test_1a81722fdce3"
+    "tests/cases/test_workspace_venv_relocation.py::test_society_move_completion_reconciles_python_before_reporting_success": "test_1a81722fdce3",
+    "tests/cases/test_instance_services.py::test_declared_inventory_preserves_accounts_aliases_external_programs": "test_69efbcd51c36",
+    "tests/cases/test_portal_service_control.py::test_cutover_proof_checks_all_old_writer_processes": "test_af118aea673f",
+    "tests/cases/test_portal_service_control.py::test_handoff_signal_targets_only_the_manager": "test_0e878139760a",
+    "tests/cases/test_portal_service_control.py::test_linux_control_job_keeps_instance_and_detached_lifetime": "test_57ee05b583d0",
+    "tests/cases/test_portal_service_control.py::test_paired_requests_use_existing_native_control_job_adapter": "test_6c6341b826ba",
+    "tests/cases/test_portal_service_control.py::test_persisting_enabled_policy_does_not_start_unselected_services": "test_c818cd11d292",
+    "tests/cases/test_portal_service_control.py::test_unavailable_tree_proof_refuses_before_any_service_operation": "test_a54bd1d02ee6",
+    "tests/cases/test_portal_service_control.py::test_windows_control_job_keeps_breakaway_flags": "test_eefe2e0e9a85",
+    "tests/cases/test_portal_service_control.py::test_windows_paired_control_refuses_before_partial_activation": "test_189bce9524d4"
   }
 }

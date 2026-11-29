@@ -14,6 +14,7 @@ import unittest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+from contextlib import contextmanager
 from scripts.tfi_development_runtime import affected, restart_components
 from scripts import tfi_development_runtime as paired
 
@@ -30,6 +31,25 @@ def write_pair(root):
     return root
 
 
+@contextmanager
+def control_fixture(*, active='active', enabled=True, stop_effect=None):
+    with patch.object(paired, 'control') as factory:
+        control = factory.return_value
+        control.status.return_value = {'active': active}
+        control.is_enabled.return_value = enabled
+        control.stop.side_effect = stop_effect
+        yield control
+
+
+@contextmanager
+def linux_control(handler):
+    from scripts.portal_service_control import ServiceControl
+    def run(*args, check=True):
+        return subprocess.CompletedProcess(args, 0, handler(*args[2:]), '')
+    with patch.object(paired, 'control', return_value=ServiceControl(platform='linux', runner=run)):
+        yield
+
+
 class PairedRuntimeTest(unittest.TestCase):
     def setUp(self):
         # Unit activation tests never run host maintenance or service control.
@@ -39,9 +59,6 @@ class PairedRuntimeTest(unittest.TestCase):
         self.apply_patch = patch.object(paired, 'apply_isa_name_migration')
         self.apply = self.apply_patch.start()
         self.addCleanup(self.apply_patch.stop)
-        self.stopped_patch = patch.object(paired, 'require_stopped')
-        self.stopped_patch.start()
-        self.addCleanup(self.stopped_patch.stop)
 
     def test_health_waits_for_owners_even_when_web_is_ready(self):
         responses = [
@@ -83,37 +100,29 @@ class PairedRuntimeTest(unittest.TestCase):
             self.assertEqual(instance.deployments['dev']['web_port'], 19001)
 
     def test_activation_targets_only_affected_application_components(self):
-        loaded = {"resource": {"management_portal.resources.server", "management_portal.resource_index_backend",
-                               "management_portal.society_service.personal_ama"},
+        loaded = {"resource": {"management_portal.resources.server", "management_portal.society_service.personal_ama"},
                   "execution": {"management_portal.execution.service"},
                   "society": {"management_portal.society_service.server", "management_portal.prompt_injection"},
-                  "worker": {"management_portal.execution.worker", "management_portal.codex_app_server_client"}}
+                  "worker": {"management_portal.execution.worker", "management_portal.codex_app_server_client"},
+                  "web": {"management_portal.asgi", "management_portal.prompt_injection"},
+                  "dev-web": {"management_portal.asgi"},
+                  "gateway": {"management_portal.portal_deployment_router"}}
         self.assertEqual(affected(["code/core_skills/tfi-agent-rule/SKILL.md"], loaded), [])
-        self.assertEqual(affected(["code/management_portal/static/portal_nav.js"], loaded), ["web", "dev-web"])
-        self.assertEqual(affected(["code/management_portal/society_service/server.py"], loaded),
-                         ["society", "web", "dev-web"])
-        # A module outside the service packages restarts every service that imported it.
-        self.assertEqual(affected(["code/management_portal/prompt_injection.py"], loaded),
-                         ["society", "web", "dev-web"])
-        self.assertEqual(affected(["code/management_portal/resource_index_backend.py"], loaded),
-                         ["resource", "web", "dev-web"])
-        self.assertEqual(affected(["code/management_portal/codex_app_server_client.py"], loaded),
-                         ["worker", "web", "dev-web"])
-        self.assertEqual(affected(["code/management_portal/society_service/personal_ama.py"], loaded),
-                         ["resource", "society", "web", "dev-web"])
-        # Not imported yet: the services read the new source when they first need it.
-        self.assertEqual(affected(["code/management_portal/paper_store.py"], loaded), ["web", "dev-web"])
-        # Without a record of its imports a service is restarted for any changed module.
-        self.assertEqual(affected(["code/management_portal/paper_store.py"],
-                                  {k: v for k, v in loaded.items() if k != "worker"}),
-                         ["worker", "web", "dev-web"])
-        # The permission port runs in every service with a HATG kernel, ResourceService included.
-        self.assertEqual(affected(["code/management_portal/permission_system/temporary.py"], loaded),
-                         ["resource", "execution", "society", "web", "dev-web"])
-        all_components = affected(["code/management_common/protocol.py"], loaded)
-        self.assertIn("worker", all_components)
-        self.assertNotIn("postgres", all_components)
-        self.assertNotIn("nats", all_components)
+        self.assertEqual(affected(["code/management_portal/static/portal_nav.js"], loaded), [])
+        self.assertEqual(affected(["code/management_portal/society_service/server.py"], loaded), ["society"])
+        self.assertEqual(affected(["code/management_portal/prompt_injection.py"], loaded), ["society", "web"])
+        self.assertEqual(affected(["code/management_portal/society_service/personal_ama.py"], loaded), ["resource"])
+        self.assertEqual(affected(["code/management_portal/codex_app_server_client.py"], loaded), ["worker"])
+        self.assertEqual(affected(["code/management_portal/paper_store.py"], loaded), [])
+        self.assertEqual(affected(["code/management_portal/permission_system/temporary.py"], loaded), [])
+        self.assertEqual(affected(["code/management_common/protocol.py"], loaded), [])
+        missing = {k: v for k, v in loaded.items() if k != "worker"}
+        self.assertEqual(affected(["code/management_portal/paper_store.py"], missing), ["worker"])
+        self.assertEqual(affected(["code/management_portal/static/portal_nav.js"], missing), [])
+        loaded["web"].add("scripts.portal_services")
+        self.assertEqual(affected(["code/scripts/portal_services.py"], loaded), ["web"])
+        loaded["web"].add("management_portal")
+        self.assertEqual(affected(["code/management_portal/__init__.py"], loaded), ["web"])
 
     def test_activation_includes_installed_functional_services(self):
         from management_common import loaded_modules
@@ -124,44 +133,44 @@ class PairedRuntimeTest(unittest.TestCase):
             installed = ['telepus-telegram-router', 'telepus-weixin-router', 'telepus-portal-refresh']
             document['services']['components'] += installed
             path.write_text(json.dumps(document))
-            imports = {c: set() for c in paired.SHARED}
+            imports = {c: set() for c in (*paired.SHARED, "web", "dev-web", "gateway")}
             imports.update({c: {'management_portal.telepus.router_store'} for c in installed})
             with patch.object(loaded_modules, 'loaded', return_value=imports), \
-                    patch.object(paired, 'control', return_value='ActiveState=active\nUnitFileState=enabled') as control, \
+                    control_fixture() as control, \
                     patch.object(paired, 'health', return_value={'ok': True}):
                 result = paired.activate(root, ['code/management_portal/telepus/router_store.py'], 'fixture')
-            self.assertEqual(set(result['components']), {*installed, 'web', 'dev-web'})
+            self.assertEqual(set(result['components']), set(installed))
             for component in installed:
-                self.assertIn(unittest.mock.call('restart', 'tfi-fixture-' + component + '.service'), control.call_args_list)
+                self.assertIn(unittest.mock.call.restart('tfi-fixture-' + component + '.service'), control.mock_calls)
             self.assertFalse(set(result['components']) & {'postgres', 'nats', 'provider-codex'})
             with patch.object(loaded_modules, 'loaded', return_value=imports), \
-                    patch.object(paired, 'control', return_value='ActiveState=inactive\nUnitFileState=disabled') as control, \
+                    control_fixture(active='inactive', enabled=False) as control, \
                     patch.object(paired, 'health', return_value={'ok': True}):
                 result = paired.activate(root, ['code/management_portal/telepus/router_store.py'], 'fixture')
-            self.assertEqual(result['components'], ['web', 'dev-web'])
+            self.assertEqual(result['components'], [])
             for component in installed:
-                self.assertNotIn(unittest.mock.call('restart', 'tfi-fixture-' + component + '.service'), control.call_args_list)
+                self.assertNotIn(unittest.mock.call.restart('tfi-fixture-' + component + '.service'), control.mock_calls)
 
     def test_instruction_rename_drains_old_owners_before_any_restart(self):
         from management_common import loaded_modules
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
             with patch.object(loaded_modules, 'loaded', return_value={}), \
-                    patch.object(paired, 'control', return_value='control-group') as control, \
+                    control_fixture() as control, \
                     patch.object(paired, 'health', return_value={'ok': True}):
                 result = paired.activate(root,
                     ['code/management_portal/hatg/instruction_renames.py'], 'renamed')
-            calls = control.call_args_list
-            stops = [c.args[1] for c in calls if c.args[0] == 'stop']
+            calls = control.mock_calls
+            stops = [c.args[0] for c in calls if c[0] == 'stop']
             expected = ['gateway', 'dev-web', 'web', 'worker', 'society', 'execution', 'resource']
             self.assertEqual(stops, ['tfi-fixture-' + c + '.service' for c in expected])
             self.assertEqual(result['quiesced'], expected)
-            last_stop = max(i for i, c in enumerate(calls) if c.args[0] == 'stop')
-            first_restart = min(i for i, c in enumerate(calls) if c.args[0] == 'restart')
+            last_stop = max(i for i, c in enumerate(calls) if c[0] == 'stop')
+            first_restart = min(i for i, c in enumerate(calls) if c[0] == 'restart')
             self.assertLess(last_stop, first_restart)
-            self.assertFalse(any(c.args[0] == 'kill' for c in calls))
+            self.assertFalse(any(c[0] == 'signal' for c in calls))
             self.apply.assert_called_once()
-            self.assertFalse(any(c.args[0] == 'stop' and any(x in str(c) for x in
+            self.assertFalse(any(c[0] == 'stop' and any(x in str(c) for x in
                 ('postgres', 'nats', 'provider-')) for c in calls))
 
     def test_instruction_rename_stop_failure_never_starts_migration_owners(self):
@@ -169,16 +178,16 @@ class PairedRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
             def control_call(*args):
-                if args == ('stop', 'tfi-fixture-society.service'):
+                if args == ('tfi-fixture-society.service',):
                     raise subprocess.CalledProcessError(1, args)
                 return 'control-group'
             with patch.object(loaded_modules, 'loaded', return_value={}), \
-                    patch.object(paired, 'control', side_effect=control_call) as control, \
+                    control_fixture(stop_effect=control_call) as control, \
                     patch.object(paired, 'health', return_value={'ok': True}) as health:
                 with self.assertRaises(subprocess.CalledProcessError):
                     paired.activate(root,
                         ['code/management_portal/hatg/instruction_renames.py'], 'renamed')
-            self.assertFalse(any(c.args[0] in {'restart', 'start', 'kill'} for c in control.call_args_list))
+            self.assertFalse(any(c[0] in {'restart', 'start', 'signal'} for c in control.mock_calls))
             health.assert_not_called()
             self.assertFalse((root / 'runtime/development-activation.json').exists())
 
@@ -195,16 +204,16 @@ class PairedRuntimeTest(unittest.TestCase):
                 with self.subTest(path=prefix + path), tempfile.TemporaryDirectory() as directory:
                     root = write_pair(Path(directory))
                     with patch.object(loaded_modules, 'loaded', return_value={}), \
-                            patch.object(paired, 'control', return_value='control-group') as control, \
+                            control_fixture() as control, \
                             patch.object(paired, 'health', return_value={'ok': True}):
                         result = paired.activate(root, [prefix + path], 'contract-change')
                     self.assertIn('resource', result['quiesced'])
                     self.assertIn('society', result['quiesced'])
-                    calls = control.call_args_list
-                    stops = [i for i, call in enumerate(calls) if call.args[0] == 'stop']
-                    restarts = [i for i, call in enumerate(calls) if call.args[0] == 'restart']
+                    calls = control.mock_calls
+                    stops = [i for i, call in enumerate(calls) if call[0] == 'stop']
+                    restarts = [i for i, call in enumerate(calls) if call[0] == 'restart']
                     self.assertLess(max(stops), min(restarts))
-                    self.assertFalse(any(call.args[0] == 'stop' and any(name in str(call) for name in
+                    self.assertFalse(any(call[0] == 'stop' and any(name in str(call) for name in
                                          ('postgres', 'nats', 'provider-')) for call in calls))
 
     def test_rename_barrier_accepts_code_relative_paths_and_drains_transitioning_services(self):
@@ -217,16 +226,15 @@ class PairedRuntimeTest(unittest.TestCase):
                 document['services']['components'].append('telepus-portal-refresh')
                 path.write_text(json.dumps(document))
                 with patch.object(loaded_modules, 'loaded', return_value={}), \
-                        patch.object(paired, 'control', side_effect=lambda *args: 'control-group' if args[-1] == '--value' else
-                            'ActiveState=' + state + '\nUnitFileState=disabled') as control, \
+                        control_fixture(active=state, enabled=False) as control, \
                         patch.object(paired, 'health', return_value={'ok': True}):
                     result = paired.activate(root,
                         ['management_portal/hatg/instruction_renames.py'], 'renamed')
                 self.assertIn('telepus-portal-refresh', result['quiesced'])
                 self.assertIn('resource', result['quiesced'])
-                calls = control.call_args_list
-                last_stop = max(i for i, c in enumerate(calls) if c.args[0] == 'stop')
-                first_restart = min(i for i, c in enumerate(calls) if c.args[0] == 'restart')
+                calls = control.mock_calls
+                last_stop = max(i for i, c in enumerate(calls) if c[0] == 'stop')
+                first_restart = min(i for i, c in enumerate(calls) if c[0] == 'restart')
                 self.assertLess(last_stop, first_restart)
 
     def test_service_processes_record_lazily_imported_portal_modules(self):
@@ -255,7 +263,7 @@ class PairedRuntimeTest(unittest.TestCase):
             self.assertEqual(list(folder.iterdir()), [])
         self.assertEqual(loaded_modules.module_name("management_portal/execution/__init__.py"),
                          "management_portal.execution")
-        self.assertIsNone(loaded_modules.module_name("scripts/tfi_dev.py"))
+        self.assertEqual(loaded_modules.module_name("scripts/tfi_dev.py"), "scripts.tfi_dev")
 
     def test_restart_uses_one_shared_pool_and_selected_web(self):
         self.assertEqual(restart_components("dev", ["web", "lineage"]), ["dev-web", "society"])
@@ -279,12 +287,12 @@ class PairedRuntimeTest(unittest.TestCase):
             ])
             def advance(_seconds):
                 health_path.write_text(json.dumps(next(snapshots)))
-            with patch.object(paired, "control") as control, \
+            with control_fixture() as control, \
                     patch.object(paired, "health", return_value={"ok": True}) as web, \
                     patch.object(paired.time, "time", return_value=101), \
                     patch.object(paired.time, "sleep", side_effect=advance) as sleep:
                 result = paired.restart(root, "dev", ["execution-worker"])
-            control.assert_called_once_with("kill", "--kill-whom=main", "--signal=USR1", "tfi-fixture-worker.service")
+            control.signal.assert_called_once_with("tfi-fixture-worker.service", "USR1")
             self.assertEqual(sleep.call_count, 3)
             self.assertEqual(result["execution_worker"]["current"]["worker_id"], "new")
             web.assert_called_once_with(19001, "dev")
@@ -304,10 +312,10 @@ class PairedRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_pair(root)
-            with patch.object(paired, "control") as control, \
+            with control_fixture() as control, \
                     patch.object(paired, "health", return_value={"ok": True}):
                 result = paired.restart(root, "dev", ["execution-worker"], force_worker_restart=False)
-            control.assert_called_once_with("kill", "--kill-whom=main", "--signal=HUP", "tfi-fixture-worker.service")
+            control.signal.assert_called_once_with("tfi-fixture-worker.service", "HUP")
             self.assertTrue(result["ok"])
 
     def test_publication_records_a_release_event_only_for_a_new_healthy_commit(self):
@@ -394,7 +402,7 @@ class ExplicitCutoverTest(unittest.TestCase):
                     if failure == 'apply':
                         raise RuntimeError('blocked Effect')
                 with patch.object(paired, 'check_isa_name_migration', side_effect=lambda _: calls.append(('check',))), \
-                     patch.object(paired, 'control', side_effect=control), \
+                     linux_control(control), \
                      patch.object(paired, 'apply_isa_name_migration', side_effect=apply), \
                      patch.object(paired, 'health', return_value={'ok': True}) as health:
                     if failure:
@@ -428,7 +436,7 @@ class ExplicitCutoverTest(unittest.TestCase):
                     calls.append((mode,))
                     if fail and mode == "--preflight":
                         raise RuntimeError("preflight rejected")
-                with patch.object(paired, "control", side_effect=control), \
+                with linux_control(control), \
                      patch.object(paired, "run_tool_migration", side_effect=migrate), \
                      patch.object(paired, "check_isa_name_migration") as isa_check, \
                      patch.object(paired, "apply_isa_name_migration") as isa_apply, \
@@ -451,16 +459,17 @@ class ExplicitCutoverTest(unittest.TestCase):
     def test_unsafe_kill_mode_prevents_all_stops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
-            with patch.object(paired, 'control', return_value='process') as control, \
+            with control_fixture() as control, \
                  patch.object(paired, 'check_isa_name_migration') as isa_check, \
                  patch.object(paired, 'run_tool_migration') as tools, \
                  patch.object(paired, 'apply_isa_name_migration') as apply:
+                control.require_stop_barrier.side_effect = RuntimeError('KillMode')
                 with self.assertRaisesRegex(RuntimeError, 'KillMode'):
                     paired.activate(root, [], 'initial', initial=True)
                 isa_check.assert_called_once()
                 self.assertEqual([c.args[1] for c in tools.call_args_list], ['--preflight'])
                 apply.assert_not_called()
-                self.assertFalse(any(c.args[0]=='stop' for c in control.call_args_list))
+                self.assertFalse(any(c[0]=='stop' for c in control.mock_calls))
 
     def test_explicit_process_uses_society_environment_and_propagates_failure(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -484,7 +493,7 @@ class ExplicitCutoverTest(unittest.TestCase):
             with patch.object(paired, 'affected', return_value=['worker']), \
                  patch.object(paired, 'check_isa_name_migration') as check, \
                  patch.object(paired, 'run_tool_migration') as tools, \
-                 patch.object(paired, 'control', return_value='') as control, \
+                 control_fixture() as control, \
                  patch.object(paired, 'apply_isa_name_migration') as apply, \
                  patch.object(paired, 'health', return_value={'ok': True}):
                 result = paired.activate(root, ['code/scripts/tfi_development_runtime.py', 'code/management_portal/execution/worker_manager.py'], 'ordinary')
@@ -492,14 +501,14 @@ class ExplicitCutoverTest(unittest.TestCase):
             tools.assert_not_called()
             apply.assert_not_called()
             self.assertEqual(result['quiesced'], [])
-            self.assertIn(unittest.mock.call('kill','--kill-whom=main','--signal=HUP','tfi-fixture-worker.service'), control.call_args_list)
-            self.assertFalse(any(c.args[0]=='stop' for c in control.call_args_list))
+            self.assertIn(unittest.mock.call.signal('tfi-fixture-worker.service', 'HUP'), control.mock_calls)
+            self.assertFalse(any(c[0]=='stop' for c in control.mock_calls))
 
     def test_stop_proof_requires_complete_empty_process_tree(self):
         safe = 'ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup='
         for state in ('', safe.replace('MainPID=0','MainPID=23'),
                       safe.replace('ControlPID=0','ControlPID=24'),
                       safe+'old-scope', safe.replace('inactive','deactivating')):
-            with self.subTest(state=state), patch.object(paired, 'control', return_value=state):
+            with self.subTest(state=state), linux_control(lambda *args: state):
                 with self.assertRaisesRegex(RuntimeError, 'not fully exited'):
-                    paired.require_stopped('fixture.service')
+                    paired.control(None).require_stopped('fixture.service')

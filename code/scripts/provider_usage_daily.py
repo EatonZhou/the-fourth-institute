@@ -11,11 +11,12 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.provider_usage_paths import USAGE_CACHE, REFRESH_CACHE, DAILY_REPORTS
 
 def run_daily(call, *, since='2020-01-01T00:00:00Z', until=None,
-              cache_root='features:provider_usage/cache-20261114',
-              refresh_cache_root='features:provider_usage/refresh-cache-20261114',
-              output_root='features:provider_usage/daily', workers=8):
+              cache_root=USAGE_CACHE,
+              refresh_cache_root=REFRESH_CACHE,
+              output_root=DAILY_REPORTS, workers=8):
     from management_portal.execution.accounts import default_execution_accounts
     from management_portal.execution.subscription_profile import collect_profiles
     from scripts import provider_weekly_usage
@@ -71,9 +72,9 @@ def main():
     parser.add_argument('--resident-id')
     parser.add_argument('--since', default='2020-01-01T00:00:00Z')
     parser.add_argument('--until')
-    parser.add_argument('--cache-root', default='features:provider_usage/cache-20261114')
-    parser.add_argument('--refresh-cache-root', default='features:provider_usage/refresh-cache-20261114')
-    parser.add_argument('--output-root', default='features:provider_usage/daily')
+    parser.add_argument('--cache-root', default=USAGE_CACHE)
+    parser.add_argument('--refresh-cache-root', default=REFRESH_CACHE)
+    parser.add_argument('--output-root', default=DAILY_REPORTS)
     parser.add_argument('--workers', type=int, choices=range(1, 17), default=8)
     args = vars(parser.parse_args())
     resident_id = args.pop('resident_id')

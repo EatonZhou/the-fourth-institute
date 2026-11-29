@@ -6,6 +6,7 @@ import ast
 from pathlib import Path
 
 from management_common.file_permissions import ensure_private_directory
+from scripts.provider_usage_paths import USAGE_CACHE
 from scripts.provider_usage_native import record_path
 from scripts import provider_usage_segments as segments
 
@@ -29,7 +30,7 @@ def anchors(path, size):
 
 
 class IncrementalCache:
-    def __init__(self, root='features:provider_usage/cache', rebuild=False):
+    def __init__(self, root=USAGE_CACHE, rebuild=False):
         root = record_path(root)
         ensure_private_directory(root)
         self.db = sqlite3.connect(root / 'usage.sqlite', timeout=60)

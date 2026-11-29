@@ -1,4 +1,7 @@
-"""Pure platform contracts; native Windows and macOS installation need their own hosts."""
+"""Pure platform contracts; native Windows and macOS installation need their own hosts.
+
+:module: operations.deployment
+"""
 from __future__ import annotations
 
 import json
@@ -28,7 +31,7 @@ def test_linux_unit_quotes_paths_and_selects_only_the_instance(instance):
     unit = linux.manifest_unit_text(instance, "web")
     code = instance.service_code("web")
     assert f"WorkingDirectory={code}" in unit
-    assert json.dumps(str(runtime_python(code))) in unit
+    assert json.dumps(str(runtime_python(code)), ensure_ascii=False) in unit
     assert json.dumps(f"PORTAL_INSTANCE_ROOT={instance.root}") in unit
     assert json.dumps("PORTAL_DEPLOYMENT=release") in unit
     assert "HOME=" not in unit and "XDG_" not in unit

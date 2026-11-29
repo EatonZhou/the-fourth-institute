@@ -9,7 +9,7 @@ from pathlib import Path
 from management_common.local_ipc import local_transport
 
 
-_SERVICE_NAMES = {f"{owner}-service.sock" for owner in ("resource", "execution", "society", "web")}
+from .service_components import RPC_SOCKET_NAMES as _SERVICE_NAMES
 
 
 @dataclass(frozen=True)

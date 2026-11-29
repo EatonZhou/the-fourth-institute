@@ -3,6 +3,10 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import uuid
+import re
+
+from management_common.file_lock import lock_stream
+from scripts.provider_usage_paths import DAILY_REPORTS
 
 from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
 from management_common.instance_manifest import current_instance
@@ -136,11 +140,16 @@ def markdown(report):
     return '\n'.join(lines)
 
 
-def write_report(report, output_root='features:provider_usage'):
+def write_report(report, output_root=DAILY_REPORTS):
     for account in report['accounts']:
         account['weekly_cycle_diagnostics'] = weekly_cycle_diagnostics(account)
     root = record_path(output_root)
     ensure_private_directory(root)
+    with (root / ".report.lock").open("a+b") as stream, lock_stream(stream):
+        return _write_locked(report, root, rotate=output_root == DAILY_REPORTS)
+
+
+def _write_locked(report, root, *, rotate):
     stem = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
     instance = current_instance()
     artifacts = {}
@@ -155,6 +164,15 @@ def write_report(report, output_root='features:provider_usage'):
     manifest = {'schema': 'tfi.provider-usage-artifacts.v1', 'generated_at': report.get('generated_at'),
                 'artifacts': artifacts, 'sha256': hashes, 'provider_usage_refresh_requested': False}
     atomic_write_private_bytes(root / 'latest-manifest.json', (json.dumps(manifest, indent=2) + '\n').encode())
+    if rotate:
+        # Only this writer owns timestamped JSON/Markdown pairs in daily/.
+        history = sorted((path for path in root.glob("*.json")
+                          if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.json", path.name)
+                          and path.stem != stem and not path.is_symlink() and path.is_file()),
+                         key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+        for old in history[2:]:
+            old.with_suffix(".md").unlink(missing_ok=True)
+            old.unlink()
     return artifacts
 
 

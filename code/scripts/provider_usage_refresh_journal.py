@@ -7,6 +7,7 @@ import json
 import sqlite3
 
 from management_common.file_permissions import ensure_private_directory
+from scripts.provider_usage_paths import REFRESH_CACHE
 from scripts.provider_usage_incremental import stamp, anchors
 from scripts.provider_usage_native import record_path, expand_sources
 from scripts.provider_usage_native import quota_rows
@@ -88,7 +89,7 @@ def _open_journal(db, signature):
 
 
 class RefreshJournal:
-    def __init__(self, root='features:provider_usage/refresh-cache'):
+    def __init__(self, root=REFRESH_CACHE):
         root = record_path(root)
         ensure_private_directory(root)
         path = root / 'refresh.sqlite'
@@ -222,7 +223,7 @@ class RefreshJournal:
         return result
 
 
-def enrich_manifest(manifest, accounts, since, until, root='features:provider_usage/refresh-cache'):
+def enrich_manifest(manifest, accounts, since, until, root=REFRESH_CACHE):
     from psycopg import Error as DatabaseError
     registered = {(a['provider'], a['account_id']) for a in accounts
                   if ((a.get('registration') or {}).get('kind') or a.get('kind')) == 'subscription_login'}

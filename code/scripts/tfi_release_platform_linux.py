@@ -13,6 +13,19 @@ def service_controller():
     return ServiceControl(platform="linux")
 
 
+def launch_control_job(instance, record, arguments, environment, log):
+    """Run outside the caller's cgroup using the instance control contract."""
+    subprocess.run(["systemd-run", "--user", "--collect", "--quiet",
+                    "--unit", record["unit"], "--property=Type=exec",
+                    "--property=UMask=0077",
+                    "--property=RuntimeMaxSec=" + ("7200" if record.get('action') == 'update-code' else "1200"),
+                    f"--property=WorkingDirectory={instance.code_root()}",
+                    f"--property=StandardOutput=append:{log}",
+                    f"--property=StandardError=append:{log}",
+                    "--setenv=PORTAL_INSTANCE_ROOT=" + str(instance.root), *arguments],
+                   env=environment, check=True, capture_output=True, timeout=45)
+
+
 def unit_directory():
     # Register where the existing user manager actually searches; a unit file
     # beneath another directory can exist on disk while the service is unknown.
