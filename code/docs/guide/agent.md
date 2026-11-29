@@ -194,7 +194,7 @@ curl -sS -N https://portal.example.com/api/instructions/execute \
 
 ### 4.6 工具
 
-Paper 导出、Pulse 和 Telepus 绑定等是 Portal 自带的工具（`tool` 资源），不在 ISA 目录中。使用同一认证访问 `GET /api/tools` 发现工具键、工具 ID 和输入 schema，再向 `POST /api/tools/execute` 提交 `{"tool":"portal:paper.export_bibtex","arguments":{"paper_ids":["paper_实际ID"]}}`；`tool` 可以是工具键或工具 ID。可带 `idempotency_key`、`expected_version`，响应含 `call_id`、`status`、`replayed` 和结果或错误。
+Paper 导出、Pulse 和 Telepus 绑定等是 Portal 自带的工具（`tool` 资源），不在 ISA 目录中。使用同一认证访问 `GET /api/tools` 发现工具键、工具 ID 和输入 schema，再向 `POST /api/tools/execute` 提交 `{"tool":"builtin:paper.export_bibtex","arguments":{"paper_ids":["paper_实际ID"]}}`；`tool` 可以是工具键或工具 ID。可带 `idempotency_key`、`expected_version`，响应含 `call_id`、`status`、`replayed` 和结果或错误。
 
 User 按自身权限调用。Resident 在自己的 `capability_config.tools` 里选择工具（引用工具 ID），选中后即可使用；通过 `UpdateResidentSettings` 的 `expected_revision` 条件保存。不要把工具名交给 `hatg_instruction`。
 

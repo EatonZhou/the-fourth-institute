@@ -15236,8 +15236,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Telepus外部消息Channel与Resident投递__decision_692a484e9bea.md",
-      "sha256": "507858b47a4ba5d3b5c4bb7d65efa2d41567eb13e47f14ed1069b073331a550a",
-      "size": 24672
+      "sha256": "e21c25501f8ba2d2012ee444deeb7d1c8a120d9ab4a3d3199ccea308e64298a9",
+      "size": 24682
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__WhichResident可见目录推荐与纠正闭环__decision_8fe87d812a4c.md",
@@ -15351,8 +15351,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Paper_后台研究任务与产物协议__decision_e37f240e186d.md",
-      "sha256": "aaf605c04f0639c73c5da5c15c93ba219ce20f69416b864bbe52e77839a30fa4",
-      "size": 65514
+      "sha256": "77663a3991bacb78f24667ea86f45bd04cdee595ed3ac60a345cca0ca2eacfbd",
+      "size": 65516
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_ASGI、同步_HTTP_Handler_与长连接边界__decision_ecf0f2b2de28.md",
@@ -15401,8 +15401,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Pulse_与个人动态发布__decision_865ac8ebef25.md",
-      "sha256": "53bab6c6fa305b3e99930c44dbfd94eee227e411b9e1026a90a82e75f5f0ea84",
-      "size": 13508
+      "sha256": "e137fa38d79b5936af0a04e25626de245e1e86a36043f7d0780b3b956fd438ce",
+      "size": 13511
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Refresh_Coordinator_的刷新协调、事件订阅与共享读取__decision_6e230393221c.md",
@@ -15416,7 +15416,7 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Resource_Catalog_的统一分类导航、资源发现与详情入口__decision_2f67ed28db67.md",
-      "sha256": "83739395284c2609a87c355acf2b2cc29f34adfa8298d84e4063990fc0673447",
+      "sha256": "e92ad08e489ae661aa6f8c11824f83d27d7592e4520e060daa4a0d3f0eaaa3b9",
       "size": 14607
     },
     {
@@ -15761,7 +15761,7 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
-      "sha256": "e7fea20a924e45feea2f26876acbc73c481ed3f603f51e970e58aa57ad7ed4ed",
+      "sha256": "b60ada9478be86e835ec65a4cdc6f49c7e025a7ecb2d8bcd84640dfbe069ce1e",
       "size": 53463
     },
     {
@@ -15956,8 +15956,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261111__decision__Telepus_微信提醒：把聊天室_@_和待回答问题发到用户的微信__decision_c41e1310c463.md",
-      "sha256": "61f2cf2591422df69917d2c14dc3f37f06ece3d4e392f31cac7e2a61c0fd98e1",
-      "size": 33815
+      "sha256": "94919b96583019dcfc350f1e82e3823127be10d1d87fb66a96c55fe42d4b4a73",
+      "size": 33817
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261120__decision__Device_云资源的容量观测与_Colab_会话连接__decision_2b7707be0587.md",
@@ -15981,8 +15981,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "83c4a3ec644571cccfaa7de6b7ae88e65fa82dc9f6126f64df71ca40453359da",
-      "size": 12724
+      "sha256": "9ee34880492c3fbec4450d7641ce98506d90ab8d9134ccc878c740203d141f48",
+      "size": 12748
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",

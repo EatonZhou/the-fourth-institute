@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 61
+  number: 62
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-28T20:31:41Z"
+  updated_at: "2026-11-29T03:56:04Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -142,7 +142,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
 Prompt 注入策略 prompt_injection 决定 Portal 各类上下文的发送时机，prompt_context 保存业务指令与预置内容。capability_config 只保存 tools 与 skills 两组结构化选择，二者属于 execution_settings，由同一个设置 owner 管理；Harness 继续独立存于 harness_config，额度保留策略仍由调度 owner 管理。
 
-capability_config 的工具和 Skill 使用正式引用：`tools` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），挂载方式为 MCP 的工具同时给出选中的能力名称；原来的 `mcp` 分组并入 `tools`，旧配置一次性改写成现在的形式。`hatg_instruction` 对每个 Resident 始终提供，不出现在 capability_config 中。MCP 工具条目的 capabilities 字段省略或显式 [] 都表示不选择该工具的任何能力，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。配置不带 schema 版本标记；迁移与新消费者同批发布，运行时不保留旧形式兼容分支。设置修订号仍用于 CAS，配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
+capability_config 的工具和 Skill 使用正式引用：`tools` 分组的 `ref` 是 `tool` 资源的 ID（decision_68ec875f4384），接入方式为 MCP 的工具同时给出选中的能力名称；原来的 `mcp` 分组并入 `tools`，旧配置一次性改写成现在的形式。`hatg_instruction` 对每个 Resident 始终提供，不出现在 capability_config 中。MCP 工具条目的 capabilities 字段省略或显式 [] 都表示不选择该工具的任何能力，不能解释为全部工具。未知字段、重复/非法引用和错误类型拒绝；目录发现结果不自动扩大选择。配置不带 schema 版本标记；迁移与新消费者同批发布，运行时不保留旧形式兼容分支。设置修订号仍用于 CAS，配置记录期望范围，实际可用、已发送、已接受及调用结果分别记录，不把保存成功当作装配成功。
 
 hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Markdown 可以强调和说明其使用方式。Prompt 开关不隐含修改 Tools/MCP 选择，Skill 的选择不等于正文已读取，也不安装软件或授予资源权限。
 

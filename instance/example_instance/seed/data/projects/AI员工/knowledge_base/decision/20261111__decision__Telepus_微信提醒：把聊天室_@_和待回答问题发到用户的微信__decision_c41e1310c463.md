@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-11'
 version:
-  number: 31
+  number: 32
   created_at: "2026-11-11"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-29T03:49:07Z"
+  updated_at: "2026-11-29T03:56:05Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -242,7 +242,7 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 - `question_reminder.py` 以收件 User 身份读取 Mailbox 给出的可见对话与消息，保留稳定来源 ID 用于去重；通过统一问题组解析器读取消息内问题，内容仅在发送内存中使用。`weixin_format.notification_text` 展示问题标题、选项和批准事项。验证入口 `tests/cases/test_telepus_question_reminders.py` 覆盖三类问题、读取失败保留待发、内容不落库和真实 kernel 默认权限。
 - `weixin_http.py` 在线程内复用有界 HTTPS 长连接，逐请求带当前账户请求头；支持 HTTP 代理隧道，HTTPS 代理沿已有传输。失败丢弃连接，由原队列重试，不在传输层自动重放 POST。Web 重启关闭监听连接时，`instruction.owner_unavailable` 短暂退避并保留游标，持续失败后报告；SocietyService 或 Web 重启时正在进行的 `GetMailbox`、`WatchMailbox` 被切断，返回 500、结果未知（`instruction.failed`、`commit_state=unknown`），这两个读取没有副作用，按同一规则静默退避，连续第 4 次失败才报告；其他指令和权限错误不静默。诊断日志只写失败的指令名、错误码、retryable、commit_state、HTTP 状态和 details 的键名，不写错误消息、参数或正文。
 - `/notify` 命令放在微信呈现层，`/help` 的“命令”分组补上这一项。平台失败通知的推送判断在 `router_core.refresh_chat`，摘要在 `notifications.prepare`。
-- 两项设置工具由 telepus/tools.py 声明并执行，引用 portal:telepus.weixin_notifications_read、portal:telepus.weixin_notifications_update，与绑定工具共用目标 User 校验。
+- 两项设置工具由 telepus/tools.py 声明并执行，引用 builtin:telepus.weixin_notifications_read、builtin:telepus.weixin_notifications_update，与绑定工具共用目标 User 校验。
 - 两个开关加在 Watchboard 应用 `static/watchboard_applications/telepus.js` 的微信绑定行上，新文字加入 `translations/telepus.json`。
 
 ## 失败与恢复

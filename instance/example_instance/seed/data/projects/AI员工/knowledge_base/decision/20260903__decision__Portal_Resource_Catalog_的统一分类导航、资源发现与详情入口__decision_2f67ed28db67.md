@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 22
+  number: 24
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T16:56:37Z"
+  updated_at: "2026-11-29T03:56:19Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -133,7 +133,7 @@ Portal 顶部导航中的 Resource 区按资源类型分成几个页面：Knowle
 ### 工具
 
 - **工具目录由 `tool` 类型提供。** `/resource/tool` 使用 Resource Catalog 页面，以 `tool` 类型查询资源索引，保留搜索、重新加载、空列表和查询失败状态；工具不属于某个 Project，不显示项目筛选和语义检索入口。
-- **卡片显示**名称、说明摘要和一枚挂载方式小标签（Portal、MCP；没有挂载方式不显示）。点击或按 Enter、空格打开详情，详情由页内宿主显示，内容与操作见 decision_68ec875f4384。
+- **卡片显示**名称、说明摘要和一枚接入方式小标签（内置、MCP；没有接入方式不显示）。点击或按 Enter、空格打开详情，详情由页内宿主显示，内容与操作见 decision_68ec875f4384。
 - **页面工具栏提供“登记工具”入口**，提交调用 `RegisterResource`。Portal 自己提供的工具只读，用户登记的工具可编辑和删除。
 
 ## 组件职责与故障恢复
