@@ -94,7 +94,7 @@
   });
 
   const {
-    subagentTypeLabel, subagentRunTitle, subagentRunCard, subagentLiveHtml, patchSubagentLive,
+    subagentTypeLabel, subagentRunTitle, subagentRunCard, subagentLiveHtml, subagentLiveRuns, patchSubagentLive,
     subagentLiveById, rememberSubagentPlaces, revealFinishedSubagents, badgeTitleForSubagent,
     subagentFullResult, openSubagentDetail, subagentSlug, subagentResultMarkdown, SUBAGENT_STOP_REASONS,
   } = chatWorkspaceModule("PortalChatWorkspaceSubagents").createSubagents({
@@ -197,7 +197,7 @@
   } = chatWorkspaceModule("PortalChatWorkspaceResidentMessages").createResidentMessages({
     escapeHtml, footerTime, messageQuotable, messageRole, messageSubmenuHtml, nativeInteractionNames,
     outwardToResidents, parseForwardReference, PRE_PROVIDER_RUNTIME_PHASES, resourceChips,
-    RUNTIME_PHASE_STATUS, runtimeDetailsHtml, subagentRunCard, turnArtifactDisplay,
+    RUNTIME_PHASE_STATUS, runtimeDetailsHtml, subagentLiveHtml, subagentRunCard, turnArtifactDisplay,
   });
 
   const {
@@ -2271,6 +2271,27 @@
       const liveCard = target?.closest("[data-subagent-live]");
       if (!button && !(liveCard && !target.closest("a, button, summary, input, textarea"))) return;
       if (button?.disabled) return;
+      const request = liveCard?.closest("[data-family-request]");
+      if (request) {
+        if (button && button.dataset.subagentAction !== "detail") return;
+        const requestId = request.dataset.familyRequest;
+        const toolUseId = liveCard.dataset.subagentLive;
+        const statusForRequest = () => this.workspace.state.messages
+          .find(item => item.family_status?.request_message_id === requestId)?.family_status;
+        const residentId = statusForRequest()?.resident_id;
+        const scope = residentSessionScope(this.target());
+        const getLiveRun = () => {
+          if (!residentId || scope !== residentSessionScope(this.target())) return null;
+          const status = statusForRequest();
+          if (status?.resident_id !== residentId || status.state !== "running") return null;
+          return subagentLiveRuns(status.activities).find(run => run.tool_use_id === toolUseId) || null;
+        };
+        const run = getLiveRun();
+        if (!run) return;
+        event.preventDefault();
+        event.stopPropagation();
+        return openSubagentDetail({ residentId, run, live: true, getLiveRun });
+      }
       const resultCard = target?.closest("[data-subagent-run]");
       const run = liveCard
         ? subagentLiveById.get(liveCard.dataset.subagentLive)

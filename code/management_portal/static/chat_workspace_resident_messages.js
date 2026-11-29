@@ -8,7 +8,7 @@
     "escapeHtml", "footerTime", "messageQuotable", "messageRole", "messageSubmenuHtml",
     "nativeInteractionNames", "outwardToResidents", "parseForwardReference",
     "PRE_PROVIDER_RUNTIME_PHASES", "resourceChips", "RUNTIME_PHASE_STATUS", "runtimeDetailsHtml",
-    "subagentRunCard", "turnArtifactDisplay",
+    "subagentLiveHtml", "subagentRunCard", "turnArtifactDisplay",
   ]);
 
   // A Family facade Conversation reads like any Resident's (decision_44cf587c1721):
@@ -83,7 +83,7 @@
       escapeHtml, footerTime, messageQuotable, messageRole, messageSubmenuHtml,
       nativeInteractionNames, outwardToResidents, parseForwardReference,
       PRE_PROVIDER_RUNTIME_PHASES, resourceChips, RUNTIME_PHASE_STATUS, runtimeDetailsHtml,
-      subagentRunCard, turnArtifactDisplay,
+      subagentLiveHtml, subagentRunCard, turnArtifactDisplay,
     } = dependencies;
 
     function nativePlanLiveHtml(details, messages = []) {
@@ -345,7 +345,9 @@
       } else if (state === "running") {
         label = stopping ? `${member} · ${RUNTIME_PHASE_STATUS.stopping.label}` : phaseLabel ? `${member} · ${phaseLabel}` : `${member} 运行中`;
         actions = stopping ? "" : button("family-request-stop", "停止");
-        body = phaseLabel ? "" : runtimeDetailsHtml(Array.isArray(status.activities) ? status.activities : [], {
+        const activities = Array.isArray(status.activities) ? status.activities : [];
+        const subagents = stopping ? "" : subagentLiveHtml(activities, { readOnly: true });
+        body = phaseLabel ? "" : subagents + runtimeDetailsHtml(activities, {
           live: !stopping,
           formatTime: value => window.PortalUI?.formatDateTime?.(value, { style: "compact" }) || String(value || ""),
           assistantName: String(status.title || "成员"),

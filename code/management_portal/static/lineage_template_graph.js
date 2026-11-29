@@ -131,6 +131,7 @@
   // Toolbox/store previews use the editor's collections and topology layout,
   // without creating an interactive graph controller for every small card.
   function thumbnail(source) {
+    if(source.presentation)return recipeThumbnail(source);
     const body = collections(JSON.parse(JSON.stringify(source)));
     const slots = [...body.roles.filter(item => !['new', 'fork'].includes(item.from)), ...foundNodes(body)];
     const slotKeys = new Set(slots.map(item => item.key));
@@ -155,19 +156,45 @@
       const start = positions.get(wire.source), end = positions.get(wire.target);
       if (start && end) positions.set(wire.key, {x: (start.x + end.x) / 2, y: (start.y + end.y) / 2});
     }
-    return `<svg class="templateThumbnail" viewBox="${minX} ${minY} ${width} ${height}" aria-hidden="true">`
-      + wires.map(wire => {
-        const start = positions.get(wire.source), end = positions.get(wire.target);
-        return start && end ? `<path class="templateThumbnailWire" d="M${start.x} ${start.y}L${end.x} ${end.y}"/>` : '';
-      }).join('')
-      + nodes.map(item => {
-        const {x, y} = positions.get(item.key);
-        const slot = slotKeys.has(item.key);
-        const role = body.roles.includes(item) || item.kind === 'resident';
-        const shape = role ? `<circle cx="${x}" cy="${y}" r="5"/>`
-          : `<rect x="${x - 6}" y="${y - 4}" width="12" height="8" rx="${item.kind === 'event_source' ? 4 : 1}"/>`;
-        return `<g class="templateThumbnailNode${slot ? ' is-slot' : ''}" data-template-slot="${slot}"><title>${esc(item.title || item.key)}</title>${shape}</g>`;
-      }).join('') + '</svg>';
+    return thumbnailSvg(nodes.map(item=>({id:item.key,title:item.title,kind:item.kind,
+      resident:body.roles.includes(item)||item.kind==='resident',slot:slotKeys.has(item.key)})),
+      wires,positions,`${minX} ${minY} ${width} ${height}`);
+  }
+
+  function thumbnailSvg(nodes,wires,positions,viewBox) {
+    const lines=wires.map(wire=>{
+      const start=positions.get(wire.source),end=positions.get(wire.target);
+      return start&&end ? `<path class="templateThumbnailWire" d="M${start.x} ${start.y}L${end.x} ${end.y}"/>` : '';
+    }).join('');
+    const marks=nodes.map(node=>{
+      const {x,y}=positions.get(node.id);
+      const shape=node.resident ? `<circle cx="${x}" cy="${y}" r="5"/>`
+        : `<rect x="${x-6}" y="${y-4}" width="12" height="8" rx="${node.kind==='event_source'?4:1}"/>`;
+      return `<g class="templateThumbnailNode${node.slot?' is-slot':''}" data-template-slot="${node.slot}"><title>${esc(node.title || node.id)}</title>${shape}</g>`;
+    }).join('');
+    return `<svg class="templateThumbnail" viewBox="${viewBox}" aria-hidden="true">${lines}${marks}</svg>`;
+  }
+
+  function recipeThumbnail(body) {
+    const graph=project(body);
+    const folded=['role','organization'].includes(body.presentation.level);
+    const layout=arrangeGraph(graph,body.presentation,folded);
+    const points=[...layout.values()].map(toPixels);
+    if(!points.length)return thumbnailSvg([],[],new Map(),'0 0 100 84');
+    const xs=points.map(point=>point.x),ys=points.map(point=>point.y);
+    const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+    const scale=Math.min(78/Math.max(1,right-left),62/Math.max(1,bottom-top));
+    const positions=new Map([...layout].map(([id,p])=>{
+      const {x,y}=toPixels(p);
+      return [id,{x:50+(x-(left+right)/2)*scale,y:42+(y-(top+bottom)/2)*scale}];
+    }));
+    const wires=new Map();
+    for(const edge of graph.edges){
+      const pair=JSON.stringify([edge.source,edge.target].sort());
+      wires.set(pair,edge);
+    }
+    return thumbnailSvg(graph.nodes.map(node=>({id:node.id,title:node.title,kind:node.kind,
+      resident:node.kind==='agent',slot:!!node._template_binding})),[...wires.values()],positions,'0 0 100 84');
   }
 
   function componentDetail(component) {
@@ -446,6 +473,21 @@
         position((side?1:-1)*224,(i-(column.length-1)/2)*172))));
     }
     return positions;
+  }
+
+  function arrangeGraph(graph,presentation,folded) {
+    const compact=folded && collapsedRolePositions(graph,presentation);
+    if(compact)return compact;
+    const result=window.PortalHatgGraph.computeBranchAwareLayout(graph.nodes,graph.edges,{
+      horizontalGap:folded?17.5:24,verticalGap:folded?19:22,
+      nodeWidth:folded?13:17,nodeHeight:14,feedbackEdgeTypes:['watch','target'],componentGap:folded?19:24
+    });
+    const chain=presentation?.main_chain?.filter(key=>result.has(key));
+    if(chain?.length){
+      chain.forEach((key,index)=>result.set(key,{x:12+index*24,y:50}));
+      graph.nodes.filter(node=>!chain.includes(node.id)).forEach((node,index)=>result.set(node.id,{x:36+index*25,y:82}));
+    }
+    return result;
   }
 
   function dutyColumns(nodes, edges) {
@@ -809,18 +851,7 @@
     }
     function arrangedPositions(){
       if(dutyLayout) return new Map([...dutyLayout.positions].map(([id,p])=>[id,toWorld(p)]));
-      const presentation=body().presentation;
-      const folded=isFoldedRecipe();
-      const rolePositions=folded && collapsedRolePositions(current,presentation);
-      if(rolePositions)return rolePositions;
-      const result=window.PortalHatgGraph.computeBranchAwareLayout(current.nodes,current.edges,{
-        horizontalGap:folded?17.5:24,verticalGap:folded?19:22,
-        nodeWidth:folded?13:17,nodeHeight:14,feedbackEdgeTypes:['watch','target'],componentGap:folded?19:24
-      });
-      const chain=body().presentation?.main_chain?.filter(key=>current.nodes.some(node=>node.id===key));
-      if(chain?.length){chain.forEach((key,index)=>result.set(key,{x:12+index*24,y:50}));
-        const others=current.nodes.filter(node=>!chain.includes(node.id));others.forEach((node,index)=>result.set(node.id,{x:36+index*25,y:82}));}
-      return result;
+      return arrangeGraph(current,body().presentation,isFoldedRecipe());
     }
     function moveEnd(moved){
       if(!readOnly){change(keepPlaces);return;}

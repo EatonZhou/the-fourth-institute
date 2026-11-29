@@ -30,7 +30,9 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   const tile=id=>root.locator(`[data-workshop-library] [data-template-id="${id}"]`);
   await tile(routerId).dblclick();await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>confirmations),1);assert.equal(await info.isVisible(),false);assert.equal(await page.evaluate(()=>workshop.template().kind),'structure');
   await page.evaluate(()=>PortalUI.confirm=confirmOriginal);await root.locator('[data-workshop-history="undo"]').click();
-  await tile(routerId).dblclick();await info.waitFor({state:'visible'});assert.equal(await page.evaluate(()=>workshop.template().template_id),routerId);assert.equal(await page.evaluate(()=>calls.filter(c=>c.instruction==='GetTemplate'&&c.args.template_id===router.template_id).length),1);await closeInfo();
+  const routerReads=()=>page.evaluate(()=>calls.filter(c=>c.instruction==='GetTemplate'&&c.args.template_id===router.template_id).length);
+  const readsBeforeOpen=await routerReads(); // The toolbox has already read the thumbnail projection.
+  await tile(routerId).dblclick();await info.waitFor({state:'visible'});assert.equal(await page.evaluate(()=>workshop.template().template_id),routerId);assert.equal((await routerReads())-readsBeforeOpen,1);await closeInfo();
   const node=key=>root.locator(`.hatgNode[data-node-id="${key}_resident"]`);
   await node('router').hover();await summary.waitFor({state:'visible'});assert.deepEqual(await summary.locator('li').allTextContents(),['门面收到消息后，将消息路由到最合适的成员处']);await summary.hover();assert.equal(await summary.isVisible(),true);assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await summary.locator('[data-summary-menu]').click();await menu.waitFor({state:'visible'});await menu.locator('.residentMenuDuty summary').click();await menu.locator('[data-template-duty][data-duty-field="title"]').fill('收到原请求后，为当前任务选择合适的成员');await menu.locator('[data-menu-close]').click();

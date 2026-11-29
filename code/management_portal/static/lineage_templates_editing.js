@@ -24,7 +24,7 @@
     } = dependencies;
 
     function newTemplate() {
-      if (!editorHost) return openWorkshop();
+      if (!editorHost) return openWorkshop('',true);
       const metadata = templatesState.kinds.find(item => item.key === 'structure');
       return edit({kind: 'structure', category: 'structure', title: t('新职责模板'), description: '',
         targets: ['canvas'], parameters: [],
@@ -38,9 +38,9 @@
       if (!templatesState.disposed) edit(result.template);
     }
 
-    function openWorkshop(id = '') {
+    function openWorkshop(id = '', newDraft = false) {
       if (!onOpenWorkshop) throw new Error(t('当前工作台无法打开模板工坊'));
-      return Promise.resolve(onOpenWorkshop({kind:'workshop',template_id:id,newDraft:!id,lineage_id:getContext?.().lineage_id || ''}));
+      return Promise.resolve(onOpenWorkshop({kind:'workshop',template_id:id,newDraft,lineage_id:getContext?.().lineage_id || ''}));
     }
 
     // edit opens the template editor on a copy of a template. Its parts:
@@ -163,7 +163,7 @@
     }
 
     return {
-      newTemplate, openEditor, edit, saveSelection,
+      newTemplate, openWorkshop, openEditor, edit, saveSelection,
     };
   }
 

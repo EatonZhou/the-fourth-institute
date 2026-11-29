@@ -35,18 +35,21 @@
     }
     async function selectTemplate(id) {
       if (runtime?.view.working) return;
-      if (id === runtime?.draft.template_id && !previewItem) return true;
+      if (id && id === runtime?.draft.template_id && !previewItem) return true;
       const serial = ++navigation;
       if (dirty() && !await window.PortalUI.confirm({title:t('切换模板？'), message:t('当前模板有未保存的修改，切换后将放弃这些修改。'), confirmLabel:t('放弃修改并切换'), cancelLabel:t('继续编辑')})) return;
       if (serial !== navigation || abort.signal.aborted) return;
       try {
         const previousVersion = editVersion;
-        const result = await execute('GetTemplate',{template_id:id});
+        const template = id ? (await execute('GetTemplate',{template_id:id})).template : null;
         if (serial !== navigation || abort.signal.aborted) return;
         if (editVersion !== previousVersion || runtime?.view.working) return;
-        templateId = result.template.template_id; storeId = ''; previewItem = null; removed = false;
-        documentRevision += 1; error(null); templates.edit(result.template);
-        onOpened?.(result.template);
+        templateId = template?.template_id || ''; storeId = ''; previewItem = null; removed = false;
+        documentRevision += 1; error(null);
+        if(template)templates.edit(template);
+        else templates.newTemplate();
+        onOpened?.(runtime.draft);
+        if(!template)form.querySelector('[data-meta="title"]').focus({preventScroll:true});
         return true;
       } catch (exception) { if (serial === navigation) error(exception); }
     }
@@ -113,6 +116,7 @@
         const previous = form;
         form = previous.cloneNode(false); previous.replaceWith(form);
         form.innerHTML = `<header class="workshopBar">
+          <button type="button" class="portalButton is-primary is-compact" data-workshop-new>${esc(t('新建'))}</button>
           <input data-meta="title" aria-label="${esc(t('模板标题'))}" value="${esc(source.title)}" required>
           <button type="button" class="portalButton is-compact" data-workshop-info>${esc(t('模板信息'))}</button>
           <button type="button" class="portalButton is-icon" data-workshop-store data-portal-icon="archive" aria-label="${esc(t('模板商店'))}" title="${esc(t('模板商店'))}"></button>
@@ -127,11 +131,13 @@
           async busy(work) {
             if (view.working) return;
             view.working = true; error(null);
+            const newButton = view.root.querySelector('[data-workshop-new]'); newButton.disabled = true;
             view.root.querySelectorAll('[data-workshop-history]').forEach(button=>{button.disabled=true;});
             const buttons = [...view.footer.querySelectorAll('button')]; buttons.forEach(button => { button.disabled = true; });
             try { return await work(); } catch (exception) { error(exception); }
             finally {
               view.working = false; buttons.forEach(button => { button.disabled = false; });
+              newButton.disabled = false;
               const saveButton = view.root.querySelector('[data-workshop-save]');
               if (saveButton && runtime) saveButton.disabled = !saveAllowed();
               const state = history.state();
@@ -208,6 +214,7 @@
       applyTemplate:insertTemplate,
     });
     listen(root, 'click', async event => {
+      if (event.target.closest('[data-workshop-new]')) {await openTemplate('');return;}
       if (event.target.closest('[data-workshop-info]')) runtime.view.openInfo();
       if (event.target.closest('[data-workshop-store]')) {
         window.PortalTemplateStore.open({request:execute,lineageId,onOpenWorkshop:resource => onOpenWorkshop?.(resource)});

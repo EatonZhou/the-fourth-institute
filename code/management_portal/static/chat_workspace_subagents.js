@@ -264,7 +264,7 @@
         : window.PortalI18n.html`<span class="subagentLiveSay">说</span><span class="subagentLiveText">${escapeHtml(step.text || "")}</span>`;
     }
 
-    function subagentLiveCardHtml(run) {
+    function subagentLiveCardHtml(run, readOnly) {
       const steps = Array.isArray(run.steps) ? run.steps : [];
       const now = steps.length ? steps[steps.length - 1] : null;
       const trail = steps.slice(Math.max(0, steps.length - 1 - SUBAGENT_LIVE_TRAIL), Math.max(0, steps.length - 1));
@@ -293,19 +293,20 @@
         window.PortalI18n.html`<span>${total ? window.PortalI18n.text`第 ${total} 步` : window.PortalI18n.t("等待第一步")}${tokens ? ` · ${escapeHtml(tokens)}` : ""}${fileCount ? window.PortalI18n.text` · 改了 ${fileCount} 个文件` : ""}</span>${run.model ? window.PortalI18n.html`<span>${escapeHtml(run.model)}</span>` : ""}`);
       // Stop shows where the Provider stops one run and the reader may stop the
       // turn, steering where the reader may send (the Chat root says which).
-      const actions = subagentLivePart("actions", 0, "div", "subagentLiveActions", window.PortalI18n.html`<button type="button" class="subagentLiveAction" data-subagent-action="detail" title="打开这个子 agent 的任务、完整步骤和用量">详情</button><button type="button" class="subagentLiveAction" data-subagent-action="steer" title="在输入框写给父 Resident 的纠偏，发送后立即进入当前这一轮">纠偏</button><button type="button" class="subagentLiveAction" data-subagent-action="stop" title="只停止这个子 agent，父 Resident 的这一轮继续">停止</button>`);
-      return window.PortalI18n.html`<section class="subagentLiveCard" data-subagent-live="${escapeHtml(run.tool_use_id)}"${age < 2 ? " data-fresh" : ""} style="--subagent-age: ${age.toFixed(2)}" aria-label="${escapeHtml(window.PortalI18n.text`子 agent${subagentTypeLabel(run.agent_type) ? ` ${subagentTypeLabel(run.agent_type)}` : ""} 正在运行：${run.description || ""}`)}">${head}${nowPart}${trailPart}${foot}${actions}</section>`;
+      const controls = readOnly ? "" : window.PortalI18n.html`<button type="button" class="subagentLiveAction" data-subagent-action="steer" title="在输入框写给父 Resident 的纠偏，发送后立即进入当前这一轮">纠偏</button><button type="button" class="subagentLiveAction" data-subagent-action="stop" title="只停止这个子 agent，父 Resident 的这一轮继续">停止</button>`;
+      const actions = subagentLivePart("actions", readOnly, "div", "subagentLiveActions", window.PortalI18n.html`<button type="button" class="subagentLiveAction" data-subagent-action="detail" title="打开这个子 agent 的任务、完整步骤和用量">详情</button>${controls}`);
+      return window.PortalI18n.html`<section class="subagentLiveCard" data-subagent-live="${escapeHtml(run.tool_use_id)}"${readOnly ? " data-subagent-request-scoped" : ""}${age < 2 ? " data-fresh" : ""} style="--subagent-age: ${age.toFixed(2)}" aria-label="${escapeHtml(window.PortalI18n.text`子 agent${subagentTypeLabel(run.agent_type) ? ` ${subagentTypeLabel(run.agent_type)}` : ""} 正在运行：${run.description || ""}`)}">${head}${nowPart}${trailPart}${foot}${actions}</section>`;
     }
 
-    function subagentLiveHtml(details) {
+    function subagentLiveHtml(details, { readOnly = false } = {}) {
       const runs = subagentLiveRuns(details);
       if (!runs.length) return "";
-      runs.forEach(run => subagentLiveById.set(run.tool_use_id, run));
+      if (!readOnly) runs.forEach(run => subagentLiveById.set(run.tool_use_id, run));
       startSubagentClocks();
       const head = runs.length > 1
         ? subagentLivePart("group", runs.length, "div", "subagentLiveGroupHead", window.PortalI18n.html`<span class="subagentLivePulse" aria-hidden="true"></span>${runs.length} 个子 agent 正在并行工作`)
         : "";
-      return window.PortalI18n.html`<div class="subagentLiveGroup" data-message-key="__subagents__" data-count="${runs.length}" role="status" aria-live="polite">${head}<div class="subagentLiveGrid">${runs.map(subagentLiveCardHtml).join("")}</div></div>`;
+      return window.PortalI18n.html`<div class="subagentLiveGroup"${readOnly ? "" : ' data-message-key="__subagents__"'} data-count="${runs.length}" role="status" aria-live="polite">${head}<div class="subagentLiveGrid">${runs.map(run => subagentLiveCardHtml(run, readOnly)).join("")}</div></div>`;
     }
 
     // Running subagents by their card's tool_use_id, as the Chat last drew
@@ -324,7 +325,7 @@
     }
 
     function rememberSubagentPlaces(root) {
-      root?.querySelectorAll?.(".subagentLiveCard[data-subagent-live]").forEach(card => {
+      root?.querySelectorAll?.(".subagentLiveCard[data-subagent-live]:not([data-subagent-request-scoped])").forEach(card => {
         const rect = card.getBoundingClientRect();
         if (rect.width && rect.height) subagentLivePlaces.set(card.dataset.subagentLive, { rect, at: Date.now() });
       });
@@ -340,7 +341,7 @@
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       latest.forEach((card, id) => {
         const place = subagentLivePlaces.get(id);
-        if (!id || !place || root.querySelector(`[data-subagent-live="${CSS.escape(id)}"]`)) return;
+        if (!id || !place || root.querySelector(`[data-subagent-live="${CSS.escape(id)}"]:not([data-subagent-request-scoped])`)) return;
         subagentLivePlaces.delete(id);
         const run = subagentLiveById.get(id) || {};
         subagentLiveById.delete(id);
@@ -484,7 +485,11 @@
       let timer = 0;
       let stopped = false;
       let signature = "";
-      const isLive = () => options.live === true && !!document.querySelector(`[data-subagent-live="${CSS.escape(id)}"]`);
+      const getLiveRun = options.getLiveRun || (() =>
+        document.querySelector(`[data-subagent-live="${CSS.escape(id)}"]:not([data-subagent-request-scoped])`)
+          ? subagentLiveById.get(id) || {} : null);
+      const liveRun = () => options.live === true ? getLiveRun() : null;
+      const isLive = () => Boolean(liveRun());
       const openPreview = request => {
         runtime.dialog.close();
         return requestWorkspacePreview(request);
@@ -495,8 +500,9 @@
         bindLinkPreview(root, { onLinkPreview: openPreview });
       };
       const renderRun = () => {
-        const live = isLive();
-        if (live) run = { ...run, ...(subagentLiveById.get(id) || {}) };
+        const current = liveRun();
+        const live = Boolean(current);
+        if (live) run = { ...run, ...current };
         const prompt = String(run.prompt || steps.find(step => step.kind === "input")?.text || "").trim();
         const next = JSON.stringify([live, run.status, run.description, run.agent_type, run.model, run.usage, run.files, run.result, prompt, run.finished_at]);
         if (next === signature) return;
@@ -610,7 +616,7 @@
     }
 
     return Object.freeze({
-      subagentTypeLabel, subagentRunTitle, subagentRunCard, subagentLiveHtml, patchSubagentLive,
+      subagentTypeLabel, subagentRunTitle, subagentRunCard, subagentLiveHtml, subagentLiveRuns, patchSubagentLive,
       subagentLiveById, rememberSubagentPlaces, revealFinishedSubagents, badgeTitleForSubagent,
       subagentFullResult, openSubagentDetail, subagentSlug, subagentResultMarkdown,
       SUBAGENT_STOP_REASONS,

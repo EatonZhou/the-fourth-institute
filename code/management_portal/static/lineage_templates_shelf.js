@@ -13,33 +13,47 @@
     return GROUPS.find(group => group.kinds.includes(kind))?.key || 'errands';
   };
   const storeGroupFor = item => ({duties:'duty',roles:'role',organizations:'organization',errands:'task'})[groupFor(item)];
-  const GLYPHS = Object.freeze({
-    prompt: '<path d="M24 20h52v32H48L32 66V52h-8z"/>',
-    familize: '<circle cx="50" cy="26" r="9"/><circle cx="28" cy="60" r="9"/><circle cx="72" cy="60" r="9"/><path d="M50 35v10H28v6m22-6h22v6"/>',
-    explore: '<circle cx="44" cy="36" r="18"/><path d="m57 49 20 20M44 26v20M34 36h20"/>',
-    script: '<path d="m34 22-20 20 20 20m32-40 20 20-20 20M57 16 43 68"/>',
-    role: '<circle cx="50" cy="24" r="10"/><path d="M32 51v-6a18 18 0 0 1 36 0v6M20 60h20v14H20zM60 60h20v14H60zM40 67h20M50 51v16"/>',
+  const RECIPE_KINDS = new Set(['familize','family_duty','role']);
+  const ERRAND_SKETCHES = Object.freeze({
+    prompt: '<path class="templateThumbnailNode" d="M24 22h52v30H49L34 64V52H24z"/><path class="templateThumbnailWire" d="M34 33h32m-32 9h22"/>',
+    explore: '<circle class="templateThumbnailNode" cx="44" cy="36" r="17"/><path class="templateThumbnailWire" d="m56 48 18 18m-30-37v14m-7-7h14"/>',
+    script: '<rect class="templateThumbnailNode" x="23" y="22" width="54" height="40" rx="3"/><path class="templateThumbnailWire" d="m42 33-9 9 9 9m16-18 9 9-9 9m-4-21-8 24"/>',
   });
   const DEPENDENCIES = Object.freeze([
     'MIME', 'apply', 'canvas', 'config', 'esc', 'getContext', 'openEditor', 'request',
     'resolveTarget', 'shelf', 't', 'targetLabels', 'templatesState', 'toast', 'promptText',
   ]);
   const OPTIONAL = Object.freeze(['canvas', 'getContext', 'request', 'resolveTarget', 'shelf', 'toast']);
-  function thumbnail(item) {
-    if(item.kind==='role' || item.kind==='family_duty' || item.kind==='explore'){
-      const icons={router:'branch',steward:'shield-check',family_duty:'history',idea:'star',plan:'list'};
-      const icon=icons[item.body?.role_key || item.body?.seed_type || item.kind] || 'component';
-      return `<span class="templateThumbnail templateModuleGlyph" aria-hidden="true">${window.PortalUIPrimitives.iconHtml(icon)}</span>`;
+  function thumbnail(item, body) {
+    if(item.kind==='structure')return window.LineageTemplateGraph.thumbnail(item.body || {});
+    if(RECIPE_KINDS.has(item.kind)){
+      const projection=body || item.editor?.graph?.body;
+      if(projection)return window.LineageTemplateGraph.thumbnail(projection);
     }
-    return item.kind === 'structure' ? window.LineageTemplateGraph.thumbnail(item.body || {})
-      : `<svg class="templateThumbnail templateModuleGlyph" viewBox="0 0 100 84" aria-hidden="true">${GLYPHS[item.kind] || GLYPHS.script}</svg>`;
+    return `<svg class="templateThumbnail" viewBox="0 0 100 84" aria-hidden="true">${ERRAND_SKETCHES[item.kind] || ''}</svg>`;
   }
   // One catalog per browser surface: every shelf observes the same revision,
   // identity transition and mutation refresh, while retaining its own actions.
   const subscribers = new Set();
+  const projections = new Map();
   let dragSession=null;
   let catalog = {templates:[], kinds:[]}, pending = null, epoch = 0, catalogAbort = null;
   const catalogUser = () => window.PortalIdentity?.username() || '';
+  const bodyOf = item => item.kind==='structure' ? item.body : projections.get(item.template_id)?.body;
+  function readProjection(item,request) {
+    const id=item.template_id;
+    if(projections.has(id))return projections.get(id).promise;
+    const entry={body:null};
+    entry.promise=request('GetTemplate',{template_id:id}).then(result=>{
+      entry.body=result.template.editor?.graph?.body || null;
+      return entry.body;
+    }).catch(error=>{
+      if(projections.get(id)===entry)projections.delete(id);
+      throw error;
+    });
+    projections.set(id,entry);
+    return entry.promise;
+  }
   function publishCatalog() { subscribers.forEach(subscriber => subscriber.receive(catalog)); }
   function refreshCatalog() {
     if (pending) return pending;
@@ -48,7 +62,12 @@
     const owner = epoch, user = catalogUser();
     const task = reader.request('ListTemplates', {}).then(result => {
       if (epoch !== owner || catalogUser() !== user) return;
-      catalog = {templates:result.templates || [], kinds:result.kinds || []}; publishCatalog();
+      const items=result.templates || [];
+      const revisions=new Map(catalog.templates.map(item=>[item.template_id,item.version]));
+      if(items.length!==revisions.size || items.some(item=>!revisions.has(item.template_id)||revisions.get(item.template_id)!==item.version)){
+        projections.clear();
+      }
+      catalog = {templates:items, kinds:result.kinds || []}; publishCatalog();
     }).finally(() => { if (pending === task) pending = null; });
     pending = task; return task;
   }
@@ -58,14 +77,14 @@
       catalogAbort = new AbortController();
       const refresh = () => { void refreshCatalog().catch(error => subscribers.forEach(item => item.report(error))); };
       window.addEventListener('focus',refresh,{signal:catalogAbort.signal});
-      window.addEventListener('portal:templates-changed',() => { epoch++; pending = null; refresh(); },{signal:catalogAbort.signal});
+      window.addEventListener('portal:templates-changed',() => { epoch++; pending = null; projections.clear(); refresh(); },{signal:catalogAbort.signal});
       window.addEventListener('portal:identity-changed',() => {
-        epoch++; pending = null; catalog = {templates:[],kinds:[]}; publishCatalog(); refresh();
+        epoch++; pending = null; projections.clear(); catalog = {templates:[],kinds:[]}; publishCatalog(); refresh();
       },{signal:catalogAbort.signal});
     }
     return () => {
       subscribers.delete(subscriber);
-      if (!subscribers.size) { catalogAbort.abort(); catalogAbort = null; epoch++; pending = null; catalog = {templates:[],kinds:[]}; }
+      if (!subscribers.size) { catalogAbort.abort(); catalogAbort = null; epoch++; pending = null; projections.clear(); catalog = {templates:[],kinds:[]}; }
     };
   }
   function createShelf(dependencies) {
@@ -74,8 +93,7 @@
     const {MIME, apply, canvas, config, esc, getContext, openEditor, request, resolveTarget,
       shelf, t, targetLabels, templatesState, toast, promptText} = dependencies;
     let dragged = '', picked = null, pickupTimer = null;
-    let preview=null, previewId='', lastPointer=null, projectionEpoch=0;
-    const projections=new Map();
+    let preview=null, previewId='', pendingPreviewId='', lastPointer=null, projectionEpoch=0;
     const collapsed = new Set();
     const username = () => window.PortalIdentity?.username() || '';
     const abort = new AbortController();
@@ -105,11 +123,19 @@
           data-portal-tooltip-placement="right"
           aria-current="${item.template_id === config.selectedTemplate?.()}"
           data-portal-tooltip="${esc([t(item.title),t(item.description)].filter(Boolean).join(' — '))}">
-          ${thumbnail(item)}<span class="templateTileTitle">${esc(t(item.title))}</span></button>${item.store_status?.has_update ? `<button type="button" class="templateUpdateBadge portalButton is-compact" data-store-update="${esc(item.template_id)}" aria-label="${esc(t('有更新'))}">${esc(config.iconOnly ? '↑' : t('有更新'))}</button>` : ''}</div>`).join('');
+          ${thumbnail(item,bodyOf(item))}<span class="templateTileTitle">${esc(t(item.title))}</span></button>${item.store_status?.has_update ? `<button type="button" class="templateUpdateBadge portalButton is-compact" data-store-update="${esc(item.template_id)}" aria-label="${esc(t('有更新'))}">${esc(config.iconOnly ? '↑' : t('有更新'))}</button>` : ''}</div>`).join('');
         return `<section class="templateToolboxGroup" data-toolbox-group="${group.key}"><h4>${config.collapsible ? `<button type="button" class="portalButton is-quiet is-compact" data-toolbox-collapse="${group.key}" aria-expanded="${!collapsed.has(group.key)}"><span data-portal-icon="chevron-${collapsed.has(group.key) ? 'right' : 'down'}" aria-hidden="true"></span>${esc(t(group.label))}</button>` : esc(t(group.label))}</h4>${
           rows.length ? `<div class="templateToolboxCards" ${collapsed.has(group.key) ? 'hidden' : ''}>${cards}</div>`
             : config.iconOnly ? '' : `<p class="templateEmpty">${esc(t(group.key === 'roles' ? '还没有角色模板' : '暂无模板'))}</p>`}</section>`;
       }).join('');
+      for(const item of visible.filter(item=>RECIPE_KINDS.has(item.kind) && !bodyOf(item))){
+        const placeholder=shelf.querySelector(`[data-template-id="${CSS.escape(item.template_id)}"] .templateThumbnail`);
+        const owner=epoch;
+        // Replace only the picture: card focus, selection and drag targets stay put.
+        void readProjection(item,request).then(body=>{
+          if(body && owner===epoch && placeholder?.isConnected)placeholder.outerHTML=thumbnail(item,body);
+        }).catch(()=>{}); // The title and the card action are still available.
+      }
     }
     function load() {
       return refreshCatalog();
@@ -130,11 +156,10 @@
       canvas?.classList.remove('templateDropAllowed', 'templateDropForbidden');
       highlightDropTarget(null);
     }
-    function clearPreview() {preview?.destroy();preview=null;previewId='';lastPointer=null;}
+    function clearPreview() {preview?.destroy();preview=null;previewId='';pendingPreviewId='';lastPointer=null;}
     function cancelPlacement() {
       if(dragSession?.owner===shelf)dragSession.cancelled=true;
       clearTimeout(pickupTimer); pickupTimer = null; picked = null; dragged='';
-      for(const [key,value] of projections)if(value===null)projections.delete(key);
       projectionEpoch++;clearPreview();
       ghost.hidden = true; canvas?.classList.remove('templatePicking'); clearDrop();
     }
@@ -146,14 +171,13 @@
     }
     function showTarget(event, item) {
       lastPointer={clientX:event.clientX,clientY:event.clientY,target:event.target};
-      let body=item.kind==='structure' ? item.body : projections.get(item.template_id);
-      if(!body && ['familize','family_duty','role'].includes(item.kind) && !projections.has(item.template_id)) {
-        projections.set(item.template_id,null);
+      const body=bodyOf(item);
+      if(!body && RECIPE_KINDS.has(item.kind) && pendingPreviewId!==item.template_id) {
+        pendingPreviewId=item.template_id;
         const epoch=projectionEpoch,user=username(),lineageId=getContext().lineage_id;
-        void request('GetTemplate',{template_id:item.template_id}).then(result=>{
-          if(epoch!==projectionEpoch||user!==username()||lineageId!==getContext().lineage_id)return;
-          projections.set(item.template_id,result.template.editor?.graph?.body || false);
-          if(lastPointer)showTarget(lastPointer,item);
+        void readProjection(item,request).then(graph=>{
+          if(epoch!==projectionEpoch||user!==username()||lineageId!==getContext().lineage_id||pendingPreviewId!==item.template_id)return;
+          if(graph && lastPointer)showTarget(lastPointer,item);
         }).catch(error=>{if(epoch===projectionEpoch)report(error);});
       }
       const view=config.placementView?.();
@@ -181,7 +205,7 @@
       if (!item || templatesState.disposed) return;
       cancelPlacement();
       picked = {id, lineageId: getContext().lineage_id, user: username()};
-      ghost.innerHTML = thumbnail(item); ghost.hidden = Boolean(config.placementView && item.kind !== 'prompt');
+      ghost.innerHTML = thumbnail(item,bodyOf(item)); ghost.hidden = Boolean(config.placementView && item.kind !== 'prompt');
       ghost.style.left = `${event.clientX || 20}px`; ghost.style.top = `${event.clientY || 20}px`;
       canvas.classList.add('templatePicking');
       shelf.dispatchEvent(new CustomEvent('portal:template-picked', {bubbles: true}));
@@ -193,7 +217,6 @@
     const unsubscribe = subscribeCatalog({request,report,receive(value) {
       if (templatesState.disposed) return;
       dragged = ''; cancelPlacement();
-      projections.clear();
       templatesState.templates = value.templates; templatesState.kinds = value.kinds;
       render(); config.onChange?.(value.templates);
     }});
