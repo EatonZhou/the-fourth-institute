@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-14'
 version:
-  number: 64
+  number: 65
   created_at: "2026-07-14"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T05:49:13Z"
+  updated_at: "2026-11-29T06:06:57Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -153,7 +153,7 @@ Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 
 
 ### 发布与目录
 
-`tfi_dev.py publish` 提交 Dev、快进 Release 并从 Release 推送 main，然后为所选实例排队激活任务。激活根据文件所属组件与运行进程的导入记录确定重载范围，依次处理 resource、execution、society、tool、worker、web、dev-web、gateway。回执记录 ok、components 和 health.dev/release/public；推送成功不替代激活成功。
+`tfi_dev.py publish` 提交 Dev、快进 Release 并从 Release 推送 main，然后为所选实例排队激活任务。激活根据文件所属组件与运行进程的导入记录确定重载范围，依次处理 resource、execution、society、worker、web、dev-web、gateway。回执记录 ok、components 和 health.dev/release/public；推送成功不替代激活成功。
 
 实例根保存 instance.json、site.json、secrets、database、cache、runtime 与默认 data 区域。Web 的 socket、RPC 签名密钥与重启锁在 `runtime/deployments/<部署>/`；Release 的 generation.env 在 `runtime/deployments/release/`。运行操作与激活回执在 runtime；业务上传在 uploads 区域，Provider 会话状态在 provider-state 区域。配置不再拆分到 config/。
 

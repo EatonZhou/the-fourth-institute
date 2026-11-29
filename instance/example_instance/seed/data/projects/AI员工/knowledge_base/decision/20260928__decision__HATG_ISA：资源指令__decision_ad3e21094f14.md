@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 73
+  number: 74
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T05:49:13Z"
+  updated_at: "2026-11-29T06:06:58Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -66,7 +66,6 @@ links:
 | `GetDirectoryCleanup` | 否 | 读取对象的目录文件清理进度 | 固定槽免检；领域只向原操作调用者或有对象读取权限的调用者返回清理记录 |
 | `UpdateResource` | 是 | 修改资源的正文或元数据 | 对 `resource_id` 有 @contributor |
 | `UnregisterResource` | 是 | 撤销资源登记 | 对 `resource_id` 有 @admin |
-| `ProbeTool` | 是 | 检测一个 MCP 工具并刷新它的发现快照；`owner` 为 `tool`，由 ToolService 执行（decision_21c09c81ae3e） | 对 `tool_id` 有 @contributor |
 | `CreateKnowledgeFile` | 是 | 在知识条目的附件目录内新增文本文件 | 对 `resource_id` 有 @contributor |
 | `UpdateKnowledgeFileName` | 是 | 重命名知识条目的 Markdown 主文件 | 对 `resource_id` 有 @contributor |
 | `MoveKnowledgeItems` | 是 | 把一批知识条目和 Skill 迁入目标 Project | 对 `project_id` 有 @contributor；源条目另核 |
