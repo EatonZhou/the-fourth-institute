@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 9
+  number: 10
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-19T15:10:49Z"
+  updated_at: "2026-11-29T03:49:13Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -67,8 +67,8 @@ Dev 和 Release 两个实例各运行一个 Web 进程：`python -m management_p
 | --- | --- | --- | --- |
 | `/api/events` | GET | 异步 | 浏览器变化事件流（SSE） |
 | `/api/instructions/execute` | POST | 异步 | HATG ISA 指令的 HTTP 入口；普通指令返回一次 JSON，流式指令返回 SSE（decision_898b8911a2ff） |
-| `/api/application-tools` | GET | 异步 | 返回调用者可用的应用工具声明 |
-| `/api/application-tools/execute` | POST | 异步 | 认证并分派应用工具调用，返回应用工具结果信封 |
+| `/api/tools` | GET | 异步 | 返回调用者可用的工具声明 |
+| `/api/tools/execute` | POST | 异步 | 认证并分派工具调用，返回工具结果信封 |
 | `/api/uploads/{upload_id}` | PUT、POST | 异步 | 向已经创建的上传写入内容 |
 | `/api/uploads/{upload_id}` | GET | 异步 | 读取已完成的上传内容，用于附件预览 |
 | `/api/resources/download/{token}` | GET | 异步 | 分块下载一次资源读取中过大的结果，支持单段 `Range` |
@@ -76,7 +76,7 @@ Dev 和 Release 两个实例各运行一个 Web 进程：`python -m management_p
 
 除了最后一行，每个异步路由都包在同一个错误边界里：未处理的异常按 Portal 的 JSON 错误格式返回，5xx 错误对外只显示“Portal request failed”，不暴露内部细节。
 
-应用工具执行入口先完成认证和同源检查，再解析请求正文。JSON 语法错误或正文字符编码错误在入口直接返回 HTTP 400 的 `tfi.application-tool-result.v1` 失败信封，包含本次 `call_id`、`instruction.invalid_arguments` 和 `commit_state=not_committed`，不进入工具执行。正文读取时的断连、I/O 错误及其他运行异常保留原异常，交给既有请求错误边界处理；这些故障不能被改报为调用参数错误。合法 JSON 仍由应用工具分派层校验调用格式与权限。
+工具执行入口先完成认证和同源检查，再解析请求正文。JSON 语法错误或正文字符编码错误在入口直接返回 HTTP 400 的 工具结果的失败信封，包含本次 `call_id`、`instruction.invalid_arguments` 和 `commit_state=not_committed`，不进入工具执行。正文读取时的断连、I/O 错误及其他运行异常保留原异常，交给既有请求错误边界处理；这些故障不能被改报为调用参数错误。合法 JSON 仍由工具分派层校验调用格式与权限。
 
 ## 设计点
 

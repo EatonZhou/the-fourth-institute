@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 64
+  number: 65
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:17:53Z"
+  updated_at: "2026-11-29T03:49:10Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -486,13 +486,13 @@ model_evidence=resident_current_settings 的旧补入项不视为历史事实，
 
 原回复没有型号而仍可定位 Execution 时，Paper 补全调用 ExecutionService.generation_source，只返回原执行的 provider、实际结果账号（缺失时为请求账号）、原请求型号或 Provider 回报型号及执行时间。Execution owner 先检查当前 actor 对所属 Resident 的读取权限，再投影原 Scheduler 请求，既不借用原执行 actor，也不返回 prompt/output。原请求已清理时保留缺失。该只读投影不提交执行、不触发模型。
 
-## Paper 应用工具
+## Paper 工具
 
-Paper 通过 resident.tools 提供两项只读工具，按 decision_ccbb1cac24aa 显式注册，不进入 ISA。网页继续使用 Paper HTTP 接口。固定判定槽保持原默认分类，资源 owner 按实际调用者过滤论文和读取工作台；注册和免检均不授予资源权限。
+Paper 通过 resident.tools 提供两项只读工具，按 decision_68ec875f4384 显式注册，不进入 ISA。网页继续使用 Paper HTTP 接口。固定判定槽保持原默认分类，资源 owner 按实际调用者过滤论文和读取工作台；注册和免检均不授予资源权限。
 
 | 工具引用 | 名称 | 参数 | 行为 |
 | --- | --- | --- | --- |
-| application:paper.export_bibtex | ExportPaperBibtex | paper_ids 或 favorites=true，二选一 | 导出可读论文，返回实际 ID、BibTeX 和 warnings；收藏只取当前主体 |
-| application:paper.translation_binding | GetPaperTranslationBinding | 无 | 读取已发布工作台与历史翻译绑定，不创建角色 |
+| portal:paper.export_bibtex | ExportPaperBibtex | paper_ids 或 favorites=true，二选一 | 导出可读论文，返回实际 ID、BibTeX 和 warnings；收藏只取当前主体 |
+| portal:paper.translation_binding | GetPaperTranslationBinding | 无 | 读取已发布工作台与历史翻译绑定，不创建角色 |
 
 公开入口不接受替代调用者的身份参数。普通 Reader 翻译使用独立 HTTP 翻译 owner。已取消的 Kimi 订阅翻译实验不提供创建或翻译工具；材料引用解析仍沿既有核心对话 ISA。

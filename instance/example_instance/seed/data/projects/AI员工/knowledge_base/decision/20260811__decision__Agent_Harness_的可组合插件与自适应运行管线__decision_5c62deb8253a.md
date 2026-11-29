@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 42
+  number: 43
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T16:56:25Z"
+  updated_at: "2026-11-29T03:49:12Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -305,9 +305,9 @@ Provider 结束，发布报告，异步记录策略效果
 - **流式指令只返回第一批结果。** 收到第一批新结果，或等待 `wait_seconds`（默认 30 秒，最长 300 秒）仍没有结果时返回，结果中带 `items`、下一次续订用的 `next_cursor` 和流是否已经结束的 `ended`。模型用 `after_cursor` 继续订阅。
 - 返回内容是 ISA 的标准返回格式（decision_898b8911a2ff）。
 
-### 应用工具
+### Portal 自带工具
 
-应用通过 resident.tools 提供声明，Web 应用服务执行，按 decision_ccbb1cac24aa 装配。Harness 只为当前 Resident 的 capability_config.tools 中显式启用的 application: 引用生成工具，缺省不挂载。服务器回读配置防止绕过撤销，注册不授予业务权限。声明摘要、恢复依赖、缺失能力及固定 Session 待生效沿用能力快照。
+各功能通过 resident.tools 提供声明和处理函数，服务启动时登记为 `tool` 资源（decision_68ec875f4384），Web 应用服务执行。Harness 只为当前 Resident 的 capability_config.tools 中选中的工具生成可调用函数，缺省不挂载；选中后即可使用，不再做工具级的权限检查。声明摘要、恢复依赖、缺失能力及固定 Session 待生效沿用能力快照。
 
 ### `jev_decision_tool`：结构化判定
 

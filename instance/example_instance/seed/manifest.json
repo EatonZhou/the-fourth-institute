@@ -15101,8 +15101,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
-      "sha256": "65d3b028896703315d86da9f676673d3304401221eb8d897848085602ac32e6c",
-      "size": 65755
+      "sha256": "5eac5f8fbfaffbbfbd63e6aa5582ae5f1421e0d3cd0048474d606fb57dd463b3",
+      "size": 66233
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260803__decision__Portal_Core_NATS变化通知与浏览器实时刷新__decision_abaedeefca6f.md",
@@ -15116,8 +15116,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Agent_Harness_的可组合插件与自适应运行管线__decision_5c62deb8253a.md",
-      "sha256": "561c50475afdbf75fa045ba1e88f21279bb8e593ac5f23c989c5c89f38019f1f",
-      "size": 43652
+      "sha256": "3ec0b7c118065483d13d5e4c77c5d678dd23d048267a450a9aa060c933dfb57d",
+      "size": 43687
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260811__decision__Portal采用协议化Panel工作台与跨页面复用架构__decision_538e155e1102.md",
@@ -15236,8 +15236,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__Telepus外部消息Channel与Resident投递__decision_692a484e9bea.md",
-      "sha256": "ea101b6499268973024c0c37d5db446b7d4395df309abd7e5aaf1785092b8edf",
-      "size": 24740
+      "sha256": "507858b47a4ba5d3b5c4bb7d65efa2d41567eb13e47f14ed1069b073331a550a",
+      "size": 24672
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260901__decision__WhichResident可见目录推荐与纠正闭环__decision_8fe87d812a4c.md",
@@ -15351,13 +15351,13 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Paper_后台研究任务与产物协议__decision_e37f240e186d.md",
-      "sha256": "ef9c532c15221bec6f37a9083d83c4c6bc6801035af3133fd39a248c3493c63b",
-      "size": 65530
+      "sha256": "aaf605c04f0639c73c5da5c15c93ba219ce20f69416b864bbe52e77839a30fa4",
+      "size": 65514
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_ASGI、同步_HTTP_Handler_与长连接边界__decision_ecf0f2b2de28.md",
-      "sha256": "b2a178f2d8b871f39e5e33527c73c1b0fd32ebc5295437b4d40986ef337653cb",
-      "size": 16226
+      "sha256": "43a954aeb5f538bfa8ca9877926547dc99099653e47257a3a1ef3d6f63a704e2",
+      "size": 16155
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Business_Task_的进程内异步运行__decision_86721bb4e8c8.md",
@@ -15401,8 +15401,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Pulse_与个人动态发布__decision_865ac8ebef25.md",
-      "sha256": "ef17ad96bd3c3e656582e1e514daeee91759b9cbec322b36f836fcf67f55de39",
-      "size": 13535
+      "sha256": "53bab6c6fa305b3e99930c44dbfd94eee227e411b9e1026a90a82e75f5f0ea84",
+      "size": 13508
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Refresh_Coordinator_的刷新协调、事件订阅与共享读取__decision_6e230393221c.md",
@@ -15426,7 +15426,7 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260903__decision__Portal_Shell、全局导航与账号设置__decision_e486671af066.md",
-      "sha256": "f9026237dad8b26b32232d0897224199c8bff609db79516afdefa110d86b1e97",
+      "sha256": "27c4c4d641b75bd3d544a80ae3036e9ef9683c249bbc33d4287d1c51a7fe97a3",
       "size": 33124
     },
     {
@@ -15701,8 +15701,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：公共讨论指令__decision_3e063aac15b3.md",
-      "sha256": "9398b68c7025425bb34d7b1710c98bb4b6baaa60fe5ffe9e6da84ab7876e15dc",
-      "size": 19333
+      "sha256": "73e3b1bbb5b9a4a60f8489e499790da7f2c35ca739b6c687f9ac18c34b790b66",
+      "size": 19327
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：对话与上下文指令__decision_2fe6fd5367fb.md",
@@ -15721,8 +15721,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：用户指令__decision_6eac174d85bf.md",
-      "sha256": "cb12146b8251d62e0d272f0ca3700d2746fb373bf81c966454b0bf17511ae85e",
-      "size": 19891
+      "sha256": "b153258c698cc880a9f355c449226fde277bb624db0b4b3ddbe507963ac5dd32",
+      "size": 19885
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：组织与分工指令__decision_6591e7793116.md",
@@ -15736,8 +15736,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260928__decision__HATG_ISA：运行环境指令__decision_4527448ad07f.md",
-      "sha256": "0e618d4b8a0877e52ba9c4eaffef94e4f69adc513a0d6bb90dec5bc8320bad4c",
-      "size": 41009
+      "sha256": "8608972a2b8e22da29fed1c07563577b2bd7de5ea0c510e37096f34a782a5275",
+      "size": 41003
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20260930__decision__DeepSeek_Harness_Provider_的会话接入__decision_276105b5d67b.md",
@@ -15826,8 +15826,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261016__decision__Portal_权限默认方案：P、A、R_三棵树与表规则__decision_600ae27b0538.md",
-      "sha256": "b9973bd79c2d079d5dbc2f298efb8022054396c5a471b161af77d2b7df559646",
-      "size": 40225
+      "sha256": "205529de701c55f3ecb6f914ff40dfbd1409c7a6e86a2c4767ed07970b51cd77",
+      "size": 40240
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261017__decision__Portal_管理页：权限方案编辑器__decision_ea13b85216d0.md",
@@ -15851,8 +15851,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261018__decision__HATG_ISA：Pulse_指令__decision_cc96fce57ab6.md",
-      "sha256": "3bb74ce1433e19c620e3dddcc28bb63901a086e3f6f29f654c45a25d66c7c278",
-      "size": 777
+      "sha256": "91897a5471d62a4203cb07d2c628c753866d90faddd96e43b1cd4d7fa696df7b",
+      "size": 770
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261018__decision__The_Fourth_Institute_开源发行：命名、发行单元、首次部署与发布工作台__decision_15aab18c0ab3.md",
@@ -15946,8 +15946,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261109__decision__Telepus_微信渠道：扫码绑定个人_ClawBot_接入个人助手门面__decision_e1f177f05e4c.md",
-      "sha256": "d99d765f42d26042009fe1ea885d4efac12202f780cfe99d50cc08e2b829c293",
-      "size": 32724
+      "sha256": "a48404f1d2edc5ba9c6a67dd6c78330b6049e9d72d9ecf09314a9c7471355648",
+      "size": 32711
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261110__decision__Telepus_手机助手：手机渠道消息直连个人_Family_的专用成员__decision_d09c55133f12.md",
@@ -15956,8 +15956,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261111__decision__Telepus_微信提醒：把聊天室_@_和待回答问题发到用户的微信__decision_c41e1310c463.md",
-      "sha256": "14e133f403b52547b8bd5472a88b1c97093aaccd446876e297ae1317cd83ab76",
-      "size": 33832
+      "sha256": "61f2cf2591422df69917d2c14dc3f37f06ece3d4e392f31cac7e2a61c0fd98e1",
+      "size": 33815
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261120__decision__Device_云资源的容量观测与_Colab_会话连接__decision_2b7707be0587.md",
@@ -15981,8 +15981,8 @@
     },
     {
       "path": "data/projects/AI员工/knowledge_base/decision/20261129__decision__Tool_资源：工具的统一身份、目录与_Resident_选择__decision_68ec875f4384.md",
-      "sha256": "2a59adf9e90b035b97789ec47aaf0a96ae792babb0e2e742d2c86628c30b51ab",
-      "size": 11953
+      "sha256": "83c4a3ec644571cccfaa7de6b7ae88e65fa82dc9f6126f64df71ca40453359da",
+      "size": 12724
     },
     {
       "path": "data/projects/AI员工/knowledge_base/idea/20260910__idea__从工作台行为反向整理_Lineage，让界面与_Agent_协作共同演化__idea_4bafb08b38d5.md",

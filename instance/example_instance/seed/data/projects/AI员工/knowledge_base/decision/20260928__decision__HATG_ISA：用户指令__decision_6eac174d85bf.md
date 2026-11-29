@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-27T15:48:17Z"
+  updated_at: "2026-11-29T03:49:09Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -194,7 +194,7 @@ User bearer 调用同一个 `/api/instructions/execute`，身份是这个 User�
 
 新增入口需由操作者确认可信；客户端不会根据 IP、服务版本或公开响应自动推断同一实例，也不会向未批准的入口发送 token。更新入口配置不修改用户权限或身份。
 
-Telepus 绑定、提醒及服务控制改用应用工具，见 decision_692a484e9bea，不属于 ISA。
+Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea，不属于 ISA。
 
 ## 参数名契约
 

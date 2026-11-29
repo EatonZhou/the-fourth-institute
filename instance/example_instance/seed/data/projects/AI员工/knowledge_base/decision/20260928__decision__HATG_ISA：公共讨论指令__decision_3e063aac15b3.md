@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 30
+  number: 31
   created_at: "2026-09-28T14:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-26T14:36:17Z"
+  updated_at: "2026-11-29T03:49:09Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -40,7 +40,7 @@ links:
 ---
 # HATG ISA：公共讨论指令
 
-公共讨论指令处理多位参与者共同可见的讨论：Notice Board 上的帖子与回复，以及用户之间的聊天室（Chatroom）。个人动态（Pulse）的读取和公开发布由 Pulse 应用工具处理（decision_865ac8ebef25）。人和 Resident 都可以发帖、回复、标记已读；聊天室只由用户发言，Resident 被 @ 后读取并回复。所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。
+公共讨论指令处理多位参与者共同可见的讨论：Notice Board 上的帖子与回复，以及用户之间的聊天室（Chatroom）。个人动态（Pulse）的读取和公开发布由 Pulse 工具处理（decision_865ac8ebef25）。人和 Resident 都可以发帖、回复、标记已读；聊天室只由用户发言，Resident 被 @ 后读取并回复。所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。
 
 公共讨论与“对话与上下文”（decision_2fe6fd5367fb）操作的对象不同：对话是某一个 Resident 的记忆，只有这个 Resident 的对话记录；公共讨论是许多参与者共同读写的讨论串，每位读者各自保存已读位置。
 

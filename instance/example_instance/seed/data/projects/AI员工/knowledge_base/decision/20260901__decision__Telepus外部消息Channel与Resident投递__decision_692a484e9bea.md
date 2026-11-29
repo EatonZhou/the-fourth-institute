@@ -38,15 +38,15 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 32
+  number: 33
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T14:12:48Z"
+  updated_at: "2026-11-29T03:49:07Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 metaness: 2
 ---
 # Telepus 外部消息、联系人映射与 Resident 投递
@@ -92,14 +92,14 @@ Telepus 的服务开关管理本站 Linux 用户级 systemd 中的三个固定�
 
 开启表示启用并启动这三个服务；关闭表示停止并禁用其中已安装的服务。关闭保留账号、令牌、联系人映射、桥接数据库和已有消息数据，也不取消已经投递到 Resident 的工作。开关不负责安装服务或依赖，不迁移运行目录，不改写联系人代表身份。
 
-### 应用工具与权限
+### 工具与权限
 
 | 指令 | 参数 | 返回 | 行为 |
 | --- | --- | --- | --- |
 | `GetTelepusStatus` | 无 | `{status: object}` | 只读查询三个服务的启用、运行和安装状态。 |
 | `SetTelepusEnabled` | 必填 `enabled: boolean` | `{status: object}` | `true` 启用并启动，`false` 停止并禁用；返回操作后的真实状态。 |
 
-两项能力属于应用工具，引用为 application:telepus.status、application:telepus.set_enabled，不登记 ISA；均无单一对象 target。它们使用固定判定槽，按当前权限方案配置判定，不属于免检接口；处理接口还要求调用者为 Portal 管理员，否则返回 `instruction.forbidden`。目录及信封见 decision_ccbb1cac24aa，本篇约定 Telepus 的运行行为。
+两项能力属于工具，引用为 portal:telepus.status、portal:telepus.set_enabled，不登记 ISA；均无单一对象 target。它们使用固定判定槽，按当前权限方案配置判定，不属于免检接口；处理接口还要求调用者为 Portal 管理员，否则返回 `instruction.forbidden`。目录及信封见 decision_68ec875f4384，本篇约定 Telepus 的运行行为。
 
 ### 状态含义
 
@@ -178,7 +178,7 @@ Contacts 区域位于 Telepus 的 Watchboard 中：
 
 ## 管理员代绑与代解绑
 
-`BindTelepusContact` 与 `UnbindTelepusContact` 由应用服务执行，不属于 ISA，引用分别为 application:telepus.telegram_bind、application:telepus.telegram_unbind。默认模板要求两者的调用者是管理员（对“共享”节点有 admin，decision_600ae27b0538），只对某个 User 账号有 admin 不满足此要求。处理器只校验参数、账号状态与当前绑定，不自行判断管理员或 owner；指令直接调用联系人领域，不经过 Watchboard 的应用操作权限。
+`BindTelepusContact` 与 `UnbindTelepusContact` 由应用服务执行，不属于 ISA，引用分别为 portal:telepus.telegram_bind、portal:telepus.telegram_unbind。默认模板要求两者的调用者是管理员（对“共享”节点有 admin，decision_600ae27b0538），只对某个 User 账号有 admin 不满足此要求。处理器只校验参数、账号状态与当前绑定，不自行判断管理员或 owner；指令直接调用联系人领域，不经过 Watchboard 的应用操作权限。
 
 | 指令 | 参数 | 结果 |
 | --- | --- | --- |
@@ -187,9 +187,9 @@ Contacts 区域位于 Telepus 的 Watchboard 中：
 
 两种入口共用联系人锁、账号查询和唯一性校验。替换的旧 ID 必须仍属于目标用户，不能借 `previous_id_token` 覆盖别人的联系人；要重新分配一个 ID，应先按旧用户显式解绑，再给新用户绑定。任何冲突都保留原联系人。指令执行遵循公共幂等协议，重放只返回对象引用；最新名称与归属以 Contacts 数据为准。
 
-## 应用工具注册
+## 工具注册
 
-Telepus 通过 resident.tools 登记十项工具，Resident 缺省不装配。微信引用为 application:telepus.weixin_start、application:telepus.weixin_read、application:telepus.weixin_pin、application:telepus.weixin_unbind；提醒引用为 application:telepus.weixin_notifications_read、application:telepus.weixin_notifications_update。参数与目标 User 限制见 decision_e1f177f05e4c、decision_c41e1310c463。网页直接使用认证应用接口，不要求给页面 User 注册 Resident 工具。
+Telepus 通过 resident.tools 登记十项工具，Resident 缺省不装配。微信引用为 portal:telepus.weixin_start、portal:telepus.weixin_read、portal:telepus.weixin_pin、portal:telepus.weixin_unbind；提醒引用为 portal:telepus.weixin_notifications_read、portal:telepus.weixin_notifications_update。参数与目标 User 限制见 decision_e1f177f05e4c、decision_c41e1310c463。网页直接使用认证应用接口，不要求给页面 User 注册 Resident 工具。
 
 原业务 A 元素、固定槽与目标判定保持，注册不授予管理员或 User 身份。应用执行沿公共鉴权、幂等和版本检查，联系人锁与 owner 事务继续重核归属。扫码、PIN 和提醒保留本人或 Portal 管理员限制。
 

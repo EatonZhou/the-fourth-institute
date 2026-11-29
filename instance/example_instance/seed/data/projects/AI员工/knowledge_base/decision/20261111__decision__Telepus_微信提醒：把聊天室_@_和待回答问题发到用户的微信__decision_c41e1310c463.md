@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-11'
 version:
-  number: 30
+  number: 31
   created_at: "2026-11-11"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-28T18:34:29Z"
+  updated_at: "2026-11-29T03:49:07Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 5
 ai_generated: true
 links:
@@ -26,7 +26,6 @@ links:
   derived_from: []
 metaness: 2
 ---
-
 # Telepus 微信提醒：把聊天室 @ 和待回答问题发到用户的微信
 
 绑定了微信的 Portal 用户可以自己开启两类提醒：有人在聊天室 @ 了他，或者有 Agent 在等他回答问题。开启后，Telepus 在这些事情发生后几秒内给他的微信 ClawBot 发一条简短提醒，写清是谁、在哪、说了什么，不附链接。用户可以直接引用提醒来处理：引用 @ 提醒回复，文字发到聊天室；引用问题提醒回复，作为对这个问题的回答提交。提醒本身不替用户标记已读。
@@ -58,7 +57,7 @@ Telepus 不保存第二份消息、已读或问题状态。它只记录“这条
 - 微信里的 `/notify` 命令：`/notify` 查看当前设置，`/notify mention on|off`、`/notify question each|digest|off`、`/notify lineage_failure on|off` 修改。
 - Telepus Watchboard 中该用户微信绑定行上的“聊天室 @ 我”开关、“待我回答”三档选择和“Lineage 自动执行失败”开关。
 
-两处改的是同一份设置。页面通过两项应用工具读写（不属于 ISA，注册与信封见 decision_ccbb1cac24aa）：`GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`（参数 `mention`、`lineage_failure` 为布尔值，`question` 为 `each`、`digest` 或 `off`）。两项工具都接受可选的 `user_id`，权限规则与绑定指令相同：本人可以操作，操作他人须为 Portal 管理员。
+两处改的是同一份设置。页面通过两项工具读写（不属于 ISA，注册与信封见 decision_68ec875f4384）：`GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`（参数 `mention`、`lineage_failure` 为布尔值，`question` 为 `each`、`digest` 或 `off`）。两项工具都接受可选的 `user_id`，权限规则与绑定指令相同：本人可以操作，操作他人须为 Portal 管理员。
 
 开启时已经存在的 @ 和问题不发提醒（见“读取的字段”中“开启之前的旧事”），用户打开开关时不会一下收到一批旧提醒。解除微信绑定时，提醒设置与绑定一起删除；重新绑定后需要重新开启。
 
@@ -243,7 +242,7 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 - `question_reminder.py` 以收件 User 身份读取 Mailbox 给出的可见对话与消息，保留稳定来源 ID 用于去重；通过统一问题组解析器读取消息内问题，内容仅在发送内存中使用。`weixin_format.notification_text` 展示问题标题、选项和批准事项。验证入口 `tests/cases/test_telepus_question_reminders.py` 覆盖三类问题、读取失败保留待发、内容不落库和真实 kernel 默认权限。
 - `weixin_http.py` 在线程内复用有界 HTTPS 长连接，逐请求带当前账户请求头；支持 HTTP 代理隧道，HTTPS 代理沿已有传输。失败丢弃连接，由原队列重试，不在传输层自动重放 POST。Web 重启关闭监听连接时，`instruction.owner_unavailable` 短暂退避并保留游标，持续失败后报告；SocietyService 或 Web 重启时正在进行的 `GetMailbox`、`WatchMailbox` 被切断，返回 500、结果未知（`instruction.failed`、`commit_state=unknown`），这两个读取没有副作用，按同一规则静默退避，连续第 4 次失败才报告；其他指令和权限错误不静默。诊断日志只写失败的指令名、错误码、retryable、commit_state、HTTP 状态和 details 的键名，不写错误消息、参数或正文。
 - `/notify` 命令放在微信呈现层，`/help` 的“命令”分组补上这一项。平台失败通知的推送判断在 `router_core.refresh_chat`，摘要在 `notifications.prepare`。
-- 两项设置工具由 telepus/tools.py 声明并执行，引用 application:telepus.weixin_notifications_read、application:telepus.weixin_notifications_update，与绑定工具共用目标 User 校验。
+- 两项设置工具由 telepus/tools.py 声明并执行，引用 portal:telepus.weixin_notifications_read、portal:telepus.weixin_notifications_update，与绑定工具共用目标 User 校验。
 - 两个开关加在 Watchboard 应用 `static/watchboard_applications/telepus.js` 的微信绑定行上，新文字加入 `translations/telepus.json`。
 
 ## 失败与恢复

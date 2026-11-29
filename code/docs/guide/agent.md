@@ -192,11 +192,11 @@ curl -sS -N https://portal.example.com/api/instructions/execute \
 - `ListInstructions` 每项只给 `instruction`、`category`、`mutates` 和一句简短 `description`（流式指令另带 `streaming`），不含参数；可传 `limit`（省略则一次返回全部）与上一页的 `next_cursor`（作为 `cursor`）分页；`detail=true` 才返回完整摘要。
 - 调用前用 `GetInstructionSchema` 读这条指令的完整定义。参数说明里写着不少使用规则，值得读。
 
-### 4.6 应用工具
+### 4.6 工具
 
-Paper 导出、Pulse 和 Telepus 绑定等属于应用工具，不在 ISA 目录中。使用同一认证访问 `GET /api/application-tools` 发现引用和输入 schema，再向 `POST /api/application-tools/execute` 提交 `{"schema":"tfi.application-tool-call.v1","tool":"application:paper.export_bibtex","arguments":{"paper_ids":["paper_实际ID"]}}`。可带 `idempotency_key`、`expected_version`，响应为 `tfi.application-tool-result.v1`，含 `call_id`、`status`、`replayed` 和结果或错误。
+Paper 导出、Pulse 和 Telepus 绑定等是 Portal 自带的工具（`tool` 资源），不在 ISA 目录中。使用同一认证访问 `GET /api/tools` 发现工具键、工具 ID 和输入 schema，再向 `POST /api/tools/execute` 提交 `{"tool":"portal:paper.export_bibtex","arguments":{"paper_ids":["paper_实际ID"]}}`；`tool` 可以是工具键或工具 ID。可带 `idempotency_key`、`expected_version`，响应含 `call_id`、`status`、`replayed` 和结果或错误。
 
-User 按自身权限调用应用接口。Resident 还须在自己的 `capability_config.tools` 显式注册对应引用，未注册默认不可用；通过 `UpdateResidentSettings` 的 `expected_revision` 条件保存。注册不授予业务权限，撤销会阻止旧会话继续调用。不要把应用工具名交给 `hatg_instruction`。
+User 按自身权限调用。Resident 在自己的 `capability_config.tools` 里选择工具（引用工具 ID），选中后即可使用；通过 `UpdateResidentSettings` 的 `expected_revision` 条件保存。不要把工具名交给 `hatg_instruction`。
 
 ## 5. 读发给你的消息
 

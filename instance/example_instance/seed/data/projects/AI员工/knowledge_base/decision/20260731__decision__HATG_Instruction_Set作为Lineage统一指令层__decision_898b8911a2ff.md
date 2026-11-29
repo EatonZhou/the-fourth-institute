@@ -55,15 +55,15 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 123
+  number: 124
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T16:30:35Z"
+  updated_at: "2026-11-29T03:49:11Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 metaness: 2
 ---
 # HATG ISA：指令格式、调用入口与执行规则
@@ -401,7 +401,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 目录按对象类别组织稳定语义，按发现分组控制按需展开：`general`（通用）、`application`（应用）、`internal`（内部维护）、`operations`（运维）。分组由领域声明指定，缺省为通用；它独立于类别、执行 owner 与权限。`ListInstructions` 默认只列通用能力并给出其余组的发现索引；显式 `group=all` 才展开全部，已有 `category` 单独查询仍跨组返回该类别。Harness 提供简短发现入口，避免把每个已安装应用和维护命令名反复注入每个 Agent。完整参数和返回合同见 decision_aa4fdbac8364。
 
-永久取消的功能不以固定失败的指令继续占据当前目录。删除时一并清理声明、handler、默认权限映射、已无使用者的动词和当前规范表；旧名返回 `instruction.unknown`，不保留无期限别名。只读历史绑定查询若仍有独立应用语义，由应用工具提供并继续原 owner 鉴权。
+永久取消的功能不以固定失败的指令继续占据当前目录。删除时一并清理声明、handler、默认权限映射、已无使用者的动词和当前规范表；旧名返回 `instruction.unknown`，不保留无期限别名。只读历史绑定查询若仍有独立应用语义，由功能自带的工具提供并继续原 owner 鉴权。
 
 每条指令由其类别对应的声明模块登记一次。声明包含：指令名、所属类别、发现分组 `discovery_group`、拥有服务、一句话说明、参数定义、结果定义、是否改变状态、是否流式、哪个参数指向目标对象，以及判定槽（这条指令按什么判定，见“声明格式”）。指令内核在每个服务启动时合并同一份声明；两个模块声明同名指令时启动失败。
 
@@ -473,11 +473,13 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 引擎对一次没有生成任何判定请求的调用，按未归类处理，只有管理员能通过。这样声明或分类有漏洞时，结果是拒绝，而不是对所有人放行。
 
-## 应用工具边界
+## 指令与工具的分界
 
-Paper 导出和历史绑定、Pulse、Telepus 绑定、提醒及服务控制使用独立应用工具，不登记 ISA 或隐藏兼容入口。ListInstructions 和 GetInstructionSchema 不返回这些工具。应用通过 resident.tools 贡献声明和 handler，Resident 显式选择 application: 引用；发现分组不代替工具注册。信封、装配、撤销与恢复见 decision_ccbb1cac24aa，业务合同归应用 Design。网页直接使用应用接口。
+指令集只放 Portal 核心对象的原语：Resident、Lineage、资源、权限、Mailbox 等系统自身的状态。其余所有能力都是工具（`tool` 资源，decision_68ec875f4384）：外部软件、MCP 服务器，以及 Portal 功能模块（Paper、Pulse、Telepus 等）随系统带来的能力。判断一项操作属于哪一边，看它是不是 Portal 核心对象的原语，而不是看它有没有用到 Portal 的数据。
 
-应用操作复用公共权限引擎和执行记录机制，拥有独立操作目录。原 A 元素和判定槽由应用声明继续提供，默认方案完整性检查覆盖全部已安装业务操作；删除 ISA 声明不删除仍被应用使用的权限分类。工具注册不授予业务权限。
+Portal 自带的工具由各功能通过 `resident.tools` 贡献声明和处理函数，服务启动时登记为 `tool` 资源，不登记 ISA；`ListInstructions` 和 `GetInstructionSchema` 不返回它们。页面和 Resident 通过同一个工具调用通道（`/api/tools/execute`）调用，按工具键或工具 ID 定位；Resident 在自己的设置里选择工具，选中后即可使用，Portal 不再做工具级的权限检查。工具的业务合同归各功能的 Design。
+
+工具操作复用公共执行记录机制和权限引擎：操作自己的 A 元素与判定槽由工具声明提供，随后仍按当前调用者的 P/A/R 判定；默认方案的完整性检查覆盖全部已安装业务操作。删除 ISA 声明不删除仍被工具使用的权限分类。
 
 ## 与权限系统的关系
 

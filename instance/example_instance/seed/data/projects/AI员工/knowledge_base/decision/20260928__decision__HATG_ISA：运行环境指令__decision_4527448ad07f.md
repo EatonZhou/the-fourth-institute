@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 76
+  number: 77
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-27T15:48:17Z"
+  updated_at: "2026-11-29T03:49:10Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -320,7 +320,7 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 
 `backend_priority`：有序账号种类 ID，用于默认选择及自动切换；跨种类使用目标默认模型，API/服务种类须明确列入；省略保留原值，空数组限制在参考账号同类。
 
-Telepus 绑定、提醒及服务控制改用应用工具，见 decision_692a484e9bea，不属于 ISA。
+Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea，不属于 ISA。
 
 ## 参数名契约
 

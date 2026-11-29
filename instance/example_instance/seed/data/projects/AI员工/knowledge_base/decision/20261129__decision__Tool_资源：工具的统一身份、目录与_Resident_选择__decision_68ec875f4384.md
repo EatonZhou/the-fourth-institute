@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 8
+  number: 9
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-28T17:34:45Z"
+  updated_at: "2026-11-29T03:49:25Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 ai_generated: true
 links:
@@ -62,6 +62,7 @@ links:
 - **挂载内容有明确的传递形式。** Portal 挂载为 `{type: "portal", name: "实际函数名"}`；MCP 挂载为 `{type: "mcp", connection: <连接文档>}`。没有挂载时省略 `mount`。
 - **`mount` 的校验由对应适配器负责。** `portal` 的 `name` 必须是 Portal 实际提供的函数名；`mcp` 的连接按连接文档的格式校验：`stdio` 命令必须是绝对路径，`streamable_http` 地址必须是 HTTPS 或回环地址的 HTTP，地址中不带凭据与查询，凭据只写成对凭据资源的引用。
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `portal`，其 `name`、说明和使用方式由代码声明，用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。
+- **Portal 的功能模块随系统带来的能力都是 Portal 自带的工具，没有“应用工具”这一类。**现有的 Paper（导出 BibTeX、翻译绑定）、Pulse（读取、发布、取消发布）、Telepus（微信绑定与通知、Telegram 绑定、状态与启停）各操作都是一个自带工具，由对应功能通过 `resident.tools` 贡献声明和处理函数，工具键为 `portal:<功能>.<操作>`（例如 `portal:telepus.status`）。页面和 Resident 通过同一个工具调用通道（`/api/tools/execute`）调用，按工具键或工具 ID 定位；页面代码用工具键，服务端解析成工具 ID。以后 Portal 扩展出来的新功能同样以工具的形式提供。指令与工具的分界见 decision_898b8911a2ff。
 
 ### 工具与 Skill
 

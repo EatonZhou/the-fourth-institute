@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-09'
 version:
-  number: 25
+  number: 26
   created_at: "2026-11-09"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-28T18:34:29Z"
+  updated_at: "2026-11-29T03:49:06Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 6
 ai_generated: false
 links:
@@ -35,7 +35,6 @@ links:
   derived_from: []
 metaness: 2
 ---
-
 # Telepus 微信渠道：扫码绑定个人 ClawBot 接入个人助手门面
 
 Telepus 的微信渠道让 Portal 用户在微信里使用自己的个人助手门面：用户在 Portal 页面上用微信扫码，得到一个只属于自己的微信机器人联系人（微信 ClawBot）；之后发给它的消息交给这位用户的个人助手门面，门面上的回复发回这个联系人。按 Resident ID 精准路由、`/history`、问答卡片和引用的语义与 Telegram 渠道相同（decision_66f5be947b67），本文说明微信渠道独有的部分：接口、绑定、消息格式与发送额度，以及 Telepus 为同时承载两个渠道而分出的渠道层。
@@ -94,7 +93,7 @@ Telepus 门面的微信区域向所有已登录查看者展示绑定列表，包
 
 绑定归属于操作中明确指定的 Portal 用户；省略目标时使用当前认证 User。每个 Portal 用户最多一个微信绑定，重新绑定替换该用户的旧记录，旧机器人先 `notifystop` 再删除。用户或管理员可以在同一位置解除绑定；Portal 删除用户时一并删除其微信绑定。扫码会话按目标用户隔离，开始、轮询、提交数字及解绑每次均重新校验本人或管理员规则，权限系统关闭时也不绕过；管理员身份被撤销后，后续操作立即拒绝。
 
-绑定由 Telepus 四项应用工具承载（信封见 decision_ccbb1cac24aa，引用见 decision_692a484e9bea），不登记 ISA，均接受可选 `user_id`，省略为本人，指定他人须为 Portal 管理员；与 Watchboard 共用目标用户校验：`StartTelepusWeixinBinding`（取码，返回二维码内容与绑定会话）、`GetTelepusWeixinBinding`（轮询状态或读取当前绑定）、`SubmitTelepusWeixinPin`（提交手机数字）、`UnbindTelepusWeixin`。工具结果不包含 `bot_token`、`context_token` 或二维码令牌；这些值只在桥接数据库中保存，日志与审计只记录脱敏诊断。
+绑定由 Telepus 四项工具承载（信封见 decision_68ec875f4384，引用见 decision_692a484e9bea），不登记 ISA，均接受可选 `user_id`，省略为本人，指定他人须为 Portal 管理员；与 Watchboard 共用目标用户校验：`StartTelepusWeixinBinding`（取码，返回二维码内容与绑定会话）、`GetTelepusWeixinBinding`（轮询状态或读取当前绑定）、`SubmitTelepusWeixinPin`（提交手机数字）、`UnbindTelepusWeixin`。工具结果不包含 `bot_token`、`context_token` 或二维码令牌；这些值只在桥接数据库中保存，日志与审计只记录脱敏诊断。
 
 ## 消息进入 Portal
 
@@ -207,7 +206,7 @@ Telepus 自己生成的说明（`/help`、问答卡片等）按同样规则排�
 
 ## 代码与服务
 
-微信提醒的入口为绑定行上的“聊天室 @ 我”开关、“待我回答”三档选择、“Lineage 自动执行失败”开关及 `/notify`；设置应用工具为 `GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`，只允许本人或 Portal 管理员操作。`notifications.py` 消费本人 Mailbox，`refresh_service.py` 调度监听，`weixin_adapter.py` 在普通回复之后发送经复核的提醒，每批最多五项、其余保持待发，保留额度提示位。基线、字段缺失、来源去重及链接约定见 decision_c41e1310c463。
+微信提醒的入口为绑定行上的“聊天室 @ 我”开关、“待我回答”三档选择、“Lineage 自动执行失败”开关及 `/notify`；设置工具为 `GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`，只允许本人或 Portal 管理员操作。`notifications.py` 消费本人 Mailbox，`refresh_service.py` 调度监听，`weixin_adapter.py` 在普通回复之后发送经复核的提醒，每批最多五项、其余保持待发，保留额度提示位。基线、字段缺失、来源去重及链接约定见 decision_c41e1310c463。
 
 引用解析优先由 `notifications.py` 查询同一用户已发提醒的服务端 ID 或可见文本指纹，命中单条 @ 时交给 `mention_reply.py` 调用聊天室接口；命中问题提醒交给 `question_answer.py` 复核并回答，含授权的问题组提示回 Portal；汇总只回说明。其他引用映射由 `management_portal/telepus/weixin_adapter.py` 提取标识和摘录，`router_store.py` 查找同聊天的对应关系；`quote_text.py` 使用 Markdown 解析器取可见文字、统一空白。文字比对取最近 500 条登记记录（发出段与用户输入），按 Portal 对话和消息 ID 去重，恰好一条来源时才采用。`router_core.py` 在投递成功后登记用户输入，并为问答卡片设置来源；两个适配层在每段发送成功后记录实际文字与来源，包含 `/more`、`/history` 和 `/full`。已保存的用户输入也可参与 ID 和文字查找。引用字段的读取集中在 `weixin_quote.py`（`quote_id`、`quote_excerpt`、`quote_shape`），`weixin_adapter._content` 与 `notifications.quoted` 共用；同一文件的 `QuoteRecord` 读写 `weixin_messages`，`TimedClient` 包住 iLink 客户端，使每次发送都登记消息时间；提醒也因此能按时间被引用作答。`quote_received` 审计只带标识、匹配步骤、来源和结构，不带引用正文。Portal 现有引用 owner 填充作者与摘录，门面投影及 Chat 保留引用块和跳转目标。回归入口为 `tests/cases/test_telepus_quote_mapping.py`、`test_personal_phone_assistant.py` 与 `javascript/chat_conversation_projection.cjs`。
 
