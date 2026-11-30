@@ -72,8 +72,12 @@ class ResidentConversationRepository:
         after_cursor: object,
         *,
         limit: int = 500,
+        arrivals_only: bool = False,
     ) -> dict[str, Any]:
-        return self.events.events_after(resident_id, after_cursor, limit=limit)
+        return self.events.events_after(resident_id, after_cursor, limit=limit, arrivals_only=arrivals_only)
+
+    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int) -> None:
+        self.events.retire_missing_arrival(resident_id, message_id, cursor)
 
     def hydrate_events(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return self.events.hydrate_events(events)

@@ -121,6 +121,32 @@ def test_lineage_data_health_reports_its_schema_without_reading_table_sizes(monk
     assert statements[1] == "select value from lineage_meta where key='schema'"
 
 
+def test_retired_arrival_leaves_history_and_later_routing_retries_intact(tmp_path):
+    from management_portal.society_service.resident.conversation_records import INPUT_STATE_CHANGED
+
+    repository = _repository(tmp_path)
+    message_id = "old-input"
+
+    def record(state, **extra):
+        event = repository.state_store.database.write(lambda connection: repository.events.record_event(
+            connection, RESIDENT, INPUT_STATE_CHANGED,
+            {"input_state": {"message_id": message_id, "state": state}, **extra}, subject_id=message_id,
+        ))
+        return event["cursor"]
+
+    def cursors(*, routing):
+        return [event["cursor"] for event in repository.events_after(RESIDENT, 0, arrivals_only=routing)["events"]]
+
+    first = record("queued")
+    repository.retire_missing_arrival(RESIDENT, message_id, first)
+    assert cursors(routing=True) == [first]
+    cancelled = record("cancelled")
+    repository.retire_missing_arrival(RESIDENT, message_id, first)
+    retry = record("queued", routing_retry=True)
+    assert cursors(routing=True) == [cancelled, retry]
+    assert cursors(routing=False) == [first, cancelled, retry]
+
+
 def test_relay_uses_committed_sequence_and_never_reuses_deleted_tail(tmp_path):
     """事件中继保持已提交序号且不复用删除尾部
 

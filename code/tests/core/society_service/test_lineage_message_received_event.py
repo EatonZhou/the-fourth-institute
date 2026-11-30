@@ -140,6 +140,7 @@ class _Conversation:
     def __init__(self, state_repository) -> None:
         self.state_repository = state_repository
         self.log: list[dict] = []
+        self.missing_occurrences = []
         self.messages = {
             "msg_a": {"message_id": "msg_a", "author_id": "CASE-A"},
             "msg_b": {"message_id": "msg_b", "author_id": "sample_admin"},
@@ -149,7 +150,10 @@ class _Conversation:
     def state_snapshots(self, resident_ids):
         return self.state_repository.state_snapshots(resident_ids)
 
-    def events_after(self, resident_id, after_cursor, *, limit=500):
+    def retire_missing_arrival(self, resident_id, message_id, cursor):
+        self.missing_occurrences.append((resident_id, message_id, cursor))
+
+    def events_after(self, resident_id, after_cursor, *, limit=500, arrivals_only=False):
         after = int(after_cursor)
         events = [event for event in self.log if event["cursor"] > after][:limit]
         return {"resident_id": resident_id, "cursor": len(self.log), "events": events}
@@ -255,6 +259,7 @@ def test_missing_message_does_not_block_later_arrivals_or_create_a_routing_snaps
         conversation.log.append(_input(2, "msg_a", "queued"))
     emitted = reconcile()
     assert [item["event"]["payload"]["message_id"] for item in emitted] == ([] if missing_only else ["msg_a"])
+    assert conversation.missing_occurrences == [(WORK_A, "msg_missing", 1)]
     assert "message=msg_missing" in caplog.text
     assert route.call_count == int(is_facade and not missing_only)
     if route.called:

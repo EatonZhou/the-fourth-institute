@@ -179,6 +179,7 @@ def create_lineage_data_schema(connection: Any) -> None:
             ON conversation_input_states(resident_id, state, updated_at);
 
         CREATE TABLE conversation_events (
+            routing_obsolete BOOLEAN NOT NULL DEFAULT FALSE,
             resident_id TEXT NOT NULL,
             cursor BIGINT NOT NULL,
             event_type TEXT NOT NULL,
@@ -352,6 +353,13 @@ class LineageDataStore:
         ).fetchone() is not None
         if not has_any_table:
             create_lineage_data_schema(connection)
+        elif connection.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+            "AND table_name='conversation_events' AND column_name='routing_obsolete'"
+        ).fetchone() is None:
+            connection.execute(
+                "ALTER TABLE IF EXISTS conversation_events ADD COLUMN routing_obsolete BOOLEAN NOT NULL DEFAULT FALSE"
+            )
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
         user_pending_question_storage.create_schema(connection)

@@ -174,7 +174,7 @@ def pushed_source(source: Mapping[str, Any]) -> bool:
 
 def arrival_details(
     repository: Any, subject_id: str, message_id: str, actor_id: str, facade: Mapping[str, Any] | None,
-    *, routing_occurrence: str = "",
+    *, routing_occurrence: str = "", event_cursor: int | None = None,
 ) -> dict[str, Any] | None:
     """Arrival facts, or None when its message is absent or a facade no longer waits.
 
@@ -183,6 +183,7 @@ def arrival_details(
     prefetch so reconciliation retains its cursor and retries.
     """
 
+    original_id = message_id
     occurrence_id = routing_occurrence or message_id
     if facade:
         from ..family import facade as family_facade, recovery as family_recovery
@@ -197,6 +198,8 @@ def arrival_details(
             return None
     message = repository.message(subject_id, message_id)
     if message is None:
+        if event_cursor is not None and original_id == message_id:
+            repository.retire_missing_arrival(subject_id, message_id, event_cursor)
         LOGGER.warning("Skipping message arrival without a stored message: resident=%s message=%s occurrence=%s",
                        subject_id, message_id, occurrence_id)
         return None
@@ -336,7 +339,7 @@ def prefetch_message_arrivals(
                     "arrivals": [],
                 }
                 continue
-            page = repository.events_after(subject_id, base_cursor, limit=MAX_EVENTS_PER_PASS)
+            page = repository.events_after(subject_id, base_cursor, limit=MAX_EVENTS_PER_PASS, arrivals_only=True)
         except KeyError:
             # The Resident has no Conversation yet; nothing has arrived.
             continue
@@ -346,7 +349,7 @@ def prefetch_message_arrivals(
         for arrival in message_arrivals(events):
             details = arrival_details(
                 repository, subject_id, arrival["message_id"], actor_id, facade,
-                routing_occurrence=arrival.get("occurrence_id") or "",
+                routing_occurrence=arrival.get("occurrence_id") or "", event_cursor=arrival["cursor"],
             )
             if details is not None:
                 arrivals.append({**arrival, **details})

@@ -194,12 +194,28 @@ class ConversationEvents:
 
         return self.state_store.database.write(delete)
 
+    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int) -> None:
+        """Retire only the missing occurrence whose input subsequently reached a terminal state."""
+        with self.state_store.database.transaction() as connection:
+            connection.execute("""
+                UPDATE conversation_events arrival SET routing_obsolete=TRUE
+                WHERE arrival.resident_id=%s AND arrival.subject_id=%s AND arrival.cursor=%s
+                  AND arrival.event_type=%s AND NOT arrival.routing_obsolete
+                  AND NOT EXISTS (SELECT 1 FROM resident_mailbox m
+                                  WHERE m.resident_id=arrival.resident_id AND m.message_id=arrival.subject_id)
+                  AND EXISTS (SELECT 1 FROM conversation_events terminal
+                              WHERE terminal.resident_id=arrival.resident_id AND terminal.subject_id=arrival.subject_id
+                                AND terminal.event_type=arrival.event_type AND terminal.cursor>arrival.cursor
+                                AND terminal.payload_json #>> '{input_state,state}' = ANY(%s))
+            """, (resident_id, message_id, cursor, INPUT_STATE_CHANGED, sorted(TERMINAL_INPUT_STATES)))
+
     def events_after(
         self,
         resident_id: object,
         after_cursor: object,
         *,
         limit: int = 500,
+        arrivals_only: bool = False,
     ) -> dict[str, Any]:
         stream_id = required_resident_id(resident_id)
         cursor = max(0, int(after_cursor or 0))
@@ -224,11 +240,13 @@ class ConversationEvents:
                     "cursor": 0,
                     "events": [],
                 }
+            predicate = " AND event_type=%s AND NOT routing_obsolete" if arrivals_only else ""
+            params = (stream_id, cursor, INPUT_STATE_CHANGED, safe_limit) if arrivals_only else (stream_id, cursor, safe_limit)
             rows = connection.execute(
-                'SELECT * FROM conversation_events WHERE resident_id = %s AND cursor > %s ORDER BY cursor LIMIT %s',
-                (stream_id, cursor, safe_limit),
+                "SELECT cursor, event_type, occurred_at, payload_json FROM conversation_events "
+                "WHERE resident_id=%s AND cursor>%s" + predicate + " ORDER BY cursor LIMIT %s", params,
             ).fetchall()
-        events = self.hydrate_events([
+        events = [
             {
                 "schema": RESIDENT_CONVERSATION_SCHEMA,
                 "event_type": str(row["event_type"]),
@@ -238,7 +256,9 @@ class ConversationEvents:
                 "payload": located_record(row["payload_json"]),
             }
             for row in rows
-        ])
+        ]
+        if not arrivals_only:
+            events = self.hydrate_events(events)
         return {
             "resident_id": stream_id,
             "after_cursor": cursor,

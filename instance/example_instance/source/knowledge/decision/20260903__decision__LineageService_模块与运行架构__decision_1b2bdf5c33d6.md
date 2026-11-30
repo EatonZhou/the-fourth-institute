@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 48
+  number: 49
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:28Z"
+  updated_at: "2026-11-30T06:32:01Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -279,3 +279,5 @@ Society与独立读取进程共用一个诊断owner，默认不采样、不跟�
 Society 启动不以 LineageData、Invocation 存储的全库结构集合或描述性版本标签作统一检查。各操作使用其实际字段并报告真实错误；已定义默认值的可选汇报策略在列缺失时仍可读取默认，显式写入需要相应列。现存库初始化不自动迁移；完全空库由所属 owner 创建基本结构，规则见 decision_71aa039e3211。
 
 Conversation 快照和事件、Lineage runtime snapshot 对同一类型的数字格式后缀不要求与生产者当前数字相等，仍验证数组、Segment、lineage_id、runtime_revision 等实际结构。持久 Invocation 的输入指纹、冻结回执、控制身份与并发 CAS 保留；数字放宽不改变消息归属或取消语义。
+
+消息到达扫描按会话游标读取输入状态事件。检测到正文缺失时，Society 仅在同一输入已有较晚终态且邮箱中没有该消息时，将该游标标为路由已过期。后续路由扫描跳过这条记录。事件历史仍可完整读取，新的重试游标独立处理，缺少终态证据的事件保留。
