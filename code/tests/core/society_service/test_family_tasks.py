@@ -21,7 +21,7 @@ from management_portal.society_service.lineage import aggregate as lineage_aggre
 from management_portal.society_service.family import task_dispatches as family_task_dispatches
 from tests.support.isa_test_support import ACTOR, ok
 from management_portal.society_service.family.definition import family_elements
-from tests.support.family_familize_test_support import lineage, charters, resident, graph
+from tests.support.family_familize_test_support import lineage, charters, resident, graph, legacy_family
 from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 
 
@@ -29,21 +29,6 @@ from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_I
 
 
 
-
-
-@pytest.fixture
-def legacy_family(lineage, charters):
-    """Stored pre-role graph, for the still-supported legacy wire migration."""
-    source = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family')
-    recipe = {k: copy.deepcopy(source[k]) for k in ('kind', 'category', 'title', 'description', 'targets', 'parameters', 'body')}
-    recipe['body'].pop('role_templates', None)
-    saved = ok('CreateTemplate', {'template': recipe})['template']
-    result = ok('ApplyTemplate', {'lineage_id': lineage, 'template_id': saved['template_id'],
-        'target': {'kind': 'resident', 'resident_ids': [resident(lineage, 'Legacy A')]}})
-    body = graph(lineage)
-    block = next(b for b in body['function_blocks'] if b['id'] == result['family_id'])
-    assert not block['family'].get('role_bindings')
-    return body, block
 
 
 def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, monkeypatch):
@@ -373,7 +358,7 @@ def test_roster_sync_deletes_generated_quota_watch_and_keeps_task_templates(conf
     legacy = "event_source_legacyquota"
     body["program"]["components"].append({"id": legacy, "kind": "event_source", "config": {"event_type": "resident.account_quota_low"}})
     block["elements"].append({"id": legacy, "kind": "component", "key": "role_account_quota"})
-    availability = next(e["id"] for e in block["elements"] if e["key"] == "role_availability")
+    availability = next(e["id"] for e in family_elements(body, block) if e["key"] == "role_availability")
     for key, kind, target in [("watch_role_account_quota:" + block["family"]["router"], "watch", block["family"]["router"]),
                               ("check_role_quota", "route", availability)]:
         wid = "wire_legacy" + kind
@@ -416,7 +401,7 @@ def test_sync_deletes_automatic_progress_and_steward_summary_watch(legacy_family
     catalog = lineage_aggregate.lineage_catalog_store()
     body = catalog.get(body["lineage_id"])
     block = next(b for b in body["function_blocks"] if b["id"] == block["id"])
-    ids = {e["key"]: e["id"] for e in block["elements"]}
+    ids = {e["key"]: e["id"] for e in family_elements(body, block)}
     program = body["program"]
     for key, kind, source, target in [
         ("request_progress", "route", ids["facade_inbox"], "effect_oldprogress"),

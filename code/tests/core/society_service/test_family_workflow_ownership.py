@@ -162,7 +162,8 @@ def test_generated_and_non_workflow_elements_cannot_be_edited(lineage, charters,
     """Family拒绝编辑生成结构和非工作流元素"""
     member = resident(lineage, "Member")
     family = _family(lineage, member)
-    elements = _block(graph(lineage), family)["elements"]
+    view = graph(lineage)
+    elements = family_elements(view, _block(view, family))
     candidates = {
         "generated-component": next(e["id"] for e in elements if e["kind"] == "component"),
         "generated-wire": next(e["id"] for e in elements if e["kind"] == "wire"),

@@ -7,6 +7,7 @@ from copy import deepcopy
 from tests.support.isa_test_support import ok, run
 from tests.support.family_familize_test_support import charters, future_creation_store, lineage, graph, resident
 from management_portal.society_service.family import roles as family_roles, tasks as family_tasks
+from management_portal.society_service.family.definition import family_elements
 from management_portal.society_service.templates import familize
 
 
@@ -37,7 +38,7 @@ def test_roles_are_real_single_resident_compositions_and_shared_delivery_is_sing
         assert family_roles.duties(body, role)
     assert sum(e.get('key') == 'member_done' for b in body['function_blocks'] for e in b['elements']) == 1
     assert sum(e.get('key') == 'relay' for b in body['function_blocks'] for e in b['elements']) == 1
-    assert next(e for e in parent['elements'] if e.get('key') == 'relay')['kind'] == 'wire'
+    assert next(e for e in family_elements(body, parent) if e.get('key') == 'relay')['kind'] == 'wire'
     configured = family_tasks.configured(body, parent)
     assert {'route', 'recruit', 'route_review', 'review', 'recovery'} <= configured.keys()
     assert 'GetRelayContext' in configured['route']['guide']

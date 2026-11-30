@@ -10,6 +10,7 @@ from tests.support.family_workflow_bindings_test_support import NAME, flow_objec
 import pytest
 from tests.support.family_test_support import create_graph_object
 
+from management_portal.society_service.family.definition import family_elements
 from management_portal.society_service.workflow.workflow_bindings_store import WorkflowBindingConflict
 from tests.support.isa_test_support import ok
 from tests.support.lineage_lifecycle_test_support import future_creation_store, graph, lineage, resident
@@ -141,7 +142,7 @@ def test_local_family_preserves_recursive_internal_source_and_redirects_external
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
     view = graph(lineage)
     inner_block = next(b for b in view["function_blocks"] if b["id"] == inner["family_id"])
-    owned = {e["id"] for e in inner_block["elements"]}
+    owned = {e["id"] for e in family_elements(view, inner_block)}
     internal_event = next(c["id"] for c in view["program"]["components"]
                           if c["id"] in owned and c["kind"] == "event_source")
     route = create_graph_object(lineage, 'wire', {'kind': 'route', 'source': internal_event, 'target': second})

@@ -312,13 +312,13 @@ def test_familize_needs_one_member_and_updates_the_live_roster(lineage, charters
             from management_portal.society_service.family.definition import family_elements
             empty_body = graph(lineage)
             empty_family = next(b for b in empty_body['function_blocks'] if b['id'] == family['family_id'])
-            keys = {e.get('key') for e in family_elements(empty_body, empty_family)}
+            elements = family_elements(empty_body, empty_family)
+            keys = {e.get('key') for e in elements}
             assert not {"member_queue", "notify_member_queue"} & keys
             assert {"member_failed", "recovery_finished", "recovery_timer"} <= keys
             # The timer is a fallback behind the arrival and failure Events.
-            timer = next(e["id"] for b in graph(lineage)["function_blocks"] if b["id"] == family["family_id"]
-                         for e in b["elements"] if e.get("key") == "recovery_timer")
-            assert next(c for c in graph(lineage)["program"]["components"]
+            timer = next(e["id"] for e in elements if e.get("key") == "recovery_timer")
+            assert next(c for c in empty_body["program"]["components"]
                         if c["id"] == timer)["config"]["interval_seconds"] == 300
         diagnostics = ok("GetLineageDiagnostics", {"lineage_id": lineage})
         assert diagnostics["runnable"], diagnostics["diagnostics"]

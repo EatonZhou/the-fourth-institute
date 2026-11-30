@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import pytest
 from tests.support.family_test_support import create_graph_object
+from tests.support.family_familize_test_support import legacy_family  # noqa: F401
 
 from management_portal.society_service.lineage import domain as lineage_domain; from management_portal.society_service.resident import intake_domain as resident_intake_domain
 from management_portal.society_service.coordinator import LineageCoordinator
+from management_portal.society_service.family.definition import family_elements
 from management_portal.society_service.templates import familize
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.isa_test_support import ok
@@ -25,26 +27,27 @@ def charters(monkeypatch):
 def _relay(lineage_id: str, family_id: str) -> dict:
     view = graph(lineage_id)
     block = next(item for item in view["function_blocks"] if item["id"] == family_id)
-    wire_id = next(item["id"] for item in block["elements"] if item.get("key") == "relay")
+    wire_id = next(item["id"] for item in family_elements(view, block) if item.get("key") == "relay")
     return next(item for item in view["program"]["wires"] if item["id"] == wire_id)
 
 
-def test_a_family_built_by_an_older_template_is_regenerated_once(lineage, charters):
+def test_a_family_built_by_an_older_template_is_regenerated_once(legacy_family):
     """旧模板生成的 Family 结构按当前模板重新生成一次，报告改了哪些对象的哪些字段，之后不再提交"""
-    member = resident(lineage, "Member")
-    family = ok("Familize", {"lineage_id": lineage, "resident_ids": [member], "title": "Team"})
-    relay = _relay(lineage, family["family_id"])
+    body, family = legacy_family
+    lineage = body["lineage_id"]
+    family_id = family["id"]
+    relay = _relay(lineage, family_id)
     config_before = {key: value for key, value in relay["config"].items() if key != "parallel"}
     # The Router relay was an ordered wire before the template made it parallel.
     ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'update', 'kind': 'wire', 'id': relay['id'], 'changes': {'config': config_before}}]})
-    assert not _relay(lineage, family["family_id"])["config"].get("parallel")
+    assert not _relay(lineage, family_id)["config"].get("parallel")
 
     synced = familize.sync_generated_structure(lineage)
     assert synced["status"] == "synced"
-    assert synced["family_ids"] == [family["family_id"]]
+    assert synced["family_ids"] == [family_id]
     assert synced["changes"] == {"wires": {relay["id"]: ["config.parallel"]}}
     assert synced["actor"] == lineage_domain._lineage_runtime_actor(lineage_aggregate.read_lineage_state(lineage))
-    assert _relay(lineage, family["family_id"])["config"]["parallel"] is True
+    assert _relay(lineage, family_id)["config"]["parallel"] is True
 
     revision = lineage_aggregate.read_lineage_state(lineage)["revision"]
     assert familize.sync_generated_structure(lineage)["status"] == "unchanged"
