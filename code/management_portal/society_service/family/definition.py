@@ -14,10 +14,25 @@ def has_independent_review(family):
     return REVIEW_DUTY in family.get("independent_duties", [])
 
 
-def find_review_duty(body, parent):
+def _direct_review_duty(body, parent):
     duty_id = next((e["id"] for e in parent["elements"] if e.get("key") == REVIEW_BLOCK_KEY), None)
     return next((block for block in body["function_blocks"] if block["id"] == duty_id
                  and block.get("duty", {}).get("holder_id") == parent["family"]["steward"]), None)
+
+
+def find_review_duty(body, parent):
+    family = parent["family"]
+    for role in family_roles.role_blocks(body, parent):
+        metadata = role["role"]
+        if metadata["key"] != "steward" or metadata["family_id"] != parent["id"]:
+            continue
+        review_id = metadata["duties"].get(REVIEW_DUTY)
+        for block in family_roles.duties(body, role):
+            duty = block.get("duty", {})
+            if (block["id"] == review_id and duty.get("holder_id") == family["steward"]
+                    and duty.get("parameters", {}).get("standalone_arguments")):
+                return block
+    return _direct_review_duty(body, parent)
 
 
 def review_task(body, parent):
@@ -31,7 +46,7 @@ def review_task(body, parent):
 
 
 def family_elements(body, parent):
-    review = find_review_duty(body, parent)
+    review = _direct_review_duty(body, parent)
     return [*parent.get("elements", []), *family_roles.elements(body, parent), *(review["elements"] if review else [])]
 
 

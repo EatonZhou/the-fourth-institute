@@ -28,6 +28,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Callable, Mapping
 
+from ..graph.block_authoring import bound_duty_ids
 from . import program_authoring as lineage_program_authoring
 
 
@@ -249,7 +250,10 @@ def _drop_references(
         for block in blocks:
             block["elements"] = [element for element in block.get("elements") or []
                                  if element["id"] in present]
-        kept = [block for block in blocks if block["elements"] or "family" in block]
+        # A bound duty remains installed when its last member-dependent signal goes away.
+        bound_duties = bound_duty_ids(blocks)
+        kept = [block for block in blocks if block["elements"] or "family" in block
+                or (block["id"] in bound_duties and "duty" in block and block["duty"]["holder_id"] not in resident_ids)]
         if "function_blocks" in definition:
             definition["function_blocks"] = kept
         if len(kept) == len(blocks):

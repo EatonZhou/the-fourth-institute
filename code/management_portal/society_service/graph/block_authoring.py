@@ -17,6 +17,15 @@ from management_common.clock import utc_now_iso_auto as _now
 BLOCK_ID_RE = re.compile(r"^fbi_[0-9a-f]{12}$")
 
 
+def bound_duty_ids(blocks):
+    """Return duty identifiers explicitly installed on a Family or role."""
+    ids = set()
+    for block in blocks:
+        ids.update(block.get("family", {}).get("duty_bindings", {}).values())
+        ids.update(block.get("role", {}).get("duties", {}).values())
+    return ids
+
+
 def element_kinds(body):
     program = body.get("program") or {}
     return {**{n["id"]: "resident" for n in body.get("nodes") or []},
@@ -235,9 +244,10 @@ def normalize_blocks(body, actor, *, previous=None):
     for bid in blocks:
         visit(bid)
     while True:
-        # A Family and a duty holding a prompt stand without elements.
+        # A duty bound to a role or Family can be empty while it has no eligible members.
+        installed = bound_duty_ids(blocks.values())
         empty = {bid for bid, b in blocks.items() if not b["elements"] and "family" not in b
-                 and not (b.get("duty") or {}).get("memory")}
+                 and not (b.get("duty") or {}).get("memory") and not (bid in installed and "duty" in b)}
         if not empty:
             break
         blocks = {bid: b for bid, b in blocks.items() if bid not in empty}

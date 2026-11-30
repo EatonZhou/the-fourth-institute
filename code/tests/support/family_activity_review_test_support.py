@@ -6,6 +6,7 @@ import pytest
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain, intake_domain as resident_intake_domain
 from management_portal.society_service.resident.intake_domain import deliver_resident_message_content
+from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 from tests.support.isa_test_support import ACTOR, run
 from tests.support.family_tasks_test_support import configured_family
 
@@ -21,7 +22,6 @@ def team(configured_family, monkeypatch):
     from management_portal.society_service.family import definition as family_definition; from management_portal.society_service.resident import protocol as resident_protocol
     from management_portal.society_service.lineage.effect_script import CallResult, Interpreter, parse
     from tests.support.family_familize_test_support import graph
-    from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
     monkeypatch.setattr(resident_intake_domain, 'deliver_resident_message_content', deliver_resident_message_content)
     monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     body, block = configured_family

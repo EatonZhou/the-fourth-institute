@@ -56,7 +56,10 @@ def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineag
     body, family = parent(lineage, f['family_id'])
     duty = family_review_duty.find(body, family)
     assert duty['id'] == bid
-    assert family['family']['independent_duties'] == ['review']
+    steward_role_id = family['family']['role_bindings']['steward']
+    steward = next(b['role'] for b in body['function_blocks'] if b['id'] == steward_role_id)
+    assert steward['duties']['review'] == bid
+    assert duty['duty']['parameters']['standalone_arguments'] is True
     assert {e['key']: e['id'] for e in family_elements(body, family) if e.get('key') in shared} == shared
     assert not any(e.get('key') in family_review_duty.ELEMENT_KEYS for e in family['elements'])
     effect = next(e['id'] for e in duty['elements'] if e.get('key') == 'notify_periodic_review_task')
@@ -79,7 +82,9 @@ def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineag
     ok('DeleteFunctionBlock', {'lineage_id': lineage, 'function_block_id': bid})
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': f['family_id'], 'goal': 'Edited after removal'})
     body, family = parent(lineage, f['family_id'])
-    assert family['family']['independent_duties'] == ['review']
+    steward = next(b['role'] for b in body['function_blocks'] if b['id'] == steward_role_id)
+    assert steward['duties']['review'] == bid
+    assert all(b['id'] != bid for b in body['function_blocks'])
     assert family_review_duty.find(body, family) is None
     assert not removed & {i['id'] for k in ('components', 'wires') for i in body['program'][k]}
     assert 'review' not in family_tasks.configured(body, family)

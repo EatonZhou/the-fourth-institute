@@ -201,3 +201,19 @@ def test_versions_and_timestamps_are_left_to_the_commit():
     current = definition("resident_a")
     current["revision"] = 9
     assert "revision" not in merge(base, ours, current)
+
+
+def test_member_deletion_preserves_an_installed_duty_with_no_current_elements():
+    base = definition("resident_steward", "resident_member")
+    ours = definition("resident_steward")
+    current = copy.deepcopy(base)
+    duty = "fbi_000000000002"
+    current["function_blocks"] = [
+        {"id": "fbi_000000000001", "role": {"duties": {"summary_registration": duty}},
+         "elements": [{"kind": "resident", "id": "resident_steward"}, {"kind": "function_block", "id": duty}]},
+        {"id": duty, "duty": {"holder_id": "resident_steward"},
+         "elements": [{"kind": "resident", "id": "resident_member"}]},
+    ]
+    blocks = {b["id"]: b for b in merge(base, ours, current)["function_blocks"]}
+    assert blocks[duty]["elements"] == []
+    assert blocks["fbi_000000000001"]["role"]["duties"]["summary_registration"] == duty
