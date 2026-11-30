@@ -8,7 +8,6 @@ from management_common.location_records import located_record
 
 from .data_messages import chat_role
 from .data_segments import existing_segment_ids, read_segments
-from management_common.canonical_json import canonical_json
 from .data_store import in_batches
 from .data_traces import PROVIDER_TURN_SQL, trace_id
 from ..conversation_projection import CHAT_PREDICATE, TYPED_BY_USER
@@ -652,7 +651,7 @@ class ChatReads:
                 SELECT segment.segment_id FROM ancestors JOIN segments segment USING(segment_id)
                 WHERE segment.metadata_json#>>'{message,message_id}'=%s
             """, (segment_id, message_id)).fetchall()]
-            return [chat_payload(row["segment_id"], canonical_json(row["metadata"]), row["content"])
+            return [chat_payload(row["segment_id"], row["metadata"], row["content"])
                     for row in read_segments(connection, ids)]
 
     def chat_message_provenance(self, agent_id: str, message_id: str) -> dict[str, str]:
