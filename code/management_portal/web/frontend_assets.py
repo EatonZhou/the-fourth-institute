@@ -11,6 +11,10 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2] / "management_portal"
 
+# Core pages declare stable names in their templates; this registry owns the
+# actual entry URLs used by both native module delivery and legacy bridges.
+CORE_PAGE_MODULES = {"chat-workspace": "portal_chat_workspace.mjs"}
+
 
 def _name(value: str) -> str:
     if not value or "\\" in value or "\x00" in value or any(
@@ -108,7 +112,7 @@ class Catalog:
         return tuple("/static/" + name for part in self.installed.values() for name in part.public_static)
 
     def named_modules(self) -> dict[str, str]:
-        entries = {}
+        entries = {key: "/static/" + name for key, name in CORE_PAGE_MODULES.items()}
         for part in self.installed.values():
             for key, name in part.named_modules.items():
                 if key in entries:

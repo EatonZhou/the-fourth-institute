@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import re
 
+from management_portal.web.frontend_assets import CORE_PAGE_MODULES
+
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 MARKER = "script-group"
@@ -16,7 +18,7 @@ _ENTRY_POINTS = {
     "portal-shell": "portal_shell.mjs",
     "portal-workbench": "portal_workbench.mjs",
     "portal-workspace-surface": "portal_workspace_surface.mjs",
-    "chat-workspace": "portal_chat_workspace.mjs",
+    **CORE_PAGE_MODULES,
     "lineage-workbench": "lineage_workbench.mjs",
 }
 
@@ -24,7 +26,10 @@ _ENTRY_POINTS = {
 # deliberate so the release tool can walk the graph without a JS build runtime.
 _IMPORT = re.compile(r'^import (?:(?:[A-Za-z_$][\w$]*|\{ [A-Za-z_$][\w$]* \}) from )?"\./([a-zA-Z0-9_]+\.m?js)";$')
 _CLASSIC = re.compile(r"^// @classic(?: ([A-Za-z_$][\w$]*))?$")
-_ELEMENT = re.compile(r'<script\b(?P<attributes>[^>]*?)\s+data-portal-script-group="(?P<group>[^"]+)"(?P<rest>[^>]*)>\s*</script>')
+_ELEMENT = re.compile(
+    r'<script\b(?P<attributes>[^>]*?)\s+data-portal-script-group="(?P<group>[^"]+)"(?P<rest>[^>]*)>\s*</script>'
+    r'|<script\s+src="(?P<loaded>/static/[^"]+)"\s*>\s*</script>'
+)
 _JSON_BLOCK = re.compile(r'(?P<open><script\b[^>]*\btype="application/json"[^>]*>)(?P<body>.*?)(?P<close></script>)', re.S)
 
 
@@ -121,12 +126,25 @@ def expand_document(text: str) -> str:
     if MARKER not in text:
         return text
 
+    loaded = set()
+
     def element(match: re.Match[str]) -> str:
+        if match["loaded"]:
+            loaded.add(match["loaded"])
+            return match[0]
         line_start = text.rfind("\n", 0, match.start()) + 1
         indent = text[line_start:match.start()]
         separator = "\n" + (indent if not indent.strip() else "")
         attributes = match["attributes"] + match["rest"]
-        return separator.join(f'<script{attributes} src="{source}"></script>' for source in scripts(match["group"]))
+        group = match["group"]
+        if attributes.strip() == 'type="module"':
+            return f'<script type="module" src="/static/{entrypoint(group)}"></script>'
+        sources = scripts(group)
+        if not attributes.strip():
+            pending = [source for source in sources if source not in loaded]
+            loaded.update(pending)
+            sources = pending
+        return separator.join(f'<script{attributes} src="{source}"></script>' for source in sources)
 
     def asset_list(match: re.Match[str]) -> str:
         if MARKER not in match["body"]:

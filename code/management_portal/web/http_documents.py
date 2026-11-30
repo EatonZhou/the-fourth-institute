@@ -57,6 +57,9 @@ def _serve_bytes(
             http_auth._get_request_actor(handler) or "",
         )
         from management_portal.web import frontend_manifest
+        if b"script-group" in data:
+            from .script_groups import expand_document
+            data = expand_document(data.decode("utf-8")).encode("utf-8")
         data = frontend_manifest.declare_workbench_entry(data, getattr(handler, "path", ""))
         data = http_static_files._version_static_asset_urls(data)
         from management_portal.web.page_bootstrap import inject_page_bootstrap

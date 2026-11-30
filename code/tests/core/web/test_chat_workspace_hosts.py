@@ -15,7 +15,7 @@ from management_portal.web import script_groups
 
 ROOT = Path(__file__).resolve().parents[3]
 ENTRY = "/static/portal_chat_workspace.js"
-CHAT_SCRIPT = re.compile(r"/static/(?:chat_workspace_[a-z_]+|portal_chat_workspace|portal_display_protocol)\.js")
+CHAT_SCRIPT = re.compile(r"/static/(?:chat_workspace_[a-z_]+|portal_chat_workspace|portal_display_protocol|portal_ui_primitives)\.js")
 GROUP = script_groups.scripts("chat-workspace")
 
 
@@ -69,7 +69,7 @@ def test_chat_group_lists_every_module_once_before_the_entry_script():
     modules = {f"/static/{path.name}" for path in (ROOT / "management_portal/static").glob("chat_workspace_*.js")}
     assert GROUP[-1] == ENTRY
     assert len(set(GROUP)) == len(GROUP)
-    assert set(GROUP[:-1]) == modules | {"/static/portal_display_protocol.js"}
+    assert set(GROUP[:-1]) == modules | {"/static/portal_display_protocol.js", "/static/portal_ui_primitives.js"}
 
 
 
@@ -82,7 +82,11 @@ def test_expanded_hosts_load_the_chat_group_in_order_like_its_placeholder(path):
     """
     text = path.read_text(encoding="utf-8")
     scripts = chat_scripts(script_groups.expand_document(text))
-    assert tuple(source for source, *_ in scripts) == GROUP
+    sources = [source for source, *_ in scripts]
+    shared = "/static/portal_ui_primitives.js"
+    assert sources.count(shared) == 1
+    assert sources.index(shared) < sources.index("/static/chat_workspace_harness_panel.js")
+    assert tuple(source for source in sources if source != shared) == tuple(source for source in GROUP if source != shared)
     placeholder = re.search(r'<script\b[^>]*data-portal-script-group="chat-workspace"[^>]*>', text)
     loading = (bool(placeholder and " defer" in placeholder[0]), False)
     assert all(tuple(script[1:]) == loading for script in scripts)
@@ -139,7 +143,7 @@ def test_module_entry_uses_existing_authenticated_static_route(monkeypatch):
     routes = serve_management_portal._portal_route_definitions()
     assert not any(route.path == native and route.phase == "public" for route in routes)
     assert any(route.path == ENTRY and route.phase == "public" for route in routes)
-    route, = http_static_files.routes()
+    route, = (entry for entry in http_static_files.routes() if entry.match == "prefix_fallback")
 
     request = Mock(spec=SimpleHTTPRequestHandler)
     request.headers = {}
@@ -157,3 +161,21 @@ def test_module_entry_uses_existing_authenticated_static_route(monkeypatch):
     file, mime = serve.call_args.args[1:]
     assert file.name == "portal_chat_workspace.mjs"
     assert mime.endswith("/javascript")
+
+
+def test_native_chat_entry_is_owned_by_frontend_resource_registry():
+    """Native hosts use the same registry entry as the classic dependency bridge."""
+    from management_portal.web import frontend_assets, frontend_manifest, http_static_files
+
+    module = frontend_assets.CORE_PAGE_MODULES["chat-workspace"]
+    assert script_groups.entrypoint("chat-workspace") == module
+    assert frontend_manifest.manifest()["modules"]["chat-workspace"] == f"/static/{module}"
+    assert (ROOT / "management_portal" / "static" / module).is_file()
+    for name in ("index.html", "lineage.html", "template_workshop.html"):
+        template = ROOT / "management_portal" / "web" / "templates" / name
+        source = template.read_bytes()
+        assert source.count(b'<script type="module" data-portal-script-group="chat-workspace"></script>') == 1
+        expanded = script_groups.expand_document(source.decode()).encode()
+        assert b'type="module" data-portal-script-group="chat-workspace"' not in expanded
+        versioned = http_static_files._version_static_asset_urls(expanded)
+        assert f'/static/{module}?portal_v=sha256-'.encode() in versioned
