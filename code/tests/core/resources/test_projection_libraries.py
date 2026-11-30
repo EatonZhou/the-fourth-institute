@@ -95,7 +95,6 @@ def test_shared_lineage_geometry_contract():
     # file server: nested assets must retain their path and stay allowlisted.
     import threading
     import urllib.request
-    import re
     from http.server import ThreadingHTTPServer
     from management_portal.web import serve_management_portal as portal
 
@@ -128,8 +127,8 @@ def test_shared_lineage_geometry_contract():
             assert response.headers["ETag"]
         # A generic static fixture can hide a missing production allowlist
         # entry by serving its bytes anyway. Keep the real lazy-load chain live.
-        loader = (ROOT / "management_portal/static/portal_hatg_loader.js").read_text()
-        dependencies = set(re.findall(r'["\'](/static/[^"\']+\.(?:js|css))["\']', loader))
+        declaration = json.loads((ROOT / "management_portal/static/portal_hatg_loader.entry.json").read_bytes())
+        dependencies = [declaration["entry"], *declaration["styles"]]
         for dependency in sorted(dependencies):
             with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}{dependency}", timeout=10) as response:
                 assert response.status == 200

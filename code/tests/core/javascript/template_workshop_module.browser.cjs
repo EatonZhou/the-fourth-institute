@@ -1,26 +1,16 @@
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
-const { lazyModuleMarkup, moduleClosure } = require('./hatg_module_fixture.cjs');
-
-const root = path.resolve(__dirname, '../../../management_portal');
+const { moduleClosure } = require('./hatg_module_fixture.cjs');
 const entries = ['/static/hatg_panel.js', '/static/template_workshop_entry.js'];
-const shell = fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/template_workshop.html"), 'utf8');
-const groups = JSON.parse(fs.readFileSync(path.join(root, 'script_groups.json'), 'utf8'));
 const closure = new Set(entries.flatMap(moduleClosure));
-const html = shell
-  .replace('<head>', '<head>' + lazyModuleMarkup(entries))
-  .replace(/<script data-portal-script-group="([^"]+)"><\/script>/g,
-    (_, group) => groups[group].map(src => `<script src="${src}"></script>`).join(''))
-  .replace(/<script(?: defer| type="module")? src="([^"]+)"><\/script>/g, (tag, src) =>
-    closure.has(src) || src === '/static/template_workshop_page.mjs' ? '' : tag);
+const html = fs.readFileSync(process.env.WORKSHOP_FIXTURE_HTML, 'utf8');
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ locale: "en-US" });
     page.setDefaultTimeout(5000);
     const errors = [], requests = [];
     let denied = true, deniedRequests = 0;
@@ -50,11 +40,25 @@ const html = shell
     });
     await page.goto('http://workshop.fixture.invalid');
     assert.equal(requests.some(file => closure.has(file)), false, 'loading the shell does not load an editor');
+    assert.equal(requests.includes('/static/lineage_function_blocks.css'), false);
+    assert.equal(requests.includes('/static/template_workshop_panel.html'), false);
+    const catalog = await page.evaluate(entry => {
+      const manifest = window.__PORTAL_TRANSLATION_MANIFEST__;
+      // A fixture-owned scope on this entry exercises on-demand catalogs even
+      // when the installed workshop strings all belong to core.
+      manifest.assets[entry] = 'article';
+      return manifest.catalogs.article.en;
+    }, entries[1]);
+    assert.ok(!requests.includes(catalog), 'workshop catalog is cold');
     const deniedMessage = await page.evaluate(async () => (await import('/static/portal_template_workshop_loader.mjs')).default.load().then(
       () => null, error => error.message,
     ));
     assert.match(deniedMessage, /无法加载 \/static\/template_workshop_entry\.js/);
     assert.equal(deniedRequests, 2);
+    assert.ok(requests.indexOf(catalog) >= 0 && requests.indexOf(catalog) < requests.indexOf(entries[1]),
+      'catalog available before the first workshop module fetch');
+    assert.ok(requests.includes('/static/lineage_function_blocks.css'));
+    assert.equal(requests.some(file => file.endsWith('.entry.json')), false, 'rendered declaration is inline');
     assert.equal(await page.locator('.templateWorkshop').count(), 0);
     assert.equal(requests.includes('/static/template_workshop_panel.html'), false);
     denied = false;
@@ -83,6 +87,7 @@ const html = shell
     assert.equal(result.mounted && result.privateModules && result.namespace, true);
     assert.deepEqual(errors, []);
     assert.equal(requests.filter(url => url === '/static/template_workshop_panel.html').length, 1);
-    console.log(JSON.stringify({ ...result, errors, deniedRequests }));
+    assert.equal(requests.filter(file => file === catalog).length, 1);
+    console.log(JSON.stringify({ ...result, errors, deniedRequests, catalog, catalogRequests: requests.filter(file => file === catalog).length }));
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

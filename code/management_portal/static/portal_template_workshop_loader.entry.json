@@ -1,0 +1,9 @@
+{
+  "entry": "/static/template_workshop_entry.js",
+  "styles": [
+    "/static/lineage_templates.css",
+    "/static/lineage_function_blocks.css",
+    "/static/template_workshop.css"
+  ],
+  "markup": "/static/template_workshop_panel.html"
+}

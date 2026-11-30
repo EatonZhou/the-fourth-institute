@@ -1,0 +1,9 @@
+{
+  "entry": "/static/hatg_panel.js",
+  "styles": [
+    "/static/portal_resident_avatar.css",
+    "/static/portal_resident_menu.css",
+    "/static/template_store.css"
+  ],
+  "vendor": "/static/portal_graph_vendor.mjs"
+}

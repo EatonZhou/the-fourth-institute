@@ -4,19 +4,19 @@ import PortalWorkbench from "./portal_workbench.mjs";
 export default (() => {
   'use strict';
   let loading = null, markup = null;
+  let assets;
   async function load() {
     if (!loading) loading = (async () => {
       const hatg = PortalHatgLoader;
       await hatg.load();
-      await hatg.loadLegacy("/static/lineage_templates.css");
-      await hatg.loadLegacy("/static/lineage_function_blocks.css");
-      await hatg.loadLegacy("/static/template_workshop.css");
-      return hatg.loadModule("/static/template_workshop_entry.js");
+      assets = await hatg.loadDeclaration("/static/portal_template_workshop_loader.entry.json");
+      for (const style of assets.styles) await hatg.loadLegacy(style);
+      return hatg.loadModule(assets.entry);
     })().catch(error => { loading = null; throw error; });
     return loading;
   }
   async function panelMarkup() {
-    if (!markup) markup = fetch(window.PortalUIPrimitives.staticAssetUrl("/static/template_workshop_panel.html"),
+    if (!markup) markup = fetch(window.PortalUIPrimitives.staticAssetUrl(assets.markup),
       { credentials: "same-origin" }).then(response => {
       if (!response.ok) throw new Error(`Workshop HTTP ${response.status}`);
       return response.text();

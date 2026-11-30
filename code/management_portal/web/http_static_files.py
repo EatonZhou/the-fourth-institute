@@ -51,12 +51,7 @@ _MODULE_EDGE_RE = re.compile(
     re.MULTILINE,
 )
 _DYNAMIC_MODULE_RE = re.compile(rb"""\bimport\(\s*["'](/static/[^"']+)["']\s*\)""")
-_LAZY_MODULE_RE = re.compile(rb"""\bloadModule\(\s*["'](/static/[^"']+)["']""")
-_LAZY_ASSET_RE = re.compile(rb"""["'](/static/[^"']+\.(?:m?js|css|html))["']""")
-_MODULE_LOADERS = tuple(
-    f"/static/{name}.{extension}" for name in ("portal_hatg_loader", "portal_template_workshop_loader")
-    for extension in ("js", "mjs")
-)
+_GRAPH_VENDOR_ASSET_RE = re.compile(rb"""["'](/static/[^"']+\.(?:m?js|css|html))["']""")
 
 
 @lru_cache(maxsize=2)
@@ -121,19 +116,37 @@ def _version_static_asset_urls(data: bytes) -> bytes:
                 pending.add(view["module"])
                 native_assets.update(view.get("asset_paths", {}))
 
+        loader_entries = {}
+
+        def loader_entry(path: str) -> dict | None:
+            if not path.endswith(("_loader.js", "_loader.mjs")):
+                return None
+            sidecar = path.rsplit(".", 1)[0] + ".entry.json"
+            if sidecar not in loader_entries:
+                source = asset(sidecar)
+                if source is None:
+                    return None
+                loader_entries[sidecar] = json.loads(source[0])
+            return loader_entries[sidecar]
+
         def walk(path: str, found: set[str]) -> None:
             if path in found or (entry := asset(path)) is None:
                 return
             found.add(path)
-            pending.update(target.decode() for target in _DYNAMIC_MODULE_RE.findall(entry[0]))
-            if path in _MODULE_LOADERS:
-                loader_modules = {target.decode() for target in _LAZY_MODULE_RE.findall(entry[0])}
-                lazy.update(loader_modules)
-                pending.update(loader_modules)
-                for source in _LAZY_ASSET_RE.findall(entry[0]):
-                    asset(source.decode())
+            declaration = loader_entry(path)
+            if declaration is None:
+                pending.update(target.decode() for target in _DYNAMIC_MODULE_RE.findall(entry[0]))
+            else:
+                lazy.add(declaration["entry"])
+                pending.add(declaration["entry"])
+                if vendor := declaration.get("vendor"):
+                    pending.add(vendor)
+                for style in declaration["styles"]:
+                    asset(style)
+                if markup := declaration.get("markup"):
+                    asset(markup)
             if path == "/static/portal_graph_vendor.mjs":
-                for vendor in _LAZY_ASSET_RE.findall(entry[0]):
+                for vendor in _GRAPH_VENDOR_ASSET_RE.findall(entry[0]):
                     asset(vendor.decode())
             for target in _MODULE_EDGE_RE.findall(entry[0]):
                 dependency = urljoin(path, target.decode())
@@ -141,10 +154,10 @@ def _version_static_asset_urls(data: bytes) -> bytes:
                     walk(dependency, found)
 
         for url, (source, _) in tuple(assets.items()):
-            if url.endswith((".js", ".mjs")):
-                pending.update(path.decode() for path in _DYNAMIC_MODULE_RE.findall(source))
-            if url in _MODULE_LOADERS:
+            if loader_entry(url) is not None:
                 pending.add(url)
+            elif url.endswith((".js", ".mjs")):
+                pending.update(path.decode() for path in _DYNAMIC_MODULE_RE.findall(source))
 
         modules: dict[str, set[str]] = {}
         seen = set()
@@ -192,6 +205,8 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         tags = script("importmap", {"imports": imports})
         tags += script("application/json", versions, ' id="portalStaticAssetVersions"')
         tags += script("application/json", graphs, ' id="portalLazyModuleGraphs"')
+        if loader_entries:
+            tags += script("application/json", loader_entries, ' id="portalLazyEntries"')
         return document[:insertion] + tags + translation_tags + document[insertion:]
 
     return with_module_versions(_STATIC_HTML_REFERENCE_RE.sub(replace, data))

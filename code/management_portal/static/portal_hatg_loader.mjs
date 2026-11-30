@@ -20,6 +20,18 @@ export default (function () {
     return retry(() => window.PortalUIPrimitives.loadAsset(src));
   }
 
+  async function loadDeclaration(path) {
+    const inline = document.getElementById("portalLazyEntries");
+    const declaration = inline && JSON.parse(inline.textContent)[path];
+    if (declaration) return declaration;
+    // Standalone hosts can mount the same loader without a rendered import map.
+    return retry(async () => {
+      const response = await fetch(window.PortalUIPrimitives.staticAssetUrl(path), { credentials: "same-origin" });
+      if (!response.ok) throw new Error(`无法加载 ${path}（HTTP ${response.status}）`);
+      return response.json();
+    });
+  }
+
   function prepareModule(path) {
     if (!preparedModules.has(path)) {
       const url = window.PortalUIPrimitives.staticAssetUrl(path);
@@ -49,14 +61,11 @@ export default (function () {
   function loadAssets() {
     if (!assetsPromise) {
       assetsPromise = (async () => {
-        const { loadGraphVendor } = await import("/static/portal_graph_vendor.mjs");
+        const assets = await loadDeclaration("/static/portal_hatg_loader.entry.json");
+        const { loadGraphVendor } = await import(assets.vendor);
         await retry(() => loadGraphVendor(window.PortalUIPrimitives.staticAssetUrl));
-        await Promise.all([
-          loadLegacy("/static/portal_resident_avatar.css"),
-          loadLegacy("/static/portal_resident_menu.css"),
-          loadLegacy("/static/template_store.css"),
-        ]);
-        const { PortalHatgPanel } = await loadModule("/static/hatg_panel.js");
+        await Promise.all(assets.styles.map(loadLegacy));
+        const { PortalHatgPanel } = await loadModule(assets.entry);
         return PortalHatgPanel;
       })().catch(error => {
         assetsPromise = null;
@@ -387,7 +396,7 @@ export default (function () {
     persistence: { schemaVersion: 1 },
     create,
   };
-  const loader = Object.freeze({ load: loadAssets, loadModule, loadLegacy, panelPackage });
+  const loader = Object.freeze({ load: loadAssets, loadModule, loadLegacy, loadDeclaration, panelPackage });
   if (PortalWorkbench) {
     if (typeof PortalWorkbench.registerPanelPackage !== "function") {
       throw new Error("PortalHatgLoader requires the PortalWorkbench Panel Package registry.");
