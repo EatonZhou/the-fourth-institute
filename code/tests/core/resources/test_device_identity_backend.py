@@ -17,7 +17,6 @@ from management_portal.resources import ResourceService
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
 from management_portal.resources.providers import device
 from management_portal.resources.registration import ResourceRegistrationStore
-from tests.support.registry_support import put_registry_document, registry_document
 
 
 SERVER_ID = "device_0123456789ab"
@@ -122,7 +121,9 @@ def test_rename_device_preserves_topology_access_and_cached_observation(isolated
 
 
 def _write_device(record: dict) -> None:
-    put_registry_document(device_identity_backend.DEVICE_COLLECTION, record["device_id"], record)
+    from management_portal.resources import device_store
+    with device_store.writer() as writer:
+        writer.put(record["device_id"], record)
 
 
 def _registry() -> list[dict]:
@@ -210,8 +211,7 @@ def test_device_registry_validates_topology_and_resolves_gpu_location_contracts(
         tmp_path = case_path
         _registry()
         broken_id = "device_deadbeef1234"
-        put_registry_document(device_identity_backend.DEVICE_COLLECTION, broken_id,
-                              {"device_id": broken_id, "device_kind": "device"})
+        _write_device({"device_id": broken_id, "device_kind": "device"})
 
         records, errors = device_identity_backend.scan_device_records()
 
@@ -355,7 +355,8 @@ def test_register_device_persists_ssh_connection_and_tests_it(tmp_path: Path) ->
         device_id,
     )
     assert removed["unregistered"] is True
-    assert registry_document(device_identity_backend.DEVICE_COLLECTION, device_id) is None
+    from management_portal.resources import device_store
+    assert device_store.get(device_id) is None
 
 
 def test_device_index_merges_live_gpu_attributes_contracts(tmp_path, subtests, isolated_portal_case):

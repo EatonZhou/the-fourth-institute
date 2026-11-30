@@ -23,7 +23,8 @@ from management_portal.resources.portal import portal_url_for_address
 
 
 from management_portal.resources import get_resource_service
-from management_portal.resources.registry_store import announce_registry_changes, get_registry_store
+from management_portal.resources.registry_store import announce_registry_changes
+from . import device_store
 from management_portal.runtime.shared_state import atomic_replace_json
 
 
@@ -391,7 +392,7 @@ def _validate_registry(
 
 
 def scan_device_records() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    return _validate_registry(get_registry_store().documents(DEVICE_COLLECTION))
+    return _validate_registry(device_store.documents())
 
 
 def load_device_records() -> list[dict[str, Any]]:
@@ -425,8 +426,8 @@ def register_device(
     gpus = payload.get("gpus", [])
     if device_kind == "gpu_server" and (not isinstance(gpus, list) or not gpus):
         raise ValueError("GPU server registration requires a nonempty gpus inventory")
-    with get_registry_store().writer(DEVICE_COLLECTION) as writer:
-        documents = writer.documents(DEVICE_COLLECTION)
+    with device_store.writer() as writer:
+        documents = writer.documents()
         records, errors = _validate_registry(documents)
         if errors:
             raise ValueError(errors[0]["error"])
@@ -479,7 +480,7 @@ def register_device(
         if errors:
             raise ValueError(errors[0]["error"])
         for added_id, added in additions.items():
-            writer.put(DEVICE_COLLECTION, added_id, added)
+            writer.put(added_id, added)
     announce_registry_changes(DEVICE_COLLECTION, {key: "created" for key in additions}, resource_type="device")
     return {"id": device_id, **normalized}
 
@@ -489,8 +490,8 @@ def unregister_device(
 ) -> dict[str, Any]:
     clean_id = stripped_text(device_id)
     _RESOURCE_SERVICE.validate_id(clean_id, "device")
-    with get_registry_store().writer(DEVICE_COLLECTION) as writer:
-        records, errors = _validate_registry(writer.documents(DEVICE_COLLECTION))
+    with device_store.writer() as writer:
+        records, errors = _validate_registry(writer.documents())
         if errors:
             raise ValueError(errors[0]["error"])
         record = next(
@@ -501,7 +502,7 @@ def unregister_device(
             raise KeyError(clean_id)
         if any(item.get("parent_device_id") == clean_id for item in records):
             raise ValueError("cannot unregister a device that still has child devices")
-        writer.delete(DEVICE_COLLECTION, clean_id)
+        writer.delete(clean_id)
         delete_device_ssh_password(clean_id)
     announce_registry_changes(DEVICE_COLLECTION, {clean_id: "deleted"}, resource_type="device")
     return {"id": clean_id, "unregistered": True, "name": record["name"]}
@@ -514,8 +515,8 @@ def update_device(device_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         raise ValueError('Device update requires name or access_methods')
     if 'name' in changes and (not isinstance(changes['name'], str) or not changes['name'].strip()):
         raise ValueError('Device name must be a nonempty string')
-    with get_registry_store().writer(DEVICE_COLLECTION) as writer:
-        documents = writer.documents(DEVICE_COLLECTION)
+    with device_store.writer() as writer:
+        documents = writer.documents()
         if device_id not in documents:
             raise KeyError(device_id)
         record = {**documents[device_id], **copy.deepcopy(changes),
@@ -524,7 +525,7 @@ def update_device(device_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         _, errors = _validate_registry({**documents, device_id: record})
         if errors:
             raise ValueError(errors[0]['error'])
-        writer.put(DEVICE_COLLECTION, device_id, record)
+        writer.put(device_id, record)
     announce_registry_changes(DEVICE_COLLECTION, {device_id: 'updated'}, resource_type='device')
     return {'id': device_id, **normalized}
 

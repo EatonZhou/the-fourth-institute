@@ -414,6 +414,10 @@ class DeviceRegistryAdapter(_PathsAdapter):
     # Device observations are a cache file written by the GPU monitor.
     roots = (device_identity_backend.DEFAULT_STATUS_PATH,)
 
+    def _registry_fingerprint(self):
+        from management_portal.resources import device_store
+        return str(device_store.revision())
+
     _GPU_OBSERVATION_FIELDS = (
         "state",
         "busy",
@@ -514,7 +518,7 @@ class DeviceRegistryAdapter(_PathsAdapter):
 
     def scan_changes(self, paths, previous_records, previous_state) -> ChangeSet:
         del previous_state
-        registry = get_registry_store()
+        from management_portal.resources import device_store
         changed_ids = {
             change[1] for change in map(parse_registry_change_key, paths)
             if change is not None and change[0] == device_identity_backend.DEVICE_COLLECTION
@@ -542,7 +546,7 @@ class DeviceRegistryAdapter(_PathsAdapter):
         upserts = []
         deletes = []
         for resource_id in sorted(changed_ids):
-            raw = registry.get(device_identity_backend.DEVICE_COLLECTION, resource_id)
+            raw = device_store.get(resource_id)
             if raw is None:
                 deletes.append(resource_id)
                 continue
@@ -554,7 +558,7 @@ class DeviceRegistryAdapter(_PathsAdapter):
             upserts.append(self.project_record("device", device,
                 observation=observations.get(resource_id), child_ids=children.get(resource_id, ())))
         for parent_id in sorted(affected_parents - changed_ids - {""}):
-            raw = registry.get(device_identity_backend.DEVICE_COLLECTION, parent_id)
+            raw = device_store.get(parent_id)
             if raw is not None:
                 parent = device_identity_backend._normalize_record(raw, parent_id)
                 upserts.append(self.project_record("device", parent,

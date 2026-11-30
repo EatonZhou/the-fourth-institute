@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 28
+  number: 29
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:40Z"
+  updated_at: "2026-11-30T09:16:44Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -37,6 +37,8 @@ Portal 用 Device resource 表示一台可管理设备或设备中的硬件单�
 ## 基本概念
 
 **Device resource（设备资源）**是一份具有稳定 ID 的设备记录。它可以表示服务器，也可以表示服务器中的 GPU。稳定 ID 形如 `device_...`，名称和文件路径变化时，ID 仍用于引用同一设备。
+
+Resource 在现有注册表 schema 内以专属的设备记录表和修订表保存设备身份、父子关系和原始扩展字段。普通发行只带出设备类型支持。设备实例和实例修订留在原站，凭据文件继续由各自的属主管理。
 
 **SSH** 是通过网络登录远程设备并运行命令的协议。一次 SSH 连接通常需要目标主机地址、端口、用户名，以及私钥或密码等凭据。
 

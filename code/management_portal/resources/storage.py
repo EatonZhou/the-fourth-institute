@@ -23,6 +23,8 @@ def install_resource_storage(*, install_permissions=True):
     get_registry_store().install()
     from .tool_storage import install_tool_storage
     install_tool_storage()
+    from .device_store import install as install_device_storage
+    install_device_storage()
     get_workspace_store().install()
     ResourceRegistrationStore().install()
     ResourceTypeStateStore().install()

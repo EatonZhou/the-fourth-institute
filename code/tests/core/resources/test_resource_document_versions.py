@@ -66,13 +66,13 @@ def test_device_registry_reads_fields_without_rewriting_producer_label(version):
     raw = device()
     if version is not None:
         raw["schema"] = f"tfi.device.v{version}"
-    registry = get_registry_store()
-    with registry.writer("device") as writer:
-        writer.put("device", DEVICE, raw)
-    revision = registry.revision("device")
+    from management_portal.resources import device_store
+    with device_store.writer() as writer:
+        writer.put(DEVICE, raw)
+    revision = device_store.revision()
     assert devices.load_device_records()[0]["device_id"] == DEVICE
-    assert registry.get("device", DEVICE) == raw
-    assert registry.revision("device") == revision
+    assert device_store.get(DEVICE) == raw
+    assert device_store.revision() == revision
 
 
 @pytest.mark.parametrize("change,error", [

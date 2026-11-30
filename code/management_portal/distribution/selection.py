@@ -514,7 +514,7 @@ class _ExportScope:
                 continue  # current authority is the Notice owner table, including during bridge
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
-            elif identity in self.ids and not identity.startswith("device_"):
+            elif collection != "device" and identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(self._repo_registry_row(row, identity, document) if collection == 'repo' else row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
         self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})

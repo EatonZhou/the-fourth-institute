@@ -255,26 +255,35 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
     article = article_registration.register_article(article_root)
     device = devices.register_device({'name':'isolated','device_kind':'workstation','hostname':'isolated-host'})
     registry = get_registry_store()
-    for kind,record in [('repo',repo),('article',article),('device',device)]:
+    for kind,record in [('repo',repo),('article',article)]:
         assert registry.get(kind,record['id'])['schema'] == f'tfi.{kind}.v1'
     auto.suppress_paths('repo',repo['id'],[checkout])
     ignore_id = auto._ignore_id('repo',str(checkout))
     assert registry.get(auto.IGNORE_COLLECTION,ignore_id)['schema'] == 'tfi.resource-auto-ignores.v1'
+    from management_portal.resources import device_store
+    assert device_store.get(device['id'])['schema'] == 'tfi.device.v1'
+    device_before = device_store.snapshot()
     canonical_snapshot = _writer_registry_snapshot(registry)
     assert devices.resolve_device_address(device['id'])['schema'] == 'tfi.resource_resolution.v2'
     assert _writer_registry_snapshot(registry) == canonical_snapshot
-    with registry.writer('repo','article','device',auto.IGNORE_COLLECTION) as writer:
-        for kind,record in [('repo',repo),('article',article),('device',device)]:
+    assert device_store.snapshot() == device_before
+    with registry.writer('repo','article',auto.IGNORE_COLLECTION) as writer:
+        for kind,record in [('repo',repo),('article',article)]:
             old = writer.get(kind,record['id']); old['schema'] = f'archive.{kind}.v1'
             writer.put(kind,record['id'],old)
         old_ignore = writer.get(auto.IGNORE_COLLECTION,ignore_id)
         writer.put(auto.IGNORE_COLLECTION,ignore_id,{**old_ignore,'schema':'archive.resource-auto-ignores.v1'})
+    with device_store.writer() as writer:
+        raw = writer.get(device['id']); raw['schema'] = 'archive.device.v1'
+        writer.put(device['id'], raw)
+    device_before = device_store.snapshot()
     snapshot = _writer_registry_snapshot(registry)
     assert repos.resolve_repo_address(repo['id'])['schema'] == 'tfi.resource_resolution.v2'
     assert article_sections.resolve_article_address(article['id'])['schema'] == 'tfi.resource_resolution.v2'
     assert devices.resolve_device_address(device['id'])['schema'] == 'tfi.resource_resolution.v2'
     assert str(checkout) in auto.suppressed_paths('repo')
     assert _writer_registry_snapshot(registry) == snapshot
+    assert device_store.snapshot() == device_before
 
 
 def test_writer_knowledge_graph_response_keeps_actor_boundary(monkeypatch):

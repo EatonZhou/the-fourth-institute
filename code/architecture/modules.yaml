@@ -1723,6 +1723,7 @@ modules:
   - management_portal/resources/tool_contracts.py
   - management_portal/resources/tool_store.py
   - management_portal/resources/tool_storage.py
+  - management_portal/resources/device_store.py
   - management_portal/resources/transport.py
   - management_portal/resources/upload_consumption.py
   - management_portal/resources/upload_files.py
