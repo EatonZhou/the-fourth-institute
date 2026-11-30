@@ -544,6 +544,13 @@ class DatabaseSnapshot:
                 query = sql.SQL("INSERT INTO {}.{} ({}) VALUES ({});\n").format(
                     sql.Identifier(schema), sql.Identifier(name), sql.SQL(",").join(map(sql.Identifier, row)), sql.SQL(",").join(values))
                 pieces.append(query.as_string(self.connection))
+        # Preserve the Resource revision floor after a selected archive restore.
+        # pg_dump --schema-only does not carry sequence state.
+        if ('resource_registry','registry_collections') in self.tables:
+            floor=max([1,*[row['revision'] for (schema,_table),records in selected.items()
+                if schema=='resource_registry' for row in records
+                if 'collection' in row and type(row.get('revision')) is int]])
+            pieces.append(sql.SQL("SELECT setval('resource_registry.registry_revision_seq',{},true);").format(sql.Literal(floor)).as_string(self.connection))
         pieces.append(ddl["post-data"])
         result = "\n".join(pieces)
         for logical, actual in sorted(self.schemas.items(), key=lambda item: len(item[1]), reverse=True):

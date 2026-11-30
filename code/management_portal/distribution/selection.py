@@ -574,6 +574,7 @@ class _ExportScope:
         if ('article', 'build_settings') in self.source.tables:
             self.rows['article', 'build_settings'] = self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
         collections = {row["collection"] for row in self.registry}
+        collections.update(row["collection"] for row in self.rows.get(("resource_registry","project_registration_records"), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'content_directory_records'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'discovery_descriptors'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'domain_tombstone_records'), []))
