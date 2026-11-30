@@ -14,6 +14,7 @@ import pytest
 
 from management_portal.distribution.features import resolve_features, SYSTEM
 from management_portal.distribution.initialization import initialize
+from tests.support.distribution_application_flows_test_support import install_target_execution_settings
 from management_common.instance.manifest import load
 from tests.support.instance_test_support import write_instance
 
@@ -88,6 +89,7 @@ def test_serialized_manifest_initializes_only_new_request_entry(tmp_path, enable
                 columns = list(row)
                 c.execute(f'INSERT INTO lineage.{table} ({",".join(columns)}) VALUES ({",".join(["%s"] * len(columns))})', list(row.values()))
         c.execute('INSERT INTO lineage.event_source_progress VALUES(%s,%s,%s)', (SYSTEM, EVENT, '{"paused":true}'))
+        install_target_execution_settings(c)
         instance = load(write_instance(tmp_path / 'instance'))
         try:
             c.execute('UPDATE lineage.application_targets SET resident_id=%s', ('resident_other',))

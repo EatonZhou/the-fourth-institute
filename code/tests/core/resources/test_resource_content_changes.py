@@ -5,6 +5,7 @@
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
+from types import SimpleNamespace
 from management_portal.execution import event_projection as execution_events
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -41,7 +42,8 @@ def receipt_store(monkeypatch):
                                                  ("execution-two", "resident_0123456789ab"))}
     execution_service = Mock()
     execution_service.status.side_effect = lambda execution_id, **kwargs: store.executions[execution_id]
-    monkeypatch.setattr(content_changes, "get_execution_service", lambda: execution_service)
+    monkeypatch.setattr(content_changes, "service_ports",
+                        lambda: SimpleNamespace(execution_status=execution_service.status))
     return store
 
 

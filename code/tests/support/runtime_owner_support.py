@@ -80,11 +80,18 @@ def reset_test_database(database_url: str, namespace: str) -> None:
                         sql.Identifier(str(schema), str(table))
                         for schema, table in tables
                     )
-                    connection.execute(
-                        sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(
-                            relation_list
+                    with connection.transaction():
+                        connection.execute(
+                            sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(relation_list)
                         )
-                    )
+                        settings_schema = f"{namespace}_execution_runtime"
+                        if (settings_schema, "service_settings") in tables:
+                            # A fresh Execution installation has one required row.
+                            # Restore its defaults without running DDL or retaining case settings.
+                            connection.execute(
+                                sql.SQL("INSERT INTO {} (singleton, provider_timing_proxy_enabled) VALUES (1, TRUE)")
+                                .format(sql.Identifier(settings_schema, "service_settings"))
+                            )
             break
         except psycopg.errors.DeadlockDetected:
             if attempt == 4:

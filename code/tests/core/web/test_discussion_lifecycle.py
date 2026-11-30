@@ -36,7 +36,7 @@ def test_shared_discussions_reuse_per_user_identity_and_never_create_a_lineage(m
                                     create_lineage_resident=create_lineage_resident),
         )
         monkeypatch.setattr(invocation, "get_society_service", lambda: service)
-        monkeypatch.setattr(invocation, "get_portal_ui_state_store", lambda: store)
+        monkeypatch.setattr(invocation, "invocation_associations", lambda: store)
         monkeypatch.setattr(invocation, "_configure_invocation_resident", lambda service, record, actor, **kwargs: record)
 
         def ensure(actor="alice", item="article_a"):

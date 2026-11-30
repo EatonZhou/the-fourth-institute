@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 import hashlib
 import json
 from unittest.mock import Mock
@@ -64,9 +65,8 @@ def test_versioned_primary_rejects_header_loss_without_write_or_receipt(version_
     primary, original, _, store, service, _ = version_case
     primary.write_text(original)
     from management_portal.resources import content_changes
-    monkeypatch.setattr(content_changes, "get_execution_service", lambda: type("Execution", (), {
-        "status": lambda self, *a, **k: {"status": "running", "request": {"agent_id": ACTOR}}
-    })())
+    monkeypatch.setattr(content_changes, "service_ports", lambda: SimpleNamespace(
+        execution_status=lambda *a, **k: {"status": "running", "request": {"agent_id": ACTOR}}))
     # The public writer rejects the removed project metadata first. The
     # version owner independently rejects the same incomplete document.
     with pytest.raises(ValueError, match="complete Markdown"):
@@ -106,9 +106,8 @@ def test_resource_update_recovers_retained_high_water_once_and_keeps_original_re
     :design-point:"""
     primary, original, damaged, store, service, changes = version_case
     from management_portal.resources import content_changes
-    monkeypatch.setattr(content_changes, "get_execution_service", lambda: type("Execution", (), {
-        "status": lambda self, *a, **k: {"status": "running", "request": {"agent_id": ACTOR}}
-    })())
+    monkeypatch.setattr(content_changes, "service_ports", lambda: SimpleNamespace(
+        execution_status=lambda *a, **k: {"status": "running", "request": {"agent_id": ACTOR}}))
     before = copy.deepcopy(store.for_execution("execution-original", ACTOR))
     payload = {"text": damaged, "expected_version": 1,
                "version_recovery_change_ids": [c["change_id"] for c in changes]}

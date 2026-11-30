@@ -72,7 +72,7 @@ def test_resource_discussion_routes_by_registered_type_without_changing_identity
     lineage.get_lineage.return_value = graph
     access = Mock()
     monkeypatch.setattr(invocation, "get_portal_access_store", lambda: access)
-    monkeypatch.setattr(invocation, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(invocation, "invocation_associations", lambda: store)
     monkeypatch.setattr(invocation, "get_society_service", lambda: SimpleNamespace(lineage=lineage))
     access.is_active.return_value = False
     with pytest.raises(PermissionError, match="identity"):

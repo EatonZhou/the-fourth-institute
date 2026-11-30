@@ -57,7 +57,7 @@ def test_concurrent_discussion_creation_uses_one_resident(monkeypatch):
                                                       get_lineage=lambda rid, actor: {"lineage_id": rid}),
                               resident=SimpleNamespace(get_resident=lambda rid, actor: lineages.records[rid]))
     monkeypatch.setattr(invocation, "get_society_service", lambda: service)
-    monkeypatch.setattr(invocation, "get_portal_ui_state_store", lambda: PortalUIStateStore())
+    monkeypatch.setattr(invocation, "invocation_associations", lambda: PortalUIStateStore())
     monkeypatch.setattr(invocation, "_configure_invocation_resident", lambda service, record, actor, **options: record)
 
     def send(_):
@@ -100,7 +100,7 @@ def test_invocation_creation_recovers_the_original_identity(monkeypatch, scenari
         resident=SimpleNamespace(get_resident=resident),
     )
     monkeypatch.setattr(invocation, "get_society_service", lambda: service)
-    monkeypatch.setattr(invocation, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(invocation, "invocation_associations", lambda: store)
     monkeypatch.setattr(invocation, "_configure_invocation_resident", configure)
     original_put = store.put
 

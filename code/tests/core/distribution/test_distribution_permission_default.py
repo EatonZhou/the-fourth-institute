@@ -14,6 +14,7 @@ from management_portal.distribution.features import catalog, normalize_snapshot,
 from management_portal.distribution.initialization import initialize, _TargetDatabase
 from management_common.instance.manifest import load
 from tests.support.instance_test_support import write_instance
+from tests.support.distribution_application_flows_test_support import install_target_execution_settings
 from management_portal.execution.service_settings import ExecutionSettings
 from management_portal.distribution.store import ReleaseStore
 
@@ -54,6 +55,7 @@ def test_permission_default_applies_on_fresh_target_and_preserves_local_choice(t
     instance = load(write_instance(tmp_path / 'instance'))
     with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as c:
         try:
+            install_target_execution_settings(c)
             result = initialize(manifest, c, instance)
             owner = ExecutionSettings(_TargetDatabase(c, 'execution_runtime'))
             assert owner.permission_system_enabled() is intent

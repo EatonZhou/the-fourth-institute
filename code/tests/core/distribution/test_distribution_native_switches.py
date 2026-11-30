@@ -115,6 +115,7 @@ def test_save_freezes_minimal_site_and_config_run_does_not_follow_source_changes
 def test_resolved_manifest_actions_initialize_target_checkpoints():
     from tests.support.release_native_switches_pg_test_support import NativeTargetHarness, PG_BIN
     from management_portal.distribution.initialization import initialize
+    from tests.support.distribution_application_flows_test_support import install_target_execution_settings
 
     if not PG_BIN:
         pytest.skip('independent PostgreSQL binaries required')
@@ -125,6 +126,7 @@ def test_resolved_manifest_actions_initialize_target_checkpoints():
         evidence = []
         for enabled in (False, True):
             target.setUp()
+            install_target_execution_settings(target.c)
             source = Source()
             source.definitions = {('lineage', table): target.c.execute(f'SELECT * FROM lineage.{table}').fetchall()
                                   for table in ('lineages', 'lineage_nodes', 'lineage_components')}

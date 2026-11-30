@@ -17,6 +17,7 @@ from management_portal.distribution.initialization import initialize
 from management_portal.distribution.store import ReleaseStore
 from management_common.instance.manifest import load
 from tests.support.instance_test_support import write_instance
+from tests.support.distribution_application_flows_test_support import install_target_execution_settings
 
 
 @pytest.mark.parametrize('included', [set(), {'model_request_timing'}, {'harness_recording'}, {'model_request_timing', 'harness_recording'}])
@@ -209,6 +210,7 @@ def test_target_initialization_and_retry_preserve_local_values(tmp_path):
         c.execute("INSERT INTO lineage.lineage_components VALUES('event_source_111111111111',%s)", (json.dumps({'event_type':'manual.triggered'}),))
         c.execute("INSERT INTO lineage.event_source_progress VALUES('lineage_ed619225d417','event_source_111111111111','{\"paused\":true}')")
         try:
+            install_target_execution_settings(c)
             result = initialize(manifest, c, instance, site_config_path=site)
             assert not result['work_dispatched']
             assert c.execute('SELECT provider_timing_proxy_enabled FROM execution_runtime.service_settings').fetchone()['provider_timing_proxy_enabled'] is False

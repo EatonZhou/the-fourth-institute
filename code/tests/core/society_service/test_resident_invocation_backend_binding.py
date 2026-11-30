@@ -70,7 +70,7 @@ def test_bound_invocation_uses_target_authorization_without_project_membership(
     if denied:
         service.resident.get_resident.side_effect = PermissionError("target denied")
     monkeypatch.setattr(resident_handoff, "get_portal_access_store", lambda: access)
-    monkeypatch.setattr(resident_handoff, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(resident_handoff, "invocation_associations", lambda: store)
     monkeypatch.setattr(resident_handoff, "get_society_service", lambda: service)
     options = dict(actor=actor, resident_scope="background-model")
     if explicit_binding:
@@ -256,7 +256,7 @@ def test_invocation_preserves_unavailable_binding_without_replacement(
     lineage = Mock()
     lineage.create_lineage_resident.side_effect = failure("unavailable binding")
     service = type("Service", (), {"resident": domain, "lineage": lineage})()
-    monkeypatch.setattr(resident_handoff, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(resident_handoff, "invocation_associations", lambda: store)
     monkeypatch.setattr(resident_handoff, "get_society_service", lambda: service)
 
     for attempt in range(2):
@@ -285,7 +285,7 @@ def test_unbound_invocation_does_not_create_lineage(monkeypatch, tmp_path, actor
     """
     store = PortalUIStateStore()
     domain = Mock()
-    monkeypatch.setattr(resident_handoff, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(resident_handoff, "invocation_associations", lambda: store)
     monkeypatch.setattr(resident_handoff, "get_society_service", lambda: type("Service", (), {"resident": domain})())
     for attempt in range(2):
         with pytest.raises(ValueError, match="不会自动新建团队"):
@@ -319,7 +319,7 @@ def test_resident_invocation_uses_callers_registered_lineage(
 
     lineage.create_lineage_resident.side_effect = create
     service = type("Service", (), {"resident": domain, "lineage": lineage})()
-    monkeypatch.setattr(resident_handoff, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(resident_handoff, "invocation_associations", lambda: store)
     monkeypatch.setattr(resident_handoff, "get_society_service", lambda: service)
 
     def ensure():
@@ -362,7 +362,7 @@ def test_invocation_uses_current_membership_without_replacement(monkeypatch, tmp
     store.put("alice", "resident-invocation-lineages", "background", {"lineage_id": old_lineage})
     domain = Mock()
     domain.get_resident.return_value = {"resident_id": resident_id, "lineage_id": new_lineage}
-    monkeypatch.setattr(resident_handoff, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(resident_handoff, "invocation_associations", lambda: store)
     monkeypatch.setattr(resident_handoff, "get_society_service", lambda: type("Service", (), {"resident": domain})())
     options = {"actor": "alice", "resident_scope": "model", "lineage_scope": "background"}
     if binding_type != "association":

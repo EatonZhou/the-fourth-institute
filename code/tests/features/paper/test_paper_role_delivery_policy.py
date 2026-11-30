@@ -19,7 +19,7 @@ class PaperRoleDeliveryTests(unittest.TestCase):
                           effect_id='effect_' + str(i), event_source_id='event_' + str(i))
                      for i, name in enumerate(paper_projection.ROLES)]
         self.read = self.enterContext(patch.object(policy, '_read', return_value=self.rows))
-        self.enterContext(patch.object(policy.portal_features, 'contribution', side_effect=
+        self.enterContext(patch.object(policy.feature_contributions, 'contribution', side_effect=
                                       lambda name: paper_projection.definitions if name=='workbench.workflows.paper' else None))
 
     def test_all_nine_user_direct_and_fresh_metadata_cannot_bypass(self):
