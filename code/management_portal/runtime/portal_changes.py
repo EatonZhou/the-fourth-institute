@@ -13,6 +13,45 @@ from typing import Any, Callable
 LOGGER = logging.getLogger(__name__)
 
 
+def notification_target(subject: str) -> tuple[str, str]:
+    parts = str(subject or "").split(".")
+    if len(parts) < 4 or parts[0] != "portal":
+        return "", ""
+    domain = parts[1]
+    if domain in {"execution", "resident", "lineage"}:
+        return domain, parts[3]
+    if domain == "projection" and len(parts) >= 5:
+        return domain, parts[4]
+    if domain == "resource" and len(parts) >= 5:
+        return domain, parts[4]
+    return domain, ""
+
+
+class ChangeSubscription:
+    """Select notification candidates before per-subscriber authorization."""
+    def __init__(self, domains: set[str], resident_ids: set[str]):
+        supported = {"execution", "resource", "resident", "lineage", "projection"}
+        self.domains = supported.intersection(domain.lower() for domain in domains) if domains else supported
+        self.resident_ids = resident_ids
+
+    def accepts(self, notification) -> bool:
+        if notification.subject == "portal.gateway.reconnected":
+            return True
+        domain, target_id = notification_target(notification.subject)
+        if domain not in self.domains:
+            return False
+        if domain != "resident" or not notification.subject.endswith(".conversation"):
+            return True
+        if target_id in self.resident_ids:
+            return True
+        event = notification.payload.get("event")
+        return (
+            notification.payload.get("kind") == "conversation_event"
+            and isinstance(event, dict)
+            and event.get("event_type") == "resident.state.changed"
+        )
+
+
 class PortalChanges:
     def __init__(self, actor: str, domains: set[str], *, on_active_agents_snapshot: Callable[[], None]) -> None:
         self.actor = actor

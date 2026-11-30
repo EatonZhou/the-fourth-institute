@@ -65,6 +65,13 @@ def read_office_document(path: Path) -> bytes:
     return data
 
 
+def resource_pdf(service, address, *, actor: str, fallback_filename: str | None = None) -> Path:
+    """Authorize and bound the source read even when the conversion is cached."""
+    data, _, resolved = service.read_content(address, actor=actor, max_bytes=MAX_SOURCE_BYTES)
+    filename = resolved["filename"] if fallback_filename is None else resolved.get("filename") or fallback_filename
+    return office_pdf(data, filename)
+
+
 def office_pdf(data: bytes, filename: str) -> Path:
     """Never accept a URL or authorize via a cache hit. Inputs are authorized bytes."""
     suffix = Path(filename).suffix.lower()

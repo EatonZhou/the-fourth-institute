@@ -23,7 +23,9 @@ def test_request_identity_is_shared_by_direct_and_bridge_entries(monkeypatch):
     app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=resolve))
     def request():
         return _request('/api/probe', app=app, headers={'Cookie': f'{session_cookie_name()}=valid', 'Host': 'portal.test', 'Origin': 'http://portal.test'})
+    handled = []
     def handler(self):
+        handled.append(self)
         http_responses._serve_json(self, 200, {'actor': http_auth._get_session_username(self)})
     monkeypatch.setattr(asgi.portal.Handler, 'do_GET', handler)
     async def run():
@@ -32,6 +34,7 @@ def test_request_identity_is_shared_by_direct_and_bridge_entries(monkeypatch):
         users.clear()
         assert asgi._same_origin(first)
         assert b'alice' in await _response_body(await asgi.portal_http(first))
+        assert handled == [asgi._http_request(first)]
         assert observed == ['valid']
         assert asgi._instruction_principal(request()) == ('', '')
         assert observed == ['valid', 'valid'], 'a new request revalidates revocation'

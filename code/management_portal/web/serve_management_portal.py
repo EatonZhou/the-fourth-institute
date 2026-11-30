@@ -18,11 +18,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import knowledge_board_lan.knowledge_backend as knowledge_backend
-from management_portal.web import http_auth, http_documents, http_files, http_instance, http_overview, http_request_body, http_responses, http_sign_in, http_static_files, http_user_enrollment, http_user_guide, knowledge_item_chat_backend, local_terminal_backend, user_preferences, web_accounts, web_clients, web_inbox, web_read_caches, web_resources; from management_portal.resources import knowledge_archive_backend, resource_views; from management_portal.society_service.shared import principal_backpack; from management_portal.web.views import resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend, resident_workspace_adapter; from management_portal.identity import user_avatar
+from management_portal.web import http_auth, http_documents, http_files, http_instance, http_overview, http_request_body, http_responses, http_sign_in, http_static_files, http_user_enrollment, http_user_guide, knowledge_item_chat_backend, local_terminal_backend, user_preferences, web_accounts, web_clients, web_inbox, web_resources; from management_portal.resources import knowledge_archive_backend, resource_views; from management_portal.society_service.shared import principal_backpack; from management_portal.web.views import resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend, resident_workspace_adapter; from management_portal.identity import user_avatar
 from management_portal.web.http_account import AccountHttp
 from management_portal.web.views import account_avatars
 from management_portal.web.http_admin import AdminHttp
-from management_portal.web.http_agent_status import AgentStatusHttp
+from management_portal.web import http_agent_status
 from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
 from management_portal.web.http_knowledge import KnowledgeHttp
 from management_portal.web.http_lineage import LineageHttp
@@ -93,16 +93,6 @@ def _route_not_found(request, _parsed, _actor: str):
 
 
 _UI_STATE_HTTP = UiStateHttp(respond=http_responses._serve_json, read_json=http_request_body._read_request_json)
-_AGENT_STATUS_HTTP = AgentStatusHttp(
-    respond=http_responses._serve_json,
-    unavailable=http_responses._serve_unavailable_json,
-    resident_api=web_clients.resident_api,
-    cached_summary=web_read_caches._cached_agent_status_summary,
-    cached_active=web_read_caches._cached_active_agents,
-    cached_scheduled_triggered=web_read_caches._cached_scheduled_triggered_status,
-    invalidate_scheduled_triggered=web_read_caches._SCHEDULED_TRIGGERED_READ_CACHE.expire,
-)
-
 _ADMIN_HTTP = AdminHttp(
     respond=http_responses._serve_json,
     session_actor=http_auth._get_session_username,
@@ -331,7 +321,7 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
         *_ADMIN_HTTP.routes(),
         *_UI_STATE_HTTP.routes(principal_route),
         *_TERMINAL_HTTP.routes(),
-        *_AGENT_STATUS_HTTP.routes(principal_route),
+        *http_agent_status.routes(),
         *_BACKPACK_HTTP.routes(),
         *_RESOURCE_HTTP.routes(principal_route),
         *http_resource_navigation.routes(principal_route),

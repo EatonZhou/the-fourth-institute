@@ -24,6 +24,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from ..runtime.portal_changes import ChangeSubscription
 from . import serve_management_portal as portal
 from . import http_auth, http_instance, http_responses, web_read_caches; from .views import resident_sidebar_backend
 from .http_errors import exception_http_error, failure_frames, normalize_json_error
@@ -157,36 +158,32 @@ def _request_headers(request: Request) -> Message:
 
 
 def _http_request(request: Request):
-    """One transport adapter and identity observation per ASGI request."""
-    adapter = getattr(request.state, "portal_http_request", None)
-    if adapter is None:
-        client = request.client or SimpleNamespace(host="127.0.0.1", port=0)
-        adapter = SimpleNamespace(
-            headers=_request_headers(request),
-            _asgi_request_scheme=request.url.scheme,
-            client_address=(str(client.host), int(client.port or 0)),
-        )
+    """Adapt the request once for authentication, media and sync dispatch."""
+    handler = getattr(request, "_portal_http_handler", None)
+    if handler is None:
+        handler = _ASGIHandler.__new__(_ASGIHandler)
+        handler.command = request.scope.get("method", "").upper()
+        # Identity-only adapters can supply a scope with just headers.
+        handler.path = ""
+        if "path" in request.scope:
+            handler.path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        handler.headers = _request_headers(request)
+        handler._asgi_request_scheme = request.scope.get("scheme", "http")
+        handler.client_address = request.scope.get("client") or ("127.0.0.1", 0)
         state = getattr(request.scope.get("app"), "state", None)
-        http_auth.bind_request_identity(adapter, getattr(state, "resolve_browser_session", None))
-        request.state.portal_http_request = adapter
-    return adapter
+        http_auth.bind_request_identity(handler, getattr(state, "resolve_browser_session", None))
+        request._portal_http_handler = handler
+    return handler
 
 
 def _run_sync_handler(request: Request, body, stream) -> None:
-    handler = _ASGIHandler.__new__(_ASGIHandler)
-    handler.command = request.method.upper()
-    handler.path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    handler = _http_request(request)
     handler.request_version = "HTTP/1.1"
     handler.requestline = f"{handler.command} {handler.path} HTTP/1.1"
     handler.close_connection = True
     handler.directory = str(portal.ROOT)
-    adapter = _http_request(request)
-    handler.headers = adapter.headers
-    handler.request_identity = adapter.request_identity
     handler.rfile = body
     handler.wfile = stream
-    handler.client_address = adapter.client_address
-    handler._asgi_request_scheme = adapter._asgi_request_scheme
     server_host, server_port = request.scope.get("server") or ("127.0.0.1", 0)
     handler.server = SimpleNamespace(server_address=(server_host, int(server_port or 0)))
     method = getattr(handler, f"do_{handler.command}", None)
@@ -263,49 +260,15 @@ async def portal_http(request: Request) -> Response:
     return response
 
 
-def _requested_domains(request: Request) -> set[str]:
-    supported = {"execution", "resource", "resident", "lineage", "projection"}
-    requested = {
-        item.strip().lower()
-        for value in request.query_params.getlist("domains")
-        for item in value.split(",")
-        if item.strip()
-    }
-    return requested & supported if requested else supported
+def _query_set(request: Request, key: str) -> set[str]:
+    return {item.strip() for value in request.query_params.getlist(key)
+            for item in value.split(",") if item.strip()}
 
 
 def _sse(event: str, payload: dict, *, event_id: str = "") -> bytes:
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     identity = f"id: {event_id}\n" if event_id else ""
     return f"{identity}event: {event}\ndata: {encoded}\n\n".encode("utf-8")
-
-
-def _event_subscription_predicate(request: Request, domains: set[str]):
-    resident_ids = {
-        resident_id.strip()
-        for value in request.query_params.getlist("resident_ids")
-        for resident_id in value.split(",")
-        if resident_id.strip()
-    }
-
-    def accepts(notification) -> bool:
-        if notification.subject == "portal.gateway.reconnected":
-            return True
-        domain, target_id = web_read_caches._notification_target(notification.subject)
-        if domain not in domains:
-            return False
-        if domain != "resident" or not notification.subject.endswith(".conversation"):
-            return True
-        if target_id in resident_ids:
-            return True
-        event = notification.payload.get("event")
-        return (
-            notification.payload.get("kind") == "conversation_event"
-            and isinstance(event, dict)
-            and event.get("event_type") == "resident.state.changed"
-        )
-
-    return accepts
 
 
 async def portal_events(request: Request):
@@ -322,7 +285,7 @@ async def portal_events(request: Request):
         if request.headers.get("Authorization"):
             return _json_error(401, "Authentication required")
         return RedirectResponse("/login", status_code=302)
-    domains = _requested_domains(request)
+    subscription_filter = ChangeSubscription(_query_set(request, "domains"), _query_set(request, "resident_ids"))
     ensure_notification_listener()
     ensure_knowledge_archive_projection_watcher()
     fanout = getattr(request.app.state, "notification_fanout", None)
@@ -341,7 +304,7 @@ async def portal_events(request: Request):
     async def events() -> AsyncIterator[bytes]:
         if not realtime_lifecycle.accepting:
             return
-        subscription = fanout.subscribe(_event_subscription_predicate(request, domains))
+        subscription = fanout.subscribe(subscription_filter.accepts)
         drain_wait = asyncio.create_task(realtime_lifecycle.drain_event.wait())
         try:
             yield b"retry: 1500\n\n"
@@ -371,7 +334,7 @@ async def portal_events(request: Request):
                         web_read_caches._portal_change_payload,
                         actor,
                         list(batch.notifications),
-                        domains,
+                        subscription_filter.domains,
                     ),
                 )
                 try:
@@ -433,7 +396,7 @@ def _instruction_principal(request: Request) -> tuple[str, str]:
     if identity is None:
         return "", ""
     if identity.get("instruction_scope") == "script":
-        request.state.instruction_scope = "script"
+        handler.instruction_scope = "script"
     return str(identity["id"]), "web" if identity["type"] == "human" else "cli"
 
 
@@ -450,14 +413,25 @@ def _same_origin(request: Request) -> bool:
     return bool(http_auth._same_origin_request(_http_request(request)))
 
 
-async def tool_settings_api(request: Request):
+def _authenticated_api(message: str, *, same_origin: bool, **fields):
+    """Bind the instruction principal before reading a body or starting domain work."""
+    def decorate(endpoint):
+        @wraps(endpoint)
+        async def authenticated(request: Request):
+            caller, entry = await asyncio.to_thread(_instruction_principal, request)
+            if not caller:
+                return _json_error(401, message, **fields)
+            if same_origin and entry == "web" and not _same_origin(request):
+                return _json_error(403, "跨站请求被拒绝")
+            return await endpoint(request, caller, entry)
+        return authenticated
+    return decorate
+
+
+@_authenticated_api("需要登录或有效凭证", same_origin=True)
+async def tool_settings_api(request: Request, caller: str, entry: str):
     from ..execution.shared import tool_settings
     from ..hatg.contracts import InstructionContext, ERROR_STATUS, normalize_error
-    caller, entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        return _json_error(401, '需要登录或有效凭证')
-    if entry == 'web' and not _same_origin(request):
-        return _json_error(403, '跨站请求被拒绝')
     context = InstructionContext(caller, entry, execution_id=_execution_id(request, entry))
     try:
         if request.method == 'GET':
@@ -472,14 +446,10 @@ async def tool_settings_api(request: Request):
         return _json_error(ERROR_STATUS.get(error.code, 400), fields.pop('message'), **fields)
 
 
-async def tools_api(request: Request):
+@_authenticated_api("需要登录或有效凭证", same_origin=True)
+async def tools_api(request: Request, caller: str, entry: str):
     from ..resources.tool_gateway import execute, list_tools
     from ..hatg.contracts import ERROR_STATUS, InstructionContext, InstructionError
-    caller, entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        return _json_error(401, "需要登录或有效凭证")
-    if entry == "web" and not _same_origin(request):
-        return _json_error(403, "跨站请求被拒绝")
     if request.method == "GET":
         return JSONResponse(await asyncio.to_thread(list_tools, caller))
     try:
@@ -500,20 +470,14 @@ async def tools_api(request: Request):
     return JSONResponse(result, status_code=status)
 
 
-async def instruction_execute(request: Request):
+@_authenticated_api("需要登录，或使用有效的 User / Resident 凭证", same_origin=True, details={"guide": "/guide/agent.md"})
+async def instruction_execute(request: Request, caller: str, entry: str):
     """The one instruction address (decision_898b8911a2ff “调用入口”)."""
 
     from ..hatg import routing
     from ..hatg.contracts import ERROR_STATUS, InstructionCall, InstructionContext, InstructionError, failed_result
     from ..hatg.kernel import new_instruction_id
 
-    caller, entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        # An agent that arrives without credentials learns where the joining and calling rules are.
-        return _json_error(401, "需要登录，或使用有效的 User / Resident 凭证",
-                           details={"guide": "/guide/agent.md"})
-    if entry == "web" and not _same_origin(request):
-        return _json_error(403, "跨站请求被拒绝")
     payload = None
     try:
         payload = await request.json()
@@ -524,7 +488,7 @@ async def instruction_execute(request: Request):
             caller=caller, entry=entry, execution_id=execution_id,
             resource_lifecycle_id=request.headers.get("X-Portal-Resource-Lifecycle", ""),
         )
-        scope = getattr(request.state, "instruction_scope", "instruction")
+        scope = getattr(_http_request(request), "instruction_scope", "instruction")
         declaration = routing.declaration_for(call.instruction, scope=scope)
     except InstructionError as exc:
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
@@ -627,16 +591,12 @@ async def instruction_execute(request: Request):
     )
 
 
-async def upload_bytes(request: Request):
+@_authenticated_api("需要登录", same_origin=True)
+async def upload_bytes(request: Request, caller: str, _entry: str):
     """Data channel of ``CreateUpload``: the creator writes the declared bytes once."""
 
     from ..resources.isa import MAX_UPLOAD_BYTES, complete_upload
 
-    caller, entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        return _json_error(401, "需要登录")
-    if entry == "web" and not _same_origin(request):
-        return _json_error(403, "跨站请求被拒绝")
     declared = str(request.headers.get("content-length") or "")
     if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
         return _json_error(413, "上传超过大小上限")  # refused before reading the body
@@ -657,15 +617,11 @@ async def upload_bytes(request: Request):
     return JSONResponse(result)
 
 
-async def upload_delete(request: Request):
+@_authenticated_api("需要登录", same_origin=True)
+async def upload_delete(request: Request, caller: str, _entry: str):
     """The browser's file-removal endpoint; not a HATG instruction."""
     from ..resources.upload_files import remove_upload
 
-    caller, entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        return _json_error(401, "需要登录")
-    if entry == "web" and not _same_origin(request):
-        return _json_error(403, "跨站请求被拒绝")
     try:
         result = await asyncio.to_thread(remove_upload, request.path_params["upload_id"])
     except Exception as exc:  # noqa: BLE001
@@ -674,33 +630,28 @@ async def upload_delete(request: Request):
     return JSONResponse(result)
 
 
-async def upload_content(request: Request):
+@_authenticated_api("需要登录", same_origin=False)
+async def upload_content(request: Request, caller: str, _entry: str):
     """The upload URL reads the same file as ResourceService and shared preview."""
 
     from ..resources import get_resource_service
     from ..resources.content_payload import resolved_media_type
     from .http_files import authorized_resource_response
-    from ..resources.office_preview import office_pdf, MAX_SOURCE_BYTES, OfficePreviewError
+    from ..resources.office_preview import OfficePreviewError, resource_pdf
 
-    caller, _entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        return _json_error(401, "需要登录")
     service = get_resource_service()
     address = {"upload_id": request.path_params["upload_id"]}
     download = request.query_params.get("download") == "1"
     try:
         if request.query_params.get("preview") == "pdf" and not download:
-            data, _content_type, resolved = await asyncio.to_thread(
-                service.read_content, address, actor=caller, max_bytes=MAX_SOURCE_BYTES,
-            )
-            converted = await asyncio.to_thread(office_pdf, data, resolved["filename"])
+            converted = await asyncio.to_thread(resource_pdf, service, address, actor=caller)
             return FileResponse(converted, media_type="application/pdf",
                                 headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
                                          "Content-Security-Policy": "sandbox"})
         resolved = await asyncio.to_thread(service.resolve, address, actor=caller)
         response, headers, chunks = await asyncio.to_thread(
             authorized_resource_response,
-            SimpleNamespace(headers=request.headers, path=str(request.url), command=request.method),
+            _http_request(request),
             resource_service=service, address=address, actor=caller, resolved=resolved,
             content_type=resolved_media_type(resolved, fallback="application/octet-stream"), download=download,
         )
@@ -712,7 +663,8 @@ async def upload_content(request: Request):
     return StreamingResponse(chunks, status_code=response.status, headers=headers)
 
 
-async def resource_download(request: Request):
+@_authenticated_api("需要登录，或使用 Portal 发给 Resident 的凭证", same_origin=False)
+async def resource_download(request: Request, caller: str, _entry: str):
     """Download address of an oversized ``ReadResource`` result: its caller only, until it expires.
 
     A single ``Range: bytes=a-b`` is served as a segment; every read passes the
@@ -723,16 +675,13 @@ async def resource_download(request: Request):
     from ..resources import get_resource_service
     from .http_files import authorized_resource_response
 
-    caller, _entry = await asyncio.to_thread(_instruction_principal, request)
-    if not caller:
-        return _json_error(401, "需要登录，或使用 Portal 发给 Resident 的凭证")
     try:
         record = await asyncio.to_thread(read_download, request.path_params["token"], caller)
         service = get_resource_service()
         resolved = await asyncio.to_thread(service.resolve, record["address"], actor=caller)
         response, headers, chunks = await asyncio.to_thread(
             authorized_resource_response,
-            SimpleNamespace(headers=request.headers, path=str(request.url), command=request.method),
+            _http_request(request),
             resource_service=service, address=record["address"], actor=caller, resolved=resolved,
             content_type=str(record.get("content_type") or "application/octet-stream"), download=True,
         )
@@ -777,18 +726,7 @@ async def lifespan(_app: Starlette):
     notification_fanout.start()
     ensure_notification_listener()
 
-    def invalidate_sidebar_projection(notification) -> None:
-        subject = str(getattr(notification, "subject", "") or "")
-        if subject.endswith(".conversation"):
-            web_read_caches._invalidate_agent_conversation_cache()
-            return
-        if subject.startswith("portal.execution."):
-            return
-        resident_sidebar_backend.invalidate_snapshot_cache()
-
-    unsubscribe_sidebar_cache = get_notification_hub().subscribe(
-        invalidate_sidebar_projection
-    )
+    unsubscribe_sidebar_cache = get_notification_hub().subscribe(web_read_caches.invalidate_sidebar_projection)
     http_handler_executor = ThreadPoolExecutor(
         max_workers=http_handler_workers(),
         thread_name_prefix="portal-http",

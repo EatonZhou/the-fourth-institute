@@ -215,7 +215,7 @@ def test_schedule_cold_build_survives_refresh_and_preserves_viewer_context(monke
 @pytest.mark.parametrize("warm", [False, True])
 def test_schedule_post_mutation_http_read_waits_for_new_build(monkeypatch, warm) -> None:
     """A committed control cannot read an old cold or stale monitor rebuild."""
-    from management_portal.web.http_agent_status import AgentStatusHttp
+    from management_portal.web import http_agent_status, http_responses
 
     cache = web_read_caches._CoalescingReadCache(30)
     monkeypatch.setattr(web_read_caches, "_SCHEDULED_TRIGGERED_READ_CACHE", cache)
@@ -239,19 +239,14 @@ def test_schedule_post_mutation_http_read_waits_for_new_build(monkeypatch, warm)
         return new
 
     monkeypatch.setattr(web_read_caches.scheduled_triggered_monitor, "get_scheduled_triggered_status", build)
-    handler = AgentStatusHttp(
-        respond=lambda request, status, data: (status, data), unavailable=None,
-        resident_api=None, cached_summary=None, cached_active=None,
-        cached_scheduled_triggered=web_read_caches._cached_scheduled_triggered_status,
-        invalidate_scheduled_triggered=cache.expire,
-    )
+    monkeypatch.setattr(http_responses, "_serve_json", lambda request, status, data: (status, data))
     pool = ThreadPoolExecutor(max_workers=1)
     try:
         web_read_caches._cached_scheduled_triggered_status("viewer")
         assert started.wait(timeout=1)
         old_refresh = cache._inflight["viewer"]
         # The actual HTTP adapter must propagate fresh mode after SetComponentPaused.
-        response = pool.submit(handler.scheduled_triggered, None,
+        response = pool.submit(http_agent_status.scheduled_triggered, None,
                                urlparse("/api/agent-status/scheduled-triggered?refresh=1&fresh=1"), "viewer")
         assert fresh_started.wait(timeout=1)
         assert not response.done(), "Post-mutation read may not return a loading or stale plan"

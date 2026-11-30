@@ -614,12 +614,14 @@ def test_ui_association_routes_use_actor_and_http_error_contract(monkeypatch, is
 def test_agent_status_routes_preserve_actor_refresh_and_account_errors(monkeypatch, isolated_portal_case):
     """Agent 状态路由按登录用户返回数据，refresh 参数触发刷新，旧账户控制 URL 返回 404"""
     with isolated_portal_case():
-        adapter = asgi.portal._AGENT_STATUS_HTTP
-        monkeypatch.setattr(adapter, "cached_summary", lambda actor: {"actor": actor, "cached": True})
-        monkeypatch.setattr(adapter, "cached_active", lambda actor: {"actor": actor, "active": []})
-        monkeypatch.setattr(adapter, "cached_scheduled_triggered", lambda actor: {"actor": actor, "items": []})
-        schedule_invalidations = []
-        monkeypatch.setattr(adapter, "invalidate_scheduled_triggered", lambda actor: schedule_invalidations.append(actor))
+        from management_portal.web import web_clients
+        monkeypatch.setattr(web_read_caches, "_cached_agent_status_summary", lambda actor: {"actor": actor, "cached": True})
+        monkeypatch.setattr(web_read_caches, "_cached_active_agents", lambda actor: {"actor": actor, "active": []})
+        schedule_reads = []
+        def scheduled(actor, *, fresh, refresh):
+            schedule_reads.append((actor, fresh, refresh))
+            return {"actor": actor, "items": []}
+        monkeypatch.setattr(web_read_caches, "_cached_scheduled_triggered_status", scheduled)
         monkeypatch.setattr(
             web_read_caches.agent_status_backend, "get_agent_status_summary",
             lambda actor, force_refresh=False: {"actor": actor, "refreshed": force_refresh},
@@ -628,7 +630,7 @@ def test_agent_status_routes_preserve_actor_refresh_and_account_errors(monkeypat
             web_read_caches.agent_status_backend, "get_token_usage_summary",
             lambda actor, force_refresh=False: {"actor": actor, "refreshed": force_refresh},
         )
-        monkeypatch.setattr(adapter, "resident_api", SimpleNamespace(
+        monkeypatch.setattr(web_clients, "resident_api", SimpleNamespace(
             get_account_resident_summary=lambda account_id, *, actor, **options: {"account_id": account_id, "actor": actor, **options},
         ))
 
@@ -642,9 +644,9 @@ def test_agent_status_routes_preserve_actor_refresh_and_account_errors(monkeypat
         assert asyncio.run(call("/api/agent-status/usage")) == (200, {"actor": "alice", "refreshed": False})
         assert asyncio.run(call("/api/agent-status/active-agents")) == (200, {"actor": "alice", "active": []})
         assert asyncio.run(call("/api/agent-status/scheduled-triggered")) == (200, {"actor": "alice", "items": []})
-        assert schedule_invalidations == []
+        assert schedule_reads == [("alice", False, False)]
         assert asyncio.run(call("/api/agent-status/scheduled-triggered?refresh=1")) == (200, {"actor": "alice", "items": []})
-        assert schedule_invalidations == ["alice"]
+        assert schedule_reads[-1] == ("alice", False, True)
         assert asyncio.run(call("/api/agent-status/background-agents"))[0] == 404
         assert asyncio.run(call("/api/agent-status/account-residents?account_id=account-1")) == (
             200, {"account_id": "account-1", "actor": "alice"}

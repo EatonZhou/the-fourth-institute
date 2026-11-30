@@ -14,7 +14,7 @@ import weakref
 from concurrent.futures import Future
 from contextvars import copy_context
 
-from management_portal.web.views import agent_status_backend; from management_portal.society_service.workflow import scheduled_triggered_monitor
+from management_portal.web.views import agent_status_backend, resident_sidebar_backend; from management_portal.society_service.workflow import scheduled_triggered_monitor
 from management_portal.web.http_errors import failure_frames
 from management_portal.society_service import get_society_service
 
@@ -262,7 +262,7 @@ def _cached_agent_status_summary(actor: str) -> dict:
     return agent_status_backend.get_agent_status_summary(str(actor or ""))
 
 
-def _cached_scheduled_triggered_status(actor: str, *, fresh: bool = False) -> dict:
+def _cached_scheduled_triggered_status(actor: str, *, fresh: bool = False, refresh: bool = False) -> dict:
     context = copy_context()
     def build() -> dict:
         try:
@@ -270,6 +270,8 @@ def _cached_scheduled_triggered_status(actor: str, *, fresh: bool = False) -> di
         except Exception as exc:
             return {"status": "error", "loaded": False, "items": [], "error": str(exc)}
 
+    if refresh and not fresh:
+        _SCHEDULED_TRIGGERED_READ_CACHE.expire(actor)
     if fresh:
         # An explicit post-mutation read must neither return a cached plan nor
         # join a rebuild that began before the instruction committed.
@@ -316,18 +318,14 @@ def _cached_active_agents(actor: str) -> dict:
     )
 
 
-def _notification_target(subject: str) -> tuple[str, str]:
-    parts = str(subject or "").split(".")
-    if len(parts) < 4 or parts[0] != "portal":
-        return "", ""
-    domain = parts[1]
-    if domain in {"execution", "resident", "lineage"}:
-        return domain, parts[3]
-    if domain == "projection" and len(parts) >= 5:
-        return domain, parts[4]
-    if domain == "resource" and len(parts) >= 5:
-        return domain, parts[4]
-    return domain, ""
+def invalidate_sidebar_projection(notification) -> None:
+    subject = str(getattr(notification, "subject", "") or "")
+    if subject.endswith(".conversation"):
+        _invalidate_agent_conversation_cache()
+        return
+    if subject.startswith("portal.execution."):
+        return
+    resident_sidebar_backend.invalidate_snapshot_cache()
 
 
 def _portal_change_payload(
@@ -335,13 +333,13 @@ def _portal_change_payload(
     notifications: list,
     domains: set[str],
 ) -> dict:
-    from management_portal.runtime.portal_changes import PortalChanges
+    from management_portal.runtime.portal_changes import PortalChanges, notification_target
 
     changes = PortalChanges(
         actor, domains, on_active_agents_snapshot=lambda: _invalidate_active_agents_cache(actor),
     )
     for notification in notifications:
-        changes.add(notification, *_notification_target(str(notification.subject or "")))
+        changes.add(notification, *notification_target(str(notification.subject or "")))
     changes.authorize()
     if changes.inbox_changed:
         _forget_cached_inbox(actor)
