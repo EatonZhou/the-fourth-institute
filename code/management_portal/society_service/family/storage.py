@@ -71,32 +71,41 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
     connection.execute("DELETE FROM family_residents WHERE family_id IN (SELECT family_id FROM families WHERE lineage_id=%s AND NOT(family_id=ANY(%s)))", (lineage_id, ids))
     connection.execute("UPDATE families SET deleted_at=%s,updated_at=%s WHERE lineage_id=%s AND deleted_at IS NULL AND NOT(family_id=ANY(%s))", (now, now, lineage_id, ids))
     desired_rosters: dict[str, set[tuple[str, str]]] = {}
+    resource_ids = {row["family_id"]: row["resource_id"] for row in connection.execute(
+        "SELECT family_id,resource_id FROM families WHERE family_id=ANY(%s::text[])", (ids,),
+    )} if ids else {}
     for block in blocks:
         family_id = block["id"]
         family = block["family"]
         from ...identity import resource_ids as identity_contract
-        existing_id = connection.execute("SELECT resource_id FROM families WHERE family_id=%s", (family_id,)).fetchone()
-        resource_id = (existing_id["resource_id"] if existing_id else
-                       family.get("resource_id") or identity_contract.new_id("family"))
+        resource_id = resource_ids.get(family_id) or family.get("resource_id") or identity_contract.new_id("family")
         identity_contract.validate_id(resource_id, "family")
         if family.get("resource_id") and family["resource_id"] != resource_id:
             raise ValueError("Family resource_id is immutable")
         from management_portal.resources.deleted_identity_boundary import require_live_identity
         require_live_identity(connection, resource_id)
         family["resource_id"] = resource_id
-        connection.execute("""INSERT INTO families(family_id,lineage_id,title,goal,previous_leader_id,human_familizer_id,route_threshold,review_interval_seconds,lineage_scope,resource_id,created_at,updated_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        resource_ids[family_id] = resource_id
+        connection.execute("""
+            INSERT INTO families(family_id,lineage_id,title,goal,previous_leader_id,human_familizer_id,
+                route_threshold,review_interval_seconds,lineage_scope,resource_id,created_at,updated_at,
+                personal_ama_id,history_before,history_before_ordinal,independent_duties,role_bindings,duty_bindings)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(family_id) DO UPDATE SET lineage_id=excluded.lineage_id,title=excluded.title,
-            goal=excluded.goal,previous_leader_id=excluded.previous_leader_id,human_familizer_id=excluded.human_familizer_id,
-            route_threshold=excluded.route_threshold,review_interval_seconds=excluded.review_interval_seconds,
-            lineage_scope=excluded.lineage_scope,updated_at=excluded.updated_at,deleted_at=NULL""",
-            (family_id,lineage_id,family["title"],family.get("goal", ""),family.get("previous_leader_id", ""),
-             family.get("human_familizer_id", ""),family.get("route_threshold", 60),family.get("review_interval_seconds", 86400),
-             family.get("lineage_scope", False),resource_id,block.get("created_at") or now,now))
-        connection.execute("""UPDATE families SET personal_ama_id=%s,history_before=%s,history_before_ordinal=%s,independent_duties=%s,role_bindings=%s,duty_bindings=%s
-            WHERE family_id=%s""", (family.get("personal_ama_id", ""), family.get("history_before", ""),
-                                     family.get("history_before_ordinal", 0), family.get("independent_duties", []), json_text(family.get('role_bindings', {})),
-                                     json_text(family['duty_bindings']) if 'duty_bindings' in family else None, family_id))
+                goal=excluded.goal,previous_leader_id=excluded.previous_leader_id,
+                human_familizer_id=excluded.human_familizer_id,route_threshold=excluded.route_threshold,
+                review_interval_seconds=excluded.review_interval_seconds,lineage_scope=excluded.lineage_scope,
+                updated_at=excluded.updated_at,deleted_at=NULL,personal_ama_id=excluded.personal_ama_id,
+                history_before=excluded.history_before,history_before_ordinal=excluded.history_before_ordinal,
+                independent_duties=excluded.independent_duties,role_bindings=excluded.role_bindings,
+                duty_bindings=excluded.duty_bindings
+            """, (family_id, lineage_id, family["title"], family.get("goal", ""), family.get("previous_leader_id", ""),
+                  family.get("human_familizer_id", ""), family.get("route_threshold", 60),
+                  family.get("review_interval_seconds", 86400), family.get("lineage_scope", False),
+                  resource_id, block.get("created_at") or now, now, family.get("personal_ama_id", ""),
+                  family.get("history_before", ""), family.get("history_before_ordinal", 0),
+                  family.get("independent_duties", []), json_text(family.get("role_bindings", {})),
+                  json_text(family["duty_bindings"]) if "duty_bindings" in family else None))
         roster = [(rid, "member") for rid in family.get("members", [])]
         roster.extend((family[role], role) for role in ROLES[1:] if family.get(role))
         if family.get("facade"):
