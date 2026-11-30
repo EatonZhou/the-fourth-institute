@@ -5,8 +5,6 @@ keeps its account route.
 :importance: P2
 """
 from __future__ import annotations
-from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
 from pathlib import Path
 
 from tests.support.execution_test_support import run_worker_once
@@ -153,9 +151,11 @@ def test_session_manager_rejects_backend_session_replacement_contracts(tmp_path,
     with subtests.test(contract='test_scheduler_reports_local_column_errors_without_rewriting_storage'), isolated_portal_case() as case_path:
         tmp_path = case_path
         with monkeypatch.context() as isolated:
-            configure_runtime(database_namespace=f'{configuration().database_namespace[:32]}_ec')
-            database = portal_database(schema="execution_runtime")
-            with connect(database) as connection:
+            from management_portal.execution.scheduler import service as scheduler_service
+
+            database = portal_database(schema="execution_missing_columns")
+            isolated.setattr(scheduler_service, "portal_database", lambda *, schema: database)
+            with database.install_schema() as connection:
                 connection.execute(
                     "CREATE TABLE executions (execution_id TEXT PRIMARY KEY)"
                 )

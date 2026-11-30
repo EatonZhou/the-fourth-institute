@@ -31,7 +31,7 @@ from management_portal.execution.harness.core import HarnessTool, ProviderErrorR
 from management_portal.execution.providers.opencode_backend import OpenCodeBackend
 from tests.core.execution import capability_contracts
 
-FAKE = Path(__file__).with_name("fake_opencode.py")
+FAKE = Path(__file__).resolve().parents[2] / "support/fake_opencode.py"
 ROUTE = opencode_provider_catalog.ROUTE
 
 
