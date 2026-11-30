@@ -24,15 +24,11 @@ from .fork_context import initial_context_compaction_completed as _initial_conte
 from .runtime_payload import runtime_settings_updates_from_payload as _runtime_settings_updates_from_payload
 from dataclasses import dataclass, field, replace
 from management_common.actor_identity import canonical_actor_id
-from management_portal.execution.contracts import ExecutionRequest, InputMedia
+from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS, initial_instructions_transport_for
-from management_portal.execution.requests import (
-    build_agent_turn_request,
-    build_chat_completion_request,
-)
 from typing import Any, Callable, Mapping
 import copy
-from management_portal.execution.resident import runtime_settings as resident_runtime_settings; from management_portal.execution import slash_commands
+from management_portal.execution.resident import runtime_settings as resident_runtime_settings
 import sys
 from contextlib import contextmanager
 
@@ -1627,31 +1623,12 @@ def _build_resident_execution_request(record, job):
     return request
 
 
-def _antigravity_session_reset(record, route, native_tools):
-    """Identify the bound Antigravity session to replace at the next input."""
-    from management_portal.execution.providers import antigravity_accounts
-    from management_portal.execution.providers.antigravity import cli as antigravity_cli
-
-    binding = resident_backend.session_record(record)
-    if not binding or binding.get("provider") != "antigravity":
-        return {}
-    session_id = binding["backend_session_id"]
-    row = antigravity_accounts.account_for_route(route or binding["backend_route_id"])
-    if row["route_id"] != binding["backend_route_id"]:
-        raise ValueError("Antigravity account changed during session migration")
-    account_id = row["account_id"]
-    if not antigravity_cli.needs_new_session(
-            antigravity_accounts.account_home("antigravity", account_id),
-            antigravity_accounts.account_runtime("antigravity", account_id), session_id, not native_tools):
-        return {}
-    return {"session_id": session_id, "route": row["route_id"]}
-
-
 def _build_resident_execution_request_unrestricted(
     record: dict[str, Any],
     job: dict[str, Any],
 ) -> object:
-    from . import access as resident_access
+    from . import execution_request
+
     scope = resident_input_scope.get(resident_domain_common.record_resident_id(record), str(job.get("user_message_id") or ""))
     if scope and scope["actor"] != resident_execution_work.request_actor(job):
         raise PermissionError("Resident job differs from its input caller")
@@ -1660,40 +1637,9 @@ def _build_resident_execution_request_unrestricted(
     # leaves the Resident's session alone.
     fresh_context = bool(scope) or bool(delivery.get("isolated"))
     if resident_backend.execution_backend(record) == "provider_api":
-        if job.get("input_media"):
-            raise ValueError("provider_api Resident does not accept native input_media")
-        from management_portal.execution.resident.configuration import normalize_backend_options
-        settings = resident_runtime_domain.read_resident_runtime_settings(record)
-        job["_assembly_runtime_settings"] = copy.deepcopy(settings)
-        options = normalize_backend_options(settings.get("backend_options", {}), "provider_api")
-        options.update(model=settings["model"], runtime_settings=copy.deepcopy(settings),
-                       agent_harness=copy.deepcopy(settings.get("agent_harness") or {}))
-        options["resident_assembly"] = {"settings_revision": resident_runtime_domain.resident_settings_revision(record, settings)}
-        context = settings.get("prompt_context") or {}
-        # Always send this input, even when preset context already has a user
-        # message. Presets are context, never a replacement for the new input.
-        prompt = str(job.get("raw_message") or "") if scope else str(job.get("actual_sent_prompt") or job.get("message") or job.get("raw_message") or "")
-        from .api_context import api_history
-        turn_starts = []
-        messages = [] if fresh_context else [
-            *context.get("messages", []),
-            *api_history(resident_domain_common.record_resident_id(record), str(job.get("user_message_id") or ""),
-                         turn_starts=turn_starts),
-        ]
-        if turn_starts:
-            options["history_turn_starts"] = turn_starts
-        options["messages"] = [*messages, {"role": "user", "content": prompt}]
-        from management_portal.execution.input.variant_trace import trace
-        trace('request_builder', business_ref=job.get('business_ref', ''), role=resident_domain_common.record_resident_id(record),
-              prompt=prompt, decision={'selected': 'full', 'reason': 'stateless_model_api'})
-        return build_chat_completion_request(
-            actor=resident_execution_work.request_actor(job), agent_id=resident_domain_common.record_resident_id(record),
-            prompt=prompt,
-            provider=resident_backend.execution_provider(record), correlation_id=str(job.get("execution_id") or ""),
-            runtime_options=options,
-            system_instructions=resident_system_instructions(record, job),
-            metadata={"resident_id": resident_domain_common.record_resident_id(record), "lineage_id": resident_lineage.lineage_id(record),
-                      "execution_id": str(job.get("execution_id") or ""), "user_message_id": str(job.get("user_message_id") or "")},
+        return execution_request.build_model_api_request(
+            record, job, scoped=bool(scope), fresh_context=fresh_context,
+            system_instructions=resident_system_instructions,
         )
     if (
         not fresh_context
@@ -1703,110 +1649,9 @@ def _build_resident_execution_request_unrestricted(
         raise RuntimeError(
             "压缩继承上下文尚未准备完成；请重试分支初始化，不能以完整上下文继续运行"
         )
-    resident_runtime_domain.resident_working_directory(record)
-    record = resident_runtime_domain.reconcile_resident_codex_runtime_configuration(record)
-    default_cwd = resident_runtime_domain.resident_working_directory(record)
-    actor = resident_execution_work.request_actor(job)
-    lineage_id = resident_lineage.lineage_id(record)
-    if lineage_id:
-        from . import hatg_credentials as resident_hatg_credentials
-
-        credential_resident_id = resident_domain_common.record_resident_id(record)
-        resident_hatg_credentials.ensure_resident_credential(
-            credential_resident_id,
-            lineage_id,
-        )
-    exact_resident_id = resident_domain_common.record_resident_id(record)
-    backend = resident_execution_engine_domain.resident_execution_request_backend(record)
-    definition = AGENT_PROVIDERS[backend]
-    account = resident_backend.execution_account(record)
-    backend_route_id = str(account.get("backend_route_id") or "")
-    runtime_options = resident_execution_engine_domain.resident_execution_runtime_options(record, job)
-    runtime_options["allow_backend_route_fallback"] = False
-    if fresh_context:
-        runtime_options["session_key"] = ""
-    source_input = resident_conversation_stream.get_repository().message(exact_resident_id, str(job.get("user_message_id") or "")) or {}
-    review_parts = [part for part in source_input.get("content_parts", []) if part.get("type") == "turn_review"]
-    review_instructions = ""
-    if review_parts:
-        from management_common.provider.turn_artifacts import review_target
-
-        if len(review_parts) != 1:
-            raise ValueError("a review takes exactly one turn snapshot")
-        source = resident_conversation_stream.get_repository().agent_data.operation_record(review_parts[0]["segment_id"])
-        target = review_target(source, exact_resident_id)
-        if definition.native_review:
-            runtime_options["review_target"] = target
-        else:
-            # Without a native review mode the Resident reviews the snapshot in an ordinary turn.
-            review_instructions = target["instructions"]
-    goal_command = slash_commands.parse_goal_command(
-        job.get("raw_message")
-        or job.get("effective_message")
-        or job.get("message")
-        or ""
-    )
-    if definition.native_goals and goal_command and goal_command.get("action") != "get":
-        runtime_options["goal"] = goal_command
-    binding_id = resident_backend.execution_binding_id(record)
-    input_media = tuple(
-        InputMedia.from_payload(item)
-        for item in (
-            job.get("input_media")
-            if isinstance(job.get("input_media"), list)
-            else []
-        )
-    )
-    variants = {}
-    snapshot = (job.get('context_refs') or {}).get('verified_material_snapshot') or {}
-    from management_common.feature_contributions import resident_input_variants
-    canonical_prompt = str(job.get('raw_message') or '') if scope else str(job.get('actual_sent_prompt') or job.get('message') or job.get('raw_message') or '')
-    input_variants = resident_input_variants(snapshot, canonical_prompt)
-    if input_variants is not None:
-        variants = {'input_variants': input_variants}
-    from management_portal.execution.input.variant_trace import trace
-    trace('request_builder', business_ref=job.get('business_ref', '') or snapshot.get('business_ref', ''), role=exact_resident_id,
-          prompt=str(job.get('raw_message') or job.get('message') or ''), spec=variants.get('input_variants'))
-    session_reset = {}
-    if backend == "antigravity" and not fresh_context and not job.get("fork_context_input"):
-        settings = runtime_options.get("runtime_settings") or {}
-        native_tools = definition.runtime_adapter().native_options({}, settings)["native_tools_enabled"]
-        session_reset = _antigravity_session_reset(record, backend_route_id, native_tools)
-    return build_agent_turn_request(
-        actor=actor,
-        agent_id=exact_resident_id,
-        prompt=(str(job.get("raw_message") or "") if scope else str(
-            job.get("actual_sent_prompt")
-            or job.get("message")
-            or job.get("raw_message")
-            or ""
-        )) + (f"\n\n{review_instructions}" if review_instructions else ""),
-        provider=backend,
-        correlation_id=str(job.get("execution_id") or ""),
-        cwd=str(
-            (job.get("filesystem_scope") or {}).get("cwd")
-            or job.get("prompt_cwd")
-            or default_cwd
-        ),
-        permission_profile="owner",
-        input_media=input_media,
-        runtime_options=runtime_options,
-        binding_id="" if fresh_context else binding_id,
-        backend_route_id=backend_route_id,
-        system_instructions=resident_system_instructions(record, job),
-        metadata={
-            "business_type": "resident",
-            **variants,
-            "resident_id": exact_resident_id,
-            "lineage_id": lineage_id,
-            "filesystem_scope": copy.deepcopy(job.get("filesystem_scope") or {}),
-            "fork_context_input": copy.deepcopy(job.get("fork_context_input") or {}),
-            **({"antigravity_session_reset": session_reset} if session_reset else {}),
-            "execution_id": str(job.get("execution_id") or ""),
-            "project_id": str(record.get("project_id") or ""),
-
-            "business_ref": str(job.get("business_ref") or snapshot.get("business_ref") or ""),
-        },
+    return execution_request.build_native_turn_request(
+        record, job, scoped=bool(scope), fresh_context=fresh_context,
+        system_instructions=resident_system_instructions,
     )
 
 

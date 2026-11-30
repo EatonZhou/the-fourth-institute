@@ -379,7 +379,7 @@ def handle_resident_native_command(
         try:
             result = execute(backend, command, argument.strip(), session_id, route, cwd,
                              resident_runtime_domain.resident_cli_environment(record),
-                             **({"runtime_settings": settings} if backend == "dsh" and command == "goal" else {}))
+                             runtime_settings=settings)
         except (RuntimeError, ValueError, OSError, TimeoutError) as exc:
             return _backend_command_result(settings, f"/{command} 执行失败：{exc}", title=title)
         return _backend_command_result(settings, result, title=title)

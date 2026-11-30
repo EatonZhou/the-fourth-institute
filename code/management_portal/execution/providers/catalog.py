@@ -133,6 +133,9 @@ class AgentProvider:
     # (``{"session_id", "route"}``): the next turn starts on a fresh session
     # and the binding is replaced when it succeeds.
     session_reset_key: str = ""
+    session_controls_entry: str = ""
+    session_controls_executable: bool = False
+    previous_session_settings: dict[str, Any] = field(default_factory=dict)
     # The account check discovers the model during the check instead of
     # naming one, and runs with ``check_permission_preset``.
     check_discovers_model: bool = False
@@ -287,13 +290,8 @@ class ProviderCatalog(UserDict):
     """Keep menus and admission in step with the atomically selected runtime."""
     def __init__(self, definitions):
         super().__init__(definitions)
-        self.previous = {name: replace(p, session_commands=()) for name, p in definitions.items()}
-        agy = self.previous["antigravity"]
-        self.previous["antigravity"] = replace(agy, runtime_settings=("model", "permissions"), active_turn_input=False)
-        for name in ("dsh", "opencode"):
-            p = self.previous[name]
-            self.previous[name] = replace(p, operations=p.operations - {"fork"})
-        self.previous["kimi"] = replace(self.previous["kimi"], native_questions=False)
+        self.previous = {name: replace(p, session_commands=(), **p.previous_session_settings)
+                         for name, p in definitions.items()}
         self.original = definitions
 
     def declaration(self, name: str) -> AgentProvider | None:
@@ -332,19 +330,20 @@ AGENT_PROVIDERS = ProviderCatalog({
                       platform_hook="management_common.antigravity_platform.supports_account_isolation",
                       subscription_profile_hook='management_portal.execution.providers.antigravity_accounts.read_subscription_profile',
                       session_reset_key="antigravity_session_reset",
+                      previous_session_settings={"runtime_settings": ("model", "permissions"), "active_turn_input": False},
                       check_discovers_model=True, check_permission_preset="portal-tools-only",
                       system_instructions_place="ACP session 的 systemPrompt.append，恢复时完整替换",
                       credential_globs=(".gemini*",),
                       session_environment_via_tool=True,
-                      runtime_updater='management_portal.execution.providers.antigravity_runtime.AntigravityRuntime'),
+                      session_controls_entry="antigravity_runtime_current", runtime_updater='management_portal.execution.providers.antigravity_runtime.AntigravityRuntime'),
         AgentProvider("codex", "Codex", frozenset({"create", "turn", "fork", "compact", "release"}),
-                      ("model", "reasoning_effort", "service_tier", "permissions", "collaboration_mode"), media=True, local_file_read=True, active_turn_input=True, adapter='management_portal.execution.providers.codex.backend.CodexBackend', account_adapter="CodexAccounts", options_adapter="CodexOptions", native_questions=True, session_commands=("rename", "archive", "unarchive"), native_review=True, native_goals=True, local_catalog=False, seeded_compaction=True,
+                      ("model", "reasoning_effort", "service_tier", "permissions", "collaboration_mode"), media=True, local_file_read=True, active_turn_input=True, adapter='management_portal.execution.providers.codex.backend.CodexBackend', account_adapter="CodexAccounts", options_adapter="CodexOptions", session_reset_key="codex_history_reset", native_questions=True, session_commands=("rename", "archive", "unarchive"), native_review=True, native_goals=True, local_catalog=False, seeded_compaction=True,
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.
                       handover_keeps_turn=True, upstream="openai", api_protocol="openai_responses", api_protocol_conversion=True, session_tools_fixed=True,
                       system_context_survives_compaction=True,
                       system_instructions_place="thread 的开发者指令，原生压缩后仍保留",
-                      credential_globs=(".codex*",), runtime_updater="CodexRuntime",
+                      credential_globs=(".codex*",), session_controls_entry="codex_binary", session_controls_executable=True, runtime_updater="CodexRuntime",
                       login=LoginProfile(
                           home_env="CODEX_HOME", hosts=("auth.openai.com", "chatgpt.com"),
                           login_args=("login", "--device-auth"), status_args=("login", "status"),
@@ -381,7 +380,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP}),
                       subagents_by_default=True, upstream="anthropic", api_protocol="anthropic_messages", api_protocol_conversion=True,
                       system_instructions_place="系统提示，每次进程启动都带；关闭以外的时机效果相同",
-                      credential_globs=(".claude*",), runtime_updater="ClaudeRuntime",
+                      credential_globs=(".claude*",), session_controls_entry="claude_app_server_current", runtime_updater="ClaudeRuntime",
                       login=LoginProfile(
                           home_env="CLAUDE_CONFIG_DIR",
                           hosts=("claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com"),
@@ -394,7 +393,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       # Claude Code starts turns by itself (task notifications, messages).
                       self_started_usage="management_portal.execution.unattributed_usage.record_self_started_claude_usage"),
         AgentProvider("kimi", "Kimi Code", frozenset({"create", "turn", "fork", "compact", "release"}),
-                      ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", api_protocol="openai_chat",
+                      ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", previous_session_settings={"native_questions": False}, api_protocol="openai_chat",
                       # Kimi Code steers a prompt queued during a turn into the running one.
                       active_turn_input=True,
                       # The Kimi Code server runs the prompt; a Worker only follows it.
@@ -413,9 +412,10 @@ AGENT_PROVIDERS = ProviderCatalog({
                       credential_globs=(".kimi*",),
                       credential_paths_provider='management_portal.execution.providers.kimi_code_client.credential_paths',
                       session_environment_via_tool=True,
-                      runtime_updater="KimiRuntime"),
+                      session_controls_entry="kimi_runtime_current", runtime_updater="KimiRuntime"),
         AgentProvider("dsh", "DeepSeek Harness", frozenset({"turn", "fork", "compact", "release"}),
-                      ("model", "reasoning_effort"), 'management_portal.execution.providers.dsh_provider_catalog', "deepseek", adapter='management_portal.execution.providers.dsh.dsh_backend.DshBackend', runtime_package="management_portal/dsh_runtime", resume_without_session=True,
+                      ("model", "reasoning_effort"), 'management_portal.execution.providers.dsh_provider_catalog', "deepseek", previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="DshOptions",
+                      adapter='management_portal.execution.providers.dsh.dsh_backend.DshBackend', runtime_package="management_portal/dsh_runtime", resume_without_session=True,
                       # The agent takes steering at the running turn's next step (bridge ``turn/steer``).
                       active_turn_input=True,
                       # The bridge keeps the turn across Worker connections.
@@ -426,9 +426,10 @@ AGENT_PROVIDERS = ProviderCatalog({
                       subagents_by_default=True, upstream="deepseek", api_protocol="anthropic_messages",
                       credential_paths_provider='management_portal.execution.providers.dsh_client.credential_paths',
                       system_context_every_turn=True,
-                      system_instructions_place="每轮完整替换运行时系统提示", session_commands=("goal",), runtime_updater="DshRuntime"),
+                      system_instructions_place="每轮完整替换运行时系统提示", session_commands=("goal",), session_controls_entry="dsh_runtime_current", runtime_updater="DshRuntime"),
         AgentProvider("opencode", "OpenCode", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort"), 'management_portal.execution.providers.opencode_provider_catalog', "zen_free", api_protocol="openai_chat",
+                      previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="OpenCodeOptions",
                       adapter='management_portal.execution.providers.opencode_backend.OpenCodeBackend', session_commands=("diff", "revert", "unrevert"), resume_without_session=True,
                       # OpenCode keeps a message's system instructions with that message only.
                       initial_instructions_transport="system_instructions", system_context_every_turn=True,
@@ -442,7 +443,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       subagents_by_default=True, upstream="opencode",
                       system_instructions_place="每轮消息的 system 字段（OpenCode 只让它作用于这一轮）",
                       credential_paths_provider='management_portal.execution.providers.opencode_client.credential_paths',
-                      runtime_updater='management_portal.execution.providers.opencode_runtime.OpenCodeRuntime'),
+                      session_controls_entry="opencode_runtime_current", runtime_updater='management_portal.execution.providers.opencode_runtime.OpenCodeRuntime'),
     )
 })
 

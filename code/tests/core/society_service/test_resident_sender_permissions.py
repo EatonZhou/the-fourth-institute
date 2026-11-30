@@ -63,8 +63,11 @@ def test_antigravity_session_tools_follow_preset_for_every_sender(resident_recor
     monkeypatch.setattr(resident_execution_engine_domain, 'resident_execution_request_backend', lambda *_: 'antigravity')
     monkeypatch.setattr(resident_access, 'has_resident_workspace_authority', lambda *_a, **_k: False)
     observations = []
-    monkeypatch.setattr(resident_execution_domain, '_antigravity_session_reset',
-                        lambda record, route, native_tools: observations.append(native_tools) or {})
+    from management_portal.execution.providers.antigravity.backend import AntigravityOptions
+    def observe(adapter, read_binding, route, settings):
+        observations.append(adapter.native_options({}, settings)['native_tools_enabled'])
+        return {}
+    monkeypatch.setattr(AntigravityOptions, 'prepare_session_reset', observe)
     request = resident_execution_domain._build_resident_execution_request(resident_record, {
         'actor': 'CASE-B', 'execution_id': 'anti-sender', 'user_message_id': 'anti-sender-input', 'message': 'continue',
     })

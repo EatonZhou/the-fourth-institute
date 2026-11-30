@@ -407,6 +407,8 @@ def test_native_mcp_profile_passes_http_credential_to_dsh(monkeypatch, tmp_path,
 
 
 def test_mcp_projection_on_turn_compact_and_goal(monkeypatch):
+    from management_portal.execution.providers import catalog
+    monkeypatch.setattr(catalog, "session_features_enabled", lambda _: True)
     import json
     from management_portal.execution.providers import dsh_client
     from management_portal.execution.resident import mcp_projection; from management_portal.execution.providers import session_commands as provider_session_commands

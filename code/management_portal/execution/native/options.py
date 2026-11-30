@@ -8,6 +8,8 @@ from management_portal.execution.accounts.selection_contract import QUOTA_SETTIN
 from dataclasses import replace
 from management_common.portal.paths import path as portal_path
 from pathlib import Path
+import json
+from uuid import UUID
 import hashlib
 import os
 from collections.abc import Mapping
@@ -30,6 +32,12 @@ class NativeOptions:
     # One native server process runs the shells of several Residents, so the
     # Workspace path variables reach them through a per-Resident file.
     shared_shell_server = False
+
+    def prepare_session_reset(self, read_binding, route, settings):
+        return {}
+
+    def session_replacement(self, metadata, key):
+        return metadata.get(key)
 
     def capabilities(self, definition):
         # The Harness features this Backend can run follow from what its
@@ -164,6 +172,14 @@ def claude_route_config_dir(route: str) -> Path | None:
 
 
 class ClaudeOptions(NativeOptions):
+    def bound_session_command(self, command, argument, params, settings):
+        from ..providers.claude_code_client import shared_client
+
+        if command == "rewind":
+            params["message_id"] = str(UUID(argument))
+        result = shared_client(params["provider_profile"]).session_command(command, params)
+        return json.dumps(result, ensure_ascii=False, indent=2)
+
     permission_labels = {"restricted": "Restricted", "full-access": "Full Access"}
     native_permission_modes = {"restricted": "dontAsk", "full-access": "bypassPermissions"}
     default_permission_preset = "full-access"
@@ -177,6 +193,22 @@ class ClaudeOptions(NativeOptions):
 
 
 class CodexOptions(NativeOptions):
+    def bound_session_command(self, command, argument, params, settings):
+        from ..accounts.adapters import CodexRoutes
+        from ..providers.codex_app_server_client import client_for_socket
+
+        method = {"rename": "thread/name/set", "archive": "thread/archive", "unarchive": "thread/unarchive"}[command]
+        payload = {"threadId": params["session_id"]}
+        if command == "rename":
+            payload["name"] = argument
+        client_for_socket(CodexRoutes().get(params["provider_profile"]).socket_path).request(method, payload)
+        return f"/{command} 已完成。"
+
+    def session_replacement(self, metadata, key):
+        if (metadata.get("fork_context_input") or {}).get("segments"):
+            return metadata.get(key)
+        return None
+
     @staticmethod
     def runtime_options(
         overrides: Mapping[str, object],
@@ -328,6 +360,26 @@ def kimi_text_only(options):
             or constraints["text_only"] is not True or constraints["context"] != "fresh"):
         raise ValueError('Unsupported Kimi execution constraints')
     return True
+
+
+class OpenCodeOptions(NativeOptions):
+    def bound_session_command(self, command, argument, params, settings):
+        from ..providers.opencode_client import shared_client
+
+        result = shared_client().session_command(command, params, argument)
+        return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+class DshOptions(NativeOptions):
+    def bound_session_command(self, command, argument, params, settings):
+        from ..providers.dsh_client import shared_client
+        from ..resident.mcp_projection import projected_mcp
+
+        identity = params["resident_environment"]
+        params["mcp_projection"] = projected_mcp(identity.get("PORTAL_RESIDENT_ID", ""), "dsh",
+                                                 {"runtime_settings": settings})
+        result = shared_client().session_goal(params, argument)
+        return json.dumps(result, ensure_ascii=False, indent=2)
 
 
 class KimiOptions(NativeOptions):

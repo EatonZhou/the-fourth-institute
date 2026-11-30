@@ -13,7 +13,6 @@ from management_portal.execution.contracts import ExecutionRequest, SessionOptio
 from management_portal.execution.session.manager import SessionManager
 
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
-from management_portal.society_service.resident import execution_domain as residents
 from tests.support.antigravity_test_support import agent, context, invocation, requests
 
 
@@ -47,9 +46,10 @@ def test_migrate_at_next_input(agent, monkeypatch, native_database, owner, origi
     binding = {
         "provider": "antigravity", "backend_route_id": "one", "backend_session_id": old_id,
     }
-    monkeypatch.setattr(residents.resident_backend, "session_record", lambda record: binding)
+    adapter = AGENT_PROVIDERS["antigravity"].runtime_adapter()
+    settings = {"permission_preset": "full-access" if owner else "portal-tools-only"}
     record = {"resident_id": "resident_111111111111"}
-    reset = residents._antigravity_session_reset(record, "one", owner)
+    reset = adapter.prepare_session_reset(lambda: binding, "one", settings)
     call = invocation(agent, "First input", sid=old_id, owner=owner)
     call.request.metadata = {"antigravity_session_reset": reset}
     manager, req = bound_turn(record["resident_id"], reset)
@@ -69,7 +69,7 @@ def test_migrate_at_next_input(agent, monkeypatch, native_database, owner, origi
     assert (store / (old_id + ".meta")).exists()
     binding["backend_session_id"] = result.backend_session_id
     (store / (result.backend_session_id + ".db")).touch()
-    assert residents._antigravity_session_reset(record, "one", owner) == {}
+    assert adapter.prepare_session_reset(lambda: binding, "one", settings) == {}
     backend.execute(invocation(agent, "Second input", sid=result.backend_session_id, owner=owner), context()[0])
     assert [r["method"] for r in requests(agent) if r["method"] in {"session/new", "session/load"}] == [
         "session/new", "session/load"]

@@ -8,6 +8,24 @@ class AntigravityOptions(NativeOptions):
     shared_shell_server = True
     default_permission_preset = "full-access"
 
+    def prepare_session_reset(self, read_binding, route, settings):
+        from . import cli as antigravity_cli
+
+        native_tools = self.native_options({}, settings)["native_tools_enabled"]
+        binding = read_binding()
+        if not binding or binding.get("provider") != "antigravity":
+            return {}
+        session_id = binding["backend_session_id"]
+        row = accounts.account_for_route(route or binding["backend_route_id"])
+        if row["route_id"] != binding["backend_route_id"]:
+            raise ValueError("Antigravity account changed during session migration")
+        account_id = row["account_id"]
+        if not antigravity_cli.needs_new_session(
+                accounts.account_home("antigravity", account_id),
+                accounts.account_runtime("antigravity", account_id), session_id, not native_tools):
+            return {}
+        return {"session_id": session_id, "route": row["route_id"]}
+
     def handle_native_command(self, content, settings, *, account_route, can_update_runtime, actor, updated_at, **context):
         from ...slash_commands import _result, model_selection_settings
 

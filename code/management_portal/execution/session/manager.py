@@ -395,8 +395,10 @@ class SessionManager:
 
 
 def _replacement(request):
-    if request.provider == "antigravity":
-        return request.metadata.get("antigravity_session_reset")
-    if request.provider == "codex" and (request.metadata.get("fork_context_input") or {}).get("segments"):
-        return request.metadata.get("codex_history_reset")
-    return None
+    from ..providers.catalog import AGENT_PROVIDERS
+
+    registered = AGENT_PROVIDERS.declaration(request.provider)
+    if not registered or not registered.session_reset_key or registered.session_reset_key not in request.metadata:
+        return None
+    definition = AGENT_PROVIDERS[request.provider]
+    return definition.runtime_adapter().session_replacement(request.metadata, definition.session_reset_key)
