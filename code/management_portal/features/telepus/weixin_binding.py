@@ -113,27 +113,42 @@ class WeixinBinding:
                 return self.account_view(account)
             return self._new_code(actor, secrets.token_hex(16), 1)
 
+    def _poll_status(self, data, pin):
+        query = {'qrcode': data['qrcode']}
+        if pin:
+            if not re.fullmatch(r'[0-9]{1,12}', pin):
+                raise ValueError('请输入手机上显示的数字')
+            query['verify_code'] = pin
+        try:
+            return self.client_factory().request(
+                'get_qrcode_status', query=query, auth=False, base=data['baseurl'], timeout=5)
+        except WeixinError as exc:
+            if exc.code != 'network':
+                raise
+            return None
+
     def get(self, actor, session='', pin=''):
         with self.store.lock(actor):
-            if not session:
-                return self.account_view(self.store.account(actor))
+            requested = self.store.binding(actor, session) if session else None
+            if requested is None:
+                account = self.store.account(actor)
+        if requested is None:
+            return self.account_view(account) if account or not session else {'status': 'expired'}
+
+        result = self._poll_status(requested, pin)
+        with self.store.lock(actor):
             data = self.store.binding(actor, session)
-            if not data:
+            if data is None:
                 account = self.store.account(actor)
                 return self.account_view(account) if account else {'status': 'expired'}
-            query = {'qrcode': data['qrcode']}
-            if pin:
-                if not re.fullmatch(r'[0-9]{1,12}', pin):
-                    raise ValueError('请输入手机上显示的数字')
-                query['verify_code'] = pin
-            try:
-                # QR status is a long poll upstream, but this call runs inside a
-                # Web request. Return before the proxy deadline and let the UI
-                # poll again; a quiet scan screen is not a failed binding.
-                result = self.client_factory().request('get_qrcode_status', query=query, auth=False, base=data['baseurl'], timeout=5)
-            except WeixinError as exc:
-                if exc.code != 'network':
-                    raise
+            if data != requested:
+                # A newer observation wins. A confirmation still applies to the
+                # same live QR, even if another poll observed an intermediate state.
+                if not result or result.get('status') != 'confirmed' or any(
+                    data[key] != requested[key] for key in ('qrcode', 'attempt', 'baseurl')
+                ):
+                    return self._view(session, data)
+            if result is None:
                 return {**self._view(session, data), 'retryable': True}
             status = str(result.get('status') or 'wait')
             data['status'] = status

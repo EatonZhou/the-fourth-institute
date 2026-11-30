@@ -207,6 +207,82 @@ def test_binding_quiet_long_poll_retries_before_web_deadline_and_recovers_confir
     assert any('/help' in msg['item_list'][0]['text_item']['text'] for msg in server.sent)
 
 
+@pytest.mark.parametrize("replace", [False, True])
+def test_pending_weixin_poll_does_not_block_session_revocation(bridge, replace):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from urllib.parse import urlsplit
+
+    adapter, server, _, binding = bridge
+    binding.unbind(ACTOR)
+    old = binding.start(ACTOR)['session_id']
+    entered = Event()
+    release = Event()
+
+    def transport(url, method, headers, body, timeout):
+        if urlsplit(url).path.endswith('/get_qrcode_status'):
+            entered.set()
+            if not release.wait(10):
+                raise AssertionError("status poll was never released")
+        return server(url, method, headers, body, timeout)
+
+    binding.client_factory = lambda account=None: WeixinClient(account, transport=transport)
+    server.statuses = [dict(status='confirmed', **ACCOUNT)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        poll = pool.submit(binding.get, ACTOR, old)
+        try:
+            assert entered.wait(5)
+            assert pool.submit(binding.unbind, ACTOR).result(timeout=3) == {'status': 'unbound'}
+            if replace:
+                replacement = binding.start(ACTOR)['session_id']
+                assert replacement != old
+        finally:
+            release.set()
+        assert poll.result(timeout=5) == {'status': 'expired'}
+    assert adapter.store.account(ACTOR) is None
+    if replace:
+        assert adapter.store.binding(ACTOR, replacement)['status'] == 'wait'
+
+
+@pytest.mark.parametrize(('early', 'late', 'expected'), [
+    ('scaned', 'wait', 'scaned'),
+    ('scaned', 'confirmed', 'active'),
+    ('expired', 'confirmed', 'wait'),
+])
+def test_parallel_weixin_polls_preserve_the_current_qr(bridge, early, late, expected):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    adapter, server, _, binding = bridge
+    binding.unbind(ACTOR)
+    session = binding.start(ACTOR)['session_id']
+    entered = Event()
+    release = Event()
+
+    def delayed_status(url, method, headers, body, timeout):
+        entered.set()
+        if not release.wait(10):
+            raise AssertionError("status poll was never released")
+        return json.dumps({'ret': 0, 'status': late, **ACCOUNT}).encode(), {}
+
+    slow = WeixinBinding(adapter.store.router, lambda: WeixinClient(transport=delayed_status))
+    server.statuses = [dict(status=early)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = pool.submit(slow.get, ACTOR, session)
+        try:
+            assert entered.wait(5)
+            observed = pool.submit(binding.get, ACTOR, session).result(timeout=3)
+        finally:
+            release.set()
+        assert pending.result(timeout=5)['status'] == expected
+    if expected == 'active':
+        assert adapter.store.account(ACTOR)['ilink_bot_id'] == ACCOUNT['ilink_bot_id']
+    else:
+        assert adapter.store.account(ACTOR) is None
+        assert adapter.store.binding(ACTOR, session)['attempt'] == observed['attempt']
+        assert observed['attempt'] == (2 if early == 'expired' else 1)
+
+
 def test_sender_dedup_uint64_reference_and_channel_isolation(bridge):
     adapter, server, portal, _ = bridge
     incoming(adapter, server, sender='stranger')
