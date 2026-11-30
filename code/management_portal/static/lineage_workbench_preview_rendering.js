@@ -34,6 +34,23 @@ window.PortalLineageWorkbenchPreviewRendering ??= (() => {
       if (input) input.value = String(value || "");
     }
 
+    function setPreviewSourceNotice(payload) {
+      let notice = $id("previewSourceNotice");
+      const text = String(payload?.sourceNotice || "").trim();
+      if (!text) {
+        notice?.remove();
+        return;
+      }
+      if (!notice) {
+        notice = window.document.createElement("p");
+        notice.id = "previewSourceNotice";
+        notice.className = "previewSourceNotice paneNote";
+        const box = $id("previewBox");
+        box?.parentNode?.insertBefore(notice, box);
+      }
+      notice.textContent = text;
+    }
+
     function previewUsesTextLayout(payload = activePreviewPayload()) {
       if (!payload || payload.binary) return false;
       return ["markdown", "json", "jsonl", "text", "code"].includes(String(payload.kind || ""));
@@ -135,6 +152,7 @@ window.PortalLineageWorkbenchPreviewRendering ??= (() => {
 
     function paintPreview(payload, options = {}) {
       destroyPreviewCodeEditor();
+      setPreviewSourceNotice(payload);
       const box = $id("previewBox");
       const preserveScroll = options.preserveScroll === true;
       const previousScrollTop = box ? box.scrollTop : 0;

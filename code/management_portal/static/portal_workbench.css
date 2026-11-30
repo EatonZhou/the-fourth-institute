@@ -926,6 +926,14 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
   flex: 0 0 auto;
 }
 
+.portalPreviewPanelComponent > .previewSourceNotice {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-secondary);
+}
+
 .portalPreviewPanelComponent > .previewBox {
   flex: 1 1 auto;
   min-height: 0;

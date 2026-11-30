@@ -159,7 +159,10 @@ window.PortalResidentMenuMemory ??= (() => {
           } : fileSource ? {
             key:`memory-file:${residentId}:${materializedPath}`,path:materializedPath,
             title:`${part.label || part.id} · ${materializedPath.split("/").at(-1)}`,sourceType:"workspace_link",
-            load:async()=>window.PortalFileLinks.load(materializedPath),
+            load:async()=>({
+              ...await window.PortalFileLinks.load(materializedPath),
+              ...(part.id === "core_rules" ? {sourceNotice:t("保存写入 Dev 工作区，随下一次发布生效")} : {}),
+            }),
           } : {
             key:`memory-source:${residentId}:${part.id}`,path:`memory/${residentId}/${part.id}.md`,
             title:`${part.label || part.id} · 来源`,sourceType:"memory-source",

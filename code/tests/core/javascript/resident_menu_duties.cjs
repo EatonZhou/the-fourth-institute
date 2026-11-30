@@ -115,6 +115,7 @@ test('the Memory tab lists what enters the context by level and opens duties',as
  f.w.PortalResidentService={file:async args=>({source:'resident',resident_id:args.residentId,directory_id:args.directoryId,
   rel_path:args.path,path:`${args.directoryId}/${args.path}`,address:`${args.directoryId}/file/${args.path}`,kind:'markdown',
   content:'Resident source',allows:{UpdateWorkspaceFile:true}})};
+ f.w.PortalFileLinks={load:async path=>({source:'workspace_link',path,kind:'markdown',content:'Platform rules source'})};
  const focused=[],tabs=[];
  const memory=f.w.PortalResidentMenuMemory.createMemory({$id:id=>f.w.document.getElementById(id),esc:String,menuState:f.state,
   focusNodeDuty:async id=>{focused.push(id);},switchNodeSettingsTab:async tab=>{tabs.push(tab);}});
@@ -139,6 +140,8 @@ test('the Memory tab lists what enters the context by level and opens duties',as
  const coreRuleButton=[...level('session').querySelectorAll('[data-memory-preview]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('Portal 核心规则'));
  await f.click(coreRuleButton);
  assert.equal(opened[0].sourceType,'workspace_link');assert.equal(opened[0].path,'/dev/code/core_skills/tfi-agent-rule/portal-resident.md');
+ const coreRulesDocument=await opened[0].load();
+ assert.equal(coreRulesDocument.sourceNotice,'保存写入 Dev 工作区，随下一次发布生效');
  const residentButton=[...level('session').querySelectorAll('[data-memory-preview]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('resident.md'));
  await f.click(residentButton);
  assert.equal(opened[1].sourceType,'resident');assert.equal(opened[1].path,'resident_a/resident.md');
