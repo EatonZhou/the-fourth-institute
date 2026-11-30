@@ -18,7 +18,7 @@ from management_portal.society_service.resident.record_domain import runtime_err
 def test_startup_during_backup_does_not_acquire_exclusive_table_locks(module, schema, owner, table, column):
     """备份持有表的共享锁时服务启动不申请排他锁，可以正常读表"""
     database = module.database()
-    database.ensure()
+    module.install()
 
     def startup():
         fresh = DomainDatabase(schema, owner, module.DDL)

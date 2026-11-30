@@ -83,7 +83,7 @@ def test_readonly_keeps_repeatable_snapshot_across_commits(installed_database):
 
 def test_missing_schema_fails_without_creating_it(monkeypatch):
     db = portal_database(schema='absent_' + uuid.uuid4().hex[:8])
-    monkeypatch.setattr(db, '_ensure_schema', forbidden)
+    monkeypatch.setattr(db, 'install_schema', forbidden)
     monkeypatch.setattr(db, '_connection_pool', forbidden)
     with pytest.raises(RuntimeError, match='schema.*not installed'):
         with db.readonly_snapshot():
@@ -107,19 +107,19 @@ def account_document():
 
 
 def test_identity_readonly_returns_raw_document_without_migration(identity_domain, monkeypatch):
+    identity_domain.install()
     state = identity_store.IdentityState('access')
     state.replace(account_document())
     expected = state.read()
-    identity_domain._ready = False
-    monkeypatch.setattr(identity_domain, 'ensure', forbidden)
+    monkeypatch.setattr(identity_domain, 'install', forbidden)
     monkeypatch.setattr(identity_domain.database, '_connection_pool', forbidden)
     assert state.readonly({'schema': 'fallback'}) == expected
     assert state.readonly()['users']['alice']['display_name'] == '  Alice  '
 
 
 def test_empty_installed_identity_uses_owner_empty_document(identity_domain, monkeypatch):
-    identity_domain.ensure()
-    monkeypatch.setattr(identity_domain, 'ensure', forbidden)
+    identity_domain.install()
+    monkeypatch.setattr(identity_domain, 'install', forbidden)
     assert identity_store.IdentityState('access').readonly() == {
         'schema': 'tfi.portal-access.v1', 'users': {}, 'updated_at': ''}
 
@@ -127,12 +127,13 @@ def test_empty_installed_identity_uses_owner_empty_document(identity_domain, mon
 @pytest.mark.parametrize('missing', ['schema', 'table', 'column'])
 def test_identity_readonly_missing_structures_fail_without_defaults(identity_domain, monkeypatch, missing):
     if missing == 'table':
-        identity_domain.database._ensure_schema()  # Only isolated fixture setup.
+        with identity_domain.database.install_schema():
+            pass  # Empty schema must not be filled by the readonly path.
     elif missing == 'column':
-        identity_domain.ensure()
+        identity_domain.install()
         with identity_domain.database.transaction() as connection:
             connection.execute('ALTER TABLE user_accounts DROP COLUMN category')
-    monkeypatch.setattr(identity_domain, 'ensure', forbidden)
+    monkeypatch.setattr(identity_domain, 'install', forbidden)
     monkeypatch.setattr(identity_domain.database, '_connection_pool', forbidden)
     error = {'schema': RuntimeError, 'table': psycopg.errors.UndefinedTable,
              'column': psycopg.errors.UndefinedColumn}[missing]
@@ -141,6 +142,7 @@ def test_identity_readonly_missing_structures_fail_without_defaults(identity_dom
 
 
 def test_access_readonly_bypasses_stale_cache_and_revision(identity_domain, monkeypatch):
+    identity_domain.install()
     state = identity_store.IdentityState('access')
     state.replace(account_document())
     access = PortalAccessStore()
@@ -150,7 +152,7 @@ def test_access_readonly_bypasses_stale_cache_and_revision(identity_domain, monk
         writer.execute("UPDATE user_accounts SET display_name='  New Alice  ', status='disabled' WHERE username='alice'")
     monkeypatch.setattr(access, '_revision', forbidden)
     monkeypatch.setattr(access.state, 'read', forbidden)
-    monkeypatch.setattr(identity_domain, 'ensure', forbidden)
+    monkeypatch.setattr(identity_domain, 'install', forbidden)
     fresh = access.snapshot(read_only=True)
     assert fresh['users']['alice']['display_name'] == 'New Alice'
     assert fresh['users']['alice']['status'] == 'disabled'
@@ -160,6 +162,7 @@ def test_access_readonly_bypasses_stale_cache_and_revision(identity_domain, monk
 
 
 def test_access_normal_snapshot_keeps_ordinary_revision_cache(identity_domain):
+    identity_domain.install()
     state = identity_store.IdentityState('access')
     state.replace(account_document())
     access = PortalAccessStore()

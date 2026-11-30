@@ -255,7 +255,7 @@ def test_the_schema_check_takes_no_lock_on_an_existing_read_state_table(isolated
 
     with isolated_portal_case():
         database = store.database()
-        database.ensure()
+        store.install()
         table = database.database.schema + ".conversation_states"
         with database.database.transaction() as connection:
             def modes():

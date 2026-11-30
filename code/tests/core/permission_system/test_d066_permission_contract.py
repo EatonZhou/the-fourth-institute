@@ -583,7 +583,7 @@ def cold_fact_owners(permissions, monkeypatch):
     registry = get_registry_store()
     with registry.writer(project_registry.COLLECTION) as writer:
         writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {
-            **project_registry.empty_registry(), "projects": [{"id": "FactProject"}],
+            **project_registry.empty_registry(), "projects": [{"id": "FactProject", "directory": {"owner_id": "FactProject"}}],
         })
     lineage, resident = "lineage_111111111111", "resident_111111111111"
     workspace, family = "workspace_111111111111", "family_111111111111"
@@ -670,8 +670,8 @@ def _deny_cold_initializers(patch):
     category_owner._ACCOUNTS = None
     reset_registry_store_for_tests()
     project_registry.reset_cache_for_tests()
-    for target, name in ((DomainDatabase, "ensure"), (PostgresDatabase, "_connection_pool"),
-                          (RegistryStore, "_ensure"), (IndexStore, "__init__"),
+    for target, name in ((DomainDatabase, "install"), (PostgresDatabase, "_connection_pool"),
+                          (RegistryStore, "install"), (IndexStore, "__init__"),
                           (ResourceService, "__init__"), (LineageDataStore, "__init__"),
                           (portal_access_control.PortalAccessStore, "_current"),
                           (project_registry, "load"), (Store, "install"), (Store, "transaction")):
@@ -732,7 +732,7 @@ def test_cold_fact_preview_reads_real_owners_and_current_changes(cold_fact_owner
     with owner["registry"].writer(project_registry.COLLECTION) as writer:
         current = writer.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID)
         writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID,
-                   {**current, "projects": [*current["projects"], {"id": "NewFactProject"}]})
+                   {**current, "projects": [*current["projects"], {"id": "NewFactProject", "directory": {"owner_id": "NewFactProject"}}]})
     changed, seen = _cold_domain_state(), {}
     with monkeypatch.context() as patch:
         _deny_cold_initializers(patch)
@@ -858,7 +858,7 @@ def test_three_previews_do_not_initialize_migrate_or_write(monkeypatch):
 def test_readonly_store_rejects_sql_writes_at_database_boundary():
     import psycopg
     store = Store()
-    store.ensure()
+    store.install()
     readonly = ReadOnlyStore(store.database)
     with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
         with readonly.read() as con:

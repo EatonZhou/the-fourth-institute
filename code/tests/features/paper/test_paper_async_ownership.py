@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.features.paper import job_ownership as owner, state_store as store
+from tests.support.runtime_configuration_support import bind_child_database, child_database_environment
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +36,7 @@ def adapter_for(kind, root):
 
 
 def _race(kind, root, ready, start, release, events):
+    bind_child_database()
     adapter, identity = adapter_for(kind, root)
     ready.put(True); start.wait(20)
     def work(identity):
@@ -45,6 +47,7 @@ def _race(kind, root, ready, start, release, events):
 
 
 def _late(kind, root, ready, release, artifact):
+    bind_child_database()
     adapter, identity = adapter_for(kind, root)
     def work(identity):
         ready.put(True); release.wait(20)
@@ -55,6 +58,7 @@ def _late(kind, root, ready, release, artifact):
 
 
 def _finish(kind, root):
+    bind_child_database()
     adapter, identity = adapter_for(kind, root)
     owner.run(identity, lambda identity: owner.worker_write(identity, {"status": "done"}), adapter=adapter)
 
@@ -68,8 +72,11 @@ def seed(kind, root):
 
 
 @pytest.mark.parametrize("kind", ["exp_jobs", "review_jobs", "figure_explanation", "figure_generation"])
-def test_two_processes_claim_only_once(kind, isolated_portal_case):
+def test_two_processes_claim_only_once(kind, isolated_portal_case, monkeypatch):
     with isolated_portal_case() as root:
+        environment = child_database_environment()
+        for name in ("TFI_PYTEST_CHILD_DATABASE_URL", "TFI_PYTEST_CHILD_DATABASE_NAMESPACE"):
+            monkeypatch.setenv(name, environment[name])
         seed(kind, root)
         ctx = multiprocessing.get_context("spawn")
         ready, events, start, release = ctx.Queue(), ctx.Queue(), ctx.Event(), ctx.Event()
@@ -92,8 +99,11 @@ def test_two_processes_claim_only_once(kind, isolated_portal_case):
 
 
 @pytest.mark.parametrize("kind", ["exp_jobs", "review_jobs", "figure_explanation", "figure_generation"])
-def test_expired_writer_cannot_publish_or_overwrite_done(kind, isolated_portal_case):
+def test_expired_writer_cannot_publish_or_overwrite_done(kind, isolated_portal_case, monkeypatch):
     with isolated_portal_case() as root:
+        environment = child_database_environment()
+        for name in ("TFI_PYTEST_CHILD_DATABASE_URL", "TFI_PYTEST_CHILD_DATABASE_NAMESPACE"):
+            monkeypatch.setenv(name, environment[name])
         seed(kind, root); artifact = root / "old.txt"
         ctx = multiprocessing.get_context("spawn"); ready, release = ctx.Queue(), ctx.Event()
         old = ctx.Process(target=_late, args=(kind, str(root), ready, release, str(artifact)))

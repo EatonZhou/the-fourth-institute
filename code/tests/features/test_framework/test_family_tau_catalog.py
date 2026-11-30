@@ -12,7 +12,7 @@ import pytest
 from management_portal.features.test_framework.catalog import CatalogRepository
 
 
-SOURCE = Path(__file__).with_name("tau_cases.json")
+SOURCE = Path(__file__).parents[2] / "cases" / "tau_cases.json"
 FAMILY_CASES = [
     ("tau.resident.family-core", "test_d416f4e8cf65", "resident.identity"),
     ("tau.resident.family-solo-mute", "test_96c710a2b8f4", "resident.identity"),

@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from functools import partial
 import json
 from types import SimpleNamespace
 
@@ -9,7 +10,6 @@ import pytest
 
 from management_common import tfi_windows_user_services as services
 from management_common.process import runtime as process_runtime
-from management_portal.execution.shared import service_runtime as instance_runtime
 from tests.support.instance_test_support import write_instance
 
 
@@ -21,10 +21,12 @@ def supervised(tmp_path, monkeypatch, component, returncodes):
     definition = tmp_path / "web.json"
     definition.write_text(json.dumps(value))
     monkeypatch.setattr(services, "validate_definition", lambda value, name: value)
-    monkeypatch.setattr(instance_runtime, "prepare_runtime", lambda instance: None)
-    monkeypatch.setattr(instance_runtime, "working_directory", lambda instance, component: tmp_path)
-    monkeypatch.setattr(instance_runtime, "component_command",
-                        lambda *args: (["python", "secret-argument"], {"TOKEN": "secret-value"}))
+    supervise = partial(
+        services.supervise, definition,
+        prepare_runtime=lambda instance: None,
+        working_directory=lambda instance, component: tmp_path,
+        component_command=lambda *args: (["python", "secret-argument"], {"TOKEN": "secret-value"}),
+    )
     monkeypatch.setattr(services, "process_stamp", lambda pid: 42)
     monkeypatch.setattr(services.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     clock = [0.0]
@@ -41,7 +43,7 @@ def supervised(tmp_path, monkeypatch, component, returncodes):
     monkeypatch.setattr(process_runtime, "spawn_process", spawn)
     monkeypatch.setattr(process_runtime, "terminate_process_tree",
                         lambda process, **kwargs: setattr(process, "returncode", process.returncode or 0))
-    return value, definition, spawned
+    return value, supervise, spawned
 
 
 def events(capsys):
@@ -53,15 +55,15 @@ def events(capsys):
 @pytest.mark.parametrize("component", ["web", "codex"])
 @pytest.mark.parametrize("outcome", ["finished", "stop", "supervisor_error"])
 def test_supervision_records_exit_without_command_or_environment(tmp_path, monkeypatch, capsys, outcome, component):
-    value, definition, _ = supervised(tmp_path, monkeypatch, component, [0 if outcome == "finished" else None])
+    value, supervise, _ = supervised(tmp_path, monkeypatch, component, [0 if outcome == "finished" else None])
     if outcome == "stop":
         services.state_path(value).with_suffix(".stop").write_text("42")
     if outcome == "supervisor_error":
         monkeypatch.setattr(services.time, "sleep", lambda seconds: (_ for _ in ()).throw(RuntimeError("poll failed")))
         with pytest.raises(RuntimeError, match="poll failed"):
-            services.supervise(definition)
+            supervise()
     else:
-        services.supervise(definition)
+        supervise()
     logged = events(capsys)
     assert logged[0]["event"] == "started"
     assert logged[-1]["event"] == "exited"
@@ -76,7 +78,7 @@ def test_failed_child_restarts_with_backoff_until_stopped(tmp_path, monkeypatch,
 
     Windows user services must restart after a child crash.
     """
-    value, definition, spawned = supervised(tmp_path, monkeypatch, "codex", [0xc0000005, 1, None])
+    value, supervise, spawned = supervised(tmp_path, monkeypatch, "codex", [0xc0000005, 1, None])
     stop = services.state_path(value).with_suffix(".stop")
     records = []
     original = services.write_record
@@ -87,7 +89,7 @@ def test_failed_child_restarts_with_backoff_until_stopped(tmp_path, monkeypatch,
             if len(records) == 3:
                 stop.write_text("42")  # The third generation runs until stopped.
     monkeypatch.setattr(services, "write_record", write)
-    services.supervise(definition)
+    supervise()
     logged = events(capsys)
     assert [e["event"] for e in logged] == ["started", "child_failed", "restarted", "child_failed",
                                             "restarted", "stop_requested", "exited"]
@@ -101,10 +103,10 @@ def test_failed_child_restarts_with_backoff_until_stopped(tmp_path, monkeypatch,
 
 
 def test_stop_during_restart_delay_ends_supervision(tmp_path, monkeypatch, capsys):
-    value, definition, spawned = supervised(tmp_path, monkeypatch, "web", [1])
+    value, supervise, spawned = supervised(tmp_path, monkeypatch, "web", [1])
     stop = services.state_path(value).with_suffix(".stop")
     monkeypatch.setattr(services.time, "sleep", lambda seconds: stop.write_text("42"))
-    services.supervise(definition)
+    supervise()
     logged = events(capsys)
     assert [e["event"] for e in logged] == ["started", "child_failed", "stop_requested", "exited"]
     assert len(spawned) == 1
@@ -112,7 +114,7 @@ def test_stop_during_restart_delay_ends_supervision(tmp_path, monkeypatch, capsy
 
 
 def test_long_running_generation_resets_backoff(tmp_path, monkeypatch, capsys):
-    value, definition, _ = supervised(tmp_path, monkeypatch, "web", [None, None, 0])
+    value, supervise, _ = supervised(tmp_path, monkeypatch, "web", [None, None, 0])
     clock = [0.0]
     monkeypatch.setattr(services.time, "monotonic", lambda: clock[0])
     def sleep(seconds):
@@ -139,6 +141,6 @@ def test_long_running_generation_resets_backoff(tmp_path, monkeypatch, capsys):
         next(polls)
         return process
     monkeypatch.setattr(process_runtime, "spawn_process", spawn)
-    services.supervise(definition)
+    supervise()
     failures = [e for e in events(capsys) if e["event"] == "child_failed"]
     assert [e["restart_in"] for e in failures] == [3, 3]
