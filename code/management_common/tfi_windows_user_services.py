@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+from secrets import token_hex
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,7 @@ def read_record(path):
     return _record_operation(path, read)
 
 
-def write_record(path, text):
+def write_record(path, text, *, once=False):
     # Publish only closed, complete files. Never truncate a live process identity.
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                      prefix=path.name + ".", suffix=".tmp", delete=False) as stream:
@@ -105,9 +106,15 @@ def write_record(path, text):
             temporary.unlink(missing_ok=True)
             raise
     try:
-        _record_operation(path, lambda: temporary.replace(path))
+        if once:
+            temporary.replace(path)
+        else:
+            _record_operation(path, lambda: temporary.replace(path))
     finally:
-        remove_record(temporary)
+        if once:
+            temporary.unlink(missing_ok=True)
+        else:
+            remove_record(temporary)
 
 
 def remove_record(path):
@@ -264,6 +271,59 @@ def register(directory, units):
         raise
 
 
+def _start_record(path):
+    try:
+        with _open_record(path) as stream:
+            return json.load(stream)
+    except FileNotFoundError:
+        return {}
+
+
+def _start_transition(path, transition):
+    """Serialize only the record transition; retry sharing errors after unlock."""
+    from management_common.file.lock import lock_stream
+
+    def locked():
+        with path.with_suffix(".start.lock").open("a+b") as lock, lock_stream(lock):
+            pending = path.with_suffix(".starting")
+            return transition(pending, _start_record(pending))
+
+    return _record_operation(path, locked)
+
+
+def _reserve_start(path, attempt):
+    def reserve(pending, incumbent):
+        state = _start_record(path)
+        if (matches_process(state.get("pid"), state.get("created")) or
+                matches_process(incumbent.get("pid"), incumbent.get("created"))):
+            return False
+        write_record(pending, json.dumps(attempt), once=True)
+        return True
+
+    return _start_transition(path, reserve)
+
+
+def _release_start(path, token):
+    def release(pending, attempt):
+        if attempt.get("token") == token:
+            pending.unlink(missing_ok=True)
+
+    _start_transition(path, release)
+
+
+def _adopt_start(path, token, created):
+    def adopt(_pending, attempt):
+        if attempt.get("token") != token:
+            return False  # A late supervisor cannot start after a replacement reservation.
+        incumbent = _start_record(path)
+        if matches_process(incumbent.get("pid"), incumbent.get("created")):
+            return False
+        write_record(path, json.dumps({"pid": os.getpid(), "created": created}), once=True)
+        return True
+
+    return _start_transition(path, adopt)
+
+
 class WindowsServiceControl:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -323,44 +383,53 @@ class WindowsServiceControl:
                 self.scm().start(name)
                 continue
             validate_definition(value, name)
-            status = self.status(name)
-            if status["active"] in {"active", "activating"}:
-                continue  # A supervisor waiting to restart its child owns the start.
-            if status["pid"]:
-                raise RuntimeError("Wait for the component to stop: " + name)
-            from management_common.file.lock import lock_stream
-            with state_path(value).with_suffix(".start.lock").open("a+b") as lock, lock_stream(lock):
+            path = state_path(value)
+            deadline = time.monotonic() + 60
+            attempt = None
+            while time.monotonic() < deadline:
                 status = self.status(name)
-                if status["active"] == "active":
-                    continue
+                if status["active"] in {"active", "activating"}:
+                    break  # A living supervisor owns startup or restart.
                 if status["pid"]:
                     raise RuntimeError("Wait for the component to stop: " + name)
-                log = Path(value["root"]) / "runtime" / (value["component"] + ".log")
-                with log.open("ab") as output:
-                    arguments = [value["python"], "-m", 'management_portal.execution.shared.windows_service_entry',
-                                 "--definition", str(self.directory / (name + ".json"))]
-                    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-                    # A caller inside a component's kill-on-close Job (for
-                    # example ExecutionService account hosting) must not make
-                    # this supervisor die silently with that component.
-                    try:
-                        process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=output,
-                                                   stderr=output, close_fds=True, cwd=value["code"],
-                                                   creationflags=flags | CREATE_BREAKAWAY_FROM_JOB)
-                    except PermissionError:
-                        # An outer Job that forbids breakaway (some shells and
-                        # task hosts); none of the instance's own Jobs do.
-                        process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=output,
-                                                   stderr=output, close_fds=True, cwd=value["code"], creationflags=flags)
-                deadline = time.monotonic() + 60
-                while time.monotonic() < deadline:
-                    if self.status(name)["active"] == "active":
-                        break
-                    if process.poll() is not None:
-                        raise RuntimeError(f"{name} failed to start. See {log}")
-                    time.sleep(0.1)
-                else:
-                    raise RuntimeError(f"{name} startup timed out. See {log}")
+                if attempt is None:
+                    pid = os.getpid()
+                    created = process_stamp(pid)
+                    if created is None:
+                        raise RuntimeError("Cannot identify the service starter: " + name)
+                    attempt = {"pid": pid, "created": created, "token": token_hex(16)}
+                if _reserve_start(path, attempt):
+                    self._launch_supervisor(name, value, path, attempt["token"])
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError(f"{name} reservation timed out")
+
+    def _launch_supervisor(self, name, value, path, token):
+        log = Path(value["root"]) / "runtime" / (value["component"] + ".log")
+        try:
+            with log.open("ab") as output:
+                arguments = [value["python"], "-m", 'management_portal.execution.shared.windows_service_entry',
+                             "--definition", str(self.directory / (name + ".json")), "--start-token", token]
+                flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+                # A supervisor must outlive the caller's component Job.
+                options = dict(stdin=subprocess.DEVNULL, stdout=output, stderr=output,
+                               close_fds=True, cwd=value["code"])
+                try:
+                    process = subprocess.Popen(arguments, **options, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB)
+                except PermissionError:
+                    # An outer shell Job may forbid breakaway.
+                    process = subprocess.Popen(arguments, **options, creationflags=flags)
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if self.status(name)["active"] == "active":
+                    return
+                if process.poll() is not None:
+                    raise RuntimeError(f"{name} failed to start. See {log}")
+                time.sleep(0.1)
+            raise RuntimeError(f"{name} startup timed out. See {log}")
+        finally:
+            _release_start(path, token)
 
     def stop(self, *names):
         for name in names:
@@ -425,7 +494,7 @@ def revive_failed(definition, attempts, now=time.monotonic):
         return results
 
 
-def supervise(path, *, prepare_runtime, component_command, working_directory):
+def supervise(path, *, prepare_runtime, component_command, working_directory, start_token=None):
     from management_common.backoff import next_delay
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from management_common.process.runtime import spawn_process, terminate_process_tree
@@ -446,9 +515,11 @@ def supervise(path, *, prepare_runtime, component_command, working_directory):
                               creationflags=subprocess.CREATE_NO_WINDOW)
         return child, instance, env
 
-    process, instance, env = launch()
     record_path = state_path(value)
     created = process_stamp(os.getpid())
+    if start_token is not None and (created is None or not _adopt_start(record_path, start_token, created)):
+        raise RuntimeError("Service startup reservation is no longer owned")
+    process, instance, env = launch()
     reason = "child_exit"
     def event(name, **details):
         print("@TFI_SERVICE " + json.dumps({

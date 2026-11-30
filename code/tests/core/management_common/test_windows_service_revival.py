@@ -6,6 +6,9 @@ This provides parity with systemd Restart= and launchd KeepAlive for desktop ins
 :module: platform.core
 """
 import json
+import os
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -25,7 +28,7 @@ def unit(tmp_path, monkeypatch):
     (directory / "tfi-one-codex.json").write_text(json.dumps(value))
     monkeypatch.setattr(services, "owned_definition", lambda value, name: value)
     monkeypatch.setattr(services, "validate_definition", lambda value, name: value)
-    alive = {}
+    alive = {os.getpid(): 1000}
     monkeypatch.setattr(services, "process_stamp", lambda pid: alive.get(pid))
     control = services.WindowsServiceControl(directory)
     return control, value, alive
@@ -85,6 +88,132 @@ def test_start_breaks_away_from_the_callers_job(unit, monkeypatch, outer_job_all
     assert calls[0] & services.CREATE_BREAKAWAY_FROM_JOB
     assert len(calls) == (1 if outer_job_allows_breakaway else 2)
     assert control.status("tfi-one-codex")["active"] == "active"
+
+
+def test_start_failure_releases_reservation_and_can_retry(unit, monkeypatch):
+    """启动失败释放自己的预留，下一次可重试。"""
+    control, value, alive = unit
+    monkeypatch.setattr(services.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    monkeypatch.setattr(services.subprocess, "CREATE_NEW_PROCESS_GROUP", 0, raising=False)
+    calls = []
+
+    def popen(arguments, **kwargs):
+        token = arguments[arguments.index("--start-token") + 1]
+        calls.append(token)
+        if len(calls) == 1:
+            return SimpleNamespace(poll=lambda: 17)
+        assert not services._adopt_start(services.state_path(value), calls[0], 1000)
+        alive.update({20: 3, 21: 4})
+        record(value, pid=20, created=3, child_pid=21, child_created=4)
+        return SimpleNamespace(poll=lambda: None)
+
+    monkeypatch.setattr(services.subprocess, "Popen", popen)
+    name = value["name"]
+    with pytest.raises(RuntimeError, match="failed to start"):
+        control.start(name)
+    assert not services.state_path(value).with_suffix(".starting").exists()
+    control.start(name)
+    control.start(name)
+    assert len(calls) == 2 and calls[0] != calls[1]
+
+
+# The portable competition test uses real Linux process identities and file
+# locking. The Job flags above exercise the separate Windows-specific branch.
+_LINUX_STAMP = """
+def stamp(pid):
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return None if fields[0] == "Z" else int(fields[19])
+    except FileNotFoundError:
+        return None
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process identity fixture")
+@pytest.mark.parametrize("crash", [False, True])
+def test_two_start_processes_fence_supervisor_launch(unit, crash):
+    """两个独立启动进程竞争，预留主崩溃时可重试。"""
+    from subprocess import Popen, PIPE
+
+    control, value, _ = unit
+    root = Path(value["root"])
+    state = services.state_path(value)
+    supervisor = """
+import json, os, sys, time
+from pathlib import Path
+from management_common import tfi_windows_user_services as services
+""" + _LINUX_STAMP + """
+services.process_stamp = stamp
+path, token, release = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+pid, created = os.getpid(), stamp(os.getpid())
+assert services._adopt_start(path, token, created)
+services.write_record(path, json.dumps(dict(pid=pid, created=created, child_pid=pid, child_created=created)))
+deadline = time.monotonic() + 12
+while not release.exists() and time.monotonic() < deadline:
+    time.sleep(.02)
+services.remove_record(path)
+"""
+    starter = r"""
+import os, sys, subprocess, time
+from pathlib import Path
+from management_common import tfi_windows_user_services as services
+from management_common.file.lock import lock_stream
+""" + _LINUX_STAMP + """
+services.owned_definition = services.validate_definition = lambda value, name: value
+services.process_stamp = stamp
+services.subprocess.CREATE_NO_WINDOW = services.subprocess.CREATE_NEW_PROCESS_GROUP = 0
+directory, root, state = map(Path, sys.argv[1:4])
+role, crash, program = sys.argv[4:7]
+def wait_for(path):
+    deadline = time.monotonic() + 8
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"did not observe {path.name}")
+        time.sleep(.02)
+
+real_popen = subprocess.Popen
+real_reserve = services._reserve_start
+def reserve(path, attempt):
+    result = real_reserve(path, attempt)
+    if role == "second" and not result:
+        (root / "contended").touch()
+    return result
+services._reserve_start = reserve
+
+def popen(arguments, **kwargs):
+    # Before the contender starts, prove that Popen can itself lock the file.
+    if role == "first":
+        with state.with_suffix(".start.lock").open("a+b") as handle, lock_stream(handle):
+            (root / "first-spawn").touch()
+        wait_for(root / "contended")
+        if crash == "True":
+            os._exit(23)
+    with (root / "supervisors").open("a") as evidence:
+        evidence.write(role + chr(10))
+    return real_popen([sys.executable, "-c", program, str(state), arguments[-1], str(root / "release")], **{
+        name: val for name, val in kwargs.items() if name != "creationflags"
+    })
+subprocess.Popen = popen
+if role == "second":
+    wait_for(root / "first-spawn")
+services.WindowsServiceControl(directory).start("tfi-one-codex")
+"""
+    processes = [Popen([sys.executable, "-c", starter, str(control.directory), str(root),
+                         str(state), role, str(crash), supervisor], stdout=PIPE, stderr=PIPE)
+                 for role in ("first", "second")]
+    try:
+        outcomes = [(process, process.communicate(timeout=14)) for process in processes]
+        assert [p.returncode for p, _ in outcomes] == [23 if crash else 0, 0], outcomes
+        assert (root / "contended").exists()
+        assert (root / "supervisors").read_text().splitlines() == ["second" if crash else "first"]
+        assert not state.with_suffix(".starting").exists()
+    finally:
+        (root / "release").touch()
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
 
 
 @pytest.fixture
