@@ -464,17 +464,6 @@ def _start_resident_context_worker() -> None:
         logging.getLogger(__name__).warning("Resident discovery worker did not start", exc_info=True)
 
 
-def _refresh_builtin_templates() -> None:
-    import logging
-
-    try:
-        from .templates.store import ensure_builtins
-
-        ensure_builtins()
-    except Exception:  # noqa: BLE001 - the next start retries; stored built-ins keep working
-        logging.getLogger(__name__).warning("Built-in template refresh failed", exc_info=True)
-
-
 class _LineageRequestHandler(socketserver.StreamRequestHandler):
     server: "SocietyServiceServer"
 
@@ -673,8 +662,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             self.effect_recovery_worker.start()
         self.coordinator.start()
         if self.projections_enabled:
-            # Built-in Function Blocks follow their code (decision_5b5653c3eaa5).
-            threading.Thread(target=_refresh_builtin_templates, name="template-builtins", daemon=True).start()
             _start_resident_context_worker()
             from .script_runs.worker import start_worker as start_script_worker
             start_script_worker()

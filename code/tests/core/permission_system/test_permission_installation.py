@@ -17,7 +17,7 @@ from management_portal.permission_system.engine import Engine
 from management_portal.permission_system.engine.model import Entry
 from management_portal.permission_system.engine.store import Store, ReadOnlyStore, EntryConflict, _table_ddl, _DDL
 from management_portal.permission_system.par import PARPermissions
-from management_portal.permission_system.scheme.repository import Schemes, SchemeConflict
+from management_portal.permission_system.scheme.repository import Schemes, SchemeConflict, builtin_documents, install_published_builtins
 
 
 @pytest.fixture
@@ -62,6 +62,7 @@ def test_cold_constructors_and_ordinary_reads_never_install(database):
 
 def seed(store):
     store.install()
+    install_published_builtins(builtin_documents(), store=store)
     schemes = Schemes(store)
     rules = copy.deepcopy(schemes.get('default')['rules'])
     rules.update(scheme_id='custom', title='user edit')
@@ -157,6 +158,7 @@ def test_existing_profile_grants_are_never_expanded_or_resurrected(database, mod
     import time
     store = Store(database)
     store.install()
+    install_published_builtins(builtin_documents(), store=store)
     now = time.time()
     temporary = mode in {'task', 'duration', 'expired'}
     entry = Entry('profile_grant', 'deny' if mode == 'deny' else 'permit', 'resident', 'UpdateUser', 'profile',

@@ -102,6 +102,8 @@ def enable(monkeypatch) -> Permissions:
     """
     implementation = PARPermissions()
     implementation.store.install()
+    from management_portal.permission_system.scheme.repository import builtin_documents, install_published_builtins
+    install_published_builtins(builtin_documents(), store=implementation.store)
     monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.PAR)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", implementation)
     implementation.regenerate([], "default")
@@ -127,3 +129,5 @@ def installed_permission_store(isolate_portal_databases):
     """Permission owner startup in isolated cases; constructors stay read-only."""
     from management_portal.permission_system.engine.store import Store
     Store().install()
+    from management_portal.permission_system.scheme.repository import builtin_documents, install_published_builtins
+    install_published_builtins(builtin_documents())

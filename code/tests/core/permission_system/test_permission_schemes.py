@@ -326,7 +326,7 @@ def test_a_builtin_scheme_is_used_as_it_is_and_a_release_keeps_its_edits(off, mo
 
     released = repository.builtin_documents()
     del released["default"]["entries"][position(released["default"], "everyone_manages_public")]
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
     report = ResourceService.ensure_permission_instance(service)["default"]
     assert (report["source_scheme_id"], report["unrestored"], report["conflicts"]) == ("default", [], [])
     assert report["deleted_again"] == [{"effect": "permit", "p": "@principals", "a": "@message", "r": "@portal"}]
@@ -367,7 +367,7 @@ def test_activating_before_the_startup_merge_keeps_the_builtin_edits(off, monkey
     added = call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")["entry"]
     released = repository.builtin_documents()
     del released["default"]["entries"][position(released["default"], "everyone_manages_public")]
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
     assert PARPermissions().stale_builtin() == ["default"]
 
@@ -405,7 +405,7 @@ def test_activating_while_another_process_follows_the_release_brings_the_instanc
     call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")
     released = repository.builtin_documents()
     del released["default"]["entries"][position(released["default"], "everyone_manages_public")]
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
 
     original = schemes_module.follow_release
@@ -489,6 +489,7 @@ def test_a_saved_scheme_still_loads_after_a_release_removes_an_instruction_it_ma
     call("ActivatePermissionScheme", scheme_id="team")
     remaining = {name: decides for name, decides in repository.declared_decisions().items() if name != "GetResident"}
     monkeypatch.setattr(repository, "declared_decisions", lambda: remaining)
+    repository.install_published_builtins(repository.builtin_documents())
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
 
     assert call("GetPermissionSystem")["scheme"]["scheme_id"] == "team"
@@ -542,7 +543,7 @@ def test_startup_merges_a_builtin_release_into_its_copy_and_keeps_hand_rows(off,
     for node in default["trees"]["R"]["nodes"]:
         if node["id"] == "@project_paper":
             node["otherwise"] = "@public"
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
 
     report = ResourceService.merge_permission_sources(service)["team"]
     assert [conflict["key"] for conflict in report["conflicts"]] == ["instruction|ListPosts"]
@@ -651,7 +652,7 @@ def test_a_merge_of_mappings_and_descriptions_leaves_the_instance_alone(off, mon
     released = repository.builtin_documents()
     released["default"]["description"] = "发布改过的说明"
     released["default"]["instructions"]["GetPost"] = {"a": "@contributor"}
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
     report = ResourceService.merge_permission_sources(service)["team"]
     assert (report["conflicts"], report["instance"], report["unrestored"]) == ([], None, [])
     merged = call("GetPermissionScheme", scheme_id="team")["rules"]
@@ -715,7 +716,7 @@ def test_a_project_created_while_off_is_managed_by_its_creator_when_turned_on(of
     from management_portal.resources import project_registry
     from management_portal.permission_system.facts import fact_from_record
 
-    record = {"id": "NewProject", "status": "active", **permission_system.creation_fields("alice")}
+    record = {"id": "NewProject", "directory": {"owner_id": "NewProject"}, "status": "active", **permission_system.creation_fields("alice")}
     assert permission_system.sync_resource({**record, "resource_id": "NewProject"}, resource_type="project") is False
     with project_registry.mutate() as registry:
         registry["projects"].append(record)

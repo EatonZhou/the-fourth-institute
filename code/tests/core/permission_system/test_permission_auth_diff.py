@@ -286,7 +286,7 @@ def test_the_startup_merge_records_its_report_in_the_last_merge(off, monkeypatch
     released = repository.builtin_documents()
     released["default"]["entries"] = [entry for entry in released["default"]["entries"]
                                       if entry.get("id") != "members_manage_projects"]
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
 
     report = ResourceService.merge_permission_sources(service)["team"]["auth_diff"]
     assert report["kind"] == "tightening" and [item["p"] for item in report["groups"]["items"]] == [{"node": "alice"}]
@@ -311,7 +311,7 @@ def test_a_release_that_only_reclassifies_records_what_the_moved_elements_change
 
     retitled = repository.builtin_documents()
     retitled["default"]["description"] = "新的说明"
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(retitled))
+    repository.install_published_builtins(retitled)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
     assert PARPermissions().stale_builtin() == ["default"]
     quiet = ResourceService.ensure_permission_instance(service)["default"]
@@ -321,7 +321,7 @@ def test_a_release_that_only_reclassifies_records_what_the_moved_elements_change
 
     released = copy.deepcopy(retitled)
     released["default"]["instructions"]["DeleteLineage"] = {"a": "@viewer"}
-    monkeypatch.setattr(repository, "builtin_documents", lambda: copy.deepcopy(released))
+    repository.install_published_builtins(released)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
     assert PARPermissions().stale_builtin() == ["default"]
     report = ResourceService.ensure_permission_instance(service)["default"]

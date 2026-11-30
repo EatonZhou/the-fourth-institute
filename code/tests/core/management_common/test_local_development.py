@@ -21,11 +21,14 @@ class WorkflowTest(WorkflowFixture, unittest.TestCase):
     def test_content_failure_reports_pushed_commit_and_retries_before_activation(self):
         (self.work / 'file').write_text('new publication')
         with patch('scripts.tfi_development_runtime.request_activation') as activate:
-            self.content_install.side_effect = RuntimeError('owner installation failed')
-            with self.assertRaisesRegex(RuntimeError, 'owner installation failed') as failed:
+            from scripts.portal_content_install import ContentInstallationError
+            partial = {'status': 'failed', 'failed_owner': 'templates', 'owners': {'permission': {'digest': 'installed'}}}
+            self.content_install.side_effect = ContentInstallationError(partial)
+            with self.assertRaisesRegex(RuntimeError, 'templates') as failed:
                 self.publish('content', push=False, paths=('file',), activate=True)
             report = failed.exception.publication_report
             self.assertEqual(report['stage'], 'published_content')
+            self.assertEqual(report['published_content'], partial)
             self.assertTrue(report['release_advanced'])
             self.assertFalse(report['ok'])
             self.assertEqual(dev.git(self.root, 'rev-parse', 'HEAD'), report['commit'])

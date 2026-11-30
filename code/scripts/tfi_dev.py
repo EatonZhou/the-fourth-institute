@@ -192,8 +192,8 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
                     result["push"] = {"ok": True, "remote": cfg["remote"]}
                 result["pushed"] = push
                 stage = "published_content"
-                from scripts.portal_content_install import install_published_tools
-                result["published_content"] = install_published_tools(
+                from scripts.portal_content_install import install_published_content
+                result["published_content"] = install_published_content(
                     main, source, code_directory=cfg['code_directory'],
                     instance_root=cfg['runtime_root'],
                     python=result['dependency_environments']['release']['python'])
@@ -205,6 +205,8 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
             result["health"] = {"status": "pending", "receipt": result["activation"]["receipt"]}
             result["activation_required"] = True
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        if hasattr(exc, "content_report"):
+            result["published_content"] = exc.content_report
         exc.publication_report = {**result, "stage": stage, "error": "发布未完成"}
         raise
     result.update(ok=True, status="published")

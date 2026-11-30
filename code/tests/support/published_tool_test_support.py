@@ -38,12 +38,13 @@ def published_content_child_database(monkeypatch):
     from tests.support.runtime_configuration_support import child_database_environment
     original = subprocess.run
     def run(args, **kwargs):
-        if '-c' in args and 'install_current_tools' in args[args.index('-c') + 1]:
+        if '-c' in args and 'install_owner' in args[args.index('-c') + 1]:
             args = list(args)
             index = args.index('-c') + 1
             args[index] = args[index].replace('from scripts.portal_content_install',
                 'from tests.support.runtime_configuration_support import bind_child_database; '
                 'bind_child_database(); from scripts.portal_content_install')
-            kwargs['env'] = {**kwargs['env'], **child_database_environment()}
+            kwargs['env'] = {**kwargs['env'], **{key: value for key, value in child_database_environment().items()
+                              if key.startswith('TFI_PYTEST_CHILD_')}}
         return original(args, **kwargs)
     monkeypatch.setattr(subprocess, 'run', run)

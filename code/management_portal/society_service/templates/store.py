@@ -13,22 +13,52 @@ from .persistence import (  # noqa: F401  (the rows of the templates domain are 
 from .registry import now
 
 
-def ensure_builtins():
+def install_builtins(declarations):
+    """Install publisher-supplied recipes, their restore sources and ledger atomically.
+
+    Schema installation belongs to ``persistence.database().install()``. The
+    publisher evaluates declarations in its verified source interpreter; reads
+    and service startup never import definitions from the running checkout.
+    """
+    from psycopg.types.json import Jsonb
     from .kinds import normalize
-    from .builtins import definitions
+    from .registry import TemplateError
+    from management_common.resource.identity import get_resource_type_registry
+
+    sources = {}
+    identities = set()
+    for raw in declarations:
+        template = normalize(raw)
+        key, template_id = template.get("builtin_key"), template.get("template_id")
+        if not isinstance(key, str) or not key or key in sources or template_id in identities:
+            raise TemplateError("内置模板声明需要唯一的 builtin_key 和 template_id")
+        get_resource_type_registry().validate(template_id, "template")
+        sources[key] = {**{field: template[field] for field in CONTENT},
+                        "builtin_key": key, "template_id": template_id}
+        identities.add(template_id)
 
     with database().transaction("templates") as connection:
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
-        installed = {
-            row["builtin_key"] for row in read_rows(connection, "installed_builtins")
-        }
-        builtins = definitions()
-        for raw in builtins:
-            template = normalize(raw)
-            key = raw["builtin_key"]
-            template_id = raw["template_id"]
-            source = content_hash(template)
+        installed = {row["builtin_key"] for row in read_rows(connection, "installed_builtins")}
+        published = {row["builtin_key"]: row for row in read_rows(connection, "builtin_template_sources")}
+        published_ids = {row["template_id"]: key for key, row in published.items()}
+        existing_ids = {row["builtin_key"]: row["template_id"] for row in rows.values() if row["builtin_key"]}
+        for key, template in sources.items():
+            template_id = template["template_id"]
             previous = rows.get(template_id)
+            if (key in published and published[key]["template_id"] != template_id
+                    or template_id in published_ids and published_ids[template_id] != key
+                    or key in existing_ids and existing_ids[key] != template_id
+                    or previous is not None and previous["builtin_key"] != key):
+                raise TemplateError("内置模板的键与身份不能改变或覆盖其他模板")
+            source = content_hash(template)
+            connection.execute(
+                "INSERT INTO builtin_template_sources(builtin_key,template_id,declaration,content_hash) "
+                "VALUES (%s,%s,%s,%s) ON CONFLICT (builtin_key) DO UPDATE SET "
+                "declaration=excluded.declaration,content_hash=excluded.content_hash "
+                "WHERE builtin_template_sources.declaration IS DISTINCT FROM excluded.declaration",
+                (key, template_id, Jsonb(template), source),
+            )
             if key not in installed:
                 connection.execute(
                     "INSERT INTO installed_builtins(builtin_key,installed_at) VALUES (%s,%s)",
@@ -43,8 +73,6 @@ def ensure_builtins():
                 continue
             rows[template_id] = {
                 **template,
-                "template_id": template_id,
-                "builtin_key": key,
                 "builtin_source": source,
                 "version": int(previous["version"]) + 1 if previous else 1,
                 "created_at": previous["created_at"] if previous else now(),
@@ -53,10 +81,10 @@ def ensure_builtins():
                 "updated_by": "portal",
             }
         _write(connection, rows.values())
+    return {key: template["template_id"] for key, template in sources.items()}
 
 
 def all_templates():
-    ensure_builtins()
     with database().read() as connection:
         return sorted(
             read_rows(connection, "templates"),
@@ -65,12 +93,10 @@ def all_templates():
 
 
 def get(template_id):
-    ensure_builtins()
     return get_persisted(template_id)
 
 
 def save(template, actor, *, template_id=None, transform=None, reviewed_effect_id=None):
-    ensure_builtins()
     with database().transaction("templates") as connection:
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
         template_id = resolve_id(connection, template_id) if template_id else None
@@ -126,7 +152,6 @@ def references(template_id):
 def delete(template_id, confirmed_reference_ids=None):
     from .registry import TemplateError
 
-    ensure_builtins()
     with database().transaction("templates") as connection:
         template_id = resolve_id(connection, template_id)
         refs=_references(connection,template_id)
@@ -140,27 +165,22 @@ def delete(template_id, confirmed_reference_ids=None):
 
 
 def restore(template_id, actor):
-    from .kinds import normalize
-    from .builtins import definitions
+    from .registry import TemplateError
 
-    ensure_builtins()
-    with database().read() as connection:
-        template_id = resolve_id(connection, template_id)
-    raw = next(
-        (item for item in definitions() if item["template_id"] == template_id), None
-    )
-    if raw is None:
-        from .registry import TemplateError
-
-        raise TemplateError("只能恢复内置模板")
-    template = normalize(raw)
-    ensure_builtins()
     with database().transaction("templates") as connection:
+        template_id = resolve_id(connection, template_id)
+        source = connection.execute(
+            "SELECT declaration, content_hash FROM builtin_template_sources WHERE template_id=%s",
+            (template_id,),
+        ).fetchone()
+        if source is None:
+            raise TemplateError("只能恢复已发布安装的内置模板")
+        template = source["declaration"]
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
         previous = rows.get(template_id)
         value = {
             **template,
-            "builtin_source": content_hash(template),
+            "builtin_source": source["content_hash"],
             "version": int(previous["version"]) + 1 if previous else 1,
             "created_at": previous["created_at"] if previous else now(),
             "created_by": previous["created_by"] if previous else actor,

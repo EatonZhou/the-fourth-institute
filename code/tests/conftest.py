@@ -208,11 +208,22 @@ def _register_test_site(request, monkeypatch, root):
 
 
 def _prepare_test_site(request, monkeypatch, root):
+    # Explicit fixture installation mirrors the published-content boundary;
+    # owner contract tests retain their deliberately empty stores.
+    if request.path.stem != 'test_published_builtins':
+        from management_portal.permission_system import install_published_builtins
+        from management_portal.permission_system.scheme.repository import builtin_documents
+        install_published_builtins(builtin_documents())
     site = _register_test_site(request, monkeypatch, root)
     # The reset removes built-in Tool records along with the case data.
     # Registry contract cases deliberately exercise the empty registry.
-    if request.path.stem not in {"test_portal_builtin_tools", "test_published_tool_content", "test_tool_resource"}:
+    if request.path.stem not in {"test_portal_builtin_tools", "test_published_tool_content", "test_published_content_composition", "test_tool_resource"}:
         _install_test_portal_tools()
+    if request.path.stem not in {'test_published_template_content', 'test_templates',
+                                  'test_template_instruction_boundaries', 'test_template_store',
+                                  'test_portal_builtin_tools', 'test_published_tool_content', 'test_published_content_composition'}:
+        from management_portal.society_service.templates import builtins, store
+        store.install_builtins(builtins.definitions())
     return site
 
 

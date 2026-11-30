@@ -25,13 +25,20 @@ def read_candidate(operation, arguments):
 
 
 def selected_permissions(source, choices, selected):
-    """Export each selected scheme's own instance; builtin rules stay in code."""
-    from management_portal.permission_system.scheme.repository import Schemes
+    """Export selected instances using the same source-DB publication snapshot."""
+    from management_portal.permission_system.scheme.repository import installed, published_decisions
+    from management_portal.permission_system.scheme.compiler import compile_scheme
     from .sanitize import prune_permissions
     templates = {item['id'] for item in choices if item.get('template') or item.get('instance')}
     instances = {item['id'] for item in choices if item.get('instance')}
-    repository = Schemes(None)
-    documents = {key: repository.get(key)['rules'] for key in repository.builtin_ids()}
+    if not templates:
+        return {'schemes': []}
+    publications = source.rows('permission', 'published_builtins')
+    if len(publications) != 1:
+        raise ValueError('Source permission publication must be installed before export')
+    publication = publications[0]
+    declarations = published_decisions(publication['decisions'])
+    documents = deepcopy(publication['documents'])
     custom = source.rows('permission', 'schemes', predicates={'scheme_id': templates})
     documents.update({row['scheme_id']: row['document'] for row in custom})
     missing = templates - documents.keys()
@@ -39,7 +46,8 @@ def selected_permissions(source, choices, selected):
         raise ValueError('Selected permission schemes no longer exist: ' + ', '.join(sorted(missing)))
     rule_nodes = {(identity, tree.lower(), node)
                   for identity in instances
-                  for tree, definition in repository.compile(documents[identity], saved=True).trees.items()
+                  for tree, definition in compile_scheme(installed(documents[identity], declarations=declarations),
+                                                          instructions=declarations).trees.items()
                   for node in definition.nodes}
     tables = {'schemes': custom}
     for key in source.tables:
@@ -99,15 +107,16 @@ import json
 from pathlib import Path
 from management_portal.distribution.permissions import project_scheme
 from management_portal.permission_system.scheme import vocabulary
-from management_portal.permission_system.scheme.repository import Schemes
+from management_portal.permission_system.scheme.repository import builtin_documents, installed
+from management_portal.permission_system.scheme.compiler import compile_scheme, declared_decisions
 results = []
 for path in sorted(Path('management_portal/permission_system/scheme/builtin').glob('*.json')):
     document, evidence = project_scheme(json.loads(path.read_text()), vocabulary.OBJECT_TYPES)
     path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + '\\n')
     results.append(evidence)
-owner = Schemes(None)
+documents = builtin_documents()
 for evidence in results:
-    compiled = owner.compiled(evidence['scheme_id'])
+    compiled = compile_scheme(installed(documents[evidence['scheme_id']]), instructions=declared_decisions())
     evidence['compiled_digest'] = compiled.digest
 print(json.dumps({'status':'passed','object_types':{k:sorted(v) for k,v in vocabulary.OBJECT_TYPES.items()},'schemes':results}))
 '''

@@ -30,6 +30,8 @@ def initialize(engineering):
     # The installer prepares the publisher's schema while services are stopped;
     # an event reader never creates it as a side effect of a request.
     install_publication_storage()
+    from scripts.portal_content_install import install_engineering_content
+    content = install_engineering_content(engineering, instance.root)
     with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
         with connection.transaction():
             result = apply_defaults(manifest, connection, instance, site_config_path=instance.root / 'site.json')
@@ -37,9 +39,8 @@ def initialize(engineering):
     # After the installer transaction commits, reconcile code-owned identities
     # even for an installation that deliberately leaves its services stopped.
     result['lineage_folders'] = initialize_imported_lineages()
-    from scripts.portal_content_install import install_engineering_tools
-    result["published_content"] = install_engineering_tools(engineering, instance.root)
-    result["portal_tools"] = result["published_content"]["tools"]
+    result["published_content"] = content
+    result["portal_tools"] = content["owners"]["tools"]["tools"]
     return result
 
 

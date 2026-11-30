@@ -137,6 +137,7 @@ class PARPermissions:
     # -- entry checks -------------------------------------------------------------------
 
     def _requests(self, scheme: CompiledScheme, name: str, arguments: Mapping[str, Any], *, caller: str = "") -> list[Request]:
+        self.schemes.require_current_declaration(name)
         from .operation_elements import arguments as operation_arguments
         arguments = operation_arguments(name, arguments)
         return requests(scheme, name, arguments, readers=self._readers(), caller=caller)
@@ -276,6 +277,11 @@ class PARPermissions:
         principal = _principal(actor)
         if principal is None or principal.kind not in {"user", "resident"}:
             return _is_portal(actor)
+        try:
+            for action, _ in items:
+                self.schemes.require_current_declaration(action.split(":", 1)[0])
+        except PermissionError:
+            return False
         scheme, decisions = self._decide(principal.id, items)
         elements = {slot.element for slots in scheme.instructions.values() for slot in slots}
         return (bool(items) and all(action in elements for action, _ in items)
@@ -297,6 +303,11 @@ class PARPermissions:
                 yield resource_id, allowed
             return
         resource_ids = list(resource_ids)
+        try:
+            self.schemes.require_current_declaration(instruction)
+        except PermissionError:
+            yield from ((item, False) for item in resource_ids)
+            return
         for start in range(0, len(resource_ids), batch):
             chunk = resource_ids[start:start + batch]
             from . import resource_scopes
@@ -337,6 +348,10 @@ class PARPermissions:
 
         from .categories import DEFAULT, categories
 
+        try:
+            self.schemes.require_current_declaration(instruction)
+        except PermissionError:
+            return []
         scheme, engine, _instance = self._load()
         store = engine.store
         elements = self._elements(scheme, instruction, parameter) or []
@@ -500,7 +515,7 @@ class PARPermissions:
     def stale_builtin(self) -> list[str]:
         """Built-in schemes whose saved instance a release left behind their rules (§5.11).
 
-        A built-in scheme's rules follow the code: when a release changes
+        A built-in scheme's rules follow its installed publication: when a release changes
         them, its own instance takes the new rules (``follow_release``) and no
         other scheme is touched.  One never generated waits until it is
         activated or copied, unless it is active already.  An instance saved
@@ -573,7 +588,7 @@ class PARPermissions:
 
         try:
             return all(decision.allowed for decision in self._decide_built(actor, build)[2])
-        except (Unresolved, RecordNotFound):
+        except (Unresolved, RecordNotFound, PermissionError):
             return False
 
     def manage(self, instruction: str, arguments: Mapping[str, Any], *, actor: str, collect_facts=None,

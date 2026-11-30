@@ -13,25 +13,18 @@ from tests.support.lineage_lifecycle_test_support import graph, resident
 from tests.support.lineage_lifecycle_test_support import lineage as lineage
 
 
-def test_builtin_shelf_and_create_preview(lineage):
+@pytest.fixture(autouse=True)
+def installed_template_recipes(isolate_portal_databases):
+    from management_portal.society_service.templates import builtins, store
+    return store.install_builtins(builtins.definitions())
+
+
+def test_builtin_shelf_and_create_preview(lineage, installed_template_recipes):
     """模板库列出内置模板，预览模板不保存"""
     from management_portal.society_service import templates
 
     shelf = templates.list_templates()
-    assert {item["builtin_key"] for item in shelf} == {
-        "family",
-        "family_role_router",
-        "family_role_steward",
-        "family_review",
-        "agent_loop",
-        "fixed_reminder",
-        "scheduled_work",
-        "leader_pulse",
-        "revision_return",
-        "expand_ideas",
-        "expand_plans",
-        "workshop_assistant",
-    }
+    assert {item["builtin_key"]: item["template_id"] for item in shelf} == installed_template_recipes
     for template in shelf:
         assert template["behavior"]["steps"] and template["editor"]["fields"]
     draft = templates.create_preview(
@@ -42,8 +35,8 @@ def test_builtin_shelf_and_create_preview(lineage):
     assert templates.list_templates() == shelf
 
 
-def test_builtin_refresh_preserves_edits_and_deletions(lineage, monkeypatch):
-    """内置模板随代码刷新时保留用户的修改和删除，删除的模板可恢复"""
+def test_builtin_install_preserves_edits_and_deletions(lineage):
+    """显式安装内置模板保留用户的修改和删除，删除的模板可恢复"""
     from management_portal.society_service import templates
     from management_portal.society_service.templates import builtins, store
 
@@ -54,8 +47,7 @@ def test_builtin_refresh_preserves_edits_and_deletions(lineage, monkeypatch):
     templates.delete(deleted["template_id"])
     for item in original:
         item["description"] += " code update"
-    monkeypatch.setattr(builtins, "definitions", lambda: original)
-    store.ensure_builtins()
+    store.install_builtins(original)
     assert templates.get(edited["template_id"])["title"] == "My title"
     with pytest.raises(KeyError):
         templates.get(deleted["template_id"])
@@ -861,27 +853,13 @@ def test_fork_same_provider_preserves_settings_and_account(
     ]
 
 
-def test_message_fork_role_validates_and_forwards_the_selected_message(monkeypatch):
-    from management_portal.society_service.lineage import branches as lineage_branches; from management_portal.society_service.resident import protocol as resident_protocol
+def test_template_rejects_retired_message_fork_mode():
     from management_portal.society_service.templates import kinds
-    from management_portal.society_service.templates.registry import ApplyContext
-    from management_portal.society_service.templates.structure import create_role
     from management_portal.society_service.templates.registry import TemplateError
+
     role = {"key": "child", "from": "fork", "fork_of": "source", "fork_mode": "message",
             "message": {"message_id": "msg_selected"}}
     template = {"kind": "structure", "title": "Message fork", "body": {"roles": [
         {"key": "source", "from": "target"}, role]}}
-    kinds.normalize(template)
-    broken = {**template, "body": {"roles": [template["body"]["roles"][0], {**role, "message": {}}]}}
-    with pytest.raises(TemplateError, match="message.message_id"):
-        kinds.normalize(broken)
-    monkeypatch.setattr(resident_protocol, "get_resident", lambda *_: {"provider": "codex"})
-    calls = []
-    def fork(lineage, payload, actor):
-        calls.append(payload)
-        return {"created_resident": {"id": "resident_child"}}
-    monkeypatch.setattr(lineage_branches, "fork_lineage_resident", fork)
-    ctx = ApplyContext("lineage_test", {}, {}, {}, ACTOR, "Child", {})
-    create_role(ctx, role, {"source": {"id": "resident_source", "title": "Source"}})
-    assert calls[0]["fork_mode"] == "message"
-    assert calls[0]["message"] == {"message_id": "msg_selected"}
+    with pytest.raises(TemplateError, match="full、compacted 或 recent"):
+        kinds.normalize(template)

@@ -48,7 +48,7 @@ class WorkflowFixture:
         self.addCleanup(environment.stop)
         # This fixture's Git tree contains only synthetic publisher files, not
         # the application. Real snapshot/PG installation is covered separately.
-        content = patch('scripts.portal_content_install.install_published_tools',
+        content = patch('scripts.portal_content_install.install_published_content',
                         return_value={'tools': {}, 'source': {'kind': 'fixture'}})
         self.content_install = content.start()
         self.addCleanup(content.stop)

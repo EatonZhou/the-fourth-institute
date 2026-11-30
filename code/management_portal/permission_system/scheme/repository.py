@@ -1,6 +1,6 @@
 """The rules of every permission scheme, and which scheme is active (decision_b820faf42218 §3.5).
 
-Built-in rules ship as JSON files next to this module and are never changed
+Built-in rules are explicitly installed from verified published sources and are never changed
 in place; a built-in scheme is used as it is (its instance takes edits like
 any other), and rules built on it start as a copy.  Custom rules are stored
 in ``permission.schemes`` with a version for compare-and-set updates.
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engine.store import DEFAULT_SCHEME, Store
-from management_portal.hatg.declarations import decision_elements
+from management_portal.hatg.declarations import DecisionSlot, decision_elements
 
 from .compiler import CompiledScheme, SchemeError, compile_scheme, declared_decisions
 
@@ -66,9 +66,48 @@ def builtin_documents() -> dict[str, dict[str, Any]]:
     return documents
 
 
+def install_published_builtins(documents, *, store=None):
+    """Install an entire source-bound publication; caller loads documents and
+    this owner in the same verified source interpreter. Does not install DDL or
+    generate instances. Ordinary readers never call this function.
+    """
+    store = store or Store()
+    documents = copy.deepcopy(documents)
+    declarations = declared_decisions()
+    if not isinstance(documents, dict) or DEFAULT_SCHEME not in documents:
+        raise ValueError("Published permission schemes require default")
+    for scheme_id, document in documents.items():
+        if not isinstance(document, dict) or document.get("scheme_id") != scheme_id:
+            raise ValueError("Published permission scheme identity mismatch")
+        compiled = compile_scheme(installed(document, declarations=declarations), instructions=declarations)
+        if missing := compiled.unmapped():
+            raise SchemeError([{"path": f"instructions.{element}",
+                                "message": "内置权限模板必须显式分类此判定槽"} for element in missing])
+    decisions = {name: [slot.to_dict() for slot in slots] for name, slots in declarations.items()}
+    digest = canonical_json_digest({"documents": documents, "decisions": decisions})
+    with store.transaction() as connection:
+        # Concurrent installers share one row; retries of the same publication
+        # do not touch the scheme/entry versions, basis, merges or credentials.
+        store.execute(connection,
+            "INSERT INTO {s}.published_builtins(singleton, documents, decisions, digest)"
+            " VALUES (TRUE, %s::jsonb, %s::jsonb, %s) ON CONFLICT (singleton) DO UPDATE"
+            " SET documents=EXCLUDED.documents, decisions=EXCLUDED.decisions, digest=EXCLUDED.digest"
+            " WHERE published_builtins.digest <> EXCLUDED.digest",
+            (json.dumps(documents, ensure_ascii=False), json.dumps(decisions), digest))
+    return {"digest": digest, "scheme_ids": sorted(documents)}
+
+
+def published_decisions(document):
+    return {name: tuple(DecisionSlot(
+        argument=item.get("argument", ""), fixed=item.get("fixed", ""),
+        types=tuple(item.get("types", ())), optional=item.get("optional", False),
+        via=item.get("via", ""), place=tuple((key, tuple(value)) for key, value in item.get("place", {}).items()))
+        for item in slots) for name, slots in document.items()}
+
+
 _REPORTED: set[tuple[str, tuple[str, ...]]] = set()
 
-def installed(document: dict[str, Any], *, before: bool = False) -> dict[str, Any]:
+def installed(document: dict[str, Any], *, before: bool = False, declarations=None) -> dict[str, Any]:
     """The rules with their classification limited to the A elements of the instructions this Portal installs.
 
     A feature left out of the package takes its instructions with it, while the
@@ -81,7 +120,7 @@ def installed(document: dict[str, Any], *, before: bool = False) -> dict[str, An
     mapped = document.get("instructions")
     if not isinstance(mapped, dict):
         return document
-    declared = declared_decisions()
+    declared = declared_decisions() if declarations is None else declarations
     slots = {element: slot for name, decides in declared.items() for element, slot in decision_elements(name, decides)}
     elements = set(slots)
     unfixed = () if before else tuple(sorted(
@@ -110,10 +149,37 @@ def installed(document: dict[str, Any], *, before: bool = False) -> dict[str, An
 
 class Schemes:
     def __init__(self, store: Store | None) -> None:
-        self.store = store
-        self._builtin = builtin_documents()
+        self.store = store or Store()
+        self._publication = None
         self._compiled: dict[tuple[str, str], CompiledScheme] = {}
         self._lock = threading.Lock()
+
+    def _published(self):
+        # A process keeps one publication snapshot, as it used to keep its code
+        # declarations. Install before starting/reloading services. Construction
+        # is inert, and missing storage/content fails without a disk fallback.
+        if self._publication is None:
+            with self.store.read() as connection:
+                row = self.store.execute(connection,
+                    "SELECT documents, decisions FROM {s}.published_builtins WHERE singleton").fetchone()
+            if row is None:
+                raise RuntimeError("Install published permission schemes before starting services")
+            self._publication = (dict(row["documents"]), published_decisions(row["decisions"]))
+        return self._publication
+
+    @property
+    def _builtin(self):
+        return self._published()[0]
+
+    def declarations(self):
+        return self._published()[1]
+
+    def require_current_declaration(self, name):
+        # A dirty/new instruction must never execute using an old decision shape.
+        published = self.declarations().get(name)
+        current = declared_decisions().get(name)
+        if published is None or current is None or [s.to_dict() for s in published] != [s.to_dict() for s in current]:
+            raise PermissionError(f"Instruction decision slots are not published: {name}")
 
     def builtin(self, scheme_id: str) -> bool:
         return scheme_id in self._builtin
@@ -134,8 +200,8 @@ class Schemes:
         compared with) keeps the slot fixed on it, as it was.
         """
         if saved and isinstance(document, dict):
-            document = installed(document, before=before)
-        return compile_scheme(document, instructions=declared_decisions(), before=before)
+            document = installed(document, before=before, declarations=self.declarations())
+        return compile_scheme(document, instructions=self.declarations(), before=before)
 
     def _compiled_for(self, document: dict[str, Any], version: Any) -> CompiledScheme:
         key = (document["scheme_id"], str(version))
@@ -154,14 +220,14 @@ class Schemes:
         edit saves them without the instructions of features left out.
         """
         if scheme_id in self._builtin:
-            return {"rules": copy.deepcopy(installed(self._builtin[scheme_id])), "builtin": True, "version": 0}
+            return {"rules": copy.deepcopy(installed(self._builtin[scheme_id], declarations=self.declarations())), "builtin": True, "version": 0}
         with self.store.read(connection) as connection:
             row = self.store.execute(
                 connection, "SELECT document, version, created_by, updated_by, extract(epoch FROM updated_at) AS updated_at"
                 " FROM {s}.schemes WHERE scheme_id = %s", (scheme_id,)).fetchone()
         if row is None:
             raise SchemeNotFound(scheme_id)
-        return {"rules": installed(dict(row["document"])), "builtin": False, "version": int(row["version"]),
+        return {"rules": installed(dict(row["document"]), declarations=self.declarations()), "builtin": False, "version": int(row["version"]),
                 "created_by": row["created_by"], "updated_by": row["updated_by"], "updated_at": float(row["updated_at"])}
 
     def compiled(self, scheme_id: str, connection=None) -> CompiledScheme:

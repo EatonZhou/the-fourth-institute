@@ -25,7 +25,7 @@ def test_template_previews_do_not_refresh_or_write(lineage, monkeypatch):
     def fail(*args, **kwargs):
         pytest.fail("preview attempted to write template or Lineage state")
 
-    monkeypatch.setattr(store, "ensure_builtins", fail)
+    monkeypatch.setattr(store, "install_builtins", fail)
     monkeypatch.setattr(store.database(), "transaction", fail)
     from management_portal.society_service.lineage import graph_edits as lineage_graph_edits
 

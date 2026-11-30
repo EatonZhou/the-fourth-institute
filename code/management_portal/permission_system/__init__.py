@@ -122,6 +122,14 @@ def install_storage() -> None:
     Store(extra_ddl=(("paper_catalog", DDL),)).install()
 
 
+def install_published_builtins(documents):
+    """Content installation after install_storage, from the verified source worker."""
+    from .scheme.repository import install_published_builtins as install
+    result = install(documents)
+    forget_implementation()
+    return result
+
+
 def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return the next permission cursor and Paper IDs to recheck with the normal read policy."""
     from .paper_catalog import page

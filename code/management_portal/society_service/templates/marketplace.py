@@ -167,7 +167,6 @@ def get_item(store_id, actor):
 
 
 def publish(template_id, actor, release_note=""):
-    store.ensure_builtins()
     admin = is_admin(actor)
     with store.database().transaction("templates") as connection:
         catalogue = {row["template_id"]:row for row in store.read_rows(connection,"templates")}

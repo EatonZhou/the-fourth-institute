@@ -603,6 +603,8 @@ class _ExportScope:
         self.rows[("templates", "templates")] = self.source.rows("templates", "templates", predicates={"template_id": template_ids})
         # Keep the installation ledger so unselected builtin definitions cannot return.
         self.rows[("templates", "installed_builtins")] = self.source.rows("templates", "installed_builtins")
+        # Deleted/retired builtins retain the published restore source too.
+        self.rows[("templates", "builtin_template_sources")] = self.source.rows("templates", "builtin_template_sources")
         self.ids.update(template_ids)
         schemes = self.selection.get("permission_selection", {}).get("schemes", [])
         from .permissions import selected_permissions

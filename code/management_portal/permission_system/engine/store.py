@@ -55,6 +55,12 @@ SCHEMA = "permission"
 DEFAULT_SCHEME = "default"
 
 _DDL = """
+CREATE TABLE IF NOT EXISTS {s}.published_builtins (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    documents JSONB NOT NULL,
+    decisions JSONB NOT NULL,
+    digest TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS {s}.scheme_migrations (
     migration_id TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT now()

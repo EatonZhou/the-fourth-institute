@@ -79,6 +79,13 @@ def affected(paths, loaded=None, *, managed=SHARED):
     from management_common.loaded_modules import module_name
     changed = {module for path in paths
                if (module := module_name(str(path).removeprefix("code/"))) is not None}
+    # These JSON declarations install the permission snapshot. Its readers pin
+    # one publication for their process lifetime, so data-only changes require
+    # the same consumers to reload as a repository-module change.
+    if any(str(path).removeprefix("code/").startswith(
+            "management_portal/permission_system/scheme/builtin/")
+           and str(path).endswith(".json") for path in paths):
+        changed.add("management_portal.permission_system.scheme.repository")
     loaded = loaded or {}
     # A feature manifest is read as data. Its launch declarations do not appear
     # in Python's imported-module records.

@@ -11,7 +11,7 @@ import pytest
 from management_portal.distribution.permissions import project_scheme
 from management_portal.permission_system.scheme import vocabulary
 from management_portal.permission_system.scheme.compiler import compile_scheme, declared_decisions
-from management_portal.permission_system.scheme.repository import Schemes, installed
+from management_portal.permission_system.scheme.repository import builtin_documents, installed
 
 
 @pytest.mark.parametrize('types', [
@@ -43,7 +43,7 @@ def test_actual_default_scheme_compiles_for_selected_registry(monkeypatch, types
 
 
 def test_retained_child_of_removed_pattern_is_not_reparented():
-    source = Schemes(None)._builtin['default']
+    source = builtin_documents()['default']
     allowed = deepcopy(vocabulary.OBJECT_TYPES)
     allowed['R'] = {'resident', 'user', 'project', 'personal_space'}
     with pytest.raises(ValueError, match='placement dependency'):
