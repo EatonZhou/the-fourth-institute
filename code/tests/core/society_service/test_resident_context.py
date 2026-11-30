@@ -47,6 +47,24 @@ from management_portal.society_service.resident_context.worker import ResidentCo
 
 
 
+def test_expired_catalog_worker_cannot_upsert_or_purge_after_takeover(context: ResidentContext) -> None:
+    """The lease holder is checked under the same PG write lock as catalog changes."""
+    old, new = "worker-old", "worker-new"
+    assert context.store.hold_worker_lease(old, ttl_seconds=270)
+    with context.store.transaction() as connection:
+        connection.execute(
+            "UPDATE service_state SET value_json=jsonb_set(value_json, '{lease_until}', to_jsonb(%s::text)) "
+            "WHERE key='worker_lease'", ("2000-01-01T00:00:00+00:00",),
+        )
+    assert context.store.hold_worker_lease(new, ttl_seconds=270)
+    with pytest.raises(RuntimeError, match="current worker lease"):
+        context.store.upsert_catalog([_record(A, "stale title")], lease_holder=old)
+    with pytest.raises(RuntimeError, match="current worker lease"):
+        context.store.purge([A], lease_holder=old)
+    context.store.upsert_catalog([_record(A, "current title")], lease_holder=new)
+    assert context.store.resident(A)["title"] == "current title"
+
+
 def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: ResidentContext) -> None:
     """Resident 目录同步为新 Resident 排队摘要与向量，移除消失的 Resident
 
@@ -512,6 +530,7 @@ def test_the_worker_pass_syncs_prepares_and_embeds(context: ResidentContext) -> 
     :design: decision_d19b9909a674
     """
     worker = ResidentContextWorker(context, holder="test:1")
+    assert context.store.hold_worker_lease(worker.holder, ttl_seconds=90)
     ran = worker.run_once(sync_catalog=True, reconcile=True)
     assert ran == {"catalog": True, "reconcile": True, "work": True}
     counts = context.store.counts()

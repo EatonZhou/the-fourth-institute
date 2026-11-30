@@ -231,11 +231,13 @@ class ResidentContextStore:
 
     # -- catalog --------------------------------------------------------------
 
-    def upsert_catalog(self, records: list[dict[str, Any]]) -> dict[str, int]:
+    def upsert_catalog(self, records: list[dict[str, Any]], *, lease_holder: str | None = None) -> dict[str, int]:
         now = utc_now()
         seen: set[str] = set()
         created = changed = 0
         with self.transaction() as connection:
+            if lease_holder is not None:
+                self._fence_worker(connection, lease_holder)
             previous = {
                 row["resident_id"]: row["metadata_fingerprint"]
                 for row in connection.execute("SELECT resident_id, metadata_fingerprint FROM residents")
@@ -332,14 +334,16 @@ class ResidentContextStore:
                 "SELECT resident_id FROM residents WHERE NOT active ORDER BY resident_id"
             )]
 
-    def purge(self, resident_ids: list[str]) -> int:
+    def purge(self, resident_ids: list[str], *, lease_holder: str | None = None) -> int:
         """Delete inactive Residents with their summaries and vectors."""
 
         if not resident_ids:
             return 0
         with self.transaction() as connection:
+            if lease_holder is not None:
+                self._fence_worker(connection, lease_holder)
             gone = [str(row["resident_id"]) for row in connection.execute(
-                "SELECT resident_id FROM residents WHERE NOT active AND resident_id = ANY(%s)",
+                "SELECT resident_id FROM residents WHERE NOT active AND resident_id = ANY(%s) ORDER BY resident_id FOR UPDATE",
                 (sorted(resident_ids),),
             )]
             if gone:
@@ -995,6 +999,17 @@ class ResidentContextStore:
         return output
 
     # -- worker lease and status ------------------------------------------------
+
+    @staticmethod
+    def _fence_worker(connection: Any, holder: str) -> None:
+        """Lock and verify the catalog worker lease through the caller's write commit."""
+        live = connection.execute(
+            "SELECT 1 FROM service_state WHERE key='worker_lease' "
+            "AND value_json->>'holder'=%s AND (value_json->>'lease_until')::timestamptz > clock_timestamp() "
+            "FOR UPDATE", (holder,),
+        ).fetchone()
+        if not live:
+            raise RuntimeError("Resident context catalog write requires the current worker lease")
 
     def hold_worker_lease(self, holder: str, *, ttl_seconds: float) -> bool:
         """One worker at a time across the Portal instances sharing this data."""

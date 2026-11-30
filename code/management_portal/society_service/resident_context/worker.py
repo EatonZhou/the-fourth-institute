@@ -100,7 +100,7 @@ class ResidentContextWorker:
         ran: dict[str, Any] = {}
         if sync_catalog:
             try:
-                context.sync_catalog()
+                context.sync_catalog(lease_holder=self.holder)
             except Exception:  # noqa: BLE001 - keep the last known catalog
                 _LOG.warning("Resident discovery catalog sync failed", exc_info=True)
             ran["catalog"] = True

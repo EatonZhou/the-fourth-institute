@@ -92,7 +92,7 @@ class ResidentContext:
 
     # -- catalog and change detection -----------------------------------------
 
-    def sync_catalog(self) -> dict[str, Any]:
+    def sync_catalog(self, *, lease_holder: str | None = None) -> dict[str, Any]:
         """Mirror the catalog; forget Residents whose removal is recorded.
 
         A Resident missing from the catalog turns inactive and leaves search and
@@ -105,10 +105,10 @@ class ResidentContext:
         records = self.source.discover()
         if not records and self.store.counts()["residents"]:
             raise RuntimeError("Lineage discovery returned an empty catalog; preserving the last known catalog")
-        result = self.store.upsert_catalog(records)
+        result = self.store.upsert_catalog(records, lease_holder=lease_holder)
         inactive = self.store.inactive_resident_ids()
         removed = self.source.removed_resident_ids(inactive) if inactive else set()
-        purged = self.store.purge(sorted(removed))
+        purged = self.store.purge(sorted(removed), lease_holder=lease_holder)
         return {"schema": "tfi.resident-context.catalog-sync.v1", **result, "purged": purged}
 
     def reconcile(self, *, limit: int | None = None) -> dict[str, Any]:
