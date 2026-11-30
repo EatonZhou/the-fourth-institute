@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from management_common.execution.association import current_execution_id
 from management_common.portal.database import portal_database
 from .service_ports import service_ports
+from .content_change_storage import LAYOUT, install
 
 
 _CAPTURE = ContextVar("resource_content_changes", default=None)
@@ -22,34 +23,29 @@ class ContentChangeStore:
     """Immutable, execution-scoped snapshots supplied by the writing domain."""
 
     def __init__(self):
-        self.database = portal_database(schema="resource_content_changes")
+        self.database = portal_database(schema="resource_registry", transaction_owner="resource_content_changes")
+
     def install(self):
-        with self.database.install_schema() as connection:
-            connection.execute("CREATE TABLE IF NOT EXISTS content_changes ("
-                "ordinal BIGSERIAL PRIMARY KEY, change_id TEXT UNIQUE NOT NULL, "
-                "execution_id TEXT NOT NULL, actor TEXT NOT NULL, payload JSONB NOT NULL)")
-            connection.execute("CREATE INDEX IF NOT EXISTS content_changes_execution "
-                "ON content_changes(execution_id, actor, ordinal)")
+        install(self.database)
 
     def append(self, execution_id, actor, change):
-        self.database.write(lambda db: db.execute(
-            'INSERT INTO content_changes(change_id, execution_id, actor, payload) VALUES (%s,%s,%s,%s)',
-            (change["change_id"], execution_id, actor, json.dumps(change, ensure_ascii=False)),
-        ))
+        with LAYOUT.connection(self.database) as (db, table):
+            db.execute(f'INSERT INTO {table}(change_id,execution_id,actor,payload) VALUES (%s,%s,%s,%s)',
+                       (change["change_id"],execution_id,actor,json.dumps(change,ensure_ascii=False)))
 
     def for_execution(self, execution_id, actor):
-        with self.database.read() as db:
+        with LAYOUT.connection(self.database) as (db, table):
             rows = db.execute(
-                'SELECT payload FROM content_changes WHERE execution_id=%s AND actor=%s ORDER BY ordinal',
+                f'SELECT payload FROM {table} WHERE execution_id=%s AND actor=%s ORDER BY ordinal',
                 (execution_id, actor),
             ).fetchall()
         return [row[0] for row in rows]
 
     def for_changes(self, change_ids):
         """Internal evidence lookup by immutable unique IDs; does not grant receipt access."""
-        with self.database.read() as db:
+        with LAYOUT.connection(self.database) as (db, table):
             rows = db.execute(
-                'SELECT ordinal, change_id, execution_id, actor, payload FROM content_changes '
+                f'SELECT ordinal, change_id, execution_id, actor, payload FROM {table} '
                 'WHERE change_id = ANY(%s)', (change_ids,),
             ).fetchall()
         by_id = {row["change_id"]: {
