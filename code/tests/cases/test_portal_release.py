@@ -95,6 +95,14 @@ def test_dev_commit_preserves_concurrent_edits(repo, monkeypatch):
     with pytest.raises(ValueError):
         development.commit(repo, ('../elsewhere',), 'invalid')
 
+    development.git(repo, 'rm', 'new.txt')
+    retried = development.commit(repo, ('new.txt',), 'retry a staged deletion')
+    assert development.changed_paths(repo, sha, retried) == ['new.txt']
+    assert (repo / 'a.txt').read_text() == 'later concurrent edit'
+    assert (repo / 'b.txt').read_text() == 'unrelated unstaged edit'
+    with pytest.raises(ValueError, match='No tracked'):
+        development.commit(repo, ('absent.txt',), 'unknown path')
+
 
 def test_full_commit_records_add_modify_delete_and_reuses_unchanged_head(repo):
     """全量提交记录新增、修改和删除并排除密钥文件，无变化时复用当前 HEAD
