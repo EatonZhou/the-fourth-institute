@@ -40,9 +40,13 @@ def install_owner(owner):
         install_storage()
         return install_published_builtins(builtin_documents())
     if owner == 'templates':
-        from management_portal.society_service.templates import builtins, persistence, store
+        from management_portal.society_service.templates import builtins, migrations, persistence, store
         persistence.database().install()
-        return {'templates': store.install_builtins(builtins.definitions())}
+        migration = migrations.migrate_port_components()
+        return {
+            'template_migration': migration,
+            'templates': store.install_builtins(builtins.definitions()),
+        }
     raise ValueError('Unknown published content owner')
 
 
