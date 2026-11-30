@@ -84,9 +84,10 @@ class WeixinClient:
                             "X-WECHAT-UIN": base64.b64encode(str(secrets.randbits(32)).encode()).decode()})
             payload = dict(payload or {})
             if auth:
-                VERSION = json.loads((Path(__file__).resolve().parents[3] / 'RELEASE.json').read_text())['version']
-                payload["base_info"] = {"channel_version": f"{PLUGIN_VERSION}/tfi-telepus-{VERSION}",
-                                        "bot_agent": f"TFI-Telepus/{VERSION}"}
+                release = Path(__file__).resolve().parents[4] / 'RELEASE.json'
+                version = json.loads(release.read_text(encoding='utf-8'))['version']
+                payload["base_info"] = {"channel_version": f"{PLUGIN_VERSION}/tfi-telepus-{version}",
+                                        "bot_agent": f"TFI-Telepus/{version}"}
                 headers["Authorization"] = "Bearer " + self.account["bot_token"]
             body = json.dumps(payload).encode()
         url = trusted_url(base or self.base) + "/ilink/bot/" + operation
