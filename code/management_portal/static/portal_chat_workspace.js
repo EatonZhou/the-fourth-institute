@@ -102,11 +102,8 @@
   });
 
   const {
-    normalizeRefs, refCount, refsPayload, selectedRefLabels, refsControlHtml, bindRefsControl,
-    renderRefsSummary,
-  } = PortalChatWorkspaceRefs.createRefs({
-    escapeHtml,
-  });
+    normalizeRefs, refCount, refsPayload, selectedRefLabels, refsControlHtml, createWorkspaceRefs,
+  } = PortalChatWorkspaceRefs;
 
   const {
     workspaceQueueActionId, normalizeWorkspaceQueue, workspaceQueueHtml, bindWorkspaceQueue, isQueueMergeCandidate,
@@ -185,11 +182,7 @@
     escapeHtml,
   });
 
-  const {
-    createConversationSearch,
-  } = PortalChatWorkspaceSearch.createSearch({
-    escapeHtml, messageRenderKey, messageRole, messageTitle,
-  });
+  const { createConversationSearch } = PortalChatWorkspaceSearch;
 
   const {
     residentSessionActions, ResidentChatWorkspace,
@@ -414,42 +407,9 @@
     const refsScope = String(options.refsScope || id);
     const composerResizeEnabled = options.composerResize !== false;
     root.classList.add("portalChatWorkspaceRoot");
-    // The shared Workspace owns its catalog lifecycle, independently of host loading.
-    const refsCatalog = {
-      status: options.contextOptions ? "ready" : "idle",
-      value: {},
-      request: null,
-      disposed: false,
-    };
-    const contextOptions = () => typeof options.contextOptions === "function"
-      ? (options.contextOptions() || {})
-      : (options.contextOptions || refsCatalog.value);
-    const loadRefsCatalog = () => {
-      if (refsCatalog.disposed || refsCatalog.status === "ready" || refsCatalog.request) return;
-      refsCatalog.status = "loading";
-      controller.refreshRefs();
-      refsCatalog.request = Promise.resolve()
-        .then(() => window.PortalAPI.get("/api/agent-context-options", { cache: "no-store" }))
-        .then(payload => {
-          if (refsCatalog.disposed) return;
-          if (!Array.isArray(payload?.skills) || !Array.isArray(payload?.agents)) {
-            throw new Error("Invalid context options catalog");
-          }
-          refsCatalog.value = { skills: payload.skills, agents: payload.agents };
-          refsCatalog.status = "ready";
-        })
-        .catch(() => {
-          if (!refsCatalog.disposed) refsCatalog.status = "error";
-        })
-        .finally(() => {
-          refsCatalog.request = null;
-          if (!refsCatalog.disposed) controller.refreshRefs();
-        });
-    };
     const state = {
       attachments: [],
       refs: normalizeRefs(options.refsSelection || {}),
-      refsCollapsed: options.refsCollapsed || {},
       messages: [],
       runtimeDetails: [],
       runtimeLive: false,
@@ -533,7 +493,15 @@
       root.removeAttribute("aria-label");
     }
     const composer = root.querySelector(`#${CSS.escape(dom.composerId)}`);
-    let refsControlBinding = null;
+    const refsControl = createWorkspaceRefs(composer, {
+      scope: refsScope, contextOptions: options.contextOptions, collapsed: options.refsCollapsed || {},
+      getSelection: () => state.refs,
+      setSelection: refs => { state.refs = refs; },
+      onChange: refs => {
+        saveActiveDraft();
+        options.onRefsChange?.(refs, controller);
+      },
+    });
     let conversationSearch = null;
     let roundRail = null;
     // The Resident whose Chat this is; empty in other Chats (a Chatroom, an article).
@@ -575,7 +543,6 @@
         autoId: cfg.can_auto === false ? "" : (cfg.onAuto || options.onAuto ? dom.autoId : ""),
         refs: refsEnabled,
         editable,
-        refsScope,
         placeholder: cfg.placeholder || window.PortalI18n.t("Ctrl/⌘ + Enter 发送"),
         meta: cfg.meta || "",
         metaHtml: runtimeMetaHtml,
@@ -589,16 +556,13 @@
         }),
         afterComposerHtml: cfg.afterComposerHtml || "",
         send_label: cfg.send_label || "",
-        contextOptions: contextOptions(),
-        refsSelection: state.refs,
-        refsCollapsed: state.refsCollapsed,
+        ...refsControl.composerOptions(),
         stopDisabled: true,
         autoDisabled: !(cfg.onAuto || options.onAuto),
       };
     };
     const renderComposerShell = (composerOptions = {}) => {
-      refsControlBinding?.destroy();
-      refsControlBinding = null;
+      refsControl.unbind();
       composer.innerHTML = workspaceComposerHtml(composerShellOptions(composerOptions));
     };
     const els = {
@@ -1153,8 +1117,7 @@
         [...currentControls.children].forEach(node => {
           if (retained.has(node)) return;
           if (node.classList.contains("refsWrap")) {
-            refsControlBinding?.destroy();
-            refsControlBinding = null;
+            refsControl.unbind();
           }
           node.remove();
         });
@@ -1223,7 +1186,6 @@
       renderAttachments();
       refreshSlashCommandMenu();
       controller.refreshRefs();
-      refsControlBinding?.refresh?.();
       options.onComposerRendered?.(controller);
       updateControls();
     };
@@ -1328,7 +1290,7 @@
       refs: () => normalizeRefs(state.refs),
       setRefs(refs) {
         state.refs = normalizeRefs(refs);
-        renderRefsSummary(els.composer, { scope: refsScope, selection: state.refs, contextOptions: contextOptions() });
+        refsControl.renderSummary();
         saveActiveDraft();
       },
       payload() {
@@ -1341,24 +1303,7 @@
           refs: normalizeRefs(state.refs),
         };
       },
-      refreshRefs() {
-        const bindingOptions = {
-          scope: refsScope,
-          contextOptions: contextOptions(),
-          catalogStatus: refsCatalog.status,
-          onLoad: loadRefsCatalog,
-          getSelection: () => state.refs,
-          setSelection: refs => { state.refs = normalizeRefs(refs); },
-          getCollapsed: () => state.refsCollapsed,
-          setCollapsed: collapsed => { state.refsCollapsed = collapsed || {}; },
-          onChange: refs => {
-            saveActiveDraft();
-            options.onRefsChange?.(refs, controller);
-          },
-        };
-        refsControlBinding = refsControlBinding || bindRefsControl(els.composer, bindingOptions);
-        refsControlBinding?.update(bindingOptions).refresh();
-      },
+      refreshRefs: refsControl.refresh,
       clear(clearOptions = {}) {
         const preserveDraft = clearOptions.clearDraft === false;
         if (preserveDraft) saveActiveDraft({ immediate: true });
@@ -1609,12 +1554,10 @@
         destroyRuntimeControls();
         conversationSearch?.destroy();
         roundRail?.destroy();
-        refsCatalog.disposed = true;
+        refsControl.destroy();
         destroyMentionMenu();
         destroyComposerDrafts();
         destroyComposerAttachments();
-        refsControlBinding?.destroy();
-        refsControlBinding = null;
         destroyMessageViewport();
         destroyMessageActions();
         destroyMessageFolds();

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-24'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-24"
   created_by:
     user: ""
     agent: "resident_403556d33f74"
-  updated_at: "2026-11-30T05:00:29Z"
+  updated_at: "2026-11-30T06:05:32Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -147,3 +147,5 @@ Release 快进、推送和激活排队之前，发布器检查两棵树下所需
 修改共用规则时同步源码、示例实例的发布内容与本站共用目录，通过 `GetPromptInjectionPreview` 核对正文和发送时机。已有会话已送达的内容不会因文件变化而被改写；后续注入遵守 `prompt_injection` 设置与 Provider 保留策略，不能以预览的新正文代替实际送达证据。
 
 两个 Web 入口、用户路由、实例目录与服务控制命令见 `decision_850e6248d680`；本规范定义两棵工作树、共享运行和发布流程。
+
+Chat 工作区通过引用组件管理目录加载、弹层和关闭时清理，选中的引用保存在当前消息草稿中。搜索组件持有工作区的搜索状态，使用同一消息接口。原生入口直接导入这两个组件，经典脚本按相同依赖顺序从模块生成。

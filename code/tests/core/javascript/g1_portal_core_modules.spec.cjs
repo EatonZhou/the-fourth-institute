@@ -153,3 +153,48 @@ async function expectEntry(page, entry) {
   assert.equal(await page.locator(`script[type="module"][src^="/static/${entry}?portal_v=sha256-"]`).count(), 1);
   await page.waitForFunction(() => Boolean(window.PortalI18n?.t && window.PortalAPI));
 }
+
+test('native Chat reference pickers isolate simultaneous workspaces and pending catalog loads', async ({page}) => {
+  await page.goto(origin + '/projects');
+  await page.waitForFunction(() => window.PortalChatWorkspace?.createWorkspace);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let finishCatalog;
+  const pending = new Promise(resolve => { finishCatalog = resolve; });
+  let requests = 0;
+  await page.route('**/api/agent-context-options', async route => {
+    requests++;
+    await pending;
+    await route.fulfill({json: {skills: [{id: 'remote', name: 'Remote'}], agents: []}});
+  });
+  await page.evaluate(() => {
+    function mount(id, options) {
+      const root = document.createElement('section');
+      document.body.prepend(root);
+      return PortalChatWorkspace.createWorkspace({id, root, ...options,
+        contract: {schema: 'portal.chat_workspace.v3', messages: [], composer: {can_send: true}},
+      });
+    }
+    window.remotePicker = mount('remote-picker', {});
+    window.localPicker = mount('local-picker', {contextOptions: () => ({
+      skills: [{id: 'local', name: 'Local'}], agents: [],
+    })});
+  });
+  const toggle = scope => page.locator('[data-refs-toggle="' + scope + '"]');
+  assert.equal(requests, 0);
+  const requested = page.waitForRequest('**/api/agent-context-options');
+  await toggle('remote-picker').click();
+  await requested;
+  const completed = page.waitForResponse('**/api/agent-context-options');
+  await page.evaluate(() => window.remotePicker.destroy());
+  await toggle('local-picker').click();
+  await page.locator('[data-ref-scope="local-picker"][value="local"]').check();
+  finishCatalog();
+  await completed;
+  assert.deepEqual(await page.evaluate(() => [...window.localPicker.payload().refs.skills]), ['local']);
+  assert.equal(await toggle('local-picker').innerText(), 'Refs 1');
+  assert.equal(await page.locator('[data-ref-scope="local-picker"][value="remote"]').count(), 0);
+  assert.equal(requests, 1);
+  await page.evaluate(() => window.localPicker.destroy());
+  assert.deepEqual(errors, []);
+});

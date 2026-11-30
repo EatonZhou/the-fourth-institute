@@ -19,8 +19,8 @@ function fixture(t) {
   w.PortalCompatibility={identifier:key=>'fixture_'+key};
   const tag=(parts,...values)=>parts.reduce((out,part,index)=>out+part+(values[index]??''),'');
   w.PortalI18n={t:value=>value,html:tag,text:tag};
-  for(const file of ['portal_ui_primitives.js','portal_overlay.js','chat_workspace_search.js']) w.eval(fs.readFileSync(fixtureStaticPath(file),'utf8'));
-  const owner=w.PortalChatWorkspaceSearch.createSearch({escapeHtml:w.PortalUIPrimitives.escapeHtml,messageRenderKey:item=>item.id,messageRole:item=>item.role,messageTitle:()=>''});
+  for(const file of ['portal_ui_primitives.js','portal_overlay.js','chat_workspace_messages.js','chat_workspace_search.js']) w.eval(fs.readFileSync(fixtureStaticPath(file),'utf8'));
+  const owner=w.PortalChatWorkspaceSearch;
   const handles=[], deliveries=[];
   function create(search) {
     const handle=owner.createConversationSearch({root,scope:()=> 'fixture', messages:()=>[],rendering:()=>({}),search,loadOlder:async()=>{},canLoadOlder:()=>false,reveal:async()=>{},onResults:rows=>deliveries.push(rows)});
