@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 31
+  number: 32
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T11:10:45Z"
+  updated_at: "2026-11-30T12:12:16Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -248,6 +248,8 @@ ResourceService 检查权限和请求内容
 ## 登记、索引初始化与可读文档
 
 Paper 和 Knowledge 的当前目录登记由 ResourceService 保存到 `resource_registry.content_directory_records`。两类记录共用目录声明、集合修订和目录清理事务，正文及版本由各自的业务域保存。一般资源登记查询经 `current_resource_documents` 读取。迁移在旧写者仍运行时核对并同步两份登记，在旧写者退出后移除过渡副本。归属、路径、缺失字段、显式空值和修订号均随登记原样转移。历史发行包的登记由离线安装事务导入。
+
+Resident、Lineage 和 Family 的可编辑发现描述符由 ResourceService 保存到 `resource_registry.discovery_descriptors`。通用资源读取通过 `current_resource_documents` 取得描述符，继续使用原集合修订。Society 负责身份、成员关系和运行状态。迁移保留完整登记、扩展属性和原修订；旧版本写者退出后移除过渡副本。离线安装在同一事务中导入历史登记并核对重叠记录。
 
 资源登记和资源索引在串行事务中为空库建立基本结构；现存库不要求全表集合或描述性 schema 标签相等，也不补写未知或缺失的标签。目录归属正式升级、身份注销保护及写入事务继续由原 owner 执行。实际必要表列损坏时保留具体 SQL 错误，不伪造空查询结果。
 

@@ -26,23 +26,26 @@ def device():
     return {"device_id": DEVICE, "name": "Kept", "device_kind": "workstation"}
 
 
+@pytest.mark.parametrize("kind", ["resident", "lineage", "family"])
 @pytest.mark.parametrize("version", [None, 1, 999])
-def test_collaboration_descriptor_reads_and_noop_writes_preserve_persisted_label(version):
+def test_collaboration_descriptor_reads_and_noop_writes_preserve_persisted_label(version, kind):
     raw = descriptor()
+    resource_id = kind + "_0123456789ab"
+    raw["resource_id"] = resource_id
     if version is not None:
         raw["schema"] = f"tfi.collaboration-descriptor.v{version}"
     registry = get_registry_store()
-    with registry.writer("resident") as writer:
-        writer.put("resident", RESIDENT, raw)
-    revision = registry.revision("resident")
+    with registry.writer(kind) as writer:
+        writer.put(kind, resource_id, raw)
+    revision = registry.revision(kind)
     store = CollaborationDescriptorStore()
-    read = store.get(RESIDENT)
-    assert read["resource_id"] == RESIDENT and read["title"] == "Kept"
-    assert store.attributes_for_records([{"resource_id": RESIDENT, "resource_type": "resident"}])[RESIDENT]["project_ids"] == ["Example"]
+    read = store.get(resource_id)
+    assert read["resource_id"] == resource_id and read["title"] == "Kept"
+    assert store.attributes_for_records([{"resource_id": resource_id, "resource_type": kind}])[resource_id]["project_ids"] == ["Example"]
     _, changed = store.put_with_change(raw)
     assert not changed
-    assert registry.get("resident", RESIDENT) == raw
-    assert registry.revision("resident") == revision
+    assert registry.get(kind, resource_id) == raw
+    assert registry.revision(kind) == revision
 
 
 @pytest.mark.parametrize("change,error", [

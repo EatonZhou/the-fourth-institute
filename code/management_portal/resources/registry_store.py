@@ -18,7 +18,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
-from . import content_directories, repo_store
+from . import content_directories, repo_store, discovery_store
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry.v2"
@@ -47,19 +47,25 @@ def _encode(document: Mapping[str, Any]) -> str:
     return json_text(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-_COLLECTION_TABLES = {**dict.fromkeys(content_directories.KINDS, content_directories.TABLE), 'repo': repo_store.TABLE}
+_COLLECTION_TABLES = {
+    **dict.fromkeys(content_directories.KINDS, content_directories.TABLE),
+    'repo': repo_store.TABLE,
+    **dict.fromkeys(discovery_store.KINDS, discovery_store.TABLE),
+}
 
 
 def initialize_current_owner_tables(connection, schema):
     """Compose the read projection once; individual owners never replace it."""
-    content_directories.initialize(connection,schema)
-    repo_store.initialize(connection,schema)
+    content_directories.initialize(connection, schema)
+    repo_store.initialize(connection, schema)
+    discovery_store.initialize(connection, schema)
     s = '"' + schema.replace('"','""') + '"'
     connection.execute(f'''CREATE OR REPLACE VIEW {s}.current_resource_documents AS
         SELECT collection,document_id,revision,document_json FROM {s}.registry_documents
-        WHERE collection NOT IN ('paper','knowledge','repo') UNION ALL
+        WHERE collection NOT IN ('paper','knowledge','repo','resident','lineage','family') UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.content_directory_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.repo_records''')
+        SELECT collection,document_id,revision,document_json FROM {s}.repo_records UNION ALL
+        SELECT collection,document_id,revision,document_json FROM {s}.discovery_descriptors''')
 
 
 def initialize_directory_owner(connection):
@@ -158,6 +164,8 @@ class RegistryWriter:
             content_directories.validate(document)
         elif collection == 'repo':
             repo_store.validate(document)
+        elif collection in discovery_store.KINDS:
+            discovery_store.validate(document)
         encoded = _encode(document)
         # The writer holds the collection lock, including for absent rows.
         # Compare persisted JSONB semantics (not Python's True == 1) before
@@ -307,7 +315,7 @@ class RegistryStore:
                         SELECT 1 FROM pg_rewrite r JOIN pg_depend d
                           ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid
                         WHERE r.ev_class=to_regclass('current_resource_documents')
-                          AND d.refclassid='pg_class'::regclass AND d.refobjid=to_regclass('repo_records')
+                          AND d.refclassid='pg_class'::regclass AND d.refobjid=to_regclass('discovery_descriptors')
                     )
                 """).fetchone()[0]
                 if not projected:

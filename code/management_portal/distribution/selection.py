@@ -514,12 +514,14 @@ class _ExportScope:
                 continue  # current authority is the Notice owner table, including during bridge
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
-            elif collection not in {"device", "paper", "knowledge", "repo"} and identity in self.ids and not identity.startswith("device_"):
+            elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family"} and identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
         self.rows['resource_registry','repo_records'] = [
             self._repo_registry_row(row, row['document_id'], row['document_json'])
             for row in self.source.rows('resource_registry','repo_records',predicates={'document_id': self.ids})]
+        self.rows['resource_registry', 'discovery_descriptors'] = self.source.rows(
+            'resource_registry', 'discovery_descriptors', predicates={'document_id': self.ids})
         self.rows['resource_registry', 'content_directory_records'] = self.source.rows(
             'resource_registry', 'content_directory_records', predicates={'document_id': self.ids})
         self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})
@@ -560,6 +562,7 @@ class _ExportScope:
             self.rows['article', 'build_settings'] = self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
         collections = {row["collection"] for row in self.registry}
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'content_directory_records'), []))
+        collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'discovery_descriptors'), []))
         if self.rows.get(('resource_registry','repo_records')):
             collections.add('repo')
         if self.rows.get(("resource_registry", "tool_records")):

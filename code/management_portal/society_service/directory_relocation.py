@@ -77,7 +77,7 @@ def rewrite_project_database(change, rewriter, *, apply):
             for collection, ids in projections.items():
                 result.registry.setdefault(collection, set()).update(ids)
             if projections:
-                table = 'resource_registry.registry_documents'
+                table = 'resource_registry.discovery_descriptors'
                 result.tables[table] = result.tables.get(table, 0) + sum(map(len, projections.values()))
         if scopes:
             result.tables['lineage.residents'] = len(scopes)

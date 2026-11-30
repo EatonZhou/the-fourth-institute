@@ -103,7 +103,7 @@ def selection(sql, manifest):
                 owner, identity = owners[table]
                 if row.get(owner) in removed and row.get(identity):
                     removed.add(row[identity])
-            if table in {('resource_registry', 'registry_documents'), ('resource_registry', 'repo_records')}:
+            if table in {('resource_registry', 'registry_documents'), ('resource_registry', 'repo_records'), ('resource_registry', 'discovery_descriptors')}:
                 document = row['document_json']
                 if isinstance(document, dict):
                     projects = document.get('project_ids', []) or [document.get('project') or document.get('project_id')]
@@ -132,7 +132,7 @@ def selection(sql, manifest):
             edits.append((start, end, ''))
             if table == ('workspace', 'workspaces'):
                 paths.add(row['path'])
-            if table in {('resource_registry', 'registry_documents'), ('resource_registry', 'repo_records')}:
+            if table in {('resource_registry', 'registry_documents'), ('resource_registry', 'repo_records'), ('resource_registry', 'discovery_descriptors')}:
                 document = row['document_json']
                 if isinstance(document, dict):
                     paths.update(v for k, v in document.items()
