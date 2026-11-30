@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 199
+  number: 203
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:32Z"
+  updated_at: "2026-11-30T20:36:31Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -31,7 +31,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/block_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/__init__.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/operators.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/port_migration.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_rules.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitives.py
@@ -48,7 +48,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_edits.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/placement.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_layout_state_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/operator_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_packet_routing.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/graph_state.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/message_contract.py
@@ -1100,3 +1100,75 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 实例变更用 `ConfirmComponentScript` 或 `CancelComponentScriptDraft`，传 `lineage_id`、`effect_id`、`draft_hash`。模板变更用 `ConfirmTemplateScript` 或 `CancelTemplateScriptDraft`，传 `template_id`、`effect_id`、`draft_hash`。确认和取消分别检查各自的权限。调用携带读取所属资源时的 `expected_version`（Lineage revision 或模板 version）。实例 effect_id 是组件 ID，模板中是组件 key。版本或 hash 不符时拒绝；确认只允许指定确认人，取消允许发起者或确认人，且均须具备对应资源写权限。确认先复用 Effect DSL 校验，空脚本、无效指令和参数不晋升；成功原子替换运行 script/endpoints 并清除草稿。取消只清除草稿，保留原运行版本。调用记录保留操作者和确认内容 hash。
 
 进入此流程后 script_review_required 为 true；同一 Effect 后续修改运行脚本必须再走候选与确认，不能删除标记或草稿绕过确认。既有未进入流程的直接脚本编辑保持兼容。候选字段不进入运行计划，不改变现行执行契约；失败通知收件人仍独立配置。含待确认草稿的模板不可发布商店；确认后可发布、安装并施加，模板和已施加实例仍各自独立。
+
+## 更新（2026-11-30）：原语收敛为端口与连线设置
+
+这一节记录一项已确认的设计更新，依据是 decision_13725a7900f6 的“原语收敛与模板的施加对象”。本条目前文仍保留更新前的写法，凡是与本节冲突的地方，以本节为准；实现完成并验收后，再把前文整体改写为新写法。
+
+受影响的前文内容：
+- 基本概念与图对象表中，Filter、Selector、Reducer（合称“算子”）和 Loop 作为图对象的定义；图对象只剩 Resident、Event Source、Effect、Seed、Blackboard 和 Function Block 实例。
+- “Packet、Message 与路由算子”中算子的执行、执行者绑定和屏障，以及 Loop 的计数与停止。
+- 环路规则：环上需要一条设了次数上限的触发线，或者经过 Event 边界。
+- Trigger Path、后台恢复和删除前等待中关于算子工作的描述：改为“全部到齐”端口上的汇合等待，并记录阀门未放行和达到次数上限。
+- 程序结构中的 `components` 只剩 `event_source`、`effect`、`seed`，四项设置分别存在端口和触发线上。
+- Workbench 工具栏的“做成改写模板”入口删除；周期检查 Leader 的写法改为面向目标 Resident 的“定期检查进展”职责，需要时施加到担任 Leader 的 Resident 身上。
+
+触发来源是一串工作最初的外部触发。经触发线投递产生的输出，以及这次投递引起的执行事件，都沿用同一来源。“全部到齐才做”按触发来源把一组上游冻结成一个等待组：上游失败、被取消或没有选中这条输出时，记为空输入，只汇合一次。Blackboard 的 `attach` 连接保留，表示执行节点读写共享黑板，不属于监听线、触发线、作用线三种连线。
+
+### 端口与连线设置（新）
+
+**图上的原语是 Event Source（事件）、Effect、Resident、Seed 和 Blackboard（黑板），连线有监听线、触发线和作用线三种。** 筛选、分支、合并和往复交互都由这些原语组合表达。其中的判断由执行节点完成：Effect 在脚本中判断，Resident 在本轮工作中判断。剩下的结构部分落在端口和连线的四项设置上：
+
+| 设置 | 所在位置 | 取值 | 对触发的影响 |
+| --- | --- | --- | --- |
+| 阀门 | 触发线 | 一组简单、确定的条件 | 条件满足时 Packet 才经过这条线 |
+| 触发方式 | 执行节点的输入端口 | 任一到达就做（默认）；全部到齐才做 | 全部到齐时，一组上游到齐只触发一次 |
+| 送出方式 | 执行节点的输出端口 | 全部送出（默认）；由节点挑选 | 由节点挑选时，只从节点选中的输出端口送出 |
+| 次数上限 | 触发线 | 正整数上限，以及达到上限后的去向 | 同一触发来源经过这条线的次数达到上限后，改走指定的去向 |
+
+**设置由谁写入、何时生效。** 四项设置都属于 Lineage 定义：端口设置随所属执行节点保存，阀门、次数上限和去向随触发线保存。图的编辑者在 Workbench 检查器中修改它们，Effect 和其他调用者通过 `ApplyLineageChanges` 等图编辑指令修改，权限与修改所在节点或连线的其他配置相同。保存时经过同一图校验和编译，产生新的图代次；此后接受的触发按新设置运行，旧代次的迟到结果不能推进新 Program。Function Block 定义和模板在子图中保存这些设置，实例展开时一并带入。
+
+**阀门放行简单、确定的条件。**
+- 阀门读取 Packet 的 `packet.message.text`、`packet.message.data.*`、`packet.events.0.type` 等字段与本次触发关联，最多 16 条条件，按 `all` 或 `any` 组合；条件求值不调用模型，也不改写包内容。
+- Packet 从上游输出端口进入触发线时先求值阀门，再检查次数上限和 `max_messages`，最后按 `unavailable_policy` 处理接收者暂时不可用的情况。
+- 条件不满足时，这个 Packet 不经过这条线；Trigger Path 记录一次未放行，下游的全部到齐端口把这条入线记为空输入。
+- 需要理解内容才能决定是否继续时，由执行节点判断：Effect 脚本或 Resident 判断不继续时一个输出都不选，这次触发在该节点结束。
+
+**输出端口“由节点挑选”。**
+- 输出端口设为由节点挑选时，执行节点每次完成后从这些输出端口中选出零个、一个或多个，Packet 只从选中的端口送出；选择不改写包内容。
+- Effect 在脚本中用 `output` 写出所选端口。脚本没有写出任何端口时，这次激活不向下游送出。
+- Resident 由平台在触发它的那一轮把可选输出的名称和说明告诉它，并从本轮最终回复中解析它的选择。选择无法解析时，这一步记为 failed，Trigger Path 保留诊断，不猜测去向。
+- 同一次完成的各个输出端口属于同一传递批次。未被选中的端口在批次中提交空输入，下游等待它的全部到齐端口因此不会一直等待。
+
+**输入端口“全部到齐才做”。**
+- 每个触发来源开始分发时，运行器从实际激活的触发线出发，找到可达的全部到齐端口，冻结每个端口这一组应等待的入线集合。
+- 冻结的每条入线到达一个 Packet，或因阀门未放行、上游没有选中、上游本轮失败或取消而提交空输入后，这条入线算作到齐。全部入线到齐时，端口只触发一次，把这一组全部 Packet 交给接收节点；全部为空时不触发。
+- 内容合并由接收节点完成：Effect 脚本在一次激活中读取这一组 Packet，Resident 在一条消息中收到各个 Packet 的内容。运行器保留每个 Packet 的事实与父包关系，按 Event ID 去重；同一 ID 的不同事实被拒绝。
+- 到达的输入必须属于已冻结的等待组，来源入线必须属于冻结的入线集合；缺少等待组或来源不符时明确拒绝，不临时创建单输入等待组。已经汇合的组不因迟到输入重建，已取消批次的迟到输入被消费且不重新执行。
+- 等待期间，Trigger Path 中的汇合步骤保持 waiting；汇合并受理下游工作后完成，转交失败记为 failed。路径在这些步骤终结前保持活动。被显式取消的等待组会消费这次 Event，为它暂存的投递随之结束，不再重试。
+- 任一到达就做的端口每收到一个 Packet 就触发一次。
+
+**触发线的次数上限约束循环。**
+- 触发来源是一串工作最初的外部触发：Event Source 接受的一次事实、一次手动触发或一次外部消息。执行节点经触发线投递后产生的输出，以及由这次投递引起的 Execution 生命周期 Event，沿用投递它的触发来源；外部的新触发开始新的来源，重新计数。
+- 次数上限最多 1000。同一触发来源经过这条线的次数小于上限时正常通过并加一；达到上限后，这个 Packet 不再经过这条线，改从上游节点指定的输出端口送出，未指定去向时在此结束，Trigger Path 记录达到上限。
+- 计数保存在连线运行状态中，服务重启和图定义编辑保留同一连线的计数；带 `wire_id` 的 `ResetComponentRuntime` 清零当前计数。次数上限与 `config.max_messages`、Event Source 的 `max_fires` 相互独立：后两者统计这条线或这个事件源的累计总量，次数上限只在一个触发来源之内计数。
+- 循环的完成信号就是评审节点选择“完成”输出：评审节点的输出端口设为由节点挑选，提供“继续”和“完成”两个输出；选择“继续”时沿回到执行者的触发线再走一轮，选择“完成”时离开循环。回到执行者的那条触发线设次数上限，达到上限后改走“完成”或另一个指定输出。
+
+**设置在图上可见。** 带阀门的线、全部到齐的输入端口、由节点挑选的输出端口和有次数上限的线在画布上各有标记，读图的人可以直接看出哪里有判断、汇合和循环。悬停或选中标记时显示阀门条件、等待的入线、可选输出或已用次数与上限。
+
+**运行时保证以下性质不变：** 每次触发有确定的身份和可追溯的 Trigger Path；Effect 幂等，可以重放；全部到齐的端口对一组输入只汇合一次；每个循环都有上限。
+
+**评审、提问、构思、监督和固定提醒都用原语和设置组合表达。** 用到的是普通 Resident、Effect、写明任务的触发线以及上面四项设置。例如固定提醒：
+1. 一个调用 `DeliverMessage` 的 Effect 写好固定提示词，不读取其他对象，也不调用模型。
+2. 由 `resident.work_finished` 驱动，每轮工作完成后发送相同的提示。
+3. 从 Event 到 Effect 的触发线设次数上限，限制提醒的轮数；由提醒引起的工作完成沿用同一触发来源，用户的新消息重新计数。
+4. 需要判断是否已完成时，由一个评审 Resident 判断，它的输出端口设为由节点挑选；选择“完成”时不再触发提醒 Effect。
+
+常用组合作为内置 Function Block 提供。
+
+### 运行时语法补充（v32 实现）
+
+- Effect 脚本用 `output <key>=<表达式>` 或 `output <key>:=<JSON>` 声明本次选中的输出端口；`=` 按脚本表达式解析值，`:=` 按 JSON 解析值。`<key>` 必须与触发线的 `source_port: "output:<key>"` 对应。一次 `output` 可列出多个不同端口；没有选中端口时不发送 Packet。
+- “全部到齐”的 Effect 一次激活通过 `arguments.packets` 读取按冻结连线顺序排列的 Packet 对象数组。Resident 的一条工作消息也包含这一组 Packet，合并内容来自各 Packet 的 Message，包的 `key`、数据和父包关系仍可逐项读取。
+- Resident 选择输出时，在最终回复中写一个或多个 `<packet>{JSON}</packet>` 块；每个 JSON 对象的 `key` 是所选出口名，`message` 是该 Packet 的消息，`data` 可携带数据。选择命名出口的连线时，回复必须能被完整解析，不能用普通文本代替；各 `key` 不重复，块数最多 24，包含 `events` 的 Packet 不接受。解析失败会使本次 Resident 输出失败，运行器不推测出口。
+
