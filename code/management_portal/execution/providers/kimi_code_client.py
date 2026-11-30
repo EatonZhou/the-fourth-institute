@@ -185,6 +185,11 @@ class KimiCodeClient:
         return envelope.get("data")
 
 
+    def _request_object(self, method, path, *args, **kwargs) -> dict[str, Any]:
+        """Object-returning session endpoints treat a missing or non-object payload as empty."""
+        data = self._request(method, path, *args, **kwargs)
+        return data if isinstance(data, dict) else {}
+
     def create_session(
         self,
         *,
@@ -203,7 +208,7 @@ class KimiCodeClient:
             agent_config["system_prompt"] = system_prompt
         if tools is not None:
             agent_config["tools"] = list(tools)
-        data = self._request(
+        return self._request_object(
             "POST",
             "sessions",
             {
@@ -212,7 +217,6 @@ class KimiCodeClient:
                 "agent_config": agent_config,
             },
         )
-        return data if isinstance(data, dict) else {}
 
     def update_session_profile(
         self,
@@ -222,7 +226,7 @@ class KimiCodeClient:
         permission_mode: str = "yolo",
         model: str = DEFAULT_MODEL,
     ) -> dict[str, Any]:
-        data = self._request(
+        return self._request_object(
             "POST",
             f"sessions/{quote(session_id, safe='')}/profile",
             {
@@ -233,19 +237,18 @@ class KimiCodeClient:
                 }
             },
         )
-        return data if isinstance(data, dict) else {}
 
     def session_tools(self, session_id: str) -> list[dict[str, Any]]:
         """The tools registered for a live session: ``name``, ``source``, ``active``."""
 
-        data = self._request("GET", "tools", query={"session_id": session_id}, timeout=15.0)
-        tools = data.get("tools") if isinstance(data, dict) else None
+        data = self._request_object("GET", "tools", query={"session_id": session_id}, timeout=15.0)
+        tools = data.get("tools")
         return [tool for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
 
     def require_deny_all_tools(self, session_id: str) -> None:
         """Check the running server contract, not a lossy session snapshot."""
-        data = self._request("GET", "tools", query={"session_id": session_id}, timeout=15.0)
-        version = data.get("portal_deny_all_version") if isinstance(data, dict) else None
+        data = self._request_object("GET", "tools", query={"session_id": session_id}, timeout=15.0)
+        version = data.get("portal_deny_all_version")
         if type(version) is not int or version != 1:
             raise KimiCodeTurnFailed(
                 "Kimi text_only requires native deny-all-tools v1; prepare the supported runtime before submission"
@@ -253,19 +256,18 @@ class KimiCodeClient:
 
 
     def get_snapshot(self, session_id: str) -> dict[str, Any]:
-        data = self._request("GET", f"sessions/{quote(session_id, safe='')}/snapshot", timeout=30.0)
-        session = data.get("session") if isinstance(data, dict) else None
+        data = self._request_object("GET", f"sessions/{quote(session_id, safe='')}/snapshot", timeout=30.0)
+        session = data.get("session")
         if isinstance(session, dict) and "last_turn_reason" in session:
             session["last_turn_reason"] = canonical_status_spelling(session["last_turn_reason"])
-        return data if isinstance(data, dict) else {}
+        return data
 
     def _sequence_before_prompt(self, session_id):
         snapshot = self.get_snapshot(session_id)
         return _safe_nonnegative_int(snapshot.get("as_of_seq"))
 
     def get_status(self, session_id: str) -> dict[str, Any]:
-        data = self._request("GET", f"sessions/{quote(session_id, safe='')}/status", timeout=15.0)
-        return data if isinstance(data, dict) else {}
+        return self._request_object("GET", f"sessions/{quote(session_id, safe='')}/status", timeout=15.0)
 
     def resolve_approval(
         self,
@@ -278,33 +280,30 @@ class KimiCodeClient:
         payload = {"decision": decision}
         if feedback:
             payload["feedback"] = feedback
-        data = self._request(
+        return self._request_object(
             "POST",
             f"sessions/{quote(session_id, safe='')}/approvals/{quote(approval_id, safe='')}",
             payload,
         )
-        return data if isinstance(data, dict) else {}
 
     def dismiss_question(self, session_id: str, question_id: str) -> dict[str, Any]:
-        data = self._request(
+        return self._request_object(
             "POST",
             f"sessions/{quote(session_id, safe='')}/questions/{quote(question_id, safe='')}:dismiss",
             {},
         )
-        return data if isinstance(data, dict) else {}
 
     def list_messages(self, session_id: str) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         before_id = ""
         seen_cursors: set[str] = set()
         while True:
-            data = self._request(
+            page = self._request_object(
                 "GET",
                 f"sessions/{quote(session_id, safe='')}/messages",
                 query={"page_size": 100, "before_id": before_id or None},
                 timeout=30.0,
             )
-            page = data if isinstance(data, dict) else {}
             batch = [item for item in page.get("items") or [] if isinstance(item, dict)]
             items.extend(batch)
             if not page.get("has_more") or not batch:
@@ -390,19 +389,18 @@ class KimiCodeClient:
         session_id = session_id or session_key
         prompt_id = prompt_id or turn_id
         session = quote(session_id, safe="")
-        prompts = self._request("GET", f"sessions/{session}/prompts")
-        active = (prompts or {}).get("active") if isinstance(prompts, dict) else None
+        prompts = self._request_object("GET", f"sessions/{session}/prompts")
+        active = prompts.get("active")
         if not isinstance(active, dict) or str(active.get("prompt_id") or "") != prompt_id:
             return {"steered": False, "reason": "no_active_turn"}
         key = re.sub(r"[^0-9a-zA-Z]", "", control_id)[-40:] or hashlib.sha256(text.encode()).hexdigest()[:24]
         steered_id = f"portal-steer-{prompt_id[-24:]}-{key}"
         if steered_id in _steered_into(prompt_id):
             return {"steered": True, "duplicate": True}
-        submitted = self._request("POST", f"sessions/{session}/prompts", {
+        submitted = self._request_object("POST", f"sessions/{session}/prompts", {
             "content": [{"type": "text", "text": text}],
             "prompt_id": steered_id,
         })
-        submitted = submitted if isinstance(submitted, dict) else {}
         if str(submitted.get("status") or "") != "queued":
             # The running prompt ended in between and this one started a turn
             # of its own: stop it; Portal runs the input as its next turn.
@@ -432,8 +430,8 @@ class KimiCodeClient:
         if not tool_use_id:
             return {"stopped": False, "reason": "unknown_subagent"}
         session = quote(session_id or session_key, safe="")
-        data = self._request("GET", f"sessions/{session}/tasks", timeout=15.0)
-        items = data.get("items") if isinstance(data, dict) else None
+        data = self._request_object("GET", f"sessions/{session}/tasks", timeout=15.0)
+        items = data.get("items")
         runs = [task for task in items or [] if isinstance(task, dict) and task.get("kind") == "subagent"
                 and str(task.get("parent_tool_call_id") or "") == tool_use_id]
         if not runs:
@@ -443,19 +441,18 @@ class KimiCodeClient:
             return {"stopped": False, "reason": "subagent_finished"}
         task = quote(str(running[-1].get("id") or ""), safe="")
         try:
-            result = self._request("POST", f"sessions/{session}/tasks/{task}:cancel", {})
+            result = self._request_object("POST", f"sessions/{session}/tasks/{task}:cancel", {})
         except KimiCodeUnavailable:
             raise
         except KimiCodeError:
             # It ended in between (Kimi Code: the task already finished).
             return {"stopped": False, "reason": "subagent_finished"}
-        if isinstance(result, dict) and result.get("cancelled") is False:
+        if result.get("cancelled") is False:
             return {"stopped": False, "reason": "subagent_finished"}
         return {"stopped": True}
 
     def abort_session(self, session_id: str) -> dict[str, Any]:
-        data = self._request("POST", f"sessions/{quote(session_id, safe='')}:abort", {})
-        return data if isinstance(data, dict) else {}
+        return self._request_object("POST", f"sessions/{quote(session_id, safe='')}:abort", {})
 
     def _journal_turn_result(self, session_id: str, after_seq: int) -> tuple[dict[str, Any], str]:
         if not re.fullmatch(r"session_[A-Za-z0-9._-]+", session_id):
@@ -598,7 +595,7 @@ class KimiCodeClient:
         )
         before_usage = profile.get("usage") if isinstance(profile.get("usage"), dict) else {}
         before_seq = self._sequence_before_prompt(session_id)
-        submitted = self._request(
+        submission = self._request_object(
             "POST",
             f"sessions/{quote(session_id, safe='')}/prompts",
             {
@@ -609,7 +606,6 @@ class KimiCodeClient:
                 **({} if disabled_tools is None else {"disabled_tools": list(disabled_tools)}),
             },
         )
-        submission = submitted if isinstance(submitted, dict) else {}
         prompt_id = str(submission.get("prompt_id") or "")
         user_message_id = str(submission.get("user_message_id") or "")
         if not prompt_id:
