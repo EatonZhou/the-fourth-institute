@@ -13,15 +13,32 @@ from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from tests.support.feature_storage_installation_support import configured, runtime  # noqa: F401 - fixtures
 
-OWNERS = [
-    'identity_store', 'access_audit_store', 'avatar_database', 'mailbox_todos',
-    'presentation_store', 'conversation_receipt_store', 'chatroom_store', 'wall_store',
-    'notice_store', 'model_api_store', 'article_build_store', 'article_comments',
-    'paper_state_store', 'pulse_publication_store', 'research_map_store',
-    'semantic_search_store', 'distribution.store', 'telepus.contacts_store',
-    'paper_reader_annotations', 'paper_reader_attachments', 'paper_reader_service',
-    'paper_translation_cache', 'paper_translation_service',
-]
+# Keep parameter IDs stable when owner modules move.
+OWNERS = {
+    'identity_store': 'permission_system.access.identity_store',
+    'access_audit_store': 'permission_system.access.access_audit_store',
+    'avatar_database': 'identity.avatar_database',
+    'mailbox_todos': 'resources.mailbox_todos',
+    'presentation_store': 'identity.presentation_store',
+    'conversation_receipt_store': 'society_service.conversation.receipt_store',
+    'chatroom_store': 'features.chatroom.store',
+    'wall_store': 'features.wall.store',
+    'notice_store': 'features.notice_board.store',
+    'model_api_store': 'execution.providers.model_api_store',
+    'article_build_store': 'features.article.build_store',
+    'article_comments': 'features.article.comments',
+    'paper_state_store': 'features.paper.state_store',
+    'pulse_publication_store': 'features.pulse.publication_store',
+    'research_map_store': 'features.projects.map_store',
+    'semantic_search_store': 'resources.semantic_search_store',
+    'distribution.store': 'distribution.store',
+    'telepus.contacts_store': 'features.telepus.contacts_store',
+    'paper_reader_annotations': 'features.paper.reader_annotations',
+    'paper_reader_attachments': 'features.paper.reader_attachments',
+    'paper_reader_service': 'features.paper.reader_service',
+    'paper_translation_cache': 'features.paper.translation_cache',
+    'paper_translation_service': 'features.paper.translation_service',
+}
 PAPER_OWNERS = {
     'paper_reader_annotations': 'reader_annotations', 'paper_reader_attachments': 'reader_attachments',
     'paper_reader_service': 'reader_service', 'paper_translation_cache': 'reader_translation',
@@ -41,7 +58,7 @@ def schemas(config):
 
 @pytest.mark.parametrize('name', OWNERS)
 def test_owner_cold_install_reads_and_reinstall(configured, name):
-    module = importlib.import_module('management_portal.' + name)
+    module = importlib.import_module('management_portal.' + OWNERS[name])
     db = domain(name, module)
     assert db.database.schema not in schemas(configured)
     first_table = re.search(r'CREATE TABLE IF NOT EXISTS\s+(\w+)', module.DDL).group(1)
@@ -72,7 +89,7 @@ def test_owner_cold_install_reads_and_reinstall(configured, name):
 
 @pytest.mark.parametrize('name', OWNERS)
 def test_owner_failed_install_rolls_back_new_schema(configured, name, monkeypatch):
-    module = importlib.import_module('management_portal.' + name)
+    module = importlib.import_module('management_portal.' + OWNERS[name])
     db = domain(name, module)
     if name in PAPER_OWNERS:
         monkeypatch.setattr(module, 'DDL', module.DDL + '\nSELECT 1/0;')
@@ -87,7 +104,7 @@ def test_web_install_owner_coverage_and_idempotent_existing_data(configured):
     from management_portal.feature_storage import install_feature_storage
     install_feature_storage()
     for name in OWNERS:
-        module = importlib.import_module('management_portal.' + name)
+        module = importlib.import_module('management_portal.' + OWNERS[name])
         db = domain(name, module)
         with db.read() as conn:
             for table in re.findall(r'CREATE TABLE IF NOT EXISTS\s+(\w+)', module.DDL):
