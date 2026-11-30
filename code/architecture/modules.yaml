@@ -1640,7 +1640,6 @@ modules:
   - management_portal/web/http_script_runs.py
   - management_portal/web/http_skills.py
   - management_portal/web/http_static_files.py
-  - management_portal/web/http_static_versions.py
   - management_portal/web/http_terminal.py
   - management_portal/web/http_timing.py
   - management_portal/web/http_validators.py

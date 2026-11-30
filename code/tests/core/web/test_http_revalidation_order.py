@@ -62,7 +62,6 @@ def test_authorized_media_cached_and_head_do_not_read_bytes():
 def test_static_and_guide_use_same_revalidation(validator, tmp_path, monkeypatch):
     path = tmp_path / "app.js"
     path.write_bytes(b"const fixture = true;")
-    monkeypatch.setattr(http_static_files.http_static_versions, "_directory", lambda: tmp_path / "versions")
     first = request(path="/static/app.js")
     http_static_files._serve_static_file(first, path, "application/javascript")
     tag = first.response["ETag"]

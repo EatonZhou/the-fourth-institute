@@ -7,24 +7,15 @@
 from dataclasses import replace
 
 from management_common.runtime_configuration import configuration
-from tests.support.runtime_configuration_support import configure_runtime, configure_option
+from tests.support.runtime_configuration_support import configure_runtime
 import gzip
 import hashlib
 import os
-import time
 from html import unescape
 from urllib.parse import parse_qs, urlparse
 
-import pytest
-
-from management_portal.web import http_instance, http_static_files as static
-from management_portal.web import http_static_versions as versions
+from management_portal.web import http_static_files as static
 from tests.support.portal_response_delivery_test_support import _ResponseHarness
-
-
-@pytest.fixture(autouse=True)
-def version_cache(tmp_path, monkeypatch):
-    monkeypatch.setattr(versions, '_directory', lambda: tmp_path / 'versions')
 
 
 def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
@@ -37,7 +28,6 @@ def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
     html = b'<script src="/static/app.js?portal_v=development"></script>'
     old_html = static._version_static_asset_urls(html)
     old_url = unescape(old_html.decode().split('"')[1])
-    old_bytes = asset.read_bytes()
 
     def serve(url, etag=''):
         handler = _ResponseHarness()
@@ -58,11 +48,11 @@ def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
     assert parse_qs(urlparse(new_url).query)['portal_v'] == ['sha256-' + hashlib.sha256(asset.read_bytes()).hexdigest()]
     # Simulate a new Web worker with no process-local file payloads.
     static._STATIC_PAYLOAD_CACHE.clear()
-    stale = serve(old_url)
-    assert stale.status == 200
-    assert gzip.decompress(stale.wfile.getvalue()) == old_bytes
-    assert stale.response_headers['Cache-Control'].endswith('immutable')
-    assert serve(old_url, first.response_headers['ETag']).status == 304
+    for tag in ('', first.response_headers['ETag'], '*'):
+        stale = serve(old_url, tag)
+        assert stale.status == 409
+        assert stale.response_headers['Cache-Control'] == 'no-store'
+        assert stale.wfile.getvalue() == b'Static asset version changed; reload the document'
     current = serve(new_url)
     assert current.status == 200
     assert gzip.decompress(current.wfile.getvalue()) == asset.read_bytes()
@@ -81,53 +71,6 @@ def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
         web_deployment='dev',
     )
     assert serve(new_url).response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
-
-
-def test_retained_versions_are_bound_to_path_digest_and_retention(tmp_path, monkeypatch):
-    monkeypatch.setattr(static, 'ROOT', tmp_path)
-    (tmp_path / 'static').mkdir()
-    asset = tmp_path / 'static/app.js'
-    asset.write_bytes(b'old script')
-    old = static._version_static_asset_urls(b'<script src="/static/app.js"></script>')
-    url = unescape(old.decode().split('"')[1])
-    version = parse_qs(urlparse(url).query)['portal_v'][0]
-    asset.write_bytes(b'new script')
-    other = tmp_path / 'static/other.js'
-    other.write_bytes(b'other script')
-
-    def rejected(path, request_url):
-        handler = _ResponseHarness()
-        handler.path = request_url
-        static._serve_static_file(handler, path, 'application/javascript')
-        assert handler.status == 409
-        assert handler.response_headers['Cache-Control'] == 'no-store'
-
-    rejected(other, url.replace('app.js', 'other.js'))
-    rejected(asset, '/static/app.js?portal_v=sha256-' + 'a' * 64)
-    entry = versions._entry(asset, version)
-    entry.write_bytes(b'corrupt')
-    rejected(asset, url)
-    entry.write_bytes(b'old script')
-    expired = time.time() - versions.RETENTION_SECONDS - 1
-    os.utime(entry, (expired, expired))
-    rejected(asset, url)
-
-
-def test_version_cache_is_bounded_and_optional(tmp_path, monkeypatch):
-    monkeypatch.setattr(versions, 'MAX_BYTES', 6)
-    monkeypatch.setattr(versions, 'MAX_FILES', 2)
-    assets = [(tmp_path / str(i), str(i).encode() * 3) for i in range(4)]
-    versions.remember_many(
-        (path, 'sha256-' + hashlib.sha256(data).hexdigest(), data) for path, data in assets
-    )
-    entries = list(versions._directory().glob('*.asset'))
-    assert len(entries) == 2
-    assert sum(p.stat().st_size for p in entries) <= 6
-    blocked = tmp_path / 'not-a-directory'
-    blocked.write_text('x')
-    monkeypatch.setattr(versions, '_directory', lambda: blocked)
-    versions.remember(tmp_path / 'app.js', 'sha256-' + hashlib.sha256(b'abc').hexdigest(), b'abc')
-    assert versions.recall(tmp_path / 'app.js', 'sha256-' + 'a' * 64) is None
 
 
 def test_versioning_cannot_read_outside_static_root(tmp_path, monkeypatch):
@@ -153,9 +96,10 @@ def test_native_static_versioning_matches_http_routes(tmp_path, monkeypatch):
         http_auth, '_get_session_username',
         lambda request: 'alice' if request.headers.get('X-Test-Session') == 'yes' else None,
     )
+    configure_runtime(web_deployment="release")
     files = {
         '/static/assets/logo.png': (b'logo', 'image/png'),
-        '/static/vendor/package/entry.mjs': (b'export const value = 1;', 'text/javascript; charset=utf-8'),
+        '/static/vendor/package/entry.mjs': (b'export const value = 1;\n' * 200, 'text/javascript; charset=utf-8'),
         '/static/assets/private.txt': (b'not a public media file', 'text/plain'),
         '/static/internal.txt': (b'protected', 'text/plain'),
     }
@@ -186,6 +130,36 @@ def test_native_static_versioning_matches_http_routes(tmp_path, monkeypatch):
                 assert get(versioned_url, authenticated=protected) == (200, media_type, payload)
                 assert get(versioned_url, authenticated=protected, method='HEAD') == (200, media_type, b'')
 
+                stale_url = url + '?portal_v=sha256-' + '0' * 64
+                if protected:
+                    assert get(stale_url)[0] == 302
+                stale_headers = {'If-None-Match': '*'}
+                if protected:
+                    stale_headers['X-Test-Session'] = 'yes'
+                client.request('GET', stale_url, headers=stale_headers)
+                mismatch = client.getresponse()
+                assert mismatch.status == 409 and mismatch.getheader('Cache-Control') == 'no-store'
+                assert mismatch.read() == b'Static asset version changed; reload the document'
+                if url.endswith('.mjs'):
+                    for encoding in ('identity', 'gzip'):
+                        headers = {'Accept-Encoding': encoding}
+                        client.request('GET', versioned_url, headers=headers)
+                        response = client.getresponse()
+                        tag = response.getheader('ETag')
+                        policy = response.getheader('Cache-Control')
+                        assert response.status == 200 and 'immutable' in policy
+                        assert response.getheader('Content-Encoding') == ('gzip' if encoding == 'gzip' else None)
+                        data = response.read()
+                        assert (gzip.decompress(data) if encoding == 'gzip' else data) == payload
+                        suffix = '-gzip' if encoding == 'gzip' else ''
+                        assert tag == '"sha256-' + hashlib.sha256(payload).hexdigest() + suffix + '"'
+                        client.request('GET', versioned_url, headers={**headers, 'If-None-Match': 'W/' + tag})
+                        cached = client.getresponse()
+                        assert cached.status == 304 and cached.read() == b''
+                        assert cached.getheader('ETag') == tag and cached.getheader('Cache-Control') == policy
+                        assert cached.getheader('Vary') == 'Accept-Encoding'
+                        print(encoding, cached.status, tag, policy)
+
             rejected = '/static/assets/private.txt'
             html = f'<link href="{rejected}">'.encode()
             assert static._version_static_asset_urls(html) == html
@@ -210,37 +184,36 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
     configure_runtime(web_deployment='release')
     assets = tmp_path / 'static'
     assets.mkdir()
-    (assets / 'portal_theme.js').write_text('window.PortalI18n = {t: value => value};')
+    (assets / 'portal_theme.js').write_text('window.PortalI18n = {message: value => value};')
+    (assets / 'application.mjs').write_text(
+        'import {version} from "./dependency.js";\n'
+        'const root = document.getElementById("workspace");'
+        'root.textContent = "ready version " + version; PortalPageBoot.ready(root);')
+
+    dependency = assets / 'dependency.js'
     def release(version):
-        (assets / 'dependency.js').write_text(f'export const version = {version};')
-        (assets / 'application.mjs').write_text(
-            'import {version} from "./dependency.js";\n'
-            f'if (version !== {version}) throw new Error("mixed versions");'
-            'const root = document.getElementById("workspace");'
-            'root.textContent = "ready version " + version; PortalPageBoot.ready(root);')
+        dependency.write_text(f'export const version = {version};')
 
     release(1)
-    statuses = []
     documents = []
-    dependency_requests = []
+    responses = []
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
 
-        def send_response(self, status, *args):
-            statuses.append(status)
-            super().send_response(status, *args)
+        def log_request(self, code='-', size='-'):
+            responses.append((self.command, self.path, code))
 
         def do_GET(self):
-            if self.path == '/':
+            if urlparse(self.path).path == '/workspace':
                 html = b'''<!doctype html><html><head><script src="/static/portal_theme.js"></script></head>
                 <body><main id="workspace" data-portal-boot-required="Workspace"></main>
                 <script type="module" src="/static/application.mjs"></script></body></html>'''
                 html = inject_page_bootstrap(static._version_static_asset_urls(html))
-                documents.append(html)
-                if len(documents) == 1:
-                    release(2)
+                documents.append(self.path)
+                if len(documents) == 1 or 'case=limit' in self.path:
+                    release(len(documents) + 1)
                     static._STATIC_PAYLOAD_CACHE.clear()
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -249,8 +222,6 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
                 self.wfile.write(html)
             elif self.path.startswith('/static/'):
                 file = assets / Path(urlparse(self.path).path).name
-                if file.name == 'dependency.js':
-                    dependency_requests.append(self.path)
                 static._serve_static_file(self, file, 'application/javascript')
             else:
                 self.send_response(204)
@@ -264,11 +235,16 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
         result = subprocess.run(['node', str(script)], text=True, capture_output=True, timeout=45,
             input=json.dumps({'url': f'http://127.0.0.1:{server.server_port}/'}))
         assert result.returncode == 0, result.stdout + result.stderr
-        assert len(documents) == 3, 'no failed boot or automatic document reload'
-        assert len(dependency_requests) == 2, 'the third document needs no dependency revalidation'
-        assert dependency_requests[0] != dependency_requests[1]
-        assert all('?portal_v=sha256-' in url for url in dependency_requests)
-        assert all(s < 400 for s in statuses)
+        assert documents == ['/workspace?case=ready'] * 3 + ['/workspace?case=limit'] * 3
+        warm = [i for i, (_, path, _) in enumerate(responses) if path == '/workspace?case=ready'][-1]
+        limit = next(i for i, (_, path, _) in enumerate(responses) if path == '/workspace?case=limit')
+        assert not any(path.startswith('/static/') for _, path, _ in responses[warm + 1:limit])
+        assert all(method == 'GET' for method, _, _ in responses)
+        rejected = [url for _, url, status in responses if status == 409]
+        assert len(rejected) == 4
+        assert all(url.startswith('/static/dependency.js?portal_v=sha256-') for url in rejected)
+        assert len(set(rejected)) == len(rejected)
+        print(json.dumps({'documents': documents, 'responses': responses}), flush=True)
     finally:
         server.shutdown()
         server.server_close()

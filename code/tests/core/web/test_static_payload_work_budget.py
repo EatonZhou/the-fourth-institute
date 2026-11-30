@@ -17,8 +17,7 @@ from tests.support.portal_response_delivery_test_support import _ResponseHarness
 
 
 @pytest.fixture
-def asset(tmp_path, monkeypatch):
-    monkeypatch.setattr(static.http_static_versions, '_directory', lambda: tmp_path / 'retained')
+def asset(tmp_path):
     path = tmp_path / 'app.js'
     path.write_bytes(b'const application = "stable";\n' * 1000)
     return path
@@ -55,13 +54,9 @@ def test_document_and_concurrent_encodings_share_one_source_read(asset, monkeypa
     assert len(reads) == 1
 
 
-@pytest.mark.parametrize('retained', [False, True])
-def test_gzip_revalidation_skips_compression_and_200_reuses_encoding(asset, monkeypatch, retained):
+def test_gzip_revalidation_skips_compression_and_200_reuses_encoding(asset, monkeypatch):
     original = asset.read_bytes()
     version = 'sha256-' + hashlib.sha256(original).hexdigest()
-    if retained:
-        static.http_static_versions.remember(asset, version, original)
-        asset.write_bytes(original.replace(b'stable', b'latest'))
     calls = []
     compress = gzip.compress
 
@@ -80,9 +75,7 @@ def test_gzip_revalidation_skips_compression_and_200_reuses_encoding(asset, monk
         assert response.response_headers['ETag'] == tag
         assert gzip.decompress(response.wfile.getvalue()) == original
     assert calls == [original]
-    if retained:
-        # A compressed cache hit must not bypass retained-byte verification.
-        static.http_static_versions._entry(asset, version).write_bytes(b'corrupt')
-        rejected = serve(asset, version, tag)
-        assert rejected.status == 409
-        assert rejected.response_headers['Cache-Control'] == 'no-store'
+    asset.write_bytes(original.replace(b'stable', b'latest'))
+    rejected = serve(asset, version, tag)
+    assert rejected.status == 409 and rejected.response_headers['Cache-Control'] == 'no-store'
+    assert calls == [original]

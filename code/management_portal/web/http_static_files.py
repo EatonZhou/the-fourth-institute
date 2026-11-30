@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
 
 from management_portal.web import frontend_assets, http_files, script_groups
-from management_portal.web import http_auth, http_instance, http_responses, http_static_versions
+from management_portal.web import http_auth, http_instance, http_responses
 from management_portal.web.http_routes import RouteDefinition
 from management_portal.web.http_validators import if_none_match_matches
 
@@ -65,10 +65,9 @@ def _translation_asset_scopes(payload: bytes) -> dict[str, str]:
 
 
 def _version_static_asset_urls(data: bytes) -> bytes:
-    # Resolve dependencies from the same bytes retained for versioned requests.
+    # Resolve dependencies from the same bytes used to compute each URL.
     native_assets: dict[str, Path] = {}
     assets: dict[str, tuple[bytes, str]] = {}
-    retained = []
 
     def asset(url_path: str) -> tuple[bytes, str] | None:
         if url_path not in assets:
@@ -79,7 +78,6 @@ def _version_static_asset_urls(data: bytes) -> bytes:
                 payload, _, version = _cached_static_payload(path, gzip_variant=False)
             except OSError:
                 return None
-            retained.append((path, version, payload))
             assets[url_path] = payload, version
         return assets[url_path]
 
@@ -196,10 +194,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         tags += script("application/json", graphs, ' id="portalLazyModuleGraphs"')
         return document[:insertion] + tags + translation_tags + document[insertion:]
 
-    document = with_module_versions(_STATIC_HTML_REFERENCE_RE.sub(replace, data))
-    if retained:
-        http_static_versions.remember_many(retained)
-    return document
+    return with_module_versions(_STATIC_HTML_REFERENCE_RE.sub(replace, data))
 
 
 def _static_cache_control(handler: SimpleHTTPRequestHandler, version: str) -> str:
@@ -236,7 +231,7 @@ def _cached_static_payload(
 
 def _gzip_static_payload(path: Path, data: bytes, version: str) -> tuple[bytes, str, str]:
     # Use the selected bytes' identity: the file may change after a document or
-    # response captured them. Retained versions are verified before reaching here.
+    # response captured them.
     return _static_payload_once(
         (str(path), version, "gzip"),
         lambda: (gzip.compress(data, compresslevel=4, mtime=0), "gzip", version),
@@ -309,13 +304,10 @@ def _serve_static_file(
         return http_responses._send_empty(handler, 404)
     requested = (parse_qs(urlparse(handler.path).query).get("portal_v") or [""])[0]
     if requested.startswith("sha256-") and requested != version:
-        # Finish documents already in flight across deployment with the exact
-        # bytes promised by their URLs, including after Web process replacement.
-        previous = http_static_versions.recall(path, requested)
-        if previous is None:
-            return http_responses._serve_payload(handler, 409, b"Static asset version changed; reload the document", "text/plain", cache_control="no-store")
-        data = previous
-        version = requested
+        return http_responses._serve_payload(
+            handler, 409, b"Static asset version changed; reload the document",
+            "text/plain", cache_control="no-store",
+        )
     variant = "-gzip" if gzip_variant else ""
     etag = f'"{version}{variant}"'
     cache_control = _static_cache_control(handler, version)
