@@ -10,6 +10,13 @@ contributions independently of the optional packages.
 
 Hooks:
 
+``resource.registry_owner`` declares ``tables`` (finite collection/table map),
+    ``initialize(connection, resource_schema)`` and ``validate(document)``.
+    Business-owned tables share the Resource transaction/revision allocator;
+    declarations never import legacy data during normal reads or installation.
+``distribution.exclude_row`` ``(schema, table, row) -> bool`` excludes private
+    feature facts from selected rows and frozen release history, never backups.
+
 ``distribution.resource_rows`` selects feature-owned rows for the given resource
     IDs and their dependencies, using the exporter's database snapshot.
 ``distribution.restore_resources`` imports legacy rows into the feature schema

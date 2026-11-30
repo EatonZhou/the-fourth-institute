@@ -1,0 +1,59 @@
+"""Feature owner import conflicts and release privacy retain authoritative values."""
+import json
+import pytest
+from management_portal.resources.registry_store import get_registry_store,collection_table,feature_registry_owners
+from management_portal.features.article import record_storage as article
+from management_portal.features.home_report import record_storage as report
+from management_portal.features.deliverable_archive import record_storage as deliverable
+from tests.support.directory_fixture_support import directory_owners
+pytestmark=pytest.mark.isolated_storage_shape
+
+
+def test_offline_conflict_rolls_back_prior_owner_import(directory_owners):
+    s=get_registry_store();schema=s.database.schema
+    originals={'article_restorations':{'original':[None,False,0],'unknown':{'unchanged':'opaque'}},
+               'report_origin':{'report_id':'report_aaaaaaaaaaaa','revision':3,'created_by':'original'}}
+    with s.writer('report_origin') as w:w.put('report_origin','origin',{'different':True})
+    with s.database.transaction() as c:
+        for kind,doc in originals.items():
+            c.execute(f'INSERT INTO "{schema}".registry_documents VALUES (%s,\'origin\',91,%s::jsonb)',(kind,json.dumps(doc)))
+    with pytest.raises(ValueError,match='disagree'):
+        with s.database.transaction() as c:
+            assert article.restore(c,schema)==1
+            report.restore(c,schema)
+    assert s.get('article_restorations','origin') is None
+    with s.database.readonly_snapshot() as c:
+        rows=c.execute(f'SELECT collection,revision,document_json FROM "{schema}".registry_documents WHERE document_id=\'origin\'').fetchall()
+        assert {row['collection']:row['document_json'] for row in rows}==originals
+        assert all(row['revision']==91 for row in rows)
+    with s.writer('report_origin') as w:w.delete('report_origin','origin')
+    with s.database.transaction() as c:
+        assert article.restore(c,schema)==1
+        assert report.restore(c,schema)==1
+    for kind,doc in originals.items():
+        assert s.get(kind,'origin')==doc
+        with s.database.readonly_snapshot() as c:
+            assert c.execute(f'SELECT revision FROM "{schema}".{collection_table(kind)} WHERE document_id=\'origin\'').fetchone()[0]==91
+
+
+def test_selected_draft_is_refused_and_frozen_private_values_excluded(directory_owners):
+    from management_portal.distribution.database import read_snapshot,_private_runtime_fact
+    s=get_registry_store();rid='deliverable_aaaaaaaaaaaa'
+    with s.writer('deliverable') as w:w.put('deliverable',rid,{'status':'draft','revision':1})
+    with read_snapshot() as source:
+        with pytest.raises(ValueError,match='private'):
+            deliverable.selected_rows(source,{rid})
+    for kind,table in {**article.TABLES,**report.TABLES}.items():
+        if kind in {'article','report'}:continue
+        for relation in (table,'registry_documents'):
+            assert _private_runtime_fact('resource_registry',relation,{'collection':kind,'document_json':{'unknown':'private'}})
+    for relation in ('deliverable_revision_records','registry_documents'):
+        assert _private_runtime_fact('resource_registry',relation,{'collection':'deliverable_revisions','document_json':{'status':'draft'}})
+        assert not _private_runtime_fact('resource_registry',relation,{'collection':'deliverable_revisions','document_json':{'status':'published'}})
+
+
+def test_duplicate_owner_cannot_override_core_storage(monkeypatch):
+    from management_common import feature_contributions
+    monkeypatch.setattr(feature_contributions,'contributions',lambda hook:(('conflict',{'tables':{'repo':'other'}}),))
+    with pytest.raises(ValueError,match='Conflicting'):
+        feature_registry_owners()

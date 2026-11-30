@@ -598,6 +598,10 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                         WHERE p.pronamespace='directory_lifecycle'::regnamespace AND NOT t.tgisinternal
                         AND t.tgname IN ('directory_writer_fence','directory_dependency_guard')
                     """).fetchone()[0] >= 5
+                    for collection, table in [('article','article_registration_records'), ('report','report_records')]:
+                        assert target.execute("SELECT count(*) FROM pg_trigger WHERE tgrelid=to_regclass(%s) AND tgname='directory_dependency_guard'", ('resource_registry.'+table,)).fetchone()[0] == 1
+                        with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):
+                            target.execute(sql.SQL("INSERT INTO resource_registry.{}(collection,document_id,revision,document_json) VALUES (%s,'raw-write',1,'{}')").format(sql.Identifier(table),sql.SQL('{}')), (collection,))
                     for statement in ("UPDATE lineage.lineages SET project_id='invalid-raw-write'",
                                       "UPDATE workspace.workspaces SET path='/invalid-raw-write'"):
                         with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):

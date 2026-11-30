@@ -12,7 +12,7 @@ import pytest
 from management_common.portal.database import portal_database
 from management_portal import permission_system
 from management_portal.resources import project_rename, project_registry
-from management_portal.resources.registry_store import get_registry_store
+from management_portal.resources.registry_store import get_registry_store, collection_tables
 from tests.support.permission_test_support import permissions  # noqa: F401
 from tests.support.project_rename_test_support import world, _Residents  # noqa: F401
 
@@ -24,8 +24,10 @@ def rename(world):
 
 def registry_rows():
     with portal_database(schema='resource_registry').snapshot() as c:
-        return [tuple(row) for row in c.execute(
-            'SELECT collection,document_id,document_json,xmin::text FROM registry_documents ORDER BY collection,document_id').fetchall()]
+        tables={'registry_documents',*collection_tables().values()}
+        rows=[tuple(row) for table in sorted(tables) for row in c.execute(
+            f'SELECT collection,document_id,document_json,xmin::text FROM {table}').fetchall()]
+        return sorted(rows,key=lambda row:row[:2])
 
 
 def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
@@ -58,7 +60,7 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
     assert tools.get('tool',tool['resource_id']) == tool
     stable = lambda rows: [r for r in rows if r[:2] in [('article','article_ffffffffffff'),('opaque_extension','Old')]]
     assert stable(registry_rows()) == stable(before)  # includes xmin
-    assert result.tables['resource_registry.registry_documents'] == 1
+    assert result.tables['resource_registry.article_registration_records'] == 1
     assert result.tables['resource_registry.project_registration_records'] == 1
     assert result.tables['resource_registry.repo_records'] == 1
     change = project_rename.ProjectRename('New', 'Old', world['old_root'], world['old_root'])

@@ -512,11 +512,11 @@ class _ExportScope:
             collection, identity, document = row["collection"], row["document_id"], row["document_json"]
             if isinstance(document, str):
                 document = json.loads(document)
-            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries", "project_deletions", "project_instance_history", "knowledge_moves", "domain_tombstone_quarantines"}:
+            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries", "project_deletions", "project_instance_history", "knowledge_moves", "domain_tombstone_quarantines", "article_restorations", "report_origin", "report_explanation"}:
                 continue  # Notice owns its exports; session delivery receipts stay on the source site.
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
-            elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence", "domain_live_sources"} and identity in self.ids and not identity.startswith("device_"):
+            elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence", "domain_live_sources", "article", "report", "deliverable", "deliverable_revisions"} and identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
         self.rows['resource_registry', 'project_registration_records'] = [
@@ -574,6 +574,10 @@ class _ExportScope:
         if ('article', 'build_settings') in self.source.tables:
             self.rows['article', 'build_settings'] = self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
         collections = {row["collection"] for row in self.registry}
+        from management_portal.resources.registry_store import feature_registry_owners
+        for _,owner in feature_registry_owners():
+            for table in owner['tables'].values():
+                collections.update(row['collection'] for row in self.rows.get(('resource_registry',table), []))
         collections.update(row["collection"] for row in self.rows.get(("resource_registry","project_registration_records"), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'content_directory_records'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'discovery_descriptors'), []))

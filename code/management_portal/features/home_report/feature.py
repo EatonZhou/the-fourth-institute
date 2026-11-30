@@ -3,6 +3,10 @@ FEATURE = {
     'title': 'Persistent Reports',
     'order': 12,
     'contributions': {
+        'resource.registry_owner': 'management_portal.features.home_report.record_storage:OWNER',
+        'distribution.resource_rows': 'management_portal.features.home_report.record_storage:selected_rows',
+        'distribution.restore_resources': 'management_portal.features.home_report.record_storage:restore',
+        'distribution.exclude_row': 'management_portal.features.home_report.record_storage:excluded_from_release',
         'web.routes': 'management_portal.features.home_report.http:routes',
         'resource.registry_projection': 'management_portal.features.home_report.store:REGISTRY_PROJECTION',
         'permission.records': 'management_portal.features.home_report.store:permission_records',

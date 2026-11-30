@@ -149,19 +149,15 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     for row in connection.execute(f'SELECT workspace_id FROM {workspace_table} WHERE deleted_at IS NULL').fetchall():
         check_budget()
         refresh_workspace(connection, row['workspace_id'])
-    table = '"' + _database_schema('resource_registry') + '".registry_documents'
-    deps.install_source_guard(connection, table=table, kind='resource',
-        key="collection || ':' || {row}.document_id", watched=['collection', 'document_id', 'document_json'],
-        condition=GUARD_CONDITION)
-    from ..content_directories import TABLE, READ_VIEW
-    directory_table = '"' + _database_schema('resource_registry') + '".' + TABLE
-    deps.install_source_guard(connection, table=directory_table, kind='resource',
-        key="collection || ':' || {row}.document_id", watched=['collection', 'document_id', 'document_json'],
-        condition=GUARD_CONDITION)
-    repo_table = '"' + _database_schema('resource_registry') + '".repo_records'
-    deps.install_source_guard(connection, table=repo_table, kind='resource',
-        key="collection || ':' || {row}.document_id", watched=['collection','document_id','document_json'],
-        condition=GUARD_CONDITION)
+    from ..registry_store import collection_table
+    from ..content_directories import READ_VIEW
+    # Feature descriptors keep the same Resource directory contract, while
+    # their owner tables must be guarded after an offline archive restore too.
+    for name in sorted({'registry_documents', *(collection_table(kind) for kind in COLLECTIONS)}):
+        table = '"' + _database_schema('resource_registry') + '".' + name
+        deps.install_source_guard(connection, table=table, kind='resource',
+            key="collection || ':' || {row}.document_id", watched=['collection','document_id','document_json'],
+            condition=GUARD_CONDITION)
     table = '"' + _database_schema('resource_registry') + '".' + READ_VIEW
     for row in connection.execute(f'SELECT collection,document_id,document_json FROM {table} WHERE collection=ANY(%s)',
                                    (list(COLLECTIONS),)).fetchall():

@@ -59,8 +59,28 @@ _COLLECTION_TABLES = {
 }
 
 
+def feature_registry_owners():
+    """Finite declarations from business owners sharing this transaction host."""
+    from management_common.feature_contributions import contributions
+    import re
+    owners=contributions('resource.registry_owner')
+    claimed=set(_COLLECTION_TABLES)
+    tables=set(_COLLECTION_TABLES.values())
+    for feature,owner in owners:
+        for kind,table in owner['tables'].items():
+            if kind in claimed or table in tables or not re.fullmatch('[a-z_][a-z0-9_]*',table):
+                raise ValueError('Conflicting registry owner declaration: '+feature)
+            claimed.add(kind);tables.add(table)
+    return owners
+
+
+def collection_tables():
+    return {**_COLLECTION_TABLES, **{kind:table for _,owner in feature_registry_owners()
+        for kind,table in owner['tables'].items()}}
+
+
 def collection_table(collection):
-    return _COLLECTION_TABLES.get(collection, "registry_documents")
+    return collection_tables().get(collection, "registry_documents")
 
 
 def initialize_current_owner_tables(connection, schema):
@@ -73,22 +93,15 @@ def initialize_current_owner_tables(connection, schema):
     projection_release_store.initialize(connection, schema)
     registration_control_store.initialize(connection, schema)
     lifecycle_record_store.initialize(connection, schema)
-    s = '"' + schema.replace('"','""') + '"'
-    connection.execute(f'''CREATE OR REPLACE VIEW {s}.current_resource_documents AS
-        SELECT collection,document_id,revision,document_json FROM {s}.registry_documents
-        WHERE collection NOT IN ('paper','knowledge','repo','resident','lineage','family','domain_tombstone_evidence','domain_tombstone_sources','domain_live_sources','resource_projection_releases','auto_registration_ignore','repo_registration_recoveries','project_registry','project_deletions','project_instance_history','knowledge_moves','domain_tombstone_quarantines') UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.content_directory_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.repo_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.discovery_descriptors UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.domain_tombstone_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.domain_live_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.projection_release_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.registration_control_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.project_registration_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.project_deletion_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.project_instance_history_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.knowledge_move_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.domain_quarantine_records''')
+    for _,owner in feature_registry_owners():
+        owner['initialize'](connection,schema)
+    from psycopg import sql
+    tables=collection_tables()
+    base=sql.SQL('SELECT collection,document_id,revision,document_json FROM {}.registry_documents WHERE collection NOT IN ({})').format(
+        sql.Identifier(schema),sql.SQL(',').join(map(sql.Literal,tables)))
+    parts=[base]+[sql.SQL('SELECT collection,document_id,revision,document_json FROM {}.{}').format(
+        sql.Identifier(schema),sql.Identifier(table)) for table in dict.fromkeys(tables.values())]
+    connection.execute(sql.SQL('CREATE OR REPLACE VIEW {}.current_resource_documents AS ').format(sql.Identifier(schema)) + sql.SQL(' UNION ALL ').join(parts))
 
 
 def initialize_directory_owner(connection):
@@ -199,6 +212,9 @@ class RegistryWriter:
             projection_release_store.validate(document)
         elif collection in live_source_store.KINDS:
             live_source_store.validate(document)
+        for _,owner in feature_registry_owners():
+            if collection in owner['tables']:
+                owner['validate'](document)
         encoded = _encode(document)
         # The writer holds the collection lock, including for absent rows.
         # Compare persisted JSONB semantics (not Python's True == 1) before
@@ -360,7 +376,7 @@ class RegistryStore:
                         WHERE (target.collection, target.document_id, target.revision, target.document_json)
                             = (source.collection, source.document_id, source.revision, source.document_json)
                     ) LIMIT 1
-                """, (list(_COLLECTION_TABLES),)).fetchone():
+                """, (list(collection_tables()),)).fetchone():
                     raise RuntimeError("Existing registrations require the directory owner transfer")
             self._ready = True
 
