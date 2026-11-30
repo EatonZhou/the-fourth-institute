@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 import knowledge_board_lan.knowledge_backend as knowledge_backend
 from management_portal.web import http_auth, http_documents, http_files, http_instance, http_overview, http_request_body, http_responses, http_sign_in, http_static_files, http_user_enrollment, http_user_guide, knowledge_item_chat_backend, local_terminal_backend, user_preferences, web_accounts, web_clients, web_inbox, web_read_caches, web_resources; from management_portal.resources import knowledge_archive_backend, resource_views; from management_portal.society_service.shared import principal_backpack; from management_portal.web.views import resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend, resident_workspace_adapter; from management_portal.identity import user_avatar
 from management_portal.web.http_account import AccountHttp
+from management_portal.web.views import account_avatars
 from management_portal.web.http_admin import AdminHttp
 from management_portal.web.http_agent_status import AgentStatusHttp
 from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
@@ -168,6 +169,7 @@ _RESOURCE_HTTP = ResourceHttp(
 
 
 _ACCOUNT_HTTP = AccountHttp(
+    avatar_queries=account_avatars,
     respond=http_responses._serve_json, exception=http_responses._serve_exception_json,
     serve_bytes=http_documents._serve_bytes,
     same_origin=lambda request: http_auth._same_origin_request(request),

@@ -5,14 +5,13 @@ from __future__ import annotations
 import sys
 from urllib.parse import parse_qs
 
-from management_portal.identity import user_avatar
 from management_portal.web.http_routes import RouteDefinition
 
 
 class AccountHttp:
     def __init__(
         self, *, respond, exception, serve_bytes, same_origin,
-        access, two_factor, passkeys,
+        avatar_queries, access, two_factor, passkeys,
         change_password, read_bounded_json, issue_token, session_cookie,
         request_is_https, require_reauthentication, passkey_context,
         begin_two_factor, confirm_two_factor,
@@ -22,6 +21,7 @@ class AccountHttp:
         self.exception = exception
         self.serve_bytes = serve_bytes
         self.same_origin = same_origin
+        self.avatar_queries = avatar_queries
         self._access = access
         self._two_factor = two_factor
         self._passkeys = passkeys
@@ -49,76 +49,35 @@ class AccountHttp:
     def passkeys(self):
         return self._passkeys()
 
-    @staticmethod
-    def _image_owner(field, target):
-        """The store and subject an image address names: user, resident, lineage or project."""
-
-        if field == "user":
-            return user_avatar.user_avatar_store(), target
-        if field == "resident":
-            from management_portal.society_service.resident.avatar import resident_avatar_store
-            return resident_avatar_store(), target
-        from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
-        return scope_avatar_store(), scope_subject(field, target)
-
     def avatar_get(self, request, parsed, actor):
-        # Reading an avatar is never a permission question: any signed-in
-        # viewer sees every existing avatar of a User, Resident, Lineage or
-        # Project, whoever the viewer is.  Changing one goes through the
-        # owner's Update instruction (UpdateUser, UpdateResident, ...).
         try:
-            store = user_avatar.user_avatar_store()
             if parsed.path.endswith("/image"):
                 query = parse_qs(parsed.query)
                 owners = set(query) - {"v"}
                 if "v" not in query or len(owners) != 1 or any(len(values) != 1 for values in query.values()):
                     raise ValueError("Invalid avatar address")
                 field = owners.pop()
-                owner, subject = self._image_owner(field, query[field][0])
+                image = self.avatar_queries.image(field, query[field][0], query["v"][0])
                 # The address names the image by its content hash, so it never changes.
                 return self.serve_bytes(
-                    request, 200, owner.image(subject, query["v"][0]), "image/png",
+                    request, 200, image, "image/png",
                     cache_control="private, max-age=31536000, immutable",
                     extra_headers={"X-Content-Type-Options": "nosniff"},
                 )
             query = parse_qs(parsed.query, keep_blank_values=True)
-            if query:
+            if not query:
+                payload = self.avatar_queries.settings(actor)
+            else:
                 if len(query) != 1 or any(len(values) != 1 for values in query.values()):
                     raise ValueError("Specify one avatar principal")
-                if set(query) & {"lineage", "project"}:
-                    # Without its own avatar a Lineage or Project shows its initial.
-                    from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
-                    (field, (target,)), = query.items()
-                    return self.respond(request, 200, {"avatar": scope_avatar_store().read(scope_subject(field, target))})
-                if set(query) != {"principal"}:
-                    raise ValueError("Specify one avatar principal")
-                target = query["principal"][0]
-                from management_common.principal.principal_core import actor_principal
-                identity = actor_principal(target)
-                if identity.kind == "resident":
-                    # Without an avatar a Resident shows its initial, like a Lineage or Project.
-                    from management_portal.society_service.resident.avatar import get_existing_avatar
-                    from management_portal.web.personal_ama import public_entry_title
-                    avatar = get_existing_avatar(target)
-                    # A personal assistant's name is public like its avatar; others' titles are not here.
-                    title = public_entry_title(target)
-                    if title:
-                        return self.respond(request, 200, {"avatar": avatar, "title": title})
-                elif identity.kind == "user":
-                    avatar = store.get(target)
+                (field, (target,)), = query.items()
+                if field == "principal":
+                    payload = self.avatar_queries.principal(target)
+                elif field in {"lineage", "project"}:
+                    payload = self.avatar_queries.scope(field, target)
                 else:
-                    raise ValueError("Avatar principal must be a User or Resident")
-                return self.respond(request, 200, {"avatar": avatar})
-            if not actor:
-                return self.respond(request, 403, {"error": "Authenticated User required"})
-            from management_common.principal.principal_core import actor_principal
-            if actor_principal(actor).kind == "resident":
-                from management_portal.society_service.resident.avatar import get_existing_avatar
-                return self.respond(request, 200, {"avatar": get_existing_avatar(actor), "sprites": []})
-            return self.respond(request, 200, {
-                "avatar": store.get(actor),
-                "sprites": [user_avatar.sprite(index) for index in range(len(user_avatar.SPRITE_RARITIES))],
-            })
+                    raise ValueError("Specify one avatar principal")
+            return self.respond(request, 200, payload)
         except PermissionError as exc:
             return self.respond(request, 403, {"error": str(exc)})
         except FileNotFoundError as exc:

@@ -154,3 +154,32 @@ def test_resident_message_avatar_is_shared_without_node_read_permission(monkeypa
     assert server._ACCOUNT_HTTP.avatar_get(Mock(), address, '') == (200, {'avatar': {'sprite_index': 4}})
     monkeypatch.setattr(resident_avatar, 'get_existing_avatar', lambda identity: None)
     assert server._ACCOUNT_HTTP.avatar_get(Mock(), address, 'bob') == (200, {'avatar': None})
+
+
+def test_avatar_principal_titles_and_resident_settings(monkeypatch):
+    """A viewer sees the public entry title. Resident settings expose just avatar and sprites."""
+    from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
+    from management_portal.society_service.personal_assistant import NAMESPACE
+    from management_portal.web import serve_management_portal
+    from management_portal.web.portal_ui_state import get_portal_ui_state_store
+
+    entry = 'resident_250000000001'
+    member = 'resident_250000000002'
+    descriptors = CollaborationDescriptorStore()
+    for resident, title in [(entry, 'Public entry'), (member, 'Private member')]:
+        descriptors.put({'resource_id': resident, 'title': title,
+                         'attributes': {'personal_owner_id': 'alice'}})
+    get_portal_ui_state_store().put('alice', NAMESPACE, 'primary', {'resident_id': entry})
+
+    http = serve_management_portal._ACCOUNT_HTTP
+    monkeypatch.setattr(http, 'respond', lambda request, status, payload: (status, payload))
+    def read(query, actor):
+        return http.avatar_get(Mock(), urlparse('/api/account/avatar' + query), actor)
+
+    assert read('?principal=' + entry, 'bob') == (200, {'avatar': None, 'title': 'Public entry'})
+    assert read('?principal=' + member, 'bob') == (200, {'avatar': None})
+    assert read('', entry) == (200, {'avatar': None, 'sprites': []})
+    assert read('', 'bob') == (200, {
+        'avatar': avatars.sprite(0),
+        'sprites': [avatars.sprite(i) for i in range(len(avatars.SPRITE_RARITIES))],
+    })

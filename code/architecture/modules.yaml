@@ -2981,6 +2981,7 @@ modules:
   - management_portal/society_service/shared/portal_feature_switches.py
   - management_portal/society_service/shared/principal_backpack.py
   - management_portal/web/http_account.py
+  - management_portal/web/views/account_avatars.py
   - management_portal/web/http_admin.py
   - management_portal/web/http_auth.py
   - management_portal/web/http_portal_session.py
