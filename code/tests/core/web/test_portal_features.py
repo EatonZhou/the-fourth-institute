@@ -255,18 +255,18 @@ def test_home_carries_the_installed_features_panels_before_its_script():
     :module: platform.core
     :design: decision_15aab18c0ab3
     """
-    from management_portal.web import serve_management_portal as shell
+    from management_portal.web.frontend_assets import ROOT
     from management_portal.web.http_portal_pages import home_page
 
     assert [key for key, _ in portal_features.contributions("web.home_panel")] == ["notice_board"]
-    page = home_page(shell.ROOT / "templates").decode()
+    page = home_page(ROOT).decode()
     home_script = page.index('<script defer src="/static/home.js"></script>')
     for marker in ('href="/static/notice_board_home.css"', 'data-home-component="notice-board"',
-                   'id="noticeBoardComposeOverlay"', '<script src="/static/notice_board_home.js"></script>'):
+                   'id="noticeBoardComposeOverlay"', '<script defer src="/static/notice_board_home.js"></script>'):
         assert page.count(marker) == 1 and page.index(marker) < home_script, marker
     # The panel registers before Home composes its groups.
     assert page.index('<script defer src="/static/portal_home_components.js"></script>') < page.index(
-        '<script src="/static/notice_board_home.js"></script>')
+        '<script defer src="/static/notice_board_home.js"></script>')
 
 
 def test_installed_features_add_their_instructions_to_the_catalog_and_web_kernel():
