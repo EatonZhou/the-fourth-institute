@@ -151,6 +151,14 @@ class AgentProvider:
     account_kinds: tuple[str, ...] = ()
     account_config_fields: tuple[str, ...] = ()
     request_receipt_methods: tuple[str, ...] = ()
+    implicit_account_route: bool = False
+    canonical_history_import: str = ""
+    display_only_segment_hook: str = ""
+
+    def display_only_segment_predicate(self):
+        if self.display_only_segment_hook:
+            return self._adapter_class(self.display_only_segment_hook, "")
+        return None
 
     def supports_platform(self) -> bool:
         if not self.platform_hook:
@@ -375,6 +383,8 @@ AGENT_PROVIDERS = ProviderCatalog({
         AgentProvider("codex", "Codex", frozenset({"create", "turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort", "service_tier", "permissions", "collaboration_mode"), media=True, local_file_read=True, active_turn_input=True, adapter='management_portal.execution.providers.codex.backend.CodexBackend', account_adapter="CodexAccounts", options_adapter="CodexOptions", session_reset_key="codex_history_reset", native_questions=True, session_commands=("rename", "archive", "unarchive"), native_review=True, native_goals=True, local_catalog=False, seeded_compaction=True,
                       request_receipt_methods=("turn/start", "review/start"),
+                      canonical_history_import="validated_codex_history",
+                      display_only_segment_hook="management_portal.execution.providers.codex.history.is_display_only_reasoning",
                       account_kinds=('subscription_login', 'api_profile'),
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.
@@ -435,6 +445,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", previous_session_settings={"native_questions": False}, api_protocol="openai_chat",
                       account_kinds=('subscription_login', 'service', 'api_profile'),
                       # Kimi Code steers a prompt queued during a turn into the running one.
+                      implicit_account_route=True,
                       shared_service_hook="management_portal.execution.providers.kimi_code_server.service_configured",
                       active_turn_input=True,
                       # The Kimi Code server runs the prompt; a Worker only follows it.

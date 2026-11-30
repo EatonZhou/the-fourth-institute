@@ -3,6 +3,7 @@ from management_portal.execution.accounts import registrations as account_regist
 from management_portal.execution.accounts.registrations import role_configuration
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
 from management_portal.hatg.contracts import InstructionError
+from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 
 
 def selection_mode(record):
@@ -36,9 +37,16 @@ def selection_priority(record):
     return list(role.get("backend_priority") or [])
 
 
+def _needs_account_route(record):
+    if record.get("backend_route_id"):
+        return False
+    definition = AGENT_PROVIDERS.declaration(record.get("backend"))
+    return not (definition and definition.implicit_account_route)
+
+
 def awaits_account_choice(record):
-    return (record.get("backend") not in (None, "", "kimi")
-            and not record.get("backend_route_id")
+    return (record.get("backend") not in (None, "")
+            and _needs_account_route(record)
             and (record.get("execution_settings") or {}).get("backend_role") in (None, "", "default"))
 
 
@@ -51,7 +59,7 @@ def configuration(record, binding):
         return None
     settings = record.get("execution_settings") or {}
     configured = None
-    if not record.get("backend_route_id") and record.get("backend") != "kimi":
+    if _needs_account_route(record):
         name = settings.get("backend_role")
         if awaits_account_choice(record) or not name:
             raise DefaultAccountUnavailable("尚未选择执行账号")

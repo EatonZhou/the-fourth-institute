@@ -259,10 +259,11 @@ def read_agent_context(
         ).fetchone()
         if binding:
             rows = _undelivered_rows(connection, sequence_id, agent_id, binding["provider_session_ref"], rows)
-            if binding["provider"] == "codex":
-                from ..providers.codex.history import is_display_only_reasoning
-
-                segments = [s for s in _snapshot(connection, rows)["segments"] if not is_display_only_reasoning(s)]
+            from ..providers.catalog import AGENT_PROVIDERS
+            provider = AGENT_PROVIDERS.declaration(binding["provider"])
+            display_only = provider.display_only_segment_predicate() if provider else None
+            if display_only:
+                segments = [s for s in _snapshot(connection, rows)["segments"] if not display_only(s)]
                 return {"segments": segments, "empty_context": not segments}
     if references_only:
         return {"segments": [{"segment_id": row["segment_id"]} for row in rows], "empty_context": not rows}

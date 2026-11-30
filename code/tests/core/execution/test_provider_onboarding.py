@@ -449,6 +449,7 @@ def test_existing_bindings_keep_their_account(monkeypatch):
     from management_portal.society_service.resident import default_backend as defaults
     configured = {"backend": "claude", "backend_route_id": "existing", "runtime_settings": {"model": "model"}}
     monkeypatch.setattr(defaults, "role_configuration", lambda _: configured)
+    assert defaults.configuration({"backend": "kimi", "backend_route_id": ""}, {}) is None
     assert defaults.configuration({"backend": "codex", "backend_route_id": "old"}, {}) is None
     assert defaults.configuration({"backend": "codex"}, {"backend_session_id": "running"}) is None
     with pytest.raises(ValueError, match="尚未选择执行账号"):

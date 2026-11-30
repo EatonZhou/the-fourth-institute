@@ -33,7 +33,7 @@ def context_preservation_capabilities():
     from ..providers.catalog import AGENT_PROVIDERS
     return {**{name: {
         "same_account_native_fork": "fork" in definition.operations,
-        "canonical_import": "validated_codex_history" if name == "codex" else False,
+        "canonical_import": definition.canonical_history_import or False,
         "cross_provider_import": False,
         "empty_session_without_model": "create" in definition.operations,
     } for name, definition in AGENT_PROVIDERS.items()},

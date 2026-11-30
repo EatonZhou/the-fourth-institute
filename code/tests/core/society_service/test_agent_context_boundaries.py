@@ -5,6 +5,8 @@
 """
 import pytest
 
+from tests.support.agent_session_turn_storage_contracts_test_support import isolated_rpc
+
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.resident import execution_domain as delivery, execution_provider as resident_execution_provider
 
@@ -167,10 +169,12 @@ def test_fork_delivery_uses_current_reset_window_on_same_id_requeue(monkeypatch,
     assert store.agent_context_snapshot(child, before_message_id=original) == historical
 
 
-def test_native_and_stateless_delivery_preserve_the_same_frozen_history(monkeypatch):
+def test_native_and_stateless_delivery_preserve_the_same_frozen_history(monkeypatch, isolated_rpc):
+    from management_portal.society_service import execution_client
     from management_portal.execution.providers.codex.history import response_items_from_segments
     from management_portal.society_service.resident.api_context import api_history
 
+    monkeypatch.setattr(execution_client, "service", lambda: isolated_rpc.service)
     store = get_agent_data_store()
     rid = 'resident_123abc123abc'
     record = {'resident_id': rid, 'backend': 'codex'}
