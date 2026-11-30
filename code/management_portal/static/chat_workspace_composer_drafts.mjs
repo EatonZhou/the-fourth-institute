@@ -1,3 +1,5 @@
+import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
+import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
 // @classic PortalChatWorkspaceComposerDrafts
 export default (() => {
   // One Workspace's drafts: the message being written, saved per conversation
@@ -11,17 +13,19 @@ export default (() => {
   // (restoringDraft); destroyComposerDrafts writes the last edit and stops
   // listening to the page.
   const DEPENDENCIES = Object.freeze([
-    "composerSelectionSnapshot", "createDraftStore", "els", "id", "normalizeWorkspaceDraft", "options",
-    "persistedDraftAttachments", "refsPayload", "serializeComposerInput", "state", "workspaceDraftHasContent", "draftQuote",
+    "createDraftStore", "els", "id", "normalizeWorkspaceDraft", "options",
+    "persistedDraftAttachments", "state", "workspaceDraftHasContent", "draftQuote",
   ]);
 
   function createComposerDrafts(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceComposerDrafts is missing: ${missing.join(", ")}`);
     const {
-      composerSelectionSnapshot, createDraftStore, els, id, normalizeWorkspaceDraft, options,
-      persistedDraftAttachments, refsPayload, serializeComposerInput, state, workspaceDraftHasContent, draftQuote,
+      createDraftStore, els, id, normalizeWorkspaceDraft, options,
+      persistedDraftAttachments, state, workspaceDraftHasContent, draftQuote,
     } = dependencies;
+    const { composerSelectionSnapshot, serializeComposerInput } = PortalChatWorkspaceComposer;
+    const { refsPayload } = PortalChatWorkspaceRefs;
 
     const draftStore = options.draftStore || createDraftStore({
       namespace: String(options.draftNamespace || id),

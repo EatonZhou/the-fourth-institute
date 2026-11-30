@@ -83,7 +83,7 @@
     inputCaretLineState, isComposerImeActive, insertPlainText, handleAttachmentPaste, handleAttachmentDrop,
     handleAttachmentDragOver, bindWorkspaceComposer,
   } = PortalChatWorkspaceComposer.createComposer({
-    attachmentKind, attachmentPreviewUrl, bindImagePreview, bindResourceChips, escapeHtml,
+    bindImagePreview, bindResourceChips,
     messageAvatarPlaceholderHtml,
   });
 
@@ -168,7 +168,7 @@
 
   const {
     ResidentReadObserver,
-  } = PortalChatWorkspaceReadObserver.createReadObserver();
+  } = PortalChatWorkspaceReadObserver;
 
   const {
     createFamilyStatusView, createFamilyMemberNavigation, createFamilyReplyControls, mountFamilyStatus, openFamilyStatus,
@@ -432,12 +432,6 @@
       recentFileSignatures: new Map(),
       composerInputFocused: false,
       composerImeActive: false,
-      slashCommandItems: [],
-      slashCommandActiveIndex: 0,
-      mentionItems: [],
-      mentionActiveIndex: 0,
-      mentionQuery: null,
-      mentionDismissed: null,
       activeDraftScope: "",
       recoveredSubmission: null,
       restoringDraft: false,
@@ -744,9 +738,8 @@
       scheduleMentionRender, closeMentionMenu, destroyMentionMenu, refreshMentionMenu, chooseMention,
       handleMentionKey,
     } = PortalChatWorkspaceComposerMenus.createComposerMenus({
-      bindMessageAvatars, composerMentionToken, currentController: () => controller, els, insertPlainText,
-      isComposerImeActive, mentionMenuHtml, normalizeSlashCommands, options, setComposerDraftInput,
-      slashCommandMatches, slashCommandMenuHtml, state,
+      bindMessageAvatars, currentController: () => controller, els,
+      mentionMenuHtml, options, setComposerDraftInput, state,
       // Defined later in the Workspace.
       attachmentPreviewOptions: (...args) => attachmentPreviewOptions(...args),
       saveActiveDraft: (...args) => saveActiveDraft(...args),
@@ -765,8 +758,8 @@
       captureWorkspaceDraft, saveActiveDraft, markDraftSaved, openDraftScope, clearActiveDraft, clearDraft,
       recoverSubmission, keepSubmissionDraft, forgetConfirmedSubmission, destroyComposerDrafts, clearDraftQuote,
     } = PortalChatWorkspaceComposerDrafts.createComposerDrafts({
-      composerSelectionSnapshot, createDraftStore, els, id, normalizeWorkspaceDraft, options,
-      persistedDraftAttachments, refsPayload, serializeComposerInput, state, workspaceDraftHasContent,
+      createDraftStore, els, id, normalizeWorkspaceDraft, options,
+      persistedDraftAttachments, state, workspaceDraftHasContent,
       draftQuote: () => composerQuote(state.activeDraftScope),
     });
 
@@ -776,10 +769,9 @@
       reconcileAttachmentsFromInput, discardComposerAttachments, releaseAttachmentPreviews, reportAttachmentError,
       destroyComposerAttachments,
     } = PortalChatWorkspaceComposerAttachments.createComposerAttachments({
-      composerAttachmentTokenOrder, composerSelectionSnapshot,
-      createConversationSelectionReference, currentController: () => controller, els, historyScope,
-      insertComposerAttachmentRef, isComposerImeActive, mediaPartPath, normalizeComposerAttachment, normalizeComposerAttachments, options,
-      removeComposerAttachmentRef, renderComposerAttachmentTray, requireImageEditor, restoreComposerSelection,
+      currentController: () => controller, els, historyScope,
+      insertComposerAttachmentRef, options,
+      renderComposerAttachmentTray, requireImageEditor,
       saveActiveDraft, state, syncComposerAttachmentRefs,
       // Made below: the undo takes back these attachments, so it comes after them.
       markComposerUndoAfterSnapshot: (...args) => markComposerUndoAfterSnapshot(...args),
@@ -792,9 +784,9 @@
       composerSnapshot, composerMutationSignature, pushComposerUndoSnapshot, dropComposerUndoSnapshot,
       markComposerUndoAfterSnapshot, forgetComposerUndo, restoreComposerSnapshot, undoComposerMutation,
     } = PortalChatWorkspaceComposerUndo.createComposerUndo({
-      composerSelectionSnapshot, currentController: () => controller, discardComposerAttachments, els,
-      normalizeComposerAttachments, options, refsPayload, renderAttachmentTrayOnly, renderAttachments,
-      restoreComposerSelection, serializeComposerInput, state, withoutAttachmentReconcile,
+      currentController: () => controller, discardComposerAttachments, els,
+      options, renderAttachmentTrayOnly, renderAttachments,
+      state, withoutAttachmentReconcile,
     });
 
     const {

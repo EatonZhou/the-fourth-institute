@@ -1,11 +1,14 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalResidentService = window.PortalResidentService;
+
 window.PortalResidentDiscoveryService ??= (function () {
   "use strict";
 
 
 
   const navigationRequestsByResolver = new WeakMap();
-  const resolveDefaultNavigationTarget = residentId => window.PortalResidentService.navigationTarget(residentId);
+  const resolveDefaultNavigationTarget = residentId => PortalResidentService.navigationTarget(residentId);
 
   function normalizeNavigationTarget(payload, expectedResidentId) {
     const residentId = String(payload?.resident_id || "").trim();
@@ -56,4 +59,5 @@ window.PortalResidentDiscoveryService ??= (function () {
   }
 
   return Object.freeze({ createClient });
+})();
 })();

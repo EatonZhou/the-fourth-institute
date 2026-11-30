@@ -1,3 +1,5 @@
+import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
+import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
 // @classic PortalChatWorkspaceComposerUndo
 export default (() => {
   // One Workspace's composer undo. Ctrl/⌘+Z takes back what the Workspace put
@@ -7,9 +9,8 @@ export default (() => {
   // that, the key is left to the browser's own undo. A send that fails puts
   // its composition back with the same snapshots.
   const DEPENDENCIES = Object.freeze([
-    "composerSelectionSnapshot", "currentController", "discardComposerAttachments", "els",
-    "normalizeComposerAttachments", "options", "refsPayload", "renderAttachmentTrayOnly", "renderAttachments",
-    "restoreComposerSelection", "serializeComposerInput", "state", "withoutAttachmentReconcile",
+    "currentController", "discardComposerAttachments", "els", "options",
+    "renderAttachmentTrayOnly", "renderAttachments", "state", "withoutAttachmentReconcile",
   ]);
   const UNDO_LIMIT = 20;
 
@@ -17,10 +18,13 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceComposerUndo is missing: ${missing.join(", ")}`);
     const {
-      composerSelectionSnapshot, currentController, discardComposerAttachments, els,
-      normalizeComposerAttachments, options, refsPayload, renderAttachmentTrayOnly, renderAttachments,
-      restoreComposerSelection, serializeComposerInput, state, withoutAttachmentReconcile,
+      currentController, discardComposerAttachments, els,
+      options, renderAttachmentTrayOnly, renderAttachments, state, withoutAttachmentReconcile,
     } = dependencies;
+    const {
+      composerSelectionSnapshot, normalizeComposerAttachments, restoreComposerSelection, serializeComposerInput,
+    } = PortalChatWorkspaceComposer;
+    const { refsPayload } = PortalChatWorkspaceRefs;
 
     let undoStack = [];
 

@@ -62,9 +62,9 @@
     "/static/portal_display_protocol.js",
     "/static/chat_workspace_display_actions.js",
     "/static/chat_workspace_message_content.js",
+    "/static/portal_ui_primitives.js",
     "/static/chat_workspace_composer.js",
     "/static/chat_workspace_composer_menus.js",
-    "/static/portal_ui_primitives.js",
     "/static/chat_workspace_refs.js",
     "/static/chat_workspace_inputs.js",
     "/static/chat_workspace_messages.js",
@@ -94,6 +94,7 @@
     "/static/portal_chat_workspace.js"
   ],
   "lineage-workbench": [
+    "/static/portal_resident_service.js",
     "/static/portal_resident_discovery_service.js",
     "/static/portal_workbench_storage.js",
     "/static/portal_workbench_runtime_context.js",

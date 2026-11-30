@@ -1,3 +1,4 @@
+import PortalResidentService from "./portal_resident_service.mjs";
 // @classic PortalResidentDiscoveryService
 export default (function () {
   "use strict";
@@ -5,7 +6,7 @@ export default (function () {
 
 
   const navigationRequestsByResolver = new WeakMap();
-  const resolveDefaultNavigationTarget = residentId => window.PortalResidentService.navigationTarget(residentId);
+  const resolveDefaultNavigationTarget = residentId => PortalResidentService.navigationTarget(residentId);
 
   function normalizeNavigationTarget(payload, expectedResidentId) {
     const residentId = String(payload?.resident_id || "").trim();

@@ -1,4 +1,8 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalChatWorkspaceComposer = window.PortalChatWorkspaceComposer;
+  const PortalChatWorkspaceRefs = window.PortalChatWorkspaceRefs;
+
 window.PortalChatWorkspaceComposerUndo ??= (() => {
   // One Workspace's composer undo. Ctrl/⌘+Z takes back what the Workspace put
   // in itself: pasted text and inserted attachments, newest first, the last
@@ -7,9 +11,8 @@ window.PortalChatWorkspaceComposerUndo ??= (() => {
   // that, the key is left to the browser's own undo. A send that fails puts
   // its composition back with the same snapshots.
   const DEPENDENCIES = Object.freeze([
-    "composerSelectionSnapshot", "currentController", "discardComposerAttachments", "els",
-    "normalizeComposerAttachments", "options", "refsPayload", "renderAttachmentTrayOnly", "renderAttachments",
-    "restoreComposerSelection", "serializeComposerInput", "state", "withoutAttachmentReconcile",
+    "currentController", "discardComposerAttachments", "els", "options",
+    "renderAttachmentTrayOnly", "renderAttachments", "state", "withoutAttachmentReconcile",
   ]);
   const UNDO_LIMIT = 20;
 
@@ -17,10 +20,13 @@ window.PortalChatWorkspaceComposerUndo ??= (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceComposerUndo is missing: ${missing.join(", ")}`);
     const {
-      composerSelectionSnapshot, currentController, discardComposerAttachments, els,
-      normalizeComposerAttachments, options, refsPayload, renderAttachmentTrayOnly, renderAttachments,
-      restoreComposerSelection, serializeComposerInput, state, withoutAttachmentReconcile,
+      currentController, discardComposerAttachments, els,
+      options, renderAttachmentTrayOnly, renderAttachments, state, withoutAttachmentReconcile,
     } = dependencies;
+    const {
+      composerSelectionSnapshot, normalizeComposerAttachments, restoreComposerSelection, serializeComposerInput,
+    } = PortalChatWorkspaceComposer;
+    const { refsPayload } = PortalChatWorkspaceRefs;
 
     let undoStack = [];
 
@@ -118,4 +124,5 @@ window.PortalChatWorkspaceComposerUndo ??= (() => {
   }
 
   return Object.freeze({ createComposerUndo, dependencies: DEPENDENCIES });
+})();
 })();

@@ -1,7 +1,8 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (function () {
   "use strict";
 
-  if (window.PortalResidentService) return;
+  if (window.PortalResidentService) return window.PortalResidentService;
 
   // ListResidentStates limits resident_ids to 128 in the ISA catalog.
   const RESIDENT_STATE_BATCH_LIMIT = 128;
@@ -129,8 +130,15 @@
     return state.deletion;
   }
 
-  function createClient(options = {}) {
-    const configuredApi = options.api || null;
+  const required = (value, name) => {
+    const clean = String(value || "").trim();
+    if (!clean) throw new TypeError(`${name} required`);
+    return clean;
+  };
+  const newKey = prefix => `${prefix}:${globalThis.PortalUIPrimitives.randomUUID()}`;
+  const keyed = (payload, prefix) => ({ idempotencyKey: String(payload?.idempotency_key || "").trim() || newKey(prefix) });
+
+  function createSessionRestarts(configuredApi, execute, getOptions) {
     const registryKey = configuredApi || window;
     if (!restartRegistries.has(registryKey)) restartRegistries.set(registryKey, new Map());
     const restarts = restartRegistries.get(registryKey);
@@ -190,7 +198,7 @@
         if (entry.inflight) return entry.inflight;
         clearTimeout(entry.timer);
         const revision = entry.revision;
-        entry.inflight = client.sessionRestartOptions(residentId).then(config => {
+        entry.inflight = getOptions(residentId).then(config => {
           if (revision !== entry.revision) return;
           entry.restart = mergeRestart(entry.restart, config.restart || null);
           entry.config = { ...config, restart: entry.restart };
@@ -234,6 +242,269 @@
       restarts.set(residentId, entry);
       return entry;
     };
+    const client = {
+      observeSessionRestart(residentId, listener) {
+        const entry = restartEntry(required(residentId, "resident_id"));
+        if (!entry.listeners.size) {
+          window.addEventListener("portal:change", entry.onChange);
+          window.document?.addEventListener("visibilitychange", entry.onVisibility);
+        }
+        entry.listeners.add(listener);
+        notifyRestartListener(entry, listener);
+        if (!window.document?.hidden) entry.refresh();
+        return () => {
+          entry.listeners.delete(listener);
+          if (!entry.listeners.size) {
+            window.removeEventListener("portal:change", entry.onChange);
+            window.document?.removeEventListener("visibilitychange", entry.onVisibility);
+            clearTimeout(entry.timer);
+          }
+        };
+      },
+      refreshSessionRestart(residentId) {
+        return restartEntry(residentId).refresh();
+      },
+      rememberSessionRestart(residentId, receipt) {
+        const entry = restartEntry(residentId);
+        entry.revision += 1;
+        entry.restart = mergeRestart(entry.restart, receipt);
+        entry.pending = null;
+        entry.error = "";
+        entry.lastSyncedAt = Date.now();
+        persistPending(entry);
+        notifyRestart(entry);
+        if (["accepted", "cancelling"].includes(receipt?.status)) entry.refresh();
+      },
+      retrySessionRestart(residentId) {
+        const pending = restartEntry(residentId).pending;
+        if (!pending) throw new Error("没有待确认的迁移请求，请刷新状态");
+        return client.restartSession(pending.payload);
+      },
+      async restartSession(payload = {}) {
+        const source = payload && typeof payload === "object" ? payload : {};
+        const residentId = source.resident_id;
+        const options = Object.fromEntries([
+          "idempotency_key", "target_provider", "target_account",
+          "model", "reasoning_effort", "collaboration_mode", "service_tier", "permission_preset", "prompt_context", "backend_options", "account_selection",
+        ].filter(name => Object.prototype.hasOwnProperty.call(source, name))
+          .map(name => [name, source[name]]));
+        options.idempotency_key ||= `portal-session-restart:${globalThis.PortalUIPrimitives.randomUUID()}`;
+        const entry = restartEntry(required(residentId, "resident_id"));
+        if (entry.pending && entry.pending.payload.idempotency_key !== options.idempotency_key) {
+          throw new Error("上次迁移的受理结果仍待确认，请先查询或重试同一请求");
+        }
+        entry.revision += 1;
+        entry.pending = {
+          payload: { resident_id: residentId, ...options }, phase: "submitting",
+          submittedAt: entry.pending?.submittedAt || new Date().toISOString(),
+        };
+        entry.error = "";
+        persistPending(entry);
+        notifyRestart(entry);
+        const pendingRequest = entry.pending;
+        try {
+          const receipt = await execute("RestartSession", {
+            resident_id: residentId,
+            ...(options.target_provider ? { provider: options.target_provider } : {}),
+            ...(options.target_account ? { account_id: options.target_account } : {}),
+            ...(options.model ? { model: options.model } : {}),
+            ...(options.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
+            ...Object.fromEntries(["collaboration_mode", "service_tier", "permission_preset", "account_selection"]
+              .filter(key => Object.hasOwn(options, key)).map(key => [key, options[key]])),
+            ...(options.prompt_context ? { prompt_context: options.prompt_context } : {}),
+            ...(options.backend_options ? { backend_options: options.backend_options } : {}),
+          }, { idempotencyKey: options.idempotency_key });
+          client.rememberSessionRestart(residentId, receipt);
+          return receipt;
+        } catch (error) {
+          if (entry.restart?.request_id === options.idempotency_key
+            && ["accepted", "completed"].includes(entry.restart.status)) {
+            client.rememberSessionRestart(residentId, entry.restart);
+            return entry.restart;
+          }
+          const definitive = definitiveRestartError(error);
+          if (!definitive || Number(error.status) === 409) {
+            try {
+              const config = await getOptions(residentId);
+              entry.restart = mergeRestart(entry.restart, config.restart || null);
+              entry.config = { ...config, restart: entry.restart };
+              if (config.restart?.request_id === options.idempotency_key) {
+                client.rememberSessionRestart(residentId, config.restart);
+                return config.restart;
+              }
+            } catch (_) {}
+          }
+          entry.pending = definitive ? null : { ...pendingRequest, phase: "confirming" };
+          entry.error = definitive ? String(error.message || error) : "受理结果待确认，正在查询；请勿提交其他迁移。";
+          error.restartPending = !definitive;
+          persistPending(entry);
+          notifyRestart(entry);
+          if (!definitive || entry.restart?.status === "accepted") entry.refresh();
+          throw error;
+        }
+      },
+      async cancelSessionRestart(payload = {}) {
+        const source = payload && typeof payload === "object" ? payload : {};
+        const residentId = required(source.resident_id, "resident_id");
+        const restartId = required(source.restart_id, "restart_id");
+        const receipt = await execute("CancelSessionRestart", {
+          resident_id: residentId,
+          restart_id: restartId,
+        }, keyed(source, "portal-session-restart-cancel"));
+        const entry = restartEntry(residentId);
+        entry.revision += 1;
+        entry.restart = mergeRestart(entry.restart, receipt);
+        entry.pending = null;
+        entry.error = "";
+        entry.lastSyncedAt = Date.now();
+        persistPending(entry);
+        notifyRestart(entry);
+        entry.refresh();
+        return receipt;
+      },
+    };
+    return Object.freeze(client);
+  }
+
+  // A Resident's file roots: its Resident Folder (the Resident's ID), its
+  // Lineage Folder (the Lineage's ID) and its Workspaces. The file <path> of a
+  // root is the address <root ID>/file/<path>, read with ReadResource.
+  const FILE_PREVIEW_BYTES = 2 * 1024 * 1024;
+  const EDITABLE_KINDS = new Set(["markdown", "json", "jsonl", "text"]);
+  const trimSlashes = value => String(value || "").replace(/^\/+|\/+$/g, "");
+  const parentPath = path => {
+    // These are server filesystem paths, including Windows drives and UNC.
+    // Preserve their root; adding a POSIX slash makes C:/... unreadable.
+    const clean = String(path || "").replaceAll("\\", "/").replace(/\/+$/, "");
+    const index = clean.lastIndexOf("/");
+    if (index < 0) return "";
+    if (index === 0) return "/";
+    return index === 2 && /^[a-z]:/i.test(clean) ? clean.slice(0, 3) : clean.slice(0, index);
+  };
+  const baseName = path => trimSlashes(String(path || "").replaceAll("\\", "/")).split("/").pop() || "";
+  const fileAddress = (rootId, relPath = "") => `${rootId}/file${trimSlashes(relPath) ? `/${trimSlashes(relPath)}` : ""}`;
+  const workspaceRoot = (directoryId, rootKind, label, path, extra = {}) => ({
+    directory_id: directoryId, workspace_id: rootKind === "workspace" ? directoryId : "",
+    label, source_label: label, path, root_kind: rootKind,
+    is_default_cwd: false, is_lineage_workspace: rootKind === "lineage_folder",
+    exists: true, is_dir: true, truncated: false, hidden_count: 0, children_loaded: false, has_children: true,
+    ...extra,
+  });
+  const workspaceMap = resident => {
+    const residentId = String(resident.resident_id || "");
+    const lineageId = String(resident.lineage_id || "");
+    const bound = Array.isArray(resident.workspaces) ? resident.workspaces : [];
+    // The owned Workspace is <Lineage Folder>/residents/<Resident ID>/workspace.
+    const residentPath = parentPath(bound.find(item => item.is_owned)?.path);
+    const residentsPath = parentPath(residentPath);
+    const lineagePath = baseName(residentsPath) === "residents" ? parentPath(residentsPath) : "";
+    const workspaces = [...bound]
+      .sort((a, b) => Number(Boolean(b.is_owned)) - Number(Boolean(a.is_owned))
+        || baseName(a.path).localeCompare(baseName(b.path)))
+      .map(item => workspaceRoot(String(item.workspace_id), "workspace", String(item.title || item.label || baseName(item.path) || item.workspace_id), String(item.path || ""), {
+        is_default_cwd: Boolean(item.is_owned), ...(item.purpose ? { purpose: item.purpose } : {}),
+      }));
+    const residentFolder = workspaceRoot(residentId, "resident_folder", "Resident Folder", residentPath);
+    const lineageFolder = workspaceRoot(lineageId, "lineage_folder", "Lineage Folder", lineagePath);
+    const roots = [residentFolder, lineageFolder, ...workspaces];
+    const defaultWorkspace = workspaces.find(item => item.is_default_cwd) || null;
+    return {
+      resident_id: residentId, lineage_id: lineageId,
+      workspace_id: defaultWorkspace?.workspace_id || "",
+      default_cwd: defaultWorkspace?.path || "", root_path: defaultWorkspace?.path || "",
+      default_workspace: defaultWorkspace, workspaces, resident_folder: residentFolder, lineage_folder: lineageFolder,
+      primary_directory_id: defaultWorkspace?.directory_id || "",
+      roots,
+      entries: roots.map(root => ({
+        directory_id: root.directory_id, path: root.directory_id, rel_path: "", name: root.label, label: root.label,
+        type: "directory", kind: "directory", depth: 0, size: 0, workspace_root: true, root_kind: root.root_kind,
+        is_default_cwd: root.is_default_cwd, is_lineage_workspace: root.is_lineage_workspace, root_path: root.path,
+        children_loaded: false, has_children: true,
+      })),
+      truncated: false, hidden_count: 0, listing_mode: "lazy",
+    };
+  };
+  const workspaceEntry = (directoryId, entry) => ({
+    ...entry, directory_id: directoryId, rel_path: entry.path, path: `${directoryId}/${entry.path}`,
+    label: entry.name, type: entry.kind, depth: 0, mtime: entry.modified_at,
+    children_loaded: false, has_children: entry.kind === "directory",
+  });
+  const workspaceFile = (residentId, directoryId, relPath, result, metadata) => {
+    const kind = String(result.kind || "binary");
+    const contentUrl = String(result.content_url || "");
+    const allows = result.allows || {};
+    const editable = directoryId.startsWith("workspace_") && !metadata && EDITABLE_KINDS.has(kind)
+      && !result.binary && !result.truncated && allows.UpdateWorkspaceFile === true;
+    return {
+      resident_id: residentId, directory_id: directoryId, rel_path: relPath, path: `${directoryId}/${relPath}`,
+      address: fileAddress(directoryId, relPath), kind,
+      entry: { name: result.name, path: relPath, kind, type: kind, size: result.size, mtime: result.modified_at, mtime_ns: result.mtime_ns },
+      ...(metadata ? { meta_only: true } : {
+        binary: Boolean(result.binary), truncated: Boolean(result.truncated), content: String(result.text || ""),
+      }),
+      raw_url: contentUrl, download_url: contentUrl ? `${contentUrl}&download=1` : "",
+      preview_url: String(result.preview_url || ""),
+      // allows carries the server's answer for UpdateWorkspaceFile on this address; editable adds the preview's own limits.
+      editable, allows: { UpdateWorkspaceFile: allows.UpdateWorkspaceFile === true },
+    };
+  };
+
+  function createWorkspaceFiles(execute) {
+    const client = {
+      async workspaces(residentId) {
+        const result = await execute("GetResident", { resident_id: required(residentId, "resident_id") });
+        return workspaceMap({ ...(result?.resident || {}), resident_id: residentId });
+      },
+      async listDirectory(directoryId, relPath = "", { cursor = "" } = {}) {
+        const rootId = required(directoryId, "directory_id");
+        const address = fileAddress(rootId, relPath);
+        const listing = cursor ? await execute("ListResourceFiles", { address, cursor })
+          : await execute("ReadResource", { address });
+        return {
+          directory_id: rootId, path: trimSlashes(relPath) ? `${rootId}/${trimSlashes(relPath)}` : rootId,
+          entries: (listing.entries || []).map(entry => workspaceEntry(rootId, entry)),
+          truncated: Boolean(listing.next_cursor || listing.truncated), hidden_count: Number(listing.hidden_count || 0),
+          next_cursor: listing.next_cursor || "",
+        };
+      },
+      async folder(residentId) {
+        const workspace = await client.workspaces(residentId);
+        const roots = await Promise.all(workspace.roots.map(async root => {
+          try {
+            const listing = await client.listDirectory(root.directory_id);
+            return { ...root, entries: listing.entries, truncated: listing.truncated, hidden_count: listing.hidden_count,
+              next_cursor: listing.next_cursor, children_loaded: true };
+          } catch (_) {
+            // A root whose folder is missing or unreadable stays listed, empty.
+            return { ...root, exists: false, has_children: false, entries: [] };
+          }
+        }));
+        return { ...workspace, roots, entries: roots.flatMap(root => root.entries || []) };
+      },
+      async file({ residentId = "", directoryId, path, metadata = false } = {}) {
+        const rootId = required(directoryId, "directory_id");
+        const relPath = trimSlashes(required(path, "path"));
+        const result = await execute("ReadResource", {
+          address: fileAddress(rootId, relPath),
+          ...(metadata ? { meta_only: true } : { preview: true, max_bytes: FILE_PREVIEW_BYTES }),
+        });
+        return workspaceFile(String(residentId || ""), rootId, relPath, result, metadata);
+      },
+      saveFile(payload = {}) {
+        return execute("UpdateWorkspaceFile", {
+          address: required(payload.address, "address"),
+          content: String(payload.content ?? ""),
+        }, {
+          ...keyed(payload, "workspace-file"),
+          ...(payload.expected_version ? { expectedVersion: payload.expected_version } : {}),
+        });
+      },
+    };
+    return Object.freeze(client);
+  }
+
+  function createClient(options = {}) {
+    const configuredApi = options.api || null;
     const transport = method => {
       const api = configuredApi || window.PortalAPI;
       if (typeof api?.[method] !== "function") {
@@ -242,11 +513,6 @@
       return api;
     };
 
-    const required = (value, name) => {
-      const clean = String(value || "").trim();
-      if (!clean) throw new TypeError(`${name} required`);
-      return clean;
-    };
     // Instructions page with cursor/next_cursor; the conversation views keep calling it next_page_token.
     const pageTokenOf = result => {
       if (!result || typeof result !== "object") return result;
@@ -304,8 +570,6 @@
     const watch = options.watch
       || ((name, args, onBatch, controls) => window.PortalInstructionClient.watch(name, args, onBatch, controls));
     const watchboardRuns = new Map();
-    const newKey = prefix => `${prefix}:${globalThis.PortalUIPrimitives.randomUUID()}`;
-    const keyed = (payload, prefix) => ({ idempotencyKey: String(payload?.idempotency_key || "").trim() || newKey(prefix) });
     const inputArguments = payload => ({
       resident_id: required(payload.resident_id, "resident_id"),
       message: payload.message,
@@ -324,89 +588,10 @@
       const result = await execute("GetResident", { resident_id: residentId });
       return { ...(result?.resident || {}), resident_id: residentId, lineage_id: result?.resident?.lineage_id || lineageId };
     };
-    // A Resident's file roots: its Resident Folder (the Resident's ID), its
-    // Lineage Folder (the Lineage's ID) and its Workspaces. The file <path> of a
-    // root is the address <root ID>/file/<path>, read with ReadResource.
-    const FILE_PREVIEW_BYTES = 2 * 1024 * 1024;
-    const EDITABLE_KINDS = new Set(["markdown", "json", "jsonl", "text"]);
-    const trimSlashes = value => String(value || "").replace(/^\/+|\/+$/g, "");
-    const parentPath = path => {
-      // These are server filesystem paths, including Windows drives and UNC.
-      // Preserve their root; adding a POSIX slash makes C:/... unreadable.
-      const clean = String(path || "").replaceAll("\\", "/").replace(/\/+$/, "");
-      const index = clean.lastIndexOf("/");
-      if (index < 0) return "";
-      if (index === 0) return "/";
-      return index === 2 && /^[a-z]:/i.test(clean) ? clean.slice(0, 3) : clean.slice(0, index);
-    };
-    const baseName = path => trimSlashes(String(path || "").replaceAll("\\", "/")).split("/").pop() || "";
-    const fileAddress = (rootId, relPath = "") => `${rootId}/file${trimSlashes(relPath) ? `/${trimSlashes(relPath)}` : ""}`;
-    const workspaceRoot = (directoryId, rootKind, label, path, extra = {}) => ({
-      directory_id: directoryId, workspace_id: rootKind === "workspace" ? directoryId : "",
-      label, source_label: label, path, root_kind: rootKind,
-      is_default_cwd: false, is_lineage_workspace: rootKind === "lineage_folder",
-      exists: true, is_dir: true, truncated: false, hidden_count: 0, children_loaded: false, has_children: true,
-      ...extra,
-    });
-    const workspaceMap = resident => {
-      const residentId = String(resident.resident_id || "");
-      const lineageId = String(resident.lineage_id || "");
-      const bound = Array.isArray(resident.workspaces) ? resident.workspaces : [];
-      // The owned Workspace is <Lineage Folder>/residents/<Resident ID>/workspace.
-      const residentPath = parentPath(bound.find(item => item.is_owned)?.path);
-      const residentsPath = parentPath(residentPath);
-      const lineagePath = baseName(residentsPath) === "residents" ? parentPath(residentsPath) : "";
-      const workspaces = [...bound]
-        .sort((a, b) => Number(Boolean(b.is_owned)) - Number(Boolean(a.is_owned))
-          || baseName(a.path).localeCompare(baseName(b.path)))
-        .map(item => workspaceRoot(String(item.workspace_id), "workspace", String(item.title || item.label || baseName(item.path) || item.workspace_id), String(item.path || ""), {
-          is_default_cwd: Boolean(item.is_owned), ...(item.purpose ? { purpose: item.purpose } : {}),
-        }));
-      const residentFolder = workspaceRoot(residentId, "resident_folder", "Resident Folder", residentPath);
-      const lineageFolder = workspaceRoot(lineageId, "lineage_folder", "Lineage Folder", lineagePath);
-      const roots = [residentFolder, lineageFolder, ...workspaces];
-      const defaultWorkspace = workspaces.find(item => item.is_default_cwd) || null;
-      return {
-        resident_id: residentId, lineage_id: lineageId,
-        workspace_id: defaultWorkspace?.workspace_id || "",
-        default_cwd: defaultWorkspace?.path || "", root_path: defaultWorkspace?.path || "",
-        default_workspace: defaultWorkspace, workspaces, resident_folder: residentFolder, lineage_folder: lineageFolder,
-        primary_directory_id: defaultWorkspace?.directory_id || "",
-        roots,
-        entries: roots.map(root => ({
-          directory_id: root.directory_id, path: root.directory_id, rel_path: "", name: root.label, label: root.label,
-          type: "directory", kind: "directory", depth: 0, size: 0, workspace_root: true, root_kind: root.root_kind,
-          is_default_cwd: root.is_default_cwd, is_lineage_workspace: root.is_lineage_workspace, root_path: root.path,
-          children_loaded: false, has_children: true,
-        })),
-        truncated: false, hidden_count: 0, listing_mode: "lazy",
-      };
-    };
-    const workspaceEntry = (directoryId, entry) => ({
-      ...entry, directory_id: directoryId, rel_path: entry.path, path: `${directoryId}/${entry.path}`,
-      label: entry.name, type: entry.kind, depth: 0, mtime: entry.modified_at,
-      children_loaded: false, has_children: entry.kind === "directory",
-    });
-    const workspaceFile = (residentId, directoryId, relPath, result, metadata) => {
-      const kind = String(result.kind || "binary");
-      const contentUrl = String(result.content_url || "");
-      const allows = result.allows || {};
-      const editable = directoryId.startsWith("workspace_") && !metadata && EDITABLE_KINDS.has(kind)
-        && !result.binary && !result.truncated && allows.UpdateWorkspaceFile === true;
-      return {
-        resident_id: residentId, directory_id: directoryId, rel_path: relPath, path: `${directoryId}/${relPath}`,
-        address: fileAddress(directoryId, relPath), kind,
-        entry: { name: result.name, path: relPath, kind, type: kind, size: result.size, mtime: result.modified_at, mtime_ns: result.mtime_ns },
-        ...(metadata ? { meta_only: true } : {
-          binary: Boolean(result.binary), truncated: Boolean(result.truncated), content: String(result.text || ""),
-        }),
-        raw_url: contentUrl, download_url: contentUrl ? `${contentUrl}&download=1` : "",
-        preview_url: String(result.preview_url || ""),
-        // allows carries the server's answer for UpdateWorkspaceFile on this address; editable adds the preview's own limits.
-        editable, allows: { UpdateWorkspaceFile: allows.UpdateWorkspaceFile === true },
-      };
-    };
+    const sessionRestartOptions = residentId => get(residentPath("/session-restart-options"), { id: required(residentId, "resident_id") });
     const client = {
+      ...createSessionRestarts(configuredApi, execute, sessionRestartOptions),
+      ...createWorkspaceFiles(execute),
       // A question is answered by number; an approval or elicitation, or a cancel, answers with its action.
       // `action: "status"` reads whether that reply reached the waiting turn.
       respondUserInput(payload = {}) {
@@ -743,134 +928,13 @@
         }
         return residentRecord(residentId, "");
       },
-      sessionRestartOptions(residentId) {
-        return get(residentPath("/session-restart-options"), { id: required(residentId, "resident_id") });
-      },
-      observeSessionRestart(residentId, listener) {
-        const entry = restartEntry(required(residentId, "resident_id"));
-        if (!entry.listeners.size) {
-          window.addEventListener("portal:change", entry.onChange);
-          window.document?.addEventListener("visibilitychange", entry.onVisibility);
-        }
-        entry.listeners.add(listener);
-        notifyRestartListener(entry, listener);
-        if (!window.document?.hidden) entry.refresh();
-        return () => {
-          entry.listeners.delete(listener);
-          if (!entry.listeners.size) {
-            window.removeEventListener("portal:change", entry.onChange);
-            window.document?.removeEventListener("visibilitychange", entry.onVisibility);
-            clearTimeout(entry.timer);
-          }
-        };
-      },
-      refreshSessionRestart(residentId) {
-        return restartEntry(residentId).refresh();
-      },
-      rememberSessionRestart(residentId, receipt) {
-        const entry = restartEntry(residentId);
-        entry.revision += 1;
-        entry.restart = mergeRestart(entry.restart, receipt);
-        entry.pending = null;
-        entry.error = "";
-        entry.lastSyncedAt = Date.now();
-        persistPending(entry);
-        notifyRestart(entry);
-        if (["accepted", "cancelling"].includes(receipt?.status)) entry.refresh();
-      },
-      retrySessionRestart(residentId) {
-        const pending = restartEntry(residentId).pending;
-        if (!pending) throw new Error("没有待确认的迁移请求，请刷新状态");
-        return client.restartSession(pending.payload);
-      },
+      sessionRestartOptions,
       retryResidentInitialization(residentId, options = {}) {
         return execute("RetryResidentInitialization", {
           resident_id: required(residentId, "resident_id"),
           expected_initialization_id: options.expected_initialization_id,
           ...(options.credits_consent ? {credits_consent: options.credits_consent} : {}),
         }, {idempotencyKey: options.idempotency_key});
-      },
-      async restartSession(payload = {}) {
-        const source = payload && typeof payload === "object" ? payload : {};
-        const residentId = source.resident_id;
-        const options = Object.fromEntries([
-          "idempotency_key", "target_provider", "target_account",
-          "model", "reasoning_effort", "collaboration_mode", "service_tier", "permission_preset", "prompt_context", "backend_options", "account_selection",
-        ].filter(name => Object.prototype.hasOwnProperty.call(source, name))
-          .map(name => [name, source[name]]));
-        options.idempotency_key ||= `portal-session-restart:${globalThis.PortalUIPrimitives.randomUUID()}`;
-        const entry = restartEntry(required(residentId, "resident_id"));
-        if (entry.pending && entry.pending.payload.idempotency_key !== options.idempotency_key) {
-          throw new Error("上次迁移的受理结果仍待确认，请先查询或重试同一请求");
-        }
-        entry.revision += 1;
-        entry.pending = {
-          payload: { resident_id: residentId, ...options }, phase: "submitting",
-          submittedAt: entry.pending?.submittedAt || new Date().toISOString(),
-        };
-        entry.error = "";
-        persistPending(entry);
-        notifyRestart(entry);
-        const pendingRequest = entry.pending;
-        try {
-          const receipt = await execute("RestartSession", {
-            resident_id: residentId,
-            ...(options.target_provider ? { provider: options.target_provider } : {}),
-            ...(options.target_account ? { account_id: options.target_account } : {}),
-            ...(options.model ? { model: options.model } : {}),
-            ...(options.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
-            ...Object.fromEntries(["collaboration_mode", "service_tier", "permission_preset", "account_selection"]
-              .filter(key => Object.hasOwn(options, key)).map(key => [key, options[key]])),
-            ...(options.prompt_context ? { prompt_context: options.prompt_context } : {}),
-            ...(options.backend_options ? { backend_options: options.backend_options } : {}),
-          }, { idempotencyKey: options.idempotency_key });
-          client.rememberSessionRestart(residentId, receipt);
-          return receipt;
-        } catch (error) {
-          if (entry.restart?.request_id === options.idempotency_key
-            && ["accepted", "completed"].includes(entry.restart.status)) {
-            client.rememberSessionRestart(residentId, entry.restart);
-            return entry.restart;
-          }
-          const definitive = definitiveRestartError(error);
-          if (!definitive || Number(error.status) === 409) {
-            try {
-              const config = await client.sessionRestartOptions(residentId);
-              entry.restart = mergeRestart(entry.restart, config.restart || null);
-              entry.config = { ...config, restart: entry.restart };
-              if (config.restart?.request_id === options.idempotency_key) {
-                client.rememberSessionRestart(residentId, config.restart);
-                return config.restart;
-              }
-            } catch (_) {}
-          }
-          entry.pending = definitive ? null : { ...pendingRequest, phase: "confirming" };
-          entry.error = definitive ? String(error.message || error) : "受理结果待确认，正在查询；请勿提交其他迁移。";
-          error.restartPending = !definitive;
-          persistPending(entry);
-          notifyRestart(entry);
-          if (!definitive || entry.restart?.status === "accepted") entry.refresh();
-          throw error;
-        }
-      },
-      async cancelSessionRestart(payload = {}) {
-        const source = payload && typeof payload === "object" ? payload : {};
-        const residentId = required(source.resident_id, "resident_id");
-        const restartId = required(source.restart_id, "restart_id");
-        const receipt = await execute("CancelSessionRestart", {
-          resident_id: residentId,
-          restart_id: restartId,
-        }, keyed(source, "portal-session-restart-cancel"));
-        const entry = restartEntry(residentId);
-        entry.revision += 1;
-        entry.restart = mergeRestart(entry.restart, receipt);
-        entry.pending = null;
-        entry.error = "";
-        entry.lastSyncedAt = Date.now();
-        persistPending(entry);
-        notifyRestart(entry);
-        entry.refresh();
-        return receipt;
       },
       async updateWatchboard(action, payload) {
         if (!new Set(["add", "remove"]).has(action)) throw new TypeError("unsupported watchboard action");
@@ -952,54 +1016,6 @@
       resetContext(payload = {}) {
         return execute("ClearContext", { resident_id: required(payload.resident_id, "resident_id") }, keyed(payload, "context-clear"));
       },
-      async workspaces(residentId) {
-        const result = await execute("GetResident", { resident_id: required(residentId, "resident_id") });
-        return workspaceMap({ ...(result?.resident || {}), resident_id: residentId });
-      },
-      async listDirectory(directoryId, relPath = "", { cursor = "" } = {}) {
-        const rootId = required(directoryId, "directory_id");
-        const address = fileAddress(rootId, relPath);
-        const listing = cursor ? await execute("ListResourceFiles", { address, cursor })
-          : await execute("ReadResource", { address });
-        return {
-          directory_id: rootId, path: trimSlashes(relPath) ? `${rootId}/${trimSlashes(relPath)}` : rootId,
-          entries: (listing.entries || []).map(entry => workspaceEntry(rootId, entry)),
-          truncated: Boolean(listing.next_cursor || listing.truncated), hidden_count: Number(listing.hidden_count || 0),
-          next_cursor: listing.next_cursor || "",
-        };
-      },
-      async folder(residentId) {
-        const workspace = await client.workspaces(residentId);
-        const roots = await Promise.all(workspace.roots.map(async root => {
-          try {
-            const listing = await client.listDirectory(root.directory_id);
-            return { ...root, entries: listing.entries, truncated: listing.truncated, hidden_count: listing.hidden_count,
-              next_cursor: listing.next_cursor, children_loaded: true };
-          } catch (_) {
-            // A root whose folder is missing or unreadable stays listed, empty.
-            return { ...root, exists: false, has_children: false, entries: [] };
-          }
-        }));
-        return { ...workspace, roots, entries: roots.flatMap(root => root.entries || []) };
-      },
-      async file({ residentId = "", directoryId, path, metadata = false } = {}) {
-        const rootId = required(directoryId, "directory_id");
-        const relPath = trimSlashes(required(path, "path"));
-        const result = await execute("ReadResource", {
-          address: fileAddress(rootId, relPath),
-          ...(metadata ? { meta_only: true } : { preview: true, max_bytes: FILE_PREVIEW_BYTES }),
-        });
-        return workspaceFile(String(residentId || ""), rootId, relPath, result, metadata);
-      },
-      saveFile(payload = {}) {
-        return execute("UpdateWorkspaceFile", {
-          address: required(payload.address, "address"),
-          content: String(payload.content ?? ""),
-        }, {
-          ...keyed(payload, "workspace-file"),
-          ...(payload.expected_version ? { expectedVersion: payload.expected_version } : {}),
-        });
-      },
       async watchboard(residentId) {
         const response = await get(residentPath("/watchboard"), { id: required(residentId, "resident_id") });
         const board = response.watchboard;
@@ -1071,5 +1087,5 @@
   }
 
   const defaultClient = createClient();
-  window.PortalResidentService = Object.freeze({ ...defaultClient, createClient, withResidentDeletion, acceptDeletedResident, deletionState });
+  return window.PortalResidentService = Object.freeze({ ...defaultClient, createClient, withResidentDeletion, acceptDeletedResident, deletionState });
 })();

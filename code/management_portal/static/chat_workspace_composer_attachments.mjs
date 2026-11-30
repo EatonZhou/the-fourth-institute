@@ -1,3 +1,5 @@
+import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 // @classic PortalChatWorkspaceComposerAttachments
 export default (() => {
   // Chat attachments are uploads (CreateUpload + its data channel); the
@@ -40,11 +42,10 @@ export default (() => {
   // made from files are the Workspace's own: they are released when their
   // attachment goes, and destroyComposerAttachments releases the rest.
   const DEPENDENCIES = Object.freeze([
-    "composerAttachmentTokenOrder", "composerSelectionSnapshot",
-    "createConversationSelectionReference", "currentController", "els", "historyScope",
-    "insertComposerAttachmentRef", "isComposerImeActive", "markComposerUndoAfterSnapshot", "mediaPartPath", "normalizeComposerAttachment",
-    "normalizeComposerAttachments", "options", "pushComposerUndoSnapshot", "removeComposerAttachmentRef",
-    "renderComposerAttachmentTray", "requireImageEditor", "restoreComposerSelection", "saveActiveDraft", "state",
+    "currentController", "els", "historyScope",
+    "insertComposerAttachmentRef", "markComposerUndoAfterSnapshot",
+    "options", "pushComposerUndoSnapshot",
+    "renderComposerAttachmentTray", "requireImageEditor", "saveActiveDraft", "state",
     "syncComposerAttachmentRefs", "updateControls",
   ]);
 
@@ -52,13 +53,18 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceComposerAttachments is missing: ${missing.join(", ")}`);
     const {
-      composerAttachmentTokenOrder, composerSelectionSnapshot,
-      createConversationSelectionReference, currentController, els, historyScope,
-      insertComposerAttachmentRef, isComposerImeActive, markComposerUndoAfterSnapshot, mediaPartPath, normalizeComposerAttachment,
-      normalizeComposerAttachments, options, pushComposerUndoSnapshot, removeComposerAttachmentRef,
-      renderComposerAttachmentTray, requireImageEditor, restoreComposerSelection, saveActiveDraft, state,
+      currentController, els, historyScope,
+      insertComposerAttachmentRef, markComposerUndoAfterSnapshot,
+      options, pushComposerUndoSnapshot,
+      renderComposerAttachmentTray, requireImageEditor, saveActiveDraft, state,
       syncComposerAttachmentRefs, updateControls,
     } = dependencies;
+    const {
+      composerAttachmentTokenOrder, composerSelectionSnapshot, createConversationSelectionReference,
+      isComposerImeActive, normalizeComposerAttachment, normalizeComposerAttachments,
+      removeComposerAttachmentRef, restoreComposerSelection,
+    } = PortalChatWorkspaceComposer;
+    const { mediaPartPath } = PortalChatWorkspaceMessageContent;
 
     const reportAttachmentError = error => {
       if (options.onError) options.onError(error);

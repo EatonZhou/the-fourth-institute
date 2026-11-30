@@ -69,7 +69,7 @@ w.PortalConversationStore = {
   },
 };
 
-const { ResidentReadObserver } = w.PortalChatWorkspaceReadObserver.createReadObserver();
+const { ResidentReadObserver } = w.PortalChatWorkspaceReadObserver;
 let loading = false;
 let readReceipt = () => true;
 const panel = {

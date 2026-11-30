@@ -1,12 +1,16 @@
+import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
+import "./portal_ui_primitives.js";
 // @classic PortalChatWorkspaceComposer
 export default (() => {
   // The message input: its text with the attachment and reference tokens inside
   // it, caret and selection, IME composition, paste and drop, the attachment tray,
   // the slash command and @mention menus, and the content parts a sent input becomes.
   const DEPENDENCIES = Object.freeze([
-    "attachmentKind", "attachmentPreviewUrl", "bindImagePreview", "bindResourceChips",
-    "escapeHtml", "messageAvatarPlaceholderHtml",
+    "bindImagePreview", "bindResourceChips", "messageAvatarPlaceholderHtml",
   ]);
+
+  const { attachmentKind, attachmentPreviewUrl } = PortalChatWorkspaceMessageContent;
+  const escapeHtml = value => window.PortalUIPrimitives.escapeHtml(value);
 
   const COMPOSER_DRAFT_ATTACHMENT_RE = /\[\[portal-(image|file):([^\]]+)\]\]/g;
 
@@ -713,42 +717,152 @@ export default (() => {
     });
   }
 
+  function inputMediaPayload(items) {
+    return normalizeComposerAttachments(items)
+      .filter(item => item.upload_id && !item.uploading && !item.error)
+      .map(item => ({
+        media_type: attachmentKind(item),
+        upload_id: String(item.upload_id),
+        mime_type: String(item.content_type || item.mime || ""),
+        name: String(item.name || (attachmentKind(item) === "image" ? "image" : "attachment")),
+      }));
+  }
+
+  function composerPayloadContentParts(payload = {}) {
+    const parts = Array.isArray(payload.content_parts)
+      ? payload.content_parts.map(part => ({ ...part }))
+      : [
+        { type: "text", text: String(payload.text || payload.plainText || "") },
+        ...inputMediaPayload(payload.attachments).map(media => ({ ...media, type: media.media_type })),
+      ];
+    if (!parts.some(part => part.type === "text" && String(part.text || "").trim())) {
+      const text = mediaOnlyCaption(parts);
+      if (text) parts.unshift({ type: "text", text });
+    }
+    return parts.filter(part => part.type !== "text" || String(part.text || ""));
+  }
+
+  // Read the DOM once into ordered text, attachment and paragraph nodes.
+  // Attachment identity stays structural; token-shaped text remains text.
+  // Only the persisted draft format uses placeholder strings.
+  function readComposerInput(input, items) {
+    const itemMap = new Map(normalizeComposerAttachments(items).map(item => [item.id, item]));
+    const text = value => [{ type: "text", text: value.replace(/\u00a0/g, " ") }];
+    const walk = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return text(node.nodeValue || "");
+      if (node.nodeType !== Node.ELEMENT_NODE) return [];
+      const el = node;
+      if (el.dataset?.mentionValue) return text(el.dataset.mentionValue);
+      const token = el.dataset?.portalComposerAttachmentToken || "";
+      if (token) {
+        const item = itemMap.get(String(token));
+        const kind = attachmentKind(item || { kind: el.dataset?.composerAttachmentKind || "image" });
+        return [{ type: "attachment", token, kind, item }];
+      }
+      if (el.tagName === "BR") return text("\n");
+      const children = Array.from(el.childNodes).flatMap(walk);
+      return el.tagName === "DIV" || el.tagName === "P" ? [{ type: "block", children }] : children;
+    };
+    return Array.from(input?.childNodes || []).flatMap(walk);
+  }
+
+  function projectComposerInput(nodes, mode) {
+    const parts = [];
+    const append = part => {
+      if (!part || (part.type === "text" && !part.text)) return;
+      const previous = parts[parts.length - 1];
+      if (previous?.type === "text" && part.type === "text") previous.text += part.text;
+      else parts.push({ ...part });
+    };
+    const appendText = text => append({ type: "text", text });
+    for (const node of nodes) {
+      if (node.type === "text") append(node);
+      else if (node.type === "block") {
+        const previous = parts[parts.length - 1];
+        if (previous && !(previous.type === "text" && previous.text.endsWith("\n"))) appendText("\n");
+        projectComposerInput(node.children, mode).forEach(append);
+        appendText("\n");
+      } else if (mode === "draft") appendText(composerAttachmentPlaceholder(node.kind, node.token));
+      else if (mode !== "plain" && node.item && !node.item.uploading && !node.item.error) {
+        const reference = composerReferenceText(node.item);
+        const media = mode === "parts" && !reference ? inputMediaPayload([node.item])[0] : null;
+        if (media) append({ ...media, type: media.media_type });
+        else appendText(reference || (node.item.path ? `[${node.kind}: ${node.item.path}]` : ""));
+      }
+    }
+    return parts;
+  }
+
+  function composerInputText(nodes, mode) {
+    const text = projectComposerInput(nodes, mode).map(part => part.text).join("");
+    return mode === "draft" ? text : text.trim();
+  }
+
+  function serializeComposerInput(input, items, options = {}) {
+    return composerInputText(readComposerInput(input, items), options.mode || "final");
+  }
+
+  function serializeComposerContentParts(input, items) {
+    return projectComposerInput(readComposerInput(input, items), "parts");
+  }
+
+  function serializeComposerPayload(input, items) {
+    const nodes = readComposerInput(input, items);
+    return {
+      text: composerInputText(nodes, "final"),
+      plainText: composerInputText(nodes, "plain"),
+      content_parts: projectComposerInput(nodes, "parts"),
+    };
+  }
+
+  function slashCommandQuery(input, attachments = []) {
+    const text = serializeComposerInput(input, attachments, { mode: "plain" });
+    if (!String(text || "").startsWith("/")) return null;
+    if (String(text || "").includes("\n")) return null;
+    if (/\s/.test(String(text || "").slice(1))) return null;
+    return String(text || "").trim().toLowerCase();
+  }
+
+  function slashCommandMatches(input, attachments = [], commands = []) {
+    const query = slashCommandQuery(input, attachments);
+    if (query === null) return [];
+    const normalized = normalizeSlashCommands(commands);
+    const exact = normalized.filter(item => item.command.toLowerCase() === query);
+    const prefix = normalized.filter(item => item.command.toLowerCase().startsWith(query));
+    const title = normalized.filter(item => (
+      query.length > 1
+      && !item.command.toLowerCase().startsWith(query)
+      && item.title.toLowerCase().includes(query.slice(1))
+    ));
+    const merged = [...prefix, ...title];
+    return merged.length ? merged.slice(0, 16) : exact.slice(0, 16);
+  }
+
+  function slashCommandMenuHtml(items, activeIndex = 0) {
+    if (!items.length) return "";
+    return window.PortalI18n.html`<div class="composerSlashCommandMenu" role="listbox" aria-label="Portal 命令">
+    <div class="composerSlashCommandHeader">Portal 命令</div>
+    ${items.map((item, index) => window.PortalI18n.html`<button class="composerSlashCommandItem ${index === activeIndex ? "active" : ""}" type="button" role="option" aria-selected="${index === activeIndex ? "true" : "false"}" data-portal-slash-command="${escapeHtml(item.command)}">
+      <span class="composerSlashCommandName">${escapeHtml(item.command)}</span>
+      <span class="composerSlashCommandBody">
+        <span class="composerSlashCommandTitle">${escapeHtml(item.title)}</span>
+        ${item.description ? window.PortalI18n.html`<span class="composerSlashCommandDescription">${escapeHtml(item.description)}</span>` : ""}
+      </span>
+    </button>`).join("")}
+  </div>`;
+  }
+
   function createComposer(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceComposer is missing: ${missing.join(", ")}`);
     const {
-      attachmentKind, attachmentPreviewUrl, bindImagePreview: bindImages, bindResourceChips, escapeHtml,
+      bindImagePreview: bindImages, bindResourceChips,
       messageAvatarPlaceholderHtml,
     } = dependencies;
     const bindImagePreview = (root, options = {}) => {
       bindImages(root, options);
       window.PortalFileLinks?.bind(root, { source: "chat", onOpen: options.onLinkPreview });
     };
-
-    function inputMediaPayload(items) {
-      return normalizeComposerAttachments(items)
-        .filter(item => item.upload_id && !item.uploading && !item.error)
-        .map(item => ({
-          media_type: attachmentKind(item),
-          upload_id: String(item.upload_id),
-          mime_type: String(item.content_type || item.mime || ""),
-          name: String(item.name || (attachmentKind(item) === "image" ? "image" : "attachment")),
-        }));
-    }
-
-    function composerPayloadContentParts(payload = {}) {
-      const parts = Array.isArray(payload.content_parts)
-        ? payload.content_parts.map(part => ({ ...part }))
-        : [
-          { type: "text", text: String(payload.text || payload.plainText || "") },
-          ...inputMediaPayload(payload.attachments).map(media => ({ ...media, type: media.media_type })),
-        ];
-      if (!parts.some(part => part.type === "text" && String(part.text || "").trim())) {
-        const text = mediaOnlyCaption(parts);
-        if (text) parts.unshift({ type: "text", text });
-      }
-      return parts.filter(part => part.type !== "text" || String(part.text || ""));
-    }
 
     function composerAttachmentRefNode(item, options = {}) {
       const id = String(item?.id || "");
@@ -881,79 +995,6 @@ export default (() => {
       ensureComposerAttachmentRefs(input, items, options);
     }
 
-    // Read the DOM once into ordered text, attachment and paragraph nodes.
-    // Attachment identity stays structural; text that resembles a draft token
-    // is still text. Only the persisted draft format uses placeholder strings.
-    function readComposerInput(input, items) {
-      const itemMap = new Map(normalizeComposerAttachments(items).map(item => [item.id, item]));
-      const text = value => [{ type: "text", text: value.replace(/\u00a0/g, " ") }];
-      const walk = (node) => {
-        if (node.nodeType === Node.TEXT_NODE) return text(node.nodeValue || "");
-        if (node.nodeType !== Node.ELEMENT_NODE) return [];
-        const el = node;
-        if (el.dataset?.mentionValue) return text(el.dataset.mentionValue);
-        const token = el.dataset?.portalComposerAttachmentToken || "";
-        if (token) {
-          const item = itemMap.get(String(token));
-          const kind = attachmentKind(item || { kind: el.dataset?.composerAttachmentKind || "image" });
-          return [{ type: "attachment", token, kind, item }];
-        }
-        if (el.tagName === "BR") return text("\n");
-        const children = Array.from(el.childNodes).flatMap(walk);
-        return el.tagName === "DIV" || el.tagName === "P" ? [{ type: "block", children }] : children;
-      };
-      return Array.from(input?.childNodes || []).flatMap(walk);
-    }
-
-    function projectComposerInput(nodes, mode) {
-      const parts = [];
-      const append = part => {
-        if (!part || (part.type === "text" && !part.text)) return;
-        const previous = parts[parts.length - 1];
-        if (previous?.type === "text" && part.type === "text") previous.text += part.text;
-        else parts.push({ ...part });
-      };
-      const appendText = text => append({ type: "text", text });
-      for (const node of nodes) {
-        if (node.type === "text") append(node);
-        else if (node.type === "block") {
-          const previous = parts[parts.length - 1];
-          if (previous && !(previous.type === "text" && previous.text.endsWith("\n"))) appendText("\n");
-          projectComposerInput(node.children, mode).forEach(append);
-          appendText("\n");
-        } else if (mode === "draft") appendText(composerAttachmentPlaceholder(node.kind, node.token));
-        else if (mode !== "plain" && node.item && !node.item.uploading && !node.item.error) {
-          const reference = composerReferenceText(node.item);
-          const media = mode === "parts" && !reference ? inputMediaPayload([node.item])[0] : null;
-          if (media) append({ ...media, type: media.media_type });
-          else appendText(reference || (node.item.path ? `[${node.kind}: ${node.item.path}]` : ""));
-        }
-      }
-      return parts;
-    }
-
-    function composerInputText(nodes, mode) {
-      const text = projectComposerInput(nodes, mode).map(part => part.text).join("");
-      return mode === "draft" ? text : text.trim();
-    }
-
-    function serializeComposerInput(input, items, options = {}) {
-      return composerInputText(readComposerInput(input, items), options.mode || "final");
-    }
-
-    function serializeComposerContentParts(input, items) {
-      return projectComposerInput(readComposerInput(input, items), "parts");
-    }
-
-    function serializeComposerPayload(input, items) {
-      const nodes = readComposerInput(input, items);
-      return {
-        text: composerInputText(nodes, "final"),
-        plainText: composerInputText(nodes, "plain"),
-        content_parts: projectComposerInput(nodes, "parts"),
-      };
-    }
-
     function composerAttachmentSummary(item, kind) {
       const extension = String(item?.name || "").match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase();
       const type = extension || window.PortalI18n.t(kind === "file" ? "文件" : "图片");
@@ -994,43 +1035,6 @@ export default (() => {
       };
       tray.innerHTML = attachments.map(chipHtml).join("");
       bindImagePreview(tray, options);
-    }
-
-    function slashCommandQuery(input, attachments = []) {
-      const text = serializeComposerInput(input, attachments, { mode: "plain" });
-      if (!String(text || "").startsWith("/")) return null;
-      if (String(text || "").includes("\n")) return null;
-      if (/\s/.test(String(text || "").slice(1))) return null;
-      return String(text || "").trim().toLowerCase();
-    }
-
-    function slashCommandMatches(input, attachments = [], commands = []) {
-      const query = slashCommandQuery(input, attachments);
-      if (query === null) return [];
-      const normalized = normalizeSlashCommands(commands);
-      const exact = normalized.filter(item => item.command.toLowerCase() === query);
-      const prefix = normalized.filter(item => item.command.toLowerCase().startsWith(query));
-      const title = normalized.filter(item => (
-        query.length > 1
-        && !item.command.toLowerCase().startsWith(query)
-        && item.title.toLowerCase().includes(query.slice(1))
-      ));
-      const merged = [...prefix, ...title];
-      return merged.length ? merged.slice(0, 16) : exact.slice(0, 16);
-    }
-
-    function slashCommandMenuHtml(items, activeIndex = 0) {
-      if (!items.length) return "";
-      return window.PortalI18n.html`<div class="composerSlashCommandMenu" role="listbox" aria-label="Portal 命令">
-      <div class="composerSlashCommandHeader">Portal 命令</div>
-      ${items.map((item, index) => window.PortalI18n.html`<button class="composerSlashCommandItem ${index === activeIndex ? "active" : ""}" type="button" role="option" aria-selected="${index === activeIndex ? "true" : "false"}" data-portal-slash-command="${escapeHtml(item.command)}">
-        <span class="composerSlashCommandName">${escapeHtml(item.command)}</span>
-        <span class="composerSlashCommandBody">
-          <span class="composerSlashCommandTitle">${escapeHtml(item.title)}</span>
-          ${item.description ? window.PortalI18n.html`<span class="composerSlashCommandDescription">${escapeHtml(item.description)}</span>` : ""}
-        </span>
-      </button>`).join("")}
-    </div>`;
     }
 
     // Items: {value, title, label, description, group, user_id, disabled, disabled_reason}.
@@ -1115,6 +1119,8 @@ export default (() => {
 
   return Object.freeze({
     createComposer, dependencies: DEPENDENCIES, COMPOSER_DRAFT_ATTACHMENT_RE,
+    inputMediaPayload, composerPayloadContentParts, serializeComposerInput, serializeComposerContentParts,
+    serializeComposerPayload, slashCommandMatches, slashCommandMenuHtml,
     normalizeComposerAttachment, normalizeComposerAttachments,
     createConversationSelectionReference, mediaOnlyCaption, composerPreviewReference,
     composerAttachmentPlaceholder, composerAttachmentTokenOrder, removeComposerAttachmentRef,

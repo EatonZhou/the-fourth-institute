@@ -1,4 +1,8 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalChatWorkspaceComposer = window.PortalChatWorkspaceComposer;
+  const PortalChatWorkspaceRefs = window.PortalChatWorkspaceRefs;
+
 window.PortalChatWorkspaceComposerDrafts ??= (() => {
   // One Workspace's drafts: the message being written, saved per conversation
   // (decision_f560803947c6). An edit is saved after a pause, and at once when
@@ -11,17 +15,19 @@ window.PortalChatWorkspaceComposerDrafts ??= (() => {
   // (restoringDraft); destroyComposerDrafts writes the last edit and stops
   // listening to the page.
   const DEPENDENCIES = Object.freeze([
-    "composerSelectionSnapshot", "createDraftStore", "els", "id", "normalizeWorkspaceDraft", "options",
-    "persistedDraftAttachments", "refsPayload", "serializeComposerInput", "state", "workspaceDraftHasContent", "draftQuote",
+    "createDraftStore", "els", "id", "normalizeWorkspaceDraft", "options",
+    "persistedDraftAttachments", "state", "workspaceDraftHasContent", "draftQuote",
   ]);
 
   function createComposerDrafts(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceComposerDrafts is missing: ${missing.join(", ")}`);
     const {
-      composerSelectionSnapshot, createDraftStore, els, id, normalizeWorkspaceDraft, options,
-      persistedDraftAttachments, refsPayload, serializeComposerInput, state, workspaceDraftHasContent, draftQuote,
+      createDraftStore, els, id, normalizeWorkspaceDraft, options,
+      persistedDraftAttachments, state, workspaceDraftHasContent, draftQuote,
     } = dependencies;
+    const { composerSelectionSnapshot, serializeComposerInput } = PortalChatWorkspaceComposer;
+    const { refsPayload } = PortalChatWorkspaceRefs;
 
     const draftStore = options.draftStore || createDraftStore({
       namespace: String(options.draftNamespace || id),
@@ -157,4 +163,5 @@ window.PortalChatWorkspaceComposerDrafts ??= (() => {
   }
 
   return Object.freeze({ createComposerDrafts, dependencies: DEPENDENCIES });
+})();
 })();
