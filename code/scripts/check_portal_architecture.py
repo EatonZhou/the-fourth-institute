@@ -271,10 +271,10 @@ def module_name(path):
 
 
 def top_level_imports(source, path, *, include_deferred=False):
-    """``(line, module)`` for each import a module runs when it is itself imported.
+    """Yield import line numbers and candidate module names.
 
-    Imports inside functions run on first use and are how core reaches an
-    optional feature; ``from a import b`` yields both ``a`` and ``a.b``.
+    Include function bodies when requested. ``from a import b`` yields both
+    ``a`` and ``a.b`` so consumers can resolve them against the source tree.
     """
     name = module_name(path)
     package = name if path.endswith('__init__.py') else name.rpartition('.')[0]
@@ -298,6 +298,41 @@ def top_level_imports(source, path, *, include_deferred=False):
 
     visit(ast.parse(source).body)
     return found
+
+
+def directory_import_layers(paths, layers):
+    """Assign Python modules and namespace packages to their on-disk layers."""
+    owned = {}
+    for path in paths:
+        parts = path.split('/')
+        if parts[0] == 'management_common':
+            layer = parts[0]
+        elif parts[0] == 'management_portal' and len(parts) >= 3:
+            layer = parts[1]
+        else:
+            continue
+        if layer not in layers:
+            continue
+        owned[module_name(path)] = layer
+        first_package = 1 if layer == 'management_common' else 2
+        for depth in range(first_package, len(parts)):
+            owned['.'.join(parts[:depth])] = layer
+    return owned
+
+
+def upward_imports(module, sites, owners, ranks):
+    source_layer = owners.get(module)
+    if source_layer is None:
+        return
+    imports_by_line = defaultdict(set)
+    for line, target in sites:
+        target_layer = owners.get(target)
+        if target_layer is not None and ranks[source_layer] > ranks[target_layer]:
+            imports_by_line[line].add(target)
+    for line, targets in sorted(imports_by_line.items()):
+        for target in sorted(targets):
+            if not any(other.startswith(target + '.') for other in targets):
+                yield line, target
 
 
 def import_cycles(graph):
@@ -333,16 +368,19 @@ def import_cycles(graph):
 
 
 def layering_report(repo, mapping):
-    """Observe deferred imports and current layer violations without enforcing them."""
+    """Report import edges, cycles and the scanned source inventory."""
     features, declared_requires, _ = feature_inventory(repo, mapping, repo.product_files())
     requires = declared_requires if declared_requires is not None else {
         item["id"]: set(item.get("requires", ())) for item in mapping.get("features", ())
     }
+    directory_layers = (mapping.get('reorganization') or {}).get('layers', ())
+    ranks = {name: index for index, name in enumerate(directory_layers)}
     layers = {name: index for index, name in enumerate(mapping.get("view", {}).get("layers", ()))}
     owners = [(pattern, layers[item["layer"]]) for item in mapping.get("modules", ())
               if item.get("layer") in layers for pattern in item.get("code_paths", ())]
     source_mode, paths = repo.layering_sources()
     sources = {module_name(path): path for path in paths}
+    directory_owners = directory_import_layers(paths, ranks)
     scanned = []
     feature_by_module = {module: next((key for key, patterns in features.items()
                                        if any(fnmatchcase(module, pattern) for pattern in patterns)), None)
@@ -354,13 +392,19 @@ def layering_report(repo, mapping):
     for module, path in sources.items():
         data = repo.read_source_bytes(path)
         scanned.append({"path": path, "sha256": hashlib.sha256(data).hexdigest()})
-        for line, target in sorted(set(top_level_imports(data, path, include_deferred=True))):
+        sites = top_level_imports(data, path, include_deferred=True)
+        if directory_layers:
+            report["upward"].extend(
+                {"source": path, "line": line, "target": target}
+                for line, target in upward_imports(module, sites, directory_owners, ranks)
+            )
+        for line, target in sorted(set(sites)):
             if target not in sources or target == module:
                 continue
             graph[module].add(target)
             edge = {"source": path, "line": line, "target": target}
             origin, destination = layer_by_module[module], layer_by_module[target]
-            if origin is not None and destination is not None and origin > destination:
+            if not directory_layers and origin is not None and destination is not None and origin > destination:
                 report["upward"].append(edge)
             origin_feature, target_feature = feature_by_module[module], feature_by_module[target]
             if not origin_feature and target_feature:
@@ -373,20 +417,31 @@ def layering_report(repo, mapping):
     return report
 
 
-def feature_import_findings(repo, features, requires, files):
-    """Find direct imports across feature boundaries, including deferred imports in C."""
+def product_import_findings(repo, features, requires, files, *, directory_layers=()):
+    """Check directory layer order and optional feature dependency contracts."""
     known_modules = {module_name(path) for path in files if path.endswith('.py')}
     known_modules.update(f'management_portal.features.{key}' for key in features)
-    for path in sorted(files):
-        if not path.endswith('.py') or not path.startswith(CORE_PACKAGES):
-            continue
-        origin = feature_owner(module_name(path), features)
-        if origin and requires is None:
+    ranks = {name: index for index, name in enumerate(directory_layers)}
+    paths = sorted(path for path in files if path.endswith('.py') and path.startswith(CORE_PACKAGES))
+    owners = directory_import_layers(paths, ranks)
+    for path in paths:
+        module = module_name(path)
+        origin = feature_owner(module, features)
+        check_features = features and (not origin or requires is not None)
+        if not check_features and module not in owners:
             continue
         try:
-            sites = top_level_imports(repo.read(path), path, include_deferred=requires is not None)
+            sites = top_level_imports(repo.read(path), path,
+                                      include_deferred=bool(directory_layers) or requires is not None)
         except SyntaxError as error:
-            yield 'feature.source_invalid', path, {'line': error.lineno, 'error': error.msg}
+            code = 'feature.source_invalid' if check_features else 'import.source_invalid'
+            yield code, path, {'line': error.lineno, 'error': error.msg}
+            continue
+        for line, target in upward_imports(module, sites, owners, ranks):
+            yield 'import.upward', path, {
+                'line': line, 'target': target, 'source_layer': owners[module], 'target_layer': owners[target],
+            }
+        if not check_features:
             continue
         found = {}
         for line, name in sites:
@@ -413,7 +468,7 @@ def feature_imports(repo):
     files = repo.product_files()
     features, requires, _ = feature_inventory(repo, mapping or {}, files)
     return [(path, item['line'], item['feature'], item['module'])
-            for code, path, item in feature_import_findings(repo, features, requires, files)
+            for code, path, item in product_import_findings(repo, features, requires, files)
             if code == 'feature.core_import']
 
 
@@ -854,8 +909,10 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
     core_areas, core_findings = core_registry(repo, feature_files, features) if requires is not None else (set(), [])
     for code, subject, details in (*feature_findings, *core_findings):
         note(code, subject, **details)
-    if features:
-        for code, subject, details in feature_import_findings(repo, features, requires, feature_files):
+    directory_layers = (mapping.get('reorganization') or {}).get('layers', ())
+    if features or directory_layers:
+        for code, subject, details in product_import_findings(
+                repo, features, requires, feature_files, directory_layers=directory_layers):
             note(code, subject, **details)
     for code, feature, details in feature_mapping(
             repo, mapping, by_id, inventory=inventory, files=feature_files, core_areas=core_areas):

@@ -33,13 +33,13 @@ def test_observe_architecture_layering(record_property):
 def test_moved_path_scan_detects_dotted_and_filesystem_references(tmp_path):
     """路径扫描器覆盖 Python、配置和 systemd 文本，并识别命名边界。"""
     mapping = tmp_path / "mapping.txt"
-    mapping.write_text('management_portal/features/registry.py -> management_portal/core/features.py\n')
+    mapping.write_text('management_portal/example_source.py -> management_portal/example/moved.py\n')
     sources = {
         "consumer.py": (
-            "import management_portal.features.registry\npatch('management_portal.features.registry.FEATURES')\nimport_module('management_portal.features.registry')\nload('management_portal.features.registry:FEATURES')\nimport management_portal.portal_features_extra\nfrom management_portal import portal_features\n"
+            "import management_portal.example_source\npatch('management_portal.example_source.FEATURES')\nimport_module('management_portal.example_source')\nload('management_portal.example_source:FEATURES')\nimport management_portal.example_source_extra\nfrom management_portal import example_source\n"
         ),
-        "modules.yaml": 'code_paths: ["management_portal/features/registry.py"]\n',
-        "launcher.service": "ExecStart=/code/management_portal/portal_features.py\n",
+        "modules.yaml": 'code_paths: ["management_portal/example_source.py"]\n',
+        "launcher.service": "ExecStart=/code/management_portal/example_source.py\n",
     }
     for name, content in sources.items():
         (tmp_path / name).write_text(content)

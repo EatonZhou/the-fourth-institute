@@ -10,7 +10,7 @@ from pathlib import Path
 
 def generate():
     here = Path(__file__).resolve().parent
-    tree = ast.parse((here.parent / 'paper_translation_service.py').read_text())
+    tree = ast.parse((here.parent / 'translation_service.py').read_text())
     matches = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Compare) or len(node.ops) != 1 or not isinstance(node.ops[0], ast.NotIn):

@@ -635,6 +635,58 @@ def write_feature(root, key, *, requires=(), contributions=None, store_source=''
     return path
 
 
+def test_default_audit_checks_directory_layers_in_top_level_and_deferred_imports(tmp_path, monkeypatch, capsys):
+    mapping = {
+        'modules': [],
+        'view': {'layers': ['service', 'entry']},
+        'reorganization': {'layers': ['web', 'resources', 'management_common']},
+    }
+    source = 'management_portal/resources/reader.py'
+    files = {
+        'architecture/modules.yaml': json.dumps(mapping),
+        'architecture/evolution.yaml': '{"plans": []}',
+        'SPEC.md': '',
+        'IMPROVE.md': '',
+        source: (
+            'from management_portal.web import endpoint\n'
+            'from management_common import clock\n'
+            'def deferred():\n'
+            '    from ..web import endpoint\n'
+            '    from management_portal import web\n'
+            '    from . import sibling\n'
+        ),
+        'management_portal/resources/sibling.py': '',
+        'management_portal/web/endpoint.py': 'from management_portal.resources import reader\n',
+        'management_common/clock.py': '',
+    }
+    for relative, content in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def call(name, _arguments):
+        assert name == 'ListInstructions'
+        return {'instructions': []}
+
+    monkeypatch.setattr(check, 'isa_client', lambda _resident_id: call)
+    output = tmp_path / 'audit'
+    assert check.main(['--repo-root', str(tmp_path), '--output-dir', str(output)]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary['has_deviations'] and not summary['audit_failed']
+    assert summary['by_code'] == {'import.upward': 3}
+    report = json.loads((output / 'architecture-audit.json').read_text())
+    sites = {(1, 'management_portal.web.endpoint'), (4, 'management_portal.web.endpoint'),
+             (5, 'management_portal.web')}
+    assert report['findings'] == [
+        {'code': 'import.upward', 'subject': source, 'line': line, 'target': target,
+         'source_layer': 'resources', 'target_layer': 'web'}
+        for line, target in sorted(sites)
+    ]
+    assert check.layering_report(check.Repository(tmp_path), mapping)['upward'] == [
+        {'source': source, 'line': line, 'target': target} for line, target in sorted(sites)
+    ]
+
+
 def test_package_feature_audit_uses_real_owners_and_reports_boundary_failures(tmp_path):
     repo, mapping, docs = fixture(tmp_path)
     paper = write_feature(tmp_path, 'paper', requires=('wall', 'missing'), contributions={
