@@ -484,3 +484,141 @@ def test_existing_configuration_migrates_to_current_content_without_changing_run
     assert 'revision' not in updated
     assert len(store.list_configs()) == 1
     assert store.get_run(run['run_id'])['snapshot']['notes'] == 'saved'
+
+
+from tests.support.lineage_primitives_test_support import primitive_store  # noqa: E402, F401
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["current", "legacy"])
+def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store, tmp_path, monkeypatch, legacy):
+    """Restore the default archive into a separate empty target, then run the offline guard installer."""
+    import os
+    from uuid import uuid4
+
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    from management_common.directory import dependencies
+    from management_common.portal.database import _database_schema, portal_database
+    from management_portal.distribution import archive_sql
+    from management_portal.distribution.database import read_snapshot
+    from management_portal.society_service.lineage import lifecycle
+    from scripts import tfi_release_install as installer
+    from scripts.tfi_release_initialization import initialize_directory_dependencies
+    from tests.support.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B, _worker
+    from tests.support.runtime_configuration_support import configured_runtime
+
+    source_dsn = configuration().database_url
+    source_directory = _database_schema("directory_lifecycle")
+    assert source_directory != "directory_lifecycle"
+    selected = lifecycle.create_lineage({'title': 'Chosen', 'nodes': [_worker(WORK_A)], 'edges': []}, ACTOR)['lineage_id']
+    sibling = lifecycle.create_lineage({'title': 'Omitted', 'nodes': [_worker(WORK_B)], 'edges': []}, ACTOR)['lineage_id']
+    directory = portal_database(schema="directory_lifecycle")
+    with directory.transaction() as connection:
+        dependencies.prepare_write(connection)
+        connection.execute("INSERT INTO path_reservations(operation_id,location,purpose) VALUES "
+                           "('private-source-claim','/private-source-only','cleanup')")
+
+    with read_snapshot() as source:
+        rows = source.definition_rows({selected})
+        workspace_ids = {row['owned_workspace_id'] for row in rows['lineage', 'residents']}
+        rows['workspace', 'workspaces'] = source.rows('workspace', 'workspaces', predicates={'workspace_id': workspace_ids})
+        source.prepare_references(rows, [])
+        if legacy:
+            # Pre-fix pg_dump behavior with the actual source trigger catalog.
+            with monkeypatch.context() as patch:
+                patch.setattr(archive_sql, 'rebuilt_trigger_oids', lambda *_: set())
+                patch.setattr('management_portal.distribution.database._archive_pre_data', lambda text: text)
+                archive = source.dump(rows)
+        else:
+            archive = source.dump(rows)
+    assert selected in archive and sibling not in archive and WORK_B not in archive
+    assert 'private-source-claim' not in archive and 'private-source-only' not in archive
+    assert 'CREATE SCHEMA directory_lifecycle;' not in archive
+    assert ('CREATE TRIGGER directory_writer_fence' in archive) is legacy
+    assert ('CREATE TRIGGER directory_dependency_guard' in archive) is legacy
+    assert 'CREATE TRIGGER workspace_binding_active_v2' in archive
+
+    seed = tmp_path / 'seed.sql'
+    seed.write_text(archive, encoding='utf-8')
+    target_sql = tmp_path / 'target.sql'
+    installer.materialize_database_sql(tmp_path, {'database': {'path': 'seed.sql'}}, target_sql)
+    assert seed.read_text(encoding='utf-8') == archive
+    prepared = target_sql.read_text(encoding='utf-8')
+    assert source_directory not in prepared
+    assert 'CREATE TRIGGER directory_writer_fence' not in prepared
+    assert 'CREATE TRIGGER directory_dependency_guard' not in prepared
+
+    name = 'archive_restore_' + uuid4().hex
+    endpoint = conninfo_to_dict(source_dsn)
+    target_dsn = make_conninfo(source_dsn, dbname=name)
+    postgres_bin = Path(os.environ['PORTAL_TEST_POSTGRES_BIN'])
+    monkeypatch.setattr(installer, 'DATABASE_NAME', name)
+    monkeypatch.setattr(installer, 'postgres_environment', lambda _: dict(os.environ))
+    monkeypatch.setattr(installer, 'database_command', lambda _, tool, *args: [
+        str(postgres_bin / installer.native_tool(tool)), '-h', endpoint['host'], '-p', endpoint['port'],
+        '-U', endpoint['user'], *args,
+    ])
+    instance = SimpleNamespace(directory=lambda _: tmp_path)
+    with psycopg.connect(source_dsn, autocommit=True) as admin:
+        def drop_target():
+            admin.execute(sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)))
+
+        try:
+            if legacy:
+                with pytest.raises(RuntimeError, match='psql exited'):
+                    installer.import_database(instance, seed)
+                error = (tmp_path / 'command-error.log').read_text(encoding='utf-8')
+                assert source_directory in error and 'does not exist' in error
+                print('Original restore failure:', error.splitlines()[-1])
+                with psycopg.connect(target_dsn) as target:
+                    assert target.execute("SELECT to_regnamespace('lineage')").fetchone() == (None,)
+                drop_target()
+            installer.import_database(instance, target_sql)
+            with configured_runtime(database_url=target_dsn, database_namespace=''):
+                with psycopg.connect(target_dsn, autocommit=True) as target:
+                    assert target.execute("SELECT to_regnamespace('directory_lifecycle')").fetchone() == (None,)
+                    with target.transaction():
+                        assert initialize_directory_dependencies(target)['entries'] > 0
+                    assert target.execute("SELECT ready FROM directory_lifecycle.directory_dependency_state").fetchone()[0]
+                    assert target.execute("SELECT count(*) FROM directory_lifecycle.path_reservations").fetchone()[0] == 0
+                    assert target.execute('SELECT lineage_id FROM lineage.lineages').fetchall()[0][0] == selected
+                    assert target.execute('SELECT resident_id FROM lineage.residents').fetchall()[0][0] == WORK_A
+                    assert target.execute("""
+                        SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+                        WHERE p.pronamespace='directory_lifecycle'::regnamespace AND NOT t.tgisinternal
+                        AND t.tgname IN ('directory_writer_fence','directory_dependency_guard')
+                    """).fetchone()[0] >= 5
+                    for statement in ("UPDATE lineage.lineages SET project_id='invalid-raw-write'",
+                                      "UPDATE workspace.workspaces SET path='/invalid-raw-write'"):
+                        with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):
+                            target.execute(statement)
+                    functions = target.execute("""
+                        SELECT prosrc FROM pg_proc WHERE pronamespace='lineage'::regnamespace
+                        AND proname IN ('workspace_binding_active_v2','workspace_binding_move_v3')
+                    """).fetchall()
+                    assert len(functions) == 2
+                    assert all('"directory_lifecycle".cleanup:paths' in row[0] for row in functions)
+                with psycopg.connect(target_dsn) as blocker, psycopg.connect(target_dsn) as writer:
+                    blocker.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                                    ('"directory_lifecycle".cleanup:paths',))
+                    with pytest.raises(psycopg.errors.SerializationFailure, match='Concurrent Workspace binding decision'):
+                        writer.execute("""
+                            INSERT INTO lineage.resident_workspace_bindings
+                            SELECT resident_id, owned_workspace_id, 'fixture' FROM lineage.residents
+                        """)
+                    writer.rollback()
+        finally:
+            drop_target()
+
+
+def test_legacy_archive_repair_only_materializes_top_level_owner_trigger_ddl():
+    from management_portal.distribution.archive_sql import portable_restore_sql
+
+    legacy = ('CREATE TRIGGER directory_writer_fence AFTER INSERT ON lineage.lineages FOR EACH ROW '
+              'EXECUTE FUNCTION "source_directory_lifecycle".fence_lineages();')
+    data = f"INSERT INTO payload VALUES ('kept'' text\n{legacy}\n');\n"
+    function = f"CREATE FUNCTION other() RETURNS text AS $body$\n{legacy}\n$body$ LANGUAGE sql;\n"
+    unrelated = legacy.replace("lineage.lineages", "workspace.workspaces") + '\n'
+    assert portable_restore_sql(data + function + unrelated + legacy + '\n') == data + function + unrelated + '\n'

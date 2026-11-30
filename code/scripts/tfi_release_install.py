@@ -402,6 +402,15 @@ def initialize_database(instance):
                 instance=instance, env=postgres_environment(instance))
 
 
+def materialize_database_sql(bundle, manifest, target):
+    """Materialize an already verified seed without modifying archive bytes."""
+    from management_portal.distribution.archive_sql import portable_restore_sql
+
+    source = engineering_path(bundle, manifest["database"]["path"]).read_text(encoding="utf-8")
+    target.write_text(map_directories(portable_restore_sql(source),
+                                      directory_replacements(manifest, SOURCE_ROOT)), encoding="utf-8")
+
+
 def import_database(instance, sql):
     environment = postgres_environment(instance)
     run_checked(database_command(instance, "createdb", DATABASE_NAME), instance=instance, env=environment)
@@ -620,8 +629,7 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
         instance_services.controller(instance).start(instance_services.unit_name(instance, "postgres"))
         instance_services.wait_database(instance)
         sql = instance.directory("runtime") / "distribution.sql"
-        sql.write_text(map_directories(engineering_path(bundle, manifest["database"]["path"]).read_text(encoding="utf-8"),
-                                       directory_replacements(manifest, SOURCE_ROOT)), encoding="utf-8")
+        materialize_database_sql(bundle, manifest, sql)
         report("正在导入示例实例数据")
         import_database(instance, sql)
         sql.unlink()

@@ -26,6 +26,7 @@ from psycopg.types.json import Jsonb
 from management_common.portal.database import _database_schema, portal_database_url
 from management_portal.resources.config import resource_database_schema
 from management_portal.society_service.lineage.release_snapshot import STRUCTURE_COLUMNS, read_structure_rows
+from . import archive_sql
 from .sanitize import scrub
 
 SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article", "portal_notice")
@@ -430,6 +431,9 @@ class DatabaseSnapshot:
                 "WHERE objsubid = 0 AND description = 'tfi:transient-maintenance'"
             )
         }
+        transient.update(archive_sql.rebuilt_trigger_oids(
+            self.connection, self.schemas, _database_schema("directory_lifecycle"),
+        ))
         restore = Path(binary).with_name("pg_restore.exe" if os.name == "nt" else "pg_restore")
 
         def output(argv):
@@ -483,7 +487,7 @@ class DatabaseSnapshot:
         for row in selected.get(("agent", "segments"), []):
             if row.get("content_ref") in payload_hashes:
                 row["content_sha256"] = payload_hashes[row["content_ref"]]
-        pieces = [ddl["pre-data"]]
+        pieces = [_archive_pre_data(ddl["pre-data"])]
         pieces.append("CREATE SCHEMA distribution_history; CREATE TABLE distribution_history.records(sequence BIGINT PRIMARY KEY,source_schema TEXT NOT NULL,source_table TEXT NOT NULL,original_row JSONB NOT NULL);")
         for sequence, item in enumerate(frozen_history, 1):
             historical = json.loads(json.dumps(scrub(item["row"], mappings=mappings, source_usernames=source_usernames), default=str))
@@ -528,6 +532,14 @@ class DatabaseSnapshot:
             if logical != actual:
                 result = re.sub(r"\b" + re.escape(actual) + r"\b", logical, result)
         return result
+
+
+def _archive_pre_data(ddl):
+    # Rebase the target-local Workspace fence advisory key in generated DDL.
+    return ddl.replace(
+        f'"{_database_schema("directory_lifecycle")}".cleanup:paths',
+        '"directory_lifecycle".cleanup:paths',
+    )
 
 
 @contextmanager
