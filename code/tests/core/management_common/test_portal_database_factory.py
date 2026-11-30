@@ -112,6 +112,9 @@ def test_read_worker_reuses_one_bounded_pool_across_domains(monkeypatch):
     configure_runtime(postgres_pool_max_idle_seconds=float('1'))
     databases = [portal_database(schema=f"projection_idle_{i}") for i in range(5)]
     try:
+        for database in databases:
+            with database.install_schema():
+                pass
         pids = set()
         for database in databases:
             with database.read() as connection:

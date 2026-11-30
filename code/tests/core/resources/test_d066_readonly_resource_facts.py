@@ -7,6 +7,7 @@ import secrets
 from unittest.mock import Mock
 
 import pytest
+from psycopg import sql
 
 from management_common.portal.database import portal_database
 from management_portal.resources import project_registry; from management_portal.workbench.integration import resource_index_backend; from management_portal.society_service.shared import resource_index_store
@@ -27,9 +28,11 @@ def install_registry(db, documents=()):
         for statement in registry_store._DDL:
             conn.execute(statement)
         conn.execute('INSERT INTO registry_meta VALUES (%s,%s)', ('schema', registry_store.SCHEMA_VERSION))
+        registry_store.initialize_current_owner_tables(conn, db.schema)
         for collection, identifier, document in documents:
             conn.execute('INSERT INTO registry_collections VALUES (%s,7) ON CONFLICT DO NOTHING', (collection,))
-            conn.execute('INSERT INTO registry_documents VALUES (%s,%s,7,%s)',
+            table = sql.Identifier(registry_store.collection_table(collection))
+            conn.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s,7,%s)').format(table),
                          (collection, identifier, json.dumps(document)))
 
 
@@ -162,14 +165,14 @@ def test_old_incompatible_columns_fail_without_upgrade(database, monkeypatch, ta
     monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
     if target == 'registry':
         install_registry(database)
-        table, column = 'registry_documents', 'document_json'
+        table, column, relation = 'current_resource_documents', 'document_json', 'VIEW'
         read = lambda: store.readonly_snapshot('resident')
     else:
         install_index(database)
-        table, column = 'resource_index_records', 'record_json'
+        table, column, relation = 'resource_index_records', 'record_json', 'TABLE'
         read = resource_index_store.IndexStore.readonly_authorization_snapshot
     with database.connect() as conn:
-        conn.execute(f'ALTER TABLE {table} RENAME COLUMN {column} TO legacy_payload')
+        conn.execute(f'ALTER {relation} {table} RENAME COLUMN {column} TO legacy_payload')
     with pytest.raises(psycopg.errors.UndefinedColumn):
         read()
     with database.readonly_snapshot() as conn:
@@ -187,12 +190,13 @@ def test_format_labels_do_not_gate_or_rewrite_persisted_facts(database, monkeypa
     monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
     monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
     if target == 'project':
-        document = {'projects': [{'id': 'Alpha'}]}
+        project = {'id': 'Alpha', 'directory': {'owner_id': 'Alpha'}}
+        document = {'projects': [project]}
         if label is not None:
             document['schema_version'] = label
         install_registry(database, [(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)])
         read = project_registry.projects_readonly
-        expected = [{'id': 'Alpha'}]
+        expected = [project]
         sql = 'SELECT document_json FROM registry_documents'
     else:
         if target == 'registry':
@@ -223,7 +227,7 @@ def test_registry_preview_ignores_ambient_uncommitted_writer(database):
     store = registry_store.RegistryStore()
     store.database = database
     with database.transaction() as conn:
-        conn.execute("UPDATE registry_documents SET document_json=%s", (json.dumps({'value': 'pending'}),))
+        conn.execute("UPDATE discovery_descriptors SET document_json=%s", (json.dumps({'value': 'pending'}),))
         conn.execute('UPDATE registry_collections SET revision=8')
         assert store.readonly_snapshot('resident') == (7, {'resident_0123456789ab': {'value': 'committed'}})
     assert store.readonly_snapshot('resident') == (8, {'resident_0123456789ab': {'value': 'pending'}})
@@ -235,9 +239,11 @@ def test_format_label_removal_keeps_content_validation(database, monkeypatch, co
     store.database = database
     monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
     if corruption == 'registry_object':
-        install_registry(database, [('resident', 'resident_0123456789ab', [])])
+        # Typed collections reject arrays on write. An untyped registry row
+        # can still expose an invalid payload to the shared reader.
+        install_registry(database, [('test_untyped', 'fixture', [])])
         with pytest.raises(RuntimeError, match='must be an object'):
-            store.readonly_snapshot('resident')
+            store.readonly_snapshot('test_untyped')
     else:
         record = {'resource_id': 'article_0123456789ab', 'resource_type': 'article', 'title': 'Paper',
                   'source': {'adapter': 'article'}, 'attributes': {'project_ids': [], 'relations': []}}

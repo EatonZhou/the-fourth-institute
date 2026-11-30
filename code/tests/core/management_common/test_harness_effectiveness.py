@@ -3,7 +3,7 @@
 :module: execution.harness
 """
 from tests.support.harness_effectiveness_test_support import _decision
-from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from tests.support.runtime_configuration_support import configured_runtime, configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 import asyncio
@@ -360,11 +360,10 @@ def test_quality_feedback_supports_score_reason_and_last_label_wins_contracts(tm
         store.close()
     with subtests.test(contract='test_outdated_schema_connects_without_runtime_migration'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        with monkeypatch.context() as isolated:
-            configure_runtime(database_namespace=f'{configuration().database_namespace[:32]}_hc')
+        with configured_runtime(database_namespace=f'{configuration().database_namespace[:32]}_hc'):
             first = HarnessEffectivenessStore()
-            with first._connect():
-                pass
+            with first.database.install_schema() as connection:
+                first.install_tables(connection)
             with connect(first.database) as connection:
                 connection.execute("DROP VIEW harness_observations")
                 connection.execute(

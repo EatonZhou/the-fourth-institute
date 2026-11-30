@@ -2,6 +2,7 @@
 :module: platform.core
 """
 from tests.support.creation_writer_ownership_test_support import _creation_key
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 import hashlib
 import json
 from pathlib import Path
@@ -95,11 +96,13 @@ def test_live_creation_process_blocks_cleanup_and_takeover_until_death(tmp_path,
     actor, operation = 'child-writer', 'child-operation'
     parent_id = 'lineage_0123456789ab' if delete_parent else ''
     target = tmp_path / 'copy'
-    program = "\nimport sys, os\nfrom management_portal.resources.workspace.creation_store import WorkspaceCreationStore\ndef populate(stage, effects):\n    with (stage/'payload').open('w') as output:\n        output.write('before'); output.flush()\n        print(stage, flush=True)\n        sys.stdin.readline()\n        output.write('after'); output.flush(); os.fsync(output.fileno())\n        print('STILL_WRITING', flush=True)\n        sys.stdin.readline()\n    return {}\nWorkspaceCreationStore().materialize(path=sys.argv[1], parent_id=sys.argv[2], actor='child-writer',\n    operation_id='child-operation', contents={}, initialize=populate)\n"
+    program = BIND_CHILD_DATABASE + "\nimport sys, os\nfrom management_portal.resources.workspace.creation_store import WorkspaceCreationStore\ndef populate(stage, effects):\n    with (stage/'payload').open('w') as output:\n        output.write('before'); output.flush()\n        print(stage, flush=True)\n        sys.stdin.readline()\n        output.write('after'); output.flush(); os.fsync(output.fileno())\n        print('STILL_WRITING', flush=True)\n        sys.stdin.readline()\n    return {}\nWorkspaceCreationStore().materialize(path=sys.argv[1], parent_id=sys.argv[2], actor='child-writer',\n    operation_id='child-operation', contents={}, initialize=populate)\n"
     child = subprocess.Popen([sys.executable, '-c', program, str(target), parent_id],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        env=child_database_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        stage = Path(child.stdout.readline().strip())
+        ready = child.stdout.readline().strip()
+        assert ready, child.stderr.read()
+        stage = Path(ready)
         assert stage.is_dir() and (stage / 'payload').read_text() == 'before'
         key = _creation_key(actor, operation)
         sever(int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big', signed=True))

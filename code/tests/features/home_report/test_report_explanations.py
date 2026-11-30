@@ -6,8 +6,9 @@ from tests.support.report_explanations_test_support import explanations
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from types import SimpleNamespace
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 
@@ -333,10 +334,39 @@ def test_standalone_loads_shared_preview_before_report(monkeypatch):
     monkeypatch.setattr(home_report_http.http_auth, '_get_request_actor', lambda request: '')
     monkeypatch.setattr(home_report_http.http_responses, '_serve_payload', lambda req, status, data, mime, **kw: data.decode())
     page = home_report_http._page(None, None, 'alice')
-    scripts = ['portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js',
-               'portal_preview_contract.js', 'portal_preview_runtime.js', 'portal_pdf_preview.js',
-               'portal_preview_renderers.js', 'home_explanation.js', 'home_report.js']
-    positions = [page.index('/static/' + name) for name in scripts]
+    class StandaloneScripts(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.scripts = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag != 'script':
+                return
+            attributes = dict(attrs)
+            assert 'data-portal-script-group' not in attributes
+            if source := attributes.get('src'):
+                self.scripts.append((urlparse(source).path, attributes))
+            elif attributes.get('id') == 'portalSiteScript':
+                self.scripts.append(('portalSiteScript', attributes))
+
+    parser = StandaloneScripts()
+    parser.feed(page)
+    names = [name for name, _ in parser.scripts]
+    ordered = [
+        '/static/portal_foundation.mjs', '/static/portal_ui_primitives.js',
+        '/static/portal_preview_contract.js', '/static/portal_preview_runtime.js',
+        '/static/portal_pdf_preview.js', '/static/portal_preview_renderers.js',
+        '/static/home_explanation.js', '/static/home_report.js',
+    ]
+    positions = [names.index(name) for name in ordered]
     assert positions == sorted(positions)
-    assert 'data-portal-script-group' not in page
-    assert page.index('portalSiteScript') < page.index('/static/portal_resource_chips.js')
+    for index in positions:
+        name, attributes = parser.scripts[index]
+        assert names.count(name) == 1
+        assert 'async' not in attributes
+        assert parse_qs(urlparse(attributes['src']).query)['portal_v'][0]
+        if name in {ordered[0], ordered[-1]}:
+            assert attributes.get('type') == 'module'
+        else:
+            assert 'defer' in attributes
+    assert names.index('portalSiteScript') < names.index('/static/portal_resource_chips.js')

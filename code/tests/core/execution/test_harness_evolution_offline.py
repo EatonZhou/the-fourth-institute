@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 
 from management_portal.execution.harness import evolution_offline as offline
@@ -191,18 +190,18 @@ def test_recorded_calls_are_kept_and_read_back(isolated_portal_case):
         "execution_id": "execution-1",
         "provider": "claude",
         "load_family": "repository_work",
-        "signals_json": json.dumps({"operation": "turn", "policy_cell": "claude/repository_work", "policy_arm": "challenger", "policy_version": 3}),
-        "action_outcomes_json": json.dumps([{
+        "signals_json": {"operation": "turn", "policy_cell": "claude/repository_work", "policy_arm": "challenger", "policy_version": 3},
+        "action_outcomes_json": [{
             "action": "early_context_compaction", "status": "applied",
             "metrics": {"agent_loop_auto_compact_token_limit": 300_000, "max_context_tokens": 300_000, "threshold_percent": 70},
-        }]),
+        }],
         "recorded_at": round(time.time(), 6),
         "agent_id": "resident_1",
     }
     usage = [
-        {"occurred_at": "2026-10-06T10:00:02.000Z", "usage_json": json.dumps({"input_tokens": 250_000, "cached_input_tokens": 240_000})},
-        {"occurred_at": "2026-10-06T10:00:01.000Z", "usage_json": json.dumps({"input_tokens": 240_000, "cached_input_tokens": 230_000})},
-        {"occurred_at": "2026-10-06T10:00:03.000Z", "usage_json": json.dumps({"input_tokens": 0})},
+        {"occurred_at": "2026-10-06T10:00:02.000Z", "usage_json": {"input_tokens": 250_000, "cached_input_tokens": 240_000}},
+        {"occurred_at": "2026-10-06T10:00:01.000Z", "usage_json": {"input_tokens": 240_000, "cached_input_tokens": 230_000}},
+        {"occurred_at": "2026-10-06T10:00:03.000Z", "usage_json": {"input_tokens": 0}},
     ]
     turn = turn_calls_from_rows(observation, usage, ["2026-10-06T10:00:02.500000Z"])
     assert turn.cell == "claude/repository_work" and (turn.arm, turn.version) == ("challenger", 3)
@@ -210,7 +209,7 @@ def test_recorded_calls_are_kept_and_read_back(isolated_portal_case):
     assert [tokens for _at, tokens, _cached in turn.calls] == [240_000, 250_000]
     assert turn.compactions == (offline.parse_time("2026-10-06T10:00:02.500Z"),)
     # Session operations are no turns.
-    release = dict(observation, signals_json=json.dumps({"operation": "release"}))
+    release = dict(observation, signals_json={"operation": "release"})
     assert turn_calls_from_rows(release, usage, []) is None
 
     with isolated_portal_case():
@@ -231,7 +230,7 @@ def test_recovery_compaction_settings_come_from_the_saved_initial_plan():
     checkpoint = {"harness_plan": {"features": {"early_context_compaction": {
         "enabled": True, "policy_threshold_percent": 65, "max_context_tokens": 200000,
     }}}}
-    assert offline.saved_compaction_settings(json.dumps(checkpoint)) == {
+    assert offline.saved_compaction_settings(checkpoint) == {
         "limit": 0, "window": 0, "threshold_percent": 65, "max_context_tokens": 200000,
     }
     # The collection query returns PostgresRow, not dict. When no applied
@@ -239,13 +238,13 @@ def test_recovery_compaction_settings_come_from_the_saved_initial_plan():
     observation = {
         "execution_id": "execution-recovered", "agent_id": "resident_1",
         "provider": "claude", "load_family": "repository_work",
-        "signals_json": "{}", "action_outcomes_json": "[]", "recorded_at": time.time(),
-        "checkpoint_json": json.dumps(checkpoint),
+        "signals_json": {}, "action_outcomes_json": [], "recorded_at": time.time(),
+        "checkpoint_json": checkpoint,
     }
-    usage = [{"occurred_at": "2026-10-11T13:09:11Z", "usage_json": '{"input_tokens":100}'}]
+    usage = [{"occurred_at": "2026-10-11T13:09:11Z", "usage_json": {"input_tokens": 100}}]
     row = PostgresRow(tuple(observation), tuple(observation.values()))
     turn = turn_calls_from_rows(row, usage, [])
-    assert turn.compaction == offline.saved_compaction_settings(json.dumps(checkpoint))
+    assert turn.compaction == offline.saved_compaction_settings(checkpoint)
     observation["checkpoint_json"] = None
     row = PostgresRow(tuple(observation), tuple(observation.values()))
     assert turn_calls_from_rows(row, usage, []).compaction == {}

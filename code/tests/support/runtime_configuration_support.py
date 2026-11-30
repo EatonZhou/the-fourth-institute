@@ -52,6 +52,12 @@ def configure_instance_name(name):
     configure_runtime(instance=replace(manifest, document={**manifest.document, 'name': name}))
 
 
+BIND_CHILD_DATABASE = (
+    "from tests.support.runtime_configuration_support import bind_child_database\n"
+    "bind_child_database()\n"
+)
+
+
 def child_database_environment() -> dict[str, str]:
     """Pass the selected isolated database to a fresh test interpreter."""
     current = configuration()
@@ -60,6 +66,7 @@ def child_database_environment() -> dict[str, str]:
         **os.environ,
         "TFI_PYTEST_CHILD_DATABASE_URL": current.database_url,
         "TFI_PYTEST_CHILD_DATABASE_NAMESPACE": current.database_namespace,
+        "TFI_PYTEST_CHILD_RESOURCE_SCHEMA": current.resource_schema,
     }
 
 
@@ -68,4 +75,5 @@ def bind_child_database() -> None:
     configure_runtime(
         database_url=os.environ["TFI_PYTEST_CHILD_DATABASE_URL"],
         database_namespace=os.environ["TFI_PYTEST_CHILD_DATABASE_NAMESPACE"],
+        resource_schema=os.environ.get("TFI_PYTEST_CHILD_RESOURCE_SCHEMA", configuration().resource_schema),
     )

@@ -9,6 +9,8 @@ import pytest
 from pathlib import Path
 from unittest.mock import Mock
 from tests.support.experiment_resource_provider_test_support import experiment_service
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
+
 
 
 @pytest.fixture
@@ -348,11 +350,11 @@ def test_process_exit_before_postgres_commit_recovers_from_new_store(tmp_path):
     from management_common import host_instances
     from management_portal.features.paper.store import PaperStore
     from management_portal.resources.registry_store import get_registry_store
-    script = "\nfrom contextlib import contextmanager\nfrom pathlib import Path\nimport os, sys\nfrom management_portal.resources.creation import Creation\nfrom management_portal.features.paper.store import PaperStore\nfrom management_common import host_instances\n# Exec children must inherit the fixture's isolated host registry as well as PG.\nhost_instances.user_home = lambda: Path(sys.argv[2])\noriginal = Creation.registration\n@contextmanager\ndef interrupted(self, connection):\n    with original(self, connection):\n        yield\n    os._exit(91)\nCreation.registration = interrupted\nPaperStore(Path(sys.argv[1])).register(\n    {'id': 'paper_abc012345678', 'title': 'Process exit'}, 'alice', operation_id='process-exit')\n"
+    script = BIND_CHILD_DATABASE + "\nfrom contextlib import contextmanager\nfrom pathlib import Path\nimport os, sys\nfrom management_portal.resources.creation import Creation\nfrom management_portal.features.paper.store import PaperStore\nfrom management_common import host_instances\n# Exec children must inherit the fixture's isolated host registry as well as PG.\nhost_instances.user_home = lambda: Path(sys.argv[2])\noriginal = Creation.registration\n@contextmanager\ndef interrupted(self, connection):\n    with original(self, connection):\n        yield\n    os._exit(91)\nCreation.registration = interrupted\nPaperStore(Path(sys.argv[1])).register(\n    {'id': 'paper_abc012345678', 'title': 'Process exit'}, 'alice', operation_id='process-exit')\n"
     # The child inherits only this pytest session's isolated DB/instance.
     result = subprocess.run([sys.executable, '-c', script, str(tmp_path / 'papers'),
                              str(host_instances.user_home())],
-                            capture_output=True, text=True, timeout=30)
+                            env=child_database_environment(), capture_output=True, text=True, timeout=30)
     assert result.returncode == 91, result.stderr
     path, = (tmp_path / 'papers').rglob('manifest.json')
     inode = path.stat().st_ino

@@ -368,7 +368,7 @@ def test_relay_link_waits_for_the_nested_facades_admission(facade, monkeypatch, 
 
     :design: decision_44cf587c1721
     """
-    from ...support import family_test_support
+    from tests.support import family_test_support
     from management_portal.society_service import invariant_locks; from management_portal.society_service.resident import protocol as resident_protocol; from management_portal.society_service.family import recovery as family_recovery
 
     outer = facade["resident_id"]

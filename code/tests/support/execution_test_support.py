@@ -2,7 +2,7 @@
 import importlib
 import pkgutil
 
-from management_portal import execution
+from management_portal.execution import scheduler
 
 
 def run_worker_once(worker):
@@ -15,9 +15,8 @@ def run_worker_once(worker):
 
 def scheduler_modules():
     """The Scheduler's module and those of its components."""
-    for module in pkgutil.iter_modules(execution.__path__):
-        if module.name == "scheduler" or module.name.startswith("scheduler_"):
-            yield importlib.import_module(f"{execution.__name__}.{module.name}")
+    for module in pkgutil.iter_modules(scheduler.__path__, prefix=scheduler.__name__ + "."):
+        yield importlib.import_module(module.name)
 
 
 def patch_scheduler_clock(monkeypatch, clock):

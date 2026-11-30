@@ -11,7 +11,7 @@ from tests.fixtures.published_seed import published_seed
 
 
 def test_minimal_seed_keeps_canonical_permissions_without_source_grants():
-    with published_seed(Path(__file__).resolve().parents[3]) as seed:
+    with published_seed(Path(__file__).resolve().parents[4]) as seed:
         assert (seed / 'database/distribution.sql').read_text() == SQL
         manifest = json.loads((seed / 'manifest.json').read_text())['engineering']
         action, = [a for a in manifest['feature_resolution']['initialization']['actions']

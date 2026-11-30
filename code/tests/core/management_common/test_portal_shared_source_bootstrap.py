@@ -5,7 +5,6 @@
 """
 import json
 import os
-from pathlib import Path
 import plistlib
 import subprocess
 import sys
@@ -16,19 +15,21 @@ from management_common.instance.manifest import load
 from management_common import tfi_release_platform_linux, tfi_release_platform_macos, tfi_release_platform_windows
 from tests.support.instance_test_support import write_instance
 
-SOURCE = Path(__file__).resolve().parents[3]
-
 
 @pytest.fixture
 def installation(tmp_path):
     release = tmp_path / 'code' / 'release checkout'
     shared = tmp_path / 'code' / 'shared source'
     for root, marker in ((release, 'old release'), (shared, 'shared')):
-        for package in ('management_common', 'management_portal/execution',
+        for package in ('management_common', 'management_common/service', 'management_portal/execution',
                         'management_portal/permission_system'):
             (root / package).mkdir(parents=True, exist_ok=True)
             (root / package / '__init__.py').write_text('')
-        (root / 'management_portal/__init__.py').write_bytes((SOURCE / 'management_portal/__init__.py').read_bytes())
+        # Resolve a Common dependency during package import, before any of
+        # Portal's entry modules can be imported. Each tree supplies its own.
+        (root / 'management_portal/__init__.py').write_text(
+            'from management_common.service.endpoint import owner as bootstrap_owner\n'
+        )
         for module in ('management_common/service/endpoint.py', 'management_portal/web_only.py',
                        'management_portal/execution/service.py', 'management_portal/permission_system/check.py'):
             (root / module).write_text(f'owner = {marker!r}\n')
@@ -38,7 +39,7 @@ def installation(tmp_path):
     return instance, release, shared, environment
 
 
-PROBE = "\nimport management_portal.web_only as web\nimport management_portal.execution.service as service\nimport management_common.service.endpoint as common\nimport management_portal.permission_system.check as permission\nimport json, os\nprint(json.dumps([web.owner, service.owner, common.owner, permission.owner,\n                  os.environ.get('PORTAL_DEPLOYMENT')]))\n"
+PROBE = "\nfrom management_portal import bootstrap_owner\nimport management_portal.web_only as web\nimport management_portal.execution.service as service\nimport management_common.service.endpoint as common\nimport management_portal.permission_system.check as permission\nimport json, os\nprint(json.dumps([web.owner, service.owner, common.owner, permission.owner, bootstrap_owner,\n                  os.environ.get('PORTAL_DEPLOYMENT')]))\n"
 
 
 @pytest.mark.parametrize('component', ['web', 'dev-web', 'society', 'execution', 'resource'])
@@ -51,7 +52,7 @@ def test_shared_contracts_are_selected_before_bootstrap_dependencies(installatio
     assert result.returncode == 0, result.stderr
     deployment = {'web': 'release', 'dev-web': 'dev'}.get(component)
     assert code == shared
-    assert json.loads(result.stdout) == ['shared'] * 4 + [deployment]
+    assert json.loads(result.stdout) == ['shared'] * 5 + [deployment]
 
 
 def test_missing_shared_owner_does_not_fall_back_to_release(installation):
@@ -71,7 +72,7 @@ def test_instance_without_a_dev_deployment_runs_its_release_code(installation, t
     result = subprocess.run([sys.executable, '-B', '-c', PROBE], cwd=instance.service_code('web'),
                             env=environment, text=True, capture_output=True, timeout=15)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == ['old release'] * 4 + ['release']
+    assert json.loads(result.stdout) == ['old release'] * 5 + ['release']
 
 
 def test_native_definitions_use_shared_code_with_distinct_web_identity(installation):

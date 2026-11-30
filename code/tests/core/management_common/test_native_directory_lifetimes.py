@@ -24,6 +24,7 @@ from management_portal.society_service.lineage import handoffs as lineage_handof
 from tests.support.handoff_directory_creation_test_support import draft
 from tests.support.creation_writer_ownership_test_support import _creation_key
 from tests.support.lineage_backend_test_support import lineage_store
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="actual native Linux ownership probe")
 
@@ -60,6 +61,7 @@ int main(int argc, char **argv) {
  }
 }
 '''
+
 
 
 def wait_for(fn, seconds=20):
@@ -236,14 +238,14 @@ def test_native_context_survives_parent_death(tmp_path, native_writer, kind, clo
     ready = tmp_path/'ready'
     lifecycle = LifecycleStore()
     scope = lifecycle.open(str(tmp_path), actor='native-test', run_id='native-run', case_id=kind)
-    script = "\nimport os, sys, time\nfrom pathlib import Path\nfrom management_common.file.retention import cache_file, temporary_directory\nfrom management_common.resource.lifecycle import lifecycle_scope\nfrom management_common.directory.retention import RetentionStore\nfrom management_common.process.runtime import spawn_process\nkind, target, ready, beats, native, mode, scope = sys.argv[1:]\ncontext = (cache_file(Path(target), group='article') if kind == 'cache' else\n           temporary_directory(prefix='native-', dir=Path(target).parent) if kind == 'temporary' else\n           lifecycle_scope(scope, actor='native-test'))\nwith context as temporary:\n    path = Path(temporary) if kind == 'temporary' else Path(target)\n    path.mkdir(exist_ok=True)\n    if kind == 'lifecycle':\n        RetentionStore().declare(path, category='background', owner_id='native-test')\n    child = spawn_process([native, str(path), beats, mode])\n    Path(ready).write_text(str(path))\n    # spawn_process's caller is deliberately killed before tree cleanup.\n    while True: time.sleep(.05)\n"
+    script = BIND_CHILD_DATABASE + "\nimport os, sys, time\nfrom pathlib import Path\nfrom management_common.file.retention import cache_file, temporary_directory\nfrom management_common.resource.lifecycle import lifecycle_scope\nfrom management_common.directory.retention import RetentionStore\nfrom management_common.process.runtime import spawn_process\nkind, target, ready, beats, native, mode, scope = sys.argv[1:]\ncontext = (cache_file(Path(target), group='article') if kind == 'cache' else\n           temporary_directory(prefix='native-', dir=Path(target).parent) if kind == 'temporary' else\n           lifecycle_scope(scope, actor='native-test'))\nwith context as temporary:\n    path = Path(temporary) if kind == 'temporary' else Path(target)\n    path.mkdir(exist_ok=True)\n    if kind == 'lifecycle':\n        RetentionStore().declare(path, category='background', owner_id='native-test')\n    child = spawn_process([native, str(path), beats, mode])\n    Path(ready).write_text(str(path))\n    # spawn_process's caller is deliberately killed before tree cleanup.\n    while True: time.sleep(.05)\n"
     libc=ctypes.CDLL(None, use_errno=True)
     previous=ctypes.c_int()
     assert libc.prctl(37,ctypes.byref(previous),0,0,0)==0
     assert libc.prctl(36,1,0,0,0)==0
     child = subprocess.Popen([sys.executable, '-c', script, kind, str(path), str(ready),
                               str(beats), str(native_writer), str(int(close_and_fork)), scope],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                             env=child_database_environment(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     group = None
     def heartbeat():
         if beats.exists():

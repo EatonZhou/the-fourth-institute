@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
+
 from management_common.file import retention as files
 from management_common.directory.retention import RetentionStore
 from management_common.owned_path_deletion import OwnedPathDeletionStore
@@ -23,9 +25,9 @@ def terminate_lease(store, operation, key_function):
 
 
 def test_pg_lease_loss_does_not_end_live_writer(tmp_path):
-    program = "\nfrom management_common.file.retention import temporary_directory\nfrom pathlib import Path\nimport sys, os\nwith temporary_directory(prefix='writer-', dir=sys.argv[1]) as name:\n    path = Path(name)\n    with (path / 'payload').open('w') as handle:\n        handle.write('before'); handle.flush()\n        print(name, flush=True)\n        sys.stdin.readline()\n        handle.write('after'); handle.flush(); os.fsync(handle.fileno())\n        print('WRITER_STILL_WRITES', flush=True)\n        sys.stdin.readline()\n"
+    program = BIND_CHILD_DATABASE + "\nfrom management_common.file.retention import temporary_directory\nfrom pathlib import Path\nimport sys, os\nwith temporary_directory(prefix='writer-', dir=sys.argv[1]) as name:\n    path = Path(name)\n    with (path / 'payload').open('w') as handle:\n        handle.write('before'); handle.flush()\n        print(name, flush=True)\n        sys.stdin.readline()\n        handle.write('after'); handle.flush(); os.fsync(handle.fileno())\n        print('WRITER_STILL_WRITES', flush=True)\n        sys.stdin.readline()\n"
     child = subprocess.Popen([sys.executable, '-c', program, str(tmp_path)],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                             env=child_database_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         path = Path(child.stdout.readline().strip())
         assert path.is_dir()
@@ -93,8 +95,8 @@ def test_claim_insert_window_recovers_without_immutable_row_mutation(tmp_path, m
 
 def test_container_receipt_and_lost_lease_cannot_override_live_parent(tmp_path):
     from management_portal.workbench import application_container_owner as owner
-    program = "\nfrom management_portal.workbench import application_container_owner as owner\nimport sys\nowner.tempfile.tempdir = sys.argv[1]\nwith owner._control() as (control, store, row):\n    owner._write(control / 'result.json', {'cleanup_complete': True})\n    print(control, flush=True)\n    sys.stdin.readline()\n"
-    child = subprocess.Popen([sys.executable, '-c', program, str(tmp_path)], stdin=subprocess.PIPE,
+    program = BIND_CHILD_DATABASE + "\nfrom management_portal.workbench import application_container_owner as owner\nimport sys\nowner.tempfile.tempdir = sys.argv[1]\nwith owner._control() as (control, store, row):\n    owner._write(control / 'result.json', {'cleanup_complete': True})\n    print(control, flush=True)\n    sys.stdin.readline()\n"
+    child = subprocess.Popen([sys.executable, '-c', program, str(tmp_path)], env=child_database_environment(), stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         control = Path(child.stdout.readline().strip())
