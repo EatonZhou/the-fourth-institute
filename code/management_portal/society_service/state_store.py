@@ -491,7 +491,7 @@ class LineageDataStore:
     def residents_for_lineage(self, lineage_id: str) -> list[dict[str, Any]]:
         return self.residents.residents_for_lineage(lineage_id)
 
-    def put_resident_record(self, resident_id: str, value: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False) -> None:
+    def put_resident_record(self, resident_id: str, value: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False) -> str:
         return self.residents.put_resident_record(resident_id, value, commit_configuration=commit_configuration, commit_intake=commit_intake)
 
     def read_resident_execution_settings(self, resident_id: str) -> dict[str, Any] | None:

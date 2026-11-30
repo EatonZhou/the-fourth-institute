@@ -230,7 +230,7 @@ class ResidentRecords:
 
     def put_resident_record(
         self, resident_id: str, value: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False,
-    ) -> None:
+    ) -> str:
         from ..resident import workspace_storage as resident_workspace_storage; from .. import resource_client
         from ..resident.settings_contract import split_runtime_settings
         record = deepcopy(dict(value))
@@ -242,7 +242,7 @@ class ResidentRecords:
             'agent_harness': record.get('harness_config') or {},
         }, backend=record.get('backend', ''))
 
-        def write(connection: Any) -> None:
+        def write(connection: Any) -> str:
             from management_portal.resources.deleted_identity_boundary import require_live_identity
             from management_portal.resources.workspace.store import get_workspace_store
             from ..workspace_dependencies import lock_workspace_selection
@@ -287,8 +287,12 @@ class ResidentRecords:
                 record['registration_state'] = prior['registration_state'] if prior is not None else 'ready'
             if record.get('registration_state') not in resident_storage.REGISTRATION_STATES:
                 raise ValueError('Resident registration_state must be one of ' + ', '.join(resident_storage.REGISTRATION_STATES))
-            if record['registration_state'] == 'resource_pending' and prior is not None and prior['registration_state'] == 'ready':
-                record['registration_state'] = 'ready'
+            if prior is not None:
+                # Registration chooses the initial state at insertion; only
+                # the matching Resource outbox ACK may promote it afterwards.
+                # Full-record saves also carry old/derived snapshots. They
+                # must neither bypass that ACK nor regress a committed state.
+                record['registration_state'] = prior['registration_state']
             if prior is None:
                 # Registering a Resident publishes Lineage membership. Check
                 # the caller's version in this transaction, before publishing
@@ -328,7 +332,8 @@ class ResidentRecords:
                 self.outbox.enqueue(
                     connection, resident_id, residents_from_rows(connection, [row])[0],
                 )
-        self.database.write(write)
+            return record["registration_state"]
+        return self.database.write(write)
 
     def read_resident_execution_settings(self, resident_id: str) -> dict[str, Any] | None:
         with self.database.read() as connection:

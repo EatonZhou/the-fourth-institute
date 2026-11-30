@@ -669,7 +669,9 @@ def save_resident_record(record: dict, *, commit_configuration: bool = False, co
         if current_policy and int(current_policy["revision"]) >= int(incoming_policy.get("revision") or 0):
             persisted["quota_reserve_override"] = current_policy
             record["quota_reserve_override"] = copy.deepcopy(current_policy)
-        catalog.upsert(persisted, commit_configuration=commit_configuration, commit_intake=commit_intake)
+        record["registration_state"] = catalog.upsert(
+            persisted, commit_configuration=commit_configuration, commit_intake=commit_intake,
+        )
         if identity_changed:
             # The identity writer may have reconciled a pre-rename runtime
             # snapshot. Publish its committed fields, not that stale snapshot.

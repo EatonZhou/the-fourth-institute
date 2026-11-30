@@ -193,9 +193,9 @@ class ResidentCatalog:
     def validate_record(self, record: Mapping[str, Any]) -> None:
         self._normalize(record)
 
-    def upsert(self, record: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False) -> None:
+    def upsert(self, record: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False) -> str:
         normalized = self._normalize(record)
-        self.state_store.put_resident_record(
+        return self.state_store.put_resident_record(
             str(normalized["resident_id"]),
             normalized,
             commit_configuration=commit_configuration,
