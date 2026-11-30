@@ -346,9 +346,21 @@ class Schemes:
         """``{scheme_id: {scheme_id of its source, outdated}}`` for every copy that records its source."""
         with self.store.read() as connection:
             rows = self.store.execute(connection, "SELECT scheme_id, source_scheme_id, digest FROM {s}.scheme_sources").fetchall()
-            current = {source: self._current_digest(source, connection) for source in {row["source_scheme_id"] for row in rows}}
+            source_ids = {row["source_scheme_id"] for row in rows}
+            if not source_ids:
+                return {}
+            documents = {key: self._builtin[key] for key in source_ids & self._builtin.keys()}
+            custom_ids = sorted(source_ids - documents.keys())
+            if custom_ids:
+                documents.update((row["scheme_id"], row["document"]) for row in self.store.execute(
+                    connection, "SELECT scheme_id, document FROM {s}.schemes WHERE scheme_id = ANY(%s)",
+                    (custom_ids,),
+                ).fetchall())
+        declarations = self.declarations()
+        current = {key: source_digest(installed(document, declarations=declarations))
+                   for key, document in documents.items()}
         return {row["scheme_id"]: {"scheme_id": row["source_scheme_id"],
-                                   "outdated": current[row["source_scheme_id"]] not in (None, row["digest"])} for row in rows}
+                                   "outdated": current.get(row["source_scheme_id"]) not in (None, row["digest"])} for row in rows}
 
     def record_source(self, scheme_id: str, source_id: str, *, connection=None) -> str:
         """Record the rules ``source_id`` has now as the source of ``scheme_id``; returns their digest."""
