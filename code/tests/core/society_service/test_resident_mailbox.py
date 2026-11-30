@@ -113,7 +113,7 @@ def test_withdraw_rolls_back_terminal_states_if_queue_write_fails(team, monkeypa
 
 
 @pytest.mark.parametrize('delivered', [False, True])
-def test_batch_group_members_keep_waiting_and_consumed_sources_isolated(team, delivered):
+def test_batch_group_members_keep_waiting_and_consumed_sources_isolated(team, delivered, monkeypatch):
     from management_portal.society_service.resident import mailbox as resident_mailbox
     resident_id, (head, a, b, _) = _queue(team)
     merged = instruction(team, 'MergeMailboxItems', {'resident_id': resident_id, 'message_ids': [a, b]})
@@ -125,6 +125,17 @@ def test_batch_group_members_keep_waiting_and_consumed_sources_isolated(team, de
     missing = ('resident_eeeeeeeeeeee', group)
     assert resident_mailbox.members_of_many([(resident_id, group), (resident_id, head), missing]) == {
         (resident_id, group): [a, b], (resident_id, head): [], missing: []}
+    parents = [(resident_id, group), (resident_id, head), missing]
+    cached = dict.fromkeys(parents)
+    cached.update(repo.messages.stored_messages_many(parents))
+    with monkeypatch.context() as patch:
+        def unexpected_parent_read(*args, **kwargs):
+            pytest.fail("group lookup reloaded a parent already in the reply snapshot")
+
+        patch.setattr(repo.messages, "stored_messages_many", unexpected_parent_read)
+        assert resident_mailbox.members_of_many(parents, stored_messages=cached) == {
+            (resident_id, group): [a, b], (resident_id, head): [], missing: []}
+
     stored = repo.messages.stored_messages_many([(resident_id, a), (missing[0], a)])
     assert (resident_id, a) in stored and (missing[0], a) not in stored
     if delivered:

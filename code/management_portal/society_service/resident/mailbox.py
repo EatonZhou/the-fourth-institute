@@ -115,14 +115,8 @@ def members_of(record: Mapping[str, Any], group_id: str) -> list[str]:
     clean = str(group_id or "").strip()
     if not clean:
         return []
-    waiting = [
-        entry["message_id"]
-        for entry in sorted(
-            (entry for entry in get_lineage_data_store().mailbox_entries([resident_id], places=("group", "pending"))
-             if entry["group_id"] == clean),
-            key=lambda entry: entry["position"],
-        )
-    ]
+    key = (resident_id, clean)
+    waiting = get_lineage_data_store().mailboxes.waiting_group_members([key])[key]
     if waiting:
         return waiting
     members = _group_message_members(resident_id, clean)
@@ -130,21 +124,14 @@ def members_of(record: Mapping[str, Any], group_id: str) -> list[str]:
     return [member for member in members if groups.get(member) == clean]
 
 
-def members_of_many(requests) -> dict[tuple[str, str], list[str]]:
+def members_of_many(requests, *, stored_messages=None) -> dict[tuple[str, str], list[str]]:
     """Current group membership for selected inputs across holders, scoped to this read."""
-    wanted = list(dict.fromkeys(requests))
-    if not wanted:
-        return {}
-    result = {key: [] for key in wanted}
-    wanted_keys = set(wanted)
-    entries = get_lineage_data_store().mailbox_entries(
-        list({resident for resident, _ in wanted}), places=('group', 'pending'))
-    for entry in sorted(entries, key=lambda entry: entry['position']):
-        key = (entry['resident_id'], entry['group_id'])
-        if key in wanted_keys:
-            result[key].append(entry['message_id'])
-    missing = [key for key in wanted if not result[key]]
-    messages = resident_conversation_stream.get_repository().messages.stored_messages_many(missing)
+    result = get_lineage_data_store().mailboxes.waiting_group_members(requests)
+    missing = [key for key, members in result.items() if not members]
+    messages = stored_messages if stored_messages is not None else {}
+    unread = [key for key in missing if key not in messages]
+    if unread:
+        messages = {**messages, **resident_conversation_stream.get_repository().messages.stored_messages_many(unread)}
     groups = {key: _group_members_from_message(messages.get(key) or {}) for key in missing}
     by_resident = {}
     for (resident, _), members in groups.items():

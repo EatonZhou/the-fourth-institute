@@ -1096,17 +1096,22 @@ class _ReplyLookup:
         # The replies often belong to the same input. Read those inputs once.
         parents = [(owner, self.reply_to(self.message(owner, identity)))
                    for owner, messages in by_owner.items() for identity in messages]
-        self.load_many([(owner, identity) for owner, identity in parents if identity])
-        self.groups.update(resident_mailbox.members_of_many([(owner, identity) for owner, identity in parents if identity]))
+        parent_keys = [(owner, identity) for owner, identity in parents if identity]
+        self.load_many(parent_keys)
+        self.groups.update(resident_mailbox.members_of_many(parent_keys, stored_messages=self.messages))
+        self.inputs = {}
+        for owner, parent in self.groups:
+            self.inputs.setdefault(owner, set()).update((parent, *self.groups[owner, parent]))
         self.load_edges({source for message in self.messages.values() if message
                          if (source := parse_relay_mark(message.get('business_ref', ''))) is not None})
 
     def load_edges(self, sources):
         from management_common.location_records import located_record
         missing = [source for source in sources if source not in self.edges]
-        wanted = [(resident_lineage.lineage_id(record), owner, identity)
-                  for owner, identity in missing
-                  if is_facade(record := self.graph.record(owner))]
+        with membership_projection(owner for owner, _ in missing):
+            wanted = [(resident_lineage.lineage_id(record), owner, identity)
+                      for owner, identity in missing
+                      if is_facade(record := self.graph.record(owner))]
         self.edges.update({source: {} for source in missing})
         if not wanted:
             return
@@ -1175,30 +1180,27 @@ class _ReplyLookup:
         facade_id = resident_lineage.resident_id(facade)
         if facade_id in self.carried:
             return self.carried[facade_id]
-        inputs = {}
-        for identity, owners in self.owners.items():
-            for owner in owners:
-                parent = self.reply_to(self.message(owner, identity))
-                if parent:
-                    inputs.setdefault(owner, set()).update([parent, *self.members(owner, parent)])
+        inputs = self.inputs
         carried = {}
         if inputs:
             links = relay_links(facade)
             from ..resident import catalog as resident_catalog
-            missing = {str(link.get('resident_id') or '') for link in links.values()} - self.graph.records.keys()
+            member_ids = {str(link.get('resident_id') or '') for link in links.values()}
+            missing = member_ids - self.graph.records.keys()
             missing.discard('')
             if missing:
                 records = {item['resident_id']: item for item in
                            resident_catalog.get_catalog().get_identity_records(missing)}
                 self.graph.records.update({rid: records.get(rid, {}) for rid in missing})
-            for request_id, link in links.items():
-                member_id = str(link.get('resident_id') or '')
-                message_id = str(link.get('message_id') or '')
-                if not is_facade(self.graph.record(member_id)) and message_id not in inputs.get(member_id, ()):
-                    continue
-                via, (worker_id, worker_message_id) = self.graph.holder(member_id, message_id)
-                if worker_message_id in inputs.get(worker_id, ()):
-                    carried.setdefault(worker_id, {})[worker_message_id] = (request_id, member_id, via)
+            with membership_projection(member_ids):
+                for request_id, link in links.items():
+                    member_id = str(link.get('resident_id') or '')
+                    message_id = str(link.get('message_id') or '')
+                    if not is_facade(self.graph.record(member_id)) and message_id not in inputs.get(member_id, ()):
+                        continue
+                    via, (worker_id, worker_message_id) = self.graph.holder(member_id, message_id)
+                    if worker_message_id in inputs.get(worker_id, ()):
+                        carried.setdefault(worker_id, {})[worker_message_id] = (request_id, member_id, via)
         self.carried[facade_id] = carried
         return carried
 
@@ -1215,10 +1217,11 @@ def relayed_replies_many(facades, requests):
     wanted = {place: list(dict.fromkeys(str(identity or '').strip() for identity in identities
                                        if str(identity or '').strip())) for place, identities in requests.items()
               if facades.get(place) is not None}
-    lookup = _ReplyLookup(resident_conversation_stream.get_repository(),
-                          list(dict.fromkeys(identity for identities in wanted.values() for identity in identities)))
-    return {(place, identity): found for place, identities in wanted.items() for identity in identities
-            if (found := _relayed_reply(facades[place], identity, lookup)) is not None}
+    with membership_projection(wanted):
+        lookup = _ReplyLookup(resident_conversation_stream.get_repository(),
+                              list(dict.fromkeys(identity for identities in wanted.values() for identity in identities)))
+        return {(place, identity): found for place, identities in wanted.items() for identity in identities
+                if (found := _relayed_reply(facades[place], identity, lookup)) is not None}
 
 
 def relayed_reply(facade: Mapping[str, Any], message_id: str) -> dict[str, Any] | None:

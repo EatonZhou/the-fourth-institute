@@ -293,6 +293,24 @@ class ResidentMailboxes:
             ).fetchall()
         return [_mailbox_row(row) for row in rows]
 
+    def waiting_group_members(self, requests):
+        """Return member IDs for the exact (Resident, group) pairs in mailbox order."""
+        groups = {key: [] for key in requests}
+        if not groups:
+            return groups
+        residents, group_ids = zip(*groups)
+        with self.database.read() as connection:
+            rows = connection.execute(
+                "SELECT m.resident_id, m.group_id, m.message_id FROM resident_mailbox m "
+                "JOIN unnest(%s::text[], %s::text[]) AS wanted(resident_id, group_id) "
+                "USING (resident_id, group_id) WHERE m.place IN ('group', 'pending') "
+                "ORDER BY m.resident_id, m.group_id, m.position, m.place, m.accepted_at, m.message_id",
+                (list(residents), list(group_ids)),
+            ).fetchall()
+        for row in rows:
+            groups[row['resident_id'], row['group_id']].append(row['message_id'])
+        return groups
+
     def mailbox_entries_by_author(self, author: str) -> list[dict[str, Any]]:
         """Every Resident's waiting messages from one sender."""
 

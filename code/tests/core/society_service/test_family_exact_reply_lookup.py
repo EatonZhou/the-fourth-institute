@@ -202,10 +202,19 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
         holders.append((rid, mid))
         return original(self, rid, mid)
     monkeypatch.setattr(family_facade._RelayBatch, 'holder', holder)
+    roster_reads = []
+    read_many = family_facade.facade_members.read_many
+
+    def count_rosters(connection, ids):
+        roster_reads.append(tuple(ids))
+        return read_many(connection, ids)
+
+    monkeypatch.setattr(family_facade.facade_members, "read_many", count_rosters)
     found = family_facade.relayed_reply(facade, reply['message_id'])
     assert found['request_message_id'] == 'original'
     assert found['worker_id'] == worker
     assert found['via'] == via
+    assert sum(ids.count(MEMBER) for ids in roster_reads) == 1
     assert holders == [(MEMBER, inner['message_id'] if nested else request['message_id'])]
     with store.family_relays.transaction(facade['lineage_id'], facade['resident_id']) as ledger:
         ledger['links']['original']['message_id'] = 'reassigned'
