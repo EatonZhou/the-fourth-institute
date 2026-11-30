@@ -61,3 +61,12 @@ def _close(server: ExecutionServiceServer, thread: threading.Thread) -> None:
     server.shutdown()
     server.server_close()
     thread.join(timeout=2)
+
+
+def bind_test_execution_owner(tmp_path, monkeypatch, request):
+    """Connect a Society fixture to a disposable Execution owner."""
+    from management_portal.society_service import execution_client
+
+    _, server, thread, _, service = _stack(tmp_path)
+    request.addfinalizer(lambda: _close(server, thread))
+    monkeypatch.setattr(execution_client, "service", lambda: service)

@@ -54,14 +54,16 @@ def token_usage(
 
 def fork_agent_data(source_agent_id: str, target_agent_id: str, *, actor: str,
                     segment_ids: list[str]) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().fork_agent(source_agent_id=source_agent_id,
-        target_agent_id=target_agent_id, segment_ids=segment_ids, actor_ref=actor)
+    return service().client.request("agent_data.fork", {
+        "source_agent_id": source_agent_id, "target_agent_id": target_agent_id,
+        "segment_ids": segment_ids, "actor": actor,
+    })
 
 
 def fork_inheritance(agent_id: str, *, include_compaction: bool = False) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().fork_inheritance(agent_id, include_compaction=include_compaction)
+    return service().client.request("agent_data.fork_inheritance", {
+        "agent_id": agent_id, "include_compaction": include_compaction,
+    })
 
 
 def agent_context_snapshot(agent_id: str, **kwargs: Any) -> dict[str, Any]:
@@ -124,30 +126,27 @@ def latest_context_compaction(agent_id: str, *, since: str = "") -> dict[str, An
 
 
 def initialization_context(agent_id: str, binding_id: str) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    store = get_agent_data_store()
-    return {**store.initialization_session_fact(agent_id, binding_id),
-            'segment_ids': store.frozen_fork_segments(agent_id)}
+    return service().client.request("agent_data.initialization_context", {
+        "agent_id": agent_id, "binding_id": binding_id,
+    })
 
 
 def frozen_initialization_segments(agent_id: str) -> list[dict[str, str]]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().frozen_fork_references(agent_id)
+    return service().client.request("agent_data.frozen_fork_references", {"agent_id": agent_id})
 
 
-def promote_initialization_session(**kwargs: Any) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().promote_initialization_session(**kwargs)
+def promote_initialization_session(*, actor_ref: str, **kwargs: Any) -> dict[str, Any]:
+    return service().client.request("agent_data.promote_initialization", {**kwargs, "actor": actor_ref})
 
 
 def initialization_execution(execution_id: str) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().execution(execution_id) or {}
+    return service().client.request("agent_data.initialization_execution", {"execution_id": execution_id})
 
 
 def initialization_session_fact(agent_id: str, binding_id: str) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().initialization_session_fact(agent_id, binding_id)
+    return service().client.request("agent_data.initialization_session_fact", {
+        "agent_id": agent_id, "binding_id": binding_id,
+    })
 
 
 def message_in_context(agent_id: str, message_id: str, *, since: str = "") -> bool:
@@ -179,6 +178,6 @@ def message_provider_prompts(agent_id: str, message_id: str) -> list[dict[str, A
 
 
 def reset_provider_context(agent_id: str, *, reset_at: str, actor_ref: str) -> str:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-
-    return get_agent_data_store().reset_provider_context(agent_id, reset_at=reset_at, actor_ref=actor_ref)
+    return service().client.request("agent_data.reset_context", {
+        "agent_id": agent_id, "reset_at": reset_at, "actor": actor_ref,
+    })

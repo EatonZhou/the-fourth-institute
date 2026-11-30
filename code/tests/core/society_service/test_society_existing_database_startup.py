@@ -3,8 +3,11 @@
 :module: platform.data
 """
 import pytest
+from types import SimpleNamespace
 from psycopg.errors import UndefinedColumn, UndefinedTable
 
+from management_portal.execution.service_rpc import agent_data_schema_marker
+from management_portal.runtime import runtime_status
 from management_portal.society_service.resident import catalog as resident_catalog, reporting as resident_reporting; from management_portal.society_service import state_store
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from tests.support.team_workflow_test_support import team, instruction  # noqa: F401
@@ -78,12 +81,14 @@ def test_missing_core_table_fails_only_when_accessed(team):
         db.write(lambda c:c.execute("ALTER TABLE startup_saved_residents RENAME TO residents"))
 
 
-def test_runtime_ready_without_descriptive_agent_metadata(team):
-    from management_portal.runtime.runtime_status import portal_runtime_status
-    db = resident_conversation_stream.get_repository().agent_data.database
+def test_runtime_ready_without_descriptive_agent_metadata(team, monkeypatch):
+    store = resident_conversation_stream.get_repository().agent_data
+    monkeypatch.setattr(runtime_status, "exchange",
+                        lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
+    db = store.database
     try:
         db.write(lambda c:c.execute("ALTER TABLE agent_store_meta RENAME TO startup_saved_agent_meta"))
-        status = portal_runtime_status()
+        status = runtime_status.portal_runtime_status()
         assert status["ready"] is True and status["ok"] is True
         assert status["agent_data"]["actual_schema"] == ""
         assert "compatible" not in status["agent_data"]
@@ -91,16 +96,18 @@ def test_runtime_ready_without_descriptive_agent_metadata(team):
         db.write(lambda c:c.execute("ALTER TABLE startup_saved_agent_meta RENAME TO agent_store_meta"))
 
 
-def test_health_keeps_actual_metadata_read_errors_visible(team):
-    from management_portal.runtime.runtime_status import portal_runtime_status
+def test_health_keeps_actual_metadata_read_errors_visible(team, monkeypatch):
     catalog = resident_catalog.get_catalog()
-    agent = resident_conversation_stream.get_repository().agent_data.database
+    store = resident_conversation_stream.get_repository().agent_data
+    monkeypatch.setattr(runtime_status, "exchange",
+                        lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
+    agent = store.database
     try:
         catalog.state_store.database.write(lambda c:c.execute("ALTER TABLE lineage_meta RENAME COLUMN value TO broken_value"))
         with pytest.raises(UndefinedColumn, match="value"):
             catalog.state_store.health()
         agent.write(lambda c:c.execute("ALTER TABLE agent_store_meta RENAME COLUMN value TO broken_value"))
-        status = portal_runtime_status()
+        status = runtime_status.portal_runtime_status()
         assert status["ok"] is False and status["ready"] is False
         assert status["state"] == "unavailable" and "value" in status["detail"]
     finally:

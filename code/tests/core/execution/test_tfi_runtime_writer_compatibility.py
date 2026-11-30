@@ -7,6 +7,7 @@
 """
 from management_common.runtime_configuration import configuration, using_configuration
 from pathlib import Path
+from types import SimpleNamespace
 from copy import deepcopy
 from dataclasses import replace
 
@@ -19,6 +20,7 @@ from management_portal.execution.schema import install_execution_schema
 from management_portal.execution.context.seed import context_seed
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.scheduler.service import Scheduler
+from management_portal.execution.service_rpc import agent_data_schema_marker
 from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, LineageDataStore
 
 
@@ -62,9 +64,11 @@ def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, s
 
 @pytest.mark.parametrize('prefix', ['archive.', 'tfi.'])
 @pytest.mark.parametrize('version', ['v18', 'v17'])
-def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, version):
+def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, version, monkeypatch):
     """状态页报告数据库可读性，同时保留标记原文。"""
     store = AgentDataStore()
+    monkeypatch.setattr(runtime_status, "exchange",
+                        lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
     marker = prefix + 'agent-data.' + version
     store.database.write(lambda connection: connection.execute(
         "UPDATE agent_store_meta SET value=%s WHERE key='schema'", (marker,)))

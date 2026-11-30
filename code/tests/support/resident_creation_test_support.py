@@ -6,6 +6,7 @@ from tests.support.agent_data_test_support import register_session, session_rout
 from management_portal.society_service.resident import backend as resident_backend
 from management_portal.society_service.resident import catalog as resident_catalog
 from management_portal.society_service.domain_ports import execution_port
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.society_service_test_support import install_resource_boundary
 from pathlib import Path
 import pytest
@@ -25,6 +26,7 @@ CANONICAL_RESIDENT_TARGETS = lineage_state._resident_targets
 def future_creation_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> Path:
     lineage_root = tmp_path / "portal_lineages"
     lineage_root.mkdir()
@@ -44,6 +46,7 @@ def future_creation_store(
     store = resident_catalog.get_catalog().state_store
     with store.database.transaction() as connection:
         initialize_installed_dependencies(connection)
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     return lineage_root
 
 

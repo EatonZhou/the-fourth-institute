@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 25
+  number: 26
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:35Z"
+  updated_at: "2026-11-30T05:09:17Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -128,6 +128,8 @@ Router 按下面的顺序为每个请求选择实例：
 - **密码重置链接使用配置的公开 HTTPS 地址。** 地址的配置优先级、未配置时的禁用行为及 HTTPS 校验以 decision_3bce8b455a3c 为准；链接不按当前请求的 Host 生成。
 
 ### 状态与故障
+
+网关运行状态从 Execution 的 `agent_data.schema_marker` 只读 RPC 获取 AgentData 标记。标记缺失仍表示数据库可读，保留空标记。属主暂不可用时，运行状态保留可重试的 `unavailable` 响应，由现有重试恢复；网关继续独立处理登录校验和路由。
 
 - **Router 自己提供健康检查和运行状态。** 两个接口都不经过被选中的实例，也不写普通访问日志。
 - **`/__portal_router/health` 直接返回 `ok`。**

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:34Z"
+  updated_at: "2026-11-30T05:09:16Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -191,6 +191,10 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 - **执行结果（ExecutionResult）**：Worker 提交的终态，字段为 `execution_id`、`status`、`output`、`backend_session_id`、`backend_route_id`、`usage`、`error`、`error_code`、`error_details`。`status` 只能是三个终态之一，`error_code` 最长 120 字符。
 
 ## 业务调用方 RPC
+
+### AgentData 属主调用
+
+Society 在授权 Resident 操作并冻结 Fork 片段选择后，经签名的本机 Execution RPC 提交 Fork、初始会话提升和上下文重置。执行属主在原有数据库事务中处理写入并持有持久回执，调用者重试沿用原 Fork 目标、初始化 ID 或重置时间。Society 查询继承事实、冻结片段与初始会话状态时也调用 Execution。网关可通过 `agent_data.schema_marker` 读取诊断标记，响应仅包含字符串标记。
 
 ### 服务与目录
 

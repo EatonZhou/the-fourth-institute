@@ -39,6 +39,75 @@ def required(params: dict[str, Any], key: str) -> str:
     return value
 
 
+def _segment_ids(params: dict[str, Any]) -> list[str]:
+    ids = params.get("segment_ids")
+    if not isinstance(ids, list) or any(not isinstance(item, str) or not item.strip() for item in ids):
+        raise ValueError("segment_ids must be a list of non-empty Segment identities")
+    return ids
+
+
+def agent_data_fork(server: Any, params: dict[str, Any]) -> Any:
+    return server.agent_data.fork_agent(
+        source_agent_id=required(params, "source_agent_id"),
+        target_agent_id=required(params, "target_agent_id"),
+        segment_ids=_segment_ids(params),
+        actor_ref=required(params, "actor"),
+    )
+
+
+def agent_data_fork_inheritance(server: Any, params: dict[str, Any]) -> Any:
+    return server.agent_data.fork_inheritance(
+        required(params, "agent_id"), include_compaction=params.get("include_compaction") is True,
+    )
+
+
+def agent_data_initialization_context(server: Any, params: dict[str, Any]) -> Any:
+    agent_id = required(params, "agent_id")
+    facts = server.agent_data.initialization_session_fact(agent_id, required(params, "binding_id"))
+    return {**facts, "segment_ids": server.agent_data.frozen_fork_segments(agent_id)}
+
+
+def agent_data_frozen_fork_references(server: Any, params: dict[str, Any]) -> Any:
+    return server.agent_data.frozen_fork_references(required(params, "agent_id"))
+
+
+def agent_data_promote_initialization(server: Any, params: dict[str, Any]) -> Any:
+    source_binding = params.get("source_binding")
+    if not isinstance(source_binding, dict):
+        raise ValueError("source_binding must be an object")
+    return server.agent_data.promote_initialization_session(
+        agent_id=required(params, "agent_id"),
+        candidate_agent_id=required(params, "candidate_agent_id"),
+        binding_id=required(params, "binding_id"),
+        prepared_binding_id=required(params, "prepared_binding_id"),
+        source_binding=source_binding,
+        segment_ids=_segment_ids(params),
+        compaction_execution_id=required(params, "compaction_execution_id"),
+        initialization_id=required(params, "initialization_id"),
+        actor_ref=required(params, "actor"),
+    )
+
+
+def agent_data_initialization_execution(server: Any, params: dict[str, Any]) -> Any:
+    return server.agent_data.execution(required(params, "execution_id")) or {}
+
+
+def agent_data_initialization_session_fact(server: Any, params: dict[str, Any]) -> Any:
+    return server.agent_data.initialization_session_fact(
+        required(params, "agent_id"), required(params, "binding_id"),
+    )
+
+
+def agent_data_reset_context(server: Any, params: dict[str, Any]) -> Any:
+    return server.agent_data.reset_provider_context(
+        required(params, "agent_id"), reset_at=required(params, "reset_at"), actor_ref=required(params, "actor"),
+    )
+
+
+def agent_data_schema_marker(server: Any, _params: dict[str, Any]) -> str:
+    return server.agent_data.health()["schema"]
+
+
 def _capabilities(params: dict[str, Any]) -> list[str]:
     return [str(item) for item in params.get("capabilities") or [] if str(item)]
 
@@ -590,6 +659,15 @@ def finish_execution(server: Any, params: dict[str, Any]) -> Any:
 
 RPC_HANDLERS: dict[str, RpcHandler] = {
     "health": health,
+    "agent_data.fork": agent_data_fork,
+    "agent_data.fork_inheritance": agent_data_fork_inheritance,
+    "agent_data.initialization_context": agent_data_initialization_context,
+    "agent_data.frozen_fork_references": agent_data_frozen_fork_references,
+    "agent_data.promote_initialization": agent_data_promote_initialization,
+    "agent_data.initialization_execution": agent_data_initialization_execution,
+    "agent_data.initialization_session_fact": agent_data_initialization_session_fact,
+    "agent_data.reset_context": agent_data_reset_context,
+    "agent_data.schema_marker": agent_data_schema_marker,
     "accounts.usage": account_usage,
     "accounts.list": list_accounts,
     "accounts.resolve": resolve_account,

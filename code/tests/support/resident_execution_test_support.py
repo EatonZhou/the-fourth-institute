@@ -20,6 +20,7 @@ from management_portal.execution.accounts.adapters import CodexRoutes
 from management_portal.execution.service import ExecutionService
 from management_portal.execution.session.manager import SessionManager
 from management_portal.society_service import execution_client
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.society_service_test_support import install_resource_boundary
 from tests.support.instance_test_support import lineage_folders
@@ -95,6 +96,7 @@ def resident_record(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     registered_portal_tools,
+    request: pytest.FixtureRequest,
 ) -> dict[str, object]:
     monkeypatch.setattr(execution_client, "configure_binding_quota_overrides", mock.Mock(return_value={"updated": 0}))
     from dataclasses import asdict
@@ -173,6 +175,7 @@ def resident_record(
          "leader_resident_id": record["resident_id"]},
         "CASE-A",
     )
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     return record
 
 

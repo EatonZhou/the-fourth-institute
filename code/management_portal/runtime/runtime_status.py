@@ -1,24 +1,19 @@
 from __future__ import annotations
 
 from management_common.agent_data_schema import AGENT_DATA_SCHEMA
-from management_common.portal.database import portal_database
+from management_common.runtime_configuration import configuration
+from management_common.service_rpc import exchange
 
 
 RUNTIME_STATUS_SCHEMA = "tfi.portal-runtime-status.v1"
 
 
 def _actual_agent_data_schema() -> str:
-    database = portal_database(schema="agent")
-    with database.read() as connection:
-        exists = connection.execute(
-            "SELECT to_regclass(current_schema() || '.agent_store_meta') AS table_name"
-        ).fetchone()["table_name"]
-        if not exists:
-            return ""
-        row = connection.execute(
-            "SELECT value FROM agent_store_meta WHERE key = 'schema'"
-        ).fetchone()
-    return str(row[0] if row else "").strip()
+    marker = exchange("execution", (configuration().service_socket("execution"),),
+                      "agent_data.schema_marker", {}, timeout=2.0, restart_wait=0)
+    if not isinstance(marker, str):
+        raise ValueError("ExecutionService returned an invalid AgentData schema marker")
+    return marker.strip()
 
 
 def portal_runtime_status(

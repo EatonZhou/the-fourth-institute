@@ -7808,9 +7808,20 @@ protocols:
   - decision_5bf5bfbd52cb
   - decision_1e2eb869bc10
   - decision_3dd52c0692c1
-  description: Lineage 负责业务输入与轮次，Execution 负责请求、租约、模型执行及恢复；稳定关联键连接两侧状态。
+  description: Lineage 负责业务输入、轮次及 Resident 操作授权。Execution 负责请求、租约、模型执行及恢复；签名 RPC 将 Fork 选择、初始会话提升和上下文重置交给 Execution 写入 AgentData。
   example: Resident 输入被领取 → Lineage 提交执行请求 → Scheduler 持久化并分配 Worker → Worker 上报终态
     → Lineage 将回复归入原轮次。
+- id: router-execution-schema-marker
+  title: 网关读取 Execution 的 AgentData 状态
+  modules:
+  - router
+  - execution
+  designs: []
+  related_designs:
+  - decision_85222f2d316b
+  - decision_6ad0384e020d
+  description: 网关通过签名的本机 RPC 读取 Execution 持有的 AgentData schema 标记；标记是诊断数据。
+  example: 网关请求 agent_data.schema_marker，Execution 只读返回标记；响应不可用时网关仍返回可重试的状态。
 - id: worker-lease
   title: Worker 领取与持久租约协议
   modules:
