@@ -8290,7 +8290,7 @@ protocols:
   - decision_66f5be947b67
   related_designs:
   - decision_692a484e9bea
-  description: 部署控制面持有 service_components 内置启动模块目录，按实例登记的组件启动 Telepus 的 telepus-telegram-router、telepus-weixin-router
+  description: Telepus 功能清单声明服务的启动模块和依赖，部署控制面按实例登记的组件启动 telepus-telegram-router、telepus-weixin-router
     与 telepus-portal-refresh。渠道适配层拥有连接、媒体、格式和发送额度，核心拥有目标模式、输入跟踪和 Portal 调用。Telepus
     按联系人对应的 User 读取个人助手入口，经正式 ISA 向门面或精确 Resident 投递；私人 Family 拥有选人、转交和门面对话投影。
   example: Telegram update → 联系人 User → personal_ama.personal_assistant_target → DeliverMessage

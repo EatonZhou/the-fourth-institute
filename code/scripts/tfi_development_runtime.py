@@ -20,7 +20,7 @@ from management_common.paired_services import (
     configured_root, status, restart_components, request_restart,
 )
 
-from management_common.service.components import SHARED
+from management_common.service.components import FUNCTIONAL_MODULES, SHARED
 from management_common import instance_services
 
 
@@ -88,8 +88,13 @@ def affected(paths, loaded=None, *, managed=SHARED):
     changed = {module for path in paths
                if (module := module_name(str(path).removeprefix("code/"))) is not None}
     loaded = loaded or {}
+    # A feature manifest is read as data. Its launch declarations do not appear
+    # in Python's imported-module records.
+    manifest_owners = {component for component, module in FUNCTIONAL_MODULES.items()
+                       if '.'.join(module.split('.')[:3]) + '.feature' in changed}
     return [component for component in (*managed, "web", "dev-web", "gateway")
-            if changed and (component not in loaded or changed.intersection(loaded[component]))]
+            if changed and (component in manifest_owners or component not in loaded
+                            or changed.intersection(loaded[component]))]
 
 
 def health(port, expected=None):
@@ -247,7 +252,6 @@ def restart(root, deployment, components=None, *, force_worker_restart=True):
 
 def activate(root, paths, commit, *, initial=False):
     from management_common import loaded_modules
-    from management_common.service.components import FUNCTIONAL_MODULES
     manifest = load(root)
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
     components = (list((*managed, "web", "dev-web", "gateway")) if initial

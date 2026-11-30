@@ -120,6 +120,10 @@ class PairedRuntimeTest(unittest.TestCase):
             path.write_text(json.dumps(document))
             imports = {c: set() for c in (*paired.SHARED, "web", "dev-web", "gateway")}
             imports.update({c: {'management_portal.features.telepus.router_store'} for c in installed})
+            self.assertEqual(set(affected(['code/management_portal/features/telepus/feature.py'],
+                                          imports, managed=(*paired.SHARED, *installed))), set(installed))
+            self.assertEqual(affected(['code/management_portal/features/paper/feature.py'],
+                                      imports, managed=(*paired.SHARED, *installed)), [])
             with patch.object(loaded_modules, 'loaded', return_value=imports), \
                     control_fixture() as control, \
                     patch.object(paired, 'health', return_value={'ok': True}):

@@ -16,6 +16,7 @@ class PortalFeature:
     requires: tuple[str, ...] = ()
     presentation_feature: str = ''
     order: int = 0
+    services: dict[str, dict] = field(default_factory=dict)
 
 
 def installed_features(root: Path) -> tuple[PortalFeature, ...]:

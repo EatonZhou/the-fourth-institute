@@ -4,7 +4,10 @@ Instance manifests select installed components and external service programs.
 All built-in inventory views below derive from the same declarations.
 """
 from dataclasses import dataclass
+from pathlib import Path
 import re
+
+from management_common.distribution.feature_manifest import installed_features
 
 
 @dataclass(frozen=True)
@@ -26,7 +29,7 @@ class ServiceComponent:
     account: bool = False
 
 
-COMPONENT_DECLARATIONS = (
+_CORE_DECLARATIONS = (
     ServiceComponent('postgres', dependencies=(), core=True, client_dependency=True),
     ServiceComponent('nats', dependencies=(), core=True, client_dependency=True),
     ServiceComponent('resource', 'management_portal.resources.server',
@@ -46,14 +49,31 @@ COMPONENT_DECLARATIONS = (
     ServiceComponent('web', core=True, build_identity=True, rpc=True, restart_label='web'),
     ServiceComponent('gateway', 'management_portal.runtime.portal_deployment_router', dependencies=('web', 'dev-web')),
     ServiceComponent('ai-socket-relay', 'management_portal.execution.providers.ai_socket_relay', ordered=False),
-    ServiceComponent('telepus-telegram-router', 'management_portal.features.telepus.router_service', functional=True, ordered=False),
-    ServiceComponent('telepus-portal-refresh', 'management_portal.features.telepus.refresh_service', functional=True, ordered=False),
-    ServiceComponent('telepus-weixin-router', 'management_portal.features.telepus.weixin_service', functional=True, ordered=False),
     ServiceComponent('codex-app-server', account=True, ordered=False),
     ServiceComponent('kimi-account', dependencies=('postgres',), account=True, ordered=False),
     ServiceComponent('antigravity-account', dependencies=('postgres',), account=True, ordered=False),
     ServiceComponent('claude-account', account=True, ordered=False),
 )
+
+def feature_components(root: Path, reserved: set[str]):
+    """Build the service inventory from the packages present in this installation."""
+    names = set(reserved)
+    for feature in installed_features(root):
+        for name, spec in feature.services.items():
+            module = spec['module']
+            if name in names or not re.fullmatch(r'[a-z][a-z0-9-]*', name):
+                raise ValueError(f'{feature.key}: duplicate or invalid service name {name!r}')
+            prefix = f'management_portal.features.{feature.key}.'
+            if not module.startswith(prefix) or not all(part.isidentifier() for part in module.split('.')):
+                raise ValueError(f'{name}: invalid feature service module {module!r}')
+            dependencies = tuple(spec['dependencies'])
+            names.add(name)
+            yield ServiceComponent(name, module, dependencies=dependencies, functional=True, ordered=False)
+
+
+_FEATURE_ROOT = Path(__file__).resolve().parents[2] / 'management_portal' / 'features'
+_RESERVED_NAMES = {name for item in _CORE_DECLARATIONS for name in (item.name, *item.aliases)}
+COMPONENT_DECLARATIONS = (*_CORE_DECLARATIONS, *feature_components(_FEATURE_ROOT, _RESERVED_NAMES))
 COMPONENTS = {name: item for item in COMPONENT_DECLARATIONS for name in (item.name, *item.aliases)}
 ORDER = tuple(name for name, item in COMPONENTS.items() if item.ordered)
 SHARED = tuple(item.name for item in COMPONENT_DECLARATIONS if item.shared)
