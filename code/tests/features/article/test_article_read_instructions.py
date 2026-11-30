@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from tests.support.article_http_identity_test_support import article_http  # noqa: F401
+
 from management_portal.features.article import registry, registration, build_results, build_store, http
 from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionContext
@@ -123,11 +125,10 @@ def test_discovery_and_schema():
         assert schema
 
 
-def test_http_entry_and_resident_caller_keep_read_boundary(article, monkeypatch):
+def test_http_entry_and_resident_caller_keep_read_boundary(article, article_http):
     import json
+    import urllib.error
     import urllib.request
-    from management_portal.web import http_auth
-    from tests.support.resource_portal_routes_test_support import _server
     identifier, root, permissions = article
     resident = 'resident_123456789abc'
     permissions.place(Fact(resident, 'resident', {}))
@@ -135,19 +136,18 @@ def test_http_entry_and_resident_caller_keep_read_boundary(article, monkeypatch)
     context = InstructionContext(caller=resident, entry='harness')
     result = routing.execute({'instruction':'ListArticleFiles', 'arguments':{'article_id':identifier}}, context)
     assert result.status == 'committed', result.error
-    monkeypatch.setattr(http_auth, '_get_session_username', lambda request: 'alice')
-    monkeypatch.setattr(http_auth, '_check_session', lambda request: True)
-    server, thread, origin = _server()
-    try:
-        with urllib.request.urlopen(origin + f'/api/articles/{identifier}/files') as response:
-            assert response.status == 200
-            assert json.load(response) == result.result
-        with urllib.request.urlopen(origin + f'/api/articles/{identifier}/search?q=Needle') as response:
-            assert json.load(response) == ok('SearchArticleFiles', article_id=identifier, query='Needle')
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=3)
+    path = f'/api/articles/{identifier}/files'
+    with urllib.request.urlopen(article_http(path, actor='alice'), timeout=10) as response:
+        assert response.status == 200
+        assert json.load(response) == result.result
+    search = article_http(f'/api/articles/{identifier}/search?q=Needle', actor='alice')
+    with urllib.request.urlopen(search, timeout=10) as response:
+        assert json.load(response) == ok('SearchArticleFiles', article_id=identifier, query='Needle')
+    permissions.deny('bob', identifier)
+    with pytest.raises(urllib.error.HTTPError) as error:
+        urllib.request.urlopen(article_http(path, actor='bob'), timeout=10)
+    with error.value:
+        assert error.value.code == 404
     permissions.deny(resident, identifier)
     result = routing.execute({'instruction':'ListArticleFiles', 'arguments':{'article_id':identifier}}, context)
     assert result.error['code'] == 'instruction.not_found'
