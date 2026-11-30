@@ -21,6 +21,10 @@ import yaml
 
 from management_common.filesystem_paths import filesystem_path, logical_path
 from management_common.knowledge.metadata import document_metaness
+from management_common.knowledge.resource_types import MUTABLE_RESOURCE_TYPES
+from management_common.resource.identity import get_resource_type_registry
+from management_portal import permission_system
+from management_portal.resources.errors import ResourceVersionConflict
 from management_common.text_values import strip_quotes
 
 from management_portal.resources import get_resource_service
@@ -1186,6 +1190,61 @@ class KnowledgeVersionConflict(RuntimeError):
         self.current_version = current_version
 
 
+def _require_detail_mutation(actor, instruction, root_id):
+    if not permission_system.allows(actor, instruction, {"resource_id": root_id}):
+        raise PermissionError(f"{instruction} permission required")
+
+
+def save_detail(payload, actor, *, service, notify_index):
+    address = str(payload.get("kb_id") or "").strip()
+    if ("text" in payload) == ("body" in payload):
+        raise ValueError("Knowledge update requires exactly one of text or body")
+    if "body" in payload and not isinstance(payload["body"], str):
+        raise ValueError("Knowledge body must be a string")
+    if not address:
+        raise ValueError("knowledge address required")
+    root_id = address.partition("/")[0]
+    kind = get_resource_type_registry().parse(root_id).resource_type
+    changes = {"body": payload["body"]} if "body" in payload else {"text": str(payload["text"] or "")}
+    if "expected_version" in payload:
+        changes["expected_version"] = payload["expected_version"]
+
+    if kind not in (*MUTABLE_RESOURCE_TYPES, "article", "experiment"):
+        raise KeyError("knowledge item not found")
+    _require_detail_mutation(actor, "UpdateResource", root_id)
+    if kind in MUTABLE_RESOURCE_TYPES:
+        try:
+            receipt = service.update(root_id, {"address": address, **changes}, actor=actor)
+        except ResourceVersionConflict as exc:
+            raise KnowledgeVersionConflict(exc.expected_version, exc.current_version) from exc
+        result = dict(receipt)
+        result["kb_id"] = result.pop("resource_id")
+        return result
+
+    # Article and Experiment have other UpdateResource contracts. Their detail
+    # files still use the text editor and need a file index hint after a save.
+    result = update_item_text(address, actor=actor, **changes)
+    notify_index(path=str(result.get("path") or ""), resource_id=root_id, kind="updated", wait=True)
+    return result
+
+
+def _deletable_detail_type(kb_id, record):
+    kind = get_resource_type_registry().parse(kb_id).resource_type
+    if (kind not in MUTABLE_RESOURCE_TYPES
+            or record.get("kb_id", kb_id) != kb_id
+            or record.get("resource_type", kind) != kind
+            or record.get("type", kind) != kind):
+        raise PermissionError("This resource cannot be deleted from Knowledge detail")
+    return kind
+
+
+def delete_detail(kb_id, actor, *, service):
+    record = resolve_item_record(kb_id, active_only=False, actor=actor)
+    _deletable_detail_type(kb_id, record)
+    _require_detail_mutation(actor, "UnregisterResource", kb_id)
+    return {**service.unregister(kb_id, actor=actor), "kb_id": kb_id}
+
+
 def update_item_text(
     address: str,
     text: str | None = None,
@@ -1452,7 +1511,7 @@ def delete_item(kb_id: str, *, actor: str = "") -> dict:
         active_only=False,
         actor=actor,
     )
-    resource_type = str(record.get("type") or "")
+    resource_type = _deletable_detail_type(clean_id, record)
     if resource_type == _UNIFIED_SKILL_TYPE:
         status, result = skill_backend.delete_skill(clean_id, actor=actor)
         if status == 400:
@@ -1468,8 +1527,6 @@ def delete_item(kb_id: str, *, actor: str = "") -> dict:
             _FILE_ID_TO_PATH.clear()
             _invalidate_graph_caches()
         return {"project_ids": _knowledge_project_ids(record), **result}
-    if resource_type == "article":
-        raise PermissionError("This resource cannot be deleted from Knowledge detail")
     path = Path(str(record.get("path") or ""))
     if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
         raise ValueError("text file required")
@@ -1479,6 +1536,7 @@ def delete_item(kb_id: str, *, actor: str = "") -> dict:
             active_only=False,
             actor=actor,
         )
+        _deletable_detail_type(clean_id, record)
         path = Path(str(record.get("path") or ""))
         if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
             raise ValueError("text file required")

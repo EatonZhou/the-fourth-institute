@@ -6,6 +6,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from management_common.portal.paths import path as portal_path
+
 from .resource_refs import resolve_resource_references
 
 
@@ -134,3 +136,17 @@ class KnowledgeArchiveBackendClient:
 
 
 knowledge_archive_backend = KnowledgeArchiveBackendClient()
+
+
+def apply_and_index(actor, archive_id, draft_ids, *, notify_index):
+    """Fence external file writes after the archive service returns its receipt."""
+    receipt = knowledge_archive_backend.apply_drafts(actor, archive_id, draft_ids)
+    applied = receipt.get("applied")
+    if isinstance(applied, list):
+        for item in applied:
+            if isinstance(item, dict):
+                path = str(item.get("path") or "").strip()
+                if path:
+                    notify_index(path=path, kind="created")
+    notify_index(path=str(portal_path("projects")), kind="created", wait=True)
+    return receipt

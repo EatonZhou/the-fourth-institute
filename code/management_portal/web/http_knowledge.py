@@ -1,11 +1,11 @@
 """Knowledge HTTP endpoints and their request contract."""
 
 from __future__ import annotations
-from management_common.portal.paths import path as portal_path
 
 from urllib.parse import parse_qs, parse_qsl, urlencode
 
 from management_portal.resources import semantic_search_jobs
+from management_portal.resources.errors import ResourceOperationError
 from management_portal.web.http_routes import RouteDefinition
 
 
@@ -39,14 +39,14 @@ class KnowledgeHttp:
         self.knowledge_archive_backend = knowledge_archive_backend
         self.read_json = read_json
 
-    def post_route(self, operation):
+    def post_route(self, operation, *, file_address=False):
         def route(request, parsed, actor):
             payload = self.read_json(request)
             session_actor = self.session_actor(request) or ""
             try:
                 kb_id = str(payload.get("kb_id") or "").strip()
                 if kb_id:
-                    self.require_resource(kb_id, session_actor)
+                    self.require_resource(kb_id.partition("/")[0] if file_address else kb_id, session_actor)
                 return operation(request, payload, session_actor)
             except self.knowledge_archive_backend().KnowledgeArchiveServiceUnavailable as exc:
                 return self.respond(request, 503, {"error": str(exc), "service": _archive_service()})
@@ -57,6 +57,8 @@ class KnowledgeHttp:
             except self.knowledge_backend().KnowledgeVersionConflict as exc:
                 return self.respond(request, 409, {"error": str(exc),
                     "expected_version": exc.expected_version, "current_version": exc.current_version})
+            except ResourceOperationError as exc:
+                return self.resource_error(request, exc)
             except ValueError as exc:
                 return self.respond(request, 400, {"error": str(exc)})
             except Exception as exc:
@@ -212,30 +214,14 @@ class KnowledgeHttp:
             return self.exception_response(request, exc)
 
     def post_detail_save(self, request, payload, actor):
-        address = str(payload.get('kb_id') or '').strip()
-        if ('text' in payload) == ('body' in payload):
-            raise ValueError('Knowledge update requires exactly one of text or body')
-        options = {'body': payload['body']} if 'body' in payload else {}
-        if 'body' in payload and not isinstance(payload['body'], str):
-            raise ValueError('Knowledge body must be a string')
-        if 'expected_version' in payload:
-            options['expected_version'] = payload['expected_version']
-        result = self.knowledge_backend().update_item_text(
-            address, str(payload.get('text') or '') if 'text' in payload else None,
-            actor=actor, **options)
-        self.notify_resource_index(path=str(result.get('path') or ''), resource_id=address.partition('/')[0], kind='updated', wait=True)
+        result = self.knowledge_backend().save_detail(
+            payload, actor, service=self.resource_service(), notify_index=self.notify_resource_index)
         return self.respond(request, 200, result)
 
     def post_detail_delete(self, request, payload, actor):
-        kb_id = str(payload.get('kb_id') or '').strip()
-        # Keep this surface's Knowledge admission (Article's read-only projection
-        # and Experiment's instruction-only deletion), then let the resource owner
-        # commit and fence its index.
-        record = self.knowledge_backend().resolve_item_record(kb_id, active_only=False, actor=actor)
-        if record.get('type') in {'article', 'experiment'}:
-            raise PermissionError('This resource cannot be deleted from Knowledge detail')
-        result = self.resource_service().unregister(kb_id, actor=actor)
-        return self.respond(request, 200, {**result, 'kb_id': kb_id})
+        result = self.knowledge_backend().delete_detail(
+            str(payload.get("kb_id") or "").strip(), actor, service=self.resource_service())
+        return self.respond(request, 200, result)
 
     def post_chat_prepare(self, request, payload, actor):
         return self.respond(request, 200, self.knowledge_item_chat_backend().knowledge_item_chat_backend.prepare(
@@ -270,13 +256,10 @@ class KnowledgeHttp:
         return self.respond(request, 200, self.knowledge_archive_backend().knowledge_archive_backend.generate_drafts(actor, str(payload.get('archive_id') or '').strip()))
 
     def post_archive_apply(self, request, payload, actor):
-        result = self.knowledge_archive_backend().knowledge_archive_backend.apply_drafts(actor, str(payload.get('archive_id') or '').strip(), payload.get('draft_ids') if isinstance(payload.get('draft_ids'), list) else [])
-        applied = result.get('applied') if isinstance(result, dict) else []
-        paths = [str(item.get('path') or '').strip() for item in (applied if isinstance(applied, list) else []) if isinstance(item, dict)]
-        for path in paths:
-            if path:
-                self.notify_resource_index(path=path, kind='created')
-        self.notify_resource_index(path=str(portal_path('projects')), kind='created', wait=True)
+        result = self.knowledge_archive_backend().apply_and_index(
+            actor, str(payload.get('archive_id') or '').strip(),
+            payload.get('draft_ids') if isinstance(payload.get('draft_ids'), list) else [],
+            notify_index=self.notify_resource_index)
         return self.respond(request, 200, result)
 
     def post_archive_draft_save(self, request, payload, actor):
@@ -300,7 +283,7 @@ class KnowledgeHttp:
             RouteDefinition("GET", "/knowledge/api/item-chat/attachment-image", self.get_api_item_chat_attachment_image, "knowledge"),
             RouteDefinition("GET", "/knowledge/api/archive/jobs", self.get_api_archive_jobs, "knowledge"),
             RouteDefinition("GET", "/knowledge/api/archive/job", self.get_api_archive_job, "knowledge"),
-            RouteDefinition("POST", "/knowledge/api/detail/save", self.post_route(self.post_detail_save), "knowledge"),
+            RouteDefinition("POST", "/knowledge/api/detail/save", self.post_route(self.post_detail_save, file_address=True), "knowledge"),
             RouteDefinition("POST", "/knowledge/api/detail/delete", self.post_route(self.post_detail_delete), "knowledge"),
             RouteDefinition("POST", "/knowledge/api/item-chat/prepare", self.post_route(self.post_chat_prepare), "knowledge"),
             RouteDefinition("POST", "/knowledge/api/semantic-search/start", self.post_route(self.post_search_start), "knowledge"),

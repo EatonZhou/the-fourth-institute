@@ -9,6 +9,8 @@ import pytest
 
 from knowledge_board_lan import knowledge_backend, knowledge_source, knowledge_versions
 from management_portal.web.http_knowledge import KnowledgeHttp
+from management_portal.resources.service import ResourceService
+from tests.support.permission_test_support import Fact, permissions
 from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.resources.providers import knowledge
 from tests.support.knowledge_versioning_test_support import KNOWLEDGE_ID, _markdown, _frontmatter
@@ -100,7 +102,7 @@ def test_body_replacement_preserves_frontmatter_format(prefix):
     assert combined == prefix + ("" if prefix.endswith("\n") else "\n") + "new"
 
 
-def test_http_body_and_conflict_use_same_save_owner(item):
+def test_http_body_and_conflict_use_same_save_owner(item, permissions):
     path, _, history = item
     api = object.__new__(KnowledgeHttp)
     api.knowledge_backend = lambda: knowledge_backend
@@ -111,11 +113,65 @@ def test_http_body_and_conflict_use_same_save_owner(item):
     api.notify_resource_index = mock.Mock()
     payload = {"kb_id": KNOWLEDGE_ID, "body": "HTTP body", "expected_version": 3}
     api.read_json = lambda request: payload
-    route = api.post_route(api.post_detail_save)
+    actor = api.session_actor(None)
+    permissions.place(Fact("resident", actor), Fact("thinking", KNOWLEDGE_ID))
+    permissions.grant(actor, KNOWLEDGE_ID)
+    index = mock.Mock()
+    service = ResourceService(index_provider=index)
+    knowledge.install_mutation_provider(service)
+    api.resource_service = lambda: service
+    route = api.post_route(api.post_detail_save, file_address=True)
     assert route(None, None, None)[0] == 200
     assert path.read_text().endswith("HTTP body")
     assert route(None, None, None)[0] == 409
     assert history.call_count == 1
     payload["body"] = None
     assert route(None, None, None)[0] == 400
-    api.notify_resource_index.assert_called_once()
+    index.project_updated.assert_called_once()
+    api.notify_resource_index.assert_not_called()
+    payload["body"] = "denied"
+    permissions.deny(actor, KNOWLEDGE_ID, "@contributor")
+    assert route(None, None, None)[0] == 403
+    assert history.call_count == index.project_updated.call_count == 1
+
+
+@pytest.mark.parametrize("kind", ["article", "experiment"])
+def test_detail_text_file_keeps_projected_editor_and_wait(item, permissions, kind):
+    path, record, history = item
+    root = kind + "_0123456789ab"
+    actor = "resident_0123456789ab"
+    permissions.place(Fact("resident", actor), Fact(kind, root))
+    permissions.grant(actor, root)
+    note = path.with_suffix(".txt")
+    note.write_text("before")
+    record.update(type=kind, kb_id=root, address=root + "/file/note.txt", selected_path=str(note))
+    service, notify = mock.Mock(), mock.Mock()
+    result = knowledge_backend.save_detail({"kb_id": record["address"], "text": "after"},
+                                          actor, service=service, notify_index=notify)
+    assert result["kb_id"] == root and note.read_text() == "after"
+    assert history.call_args_list[0].args[2:4] == ("before", "after")
+    service.update.assert_not_called()
+    notify.assert_called_once_with(path=str(note), resource_id=root, kind="updated", wait=True)
+
+
+def test_detail_projection_failure_reports_committed_save_and_stale_retry(item, permissions):
+    from management_portal.resources.errors import ResourceOperationError
+
+    path, _, history = item
+    actor = "resident_0123456789ab"
+    permissions.place(Fact("resident", actor), Fact("thinking", KNOWLEDGE_ID))
+    permissions.grant(actor, KNOWLEDGE_ID)
+    index, notify = mock.Mock(), mock.Mock()
+    index.project_updated.side_effect = RuntimeError("index unavailable")
+    service = ResourceService(index_provider=index)
+    knowledge.install_mutation_provider(service)
+    payload = {"kb_id": KNOWLEDGE_ID, "body": "committed", "expected_version": 3}
+    with pytest.raises(ResourceOperationError) as failure:
+        knowledge_backend.save_detail(payload, actor, service=service, notify_index=notify)
+    assert failure.value.http_status == 500 and failure.value.details["domain_committed"]
+    assert failure.value.details["stage"] == "index_projection"
+    with pytest.raises(knowledge_backend.KnowledgeVersionConflict):
+        knowledge_backend.save_detail(payload, actor, service=service, notify_index=notify)
+    assert path.read_text().endswith("committed")
+    assert history.call_count == index.project_updated.call_count == 1
+    notify.assert_not_called()

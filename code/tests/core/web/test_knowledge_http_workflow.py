@@ -16,6 +16,7 @@ from unittest import mock
 import pytest
 
 from knowledge_board_lan import knowledge_backend, knowledge_details, knowledge_source
+from tests.support.permission_test_support import permissions
 from management_portal.web import serve_management_portal
 from management_portal.web import http_auth, http_request_body, web_resources
 
@@ -525,3 +526,149 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_archive_apply_preserves_partial_receipt_and_waits_for_index(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from http.server import BaseHTTPRequestHandler
+    from management_common.portal.paths import path as portal_path
+
+    partial = {"applied": [{"path": "/fixture/one.md"}, {"error": "already exists"},
+                           {"path": "/fixture/two.md"}], "status": "applied", "remaining": ["three"]}
+    requests = []
+    hints = []
+    entered, release = threading.Event(), threading.Event()
+
+    class Archive(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append((self.path, body))
+            status, value = {
+                "partial": (200, partial), "empty": (200, {"applied": []}),
+                "denied": (403, {"error": "archive access denied"}),
+            }[body["archive_id"]]
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(json.dumps(value).encode())
+
+    def notify(**kwargs):
+        hints.append((kwargs["path"], kwargs["kind"], kwargs["wait"], kwargs["timeout"]))
+        if kwargs["path"] == "/fixture/one.md":
+            raise RuntimeError("fixture index is busy")
+        if kwargs["wait"]:
+            entered.set()
+            assert release.wait(8)
+        return {"accepted": True}
+
+    def post(identifier):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{web.server_port}/knowledge/api/archive/apply",
+            data=json.dumps({"archive_id": identifier, "draft_ids": ["one", "two"], "actor": "other"}).encode(),
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.load(exc)
+
+    monkeypatch.setattr(http_auth, "_check_session", lambda req: True)
+    monkeypatch.setattr(http_auth, "_get_session_username", lambda req: "reader")
+    monkeypatch.setattr(web_resources, "get_resource_service", lambda: SimpleNamespace(notify_source_changed=notify))
+    client = serve_management_portal.knowledge_archive_backend.knowledge_archive_backend
+    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as archive, ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler) as web:
+        monkeypatch.setattr(client, "_base_url", f"http://127.0.0.1:{archive.server_port}")
+        threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in (archive, web)]
+        for thread in threads:
+            thread.start()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(post, "partial")
+                try:
+                    assert entered.wait(8) and not pending.done()
+                finally:
+                    release.set()
+                assert pending.result() == (200, partial)
+            fence = (str(portal_path("projects")), "created", True, 60.0)
+            assert hints == [("/fixture/one.md", "created", False, 60.0),
+                             ("/fixture/two.md", "created", False, 60.0), fence]
+            hints.clear()
+            assert post("empty") == (200, {"applied": []})
+            assert hints == [fence]
+            hints.clear()
+            assert post("denied")[0] == 403
+            assert hints == []
+            assert requests == [("/api/archive/apply", {"actor": "reader", "archive_id": name,
+                                "draft_ids": ["one", "two"]}) for name in ("partial", "empty", "denied")]
+        finally:
+            release.set()
+            web.shutdown()
+            archive.shutdown()
+            for thread in threads:
+                thread.join()
+
+
+def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, permissions):
+    from tests.support.permission_test_support import Fact
+    from management_portal.resources.errors import ResourceOperationError, ResourceVersionConflict
+
+    root = "thinking_0123456789ab"
+    skill = "skill_0123456789ab"
+    experiment = "experiment_0123456789ab"
+    address = root + "/file/note.md"
+    actor = "alice"
+    permissions.account(actor)
+    permissions.place(Fact("thinking", root), Fact("skill", skill))
+    permissions.grant(actor, root)
+    permissions.grant(actor, skill, "@admin")
+    service = mock.Mock()
+    service.update.return_value = {"resource_id": root, "address": address, "text": "saved", "version": {"number": 4}}
+    service.unregister.return_value = {"resource_id": skill, "deleted": True}
+    monkeypatch.setattr(serve_management_portal, "get_resource_service", lambda: service)
+    monkeypatch.setattr(web_resources, "get_resource_service", lambda: service)
+    monkeypatch.setattr(http_auth, "_check_session", lambda req: True)
+    monkeypatch.setattr(http_auth, "_get_session_username", lambda req: actor)
+    monkeypatch.setattr(knowledge_backend, "resolve_item_record",
+                        lambda rid, **kw: {"resource_type": "skill", "kb_id": skill} if rid == skill else {"type": "thinking"})
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def post(action, payload):
+            req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/knowledge/api/detail/{action}",
+                data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    return response.status, json.load(response)
+            except urllib.error.HTTPError as exc:
+                return exc.code, json.load(exc)
+
+        try:
+            payload = {"kb_id": address, "text": "saved", "expected_version": 3, "actor": "other"}
+            status, result = post("save", payload)
+            assert status == 200 and result == {"kb_id": root, "address": address, "text": "saved", "version": {"number": 4}}
+            service.get.assert_called_once_with(root, actor=actor)
+            service.update.assert_called_once_with(root, {"address": address, "text": "saved", "expected_version": 3}, actor=actor)
+            service.update.side_effect = ResourceVersionConflict(expected_version=3, current_version=4)
+            status, result = post("save", payload)
+            assert status == 409 and (result["expected_version"], result["current_version"]) == (3, 4)
+            details = {"domain_committed": True, "stage": "index_projection", "resource_id": root}
+            service.update.side_effect = ResourceOperationError(
+                "resource.mutation_post_commit_failed", "index unavailable", 500, details=details)
+            status, result = post("save", payload)
+            assert status == 500 and result["details"] == details
+            assert result["code"] == "resource.mutation_post_commit_failed"
+            permissions.deny(actor, root, "@admin")
+            assert post("delete", {"kb_id": root})[0] == 403
+            assert post("delete", {"kb_id": experiment})[0] == 403
+            service.unregister.assert_not_called()
+            status, result = post("delete", {"kb_id": skill})
+            assert status == 200 and result == {"resource_id": skill, "kb_id": skill, "deleted": True}
+            service.unregister.assert_called_once_with(skill, actor=actor)
+            service.notify_source_changed.assert_not_called()
+        finally:
+            server.shutdown()
+            thread.join()
