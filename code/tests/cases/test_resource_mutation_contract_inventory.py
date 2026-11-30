@@ -1,6 +1,6 @@
 """The deployed provider inventory exposes the same schemas it enforces.
 
-:module: resources.types
+:module: resource.service
 :design: decision_ad3e21094f14
 """
 from types import SimpleNamespace

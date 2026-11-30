@@ -1,7 +1,7 @@
 """Public Knowledge mutation contract is the actual pre-write gate.
 
 :design: decision_ad3e21094f14
-:module: resources.types
+:module: resource.service
 """
 from copy import deepcopy
 from unittest import mock
