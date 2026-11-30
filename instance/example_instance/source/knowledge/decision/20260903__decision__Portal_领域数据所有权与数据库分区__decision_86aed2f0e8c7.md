@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:05:09Z"
+  updated_at: "2026-11-30T05:13:15Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -135,6 +135,8 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 领域存储自己负责 schema、表结构、SQL、数据约束和业务事务的范围；它们可以封装公共访问层并指定池大小、隔离级别和行映射，但不直接创建数据库驱动连接，也不复制提交、回滚和归还逻辑。复用公共访问层不授予跨领域写表的权限。
 
 直接创建连接的例外是几类专用连接：ExecutionService 调度器和 SocietyService 对话事件转发用于 `LISTEN` 变化通知的长连接（它们必须是独立的自动提交连接，不能从连接池借用）；Effect 激活处置为持有会话级 advisory lock 打开的自动提交连接；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres.configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/core/management_common/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
+
+本站 PostgreSQL 默认记录超过死锁检测间隔的锁等待，默认锁等待上限为 30 秒。需要不同等待上限的维护操作在自己的会话或事务内设置。
 
 ### 按业务身份存储状态
 

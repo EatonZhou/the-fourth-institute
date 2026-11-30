@@ -396,6 +396,7 @@ def initialize_database(instance):
     run_checked([str(Path(instance.document["dependencies"]["postgres"]["bin"]) / native_tool("initdb")),
                  "-D", str(data), "-L", instance.document["dependencies"]["postgres"]["share"],
                  "--username=" + DATABASE_ROLE, "--encoding=UTF8",
+                 "--set", "log_lock_waits=on", "--set", "lock_timeout=30s",
                  *([] if windows() else ["--locale=" + ("C" if sys.platform == "darwin" else "C.UTF-8")]),
                  "--auth-local=trust", "--auth-host=trust" if windows() else "--auth-host=reject"],
                 instance=instance, env=postgres_environment(instance))
