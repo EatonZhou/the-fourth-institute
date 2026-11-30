@@ -33,7 +33,7 @@ def identities(world, monkeypatch):
         wid = "workspace_" + suffix
         workspaces.ensure(wid, str(world["old_root"] / suffix))
     with store.database.transaction() as connection:
-        DirectoryCleanupStore(create=False).lock(connection)
+        DirectoryCleanupStore().lock(connection)
         from management_common.directory.dependencies import prepare_write, replace
         from management_portal.society_service.directory_owner import (
             record_lineage_directory, record_resident_directory,
@@ -43,6 +43,7 @@ def identities(world, monkeypatch):
             "INSERT INTO lineages (lineage_id,title,project_id,leader_resident_id,revision,layout_revision,created_by) VALUES (%s,%s,%s,%s,1,1,%s)",
             (LINEAGE, "Old", "Old", ACTIVE, "sample_admin"),
         )
+        connection.execute("INSERT INTO project_lineage_entries VALUES ('Old',%s)", (LINEAGE,))
         for ordinal, (rid, wid, deleted) in enumerate((
             (ACTIVE, WORKSPACE, False),
             (DELETED, "workspace_222222222222", True),
@@ -101,7 +102,7 @@ def test_rename_affected_identities_exclude_deleted_graph_and_bindings(identitie
     from psycopg.errors import CheckViolation
     with pytest.raises(CheckViolation, match="workspace_retired"):
         with store.database.transaction() as connection:
-            DirectoryCleanupStore(create=False).lock(connection)
+            DirectoryCleanupStore().lock(connection)
             connection.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)",
                                (ACTIVE, "workspace_222222222222", "must reject"))
     with store.database.snapshot() as connection:
@@ -129,7 +130,7 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
     workspaces = WorkspaceStore()
     original_workspaces = workspaces.rows([WORKSPACE, OWNED, "workspace_222222222222"], include_deleted=True)
     plan = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
-    assert plan.tables["lineage.residents"] == 1
+    assert plan.tables["lineage.lineages"] == 1
     assert historical_rows() == before
     control = _Residents()
     result = project_rename.rename_project("Old", "New", "alice", execution_control=control)
@@ -140,12 +141,14 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
     with store.database.snapshot() as connection:
         assert tuple(connection.execute(
             "SELECT title,description FROM residents WHERE resident_id=%s", (ACTIVE,),
-        ).fetchone()) == ("New", f"Work in {world['old_root']}/src")  # User text is not a path registry.
+        ).fetchone()) == ("Old", f"Work in {world['old_root']}/src")  # User text is not a path registry.
         for rid in (DELETED, ORPHAN):
             assert tuple(connection.execute(
                 "SELECT title,description,historical_project_id FROM residents WHERE resident_id=%s", (rid,),
             ).fetchone()) == ("Old", f"Work in {world['old_root']}/src", "Old")
         assert connection.execute("SELECT project_id FROM lineages WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "New"
+        assert connection.execute("SELECT project_id FROM project_lineage_entries WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "New"
+        assert connection.execute("SELECT title FROM lineages WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "Old"
         assert [tuple(row) for row in connection.execute(
             "SELECT resident_id,workspace_id FROM resident_workspace_bindings",
         ).fetchall()] == [(ACTIVE, WORKSPACE)]
@@ -161,9 +164,39 @@ def test_rename_finds_owned_workspace_even_without_membership_or_extra_binding(i
     """项目重命名可通过自有 Workspace 找到无成员关系的 Resident"""
     world, store, calls = identities
     with store.database.transaction() as connection:
-        DirectoryCleanupStore(create=False).lock(connection)
+        DirectoryCleanupStore().lock(connection)
         connection.execute("DELETE FROM lineage_nodes WHERE node_id=%s", (ACTIVE,))
         connection.execute("DELETE FROM resident_workspace_bindings WHERE resident_id=%s", (ACTIVE,))
     change = project_rename.plan("Old", "New")
     assert ProjectExecutionControl('alice').affected_residents(change) == [ACTIVE]
     assert calls == [[OWNED]]
+
+
+def test_rename_refreshes_discovery_links_from_canonical_owner_without_editing_text(identities):
+    world,store,_calls=identities
+    from management_portal.society_service.business_fact_views import read_records
+    from management_portal.resources.registry_store import get_registry_store
+    from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
+    records=read_records([ACTIVE,LINEAGE])
+    resident=resource_client._resident_resource_projection(records[ACTIVE])['descriptor']
+    lineage=resource_client._lineage_resource_projection(records[LINEAGE])['descriptor']
+    registry=get_registry_store()
+    with registry.writer('resident','lineage','domain_live_sources') as writer:
+        writer.put('resident',ACTIVE,resident)
+        writer.put('lineage',LINEAGE,lineage)
+        writer.put('domain_live_sources',ACTIVE,resident)
+    reader=CollaborationDescriptorStore()
+    indexed=[{'resource_id': ACTIVE, 'resource_type': 'resident'}, {'resource_id': LINEAGE, 'resource_type': 'lineage'}]
+    assert reader.attributes_for_records(indexed)[ACTIVE]['project_ids']==['Old']
+    change=project_rename.plan('Old','New')
+    preview=project_rename.rewrite_database(change,project_rename.Rewriter(change),apply=False)
+    assert preview.registry['resident']=={ACTIVE} and preview.registry['lineage']=={LINEAGE}
+    project_rename.rename_project('Old','New','alice',execution_control=_Residents())
+    assert reader.attributes_for_records(indexed)[ACTIVE]['project_ids']==['New']
+    for rid,kind,original in ((ACTIVE,'resident',resident),(LINEAGE,'lineage',lineage)):
+        current=reader.get(rid)
+        assert current['project_ids']==['New']
+        assert current['title']==original['title']=='Old'
+        assert current['summary']==original['summary']
+    assert registry.get('domain_live_sources',ACTIVE)==resident
+    assert reader.get(ACTIVE)['attributes']['principal_hierarchy']==resident['attributes']['principal_hierarchy']

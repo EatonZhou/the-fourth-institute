@@ -7,6 +7,7 @@ first terminate affected executions. User-authored text is not a path registry.
 from __future__ import annotations
 from management_common.portal.paths import path as portal_path
 
+import copy
 import hashlib
 import fnmatch
 import json
@@ -36,29 +37,6 @@ SCAN_TIMEOUT_SECONDS = 1800
 
 PROJECT_ID = project_registry.PROJECT_ID
 
-# Records of what happened keep what was true when they were written.
-HISTORY_TABLES = frozenset({
-    ("agent", "executions"), ("agent", "payloads"),
-    ("agent", "segment_relations"), ("agent", "segments"), ("agent", "sequence_segments"),
-    ("agent", "sequences"),
-    ("execution_runtime", "executions"), ("execution_runtime", "execution_token_usage_events"),
-    ("execution_runtime", "execution_account_usage_hourly"),
-    ("lineage", "conversation_events"), ("lineage", "conversation_event_delivery"),
-    ("lineage", "conversation_input_states"),
-    ("lineage", "resident_execution_work"),
-    ("portal_identity", "access_audit"),
-    ("resident_context", "snapshots"), ("resident_context", "resident_embeddings"),
-    ("resident_context", "routing_eval_cases"), ("resident_context", "routing_eval_submissions"),
-    ("resource_content_changes", "content_changes"),
-    ("telepus", "audit_events"), ("telepus", "session_history"), ("telepus", "processed_updates"),
-    ("workbenches", "generations"), ("workbenches", "versions"),
-})
-HISTORY_TABLE_NAMES = frozenset({"instruction_executions", "registry_collections"})
-HISTORY_SCHEMAS = frozenset({"harness_effectiveness", "directory_lifecycle"})
-# These facts now share a table with current identity fields, but still record
-# what was known at deletion rather than a current Project reference.
-HISTORY_COLUMNS = frozenset({("lineage", "residents", "historical_project_id")})
-TEXT_TYPES = ("text", "character varying", "json", "jsonb")
 
 
 class RenameBlocked(Exception):
@@ -121,15 +99,6 @@ class Rewriter:
         self._segment = re.compile(
             r"(^|:)project:" + re.escape(change.old_id) + r"(?=$|:)"
         ) if change.renames_id else None
-    def needles(self) -> list[str]:
-        """``LIKE`` patterns that every value this rewriter changes matches."""
-        texts = {old for old, _new in self.change.path_pairs()}
-        if self.change.renames_id:
-            texts.add(self.change.old_id)
-        # JSON written with ensure_ascii spells non-ASCII text as \\u escapes.
-        texts |= {json.dumps(text)[1:-1] for text in list(texts)}
-        return sorted("%" + _like_escape(text) + "%" for text in texts)
-
     def path(self, text: str) -> str:
         if self._paths is None:
             return text
@@ -143,53 +112,6 @@ class Rewriter:
         if self._segment is not None:
             text = self._segment.sub(lambda match: match.group(1) + "project:" + self.change.new_id, text)
         return text
-
-    def document(self, value: Any) -> Any:
-        if isinstance(value, dict):
-            return {self.value(key) if isinstance(key, str) else key: self.document(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [self.document(item) for item in value]
-        if isinstance(value, str):
-            return self.value(value)
-        return value
-
-    def column(self, text: str) -> str:
-        """A database column value: a JSON document or a plain string."""
-        if text.lstrip()[:1] in ("{", "["):
-            try:
-                parsed = json.loads(text)
-            except ValueError:
-                parsed = _NOT_JSON
-            if parsed is not _NOT_JSON:
-                changed = self.document(parsed)
-                return text if changed == parsed else _dump_like(text, parsed, changed)
-        return self.value(text)
-
-_NOT_JSON = object()
-
-
-def _like_escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _dump_like(original: str, before: Any, after: Any) -> str:
-    """Encode ``after`` the way ``original`` (the encoding of ``before``) was written."""
-    for options in (
-        {"ensure_ascii": False, "separators": (",", ":"), "sort_keys": True},
-        {"ensure_ascii": False, "separators": (",", ":"), "sort_keys": False},
-        {"ensure_ascii": True, "separators": (",", ":"), "sort_keys": True},
-        {"ensure_ascii": True, "separators": (",", ":"), "sort_keys": False},
-        {"ensure_ascii": False, "separators": (", ", ": "), "sort_keys": False},
-        {"ensure_ascii": True, "separators": (", ", ": "), "sort_keys": False},
-        {"ensure_ascii": False, "separators": (", ", ": "), "sort_keys": True},
-        {"ensure_ascii": True, "separators": (", ", ": "), "sort_keys": True},
-        {"ensure_ascii": False, "indent": 2, "sort_keys": False},
-        {"ensure_ascii": False, "indent": 2, "sort_keys": True},
-    ):
-        if json.dumps(before, **options) == original:
-            return json.dumps(after, **options)
-    return json.dumps(after, ensure_ascii=False, separators=(",", ":"))
-
 
 # -- planning -----------------------------------------------------------------
 
@@ -213,14 +135,6 @@ def plan(project_id: str, new_project_id: str, *, projects_root: Path | None = N
     old_id = str(record["id"]).strip()
     if any(str(item.get("id") or "").strip() == new_id for item in projects if item is not record):
         raise RenameBlocked(f"Project ID 已存在：{new_id}", new_project_id=new_id)
-    # The old ID is rewritten wherever it is a whole value; a word the registry
-    # uses for something else would be rewritten there too.
-    vocabulary = {str(item) for item in document.get("status_vocab") or []}
-    for tag in document.get("tag_vocab") or []:
-        if isinstance(tag, dict):
-            vocabulary |= {str(tag.get("id") or ""), str(tag.get("folder") or "")}
-    if old_id != new_id and old_id in vocabulary:
-        raise RenameBlocked(f"Project ID {old_id} 同时是 Project 状态或知识标签，不能按 ID 改名", project_id=old_id)
     old_root = project_registry.runtime_path(record.get("path"))
     if old_root is None:
         raise RenameBlocked(f"Project 登记缺少路径：{old_id}")
@@ -239,35 +153,11 @@ def plan(project_id: str, new_project_id: str, *, projects_root: Path | None = N
     return change
 
 
-def _schema_prefix() -> str:
-    return _database_schema("x")[:-1]
-
-
 def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
 # -- database -------------------------------------------------------------------
-
-
-def _portal_schemas(connection: Any) -> dict[str, str]:
-    """``{schema: name without the namespace}`` of every Portal schema in the database."""
-    prefix = _schema_prefix()
-    output: dict[str, str] = {}
-    for row in connection.execute("SELECT nspname FROM pg_namespace").fetchall():
-        name = str(row[0])
-        if name == "information_schema" or name.startswith("pg_"):
-            continue
-        if prefix:
-            if name.startswith(prefix):
-                output[name] = name[len(prefix):]
-        elif not name.startswith("pytest_"):
-            output[name] = name
-    return output
-
-
-def _history(name: str, table: str) -> bool:
-    return name in HISTORY_SCHEMAS or table in HISTORY_TABLE_NAMES or (name, table) in HISTORY_TABLES
 
 
 @dataclass
@@ -279,101 +169,141 @@ class DatabaseChanges:
         return {"tables": dict(sorted(self.tables.items())), "rows": sum(self.tables.values())}
 
 
+# These are current identity links, not text-bearing columns discovered from
+# information_schema. Keep declarations next to the rename orchestration; paths
+# and feature-owned relations continue through their existing owner callbacks.
+_ID_REFERENCES = (
+    ("lineage", "lineages", "project_id", "deleted_at IS NULL"),
+    ("lineage", "project_lineage_entries", "project_id", "EXISTS (SELECT 1 FROM {schema}.lineages l WHERE l.lineage_id=t.lineage_id AND l.deleted_at IS NULL)"),
+    ("workspace", "workspaces", "owner_id", "deleted_at IS NULL"),
+    # Wall project IDs identify a board; this separate column is its Portal
+    # Project access binding (features.wall.backend.register_project).
+    ("portal_wall", "wall_projects", "project_id", "TRUE"),
+)
+_REGISTRY_PROJECT_LISTS = ("article", "repo")
+
+
+def _table(connection, schema, table):
+    target = f"{_quote(_database_schema(schema))}.{_quote(table)}"
+    return target if connection.execute("SELECT to_regclass(%s)", (target,)).fetchone()[0] else None
+
+
+def _registry_reference(collection, document_id, document, change):
+    """Only the fields the registration owners store as Project identities."""
+    result = copy.deepcopy(document)
+    if collection == project_registry.COLLECTION and document_id == project_registry.DOCUMENT_ID:
+        for record in result.get("projects", []):
+            if record.get("id") == change.old_id:
+                record["id"] = change.new_id
+                if (record.get("directory") or {}).get("owner_id") == change.old_id:
+                    record["directory"]["owner_id"] = change.new_id
+    elif collection in _REGISTRY_PROJECT_LISTS:
+        ids = result.get("project_ids")
+        if isinstance(ids, list):
+            result["project_ids"] = [change.new_id if value == change.old_id else value for value in ids]
+    return result
+
+
+def _rename_registry(connection, change, changes, *, apply):
+    from contextlib import nullcontext
+    from management_portal.resources.registry_store import get_registry_store
+    registry = get_registry_store()
+    collections = (project_registry.COLLECTION, *_REGISTRY_PROJECT_LISTS)
+    # Use the same collection locks and revision allocator as ordinary writers;
+    # re-read after acquiring them, so concurrent unrelated edits are retained.
+    with (registry.writer(*collections, connection=connection) if apply else nullcontext(None)) as writer:
+        for collection in collections:
+            if writer is None:
+                rows = connection.execute(
+                    f"SELECT document_id,document_json FROM {_quote(registry.database.schema)}.registry_documents WHERE collection=%s",
+                    (collection,)).fetchall()
+                documents = {row["document_id"]: json.loads(row["document_json"]) if isinstance(row["document_json"], str) else row["document_json"] for row in rows}
+            else:
+                documents = writer.documents(collection)
+            if collection == project_registry.COLLECTION:
+                projects = documents.get(project_registry.DOCUMENT_ID, {}).get("projects", [])
+                if any(row.get("id") == change.new_id for row in projects):
+                    raise RenameBlocked("Project ID 已存在：" + change.new_id)
+            for document_id, before in documents.items():
+                after = _registry_reference(collection, document_id, before, change)
+                if after == before:
+                    continue
+                changes.registry.setdefault(collection, set()).add(document_id)
+                name = "resource_registry.registry_documents"
+                changes.tables[name] = changes.tables.get(name, 0) + 1
+                if writer:
+                    writer.put(collection, document_id, after)
+
+
+def _rename_workbench(connection, change, changes, *, apply):
+    table = _table(connection, "workbenches", "projects")
+    if not table:
+        return
+    schema = _quote(_database_schema("workbenches"))
+    if apply:
+        # Same lock and app-row order as Workbench's version writer. Only the
+        # draft/current and published relationships are live; archived versions
+        # and their HTML/application/package content retain their original facts.
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (_database_schema("workbenches"),))
+        connection.execute(f"SELECT id FROM {schema}.apps a WHERE EXISTS (SELECT 1 FROM {table} p "
+                           "WHERE p.app_id=a.id AND p.revision IN (a.revision,a.published) AND p.project_id=%s) "
+                           "ORDER BY id FOR UPDATE", (change.old_id,)).fetchall()
+    where = f"project_id=%s AND EXISTS (SELECT 1 FROM {schema}.apps a WHERE a.id=t.app_id AND t.revision IN (a.revision,a.published))"
+    if apply:
+        count = connection.execute(f"UPDATE {table} t SET project_id=%s WHERE {where}", (change.new_id, change.old_id)).rowcount
+    else:
+        count = connection.execute(f"SELECT count(*) FROM {table} t WHERE {where}", (change.old_id,)).fetchone()[0]
+    if count:
+        changes.tables["workbenches.projects"] = count
+
+
 def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, preserve_tables=()) -> DatabaseChanges:
-    """Rewrite ID references, leaving enlisted storage owners their own tables."""
+    """Enlist the finite current-reference owners in the directory transaction.
+
+    No schema discovery, arbitrary JSON recursion or whole-text replacement.
+    Permission trees and physical paths are delegated to their own owners.
+    Optional domains absent from an installation are not initialized here.
+    """
     changes = DatabaseChanges()
-    # Project identity references are distinct from directory registrations.
-    # Only the declared directory owners below may rewrite stored paths.
-    if change.renames_id:
-        rewriter = Rewriter(ProjectRename(change.old_id, change.new_id, change.old_root, change.old_root,
-                                         projects_root=change.projects_root))
     database = portal_database(schema="lineage")
     with (database.transaction() if apply else database.snapshot()) as connection:
         if apply:
             from management_common.directory.dependencies import prepare_write
             prepare_write(connection)
             connection.execute("SET LOCAL lock_timeout = '60s'")
-        schemas = _portal_schemas(connection)
-        columns: dict[tuple[str, str], list[tuple[str, str]]] = {}
-        for row in connection.execute(
-            "SELECT c.table_schema, c.table_name, c.column_name, c.data_type FROM information_schema.columns c "
-            "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
-            "WHERE t.table_type = 'BASE TABLE' AND c.table_schema = ANY(%s) AND c.data_type = ANY(%s) "
-            "ORDER BY c.table_schema, c.table_name, c.ordinal_position",
-            (sorted(schemas), list(TEXT_TYPES)),
-        ).fetchall():
-            columns.setdefault((str(row[0]), str(row[1])), []).append((str(row[2]), str(row[3])))
-        needles = rewriter.needles()
-        registry_rows: dict[str, dict[str, set[str]]] = {}
-        for (schema, table), table_columns in columns.items():
-            name = schemas[schema]
-            if _history(name, table) or (schema, table) in preserve_tables:
-                continue
-            table_columns = [(column, data_type) for column, data_type in table_columns
-                             if (name, table, column) not in HISTORY_COLUMNS]
-            if not table_columns:
-                continue
-            target = f"{_quote(schema)}.{_quote(table)}"
-            selected = ", ".join(f"{_quote(column)}::text AS c{index}" for index, (column, _type) in enumerate(table_columns))
-            where = " OR ".join(f"{_quote(column)}::text LIKE ANY(%s)" for column, _type in table_columns)
-            if (name, table) in {("lineage", "residents"), ("workspace", "workspaces")}:
-                # Deleted identities used to live in a protected history table.
-                # Moving them into residents does not make their facts current.
-                where = f"({where}) AND deleted_at IS NULL"
-            query = f"SELECT ctid::text AS row_ctid, {selected} FROM {target} WHERE {where}"
-            rows = connection.execute(
-                query + (" FOR UPDATE" if apply else ""), tuple(needles for _column in table_columns),
-            ).fetchall()
-            changed_rows = 0
-            for row in rows:
-                values: dict[str, str] = {}
-                updates: list[tuple[str, str, str]] = []
-                for index, (column, data_type) in enumerate(table_columns):
-                    before = row[f"c{index}"]
-                    if before is None:
-                        continue
-                    after = rewriter.column(str(before))
-                    values[column] = after
-                    if after != before:
-                        updates.append((column, data_type, after))
-                if not updates:
-                    continue
-                changed_rows += 1
-                if apply:
-                    assignments = ", ".join(
-                        f"{_quote(column)} = %s" + ("::jsonb" if data_type == "jsonb" else "::json" if data_type == "json" else "")
-                        for column, data_type, _value in updates
-                    )
-                    if (name, table) == ("workspace", "workspaces"):
-                        # Workspace search/index consumers observe this stamp.
-                        from management_portal.resources.workspace.store import now
-                        assignments += ', updated_at = %s'
-                        updates.append(("updated_at", "text", now()))
-                    connection.execute(
-                        f"UPDATE {target} SET {assignments} WHERE ctid = %s::tid",
-                        (*[value for _column, _type, value in updates], row["row_ctid"]),
-                    )
-                    if (name, table) == ('workspace', 'workspaces'):
-                        from management_portal.resources.workspace.store import refresh_directory_dependency
-                        refresh_directory_dependency(connection, values['workspace_id'])
-                    elif (name, table) == ('resource_registry', 'registry_documents'):
-                        from management_portal.resources.directory.registrations import refresh_directory_dependency
-                        refresh_directory_dependency(connection, values['collection'], values['document_id'],
-                                                     json.loads(values['document_json']))
-                    elif (name, table) == ('directory_retention', 'artifacts'):
-                        from management_common.directory.retention import refresh_artifact
-                        refresh_artifact(connection, values['location'])
-                if name == "resource_registry" and table == "registry_documents":
-                    registry_rows.setdefault(schema, {}).setdefault(values["collection"], set()).add(values["document_id"])
-            if changed_rows:
-                changes.tables[f"{name}.{table}"] = changed_rows
-        for schema, collections in registry_rows.items():
-            for collection, document_ids in collections.items():
-                changes.registry.setdefault(collection, set()).update(document_ids)
-                if apply:
-                    _advance_registry(connection, schema, collection, document_ids)
         if change.renames_id:
-            # Element paths in the permission schemes' trees are arrays the text rewrite above does not reach.
+            _rename_registry(connection, change, changes, apply=apply)
+            for schema, table, column, predicate in _ID_REFERENCES:
+                if (_database_schema(schema), table) in preserve_tables:
+                    continue
+                target = _table(connection, schema, table)
+                if not target:
+                    continue
+                where = f"{_quote(column)}=%s AND ({predicate.format(schema=_quote(_database_schema(schema)))})"
+                if apply:
+                    if schema == "portal_wall":
+                        # WallState serializes its load/edit/save under this
+                        # DomainDatabase key; take it before updating a field.
+                        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                                           (_database_schema(schema) + ":wall:wall",))
+                    extra = ", updated_at=clock_timestamp()" if schema == "workspace" else ""
+                    rows = connection.execute(f"UPDATE {target} t SET {_quote(column)}=%s{extra} WHERE {where} RETURNING *",
+                                              (change.new_id, change.old_id)).fetchall()
+                    count = len(rows)
+                    if schema == "workspace":
+                        from management_portal.resources.workspace.store import refresh_directory_dependency
+                        for row in rows:
+                            refresh_directory_dependency(connection, row['workspace_id'])
+                else:
+                    count = connection.execute(f"SELECT count(*) FROM {target} t WHERE {where}", (change.old_id,)).fetchone()[0]
+                if count:
+                    changes.tables[f"{schema}.{table}"] = count
+            from management_portal.society_service.business_fact_views import rename_project_projections
+            for collection, ids in rename_project_projections(connection, change.old_id, change.new_id, apply=apply).items():
+                changes.registry.setdefault(collection, set()).update(ids)
+                name = "resource_registry.registry_documents"
+                changes.tables[name] = changes.tables.get(name, 0) + len(ids)
+            _rename_workbench(connection, change, changes, apply=apply)
             moved = permission_system.rename_element(connection, change.old_id, change.new_id, apply=apply)
             if moved:
                 changes.tables["permission.scheme_nodes.path"] = moved
@@ -388,24 +318,8 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
                 for record in document['projects']:
                     if record['id'] == change.new_id:
                         record['path'] = stored_location(change.new_root)
-                        if record.get('directory'):
-                            record['directory']['owner_id'] = change.new_id
                 writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)
     return changes
-
-
-def _advance_registry(connection: Any, schema: str, collection: str, document_ids: set[str]) -> None:
-    """Registry caches read documents written after the revision they hold."""
-    revision = connection.execute(
-        f"INSERT INTO {_quote(schema)}.registry_collections(collection, revision) "
-        f"VALUES (%s, nextval('{schema}.registry_revision_seq')) "
-        "ON CONFLICT(collection) DO UPDATE SET revision = excluded.revision RETURNING revision",
-        (collection,),
-    ).fetchone()[0]
-    connection.execute(
-        f"UPDATE {_quote(schema)}.registry_documents SET revision = %s WHERE collection = %s AND document_id = ANY(%s)",
-        (revision, collection, sorted(document_ids)),
-    )
 
 
 # -- outside Portal -----------------------------------------------------------

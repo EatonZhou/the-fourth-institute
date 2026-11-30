@@ -63,8 +63,22 @@ def rewrite_project_database(change, rewriter, *, apply):
         if apply:
             from management_common.directory.dependencies import prepare_write
             prepare_write(connection)
+        from .principal_hierarchy import rename_project_scopes
+        scopes = rename_project_scopes(connection, change.old_id, change.new_id, apply=apply) if change.renames_id else []
         result = rewrite_database(change, rewriter, apply=apply,
             preserve_tables=handoff_location_storage.location_tables())
+        if scopes:
+            result.tables['lineage.residents'] = len(scopes)
+            if apply:
+                # A queued/leased publication is current work, not a historical
+                # source receipt. Fence it with the renamed canonical record.
+                from .lineage.data_residents import resident_select, residents_from_rows
+                from .lineage.data_projection_outbox import ResidentProjectionOutbox
+                rows = connection.execute(resident_select(
+                    'WHERE r.resident_id=ANY(%s) AND EXISTS (SELECT 1 FROM resident_resource_projection_outbox o WHERE o.resident_id=r.resident_id)'),
+                    (scopes,)).fetchall()
+                for record in residents_from_rows(connection, rows):
+                    ResidentProjectionOutbox.enqueue(connection, record['resident_id'], record)
         if apply and (change.renames_id or change.moves):
             from .directory_owner import record_lineage_directory
             rows = connection.execute(

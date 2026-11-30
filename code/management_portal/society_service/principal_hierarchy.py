@@ -122,3 +122,55 @@ def classify_existing(record: Mapping[str, Any], home: Mapping[str, Any], *, evi
     else:
         category = category or "lineage_member"
     return resident_assignment({"level": level, "category": category, "scope_ids": scopes})
+
+
+# Registration writes Project principal scopes; save_resident_record's fallback
+# passes home.project_id to classify_existing for these non-user assignments.
+# User categories (notably personal_ama) carry a username, not a Project ID.
+PROJECT_SCOPE_ASSIGNMENTS = frozenset({
+    ('project', 'project_leader'), ('lineage', 'lineage_leader'),
+    ('resident', 'lineage_member'),
+})
+
+
+def renamed_project_assignment(value, old_id, new_id):
+    """Rewrite only known Project-valued assignments; preserve unknown shapes."""
+    if not isinstance(value, dict) or set(value) != {'level', 'category', 'scope_ids'}:
+        return value
+    if not isinstance(value['level'], str) or not isinstance(value['category'], str):
+        return value
+    if (value['level'], value['category']) not in PROJECT_SCOPE_ASSIGNMENTS:
+        return value
+    scopes = value['scope_ids']
+    if not isinstance(scopes, list) or not all(isinstance(item, str) for item in scopes) or old_id not in scopes:
+        return value
+    return {**value, 'scope_ids': list(dict.fromkeys(new_id if item == old_id else item for item in scopes))}
+
+
+def rename_project_scopes(connection, old_id, new_id, *, apply):
+    """Enlist live identity scopes in the Project rename's existing transaction.
+
+    Row locks match put_resident_record. JSON is re-read under that lock;
+    deletion facts and identity/session histories are never rewritten.
+    """
+    from management_common.portal.database import _database_schema
+    from psycopg.types.json import Jsonb
+    table = '"' + _database_schema('lineage') + '".residents'
+    pairs = sorted(PROJECT_SCOPE_ASSIGNMENTS)
+    predicate = ' OR '.join("(principal_hierarchy_json->>'level'=%s AND principal_hierarchy_json->>'category'=%s)" for _ in pairs)
+    rows = connection.execute(
+        f'SELECT resident_id,principal_hierarchy_json FROM {table} WHERE deleted_at IS NULL '
+        f'AND ({predicate}) AND principal_hierarchy_json->\'scope_ids\' @> %s::jsonb '
+        'ORDER BY resident_id' + (' FOR UPDATE' if apply else ''),
+        (*[part for pair in pairs for part in pair], Jsonb([old_id])),
+    ).fetchall()
+    changed = []
+    for row in rows:
+        before = row['principal_hierarchy_json']
+        after = renamed_project_assignment(before, old_id, new_id)
+        if after != before:
+            if apply:
+                connection.execute(f'UPDATE {table} SET principal_hierarchy_json=%s,updated_at=clock_timestamp() WHERE resident_id=%s',
+                                   (Jsonb(after), row['resident_id']))
+            changed.append(row['resident_id'])
+    return changed

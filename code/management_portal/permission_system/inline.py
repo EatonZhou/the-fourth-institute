@@ -101,17 +101,64 @@ def activate_prepared(connection: Any, resident_id: str, message_id: str) -> int
 
 
 def rename_paths(connection: Any, old_id: str, new_id: str, *, apply: bool) -> int:
-    """Rewrite the stored paths naming ``old_id``; returns how many name it (without ``apply``, only counts)."""
-    if connection is None:
+    """Rename a Project's saved instance references, never arbitrary strings.
+
+    The typed Project anchors decide which P/R trees participate. A same-named
+    user/action in another tree or saved scheme is not a Project. Entry IDs,
+    issuers, authorization evidence and source/merge documents remain facts.
+    The return value is the number of affected tree paths (the public report).
+    """
+    if connection is None or old_id == new_id:
         return 0
     schema = _schema()
     if not _exists(connection, f"{schema}.scheme_nodes"):
         return 0
-    if not apply:
-        return int(connection.execute(f"SELECT count(*) FROM {schema}.scheme_nodes WHERE path @> ARRAY[%s]::text[]",
-                                      (old_id,)).fetchone()[0])
-    renamed = connection.execute(f"UPDATE {schema}.scheme_nodes SET path = array_replace(path, %s, %s)"
-                                 " WHERE path @> ARRAY[%s]::text[]", (old_id, new_id, old_id)).rowcount
-    if renamed:
+    if apply:
+        # Match the permission issuance fence; no schema installation here.
+        connection.execute(f"INSERT INTO {schema}.state (singleton,version) VALUES (TRUE,0) ON CONFLICT DO NOTHING")
+        connection.execute(f"SELECT version FROM {schema}.state FOR UPDATE").fetchall()
+    anchors = connection.execute(f"SELECT scheme_id,tree FROM {schema}.scheme_nodes WHERE id=%s AND kind='project' AND tree IN ('P','R')",
+                                 (old_id,)).fetchall()
+    count = 0
+    schemes = sorted({row['scheme_id'] for row in anchors})
+    for tree in ('P', 'R'):
+        ids = sorted({row['scheme_id'] for row in anchors if row['tree'] == tree})
+        if not ids:
+            continue
+        where = "scheme_id=ANY(%s) AND tree=%s AND path @> ARRAY[%s]::text[]"
+        params = (ids, tree, old_id)
+        if not apply:
+            count += connection.execute(f"SELECT count(*) FROM {schema}.scheme_nodes WHERE {where}", params).fetchone()[0]
+            continue
+        count += connection.execute(
+            f"UPDATE {schema}.scheme_nodes SET id=CASE WHEN id=%s THEN %s ELSE id END, "
+            "parent=CASE WHEN parent=%s THEN %s ELSE parent END, path=array_replace(path,%s,%s) "
+            f"WHERE {where}", (old_id,new_id,old_id,new_id,old_id,new_id,*params)).rowcount
+        column = 'p_node' if tree == 'P' else 'r_node'
+        connection.execute(f"UPDATE {schema}.scheme_entries SET {column}=%s,version=version+1 WHERE scheme_id=ANY(%s) AND {column}=%s",
+                           (new_id,ids,old_id))
+        if tree == 'R':
+            for table in ('user_authorizations', 'prepared_task_credentials'):
+                if _exists(connection, f"{schema}.{table}"):
+                    connection.execute(f"UPDATE {schema}.{table} SET r_node=%s WHERE scheme_id=ANY(%s) AND r_node=%s",
+                                       (new_id,ids,old_id))
+    if apply and schemes:
+        from psycopg.types.json import Jsonb
+        # Fact.relations is exactly (relation, principal, target). A principal
+        # changes only in schemes whose P node is this typed Project; a same-
+        # named User in other schemes and the relation name stay unchanged.
+        principal_schemes = {row['scheme_id'] for row in anchors if row['tree'] == 'P'}
+        rows = connection.execute(f"SELECT scheme_id,object_id,relations FROM {schema}.scheme_objects WHERE scheme_id=ANY(%s) FOR UPDATE",
+                                  (schemes,)).fetchall()
+        for row in rows:
+            relations = [list(value) for value in row['relations']]
+            after = [[value[0],
+                      new_id if row['scheme_id'] in principal_schemes and value[1] == old_id else value[1],
+                      new_id if value[2] == old_id else value[2]] if len(value) == 3 else value
+                     for value in relations]
+            object_id = new_id if row['object_id'] == old_id else row['object_id']
+            if object_id != row['object_id'] or after != relations:
+                connection.execute(f"UPDATE {schema}.scheme_objects SET object_id=%s,relations=%s WHERE scheme_id=%s AND object_id=%s",
+                                   (object_id,Jsonb(after),row['scheme_id'],row['object_id']))
         _bump(connection, schema)
-    return renamed
+    return count

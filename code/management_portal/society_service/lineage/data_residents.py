@@ -248,7 +248,18 @@ class ResidentRecords:
             from ..workspace_dependencies import lock_workspace_selection
             get_workspace_store().cleanup.lock(connection)
             require_live_identity(connection, resident_id, parents=[record.get('lineage_id')])
-            prior = connection.execute('SELECT n.lineage_id,r.backend,r.owned_workspace_id,r.deleted_at,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
+            prior = connection.execute('SELECT n.lineage_id,l.project_id AS current_project_id,r.backend,r.owned_workspace_id,r.deleted_at,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id LEFT JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
+            if prior is not None and prior['lineage_id'] == record.get('lineage_id'):
+                # A runtime snapshot can predate a Project rename. Its projected
+                # project_id is not authority over the current home; rebase only
+                # the generated Project-valued scope, never same-named users.
+                before_project = str(record.get('project_id') or '')
+                current_project = str(prior['current_project_id'] or '')
+                if before_project and current_project and before_project != current_project:
+                    from ..principal_hierarchy import renamed_project_assignment
+                    assignment = record.get('principal_hierarchy')
+                    if assignment is not None:
+                        record['principal_hierarchy'] = renamed_project_assignment(assignment, before_project, current_project)
             from ..directory_owner import directory_metadata
             from management_common.location_records import located_record
             record['directory'] = directory_metadata(

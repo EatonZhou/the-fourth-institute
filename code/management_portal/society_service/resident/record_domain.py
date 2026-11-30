@@ -671,9 +671,12 @@ def save_resident_record(record: dict, *, commit_configuration: bool = False, co
             record["quota_reserve_override"] = copy.deepcopy(current_policy)
         catalog.upsert(persisted, commit_configuration=commit_configuration, commit_intake=commit_intake)
         if identity_changed:
+            # The identity writer may have reconciled a pre-rename runtime
+            # snapshot. Publish its committed fields, not that stale snapshot.
+            committed = catalog.state_store.residents_by_id([resident_id])[0]
             catalog.state_store.enqueue_resident_resource_projection(
                 resident_id,
-                persisted,
+                committed,
             )
 
     catalog.state_store.transaction(commit)

@@ -419,12 +419,10 @@ def sync_user(username: str, *, deleted: bool = False, connection: Any = None) -
 
 
 def rename_element(connection: Any, old_id: str, new_id: str, *, apply: bool) -> int:
-    """A Project's ID changes inside the rename's transaction: rewrite the tree paths that name it.
+    """Enlist typed Project nodes, credentials and member targets in the rename.
 
-    The rename rewrites plain text columns itself; paths are arrays.  Returns
-    how many stored paths name the old ID.  The paths of every scheme's saved
-    instance are rewritten, with the permission system on or off, so the
-    renamed Project keeps its place and its rows.
+    Applies to every saved scheme, even while permission checking is off.
+    Returns the number of changed P/R paths; evidence and declarations stay put.
     """
     from .inline import rename_paths
 

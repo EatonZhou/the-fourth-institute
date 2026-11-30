@@ -234,3 +234,57 @@ def live_projection(descriptor, writer, store):
     # locked canonical record proves lifecycle.
     return {**descriptor, 'attributes': {**current['attributes'], **descriptor['attributes']},
             'relations': _current_domain_relations(descriptor, current)}
+
+
+def rename_project_projections(connection, old_id, new_id, *, apply):
+    """Refresh only Project links in existing live discovery descriptors.
+
+    RenameProject already changed canonical Lineage ownership in this physical
+    transaction. Resource reads these projections by revision; leave authored
+    presentation fields, deleted descriptors and original source-event receipts
+    intact. The normal projection fence prevents stale identity publications.
+    """
+    from .principal_hierarchy import renamed_project_assignment
+    from contextlib import nullcontext
+    from management_portal.resources.registry_store import get_registry_store, RegistryWriter
+    from . import resource_client
+    registry = get_registry_store()
+    kinds = ('resident', 'lineage', 'family')
+    changed = {}
+    projectors = {'resident': resource_client._resident_resource_projection,
+                  'lineage': resource_client._lineage_resource_projection,
+                  'family': resource_client._family_resource_projection}
+    context = (registry.writer(*kinds, connection=connection) if apply else
+               nullcontext(RegistryWriter(connection, kinds, registry.database.schema)))
+    with context as writer:
+        def changed_scope(value):
+            scope = value.get('attributes', {}).get('principal_hierarchy')
+            return renamed_project_assignment(scope, old_id, new_id) != scope
+        candidates = [value for kind in kinds for value in writer.documents(kind).values()
+                      if value.get('status') != 'deleted' and
+                      (old_id in value.get('project_ids', []) or changed_scope(value))]
+        with (projection_transaction(candidates, registry) if apply else nullcontext(connection)):
+            canonical = read_records([row['resource_id'] for row in candidates])
+            for before in candidates:
+                rid = before['resource_id']
+                kind = rid.split('_', 1)[0]
+                current = canonical.get(rid)
+                if current is None or current.get('deleted_at'):
+                    raise ResourceProjectionConflict('Project rename requires current identity: ' + rid)
+                if not apply and current.get('project_id') == old_id:
+                    current = copy.deepcopy(current)
+                    current['project_id'] = new_id
+                if not apply and current.get('principal_hierarchy'):
+                    current = {**current, 'principal_hierarchy': renamed_project_assignment(current['principal_hierarchy'], old_id, new_id)}
+                expected = projectors[kind](current)['descriptor']
+                after = copy.deepcopy(before)
+                after['project_ids'] = expected['project_ids']
+                if changed_scope(before):
+                    # Preserve presentation/category fields. Only the known
+                    # scope list follows the already-updated canonical owner.
+                    after['attributes']['principal_hierarchy']['scope_ids'] = expected['attributes']['principal_hierarchy']['scope_ids']
+                if after != before:
+                    if apply:
+                        writer.put(kind, rid, after)
+                    changed.setdefault(kind, set()).add(rid)
+    return changed

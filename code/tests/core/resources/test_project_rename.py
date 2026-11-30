@@ -59,50 +59,16 @@ def test_paths_change_only_under_the_old_directory(before, after):
     assert Rewriter(CHANGE).value(before) == after
 
 
-def test_the_old_id_changes_where_it_is_a_whole_value_key_or_project_segment():
-    """Project 改名按整值、JSON 键与 project 键段改写旧 ID
-
-    值等于旧 ID 的字段、成员角色等 JSON 键与 project:<ID> 键段改为新 ID；包含旧 ID 的其他文本和以它开头的其他 ID 保持不变。
-    """
-    rewriter = Rewriter(CHANGE)
-    document = {
-        "project_id": "ACLink", "project_ids": ["ACLink", "ACLinkCoKernel"], "title": "ACLink 周报",
-        "memberships": {"ACLink": "admin", "Other": "viewer"},
-        "binding_id": "portal-chat:sample_admin:project:project:ACLink",
-        "workspace_path": "/share/Projects/ACLink/agents/x", "count": 3,
-    }
-    assert rewriter.document(document) == {
-        "project_id": "ACLinkNext", "project_ids": ["ACLinkNext", "ACLinkCoKernel"], "title": "ACLink 周报",
-        "memberships": {"ACLinkNext": "admin", "Other": "viewer"},
-        "binding_id": "portal-chat:sample_admin:project:project:ACLinkNext",
-        "workspace_path": "/share/Projects/ACLinkNext/agents/x", "count": 3,
-    }
-    assert rewriter.value("ACLink") == "ACLinkNext"
-    assert rewriter.value("project:ACLinkCoKernel") == "project:ACLinkCoKernel"
-
-
-@pytest.mark.parametrize("options", [
-    {"ensure_ascii": False, "separators": (",", ":"), "sort_keys": True},
-    {"ensure_ascii": True, "separators": (",", ":"), "sort_keys": False},
-    {"ensure_ascii": False, "separators": (", ", ": "), "sort_keys": False},
-    {"ensure_ascii": False, "indent": 2},
-])
-def test_a_json_column_keeps_its_encoding(options):
-    """Project 改名保持 JSON 列原有编码
-
-    JSON 列按原来的键顺序、分隔符与 ensure_ascii 写回；不涉及改名的值逐字节不变，非 ASCII 旧 ID 也能被查到。
-
-    :importance: P2
-    """
-    change = ProjectRename("AI员工", "AIStaff", SHARE / "Projects/AI员工", SHARE / "Projects/AIStaff")
-    value = {"z": "AI员工", "a": {"path": "/share/Projects/AI员工/kb", "note": "员工"}}
-    text = json.dumps(value, **options)
-    expected = {"z": "AIStaff", "a": {"path": "/share/Projects/AIStaff/kb", "note": "员工"}}
-    assert Rewriter(change).column(text) == json.dumps(expected, **options)
-    # Values that name neither stay byte for byte, whatever their encoding.
-    untouched = json.dumps({"b": 1, "a": "x"}, **options)
-    assert Rewriter(change).column(untouched) == untouched
-    assert any("\\u5458" in needle for needle in Rewriter(change).needles())
+def test_only_owner_declared_json_fields_are_project_references():
+    from management_portal.resources.project_rename import _registry_reference
+    doc = {"project_ids": ["ACLink", "ACLinkCoKernel"], "title": "ACLink",
+           "memberships": {"ACLink": "admin"}, "config": {"project_id": "ACLink"},
+           "binding_id": "portal-chat:sample_admin:project:project:ACLink"}
+    for collection in ("article", "repo"):
+        after = _registry_reference(collection, 'any', doc, CHANGE)
+        assert after == {**doc, "project_ids": ["ACLinkNext", "ACLinkCoKernel"]}
+    for collection in ("ssh", "tool", "unknown"):
+        assert _registry_reference(collection, 'any', doc, CHANGE) == doc
 
 
 def test_rename_is_a_declared_resource_instruction():
@@ -155,17 +121,11 @@ def test_rename_updates_area_references_even_when_the_registered_file_is_missing
 def test_a_rename_moves_the_directory_and_every_reference_follows(world, monkeypatch):
     """Project 改名移动目录且所有引用跟随
 
-    改名后目录移到新 ID，登记、数据库记录、成员角色、权限树中的 Project 元素与其下资源的路径、权限表项、项目文件、git worktree 链接、符号链接与执行环境状态都指向新 ID 和新目录；历史记录不改写，状态版本与登记版本前进。
+    改名后目录、正式登记、权限树和授权跟随；临时 schema、自由正文、历史和未登记符号链接保持原值，登记版本前进。
     """
     residents = _Residents()
     old_root, new_root, projects = world["old_root"], world["new_root"], world["projects"]
     history_tables = ("executions", "execution_token_usage_events", "execution_account_usage_hourly")
-    # Exercise the runtime domain's history rules using this fixture's isolated tables.
-    schemas = project_rename._portal_schemas
-    monkeypatch.setattr(project_rename, "_portal_schemas", lambda connection: {
-        schema: "execution_runtime" if schema == world["probe"] else name
-        for schema, name in schemas(connection).items()
-    })
     with portal_database(schema="rename_probe").transaction() as connection:
         for table in history_tables:
             connection.execute(f'CREATE TABLE "{world["probe"]}".{table} (id TEXT, payload TEXT)')
@@ -180,16 +140,16 @@ def test_a_rename_moves_the_directory_and_every_reference_follows(world, monkeyp
         ("New", str(new_root)), ("Taken", str(projects / "Taken"))]
     # Database records; history keeps what it said.
     items = {row[0]: row for row in _probe_rows(world, "items")}
-    assert set(items) == {"New", "OldX"}
-    assert items["New"][1] == "New"
-    doc = json.loads(items["New"][2])
-    assert doc == {"memberships": {"New": "admin"}, "path": f"{old_root}/agents/r1", "other": f"{projects}/OldX"}
-    assert "\\u" not in items["New"][2] or items["New"][2].isascii()
-    assert items["New"][3] == {"project_ids": ["New"], "binding": "portal-chat:u:project:project:New"}
+    assert set(items) == {"Old", "OldX"}
+    assert items["Old"][1] == "Old"
+    doc = json.loads(items["Old"][2])
+    assert doc == {"memberships": {"Old": "admin"}, "path": f"{old_root}/agents/r1", "other": f"{projects}/OldX"}
+    assert "\\u" not in items["Old"][2] or items["Old"][2].isascii()
+    assert items["Old"][3] == {"project_ids": ["Old"], "binding": "portal-chat:u:project:project:Old"}
     assert items["OldX"][3] == {"project_ids": ["OldX"]}
     assert _probe_rows(world, "instruction_executions") == [("i1", f"Old {old_root}")]
-    assert _probe_rows(world, "project_links") == [("alice", "New")]
-    assert result["database"]["tables"]["execution_runtime.items"] == 1
+    assert _probe_rows(world, "project_links") == [("alice", "Old")]
+    assert not any(name.startswith("rename_probe.") for name in result["database"]["tables"])
     for table in history_tables:
         assert _probe_rows(world, table) == [("e1", f"Old {old_root}")]
         assert f"execution_runtime.{table}" not in result["database"]["tables"]
@@ -237,7 +197,7 @@ def test_a_dry_run_reports_and_changes_nothing(world):
     """
     result = project_rename.rename_project("Old", "New", "alice", dry_run=True, execution_control=_Residents())
     assert result["dry_run"] and result["blockers"] == [] and result["busy_resident_ids"] == []
-    assert result["database"]["tables"]["rename_probe.items"] == 1
+    assert result["database"]["tables"]["resource_registry.registry_documents"] == 1
     assert result["database"]["tables"]["permission.scheme_nodes.path"] == 3
     assert set(_permission_nodes(world)) == {"Old", "Taken", "article_aaaaaaaaaaaa"}
     assert result['files']['rewritten'] == []
@@ -324,15 +284,14 @@ def test_an_existing_target_directory_blocks_the_rename(world):
         project_rename.rename_project("Old", "New", "alice", execution_control=_Residents())
 
 
-def test_a_project_id_that_is_also_a_status_cannot_be_renamed_by_id(world):
-    """与 Project 状态同名的 ID 不能按 ID 改名
-
-    旧 ID 同时是 Project 状态或知识标签时拒绝，避免把同名的状态值一起改掉。
-
-    :importance: P2
-    """
+def test_a_project_id_that_is_also_a_status_keeps_the_status(world):
+    """Project ID 与状态/正文同名时，仅身份与已声明引用改名。"""
     write_projects({"schema_version": 1, "status_vocab": ["Old"], "tag_vocab": [], "projects": [
-        {"id": "Old", "path": str(world["old_root"]), "status": "Old"}]})
+        {"id": "Old", "path": str(world["old_root"]), "status": "Old", "description": "Old",
+         "directory": {"owner_id": "Old"}}]})
     project_registry.reset_cache_for_tests()
-    with pytest.raises(RenameBlocked):
-        project_rename.rename_project("Old", "New", "alice", execution_control=_Residents())
+    project_rename.rename_project("Old", "New", "alice", execution_control=_Residents())
+    value = project_registry.load()
+    assert value['status_vocab'] == ['Old']
+    assert value['projects'][0]['id'] == 'New'
+    assert value['projects'][0]['status'] == value['projects'][0]['description'] == 'Old'

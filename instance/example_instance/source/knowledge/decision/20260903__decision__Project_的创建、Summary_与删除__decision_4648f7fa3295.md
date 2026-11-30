@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 51
+  number: 52
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-11-30T10:46:30Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -68,6 +68,8 @@ Project 是 Portal 中最高一层的协作单元。一个 Project 把某项长�
 **项目 ID** 是人可读的名称，例如 `AI员工`，同时用作项目名称和目录名。它由 1 到 80 个字母（包括中文）、数字或 `_`、`.`、`@`、`+`、`-` 组成。项目 ID 是统一资源 ID 规则（`<类型>_<12 位十六进制>`）的例外。项目目录固定为 projects 区域的 `<项目 ID>/`，创建请求不能自选位置。项目路径按实例清单解析；登记保存区域引用，消费者使用同一解析入口。
 
 **项目 ID 是 Project 唯一的名称。** 项目登记没有单独的显示名或别名字段；资源标题、项目页、用量统计和 Agent 看到的项目名称都是项目 ID，查找 Project 也只按项目 ID 匹配。一条项目记录只有 Portal 读取的字段：`id`、`status`、`project_type`、`description`、`path`、`ddl` 和 `tags`，以及权限系统读取的创建者事实 `created_by`、`created_for` 和目录所有权 `directory`；写入带其他字段（例如 `name`）的记录会被拒绝，因为没有人读、也没有人维护的字段迟早和真实情况不一致。要换名称时用 `RenameProject` 修改项目 ID，目录和 Portal 中的引用一起改。
+
+`RenameProject` 按属主声明更新当前业务引用。项目登记、Repo 和 Article 的项目关联、存活 Lineage 与 Workspace 的归属、Wall 的项目权限绑定、工作台当前或已发布修订的项目关联，以及权限方案中的 Project 节点随新 ID 更新。Society 同步有明确 Project 语义的 Resident scope 和现有待发送描述符。用户正文、同名用户名、历史回执、已删除对象及历史修订内容保留原值。目录和功能文件由原有的迁移与关系处理入口维护。
 
 **项目登记文档**以 `projects` 数组保存项目记录，每项必须是对象；项目身份与字段由 Project 负责者校验。`status_vocab` 是项目可用的状态词表，`tag_vocab` 是知识库标签及其对应目录的读取投影。顶层 `schema_version` 仅是自述标签，缺失或取值不同不影响读取和修改，也不因此补写或改名。实际结构错误、身份冲突和无法读取的存储必须明确报错，不能当作空登记覆盖；并发修改的版本条件仍按原契约核验。
 
