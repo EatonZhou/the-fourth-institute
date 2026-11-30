@@ -1,5 +1,7 @@
 """Durable release inputs and runs. IDs here are local operation identities."""
 from __future__ import annotations
+
+from management_common.feature_contributions import contribution
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
@@ -83,7 +85,7 @@ class ReleaseStore:
                     if receipt["request_hash"] != fingerprint:
                         raise ValueError("Configuration request key reused with different inputs")
                     return {key: value for key, value in receipt["response"].items() if key != "revision"}
-            from management_common.distribution_targets import normalize_targets
+            from management_common.distribution.targets import normalize_targets
             from .features import normalize_snapshot
             snapshot = normalize_snapshot(snapshot)
             from .resource_dependencies import freeze
@@ -134,7 +136,7 @@ class ReleaseStore:
             selected = snapshot if snapshot is not None else config["snapshot"] if config else None
             if not isinstance(selected, dict):
                 raise ValueError("A configuration or snapshot is required")
-            from management_common.distribution_targets import normalize_targets
+            from management_common.distribution.targets import normalize_targets
             target_origin = 'explicit' if 'target_platforms' in selected else 'legacy-effective-linux'
             from .features import normalize_snapshot
             selected = normalize_snapshot(selected)
@@ -182,9 +184,10 @@ class ReleaseStore:
                     if evidence.get("supervisor_resident_id") != run["supervisor_resident_id"] or not evidence.get("instance_url") or not evidence.get("behavior_evidence"):
                         raise ValueError("Full test requires actual supervisor and installed behavior evidence")
                     if run["tau_validation"]:
-                        from management_portal.test_framework.tau_usage_report import usage_report
-
-                        report = usage_report(evidence.get("tau_report"))
+                        validate_tau_report = contribution("distribution.tau_usage_report")
+                        if validate_tau_report is None:
+                            raise RuntimeError("TAU usage report validator is unavailable")
+                        report = validate_tau_report(evidence.get("tau_report"))
                         evidence = {**evidence, "tau_report": report}
             revision = run["revision"] + 1
             c.execute("INSERT INTO stages(run_id,sequence,stage,evidence) VALUES (%s,%s,%s,%s::jsonb)",

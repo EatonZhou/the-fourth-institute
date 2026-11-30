@@ -13,7 +13,7 @@ import re
 from management_common.database.time import iso_time
 from management_common.operation.errors import OperationError
 from management_common.portal.database import portal_database
-from management_portal.application_targets import CONFIGURATION_COLUMNS, supports_admission_pause, target_field
+from management_portal.tools.application_targets import CONFIGURATION_COLUMNS, supports_admission_pause, target_field
 
 class ConfigurationConflict(OperationError):
     code = 'instruction.conflict'
@@ -36,7 +36,7 @@ def _available(connection, field, target_id: str, *, lock: bool=False) -> bool:
     return bool(connection.execute(query + (' FOR SHARE' if lock else ''), (target_id,)).fetchone())
 
 def _view(connection, application, field, row) -> dict:
-    value = dict(row) if row else {'target_id': '', 'revision': 0, 'admission_paused': __import__('management_common.distribution_features', fromlist=['initial_admission_paused']).initial_admission_paused(application), 'reason': '', 'updated_by': '', 'updated_at': None}
+    value = dict(row) if row else {'target_id': '', 'revision': 0, 'admission_paused': __import__('management_common.distribution.features', fromlist=['initial_admission_paused']).initial_admission_paused(application), 'reason': '', 'updated_by': '', 'updated_at': None}
     value['target_id'] = value['target_id'] or ''
     value['updated_at'] = iso_time(value['updated_at']) or ''
     value['target_available'] = _available(connection, field, value['target_id'])
@@ -72,7 +72,7 @@ def update(application: str, changes: dict, actor: str, *, expected_revision: in
         revision = int(before['revision']) if before else 0
         if expected_revision != revision:
             raise ConfigurationConflict('Application configuration revision changed', code='instruction.version_conflict', details={'expected_revision': expected_revision, 'current_revision': revision})
-        value = {**(dict(before) if before else {'target_id': '', 'admission_paused': __import__('management_common.distribution_features', fromlist=['initial_admission_paused']).initial_admission_paused(application), 'reason': ''}), **changes}
+        value = {**(dict(before) if before else {'target_id': '', 'admission_paused': __import__('management_common.distribution.features', fromlist=['initial_admission_paused']).initial_admission_paused(application), 'reason': ''}), **changes}
         target_changed = not before or value['target_id'] != before['target_id']
         if supports_admission_pause(application) and before and target_changed and (not before['admission_paused'] or not value['admission_paused']):
             raise ConfigurationConflict('Pause admission before switching the target; resume separately')

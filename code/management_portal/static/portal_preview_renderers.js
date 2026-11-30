@@ -310,7 +310,6 @@
   for (const [kind, script, global, css] of [
     ["preview", "portal_file_preview.js", "PortalFilePreview", "portal_file_preview.css"],
     ["explanation", "home_explanation.js", "PortalHomeExplanationView", "home_explanation.css"],
-    ["report", "home_report.js", "PortalHomeReportView", "home_report.css"],
     ["map", "home_map_view.js", "PortalHomeMapView", "project_map.css"],
     ["frontier", "home_map_view.js", "PortalHomeMapView", "project_map.css"],
   ]) window.PortalPreview.registerPresentation(kind, async options => {
@@ -320,11 +319,21 @@
       for (const [file, name] of [["project_common.js","PortalProjectCommon"],["project_map_layout.js","PortalProjectMapLayout"],
         ["project_map_drawer.js","PortalProjectMapDrawer"],["project_map.js","PortalProjectMap"]]) await asset(file, name);
     }
-    if (kind === "report" || kind === "explanation") await asset("markdown.js", "MD");
+    if (kind === "explanation") await asset("markdown.js", "MD");
     await Promise.all([asset(css), asset(script, global)]);
     // Loading assets is shared; mounting belongs only to the live request.
     options.signal?.throwIfAborted();
     return window[global].create(options);
+  });
+
+  window.PortalPreview.registerPresentation("report", async options => {
+    const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
+    await asset("portal_display_protocol.js", "PortalDisplayProtocol");
+    await asset("markdown.js", "MD");
+    const presenter = await loadFeatureModule("report");
+    await asset("home_report.css");
+    options.signal?.throwIfAborted();
+    return presenter.create(options);
   });
 
   // These descriptors contain an intent, not trusted HTML or permission. Each

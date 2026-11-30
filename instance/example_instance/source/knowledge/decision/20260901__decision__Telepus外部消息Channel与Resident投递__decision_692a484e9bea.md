@@ -7,22 +7,22 @@ importance: 8
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/tools.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_watchboard_applications.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/portal_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/telegram_adapter.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/isa_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_workbench.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/tools.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_watchboard_applications.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/portal_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/telegram_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/isa_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_agent_workbench.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/watchboard_applications/telepus.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/telepus.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/contacts_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/watchboard.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/contacts_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_watchboard.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_forward_contacts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_watchboard.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/chatroom/test_resident_forward_contacts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_watchboard.py
   related:
   - decision_66f5be947b67
   - decision_4527448ad07f
@@ -38,15 +38,15 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T04:55:13Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 metaness: 2
 ---
 # Telepus 外部消息、联系人映射与 Resident 投递
@@ -60,7 +60,7 @@ Telepus 是 Portal 的 Telegram 与微信入口。用户在渠道内发消息，
 | 部分 | 说明 |
 | --- | --- |
 | Telepus Resident | Telepus 门面 `resident_7fdebb465cdf` 与成员共同维护渠道；微信联系人 Watchboard 显示在成员 `resident_a3dc51f3859d` 上。维护者使用普通 Resident 身份，收发消息按绑定的 Portal 用户鉴权。 |
-| Telegram 程序 | Telepus 的桥接程序，是 Portal 代码的一部分（`management_portal/telepus/`，测试为 `tests/cases/test_telepus_*.py`），随 Portal 一起测试和发布。Portal 内置启动器运行它的三个用户级服务：`telepus-telegram-router` 与 `telepus-weixin-router` 分别收取 Telegram 和微信消息，`telepus-portal-refresh` 读取回复并通过对应适配层发送；发布修改了它们导入的模块时自动重启。Telepus Lineage（`lineage_c625a4bee56b`）的 `script/` 目录只保存 Watchboard 定义和调用 `management_portal.telepus.cli` 的命令入口。 |
+| Telegram 程序 | Telepus 的桥接程序，是 Portal 代码的一部分（`management_portal/telepus/`，测试为 `tests/cases/test_telepus_*.py`），随 Portal 一起测试和发布。Portal 内置启动器运行它的三个用户级服务：`telepus-telegram-router` 与 `telepus-weixin-router` 分别收取 Telegram 和微信消息，`telepus-portal-refresh` 读取回复并通过对应适配层发送；发布修改了它们导入的模块时自动重启。Telepus Lineage（`lineage_c625a4bee56b`）的 `script/` 目录只保存 Watchboard 定义和调用 `management_portal.features.telepus.cli` 的命令入口。 |
 | 联系人 | 一个 Telegram 数字用户 ID 与一个 Portal 用户的对应。 |
 | 联系人表 | PostgreSQL 表 `telepus.telegram_contacts`，每个联系人一行：`telegram_user_id`、`name`、`portal_actor`。 |
 | Contacts 区域 | Portal 在 Telepus 的 Watchboard 中提供的联系人管理界面。 |

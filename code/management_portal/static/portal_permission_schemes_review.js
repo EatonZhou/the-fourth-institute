@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesReview ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesReview) return;
+
 
   // What the editor shows before a change takes effect: the server's check
   // of the draft, the instance difference a save waits on and the
@@ -121,5 +122,5 @@
     };
   }
 
-  window.PortalPermissionSchemesReview = Object.freeze({ createReview, dependencies: DEPENDENCIES });
+  return Object.freeze({ createReview, dependencies: DEPENDENCIES });
 })();

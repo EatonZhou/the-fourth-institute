@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-12'
 version:
-  number: 26
+  number: 27
   created_at: "2026-07-12"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T06:26:12Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
-    agent: "resident_542c6868f7e5"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -21,13 +21,13 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
   - https://learn.chatgpt.com/docs/app-server
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_app_server_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_turn_run.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_app_server_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_backend_turns.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_backend_continuation.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_backend_options.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_app_server_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/turn_run.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_app_server_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_backend_turns.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_backend_continuation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_backend_options.py
   related:
   - decision_5c62deb8253a
   - decision_b1ab45c4b3ec

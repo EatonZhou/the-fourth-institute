@@ -6,14 +6,8 @@ import secrets
 from typing import Mapping
 
 from management_common.actor_identity import canonical_actor_id
-from .. import (
-    family_familize as facts, family_recovery_effects, family_review_duty, family_review_effects,
-    family_role_composition, family_tasks, personal_assistant,
-)
-from ..family_definition import (FAMILY_MEMBER_SIGNALS, FAMILY_ROUTER_SCRIPT,
-                                FAMILY_ROUTE_RELAY_SCRIPT, FAMILY_SUMMARY_CHECK_SCRIPT,
-                                FAMILY_SUMMARY_ROLLUP_SCRIPT, FAMILY_ROLE_AVAILABILITY_SCRIPT,
-                                FAMILY_QUEUE_NOTICE_SCRIPT, has_independent_review)
+from ..family import familize as facts, recovery_effects as family_recovery_effects, review_duty as family_review_duty, review_effects as family_review_effects, role_composition as family_role_composition, tasks as family_tasks; from .. import personal_assistant
+from ..family.definition import FAMILY_MEMBER_SIGNALS, FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT, FAMILY_SUMMARY_CHECK_SCRIPT, FAMILY_SUMMARY_ROLLUP_SCRIPT, FAMILY_ROLE_AVAILABILITY_SCRIPT, FAMILY_QUEUE_NOTICE_SCRIPT, has_independent_review
 from .registry import TemplateError
 
 
@@ -23,7 +17,7 @@ def router_steward_bindings(definition):
     Return only the absent binding. No IDs, scripts, tasks, or authored values
     are replaced, and removed roles/edges are never recreated.
     """
-    from ..family_definition import family_elements
+    from ..family.definition import family_elements
     components={c['id']:c for c in definition['program']['components']}
     wires={w['id']:w for w in definition['program']['wires']}
     additions={}

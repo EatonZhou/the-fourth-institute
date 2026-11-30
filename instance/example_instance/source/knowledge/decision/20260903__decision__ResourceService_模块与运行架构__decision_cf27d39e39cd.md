@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 28
+  number: 30
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T11:31:09Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/timing.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/chatroom.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_auto_registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_auto_registration.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service_reads.py
@@ -29,11 +29,11 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service_index.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/transport.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/test.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_refresh.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/test_framework/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/resource_index_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/resource_index_refresh.py
   related:
   - decision_4637ca4a69e2
   - decision_b6e74d78f7b6
@@ -96,7 +96,7 @@ ResourceService（资源统一服务）是承担这件事的 Portal 服务。它
 
 - **每个 ISA 入口由权限系统判断调用者能否执行。** 资源门面校验已认证的 User 或 Resident 身份，并应用当前领域的读取限制；列表能力提示不构成独立的授权真值。
 - **资源授权由权限系统决定。** 当前模板的指令映射写明每条指令对哪个参数要求哪个等级，PAR 引擎按调用者自身的表项判定；未分类的权限要求按当前方案 A/R 树的默认节点判定，不因缺少映射而免检；显式免检分类仍按方案判定（decision_b820faf42218）。
-- **所需等级由当前模板声明。** 资源门面不为普通修改硬编码另一套 Project contributor/admin 门槛；管理员专属指令的目标与等级以其正式权限声明和当前方案为准。
+- **所需等级由当前模板声明。** 资源门面不为普通修改硬编码另一套 Project contributor/admin 要求；管理员专属指令的目标与等级以其正式权限声明和当前方案为准。
 - **领域可以增加自己的限制，不能放宽 ResourceService 已经拒绝的权限。**
 - **能力提示只说明入口是否存在。** 解析结果和引用中的 `edit`、`save`、`download` 提示是否安装了相应能力；真正执行时重新检查权限和对象状态。
 
@@ -236,7 +236,7 @@ ResourceService 检查权限和请求内容
 | 已删除、禁止重新使用的资源 ID | `resource_registry.deleted_identities`，只保存 ID |
 | 提供器目录与运行模式 | ResourceService 运行组合 |
 
-资源规范写入边界通过 `resources/deleted_identity_boundary.py` 检查删除 ID，拒绝重建对应的有效身份或从该身份继承。删除状态仍可正常投影。写入者在同一事务中持有该身份的共享维护锁，使删除不能插入检查与写入之间；维护者使用非阻塞独占锁，并再次核对前像。
+资源规范写入范围通过 `resources/deleted_identity_boundary.py` 检查删除 ID，拒绝重建对应的有效身份或从该身份继承。删除状态仍可正常投影。写入者在同一事务中持有该身份的共享维护锁，使删除不能插入检查与写入之间；维护者使用非阻塞独占锁，并再次核对前像。
 
 无法还原原始输入、因而不能验证的旧删除重放记录，由资源领域的内部维护入口处理，不能伪造历史证明，也不能降低正常读取校验。处理须限定一个明确的 Resident ID，核对同库权威删除事实和公共删除描述一致、没有已验证证据，固定原始字节、revision 与 xmin。先把原记录写入独占私有归档并持久化，再在同一事务建立删除身份约束、写入明确标记未恢复证明的维护回执、删除该无效重放记录。公共删除描述、权威删除记录和原业务历史保持；任一前像变化或并发写入均拒绝。提交后沿原资源集合推进 revision 和通知；重试只认相同前像摘要对应的维护回执，不把维护回执当作原始删除授权。
 

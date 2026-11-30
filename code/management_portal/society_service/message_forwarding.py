@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from management_portal import portal_features
+from management_common import feature_contributions
 from management_portal.hatg.contracts import invalid, not_found
 
 
@@ -16,11 +16,11 @@ def _read_source(caller: str, reference: Any) -> dict[str, Any]:
     if not isinstance(reference, dict):
         raise invalid("messages 的每一项必须包含来源和 message_id")
 
-    for _feature, source in portal_features.contributions("conversation.forwarding"):
+    for _feature, source in feature_contributions.contributions("conversation.forwarding"):
         if reference.get(source.FORWARD_FIELD):
             return source.forward_source(caller, reference[source.FORWARD_FIELD], reference.get("message_id"))
 
-    from . import resident_protocol
+    from .resident import protocol as resident_protocol
 
     resident_id = str(reference.get("resident_id") or "").strip().lower()
     message_id = str(reference.get("message_id") or "").strip()

@@ -8,7 +8,7 @@ FIELD = 'native_switch_site_config'
 
 
 def minimal_site_config(site):
-    from management_portal.portal_feature_switches import mapping_contract
+    from management_portal.society_service.shared.portal_feature_switches import mapping_contract
     if not isinstance(site, dict):
         raise ValueError('Native switch site configuration must be an object')
     deployment = site.get('deployment', {})
@@ -35,7 +35,7 @@ def snapshot_site(snapshot, source=None):
 
 
 def mappings(snapshot, source, dependencies):
-    from management_portal.portal_feature_switches import installation_mapping
+    from management_portal.society_service.shared.portal_feature_switches import installation_mapping
     site = snapshot_site(snapshot, source)
     selected = {item['id'] for item in (dependencies or {}).get('lineages', [])} - {SYSTEM}
     rows = source.definition_rows(selected) if source is not None and selected else {}

@@ -93,7 +93,7 @@ not proof that the model consumed the material or fulfilled the task.
 
 ## Verification and integration
 
-`tests/cases/test_input_variants.py` uses isolated protocol fixtures with the
+`tests/core/execution/test_input_variants.py` uses isolated protocol fixtures with the
 real service/runtime selection and checkpoint code, without a real model or
 database. It covers policy preparation, API fallback, immutable recovery,
 checkpoint failure, invalid recovery, preserved wrappers and failure without

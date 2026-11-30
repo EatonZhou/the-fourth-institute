@@ -80,7 +80,7 @@ def task_owner(key):
     if key in {'recovery_timer', 'role_intake', 'role_availability', 'check_role_intake',
                'recheck_role_availability'} or key.startswith('watch_role_intake:'):
         return 'organization', 'role_intake_assurance'
-    from ..family_roles import owner
+    from ..family.roles import owner
     return owner(key)
 
 
@@ -179,7 +179,7 @@ def _body(holder, task, description, guide, prompt):
 
 
 def definitions():
-    from ..family_tasks import TASKS
+    from ..family.tasks import TASKS
     from .role_recipes import DUTY_TITLES
 
     for holder, order in ORDER.items():
@@ -308,7 +308,7 @@ def validate_dependencies(sources, selected=None):
 
 
 def standalone(ctx, *, dry_run):
-    from .. import family_role_composition, family_roles, lineage_graph_edits
+    from ..family import role_composition as family_role_composition, roles as family_roles; from ..lineage import graph_edits as lineage_graph_edits
     from .family_reconcile import reconcile_in_body
     from .registry import result
 
@@ -325,7 +325,7 @@ def standalone(ctx, *, dry_run):
         if not parent or parent['family'].get('personal_ama_id'):
             raise TemplateError('职责需要绑定普通 Family 的对应持有者')
         if task=='review':
-            from ..family_definition import find_review_duty
+            from ..family.definition import find_review_duty
             if find_review_duty(body,parent):
                 raise TemplateError('此 Family 已安装周期组织回顾；请编辑或先撤下现有职责')
         children = [d for role in family_roles.role_blocks(body,parent) for d in family_roles.duties(body,role)]
@@ -356,8 +356,8 @@ def standalone(ctx, *, dry_run):
 
 def emit(body, block, put):
     """Place stored declarations in the Family, using its current bindings."""
-    from ..family_definition import has_independent_review
-    from ..family_roles import role_blocks, duties
+    from ..family.definition import has_independent_review
+    from ..family.roles import role_blocks, duties
     from .values import render
 
     bound = context(body, block)

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuJournal ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuJournal) return;
+
 
   // The Work Journal tab: the Resident's ownership and activity summary.
 
@@ -67,5 +68,5 @@
     };
   }
 
-  window.PortalResidentMenuJournal = Object.freeze({ createJournal, dependencies: DEPENDENCIES });
+  return Object.freeze({ createJournal, dependencies: DEPENDENCIES });
 })();

@@ -10,7 +10,7 @@ class ScriptKind:
     targets = ("resident", "selection", "canvas")
 
     def normalize(self, template):
-        from .. import lineage_effect_script
+        from ..lineage import effect_script as lineage_effect_script
 
         body = template["body"]
         if not isinstance(body.get("script"), str) or not body["script"].strip():
@@ -52,9 +52,9 @@ class ScriptKind:
             InstructionError,
         )
 
-        from .. import lineage_effect_script as engine
-        from ..lineage_primitives import EffectInvocation, make_event
-        from ..lineage_program_effect_rules import prepare_call_arguments
+        from ..lineage import effect_script as engine
+        from ..lineage.primitives import EffectInvocation, make_event
+        from ..lineage.program_effect_rules import prepare_call_arguments
 
         if ctx.template["body"]["endpoints"] and not ctx.target["resident_ids"]:
             raise TemplateError("脚本需要目标 Resident")

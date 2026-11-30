@@ -13,13 +13,13 @@ from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBi
 
 from . import blackboard, resource_creation, conversation, definition, execution, families, function_blocks, organization, residents, runs, shared_state, script_runs, templates, system_workflows
 from .common import guard_definition_handler
-from ..lineage_definition_scope import guard_source_scope
+from ..lineage.definition_scope import guard_source_scope
 
 
 def _access_scope(handler):
     @wraps(handler)
     def scoped(inv):
-        from ..resident_access_scope import instruction_scope
+        from ..resident.access_scope import instruction_scope
         with instruction_scope(inv):
             return handler(inv)
     return scoped
@@ -51,7 +51,7 @@ def record_scope(inv: Invocation) -> tuple[str, str]:
 
 
 def recover_projections(failures: list[dict[str, Any]], inv: Invocation) -> None:
-    from management_portal.society_service import lineage_domain
+    from management_portal.society_service.lineage import domain as lineage_domain
 
     lineage_domain.retry_lineage_projections(failures, inv.caller)
 
@@ -96,10 +96,12 @@ def binding() -> OwnerBinding:
 
 
 def build_kernel() -> InstructionKernel:
+    from management_portal.permission_system import authorize_instruction
     from management_portal.hatg.store import ExecutionStore
     from management_portal.society_service.state_store import get_lineage_data_store
 
     return InstructionKernel(
         binding(),
         store=ExecutionStore(get_lineage_data_store().database),
+        authorizer=authorize_instruction,
     )

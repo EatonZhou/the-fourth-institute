@@ -783,79 +783,50 @@
   function ensureAccountPanelStyles(kind) {
     const paths = ["/static/portal_resident_menu.css", "/static/settings.css"];
     if (kind === "management") paths.push("/static/portal_management.css");
-    return Promise.all(paths.map(path => loadBackpackAsset(path)));
+    return Promise.all(paths.map(path => loadNavigationStyle(path)));
   }
 
   let backpackOpenSequence = 0;
 
-  function loadBackpackAsset(path, globalName) {
-    const ready = globalName ? () => window[globalName] : undefined;
-    return window.PortalUIPrimitives.loadAsset(path, { ready });
+  function loadNavigationStyle(path) {
+    return window.PortalUIPrimitives.loadAsset(path);
   }
 
-  function loadDetailSurfaceAssets() {
-    return Promise.all([
-      loadBackpackAsset("/static/portal_overlay.js", "PortalOverlay"),
-      loadBackpackAsset("/static/portal_ui.js", "PortalUI"),
-      loadBackpackAsset("/static/portal_button_tooltips.js", "PortalButtonTooltips"),
-      loadBackpackAsset("/static/portal_instruction_client.js", "PortalInstructionClient"),
-      loadBackpackAsset("/static/portal_detail_surface.js", "PortalDetailSurface"),
-    ]);
+  async function loadDetailSurfaceAssets() {
+    return (await import("/static/portal_detail_navigation.mjs")).default;
   }
 
-  function loadPrincipalDetails() {
-    return Promise.all([
+  async function loadPrincipalDetails() {
+    await Promise.all([
       loadDetailSurfaceAssets(),
-      loadBackpackAsset("/static/principal_backpack.css"),
-      loadBackpackAsset("/static/portal_resident_avatar.css"),
-      loadBackpackAsset("/static/portal_resident_avatar.js", "PortalResidentAvatar"),
-      loadBackpackAsset("/static/portal_user_avatar.js", "PortalUserAvatar"),
-      loadBackpackAsset("/static/principal_backpack.js", "PortalPrincipalBackpack"),
+      loadNavigationStyle("/static/principal_backpack.css"),
+      loadNavigationStyle("/static/portal_resident_avatar.css"),
     ]);
+    return (await import("/static/principal_backpack.mjs")).default;
   }
 
   async function mountPrincipalDetails({ container, principalId }) {
-    await loadPrincipalDetails();
+    const backpack = await loadPrincipalDetails();
     if (!container.isConnected) return null;
     container.replaceChildren();
-    return window.PortalPrincipalBackpack.mount({ container, principalId });
+    return backpack.mount({ container, principalId });
   }
 
   async function mountPermissionManagement({ container, principalId, view = "entries", onSystemChange }) {
     if (!["entries", "schemes"].includes(view)) throw new TypeError("Unknown permission management view");
-    await loadPrincipalDetails();
+    const backpack = await loadPrincipalDetails();
     if (!container.isConnected) return null;
     if (view === "schemes") {
-      // The permission scheme page edits the schemes' rules and instances (decision_b820faf42218 §5).
-      // Its parts load before portal_permission_schemes.js, whose mount creates them.
-      const schemeParts = [
-        ["portal_permission_schemes_lookups", "PortalPermissionSchemesLookups"],
-        ["portal_permission_schemes_loading", "PortalPermissionSchemesLoading"],
-        ["portal_permission_schemes_compile", "PortalPermissionSchemesCompile"],
-        ["portal_permission_schemes_edits", "PortalPermissionSchemesEdits"],
-        ["portal_permission_schemes_drag", "PortalPermissionSchemesDrag"],
-        ["portal_permission_schemes_merge_notes", "PortalPermissionSchemesMergeNotes"],
-        ["portal_permission_schemes_review", "PortalPermissionSchemesReview"],
-        ["portal_permission_schemes_trees", "PortalPermissionSchemesTrees"],
-        ["portal_permission_schemes_entries", "PortalPermissionSchemesEntries"],
-        ["portal_permission_schemes_instructions", "PortalPermissionSchemesInstructions"],
-        ["portal_permission_schemes_instance", "PortalPermissionSchemesInstance"],
-        ["portal_permission_schemes_check", "PortalPermissionSchemesCheck"],
-        ["portal_permission_schemes_render", "PortalPermissionSchemesRender"],
-        ["portal_permission_schemes_editor_events", "PortalPermissionSchemesEditorEvents"],
-        ["portal_permission_schemes_actions", "PortalPermissionSchemesActions"],
-      ];
-      await Promise.all([
-        loadBackpackAsset("/static/portal_permission_schemes.css"),
-        ...schemeParts.map(([name, globalName]) => loadBackpackAsset(`/static/${name}.js`, globalName)),
-        loadBackpackAsset("/static/portal_permission_schemes.js", "PortalPermissionSchemes"),
+      const [, { default: schemes }] = await Promise.all([
+        loadNavigationStyle("/static/portal_permission_schemes.css"),
+        import("/static/portal_permission_schemes.mjs"),
       ]);
       if (!container.isConnected) return null;
       container.replaceChildren();
-      return window.PortalPermissionSchemes.mount({ container, onSystemChange });
+      return schemes.mount({ container, onSystemChange });
     }
     container.replaceChildren();
-    return window.PortalPrincipalBackpack.mount({ container, principalId, mode: "management", managementView: view });
+    return backpack.mount({ container, principalId, mode: "management", managementView: view });
   }
 
   async function openPermissionManagement({ principalId, view = "entries", accountId, createAccount = false } = {}) {
@@ -864,47 +835,26 @@
   }
 
   async function removeFamily(options = {}) {
+    let menu;
     try {
-      await loadBackpackAsset("/static/portal_resident_menu.js", "PortalResidentMenu");
+      menu = (await import("/static/portal_resident_menu.mjs")).default;
     } catch (error) {
       window.PortalUI.toast(window.PortalI18n.text`无法加载 Family 操作：${error.message || error}`, "error");
       throw error;
     }
-    return window.PortalResidentMenu.removeFamily(options);
+    return menu.removeFamily(options);
   }
 
   let residentMenuAssets = null;
+  let residentMenuModule;
   let residentMenuPreloadScheduled = false;
 
   function loadResidentMenu() {
     residentMenuAssets ||= Promise.all([
       loadDetailSurfaceAssets(),
-      loadBackpackAsset("/static/portal_resident_menu.css"),
-      ...[
-        ["portal_society_service", "PortalSocietyService"],
-        ["portal_resident_service", "PortalResidentService"],
-        ["resident_projection", "PortalResidentProjection"],
-        ["portal_resource_routes", "PortalResourceRoutes"],
-        ["portal_resource_chips", "PortalResourceChips"],
-        ["portal_preview_contract", "PortalPreviewContract"],
-        ["portal_file_links", "PortalFileLinks"],
-        ["portal_resident_runtime_controller", "PortalResidentRuntimeController"],
-        ["portal_chat_workspace", "PortalChatWorkspace"],
-        ["hatg_mailbox_panel", "PortalMailboxPanel"],
-        // The Menu's parts load before the script that creates them.
-        ["portal_resident_menu_tabs", "PortalResidentMenuTabs"],
-        ["portal_resident_menu_resident", "PortalResidentMenuResident"],
-        ["portal_resident_menu_transfer", "PortalResidentMenuTransfer"],
-        ["portal_resident_menu_family", "PortalResidentMenuFamily"],
-        ["portal_resident_menu_group", "PortalResidentMenuGroup"],
-        ["portal_resident_menu_identity", "PortalResidentMenuIdentity"],
-        ["portal_resident_menu_journal", "PortalResidentMenuJournal"],
-        ["portal_resident_menu_duties", "PortalResidentMenuDuties"],
-        ["portal_resident_menu_memory", "PortalResidentMenuMemory"],
-        ["portal_resident_menu_runtime", "PortalResidentMenuRuntime"],
-        ["portal_resident_menu_events", "PortalResidentMenuEvents"],
-        ["portal_resident_menu", "PortalResidentMenu"],
-      ].map(([path, name]) => loadBackpackAsset(`/static/${path}.js`, name)),
+      loadNavigationStyle("/static/portal_resident_menu.css"),
+      loadChatWorkspace(),
+      import("/static/portal_resident_menu_host.mjs").then(module => { residentMenuModule = module.default; }),
     ]).catch(error => {
       residentMenuAssets = null;
       throw error;
@@ -928,7 +878,7 @@
   async function openResidentMenu(options = {}) {
     try {
       await loadResidentMenu();
-      return await window.PortalResidentMenu.open(options);
+      return await residentMenuModule.open(options);
     } catch (error) {
       window.PortalUI.toast(error.message || window.PortalI18n.t("无法打开 Resident Menu"), "error");
       return null;
@@ -939,11 +889,11 @@
   async function openScopeMenu(options = {}) {
     try {
       await loadPrincipalDetails();
-      await Promise.all([
-        loadBackpackAsset("/static/portal_resident_menu.css"),
-        loadBackpackAsset("/static/portal_scope_menu.js", "PortalScopeMenu"),
+      const [, { default: scopeMenu }] = await Promise.all([
+        loadNavigationStyle("/static/portal_resident_menu.css"),
+        import("/static/portal_scope_menu.mjs"),
       ]);
-      return await window.PortalScopeMenu.open(options);
+      return await scopeMenu.open(options);
     } catch (error) {
       window.PortalUI.toast(error.message || window.PortalI18n.t("无法打开 Menu"), "error");
       return null;
@@ -955,9 +905,9 @@
     if (String(options.principalId || "").startsWith("resident_")) return openResidentMenu(options);
     const sequence = ++backpackOpenSequence;
     try {
-      await loadPrincipalDetails();
+      const backpack = await loadPrincipalDetails();
       if (sequence !== backpackOpenSequence) return null;
-      return window.PortalPrincipalBackpack.open(options);
+      return backpack.open(options);
     } catch (error) {
       const message = error.message || window.PortalI18n.t("无法打开 Menu");
       if (typeof window.PortalUI?.toast === "function") window.PortalUI.toast(message, "error");
@@ -968,48 +918,18 @@
 
   function accountPanelDefinition(kind) {
     return kind === "management"
-      ? {
-          title: window.PortalI18n.t("Portal Management"),
-          // The panel's part scripts, which load before the script that creates them.
-          parts: [
-            "/static/portal_management_layout.js",
-            "/static/portal_management_paths.js",
-            "/static/portal_management_execution.js",
-            "/static/portal_management_services.js",
-            "/static/portal_management_permission_system.js",
-            "/static/portal_management_guards.js",
-            "/static/portal_management_sections.js",
-            "/static/portal_management_users.js",
-            "/static/portal_management_accounts.js",
-          ],
-          script: "/static/portal_management.js",
-          globalName: "PortalManagementPanel",
-        }
-      : {
-          title: window.PortalI18n.t("Menu"),
-          script: "/static/settings.js",
-          globalName: "PortalSettingsPanel",
-        };
+      ? { title: window.PortalI18n.t("Portal Management"), load: () => import("/static/portal_management.mjs") }
+      : { title: window.PortalI18n.t("Menu"), load: () => import("/static/settings.mjs") };
   }
 
-  function loadAccountPanelModule(kind) {
-    const definition = accountPanelDefinition(kind);
-    return Promise.all([
-      ...(definition.parts || []).map(part => window.PortalUIPrimitives.loadAsset(part)),
-      window.PortalUIPrimitives.loadAsset(definition.script, {
-        ready: () => !!window[definition.globalName]?.mount,
-      }),
-    ]).then(() => {
-      const module = window[definition.globalName];
-      if (!module?.mount) throw new Error(`${definition.title} is unavailable.`);
-      return module;
-    });
+  async function loadAccountPanelModule(kind) {
+    return (await accountPanelDefinition(kind).load()).default;
   }
 
-  function ensureAccountPanelRuntime() {
+  function ensureAccountPanelRuntime(detailSurface) {
     if (accountPanelRuntime?.overlay?.isConnected) return accountPanelRuntime;
     const host = document.createElement("div");
-    host.innerHTML = window.PortalDetailSurface.menu.frame({
+    host.innerHTML = detailSurface.menu.frame({
       titleId: "portalAccountPanelTitle", overlayClass: "portalAccountOverlay",
       overlayAttributes: 'data-portal-account-overlay="1"', surfaceClass: "portalAccountSurface",
       surfaceAttributes: "data-portal-account-surface", headerClass: "portalAccountHeader", bodyClass: "portalAccountBody",
@@ -1079,8 +999,8 @@
     closeUserMenu(menu);
     returnTarget?.focus?.({ preventScroll: true });
 
-    await loadBackpackAsset("/static/portal_detail_surface.js", "PortalDetailSurface");
-    const runtime = ensureAccountPanelRuntime();
+    const detailSurface = await loadDetailSurfaceAssets();
+    const runtime = ensureAccountPanelRuntime(detailSurface);
     if (runtime.controller.isOpen() && !await leaveAccountPanel(runtime)) return;
     runtime.instance?.destroy?.();
     runtime.instance = null;
@@ -1134,12 +1054,13 @@
     userMenuQueryAll(menu, "[data-portal-user-initial]").forEach(node => { node.textContent = userInitial(username); });
     if (!avatar) return;
     try {
-      await loadBackpackAsset("/static/portal_resident_avatar.css");
-      await loadBackpackAsset("/static/portal_resident_avatar.js", "PortalResidentAvatar");
-      await loadBackpackAsset("/static/portal_user_avatar.js", "PortalUserAvatar");
+      const [, { default: userAvatar }] = await Promise.all([
+        loadNavigationStyle("/static/portal_resident_avatar.css"),
+        import("/static/portal_user_avatar.mjs"),
+      ]);
       if (userAvatarRequests.get(menu) !== request) return;
       userMenuQueryAll(menu, "[data-portal-user-initial]").forEach(node => {
-        node.innerHTML = window.PortalUserAvatar.markup(avatar, { label: username, size: node.classList.contains("portalUserAvatarLarge") ? 40 : 32 });
+        node.innerHTML = userAvatar.markup(avatar, { label: username, size: node.classList.contains("portalUserAvatarLarge") ? 40 : 32 });
       });
     } catch {}
   }
@@ -1394,16 +1315,8 @@
     scope.querySelectorAll?.("[data-portal-site-header]").forEach(renderSiteHeader);
   }
 
-  async function loadResourceFavorites() {
-    // Some hosts (including Management) do not preload resource UI scripts.
-    // Wait for each required owner before evaluating its consumer.
-    for (const [path, name] of [
-      ["/static/portal_resource_routes.js", "PortalResourceRoutes"],
-      ["/static/portal_resource_chips.js", "PortalResourceChips"],
-      ["/static/portal_resource_favorites.js", "PortalResourceFavorites"],
-    ]) {
-      await window.PortalUIPrimitives.loadAsset(path, {ready: () => Boolean(window[name])});
-    }
+  function loadResourceFavorites() {
+    return import("/static/portal_resource_navigation.mjs");
   }
 
   let mounted = false;
@@ -1493,45 +1406,12 @@
     return personalAssistantRequest;
   }
 
-  // PortalWorkbench creates its parts from these scripts, the "portal-workbench"
-  // script group of script_groups.json without portal_workbench.js. They only
-  // register factories, so they load in any order before it.
-  const WORKBENCH_PARTS = [
-    ["portal_workbench_storage", "PortalWorkbenchStorage"],
-    ["portal_workbench_runtime_context", "PortalWorkbenchRuntimeContext"],
-    ["portal_workbench_layout_model", "PortalWorkbenchLayoutModel"],
-    ["portal_workbench_viewport", "PortalWorkbenchViewport"],
-    ["portal_workbench_chrome", "PortalWorkbenchChrome"],
-    ["portal_workbench_layout_lock", "PortalWorkbenchLayoutLock"],
-    ["portal_workbench_panel_runtimes", "PortalWorkbenchPanelRuntimes"],
-    ["portal_workbench_snapshot", "PortalWorkbenchSnapshot"],
-    ["portal_workbench_panel_mounts", "PortalWorkbenchPanelMounts"],
-    ["portal_workbench_tab_drag", "PortalWorkbenchTabDrag"],
-    ["portal_workbench_layout_view", "PortalWorkbenchLayoutView"],
-    ["portal_workbench_customizer", "PortalWorkbenchCustomizer"],
-    ["portal_workbench_render", "PortalWorkbenchRender"],
-    ["portal_workbench_panel_actions", "PortalWorkbenchPanelActions"],
-    ["portal_workbench_editor_opening", "PortalWorkbenchEditorOpening"],
-    ["portal_workbench_activity_rail_items", "PortalWorkbenchActivityRailItems"],
-    ["portal_workbench_activity_rail_views", "PortalWorkbenchActivityRailViews"],
-  ];
-
   // Lazy loading keeps pages without an open assistant free of Chat's dependencies.
   let chatWorkspaceAssets = null;
   function loadChatWorkspace() {
     if (!chatWorkspaceAssets) chatWorkspaceAssets = (async () => {
-      await loadBackpackAsset("/static/portal_workbench.css");
-      await Promise.all(WORKBENCH_PARTS.map(([path, name]) => loadBackpackAsset(`/static/${path}.js`, name)));
-      for (const [path, name] of [
-        ["portal_page_state", "PortalPageState"], ["portal_ui", "PortalUI"],
-        ["portal_resource_routes", "PortalResourceRoutes"], ["portal_preview_contract", "PortalPreviewContract"],
-        ["portal_resource_chips", "PortalResourceChips"], ["portal_file_links", "PortalFileLinks"],
-        ["portal_editor_open_service", "PortalEditorOpenService"], ["portal_command_registry", "PortalCommandRegistry"],
-        ["portal_workbench_context", "PortalWorkbenchContext"], ["portal_workbench", "PortalWorkbench"],
-        ["portal_society_service", "PortalSocietyService"], ["resident_projection", "PortalResidentProjection"],
-        ["markdown", "MD"], ["portal_resident_runtime_controller", "PortalResidentRuntimeController"],
-        ["portal_chat_workspace", "PortalChatWorkspace"],
-      ]) await loadBackpackAsset(`/static/${path}.js`, name);
+      await loadNavigationStyle("/static/portal_workbench.css");
+      await import("/static/portal_chat_navigation.mjs");
     })().catch(error => { chatWorkspaceAssets = null; throw error; });
     return chatWorkspaceAssets;
   }
@@ -1540,12 +1420,12 @@
     if (window.top !== window) return;
     try {
       if (!window.PortalConversationStore) throw new Error("PortalConversationStore must load before PortalNav.");
-      await window.PortalUIPrimitives.loadAsset("/static/portal_resident_discovery_service.js", { ready: () => !!window.PortalResidentDiscoveryService });
-      await window.PortalUIPrimitives.loadAsset("/static/portal_mailbox_todos.js", { ready: () => !!window.PortalMailboxTodos });
-      await window.PortalUIPrimitives.loadAsset("/static/portal_agent_inbox.js", { ready: () => !!window.PortalAgentInbox });
-      window.PortalAgentInbox.mount();
-      await window.PortalUIPrimitives.loadAsset("/static/portal_mailbox_alerts.js", { ready: () => !!window.PortalMailboxAlerts });
-      window.PortalMailboxAlerts.mount();
+      const [{ default: inbox }, { default: alerts }] = await Promise.all([
+        import("/static/portal_agent_inbox.mjs"),
+        import("/static/portal_mailbox_alerts.mjs"),
+      ]);
+      inbox.mount();
+      alerts.mount();
     } catch (error) { console.error(error); }
   }
 
@@ -1576,6 +1456,7 @@
     preloadResidentMenu,
     openResidentMenu,
     removeFamily,
+    removeDeletedResidents: ids => residentMenuModule?.removeDeletedResidents(ids),
     openScopeMenu,
     mountPrincipalDetails,
     mountPermissionManagement,

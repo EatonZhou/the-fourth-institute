@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def execute(phase, plans):
-    from management_portal.portal_features import contributions
+    from management_portal.features.registry import contributions
     from management_common.instance.manifest import load
     from management_portal.society_service.instance_update import update as society_update
     instance = load()

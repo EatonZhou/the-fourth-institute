@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-10T11:32:29Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_84b50e9a69e6"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_input_scope.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/search_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/semantic_search_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/input_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/semantic_search_jobs.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_semantic_search.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/board_semantic_search_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/search_catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_search.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_library.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/search.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/library.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_shared_search_adapter.py
   related:
   - decision_528bf9985705
   - decision_f67ae5e70793

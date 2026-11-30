@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchChatDetail ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchChatDetail) return;
 
   // The selected Resident's detail in the chat panel: loading and applying it,
   // the signatures that tell a real change from a repeat, and the chat
@@ -293,5 +293,5 @@
     });
   }
 
-  window.PortalLineageWorkbenchChatDetail = Object.freeze({ createChatDetail, dependencies: DEPENDENCIES });
+  return Object.freeze({ createChatDetail, dependencies: DEPENDENCIES });
 })();

@@ -4,38 +4,38 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 38
+  number: 39
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T10:37:25Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_monitor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/monitor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/event_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/transport.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker_manager.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session/manager.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_shell_environment.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/resident/shell_environment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_service_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
   related:
   - decision_f1331d57be89
   - decision_3dd52c0692c1

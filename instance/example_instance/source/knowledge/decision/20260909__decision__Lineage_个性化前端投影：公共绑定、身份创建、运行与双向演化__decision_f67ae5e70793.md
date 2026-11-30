@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-09'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-09"
   created_by:
     user: ""
     agent: "resident_72f9ac2db8f0"
-  updated_at: "2026-11-30T04:24:33Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -17,13 +17,13 @@ importance: 8
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/http.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/native.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/studio.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/sdk.md
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/workbench.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/http.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/native.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/studio.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/sdk.md
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/resource_provider.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/projection_host.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/projection_sdk.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_projections.js

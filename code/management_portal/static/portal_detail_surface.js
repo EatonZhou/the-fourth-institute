@@ -1,7 +1,8 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalDetailSurface ??= (function (global) {
   "use strict";
 
-  if (global.PortalDetailSurface) return;
+
 
   const mounted = new WeakMap();
 
@@ -224,5 +225,5 @@
   }
 
   const menu = Object.freeze({ frame: menuFrame, identity: menuIdentity, rail: menuRail, tabs: menuTabs, layout: menuLayout, bindKeys: bindMenuKeys });
-  global.PortalDetailSurface = Object.freeze({ mount, mountAll, menu });
+  return Object.freeze({ mount, mountAll, menu });
 })(window);

@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgSeeds) return;
-
+export const PortalHatgSeeds = (() => {
   // Seeds on the HATG canvas: the Seed card beside its source, its preview in
   // the source Resident's Workspace, and promoting a Seed into a Resident or
   // dismissing it.
@@ -296,7 +292,7 @@
     });
   }
 
-  window.PortalHatgSeeds = Object.freeze({
+  return Object.freeze({
     createSeeds, dependencies: DEPENDENCIES, seedTypeLabel,
   });
 })();

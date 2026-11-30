@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 29
+  number: 30
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_20bd82ebf4c6"
-  updated_at: "2026-11-30T04:24:31Z"
+  updated_at: "2026-11-30T04:31:38Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -22,10 +22,10 @@ links:
   - scripts/tfi_development_runtime.py
   - scripts/tfi_release_install.py
   - scripts/tfi_instance_manager.py
-  - scripts/instance_services.py
+  - management_common/instance_services.py
   - scripts/tfi_move_area.py
   - management_common/instance/manifest.py
-  - management_portal/http_admin.py
+  - management_portal/web/http_admin.py
   related:
   - decision_08bb2d9141f9
   - decision_6febe7bb57f9
@@ -50,7 +50,7 @@ python3 scripts/bootstrap_portal install core test tau provider article embeddin
 python3 scripts/bootstrap_portal doctor core test tau provider article embeddings
 ```
 
-可用 `--venv <目录>` 指向已有环境，`install --dry-run` 预览，`doctor --json` 获取机器可读结果。`doctor` 检查所选档的依赖，不代表数据库、外部 Provider 或所有服务已就绪。新主机的服务由安装器 `scripts/install_tfi_release`（实现在 `scripts/tfi_release_install.py`）在安装阶段按平台注册：Linux 为 systemd 用户服务，macOS 为 launchd，Windows 为 SCM；组件为 postgres、nats、resource、execution、society、worker、web，服务名为 `<service_prefix>-<组件>.service`（Windows 不带 `.service` 后缀）。需要 Dev 部署的实例再运行 `scripts/tfi_development_runtime.py configure --root <实例安装根目录>`（目前只支持 Linux 用户服务），注册 `<service_prefix>-dev-web.service` 和入口网关 `<service_prefix>-gateway.service`，并用同一脚本的 `activate --root <实例安装根目录>` 完成首次激活。Linux 单元中处理请求的服务（postgres、nats、resource、execution、society、web，以及 dev-web、gateway）设 `CPUWeight=1000`；worker 运行 Provider 适配器，保持默认的 100；测试运行用 20（`management_portal/test_framework/executor.py`）。测试占满主机时，请求路径上的服务仍先得到 CPU。旧安装器写的、只缺这一行的单元仍算本实例所有：安装器 `start` 注册服务时把它们改写为当前定义，dev-web 与 gateway 由 `configure` 重新生成；systemd 在 daemon-reload 时把新权重应用到运行中的服务，不需要重启。数据库连接来自站点环境中的 `PORTAL_DATABASE_URL`。测试用 `PORTAL_DATABASE_NAMESPACE` 隔离 schema，不对生产 schema 做实验。
+可用 `--venv <目录>` 指向已有环境，`install --dry-run` 预览，`doctor --json` 获取机器可读结果。`doctor` 检查所选档的依赖，不代表数据库、外部 Provider 或所有服务已就绪。新主机的服务由安装器 `scripts/install_tfi_release`（实现在 `scripts/tfi_release_install.py`）在安装阶段按平台注册：Linux 为 systemd 用户服务，macOS 为 launchd，Windows 为 SCM；组件为 postgres、nats、resource、execution、society、worker、web，服务名为 `<service_prefix>-<组件>.service`（Windows 不带 `.service` 后缀）。需要 Dev 部署的实例再运行 `scripts/tfi_development_runtime.py configure --root <实例安装根目录>`（目前只支持 Linux 用户服务），注册 `<service_prefix>-dev-web.service` 和入口网关 `<service_prefix>-gateway.service`，并用同一脚本的 `activate --root <实例安装根目录>` 完成首次激活。Linux 单元中处理请求的服务（postgres、nats、resource、execution、society、web，以及 dev-web、gateway）设 `CPUWeight=1000`；worker 运行 Provider 适配器，保持默认的 100；测试运行用 20（`management_portal/features/test_framework/executor.py`）。测试占满主机时，请求路径上的服务仍先得到 CPU。旧安装器写的、只缺这一行的单元仍算本实例所有：安装器 `start` 注册服务时把它们改写为当前定义，dev-web 与 gateway 由 `configure` 重新生成；systemd 在 daemon-reload 时把新权重应用到运行中的服务，不需要重启。数据库连接来自站点环境中的 `PORTAL_DATABASE_URL`。测试用 `PORTAL_DATABASE_NAMESPACE` 隔离 schema，不对生产 schema 做实验。
 
 数据目录在 Portal 管理 → 数据目录中查看和修改。页面显示实例根目录和各区域的位置、大小与所在磁盘的剩余空间。管理员给某个区域填写新的绝对路径后，控制作业执行「移动区域」（《Portal 实例协议》）：停止使用该区域的服务、复制、检查复制结果、更新清单、启动服务，服务在新位置正常运行后删除原目录。提交后从页面跟踪作业，失败时先看作业记录，不要手动删除源目录。页面按实例清单中的区域显示，迁移请求交给 `scripts/tfi_move_area.py`；区域列表与路径不再由旧四根配置推断。
 
@@ -120,6 +120,6 @@ WALL 的成果发布与工程级全量发布也调用同一发布器。Portal �
 
 首次管理员通过该实例的一次性邀请在新浏览器上下文完成注册，再登录并打开示例资源、读取正文和保存收藏。正式 stop/start 后重新登录，核对原资源与收藏仍可用。失败保留原命令、退出值与脱敏诊断；所有退出路径均按本例唯一身份调用正式 retire，并核对服务定义、进程、端口、实例登记及数据根已清理。清理失败单独记录并继续由原实例标识收尾，不强杀其他服务，不把未确认的清理视为成功。证据留在实例数据根之外，不归档密码、邀请或数据库凭据。
 
-独立部署夹具与入口维护在 tests/cases/fixtures/linux_release_deployment.md。确定性安装和浏览器验证可作为独立证据，不能替代本轮 Campaign 的实际用户使用报告。
+独立部署夹具与入口维护在 tests/fixtures/linux_release_deployment.md。确定性安装和浏览器验证可作为独立证据，不能替代本轮 Campaign 的实际用户使用报告。
 
 使用 `scripts/tfi_release_install.py` 的 `create/start/stop/status/retire/first-admin/configure-ports/update-code/list`。通过 `--instance <名称>` 或 `PORTAL_INSTANCE_ROOT` 选择实例；清单是唯一的实例配置入口。代码更新替换代码并重启，数据库结构由所属服务启动时更新，需要退路时先由备份软件备份。Windows/macOS 沿用同一实例生命周期。部署路径、格式名与消息来源遵循实例协议。旧实例转换命令只用于尚未转换的安装，一次性迁移脚本在目标安装完成转换后删除。

@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceRefs) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceRefs ??= (() => {
   // The references a message carries: the Skills, Agents and resources a person
   // picks in the composer's reference popover, the count and summary shown beside
   // the composer, and the selection payload sent with the message.
@@ -330,7 +329,7 @@
     });
   }
 
-  window.PortalChatWorkspaceRefs = Object.freeze({
+  return Object.freeze({
     createRefs, dependencies: DEPENDENCIES, normalizeRefs, refCount, refsPayload,
     selectedRefLabels,
   });

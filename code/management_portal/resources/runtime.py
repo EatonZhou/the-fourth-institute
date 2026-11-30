@@ -10,6 +10,7 @@ from .providers import (
 )
 from .registration import ResourceRegistrationStore
 from .service import ResourceService
+from .service_ports import service_ports
 
 
 _SERVICE_LOCK = threading.Lock()
@@ -47,13 +48,9 @@ def get_resource_service():
 
 
 def _portal_index():
-    from management_portal import resource_index_backend
-
-    return resource_index_backend.get_service()
+    return service_ports().resource_index()
 
 
 def readonly_index_snapshot():
     """Read the installed index through its owner without starting a service."""
-    from management_portal import resource_index_backend
-
-    return resource_index_backend.readonly_authorization_snapshot()
+    return service_ports().readonly_index_snapshot()

@@ -5,7 +5,7 @@ from management_portal.execution.service_settings import RETENTION_DAYS, Executi
 from management_portal.hatg.contracts import invalid
 from management_portal.hatg.kernel import Invocation
 
-from .. import component_runtime, system_workflow_switches
+from ..graph import runtime as component_runtime; from .. import system_workflow_switches
 
 
 def update_execution_settings(inv: Invocation) -> dict:

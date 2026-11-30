@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. The Resource Index fingerprints this\nfile's source, so a change here re-projects unchanged entries.\n\nDependencies:\n  - management_portal.project_registry — Projects and the knowledge tag vocabulary\n  - management_common.site.registry — for project-path rewriting\n"
+"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. The Resource Index fingerprints this\nfile's source, so a change here re-projects unchanged entries.\n\nDependencies:\n  - management_portal.resources.project_registry — Projects and the knowledge tag vocabulary\n  - management_common.site.registry — for project-path rewriting\n"
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +22,7 @@ from management_common.scan_cancellation import check_scan_cancelled
 
 from management_portal.resources import get_resource_service
 
-from management_portal import project_registry
+from management_portal.resources import project_registry
 
 # ── path rewriter (management_common lives in portal repo root) ────────────────
 _PORTAL_REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -316,7 +316,7 @@ def _choose_primary_file(root: Path, markdown_files: list[Path]) -> Path | None:
     # A controlled rename pins directory packages to their registered primary.
     # Do not let a companion's lexical position or README name steal identity.
     from management_portal.resources.registry_store import get_registry_store
-    from management_portal.resources.directory_registrations import locations
+    from management_portal.resources.directory.registrations import locations
     from management_common.instance.locations import located_path
     checked = set()
     for path in markdown_files:
@@ -865,7 +865,7 @@ def scan_index_source(active_only: bool = False) -> dict:
                     continue
                 if not item:
                     continue
-                from management_portal.resources.directory_registrations import register_owned
+                from management_portal.resources.directory.registrations import register_owned
                 paths = [entry_root] if entry_root != root else [primary_path, root / item['kb_id']]
                 registration = register_owned('knowledge', item['kb_id'], paths, scanning=True)
                 if registration is None:

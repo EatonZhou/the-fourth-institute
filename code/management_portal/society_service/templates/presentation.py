@@ -152,7 +152,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
     if not role_key and not duty:
         # Position preferences for installed components keep their original
         # Family tracks; the authoring view may fold them into another holder.
-        from ..family_roles import owner as original_track
+        from ..family.roles import owner as original_track
         from .family_duty_sources import task_owner
         for key in visible | {wire['key'] for wire in graph['wires']}:
             current, original = task_owner(key), original_track(key)
@@ -193,7 +193,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
             {'key':'role_intake_assurance','title':'门面开放期间 Router 或 Steward 关闭接单时，自动重新打开，保证门面请求始终有人承接',
              'trigger':'事件／定时','members':['role_intake','watch_role_intake','role_availability','check_role_intake','recovery_timer','recheck_role_availability']},
         ]
-        from ..family_roles import organization_duties as installed_organization_duties
+        from ..family.roles import organization_duties as installed_organization_duties
         installed={record['duty']['parameters']['family_task']:record for record in installed_organization_duties(body,parent)}
         for item in organization_duties:
             record=installed.get(item['key'])
@@ -271,7 +271,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
                              'label':DUTY_NAMES['info_forward'],'kind':'target','duty':'info_forward'})
         forward['incoming']=[edge]
     if role_key:
-        from .. import family_roles
+        from ..family import roles as family_roles
         for row in graph['components']:
             local = row['key']
             if local in own_keys:

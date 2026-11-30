@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorPrimitiveFields) return;
-
+import { default as PortalLineagePrimitiveInspector } from "/static/lineage_primitive_inspector.mjs";
+export const PortalHatgProgramInspectorPrimitiveFields = (() => {
   // A primitive's definition-driven fields: the Resident sets and Watch
   // subjects the primitive inspector leaves to the HATG, and drawing and
   // binding the inspector with them.
@@ -129,7 +126,7 @@
       config,
       readonly,
     ) {
-      return window.PortalLineagePrimitiveInspector.inspectorHtml(
+      return PortalLineagePrimitiveInspector.inspectorHtml(
         programPrimitiveInspectorOptions(
           component,
           kind,
@@ -149,7 +146,7 @@
     ) {
       const inspector = panel?.querySelector("[data-primitive-inspector]");
       const initialType = inspector?.dataset.primitiveType || "";
-      window.PortalLineagePrimitiveInspector.bindInspector(
+      PortalLineagePrimitiveInspector.bindInspector(
         inspector,
         programPrimitiveInspectorOptions(
           component,
@@ -173,5 +170,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorPrimitiveFields = Object.freeze({ createPrimitiveFields, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPrimitiveFields, dependencies: DEPENDENCIES });
 })();

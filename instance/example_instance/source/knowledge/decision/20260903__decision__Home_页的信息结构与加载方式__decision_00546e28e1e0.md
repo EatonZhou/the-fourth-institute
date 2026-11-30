@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 21
+  number: 22
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T05:06:56Z"
+  updated_at: "2026-11-30T04:31:27Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/index.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/index.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_workbench.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_pulse.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/pulse/static/home_pulse.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_system_resources.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_accounts.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_usage.js
@@ -32,7 +32,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_activity.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_api.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_state.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_home_frontend_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_home_frontend_contract.py
   related:
   - decision_e486671af066
   - decision_fc26f883773d

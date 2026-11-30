@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T10:37:25Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_failures.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/failures.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/diagnostics.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/transport.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_service_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_worker_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_worker_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_context.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/requests.py
   related:
   - decision_ae422b92c6f3

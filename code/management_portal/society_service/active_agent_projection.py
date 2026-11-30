@@ -4,16 +4,11 @@ import hashlib
 import logging
 from typing import Any
 
-from management_portal.execution.accounts import shared_account_configuration
+from management_portal.execution.accounts.accounts import shared_account_configuration
 from management_portal.notifications.subjects import business_projection_subject
-from management_portal.resident_avatar import get_avatar, projection_fields, SPRITE_RARITIES
+from management_portal.society_service.resident.avatar import get_avatar, projection_fields, SPRITE_RARITIES
 
-from . import (
-    execution_client,
-    resident_backend,
-    resident_catalog,
-    resident_protocol,
-)
+from . import execution_client; from .resident import backend as resident_backend, catalog as resident_catalog, protocol as resident_protocol
 from management_common.clock import utc_now_iso
 
 LOGGER = logging.getLogger(__name__)

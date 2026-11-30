@@ -2,15 +2,16 @@
 
 Tests belong to the shared source tree. User records, test accounts, browser
 sessions, test reports and TAU Resident assignments belong to the selected
-instance. A release containing the Test capability includes `tests/cases`, its
-fixtures and explicit TAU case definitions. Browser acceptance uses TAU.
+instance. The Test capability discovers core tests under `tests/core` and installed
+feature tests under `tests/features`. Explicit Case declarations and identity
+mappings live under `tests/cases`. Browser acceptance uses TAU.
 
 ## Local regression
 
 Run from `code/` with the installation's Python environment and test dependencies:
 
 ```sh
-python -m pytest tests/cases
+python -m pytest tests
 ```
 
 The session fixture starts its own temporary PostgreSQL cluster with a private
@@ -35,7 +36,7 @@ and already accepted inputs.
 
 ## TAU
 
-Follow [the browser setup and target contract](../management_portal/test_framework/tau_runtime/README.md).
+Follow [the browser setup and target contract](../management_portal/features/test_framework/tau_runtime/README.md).
 Select the instance explicitly, provision that instance's configured test user,
 and verify the running instance, expected build, authenticated user and Test
 component before starting a campaign. Neither a Git branch named `dev` nor a

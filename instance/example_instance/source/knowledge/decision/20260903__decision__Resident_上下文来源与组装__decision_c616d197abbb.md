@@ -4,40 +4,40 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 34
+  number: 35
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T16:56:25Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_actual_sent_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/actual_sent_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_tool_granularity.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_refs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_intake_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_turn_scope.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_directory_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_runtime_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_registration_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_prompt_context.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_context_selection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_workspace_adapter.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_resident_rule_injection.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_requests.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_forks.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_held_infos.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_mailbox.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/tool_granularity.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_refs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/intake_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/turn_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/directory_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/runtime_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/registration_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/prompt/agent_prompt_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/agent_context_selection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_workspace_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_resident_rule_injection.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_requests.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_forks.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/held_infos.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/mailbox.py
   related:
   - decision_ccbb1cac24aa
   - decision_725dedbe89b2

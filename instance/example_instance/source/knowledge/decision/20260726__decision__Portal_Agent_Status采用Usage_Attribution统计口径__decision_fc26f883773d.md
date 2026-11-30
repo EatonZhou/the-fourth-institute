@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 32
+  number: 33
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-16T03:14:31Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_561324ac1c0c"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_monitor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/token_usage_snapshot_cache.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_usage_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_app_server_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_status_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/index.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_agent_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/monitor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/usage/token_usage_snapshot_cache.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/usage_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_app_server_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/agent_status_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/index.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_usage.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js

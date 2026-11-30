@@ -4,34 +4,34 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 38
+  number: 39
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T06:26:12Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
-    agent: "resident_542c6868f7e5"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_fork_runtime_inheritance.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_claude_compaction_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/claude_transcript_compaction.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_account_usage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_input_media.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_tool_bridge.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_provider_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/native_agent_transport.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_code_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_code_daemon.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/claude_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_socket_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_claude_code_daemon.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_provider_activity.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_fork_runtime_inheritance.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_claude_compaction_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude/transcript_compaction.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_account_usage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_input_media.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_tool_bridge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/transport.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_code_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_code_daemon.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/socket_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_claude_code_daemon.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_provider_activity.py
   related:
   - decision_d40f59f5508f
   - decision_d19b9909a674

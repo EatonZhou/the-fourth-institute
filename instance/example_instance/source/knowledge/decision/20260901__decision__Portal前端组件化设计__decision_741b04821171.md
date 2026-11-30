@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 35
+  number: 36
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-15T08:32:48Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
-    agent: "resident_511e229bc8c3"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -31,7 +31,6 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_controller.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel_state.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel_features.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_component_architecture.py
   related:
   - decision_a6bebf4ac283
   - decision_daba6706a788
@@ -267,3 +266,7 @@ Portal 自带页面、导航、工作台页签、聊天、表单和浮层统一�
 设计变量和基础控件不解释业务对象；命令注册表不实现按钮或面板；共享选择不保存业务数据；面板包实现领域面板，工作台编排实例，页面负责当前选择、布局和组合偏好；业务状态及其限制由对应的服务或领域组件管理。
 
 将来改用 JavaScript 模块加载时，需要保持现有的公开接口、前置依赖和“重复加载不重复安装”的行为。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_component_architecture.py`（由 `36ca323a2c21b1c216757fbc790e36c4b04e442c` 退役）

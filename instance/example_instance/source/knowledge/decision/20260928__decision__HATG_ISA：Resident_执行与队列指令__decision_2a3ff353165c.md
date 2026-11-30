@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T10:37:26Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_intake_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/intake_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
   related:
   - decision_4dea0db1f45a
   - decision_898b8911a2ff

@@ -25,7 +25,7 @@ LOOKBACK = timedelta(minutes=30)
 
 
 def _candidates_sql(agent_schema: str) -> str:
-    from .family_task_receipts import RECEIPTS
+    from .family.task_receipts import RECEIPTS
 
     agent = '"' + agent_schema + '"'
     return f"""
@@ -66,7 +66,7 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
 
 
 def _repository():
-    from .resident_conversation_stream import get_repository
+    from .resident.conversation_stream import get_repository
 
     return get_repository()
 

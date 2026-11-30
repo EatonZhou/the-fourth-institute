@@ -1,31 +1,14 @@
 (() => {
   "use strict";
-  const assets = new Map();
-  function loadAsset(url, style = false) {
-    if (assets.has(url)) return assets.get(url);
-    const existing = [...document.querySelectorAll(style ? "link[rel=stylesheet]" : "script[src]")]
-      .some(node => new URL(style ? node.href : node.src).pathname === url);
-    if (existing) return Promise.resolve();
-    const pending = new Promise((resolve, reject) => {
-      const node = document.createElement(style ? "link" : "script");
-      if (style) { node.rel = "stylesheet"; node.href = url; } else { node.src = url; node.async = false; }
-      node.onload = resolve;
-      node.onerror = () => { node.remove(); assets.delete(url); reject(new Error(window.PortalI18n.text`无法加载 ${url}`)); };
-      document.head.append(node);
-    });
-    assets.set(url, pending);
-    return pending;
-  }
-
-  // A native view's own script registers its controller when it loads:
-  // activate({ isVisible }), deactivate(), setVisible(visible) and destroy(), each optional.
-  const controllers = new Map();
-  function registerView(id, controller) { controllers.set(String(id), controller || {}); }
-
   // This owner composes the development projection with the native views of the
   // installed features (web.native_view: WALL, Test). Each view retains its domain
   // APIs, resource identities, Workbench stores and authorization.
-  function mount(root, { openDevelopment, signal } = {}) {
+  async function loadViewModule(source) {
+    const { loadVersionedModule } = await import("/static/portal_feature_modules.js");
+    return loadVersionedModule(source);
+  }
+
+  function mount(root, { openDevelopment, signal, loadModule = loadViewModule } = {}) {
     const DEVELOPMENT = { id: "development", icon: "network", label: window.PortalI18n.t("开发投影"), title: window.PortalI18n.t("架构、阶段进展与未来演化") };
     const PACKAGING = { id: "packaging", icon: "archive", label: window.PortalI18n.t("打包发布"), title: window.PortalI18n.t("打包发布") };
     const shell = document.createElement("div");
@@ -43,7 +26,7 @@
     addView("packaging");
     shell.append(railRoot, body); root.replaceChildren(shell);
     let selected = "development", generation = 0, disposed = false, development, nativeViews;
-    const loaded = new Map(), templates = new Map();
+    const loaded = new Map(), templates = new Map(), controllers = new Map();
     const projected = new Map(), facadeDetails = new Map();
     const requestedView = () => {
       const params = new URLSearchParams(location.search);
@@ -85,24 +68,27 @@
     async function loadNative(view) {
       if (!templates.has(view)) templates.set(view, window.PortalAPI.get("/development/native-views?view=" + encodeURIComponent(view)).then(result => {
         const doc = new DOMParser().parseFromString(result.html, "text/html");
-        return { template: doc.getElementById(view + "NativeView"), assets: JSON.parse(doc.getElementById(view + "NativeViewAssets").textContent) };
+        return { template: doc.getElementById(view + "NativeView"), assets: JSON.parse(doc.getElementById(view + "NativeViewAssets").textContent), entry: result.entry };
       }).catch(error => { templates.delete(view); throw error; }));
       const source = await templates.get(view);
       if (disposed) return;
-      if (!views[view].dataset.mounted) {
-        views[view].replaceChildren(source.template.content.cloneNode(true));
-        window.PortalI18n.renderStatic(views[view]);
-        views[view].dataset.mounted = "true";
-        if (source.template.dataset.hostClass) views[view].classList.add(source.template.dataset.hostClass);
-        // The template's first element is the view itself, which starts hidden.
-        views[view].firstElementChild.hidden = false;
-        if (views[view].getAttribute("aria-busy") === "true") showLoading(views[view]);
-      }
-      await Promise.all(source.assets.styles.map(url => loadAsset(url, true)));
-      for (const url of source.assets.scripts) {
-        if (disposed) return;
-        await loadAsset(url);
-      }
+      const [{ mountNativeView }] = await Promise.all([
+        loadModule(source.entry),
+        ...source.assets.styles.map(url => window.PortalUIPrimitives.loadAsset(url)),
+      ]);
+      if (disposed) return;
+      const host = views[view];
+      const fragment = source.template.content.cloneNode(true);
+      // Toolbars and dialogs may move their controls out of the view subtree
+      // when enhanced. Pass handles for this mount's original template.
+      const elements = new Map([...fragment.querySelectorAll("[id]")].map(node => [node.id, node]));
+      host.replaceChildren(fragment);
+      if (source.template.dataset.hostClass) host.classList.add(source.template.dataset.hostClass);
+      host.firstElementChild.hidden = false;
+      window.PortalI18n.renderStatic(host);
+      if (host.getAttribute("aria-busy") === "true") showLoading(host);
+      controllers.set(view, mountNativeView(host, { elements }));
+      host.dataset.mounted = "true";
       window.PortalUIPrimitives?.mountIcons?.(views[view]);
     }
     function ensure(view) {
@@ -206,5 +192,5 @@
     }
     return { destroy, selectView, get view() { return selected; }, get development() { return development; } };
   }
-  window.PortalDevelopmentWorkspace = Object.freeze({ mount, registerView });
+  window.PortalDevelopmentWorkspace = Object.freeze({ mount });
 })();

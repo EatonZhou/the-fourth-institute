@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchChatTargets ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchChatTargets) return;
 
   // The chat target: which Resident (or Chatroom) the chat panel shows, how a
   // navigation request resolves to one, the page's last selection, and going
@@ -300,7 +300,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchChatTargets = Object.freeze({
+  return Object.freeze({
     createChatTargets, dependencies: DEPENDENCIES,
   });
 })();

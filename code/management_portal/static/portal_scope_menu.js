@@ -1,4 +1,8 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalDetailSurface = window.PortalDetailSurface;
+
+window.PortalScopeMenu ??= (() => {
   "use strict";
   // Project and Lineage Menus, built on the Resident Menu's dialog:
   // Settings, Package (permission entries on this resource), the members one
@@ -26,7 +30,7 @@
 
   function createMenu() {
     const host = document.createElement("div");
-    const menu = window.PortalDetailSurface.menu;
+    const menu = PortalDetailSurface.menu;
     const tabs = [["settings", "Settings"], ["package", "Package"], ["members", "Members"], ["journal", "Work Journal"]]
       .map(([key, label]) => {
         const stem = key[0].toUpperCase() + key.slice(1);
@@ -53,7 +57,7 @@
     const modal = host.firstElementChild;
     document.body.append(modal);
     const $id = id => modal.querySelector(`#${CSS.escape(id)}`);
-    const surface = window.PortalDetailSurface.mount(modal.querySelector("[data-portal-detail-surface]"));
+    const surface = PortalDetailSurface.mount(modal.querySelector("[data-portal-detail-surface]"));
     const TABS = ["settings", "package", "members", "journal"];
     // One context per opened scope; async work checks it is still current.
     let context = null;
@@ -563,5 +567,6 @@
     await instance.open({...options, kind, id, record});
     return instance;
   }
-  window.PortalScopeMenu = Object.freeze({open});
+  return Object.freeze({open});
+})();
 })();

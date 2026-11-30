@@ -1,7 +1,11 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalDetailSurface = window.PortalDetailSurface;
+
+window.PortalManagementSections ??= (function () {
   "use strict";
 
-  if (window.PortalManagementSections) return;
+
 
   // Which view shows: mounting each view's component once, refreshing it
   // after an invalidation, opening a section for a principal, and the tabs
@@ -132,7 +136,7 @@
       return !panelState.destroyed && version === navigationVersion;
     };
     root.querySelectorAll("[data-management-tab]").forEach(tab => tab.addEventListener("click", () => openSection({view: tab.dataset.managementTab})));
-    window.PortalDetailSurface.menu.bindKeys(root.querySelector(".managementTabs"),
+    PortalDetailSurface.menu.bindKeys(root.querySelector(".managementTabs"),
       tab => openSection({view: tab.dataset.managementTab}));
     $("view-permissions").addEventListener("click", () => openSection({view: "entries", principalId: state.selectedUsername}));
 
@@ -144,5 +148,6 @@
     };
   }
 
-  window.PortalManagementSections = Object.freeze({ createSections, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSections, dependencies: DEPENDENCIES });
+})();
 })();

@@ -55,9 +55,9 @@ def relocation_manifest(instance, target):
 
 def migrate_references(old_root, new_root):
     """Run inside the moved instance's environment with PostgreSQL alone."""
-    from management_portal.project_rename import ProjectRename, Rewriter
+    from management_portal.resources.project_rename import ProjectRename, Rewriter
     from management_portal.society_service.directory_relocation import rewrite_project_database
-    from management_portal.directory_move_owner import reconcile_dependencies
+    from management_portal.resources.directory_move_owner import reconcile_dependencies
     # The existing move semantics retain IDs, bindings, and historical messages.
     change = ProjectRename('', '', Path(old_root), Path(new_root))
     database = rewrite_project_database(change, Rewriter(change), apply=True)

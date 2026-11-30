@@ -196,13 +196,13 @@ the table's top-level package names do not replace those requirements.
 | [@deepseek-ai/cordis](https://registry.npmjs.org/@deepseek-ai%2fcordis/4.0.4) | 4.0.4 | MIT | [DSH runtime](management_portal/dsh_runtime/package.json) |
 | [@deepseek-ai/dsh](https://registry.npmjs.org/@deepseek-ai%2fdsh/0.2.0-rc.2) | 0.2.0-rc.2 | MIT | [DSH runtime](management_portal/dsh_runtime/package.json) |
 | [@deepseek-ai/dsh-llm](https://registry.npmjs.org/@deepseek-ai%2fdsh-llm/0.2.0-rc.2) | 0.2.0-rc.2 | MIT | [DSH runtime](management_portal/dsh_runtime/package.json) |
-| [playwright](https://registry.npmjs.org/playwright/1.61.1) | 1.61.1 | Apache-2.0 | [TAU runtime](management_portal/test_framework/tau_runtime/package.json) |
-| [d3](https://registry.npmjs.org/d3/7.9.0) | 7.9.0 | ISC | [development projection](management_portal/workbench_projections/development_app/package.json) |
-| [@dagrejs/dagre](https://registry.npmjs.org/@dagrejs%2fdagre/1.1.5) | 1.1.5 | MIT | [development projection](management_portal/workbench_projections/development_app/package.json) |
-| [cytoscape](https://registry.npmjs.org/cytoscape/3.33.1) | 3.33.1 | MIT | [development projection](management_portal/workbench_projections/development_app/package.json) |
-| [marked](https://registry.npmjs.org/marked/18.1.1) | 18.1.1 | MIT | [development projection](management_portal/workbench_projections/development_app/package.json) |
-| [dompurify](https://registry.npmjs.org/dompurify/3.4.17) | 3.4.17 | (MPL-2.0 OR Apache-2.0) | [development projection](management_portal/workbench_projections/development_app/package.json) |
-| [esbuild](https://registry.npmjs.org/esbuild/0.25.12) | 0.25.12 | MIT | [development projection](management_portal/workbench_projections/development_app/package.json); [research projection](management_portal/workbench_projections/research_apps/package.json) |
+| [playwright](https://registry.npmjs.org/playwright/1.61.1) | 1.61.1 | Apache-2.0 | [TAU runtime](management_portal/features/test_framework/tau_runtime/package.json) |
+| [d3](https://registry.npmjs.org/d3/7.9.0) | 7.9.0 | ISC | [development projection](management_portal/workbench/development_app/package.json) |
+| [@dagrejs/dagre](https://registry.npmjs.org/@dagrejs%2fdagre/1.1.5) | 1.1.5 | MIT | [development projection](management_portal/workbench/development_app/package.json) |
+| [cytoscape](https://registry.npmjs.org/cytoscape/3.33.1) | 3.33.1 | MIT | [development projection](management_portal/workbench/development_app/package.json) |
+| [marked](https://registry.npmjs.org/marked/18.1.1) | 18.1.1 | MIT | [development projection](management_portal/workbench/development_app/package.json) |
+| [dompurify](https://registry.npmjs.org/dompurify/3.4.17) | 3.4.17 | (MPL-2.0 OR Apache-2.0) | [development projection](management_portal/workbench/development_app/package.json) |
+| [esbuild](https://registry.npmjs.org/esbuild/0.25.12) | 0.25.12 | MIT | [development projection](management_portal/workbench/development_app/package.json); [research projection](management_portal/workbench/research_apps/package.json) |
 
 The first-party npm manifests use Apache-2.0 for Portal's own code. Their
 `private` setting controls npm publication and does not change the license of

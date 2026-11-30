@@ -4,35 +4,35 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
+  number: 17
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-05T13:42:36Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/server.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_auto_registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_auto_registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_features.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_auto_registration_optional.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_auto_registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/auto_registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_resource_auto_registration_optional.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/repo.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/article.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_sections.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_auto_registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_repo_workspace_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_article_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_exported_repo_source.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/sections.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/article/test_resource_auto_registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/repo/test_repo_workspace_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/article/test_article_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/repo/test_exported_repo_source.py
   related:
   - decision_b0997bc3a922
   - decision_cf27d39e39cd

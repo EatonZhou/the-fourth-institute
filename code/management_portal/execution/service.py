@@ -18,12 +18,12 @@ from management_common import loaded_modules
 from management_common.instance.manifest import load as load_instance
 from management_common.operation.errors import failure_payload
 
-from ..ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
+from .providers.ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 from .config import (
     execution_service_socket,
 )
-from .agent_data_store import AgentDataStore, get_agent_data_store
-from .accounts import default_execution_accounts
+from .agent_data.data_store import AgentDataStore, get_agent_data_store
+from .accounts.accounts import default_execution_accounts
 from .contracts import (
     TERMINAL_STATUSES,
     ExecutionInputControl,
@@ -32,10 +32,10 @@ from .contracts import (
     ExecutionServiceHealth,
     ExecutionSnapshot,
 )
-from . import provider_default_efforts
-from .scheduler import Scheduler
+from .providers import default_efforts as provider_default_efforts
+from .scheduler.service import Scheduler
 from .service_rpc import RPC_HANDLERS
-from .session_manager import SessionManager
+from .session.manager import SessionManager
 from .transport import (
     CONTROL_REQUEST_TIMEOUT_SECONDS,
     ExecutionServiceClient,
@@ -761,7 +761,7 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         self.preparation = preparation or ExecutionPreparation(
             session_manager=SessionManager(agent_data=self.agent_data), accounts=scheduler.accounts,
         )
-        from .account_monitor import AccountMonitor
+        from .accounts.monitor import AccountMonitor
         self.accounts = self.preparation.accounts
         self.quota_monitor = AccountMonitor(self.accounts, scheduler)
         self.instance = str(instance or "")
@@ -818,7 +818,7 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                 LOGGER.exception("Failed Windows units could not be revived")
 
     def _count_self_started_usage(self) -> None:
-        from .provider_catalog import AGENT_PROVIDERS
+        from .providers.catalog import AGENT_PROVIDERS
 
         while not self._closing.wait(SELF_STARTED_USAGE_INTERVAL_SECONDS):
             for definition in AGENT_PROVIDERS.values():
@@ -841,10 +841,10 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         )
         result = self.scheduler.maintain()
         if time.monotonic() >= getattr(self, '_next_provider_activation_check', 0):
-            from .provider_activation import RECONCILE_SECONDS
+            from .providers.activation import RECONCILE_SECONDS
             self._next_provider_activation_check = time.monotonic() + RECONCILE_SECONDS
             try:
-                from .provider_updates import resume_pending_activation
+                from .providers.updates import resume_pending_activation
                 resume_pending_activation()
             except Exception:
                 LOGGER.exception('Could not resume pending provider activation')

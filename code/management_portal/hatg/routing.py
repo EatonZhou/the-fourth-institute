@@ -12,12 +12,11 @@ default ``local`` builds every owner's kernel in this process, which is what
 tests and one-off scripts use.
 """
 from __future__ import annotations
-from management_common.runtime_configuration import configuration
-
-import importlib
 import logging
 import threading
 from typing import Any, Iterator, Mapping
+
+from management_common.runtime_configuration import configuration
 
 from . import slow_call_profile
 from .catalog import declaration as declaration_for, instruction_catalog
@@ -29,6 +28,8 @@ from .contracts import (
     failed_result,
     normalize_error,
 )
+from .declarations import OWNER_MARKS
+from .entry_ports import entry_ports
 from .kernel import (
     InstructionKernel,
     is_instruction_id,
@@ -40,22 +41,11 @@ from .kernel import (
 
 LOGGER = logging.getLogger(__name__)
 
-KERNEL_BUILDERS = {
-    "lineage": "management_portal.society_service.isa:build_kernel",
-    "resource": "management_portal.resources.isa:build_kernel",
-    "execution": "management_portal.execution.isa:build_kernel",
-    "web": "management_portal.web_isa:build_kernel",
-}
 _BUILD_LOCK = threading.Lock()
 
 
 def routing_mode() -> str:
     return configuration().isa_routing
-
-
-def build_kernel(owner: str) -> InstructionKernel:
-    module_name, _, function = KERNEL_BUILDERS[owner].partition(":")
-    return getattr(importlib.import_module(module_name), function)()
 
 
 def kernel_for(owner: str, *, required: bool = False) -> InstructionKernel | None:
@@ -67,7 +57,7 @@ def kernel_for(owner: str, *, required: bool = False) -> InstructionKernel | Non
     with _BUILD_LOCK:
         kernel = local_kernel(owner)
         if kernel is None:
-            kernel = build_kernel(owner)
+            kernel = entry_ports().kernel_builders[owner]()
             register_kernel(kernel)
     return kernel
 
@@ -194,7 +184,7 @@ def release_recovery(recovery_key: str, instruction_ids: list[str], context: Ins
     grouped: dict[str, list[str]] = {}
     for instruction_id in set(instruction_ids):
         owner = owner_of_instruction_id(instruction_id)
-        if owner in KERNEL_BUILDERS:
+        if owner in OWNER_MARKS and owner != "entry":
             grouped.setdefault(owner, []).append(instruction_id)
     released = {}
     for owner, ids in grouped.items():
@@ -281,11 +271,9 @@ def instruction_page(category: str = "", group: str = "", *, detail: bool = Fals
 
 
 def instruction_schema(name: str) -> dict[str, Any]:
-    from management_portal import permission_system
-
     schema = declaration_for(name).schema()
-    # What a call needs under the active permission scheme (decision_b820faf42218).
-    schema["permission"] = permission_system.instruction_requirement(name)
+    # The scheme is live, including for the first call before any owner kernel exists.
+    schema["permission"] = entry_ports().instruction_requirement(name)
     return schema
 
 

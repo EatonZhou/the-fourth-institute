@@ -1,8 +1,8 @@
-(() => {
-  "use strict";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { PortalHatgWorkspaceProjection } from "/static/hatg_workspace_projection.js";
+import { PortalHatgGraph } from "/static/lineage_graph.js";
 
-  if (window.PortalHatgGraphProjection) return;
-
+export const PortalHatgGraphProjection = (() => {
   // What the HATG canvas draws: the visible nodes, edges and Function Block
   // boundaries of the context view, with folded Families, focus and relation
   // filters applied, and the Workspace view of the Residents' bound folders.
@@ -63,10 +63,10 @@
       const bindings = state.workspaceGraphBindings;
       if (!workspaceProjectionCache || workspaceProjectionCache.lineage !== lineage
           || workspaceProjectionCache.bindings !== bindings) {
-        const projection = window.PortalHatgWorkspaceProjection.project(
+        const projection = PortalHatgWorkspaceProjection.project(
           lineage?.nodes || [], (lineage?.edges || []).map(decorateGraphEdge), bindings,
         );
-        const positions = window.PortalHatgGraph.computeWorkspaceGraphLayout(projection.nodes, projection.edges);
+        const positions = PortalHatgGraph.computeWorkspaceGraphLayout(projection.nodes, projection.edges);
         workspaceProjectionCache = { lineage, bindings, projection, positions };
       }
       const { projection, positions } = workspaceProjectionCache;
@@ -117,7 +117,7 @@
       const programProjection = (
         mode === "context"
         && display
-        && window.PortalLineageProgram?.projectGraph
+        && PortalLineageProgram?.projectGraph
       )
         ? (
             // The projection copies the displayed nodes. Every commit installs
@@ -128,7 +128,7 @@
               ? graphProgramProjectionCache.projection
               : (() => {
                   const program = displayedProgram();
-                  const projection = window.PortalLineageProgram.projectGraph(
+                  const projection = PortalLineageProgram.projectGraph(
                     {
                       program,
                       edges: display.edges || [],
@@ -156,7 +156,7 @@
           Math.trunc(Number(runtime.pending_count) || 0),
         );
         const baseLabel = edge.label
-          || window.PortalLineageProgram?.manifest?.wire_types?.[edge.type]?.title
+          || PortalLineageProgram?.manifest?.wire_types?.[edge.type]?.title
           || edge.type;
         return {
           ...edge,
@@ -282,7 +282,7 @@
         )
       ));
       if (familyInFocus) {
-        const positions = window.PortalHatgGraph.computeBranchAwareLayout(nodes, edges, {
+        const positions = PortalHatgGraph.computeBranchAwareLayout(nodes, edges, {
           ...readableAutoLayoutOptions(nodes, state.autoLayoutDensityByScope.get(autoLayoutScope())),
           maxRowsPerLane: 5,
           feedbackEdgeTypes: ["watch", "target"],
@@ -315,7 +315,7 @@
     });
   }
 
-  window.PortalHatgGraphProjection = Object.freeze({
+  return Object.freeze({
     createGraphProjection, dependencies: DEPENDENCIES,
   });
 })();

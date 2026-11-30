@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgResidentRuntime) return;
-
+export const PortalHatgResidentRuntime = (() => {
   // What each Resident of the shown Lineage is doing: the state subscription and
   // the card status it gives, re-reading the Lineage when it changes elsewhere,
   // checking the running state, and sending a prompt to or stopping a Resident.
@@ -363,7 +359,7 @@
     });
   }
 
-  window.PortalHatgResidentRuntime = Object.freeze({
+  return Object.freeze({
     createResidentRuntime, dependencies: DEPENDENCIES,
   });
 })();

@@ -15,7 +15,7 @@ def initialize(manifest, instance):
         raise ValueError('Invalid minimal seed identity')
     if instance.document.get('seed_version') != manifest.get('run_id'):
         raise ValueError('Minimal seed does not belong to this installation')
-    from management_portal import project_registry
+    from management_portal.resources import project_registry
     projects = seed['projects']
     ids = []
     for project in projects:
@@ -44,7 +44,7 @@ def initialize(manifest, instance):
             directory = instance.area('projects') / identity
             for name in ('agents', 'knowledge_base'):
                 (directory / name).mkdir(exist_ok=True)
-            from management_portal.workspace_seed import create_workspace_folder
+            from management_portal.resources.workspace_seed import create_workspace_folder
             if not (directory / 'workspace').exists():
                 create_workspace_folder(directory / 'workspace', 'Project', description=project['description'])
             document['projects'].append({

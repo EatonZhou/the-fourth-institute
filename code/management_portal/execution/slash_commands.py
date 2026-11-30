@@ -9,8 +9,8 @@ from management_common.portal.paths import path as portal_path
 
 from copy import deepcopy
 from typing import Any
-from .provider_catalog import AGENT_PROVIDERS
-from .resident_runtime_settings import normalize_settings
+from .providers.catalog import AGENT_PROVIDERS
+from .resident.runtime_settings import normalize_settings
 
 
 PORTAL_PRIVATE_COMMANDS = (
@@ -118,7 +118,7 @@ def _result(settings: dict[str, Any], content: str, *, title: str, updates: dict
 
 
 def model_selection_settings(current, updates, *, actor, updated_at):
-    from .resident_runtime_settings import mark_portal_manual_authority, merge_settings
+    from .resident.runtime_settings import mark_portal_manual_authority, merge_settings
 
     merged = merge_settings(current, updates, actor=actor, updated_at=updated_at)
     return mark_portal_manual_authority(merged, actor=actor, updated_at=updated_at)

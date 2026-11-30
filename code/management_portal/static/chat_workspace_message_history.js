@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessageHistory) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessageHistory ??= (() => {
   // One Workspace's way back through its conversation. The load-earlier button
   // asks the host for the page before; the Fork card reads the compaction the
   // Fork opened with, once, when it is first opened; a message is revealed by
@@ -313,5 +312,5 @@
     };
   }
 
-  window.PortalChatWorkspaceMessageHistory = Object.freeze({ createMessageHistory, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMessageHistory, dependencies: DEPENDENCIES });
 })();

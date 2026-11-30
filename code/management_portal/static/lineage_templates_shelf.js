@@ -1,6 +1,8 @@
-(function installToolbox() {
-  'use strict';
-  if (window.LineageTemplatesShelf) return;
+import { default as PortalTemplateStore } from "/static/template_store.mjs";
+import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
+
+export const LineageTemplatesShelf = (() => {
   const GROUPS = Object.freeze([
     {key: 'duties', label: '职责', kinds: ['structure']},
     {key: 'roles', label: '角色', kinds: ['role']},
@@ -34,15 +36,15 @@
         const resident=Object.values(body.presentation.residents || {}).find(row=>row.role_key===holder);
         const duty=resident?.duties?.find(row=>row.key===task);
         if(duty?.incoming?.length){
-          const graph=window.LineageTemplateGraph;
+          const graph=LineageTemplateGraph;
           return graph.thumbnail(body,graph.dutyScope(resident.key,duty));
         }
       }
-      return window.LineageTemplateGraph.thumbnail(item.body || {});
+      return LineageTemplateGraph.thumbnail(item.body || {});
     }
     if(RECIPE_KINDS.has(item.kind)){
       const projection=body || item.editor?.graph?.body;
-      if(projection)return window.LineageTemplateGraph.thumbnail(projection);
+      if(projection)return LineageTemplateGraph.thumbnail(projection);
     }
     return `<svg class="templateThumbnail" viewBox="0 0 100 84" aria-hidden="true">${ERRAND_SKETCHES[item.kind==='explore' && item.body?.seed_type==='plan'?'plan':item.kind] || ''}</svg>`;
   }
@@ -128,7 +130,7 @@
     document.body.append(dropHint, ghost);
     function bindRoleDuties(item,tile,body) {
       const holder=Object.values(body.presentation?.residents || {}).find(resident=>resident.duties?.length);
-      if(!holder || !tile?.isConnected || !window.PortalHatgPanelBindings)return;
+      if(!holder || !tile?.isConnected || !PortalHatgPanelBindings)return;
       const panel=document.createElement('aside');
       panel.className='templateDutySummary';panel.hidden=true;
       panel.style.cssText='position:fixed;z-index:10040;padding:12px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--lg-surface-popover,var(--panel));color:var(--text);box-shadow:0 8px 24px #0003';
@@ -151,7 +153,7 @@
         close();cancelPlacement();
         void Promise.resolve((config.onTemplateDuty || openEditor)(item.template_id,key)).catch(report);
       });
-      const hover=window.PortalHatgPanelBindings.bindHoverPanel({trigger:tile,panel,open,close,isOpen:()=>!panel.hidden});
+      const hover=PortalHatgPanelBindings.bindHoverPanel({trigger:tile,panel,open,close,isOpen:()=>!panel.hidden});
       if(tile.matches(':hover'))open();
       dutyHover.push(()=>{hover.destroy();panel.remove();});
     }
@@ -241,7 +243,7 @@
       }
       const view=config.placementView?.();
       if(body && view?.controller) {
-        if(previewId!==item.template_id){clearPreview();preview=window.LineageTemplateGraph.placementPreview(view,body,event=>showTarget(event,item));previewId=item.template_id;}
+        if(previewId!==item.template_id){clearPreview();preview=LineageTemplateGraph.placementPreview(view,body,event=>showTarget(event,item));previewId=item.template_id;}
       }
       const placement=preview?.move(event);
       const target = {...resolveTarget(placement?.event || event, item),...(placement ? {x:placement.x,y:placement.y} : {})};
@@ -294,7 +296,7 @@
       const update = event.target.closest('[data-store-update]');
       if (update) {
         event.preventDefault(); event.stopPropagation(); cancelPlacement();
-        void window.PortalTemplateStore.updateTemplate(find(update.dataset.storeUpdate), {request}).catch(report); return;
+        void PortalTemplateStore.updateTemplate(find(update.dataset.storeUpdate), {request}).catch(report); return;
       }
       const tile = event.target.closest('[data-template-id]');
       if (!tile) return;
@@ -395,5 +397,5 @@
     return {abort, dropHint, find, load, render, unsupported};
   }
   const visibleTemplates = (items, user) => items.filter(item => !item.toolbox_group && item.builtin_key !== 'workshop_assistant' && (item.builtin_key || (user && item.created_by === user)));
-  window.LineageTemplatesShelf = Object.freeze({createShelf, visibleTemplates, groupFor, storeGroupFor, thumbnail, dependencies: DEPENDENCIES});
+  return Object.freeze({createShelf, visibleTemplates, groupFor, storeGroupFor, thumbnail, dependencies: DEPENDENCIES});
 })();

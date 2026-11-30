@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuTabs ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuTabs) return;
+
 
   // Resident tab navigation and selected-panel lifecycle.
 
@@ -113,7 +114,7 @@
       button.type = "button";
       button.className = "portalButton is-compact";
       button.textContent = window.PortalI18n.t("打开 Router 菜单");
-      button.onclick = () => window.PortalResidentMenu.open({residentId: router, tab})
+      button.onclick = () => window.PortalNav.openResidentMenu({residentId: router, tab})
         .catch(error => toast(error.message, "error"));
       notice.append(window.PortalI18n.text`这些设置属于 Router ${name}`, button);
       panel.prepend(notice);
@@ -272,5 +273,5 @@
     };
   }
 
-  window.PortalResidentMenuTabs = Object.freeze({ createTabs, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTabs, dependencies: DEPENDENCIES });
 })();

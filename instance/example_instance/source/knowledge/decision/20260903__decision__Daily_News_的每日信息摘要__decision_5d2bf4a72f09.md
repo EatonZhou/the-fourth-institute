@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 15
+  number: 17
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-13T09:45:36Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_6549fa201d26"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 1
 ai_generated: true
@@ -20,7 +20,7 @@ links:
   source:
   - resident_e9e3b30b9adf/file/workspace/duties/daily_research.md
   - resident_e9e3b30b9adf/file/workspace/tools/robottool.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_overview.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_overview.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
@@ -40,7 +40,7 @@ Daily News 是 Home 的 Get Me Aligned 一级组件中的独立子 Panel，为 P
 | `embodied` | 具身智能 | RobotCompany 调研 Lineage lineage_7e2464bbdb60 | 机器人、具身智能、AI 芯片和相关计算系统的行业报告 |
 | `x` | X 资讯 | X bot Lineage lineage_c625a4bee56b | X 平台上 AI 与科技动态的每日资讯日报 |
 
-默认版本是 `x`，版本按钮顺序为 X 资讯、具身智能。页面展示已经生成并校验通过的 Markdown 文档。本 Design 负责用户看到的报告、版本切换、日期语义、读取接口，以及生成任务与 Portal 的责任边界；共享 Workbench 负责 Panel 的布局、折叠、关闭和恢复。
+默认版本是 `x`，版本按钮顺序为 X 资讯、具身智能。页面展示已经生成并校验通过的 Markdown 文档。本 Design 负责用户看到的报告、版本切换、日期语义、读取接口，以及生成任务与 Portal 的责任范围；共享 Workbench 负责 Panel 的布局、折叠、关闭和恢复。
 
 ## 用户看到的报告区
 

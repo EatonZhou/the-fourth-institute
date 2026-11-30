@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 48
+  number: 50
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T04:14:14Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 2
 ai_generated: false
@@ -26,14 +26,14 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
   - resident_fbaf22f40dc6/file/workspace/duties/resident-summary.md
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_recommendation_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_discovery_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_recommendation_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_discovery_client.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_recommendation_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_discovery_internal_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_discovery_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_recommendation_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_discovery_internal_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_discovery_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_context.py
   related:
   - decision_f560803947c6
   - decision_725dedbe89b2
@@ -271,7 +271,7 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 - Fork 的上下文方式与来源证明：decision_5bf5bfbd52cb。
 - 共享 Chat Workspace：decision_f560803947c6。
 
-### 共享摘要的职责边界
+### 共享摘要的职责范围
 
 Which Resident 使用 Resident 的累计摘要作为候选资料；内容存储、历史迁移和版本防覆盖规则见 decision_d19b9909a674。本篇继续负责候选可见范围、推荐、纠正和输入预算，不另维护一份发现画像正文。
 

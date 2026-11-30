@@ -1,8 +1,8 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorSaving) return;
-
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+import { default as PortalLineagePrimitiveInspector } from "/static/lineage_primitive_inspector.mjs";
+import { default as PortalLineageInvocationInspector } from "/static/lineage_invocation_inspector.mjs";
+export const PortalHatgProgramInspectorSaving = (() => {
   // Saving and deleting the open object: a component's form with its Watch
   // subject, a wire's target, invoke arguments and delivery settings, and a
   // Seed's candidate Fork.
@@ -19,7 +19,7 @@
 
   function programEventWatchContract(eventType) {
     return (
-      window.PortalLineageProgram?.manifest?.event_types?.[eventType]
+      PortalLineageProgram?.manifest?.event_types?.[eventType]
         ?.watch_contract
       || {}
     );
@@ -149,7 +149,7 @@
         return response;
       }
       if (component.kind === "effect") {
-        const config = window.PortalLineageElementFields.effectConfigFromFields(form);
+        const config = PortalLineageElementFields.effectConfigFromFields(form);
         const wireOperations = (state.lineage?.program?.wires || [])
           .filter(wire => wire.kind === "target" && wire.source === component.id && !(config.endpoints || []).includes(wire.source_port))
           .map(wire => ({ op: "delete", kind: "wire", id: wire.id }));
@@ -178,7 +178,7 @@
             component_id: component.id,
             component: {
               title: String(data.get("title") || "").trim(),
-              config: window.PortalLineageElementFields.loopConfigFromFields(form),
+              config: PortalLineageElementFields.loopConfigFromFields(form),
             },
           }),
           "循环已保存。",
@@ -195,7 +195,7 @@
             component_id: component.id,
             component: {
               title: String(data.get("title") || "").trim(),
-              config: window.PortalLineageElementFields.blackboardConfigFromFields(form),
+              config: PortalLineageElementFields.blackboardConfigFromFields(form),
             },
           }),
           "黑板已保存。",
@@ -205,7 +205,7 @@
         return response;
       }
       if (isPacketOperatorComponent(component)) {
-        const { config, error } = window.PortalLineageElementFields.operatorConfigFromFields(form, component);
+        const { config, error } = PortalLineageElementFields.operatorConfigFromFields(form, component);
         if (error) {
           toast(error, "warning", 6200);
           return;
@@ -228,7 +228,7 @@
         }
         return response;
       }
-      const parsedConfig = window.PortalLineagePrimitiveInspector.readConfig(form);
+      const parsedConfig = PortalLineagePrimitiveInspector.readConfig(form);
       if (parsedConfig.errors.length) {
         toast(parsedConfig.errors.join(" "), "warning", 6200);
         return;
@@ -238,9 +238,9 @@
         config.event_type || programPrimitiveDefaultType("event"),
       );
       const enteredTitle = String(data.get("title") || "").trim();
-      const componentDefaults = window.PortalLineageProgram?.manifest?.component_kinds?.[component.kind] || {};
+      const componentDefaults = PortalLineageProgram?.manifest?.component_kinds?.[component.kind] || {};
       const selectedTypeTitle = component.kind === "event_source"
-        ? window.PortalLineageProgram?.manifest?.event_types?.[selectedEventType]?.title
+        ? PortalLineageProgram?.manifest?.event_types?.[selectedEventType]?.title
         : "";
       const savedTitle = selectedTypeTitle
         && (!enteredTitle || enteredTitle === componentDefaults.default_title)
@@ -431,7 +431,7 @@
             return;
           }
         }
-        const parsedMapping = window.PortalLineageInvocationInspector.readMapping(
+        const parsedMapping = PortalLineageInvocationInspector.readMapping(
           form,
         );
         if (parsedMapping.errors.length) {
@@ -462,7 +462,7 @@
             ? {
                 config: {
                   invoke_profiles: invokeProfiles,
-                  ...window.PortalLineageElementFields.deliveryConfigFromFields(form),
+                  ...PortalLineageElementFields.deliveryConfigFromFields(form),
                 },
               }
             : wire.type === "attach"
@@ -486,5 +486,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorSaving = Object.freeze({ createSaving, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSaving, dependencies: DEPENDENCIES });
 })();

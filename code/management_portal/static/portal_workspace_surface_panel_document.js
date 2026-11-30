@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfacePanelDocument ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfacePanelDocument) return;
 
   // The document a Preview panel shows: its header and initial line,
   // rendering, opening a resource (discarding results a newer request
@@ -151,5 +150,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfacePanelDocument = Object.freeze({ createPanelDocument, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelDocument, dependencies: DEPENDENCIES });
 })();

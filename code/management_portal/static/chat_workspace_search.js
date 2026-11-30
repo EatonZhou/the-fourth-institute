@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceSearch) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceSearch ??= (() => {
   // Searching a conversation: the search owns only its query and results; the
   // messages and moving to a result stay with the Workspace and its history
   // loader.
@@ -186,7 +185,7 @@
     });
   }
 
-  window.PortalChatWorkspaceSearch = Object.freeze({
+  return Object.freeze({
     createSearch, dependencies: DEPENDENCIES,
   });
 })();

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 34
+  number: 35
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T02:51:50Z"
+  updated_at: "2026-11-30T04:31:38Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,18 +18,18 @@ metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_resources.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_backup_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_backup_policy.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_backup_runs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_backup_values.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_backup.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_backup.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_backup_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_portal_routes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/policy.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/runs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/values.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/templates/resource_backup.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/static/resource_backup.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/backup/test_resource_backup_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resource_portal_routes.py
   - /share/Services/resource-backup/README.md
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/backup_lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/backup/lineage.py
   related:
   - decision_4637ca4a69e2
   - decision_3fe3cca8fd95

@@ -4,29 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 10
+  number: 11
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:49:13Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/async_fanout.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/realtime_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_web_server.py
   related:
   - decision_f55bac7fc199
   - decision_96a887d83e8a
@@ -59,7 +59,7 @@ Portal Web 是 Portal 的浏览器应用层。它的大部分页面和 JSON 接�
 
 ## 部署方式
 
-Dev 和 Release 两个实例各运行一个 Web 进程：`python -m management_portal.web_server --host <监听地址> --port <端口>`。入口 `web_server.py` 用 Uvicorn 运行 `management_portal.asgi:app`，固定单进程、关闭访问日志、优雅关闭时限 15 秒（`--timeout-graceful-shutdown` 可改）；它在 Uvicorn 的 `Server` 上加了一步：收到停止信号时立即结束实时连接（见下文“停止时结束实时连接”）。启动命令由安装器 `scripts/tfi_release_install.py` 生成，配对运行时 `scripts/tfi_development_runtime.py` 为两个实例分别设定端口和源码目录。Dev 由 `<前缀>-dev-web.service` 运行，Release 由 `<前缀>-web.service` 运行；两者的端口记在实例配置中。每个实例只有一个 worker 进程，所以下文的线程池、通知队列和实时连接开关在每个实例中各有一份。外部访问经过反向代理（decision_85222f2d316b）和用户入口路由器 `<前缀>-router.service`，路由器按用户的选择转发到其中一个实例。
+Dev 和 Release 两个实例各运行一个 Web 进程：`python -m management_portal.web_server --host <监听地址> --port <端口>`。入口 `web_server.py` 用 Uvicorn 运行 `management_portal.web.asgi:app`，固定单进程、关闭访问日志、优雅关闭时限 15 秒（`--timeout-graceful-shutdown` 可改）；它在 Uvicorn 的 `Server` 上加了一步：收到停止信号时立即结束实时连接（见下文“停止时结束实时连接”）。启动命令由安装器 `scripts/tfi_release_install.py` 生成，配对运行时 `scripts/tfi_development_runtime.py` 为两个实例分别设定端口和源码目录。Dev 由 `<前缀>-dev-web.service` 运行，Release 由 `<前缀>-web.service` 运行；两者的端口记在实例配置中。每个实例只有一个 worker 进程，所以下文的线程池、通知队列和实时连接开关在每个实例中各有一份。外部访问经过反向代理（decision_85222f2d316b）和用户入口路由器 `<前缀>-router.service`，路由器按用户的选择转发到其中一个实例。
 
 ## 路由
 

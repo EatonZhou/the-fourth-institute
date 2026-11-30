@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchDialogControls ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchDialogControls) return;
 
   // The controls of the Resident dialogs on the page: register, attach, edit,
   // fork and cross-Lineage fork forms and their account, route and model fields.
@@ -137,7 +137,7 @@
     return Object.freeze({});
   }
 
-  window.PortalLineageWorkbenchDialogControls = Object.freeze({
+  return Object.freeze({
     createDialogControls, dependencies: DEPENDENCIES,
   });
 })();

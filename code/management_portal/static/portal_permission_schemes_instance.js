@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesInstance ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesInstance) return;
+
 
   // The instance view: the scheme's table row by row with its filters and
   // pages, editing, adding, disabling and deleting rows, node suggestions,
@@ -279,5 +280,5 @@
     };
   }
 
-  window.PortalPermissionSchemesInstance = Object.freeze({ createInstance, dependencies: DEPENDENCIES });
+  return Object.freeze({ createInstance, dependencies: DEPENDENCIES });
 })();

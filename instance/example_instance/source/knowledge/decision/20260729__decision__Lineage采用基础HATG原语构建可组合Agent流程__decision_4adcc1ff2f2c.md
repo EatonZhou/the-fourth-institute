@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 198
+  number: 199
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:53Z"
+  updated_at: "2026-11-30T04:31:32Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -21,55 +21,55 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_menu.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_menu.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_event_scope.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_effect_script.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_effect_script_journal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_isa_audit_g4.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_event_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/effect_script.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/effect_script_journal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_isa_audit_g4.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_hatg_loader.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_graph.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/lineage_run.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/function_block_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/block_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/__init__.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_operators.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_effect_execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_effect_rules.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_primitives.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_primitive_definitions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/operators.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_rules.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitives.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitive_definitions.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_primitive_definitions.json
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_primitive_inspector.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_invocation_inspector.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_wire_queue.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_execution_explanation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_graph_edits.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_edits.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_placement.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_layout_state_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_operator_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_graph_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoff_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_message_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_wire_queue.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/execution_explanation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/graph_edits.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_edits.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/placement.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_layout_state_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/operator_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/graph_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/message_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_program.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.css
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg-panel.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/hatg-panel.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_program_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_program_runtime_claims.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_generic_primitives.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_program_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_program_runtime_claims.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_generic_primitives.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_handoff_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/events.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/release_events.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_release_events.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/release_events.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_release_events.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/trigger_paths.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/trigger_path_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_trigger_path_reconciliation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_portal_release_events.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/paths.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/path_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_trigger_path_reconciliation.py
   related:
   - decision_6ad0384e020d
   - decision_c524c775e0be

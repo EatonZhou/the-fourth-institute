@@ -1,13 +1,12 @@
-"""Command-line entry point."""
+"""Command-line entry point for the Portal Windows supervisor."""
 
-import sys
+import os
 from pathlib import Path
+import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import argparse
-from management_common.tfi_windows_user_services import supervise
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--definition", type=Path, required=True)
-    supervise(parser.parse_args().definition)
+    root = Path(__file__).resolve().parents[1]
+    previous = os.environ.get("PYTHONPATH")
+    os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, (str(root), previous)))
+    os.execv(sys.executable, [sys.executable, "-m", 'management_portal.execution.shared.windows_service_entry', *sys.argv[1:]])

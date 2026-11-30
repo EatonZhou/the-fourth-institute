@@ -8,10 +8,10 @@ const babelParse = (source, filename) => babelParser.parse(source, {
 });
 const root = path.resolve(__dirname, "..");
 const uiWords = new Set("Resource Project Future Paper Workbenches Save Cancel Close Copy Delete Edit Refresh Menu Settings Appearance System Full Reduced Continue Password Username Login Name Status Search Title Type Loading Content Description Send Stop Resume Pause Tools Queue Back Default Device Repo Article Experiment Skill Knowledge Backup Create Open Apply Reset Terminal Select Clear Upload Download Done Enabled Disabled Off On User Users None All Run Draft Publish Help Test Home Preview Auto Light Dark Fire Forest Sci-Fi Decision Idea Information Insight Issue Review Thinking Workspace Untitled Summary Actions Details Unread Read Yes No".split(" "));
-const files = [];
-for (const directory of ["management_portal/static", "management_portal/test_framework/page", "knowledge_board_lan", "management_portal"]) {
-  for (const name of fs.readdirSync(path.join(root, directory))) if (/\.(js|html)$/.test(name) && !/portal_translations|portal_i18n/.test(name)) files.push(path.join(root, directory, name));
-}
+const files = require("./portal_i18n_input_files.cjs")(root);
+const check = process.argv.includes("--check");
+const findings = [];
+const parseErrors = [];
 let removed = 0;
 function machineDestination(p) {
   const parent = p.parentPath.node;
@@ -47,7 +47,19 @@ function audit(source, filename) {
 }
 for (const file of files) {
   const source = fs.readFileSync(file,"utf8");
-  const result = file.endsWith(".js") ? audit(source,file) : source.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi,(whole,open,js,close)=>/\bsrc=|application\/(?:json|ld\+json)/i.test(open)||!js.trim()?whole:open+audit(js,file)+close);
-  if (source !== result) fs.writeFileSync(file,result);
+  const previous = removed;
+  let result;
+  try {
+    result = /\.m?js$/.test(file) ? audit(source,file) : source.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi,(whole,open,js,close)=>/\bsrc=|application\/(?:json|ld\+json)/i.test(open)||!js.trim()?whole:open+audit(js,file)+close);
+  } catch (error) {
+    if (!check || error.code !== "BABEL_PARSER_SYNTAX_ERROR") throw error;
+    parseErrors.push({ file: path.relative(root, file), message: error.message });
+    continue;
+  }
+  if (source !== result) {
+    findings.push({ file: path.relative(root, file), count: removed - previous });
+    if (!check) fs.writeFileSync(file,result);
+  }
 }
-console.log(JSON.stringify({removedMachineTokens: removed}));
+console.log(JSON.stringify({files: files.length, removedMachineTokens: removed, findings, parseErrors}));
+if (check && (findings.length || parseErrors.length)) process.exitCode = 1;

@@ -1,8 +1,5 @@
-(() => {
-  'use strict';
-
-  if (window.LineageTemplatesEditorDraft) return;
-
+import { default as PortalCodeEditor } from "/static/portal_code_editor.mjs";
+export const LineageTemplatesEditorDraft = (() => {
   // The draft of the template editor: the code editor for JSON and script
   // bodies, reading the dialog's fields back into the draft, and checking
   // the draft with a preview shortly after each change.
@@ -40,7 +37,7 @@
       disposeCode(); codeActive = true; codeText = value;
       const generation = editorState.codeGeneration;
       try {
-        const instance = await window.PortalCodeEditor.mount({ root, value, language, ariaLabel: language === 'json' ? t('结构 JSON') : t('Effect 脚本'),
+        const instance = await PortalCodeEditor.mount({ root, value, language, ariaLabel: language === 'json' ? t('结构 JSON') : t('Effect 脚本'),
           onChange: value => { codeText = value; schedulePreview(); } });
         if (generation !== editorState.codeGeneration || !root.isConnected) instance.destroy();
         else editorState.codeEditor = instance;
@@ -103,12 +100,12 @@
           else delete parameter.default;
         } else parameter.default = value;
       });
-      return view.workshop ? window.LineageTemplateWorkshopDraft.payload(draft) : templatePayload(draft);
+      return view.workshop ? view.draftCodec.payload(draft) : templatePayload(draft);
     }
     function snapshot() {
       try { return {content:clone(readDraft())}; }
       catch (_) {
-        return {content:clone(window.LineageTemplateWorkshopDraft.payload(draft)),invalidCode:codeActive ? codeText : undefined,
+        return {content:clone(view.draftCodec.payload(draft)),invalidCode:codeActive ? codeText : undefined,
           ...(editorState.invalidElement ? {invalidElement:clone(editorState.invalidElement)} : {}),
           ...(editorState.invalidTemplateMenu ? {invalidTemplateMenu:clone(editorState.invalidTemplateMenu)} : {}),
           invalidMode:editorState.structureMode,invalidSelection:editorState.graph?.selected(),
@@ -146,5 +143,5 @@
     };
   }
 
-  window.LineageTemplatesEditorDraft = Object.freeze({ createEditorDraft, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorDraft, dependencies: DEPENDENCIES });
 })();

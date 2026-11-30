@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementServices ??= (function () {
   "use strict";
 
-  if (window.PortalManagementServices) return;
+
 
   // The services and optional features of the execution settings: Telepus,
   // WALL scheduling and the feature switches, each read when the tab opens
@@ -148,5 +149,5 @@
     };
   }
 
-  window.PortalManagementServices = Object.freeze({ createServices, dependencies: DEPENDENCIES });
+  return Object.freeze({ createServices, dependencies: DEPENDENCIES });
 })();

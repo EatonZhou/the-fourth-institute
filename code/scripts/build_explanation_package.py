@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_portal.home_explanation_quality import quality as normalize_quality
+from management_portal.features.home_report.home_explanation_quality import quality as normalize_quality
 from scripts.register_explanation_report import register as register_report
 
 

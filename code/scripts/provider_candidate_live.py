@@ -12,7 +12,7 @@ from provider_candidate_probe import check, codex_server, http_server
 
 
 def codex(root, prompt, model, sid):
-    from management_portal.execution.provider_updates import npm_binary
+    from management_portal.execution.providers.updates import npm_binary
     binary = root if root.is_file() else (root / "portal-codex" if sys.platform == "linux" else npm_binary(root, "codex"))
     if not sid:
         with codex_server(root) as (_, request):
@@ -43,11 +43,11 @@ async def claude(root, prompt, model, sid):
 
 def antigravity(root, prompt, model, sid):
     from management_common.local_ipc import connect_local, start_local_server
-    from management_portal import antigravity_runtime as runtime
-    from management_portal.antigravity_account_server import AccountServer, FRAME_LIMIT
-    from management_portal.antigravity_client import AccountAcpClient
-    from management_portal.execution import antigravity_cli
-    from management_portal.execution.provider_session_features import MARKER
+    from management_portal.execution.providers import antigravity_runtime as runtime
+    from management_portal.execution.providers.antigravity_account_server import AccountServer, FRAME_LIMIT
+    from management_portal.execution.providers.antigravity_client import AccountAcpClient
+    from management_portal.execution.providers.antigravity import cli as antigravity_cli
+    from management_portal.execution.providers.session_features import MARKER
     env = {**os.environ, **runtime.credential_environment(), "PORTAL_SHARED_ACP": "1"}
     env.pop("PORTAL_INSTANCE_ROOT", None)
     antigravity_cli.write_portal_agent(os.getcwd())
@@ -97,8 +97,8 @@ def antigravity(root, prompt, model, sid):
 
 
 def kimi(root, prompt, model, sid):
-    from management_portal.kimi_code_client import runtime_client
-    from management_portal.execution.provider_updates import npm_binary
+    from management_portal.execution.providers.kimi_code_client import runtime_client
+    from management_portal.execution.providers.updates import npm_binary
     with http_server(npm_binary(root, "kimi"), ["web", "--no-open", "--dangerous-bypass-auth", "--host",
                                                "127.0.0.1"], "/api/v1/sessions") as origin:
         client = runtime_client(root, origin + "/api/v1", home=os.environ["KIMI_CODE_HOME"])
@@ -114,7 +114,7 @@ def kimi(root, prompt, model, sid):
 
 
 def opencode(root, prompt, model, sid):
-    from management_portal.execution.provider_updates import npm_binary
+    from management_portal.execution.providers.updates import npm_binary
     with http_server(npm_binary(root, "opencode"), ["serve", "--hostname", "127.0.0.1"], "/global/health") as origin:
         def post(path, body):
             request = Request(origin + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
@@ -134,7 +134,7 @@ def opencode(root, prompt, model, sid):
 
 
 def dsh(root, prompt, model, sid):
-    from management_portal import dsh_client as module
+    from management_portal.execution.providers import dsh_client as module
     module.RUNTIME = root
     module.STATE, module.SOCKETS = Path.cwd() / "dsh", Path.cwd() / "s"
     route = os.environ["TFI_PROBE_ROUTE"]

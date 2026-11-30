@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgCanvasSelection) return;
-
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+export const PortalHatgCanvasSelection = (() => {
   // What is selected on the HATG canvas: the selected Resident, Seed or program
   // object and the Chat that follows it, the multi-selection with its anchor and
   // batch delete, wrapping the selection in a Function Block or a Family, and
@@ -77,7 +74,7 @@
         programFeature.setWireDraft(null);
         return;
       }
-      const programApi = window.PortalLineageProgram;
+      const programApi = PortalLineageProgram;
       const projection = programApi?.projectGraph?.(
         programApi?.authoredProgram?.(currentProgram()) || currentProgram(),
         state.lineage.nodes || [],
@@ -458,7 +455,7 @@
     });
   }
 
-  window.PortalHatgCanvasSelection = Object.freeze({
+  return Object.freeze({
     createCanvasSelection, dependencies: DEPENDENCIES,
   });
 })();

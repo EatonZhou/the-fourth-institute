@@ -1,7 +1,15 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalLineageWorkbenchSidebarTargets = window.PortalLineageWorkbenchSidebarTargets;
+  const PortalLineageWorkbenchSidebarFilters = window.PortalLineageWorkbenchSidebarFilters;
+  const PortalLineageWorkbenchSidebarSnapshot = window.PortalLineageWorkbenchSidebarSnapshot;
+  const PortalLineageWorkbenchSidebarAgentList = window.PortalLineageWorkbenchSidebarAgentList;
+  const PortalLineageWorkbenchSidebarFavorites = window.PortalLineageWorkbenchSidebarFavorites;
+  const PortalLineageWorkbenchSidebarReveal = window.PortalLineageWorkbenchSidebarReveal;
+
+window.PortalLineageWorkbenchSidebar ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebar) return;
 
   // The Agent and favourites side views: the Projects, Lineages and Residents the
   // user can reach, filtered and grouped, the Residents list snapshot and its
@@ -111,11 +119,6 @@
   // createSidebar creates the parts in that order and returns the views'
   // functions; a part that calls a function of a part created after it gets
   // an arrow forwarding the call.
-  function sidebarPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
 
   function createSidebar(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
@@ -135,14 +138,14 @@
       isPersonalAmaResident, knownUsers, lineageContainsPersonalAmaLeader, lineageFavoriteSelectionId,
       lineageSidebarRootByResidentId, lineageSidebarRoots, menuTargetById, projectMetaForAgent, projectOptionById,
       residentByMenuId,
-    } = sidebarPart("PortalLineageWorkbenchSidebarTargets").createSidebarTargets({
+    } = PortalLineageWorkbenchSidebarTargets.createSidebarTargets({
       isLineageLeaderResident, lineageIdForResident, lineageSidebarResidentsForItem, recentTimeMs, residentExactId,
       residentSearchText, residentSelectionId, state,
     });
     const {
       projectFilterOptions, renderProjectFilterOptions, setProjectDisplayFilter, setProjectFilter, setSearchOpen,
       syncAgentTools, updateProjectOptions,
-    } = sidebarPart("PortalLineageWorkbenchSidebarFilters").createSidebarFilters({
+    } = PortalLineageWorkbenchSidebarFilters.createSidebarFilters({
       $id, currentAgentFilterDropdown, currentAgentFilterSummary, esc, lineageIdForResident, normalizeProjectOptions,
       normalizedProjectDisplayFilter, projectOptionById, refreshOpenResidentRegistrationOptions,
       renderActivityRecentRail, renderAgentList: (...args) => renderAgentList(...args),
@@ -151,7 +154,7 @@
     const {
       applyResidentSidebarShortcuts, beginResidentSidebarMutation, endResidentSidebarMutation,
       fetchResidentSidebarSnapshot, residentSidebarRefreshCoordinator, waitForResidentSidebarProjection,
-    } = sidebarPart("PortalLineageWorkbenchSidebarSnapshot").createSidebarSnapshot({
+    } = PortalLineageWorkbenchSidebarSnapshot.createSidebarSnapshot({
       currentAgentChatPanel, refreshOpenResidentRegistrationOptions, renderActivityRecentRail,
       renderAgentList: (...args) => renderAgentList(...args),
       renderFavoriteList: (...args) => renderFavoriteList(...args), residentService, state, subscribeResidentSidebar,
@@ -160,7 +163,7 @@
       favoriteStar, projectCardHtml, refreshPersonalAssistantShortcut, renderAgentList, renderRegisteredResidentItem,
       residentNavigationShortcutsHtml, residentSidebarPendingText, syncResidentNavigationSelection,
       toggleResidentProjectGroup,
-    } = sidebarPart("PortalLineageWorkbenchSidebarAgentList").createSidebarAgentList({
+    } = PortalLineageWorkbenchSidebarAgentList.createSidebarAgentList({
       $id, activeChatTargetId, activeLineageId, bindAgentCardControls, bindWhichResidentControls, esc,
       isFavoriteAgent, isFavoriteLineageSidebarItem, isPersonalAmaResident, lineageFavoriteSelectionId,
       lineageIdForResident, lineageLeaderResidentId, lineageSidebarResidentsForItem, lineageSidebarRoots,
@@ -169,7 +172,7 @@
       renderProjectFilterOptions, residentSelectionId, selectedResidentId, state, syncAgentTools,
       whichResidentCardHtml, writeLineageUiState,
     });
-    const { renderFavoriteList } = sidebarPart("PortalLineageWorkbenchSidebarFavorites").createSidebarFavorites({
+    const { renderFavoriteList } = PortalLineageWorkbenchSidebarFavorites.createSidebarFavorites({
       $id, bindAgentCardControls, consoleStateHtml, esc, favoriteStar, isFavoriteAgent, isFavoriteLineageSidebarItem,
       lineageFavoriteSelectionId, lineageSidebarResidentsForItem, lineageSidebarRoots, projectCardHtml,
       projectFavoriteSelectionId, renderActivityRecentRail, renderAgentFloatingMenu, renderRegisteredResidentItem,
@@ -178,7 +181,7 @@
     });
     const {
       focusPreferredSidebarTarget, revealResidentSidebarTarget,
-    } = sidebarPart("PortalLineageWorkbenchSidebarReveal").createSidebarReveal({
+    } = PortalLineageWorkbenchSidebarReveal.createSidebarReveal({
       $id, favoriteLineageRootByResidentId, lineageSidebarRootByResidentId, menuTargetById, projectMetaForAgent,
       renderAgentList, renderFavoriteList, residentSelectionId, setSideView, sidebarElementForTarget, state,
       writeLineageUiState,
@@ -199,8 +202,9 @@
     });
   }
 
-  window.PortalLineageWorkbenchSidebar = Object.freeze({
+  return Object.freeze({
     createSidebar, dependencies: DEPENDENCIES, fmtDateTime, lineageLeaderResidentId,
     isLineageLeaderResident, normalizedProjectDisplayFilter, lineageSidebarResidentsForItem,
   });
+})();
 })();

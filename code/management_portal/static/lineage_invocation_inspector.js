@@ -1,4 +1,5 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageInvocationInspector ??= (function (global) {
   "use strict";
 
   const SCHEMA = "portal.lineage.invocation-inspector.v1";
@@ -496,7 +497,7 @@
     return { mapping: clone(current.mapping), errors: [...result.errors] };
   }
 
-  global.PortalLineageInvocationInspector = Object.freeze({
+  return Object.freeze({
     schema: SCHEMA,
     profileKey,
     mappingEditorHtml,

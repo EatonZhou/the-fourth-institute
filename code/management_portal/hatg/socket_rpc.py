@@ -74,25 +74,17 @@ def web_service_socket() -> Path:
     A Web process serves its own deployment. The shared services have none and
     use the Web whose code they run: Dev when the instance has one.
     """
-    return configuration().service_socket('web')
+    return owner_socket("web")
+
+
+_SERVICE_BY_OWNER = {"lineage": "society", "resource": "resource", "execution": "execution", "web": "web"}
 
 
 def owner_socket(owner: str) -> Path:
-    if owner == "lineage":
-        from management_portal.society_service.config import society_service_socket
-
-        return society_service_socket()
-    if owner == "resource":
-        from management_portal.resources.config import resource_service_socket
-
-        return resource_service_socket()
-    if owner == "execution":
-        from management_portal.execution.config import execution_service_socket
-
-        return execution_service_socket()
-    if owner == "web":
-        return web_service_socket()
-    raise ValueError(f"unknown instruction owner: {owner}")
+    service = _SERVICE_BY_OWNER.get(owner)
+    if service is None:
+        raise ValueError(f"unknown instruction owner: {owner}")
+    return configuration().service_socket(service)
 
 
 def request_params(call: InstructionCall, context: InstructionContext) -> dict[str, Any]:

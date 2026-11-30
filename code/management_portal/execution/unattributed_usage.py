@@ -18,9 +18,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .claude_transcript_compaction import claude_transcript_path
-from .native_options import claude_route_config_dir, native_config_dir
-from .provider_turn_usage import epoch_ms, read_claude_turn_usage
+from .providers.claude.transcript_compaction import claude_transcript_path
+from .native.options import claude_route_config_dir, native_config_dir
+from .providers.turn_usage import epoch_ms, read_claude_turn_usage
 
 LOGGER = logging.getLogger(__name__)
 

@@ -6,30 +6,28 @@ before Resource accepts work; Web and ordinary stores never install storage.
 
 
 def install_identity_storage():
-    from . import identity_store, access_audit_store
+    from .permission_system.access import identity_store, access_audit_store
 
     identity_store.install()
     access_audit_store.install()
 
 
 def install_feature_storage():
-    from . import (
-        avatar_database, mailbox_todos, presentation_store, conversation_receipt_store,
-        chatroom_store, wall_store, notice_store, model_api_store, article_build_store,
-        article_comments, paper_state_store, pulse_publication_store, research_map_store,
-        semantic_search_store, paper_reader_annotations, paper_reader_attachments,
-        paper_reader_service, paper_translation_cache, paper_translation_service,
-    )
-    from .distribution import store as distribution_store
-    from .telepus import contacts_store
+    from management_common.feature_contributions import contributions
 
+    from .distribution import store as distribution_store
+    from .execution.providers import model_api_store
+    from .identity import avatar_database, presentation_store
+    from .resources import mailbox_todos, semantic_search_store
+    from .society_service.conversation import receipt_store
+
+    installed = dict(contributions("resource.storage"))
     install_identity_storage()
-    for owner in (
-        avatar_database, mailbox_todos, presentation_store, conversation_receipt_store,
-        chatroom_store, wall_store, notice_store, model_api_store, article_build_store,
-        article_comments, paper_state_store, paper_reader_annotations, paper_reader_attachments,
-        paper_reader_service, paper_translation_cache, paper_translation_service,
-        pulse_publication_store, research_map_store, semantic_search_store, distribution_store,
-        contacts_store,
+    for installer in (
+        avatar_database.install, mailbox_todos.install, presentation_store.install, receipt_store.install,
+        installed.get("chatroom"), installed.get("wall"), installed.get("notice_board"), model_api_store.install,
+        installed.get("article"), installed.get("paper"), installed.get("pulse"), installed.get("projects"),
+        semantic_search_store.install, distribution_store.install, installed.get("telepus"),
     ):
-        owner.install()
+        if installer is not None:
+            installer()

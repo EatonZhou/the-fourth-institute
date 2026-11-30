@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphDrag) return;
-
+export const PortalHatgGraphDrag = (() => {
   // Dragging node cards: the D3 drag gesture moves one card or the selected
   // group, keeps its edges, ports and minimap dots with it, pans the view near
   // the canvas edge and offers the card under the pointer as an absorption
@@ -356,5 +352,5 @@
     };
   }
 
-  window.PortalHatgGraphDrag = Object.freeze({ createDrag, dependencies: DEPENDENCIES });
+  return Object.freeze({ createDrag, dependencies: DEPENDENCIES });
 })();

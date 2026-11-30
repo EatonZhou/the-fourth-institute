@@ -2,7 +2,7 @@
 
 from management_portal.hatg.contracts import invalid, not_found
 
-from .. import templates, effect_script_authoring
+from .. import templates; from ..graph import script_authoring as effect_script_authoring
 from ..templates import kinds, store, marketplace
 
 

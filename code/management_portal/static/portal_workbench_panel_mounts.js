@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchPanelMounts ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchPanelMounts) return;
 
   // Mounting Panel elements: moving them into their frames without losing
   // live state (focus, selection, embedded documents), the frames
@@ -127,5 +126,5 @@
     };
   }
 
-  global.PortalWorkbenchPanelMounts = Object.freeze({ createPanelMounts, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelMounts, dependencies: DEPENDENCIES });
 })(window);

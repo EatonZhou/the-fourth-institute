@@ -1,6 +1,10 @@
-(() => {
-  'use strict';
+import { LineageTemplatesApplication } from "/static/lineage_templates_application.js";
+import { LineageTemplatesDialogs } from "/static/lineage_templates_dialogs.js";
+import { LineageTemplatesEditing } from "/static/lineage_templates_editing.js";
+import { LineageTemplatesResidentSettings } from "/static/lineage_templates_resident_settings.js";
+import { LineageTemplatesShelf } from "/static/lineage_templates_shelf.js";
 
+export const LineageTemplates = (() => {
   const MIME = window.PortalCompatibility.identifier("template_transfer");
   const t = value => window.PortalI18n.t(value);
   const esc = value => window.PortalUIPrimitives.escapeHtml(String(value ?? ''));
@@ -93,15 +97,6 @@
     return `<span class="${className}" aria-hidden="true"><span class="templatePigeon" style="background-position:${pigeonPosition({ builtin_key: template.builtin_key, id: template.template_id })}"></span>${persistent ? '<i class="templateModeIcon">∞</i>' : ''}</span>`;
   }
 
-  // mount and its template editor create their parts from factories that
-  // module scripts register before this one runs; templatePart(name)
-  // returns what a script registers.
-  function templatePart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
-
   // mount builds the template shelf of a Lineage canvas. Its parts:
   //   lineage_templates_dialogs.js  the shelf's dialogs
   //   lineage_templates_shelf.js  the tiles, loading them and dragging them
@@ -120,27 +115,27 @@
       templates: [], kinds: [], disposed: false, editor: null, application: null,
     };
 
-    const { dialog, dialogs } = templatePart('LineageTemplatesDialogs').createDialogs({
+    const { dialog, dialogs } = LineageTemplatesDialogs.createDialogs({
       esc, pigeonHtml, t, templatesState,
     });
-    const { abort, dropHint, find, load, render, unsupported } = templatePart('LineageTemplatesShelf').createShelf({
+    const { abort, dropHint, find, load, render, unsupported } = LineageTemplatesShelf.createShelf({
       MIME, apply: (...args) => config.applyTemplate ? config.applyTemplate(...args) : apply(...args), canvas, config, esc, getContext,
       openEditor: (...args) => openEditor(...args), request, resolveTarget, shelf, t, targetLabels,
       templatesState, toast, promptText,
     });
     const {
       renderResidentSettings, residentRoles,
-    } = templatePart('LineageTemplatesResidentSettings').createResidentSettings({
+    } = LineageTemplatesResidentSettings.createResidentSettings({
       clone, config, esc, getContext, optionsHtml, t,
     });
-    const { apply, applyFamily } = templatePart('LineageTemplatesApplication').createApplication({
+    const { apply, applyFamily } = LineageTemplatesApplication.createApplication({
       behaviorHtml, button, canvas, dialog, esc, field, getContext, load, optionsHtml, readField,
       renderResidentSettings, request, residentRoles, t, targetLabels, templatesState, toast, unsupported,
       promptText, onPromptDraft: config.onPromptDraft,
     });
-    const { newTemplate, openWorkshop, openEditor, edit, saveSelection } = templatePart('LineageTemplatesEditing').createEditing({
+    const { newTemplate, openWorkshop, openEditor, edit, saveSelection } = LineageTemplatesEditing.createEditing({
       behaviorHtml, button, categories, clone, dialog, esc, field, getContext, load, optionsHtml, readField,
-      renderResidentSettings, request, residentRoles, t, targetLabels, templatePart, templatePayload, templatesState,
+      renderResidentSettings, request, residentRoles, t, targetLabels, templatePayload, templatesState,
       toast, editorHost: config.editorHost, onOpenWorkshop: config.onOpenWorkshop,
     });
 
@@ -149,5 +144,5 @@
     });
   }
 
-  window.LineageTemplates = Object.freeze({ mount, pigeonPosition });
+  return Object.freeze({ mount, pigeonPosition });
 })();

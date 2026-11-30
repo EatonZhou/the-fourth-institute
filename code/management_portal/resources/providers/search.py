@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 def install_resolver(service: "ResourceService") -> None:
-    from management_portal import resource_identity_backend, search_identity_backend
+    from management_portal.resources import resource_identity_backend, search_identity_backend
 
     service.register_resolver(
         "search",
@@ -24,7 +24,7 @@ def install_resolver(service: "ResourceService") -> None:
 
 
 def install_mutation_provider(service: "ResourceService") -> None:
-    from management_portal import search_identity_backend, semantic_search_jobs
+    from management_portal.resources import search_identity_backend, semantic_search_jobs
 
     def unregister(resource_id, *, actor="", **_context):
         resolved = search_identity_backend.resolve_search_address(resource_id, actor=actor)

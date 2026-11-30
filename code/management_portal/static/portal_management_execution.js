@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementExecution ??= (function () {
   "use strict";
 
-  if (window.PortalManagementExecution) return;
+
 
   // The execution settings: the setting inputs the distribution includes,
   // the values read and saved, reading the tab when it opens, and saving
@@ -139,5 +140,5 @@
     };
   }
 
-  window.PortalManagementExecution = Object.freeze({ createExecution, dependencies: DEPENDENCIES });
+  return Object.freeze({ createExecution, dependencies: DEPENDENCIES });
 })();

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-27'
 version:
-  number: 108
+  number: 109
   created_at: "2026-08-27"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:32Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,34 +19,34 @@ ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_input_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/input_scope.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/conversation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/conversation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_work.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_work.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/active_agent_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_stream.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_event_relay.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_stream.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_event_relay.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resident_protocol.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_requests.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_transcript.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_forks.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_media.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_queue_controls.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_input_activation.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_state_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_stop.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_usage_accounts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_completion.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_recovery.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_state_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_activity_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_status_active_agents.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_sse.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_requests.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_transcript.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_forks.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_media.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_queue_controls.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_input_activation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_state_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_stop.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_usage_accounts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_completion.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_recovery.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_state_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_activity_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_agent_status_active_agents.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_sse.py
   related:
   - decision_ae422b92c6f3
   - decision_6591e7793116

@@ -1,6 +1,8 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
-  if (window.PortalChatWorkspaceMessageActions) return;
+  const PortalChatWorkspaceMessageContent = window.PortalChatWorkspaceMessageContent;
 
+window.PortalChatWorkspaceMessageActions ??= (() => {
   // What a reader can do to one Workspace's messages: the menu a right-click
   // opens (the gap after a message belongs to it), copying a message or its run
   // of replies, opening a link, host actions, asking another Resident from a
@@ -116,7 +118,7 @@
       const index = Number(button.dataset.handoffIndex);
       if (!source || !Number.isInteger(index)) return;
       const key = `${source}:${index}`;
-      const deliveries = window.PortalChatWorkspaceMessageContent.handoffDeliveries;
+      const deliveries = PortalChatWorkspaceMessageContent.handoffDeliveries;
       if (["sending", "accepted"].includes(deliveries.get(key))) return;
       const selection = { type: "resident_handoff_selection", source_message_id: source, card_index: index,
         resident_id: card.resident_id, title: card.title, reason: card.reason.trim() };
@@ -336,5 +338,6 @@
     return { destroyMessageActions };
   }
 
-  window.PortalChatWorkspaceMessageActions = Object.freeze({ createMessageActions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMessageActions, dependencies: DEPENDENCIES });
+})();
 })();

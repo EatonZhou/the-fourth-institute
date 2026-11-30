@@ -111,8 +111,7 @@ for evidence in results:
     evidence['compiled_digest'] = compiled.digest
 print(json.dumps({'status':'passed','object_types':{k:sorted(v) for k,v in vocabulary.OBJECT_TYPES.items()},'schemes':results}))
 '''
-    env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPATH': str(code),
-           'PORTAL_RESOURCE_TYPES_DIR': str(code / 'config/resource-types')}
+    env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPATH': str(code)}
     completed = subprocess.run([sys.executable, '-c', program], cwd=code, env=env,
                                capture_output=True, text=True, timeout=180)
     if completed.returncode:

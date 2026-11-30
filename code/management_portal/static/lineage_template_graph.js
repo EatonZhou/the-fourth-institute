@@ -1,6 +1,8 @@
-(() => {
-  'use strict';
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
+import { PortalHatgGraph } from "/static/lineage_graph.js";
 
+export const LineageTemplateGraph = (() => {
   // The structure editor draws a template's roles, components and wires with the HATG
   // graph engine. Node and wire IDs are the template's local keys; positions live in
   // body.layout, which only this editor reads.
@@ -199,7 +201,7 @@
 
   function componentDetail(component) {
     const config = component.config || {};
-    const program = window.PortalLineageProgram;
+    const program = PortalLineageProgram;
     if (component.kind === 'event_source') return program.manifest.event_types?.[config.event_type]?.title || config.event_type || t('选择系统事件');
     if (component.kind === 'effect') {
       if (config.script_draft) return t(config.script_draft.script ? '待确认候选脚本' : '待编写') + (config.script ? ` · ${t('原脚本继续运行')}` : '');
@@ -267,7 +269,7 @@
         <strong title="${esc(item.title || source)}">${esc(item.title || source)}</strong>
         <span class="nodeFooter"><span class="nodeTypePill" data-role-source="${esc(item.from || 'found')}">${esc(node._template_menu ? t('模板 Resident') : source)}${item.from === 'fork' ? ` · ${esc(item.fork_of || '')}` : ''}</span></span>`;
     }
-    const definition = window.PortalLineageProgram.manifest.component_kinds[item.kind] || {};
+    const definition = PortalLineageProgram.manifest.component_kinds[item.kind] || {};
     const kind = item.kind === 'event_source' ? 'EVENT' : String(item.kind || '').toUpperCase();
     const shown = node._template_found ? { ...item, config: effectiveConfig(item) } : item;
     return `<span class="programNodeTopline" data-node-drag-handle><span class="programNodeGlyph" aria-hidden="true" data-portal-icon="${esc(definition.icon || item.kind)}"></span><span class="programNodeKind">${esc(kind)}</span>${state}</span>
@@ -338,7 +340,7 @@
   }
 
   function project(body, {workshop = false, groups = [], scope = null} = {}) {
-    const program = window.PortalLineageProgram;
+    const program = PortalLineageProgram;
     const source = collections(JSON.parse(JSON.stringify(body)));
     const saved = source.layout || {};
     const automatic = autoLayout(source);
@@ -509,7 +511,7 @@
     }
     const compact=folded && collapsedRolePositions(graph,presentation);
     if(compact)return compact;
-    const result=window.PortalHatgGraph.computeBranchAwareLayout(graph.nodes,graph.edges,{
+    const result=PortalHatgGraph.computeBranchAwareLayout(graph.nodes,graph.edges,{
       horizontalGap:folded?17.5:24,verticalGap:folded?19:22,
       nodeWidth:folded?13:17,nodeHeight:14,feedbackEdgeTypes:['watch','target'],componentGap:folded?19:24
     });
@@ -553,11 +555,11 @@
     root.innerHTML='<div class="hatgWorld"><svg class="hatgEdges" viewBox="0 0 100 100" preserveAspectRatio="none"><g data-layer="edges"></g><g data-layer="effects"></g></svg><div class="hatgEdgeLabels"></div><div class="hatgNodes"></div></div>';
     mountNodeStyles(root);
     view.root.append(root);
-    const controller=window.PortalHatgGraph.createGraph({root,world:root.firstElementChild,
+    const controller=PortalHatgGraph.createGraph({root,world:root.firstElementChild,
       edgeLayer:root.querySelector('[data-layer="edges"]'),effectLayer:root.querySelector('[data-layer="effects"]'),
       labelLayer:root.querySelector('.hatgEdgeLabels'),nodeLayer:root.querySelector('.hatgNodes'),
       worldWidth:1280,worldHeight:900,scaleExtent:[.01,10],nodeContent,
-      portsForNode:node=>window.PortalLineageProgram.portsForNode(node)});
+      portsForNode:node=>PortalLineageProgram.portsForNode(node)});
     controller.render({nodes:graph.nodes,edges:graph.edges,layoutInteractive:false,selectionEnabled:false});
     root.dataset.anchor=geometry.slot;
     root.querySelectorAll('[data-node-id]').forEach(element=>{
@@ -597,8 +599,8 @@
   }
 
   function mount({ root, body, workshop = false, readOnly = false, viewState = {}, groups = () => [], scope = () => null, residentInfo = () => null, onOpenResident = () => {}, onOpenDuty = null, isReadonly = () => false, onBeforeChange = () => {}, onChange = () => {}, onSelect = () => {} }) {
-    const program = window.PortalLineageProgram;
-    const factory = window.PortalHatgGraph?.createGraph;
+    const program = PortalLineageProgram;
+    const factory = PortalHatgGraph?.createGraph;
     if (!program || !factory) throw new Error(t('HATG 图形引擎未加载'));
     const minFitScale=workshop ? .6 : .2;
     const scaleExtent=[readOnly ? minFitScale : .2,2];
@@ -674,7 +676,7 @@
         dutySummary.style.left=`${x}px`;dutySummary.style.top=`${y}px`;
       };
       const show=()=>{if(canvas.matches(':active'))return;dutySummary.hidden=false;refresh();};
-      const binding=window.PortalHatgPanelBindings.bindHoverPanel({trigger:element,panel:dutySummary,open:show,close:hide,isOpen:()=>!dutySummary.hidden});
+      const binding=PortalHatgPanelBindings.bindHoverPanel({trigger:element,panel:dutySummary,open:show,close:hide,isOpen:()=>!dutySummary.hidden});
       return {refresh,destroy(){binding.destroy();dutySummary.remove();}};
     }
     const states = root.appendChild(document.createElement('style'));
@@ -952,7 +954,7 @@
     const add = (key,title,content,icon) => items.push({template_id:`workshop_${key}`,kind:'structure',title,targets:['canvas'],toolbox_group:'primitives',body:content,icon});
     if(includeResident)add('resident','Resident',body('roles',{key:'resident',from:'new',settings:{}}),'user');
     for (const kind of ['event_source','effect','loop','filter','selector','reducer','seed','blackboard']) {
-      const definition = window.PortalLineageProgram.manifest.component_kinds[kind];
+      const definition = PortalLineageProgram.manifest.component_kinds[kind];
       add(kind,definition.title,body('components',{key:kind,kind,title:definition.default_title || definition.title,config:JSON.parse(JSON.stringify(definition.default_config || {}))}),definition.icon || kind);
     }
     return items;
@@ -1030,5 +1032,5 @@
     },{signal:abort.signal});
     return {setEnabled(enabled) {if(!enabled)residentMenu?.close();root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){residentMenu?.destroy();abort.abort();root.replaceChildren();}};
   }
-  window.LineageTemplateGraph = Object.freeze({ mount, project, dutyScope, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools, bindChoiceMenu });
+  return Object.freeze({ mount, project, dutyScope, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools, bindChoiceMenu });
 })();

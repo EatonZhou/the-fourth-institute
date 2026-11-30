@@ -39,7 +39,7 @@ manifest 同时记录这份解析结果。自动 Lineage 只带成员结构和�
 
 `targets` 操作返回唯一目标目录及给定快照的组合解析。新配置/运行保存
 `target_platforms`；旧运行保持原文，在 manifest/阶段中派生
-`legacy-effective-linux`。`management_common.distribution_targets` 统一 OS/架构
+`legacy-effective-linux`。`management_common.distribution.targets` 统一 OS/架构
 识别、能力矩阵和无副作用前检。实现状态与实机验证分列；有能力缺口的选择
 可保存，生成时进入 `needs_configuration`。安装器消费工程声明的目标、架构和
 依赖约束，再自行探测实际二进制与依赖。Windows/macOS 当前为 incomplete/not_run。

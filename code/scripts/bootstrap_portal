@@ -27,7 +27,7 @@ from management_common.installation_progress import report  # noqa: E402
 
 PROFILES = ("core", "test", "tau", "provider", "article", "embeddings")
 DSH_PACKAGE = ROOT / "management_portal" / "dsh_runtime"
-TAU_PACKAGE = ROOT / "management_portal" / "test_framework" / "tau_runtime"
+TAU_PACKAGE = ROOT / "management_portal" / "features" / "test_framework" / "tau_runtime"
 
 
 def selected_profiles(values: list[str]) -> list[str]:

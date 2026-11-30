@@ -18,7 +18,7 @@ from .common import (
     protocol,
     store,
 )
-from .. import lineage_aggregate
+from ..lineage import aggregate as lineage_aggregate
 
 LOGGER = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ LOGGER = logging.getLogger(__name__)
 def _family_to_join(lineage_id: str, inv: Invocation) -> str:
     """The Family a Resident this call creates joins, checked before anything is created (decision_44cf587c1721)."""
 
-    from management_portal.society_service import family_familize
+    from management_portal.society_service.family import familize as family_familize
 
     requested = str(inv.argument("family_id") or "")
     lineage = lineage_aggregate.read_lineage(lineage_id, actor=inv.caller, include_runtime=False)
@@ -45,7 +45,7 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
     selected_provider, selected_account = inv.argument("provider"), inv.argument("account_id")
     settings = inv.argument("settings") or {}
     if requested_role:
-        from management_portal.execution.account_registrations import role_configuration
+        from management_portal.execution.accounts.registrations import role_configuration
         configured = role_configuration(requested_role)
         role_provider = configured["backend"]
         role_account = configured["backend_route_id"]
@@ -81,8 +81,8 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
 
 
 def _family_role(resident_id: str) -> str:
-    from management_portal.society_service import family_facade
-    from management_portal.society_service import resident_record_domain
+    from management_portal.society_service.family import facade as family_facade
+    from management_portal.society_service.resident import record_domain as resident_record_domain
 
     record = resident_record_domain.find_resident(resident_id) or {}
     if family_facade.is_facade(record):
@@ -99,7 +99,7 @@ def _family_lineage(resident_id: str) -> dict[str, Any]:
 def _facade_router(facade_id: str) -> str:
     """A facade never runs; its settings are its Family's Router Resident's (decision_44cf587c1721)."""
 
-    from management_portal.society_service import family_familize
+    from management_portal.society_service.family import familize as family_familize
 
     router = family_familize.router_of_facade(_family_lineage(facade_id), facade_id)
     if not router:
@@ -171,12 +171,12 @@ def promote_seed(inv: Invocation) -> dict[str, Any]:
 
 
 def get_resident_initialization(inv: Invocation) -> dict[str, Any]:
-    from ..resident_initialization import view
+    from ..resident.initialization import view
     return view(inv.argument('resident_id'), inv.caller)
 
 
 def retry_resident_initialization(inv: Invocation) -> dict[str, Any]:
-    from ..resident_initialization import retry
+    from ..resident.initialization import retry
     result = retry(inv.argument('resident_id'), inv.caller,
                    credits_consent=inv.argument('credits_consent'),
                    expected_initialization_id=inv.argument('expected_initialization_id') or '',
@@ -222,8 +222,8 @@ def update_resident(inv: Invocation) -> dict[str, Any]:
     saved = None
     if avatar is not None:
         # The source scope guard has already checked the Resident is in lineage_id.
-        from management_portal.avatar_store import change_avatar
-        from management_portal.resident_avatar import resident_avatar_store
+        from management_portal.resources.avatar_uploads import change_avatar
+        from management_portal.society_service.resident.avatar import resident_avatar_store
 
         try:
             saved = change_avatar(resident_avatar_store(), resident_id, avatar, inv.caller)
@@ -336,7 +336,7 @@ def get_resident_summary_queue(inv: Invocation) -> dict[str, Any]:
 
 def _summary_writer(inv: Invocation) -> str:
     """A summary job is owned by the configured executor of this workflow."""
-    from management_portal.application_targets import summary_resident, ApplicationUnconfigured
+    from management_portal.tools.application_targets import summary_resident, ApplicationUnconfigured
     try:
         executor = summary_resident()
     except (KeyError, ApplicationUnconfigured) as exc:
@@ -349,8 +349,8 @@ def _summary_writer(inv: Invocation) -> str:
 def _writer_identity(resident_id: str) -> tuple[str, str]:
     """``<resident>:<provider>:<model>:<effort>`` and account of the Resident writing summaries."""
 
-    from management_portal.society_service import resident_backend
-    from management_portal.society_service import resident_runtime_domain
+    from management_portal.society_service.resident import backend as resident_backend
+    from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
 
     record = store().resident_record(resident_id)
     settings = resident_runtime_domain.read_resident_runtime_settings(record)
@@ -404,14 +404,14 @@ def release_resident_summary_job(inv: Invocation) -> dict[str, Any]:
 
 
 def _prompt_injection_view(settings: dict[str, Any], backend: str) -> dict[str, Any]:
-    from management_portal import prompt_injection
+    from management_portal.execution.prompt import prompt_injection
     if not backend:
         return {"state": "unavailable"}
     return prompt_injection.describe(settings.get("prompt_injection"), provider=backend)
 
 
 def get_resident_text_input_snapshot(inv: Invocation) -> dict[str, Any]:
-    from ..resident_execution_domain import text_only_input_snapshot
+    from ..resident.execution_domain import text_only_input_snapshot
     text = inv.argument('text')
     if not isinstance(text, str) or not text.strip() or len(text.encode()) > 16000:
         raise invalid('Explicit text of at most 16000 UTF-8 bytes required')
@@ -421,7 +421,7 @@ def get_resident_text_input_snapshot(inv: Invocation) -> dict[str, Any]:
 def _runtime_settings_result(result: dict[str, Any], actor: str) -> dict[str, Any]:
     settings = result["runtime_settings"]
     revision = result.get("settings_revision", "")
-    from management_portal.execution.resident_tool_settings_projection import desired_capability_config, tool_settings_projection
+    from management_portal.execution.resident.tool_settings_projection import desired_capability_config, tool_settings_projection
     metadata = {"always_provided_tools": [], "missing_tool_refs": []}
     application = dict(result.get("application") or {})
     if result.get("runtime_settings_resident_id"):
@@ -453,7 +453,7 @@ def get_resident_settings(inv: Invocation) -> dict[str, Any]:
 
 
 def update_resident_reporting(inv: Invocation) -> dict[str, Any]:
-    from .. import resident_reporting
+    from ..resident import reporting as resident_reporting
 
     return resident_reporting.update(inv.argument("resident_id"), inv.caller, inv.argument("reporting"),
                                      expected_revision=inv.argument("expected_revision"))
@@ -461,15 +461,15 @@ def update_resident_reporting(inv: Invocation) -> dict[str, Any]:
 
 def _prompt_injection_change(resident_id: str, caller: str, change: Any) -> dict[str, Any]:
     """The stored prompt injection after a change made on the given preset or the current choices."""
-    from management_portal import prompt_injection
+    from management_portal.execution.prompt import prompt_injection
 
     if not isinstance(change, dict):
         raise invalid("changes.prompt_injection 必须是对象")
     unknown = sorted(set(change) - {"preset", "parts"})
     if unknown:
         raise invalid("changes.prompt_injection 不接受字段：" + "、".join(unknown), unknown_fields=unknown)
-    from .. import resident_execution_domain as execution
-    from .. import resident_record_domain as records
+    from ..resident import execution_domain as execution
+    from ..resident import record_domain as records
 
     with records.state_lock(resident_id):
         record = records.resolve_resident_runtime_target(resident_id, caller, require_visible=True).record
@@ -511,8 +511,8 @@ def _readable_settings(inv: Invocation) -> tuple[str, dict[str, Any]]:
 
 
 def preview_prompt_injection(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import resident_execution_domain
-    from management_portal.society_service import resident_record_domain
+    from management_portal.society_service.resident import execution_domain as resident_execution_domain
+    from management_portal.society_service.resident import record_domain as resident_record_domain
 
     # Reading the settings checks that the caller may see this Resident's configuration.
     resident_id, _settings = _readable_settings(inv)
@@ -528,7 +528,7 @@ def preview_prompt_injection(inv: Invocation) -> dict[str, Any]:
 
 
 def restart_session(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import resident_domain
+    from management_portal.society_service.resident import domain as resident_domain
 
     resident_id = inv.argument("resident_id")
     body: dict[str, Any] = {}
@@ -557,7 +557,7 @@ def restart_session(inv: Invocation) -> dict[str, Any]:
 
 
 def get_session_restart(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import resident_domain
+    from management_portal.society_service.resident import domain as resident_domain
 
     result = resident_domain.get_resident_session_restart(inv.argument("resident_id"), inv.caller)
     restart = result.get("restart") or {}
@@ -577,7 +577,7 @@ def get_session_restart(inv: Invocation) -> dict[str, Any]:
 
 
 def cancel_session_restart(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import resident_domain
+    from management_portal.society_service.resident import domain as resident_domain
 
     result = resident_domain.cancel_resident_session_restart(
         inv.argument("resident_id"), inv.caller, inv.argument("restart_id"),

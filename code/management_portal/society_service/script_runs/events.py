@@ -2,9 +2,9 @@
 from management_common.canonical_json import canonical_json_digest
 from pathlib import Path
 from . import store
-from .. import lineage_domain, lineage_program_queries, lineage_primitives, lineage_failure_notifications
-from ..lineage_program_contracts import _program_event_source_contract_fingerprint
-from .. import lineage_aggregate
+from ..lineage import domain as lineage_domain, program_queries as lineage_program_queries, primitives as lineage_primitives, failure_notifications as lineage_failure_notifications
+from ..lineage.program_contracts import _program_event_source_contract_fingerprint
+from ..lineage import aggregate as lineage_aggregate
 
 
 def actionable_failure(record):

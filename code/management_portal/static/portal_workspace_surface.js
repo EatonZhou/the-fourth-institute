@@ -1,7 +1,29 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalDocumentStatistics = window.PortalDocumentStatistics;
+  const PortalWorkspaceSurfaceBrowserMarkup = window.PortalWorkspaceSurfaceBrowserMarkup;
+  const PortalWorkspaceSurfaceBrowserExplorer = window.PortalWorkspaceSurfaceBrowserExplorer;
+  const PortalWorkspaceSurfacePanelChrome = window.PortalWorkspaceSurfacePanelChrome;
+  const PortalWorkspaceSurfacePanelOwnership = window.PortalWorkspaceSurfacePanelOwnership;
+  const PortalWorkspaceSurfacePanelNavigation = window.PortalWorkspaceSurfacePanelNavigation;
+  const PortalWorkspaceSurfacePanelDocument = window.PortalWorkspaceSurfacePanelDocument;
+  const PortalWorkspaceSurfacePanelController = window.PortalWorkspaceSurfacePanelController;
+  const PortalWorkspaceSurfaceSessionTransitions = window.PortalWorkspaceSurfaceSessionTransitions;
+  const PortalWorkspaceSurfaceSessionLoading = window.PortalWorkspaceSurfaceSessionLoading;
+  const PortalWorkspaceSurfaceSessionEditing = window.PortalWorkspaceSurfaceSessionEditing;
+  const PortalWorkspaceSurfaceTabsDocuments = window.PortalWorkspaceSurfaceTabsDocuments;
+  const PortalWorkspaceSurfaceTabsView = window.PortalWorkspaceSurfaceTabsView;
+  const PortalWorkspaceSurfaceTabsOpening = window.PortalWorkspaceSurfaceTabsOpening;
+  const PortalWorkspaceSurfaceTabsRestore = window.PortalWorkspaceSurfaceTabsRestore;
+  const PortalWorkspaceSurfaceSelectionInfo = window.PortalWorkspaceSurfaceSelectionInfo;
+  const PortalWorkspaceSurfaceSelectionToolbar = window.PortalWorkspaceSurfaceSelectionToolbar;
+  const PortalWorkspaceSurfaceSelectionChat = window.PortalWorkspaceSurfaceSelectionChat;
+  const PortalWorkspaceSurfaceSelectionEvents = window.PortalWorkspaceSurfaceSelectionEvents;
+
 (() => {
   "use strict";
 
-  if (window.PortalWorkspaceSurface) return;
+  if (window.PortalWorkspaceSurface) return window.PortalWorkspaceSurface;
 
   function resolveRoot(root) {
     if (typeof root === "string") return document.querySelector(root);
@@ -20,11 +42,7 @@
   // and selection controllers below create their parts from module scripts
   // that load before they run (the "portal-workspace-surface" script group);
   // surfacePart(name) returns what such a script registers.
-  function surfacePart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
+
 
   function renderExplorer(options = {}) {
     return window.PortalFileTree?.render?.(options);
@@ -245,7 +263,7 @@
         const textDocument = document && window.PortalPreviewContract.isTextDocument(document);
         statistics.hidden = !textDocument;
         statistics.querySelector("[data-preview-stat=words]").textContent = textDocument
-          ? window.PortalI18n.text`字数 ${window.PortalDocumentStatistics.wordCount(document.content).toLocaleString()}`
+          ? window.PortalI18n.text`字数 ${PortalDocumentStatistics.wordCount(document.content).toLocaleString()}`
           : "";
       },
       setPath(value) {
@@ -327,7 +345,7 @@
     if (!root) throw new Error("Preview workspace surface root required");
     const {
       actionId, component, explorerEnabled, ids,
-    } = surfacePart("PortalWorkspaceSurfaceBrowserMarkup").createBrowserMarkup({
+    } = PortalWorkspaceSurfaceBrowserMarkup.createBrowserMarkup({
       defaultPreviewPanelIds, defaultWorkspacePreviewIds, escapeHtml, mountPreviewDocumentSurface, options, root,
       surfaceElement, workspacePreviewActionId,
     });
@@ -342,7 +360,7 @@
     }
     const {
       applyLayout, handleResize, setSectionCollapsed, toggleSection, unbindSplitter,
-    } = surfacePart("PortalWorkspaceSurfaceBrowserExplorer").createBrowserExplorer({
+    } = PortalWorkspaceSurfaceBrowserExplorer.createBrowserExplorer({
       ids, options, root, surfaceElement,
     });
     applyLayout();
@@ -437,30 +455,30 @@
       restoredTabSnapshots: [], destroyed: false, binding: null, documentValue: null, requestRevision: 0,
       navigationHistory: [], navigationBusy: false, navigationAdapter: null, pendingBindingRestore: null,
     };
-    const { ids, surface } = surfacePart("PortalWorkspaceSurfacePanelChrome").createPanelChrome({
+    const { ids, surface } = PortalWorkspaceSurfacePanelChrome.createPanelChrome({
       defaultPreviewPanelIds, defaultWorkspacePreviewIds, escapeHtml, mountPreviewWorkspaceSurface, options, root,
       workspacePreviewActionKeys,
     });
     const {
       createOwnedDocumentSession, createOwnedSelectionController, createOwnedTabsController, documentSessions,
       notifyPersistence, previewHostDisposers, registerOwnedPreviewHost, selectionControllers, tabControllers,
-    } = surfacePart("PortalWorkspaceSurfacePanelOwnership").createPanelOwnership({
+    } = PortalWorkspaceSurfacePanelOwnership.createPanelOwnership({
       clearPreview: (...args) => clearPreview(...args), createDocumentSession, createDocumentTabsController,
       createPreviewSelectionController, options, previewPanelState,
     });
     const {
       hasPreviewTarget, navigationLocator, needsNavigationAdapter, normalizeNavigationHistory,
       rememberPreviousResource, restoreNavigationResource, sanitizeNavigationLocator, updateBackAction,
-    } = surfacePart("PortalWorkspaceSurfacePanelNavigation").createPanelNavigation({
+    } = PortalWorkspaceSurfacePanelNavigation.createPanelNavigation({
       ids, options, previewPanelState, root,
     });
     const {
       clearPreview, goBack, openResource, previewRoot, renderDocument,
-    } = surfacePart("PortalWorkspaceSurfacePanelDocument").createPanelDocument({
+    } = PortalWorkspaceSurfacePanelDocument.createPanelDocument({
       hasPreviewTarget, ids, notifyPersistence, options, previewPanelState, rememberPreviousResource,
       restoreNavigationResource, root, surface, updateBackAction,
     });
-    const { bindToolbar, controller } = surfacePart("PortalWorkspaceSurfacePanelController").createPanelController({
+    const { bindToolbar, controller } = PortalWorkspaceSurfacePanelController.createPanelController({
       clearPreview, createDocumentEditorTools, createOwnedDocumentSession, createOwnedSelectionController,
       createOwnedTabsController, documentSessions, goBack, hasPreviewTarget, ids, navigationLocator,
       needsNavigationAdapter, normalizeNavigationHistory, openResource, options, previewHostDisposers,
@@ -656,15 +674,15 @@
 
     const {
       destroy, emit, guardDiscard, invalidate, setReadError, snapshot, subscribe, transition,
-    } = surfacePart("PortalWorkspaceSurfaceSessionTransitions").createSessionTransitions({
+    } = PortalWorkspaceSurfaceSessionTransitions.createSessionTransitions({
       documentSessionState, options,
     });
-    const { open, present, show } = surfacePart("PortalWorkspaceSurfaceSessionLoading").createSessionLoading({
+    const { open, present, show } = PortalWorkspaceSurfaceSessionLoading.createSessionLoading({
       documentSessionState, guardDiscard, invalidate, options, snapshot, transition,
     });
     const {
       actionState, beginEdit, cancelEdit, save, updateDraft,
-    } = surfacePart("PortalWorkspaceSurfaceSessionEditing").createSessionEditing({
+    } = PortalWorkspaceSurfaceSessionEditing.createSessionEditing({
       documentSessionState, guardDiscard, options, snapshot, transition,
     });
 
@@ -709,16 +727,16 @@
     const {
       active, documents, get, isActive, notify, orderedDocuments, pendingSessions, persistenceSnapshot, reportError,
       restoreToken, snapshot,
-    } = surfacePart("PortalWorkspaceSurfaceTabsDocuments").createTabsDocuments({ documentTabsState, options });
-    const { render } = surfacePart("PortalWorkspaceSurfaceTabsView").createTabsView({
+    } = PortalWorkspaceSurfaceTabsDocuments.createTabsDocuments({ documentTabsState, options });
+    const { render } = PortalWorkspaceSurfaceTabsView.createTabsView({
       activate: (...args) => activate(...args), active, close: (...args) => close(...args), documentTabsState,
       options, orderedDocuments, renderDocumentTabs, reportError, resolveRoot, snapshot,
     });
-    const { activate, close, open, togglePin } = surfacePart("PortalWorkspaceSurfaceTabsOpening").createTabsOpening({
+    const { activate, close, open, togglePin } = PortalWorkspaceSurfaceTabsOpening.createTabsOpening({
       active, createDocumentSession, documentTabsState, documents, notify, options, pendingSessions, render,
       reportError, restoreToken,
     });
-    const { destroy, restorePersistence } = surfacePart("PortalWorkspaceSurfaceTabsRestore").createTabsRestore({
+    const { destroy, restorePersistence } = PortalWorkspaceSurfaceTabsRestore.createTabsRestore({
       activate, documentTabsState, documents, notify, open, options, orderedDocuments, pendingSessions, render,
       restoreToken, snapshot,
     });
@@ -894,23 +912,23 @@
       current: null, timer: 0, destroyed: false, lastPointer: null,
     };
 
-    const { editor, selectionInfo } = surfacePart("PortalWorkspaceSurfaceSelectionInfo").createSelectionInfo({
+    const { editor, selectionInfo } = PortalWorkspaceSurfaceSelectionInfo.createSelectionInfo({
       options, previewSelectionLineRangeFromDom, previewSelectionLineRangeFromEditor, previewSelectionOption,
       previewSelectionState, resolveRoot, roots,
     });
     const {
       hide, ownsToolbar, scheduleShow, show, toolbar,
-    } = surfacePart("PortalWorkspaceSurfaceSelectionToolbar").createSelectionToolbar({
+    } = PortalWorkspaceSurfaceSelectionToolbar.createSelectionToolbar({
       options, previewSelectionState, resolveRoot, selectionInfo,
     });
-    const { addToChat } = surfacePart("PortalWorkspaceSurfaceSelectionChat").createSelectionChat({
+    const { addToChat } = PortalWorkspaceSurfaceSelectionChat.createSelectionChat({
       createPreviewReferenceAttachment, editor, hide, options, previewSelectionOption, previewSelectionState,
       selectionInfo,
     });
     const {
       handleKeyUp, handleMouseDown, handleMouseUp, handleOutsideMouseDown, handleSelect, handleToolbarClick,
       handleToolbarMouseDown,
-    } = surfacePart("PortalWorkspaceSurfaceSelectionEvents").createSelectionEvents({
+    } = PortalWorkspaceSurfaceSelectionEvents.createSelectionEvents({
       addToChat, hide, roots, scheduleShow, toolbar,
     });
 
@@ -1118,6 +1136,9 @@
     preview: Object.freeze(previewPanelPackage),
     ...(window.PortalTerminal ? { terminal: Object.freeze(terminalPanelPackage) } : {}),
   });
+  window.PortalDocumentTabsPersistence = Object.freeze({
+    hasPersistenceShape: PortalWorkspaceSurfaceTabsRestore.hasPersistenceShape,
+  });
   window.PortalWorkspaceSurface = Object.freeze({
     createDocumentEditorTools,
     createDocumentTabsController,
@@ -1132,4 +1153,6 @@
     Object.values(panelPackages)
       .forEach(panelPackage => window.PortalWorkbench.registerPanelPackage(panelPackage));
   }
+  return window.PortalWorkspaceSurface;
+})();
 })();

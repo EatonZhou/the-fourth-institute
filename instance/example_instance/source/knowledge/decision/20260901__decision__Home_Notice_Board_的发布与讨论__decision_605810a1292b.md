@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 23
+  number: 24
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-24T09:40:24Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 1
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_classifier.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_home.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/notice_board_home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/notice_board_home.css
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/classifier.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/templates/notice_board_home.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/static/notice_board_home.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/static/notice_board_home.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
   related:
@@ -100,9 +100,9 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 | 部分 | 负责 |
 | --- | --- |
 | Home 面板片段（`notice_board_home.html`、`static/notice_board_home.{css,js}`） | 分类筛选、详情与发帖对话框、未提交的草稿；作为 Notice Board 功能的 `web.home_panel` 插入 Home，登记为 Get Me Aligned 的子面板（decision_00546e28e1e0） |
-| Notice Board 后端（`notice_board_backend.py`） | 帖子、回复、已读记录、置顶与精华标记 |
+| Notice Board 后端（`management_portal/features/notice_board/backend.py`） | 帖子、回复、已读记录、置顶与精华标记 |
 | 上传服务 | 保存帖子图片的字节 |
-| 自动分类器（`notice_board_classifier.py`） | 在后台读取帖子内容并修改分类 |
+| 自动分类器（`management_portal/features/notice_board/classifier.py`） | 在后台读取帖子内容并修改分类 |
 | User Mailbox | 接收帖子和回复中的提及事件 |
 
 发布一篇帖子的流程：

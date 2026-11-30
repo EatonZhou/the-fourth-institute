@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchChatrooms ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchChatrooms) return;
 
   // The Chatrooms side view: the list of Chatrooms the user belongs to with their
   // pins, unread state and menus, the open Chatroom shown over the chat area, and
@@ -13,8 +13,6 @@
 
   // Personal Chatroom settings (pins); membership itself lives on the server.
   const CHATROOM_UI_NAMESPACE = "lineage-workbench.chatrooms";
-
-  const chatroomOverlay = { host: null, view: null };
 
   function sameChatroomActor(left, right) {
     const clean = value => String(value || "").replace(/^[@＠]+/, "").trim().toLowerCase();
@@ -61,6 +59,7 @@
   }
 
   function createChatrooms(dependencies) {
+    const chatroomOverlay = { host: null, view: null };
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchChatrooms is missing: ${missing.join(", ")}`);
     const {
@@ -366,7 +365,7 @@
 
     // A Chatroom is shown over the Chat panel; the Resident conversation below it
     // keeps its own target and comes back when a Resident is selected again.
-    function chatroomHost() {
+    function chatroomHost(viewModule) {
       const panelRoot = currentAgentChatPanel()?.workspace?.root;
       const container = panelRoot?.parentElement;
       if (!container) return null;
@@ -381,7 +380,7 @@
         container.append(chatroomOverlay.host);
       }
       if (!chatroomOverlay.view) {
-        chatroomOverlay.view = window.PortalChatroomView.mount({
+        chatroomOverlay.view = viewModule.mount({
           root: chatroomOverlay.host,
           id: "lineage-chatroom",
           me: () => state.me || "",
@@ -427,7 +426,9 @@
         await workbench.openResource({ type: "chat", mode: "reuse", resource: { kind: "chat" } });
       }
       currentLineageWorkbench()?.focusPanel?.(currentAgentChatPanel()?.instanceId?.() || "chat");
-      const host = chatroomHost();
+      const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
+      const viewModule = await loadFeatureModule("chatroom");
+      const host = chatroomHost(viewModule);
       if (!host) throw new Error("Chat 面板尚未就绪");
       if (state.activeChatroomId !== id) chatroomMenuPopover?.close();
       state.activeChatroomId = id;
@@ -641,7 +642,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchChatrooms = Object.freeze({
-    createChatrooms, dependencies: DEPENDENCIES, chatroomOverlay,
+  return Object.freeze({
+    createChatrooms, dependencies: DEPENDENCIES,
   });
 })();

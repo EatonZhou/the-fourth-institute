@@ -25,7 +25,7 @@ metadata:
 
 ## 使用入口
 
-本 Skill 是 Portal 的统一系统规则入口。当前物化器 `management_portal.agent_skill_context` 支持下列角色，并在调用前读取主文件与对应角色文件，将正文交给模型。正文已注入时直接遵循，不再重复读取相同文件：
+本 Skill 是 Portal 的统一系统规则入口。当前物化器 `management_portal.execution.prompt.agent_skill_context` 支持下列角色，并在调用前读取主文件与对应角色文件，将正文交给模型。正文已注入时直接遵循，不再重复读取相同文件：
 
 - `development`：`./portal-development.md`
 - `resident`：`./portal-resident.md`

@@ -4,28 +4,28 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 26
+  number: 27
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T13:14:13Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_f4407a6779d5"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/environment.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_status_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/device_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/index.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/agent_status_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/device_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/index.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_status_active_agents.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_agent_status_active_agents.py
   related:
   - decision_4527448ad07f
   - decision_00546e28e1e0

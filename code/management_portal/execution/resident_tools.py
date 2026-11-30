@@ -5,9 +5,9 @@ import json
 import secrets
 
 from management_portal.hatg.catalog import instruction_catalog
-from management_portal.tool_names import builtin_function_name
+from management_portal.tools.tool_names import builtin_function_name
 
-from .harness import HarnessTool, current_tool_call_id, stable_json_result
+from .harness.core import HarnessTool, current_tool_call_id, stable_json_result
 
 
 def rpc(method, params, *, caller):

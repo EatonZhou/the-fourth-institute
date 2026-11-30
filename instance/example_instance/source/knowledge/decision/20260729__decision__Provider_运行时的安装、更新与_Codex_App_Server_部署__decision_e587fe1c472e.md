@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 34
+  number: 35
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:33Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,17 +19,17 @@ ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/scripts/instance_service_definitions.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_service_units.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/instance_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_platform_linux.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/service_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/service_units.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/tfi_release_platform_linux.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/shared/service_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/instance/manifest.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_hosting.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_registrations.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_provider_updates.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/hosting.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/registrations.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_provider_updates.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/prepare_agent_runtimes.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/update_provider_runtimes.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_updates.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/updates.py
   related:
   - decision_850e6248d680
   - decision_7956d7cb4bde

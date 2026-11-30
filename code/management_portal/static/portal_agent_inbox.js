@@ -1,7 +1,12 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalResidentDiscoveryService = window.PortalResidentDiscoveryService;
+  const PortalMailboxTodos = window.PortalMailboxTodos;
+
+window.PortalAgentInbox ??= (function () {
   "use strict";
 
-  if (window.top !== window || window.PortalAgentInbox) return;
+  if (window.top !== window) return;
 
   const POSITION_PAGE = "agent-inbox";
   const ASSISTANT_PAGE = "personal-assistant-trigger";
@@ -45,7 +50,7 @@
   let assistantMount = null;
   let assistantRefresh = null;
   const assistantInteractions = new Set();
-  const residentDiscovery = window.PortalResidentDiscoveryService?.createClient?.() || null;
+  const residentDiscovery = PortalResidentDiscoveryService?.createClient?.() || null;
 
   function store() {
     return window.PortalConversationStore || null;
@@ -245,10 +250,11 @@
     try {
       await window.PortalNav.loadChatWorkspace();
       await window.PortalUIPrimitives.loadAsset("/static/portal_components_conversation.css");
-      await window.PortalUIPrimitives.loadAsset("/static/portal_chatroom_view.js", { ready: () => !!window.PortalChatroomView });
+    const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
+      const viewModule = await loadFeatureModule("chatroom");
       if (!current()) return;
       container.replaceChildren();
-      chat.view = window.PortalChatroomView.mount({
+      chat.view = viewModule.mount({
         root: container, id: "mailbox-chatroom", me: () => chat.actor,
         onMenu: button => openConversationMenu(button, undefined, chat.key),
       });
@@ -896,7 +902,7 @@
       <section class="portalAgentInboxPanel portalPersonalAssistantPanel" data-inbox-panel="assistant" aria-label="个人助手" inert><div data-personal-assistant-chat></div></section>
       <button class="portalAgentInboxMobileClose" type="button" data-agent-inbox-mobile-close data-portal-icon="close" aria-label="关闭并返回当前页面" hidden><span>关闭</span></button>`;
     document.body.appendChild(root);
-    todoPanel = window.PortalMailboxTodos.create(root.querySelector("[data-mailbox-todos]"), { onChange: () => updateChrome() });
+    todoPanel = PortalMailboxTodos.create(root.querySelector("[data-mailbox-todos]"), { onChange: () => updateChrome() });
     document.body.classList.add("portalAgentInboxMounted");
     window.PortalUIPrimitives?.mountIcons?.(root);
     state.verticalRatio = readVerticalRatio();
@@ -1129,7 +1135,7 @@
     document.body?.classList.remove("portalAgentInboxOverlayOpen");
   }
 
-  window.PortalAgentInbox = Object.freeze({
+  return Object.freeze({
     mount,
     destroy,
     refresh: options => store()?.refresh?.({ force: true, foreground: true, ...(options || {}) }),
@@ -1140,3 +1146,4 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true });
   else mount();
 }());
+})();

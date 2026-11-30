@@ -4,33 +4,33 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T10:13:08Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 1
 ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/principal_hierarchy.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_ui_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/personal_ama.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/personal_ama.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/personal_ama.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/principal_hierarchy_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_personal_ama_provisioning.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_sidebar_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_personal_ama_provisioning.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_sidebar_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_sidebar_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_context_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_sidebar_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_context_reset.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/personal_assistant.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_inbox.js
   related:

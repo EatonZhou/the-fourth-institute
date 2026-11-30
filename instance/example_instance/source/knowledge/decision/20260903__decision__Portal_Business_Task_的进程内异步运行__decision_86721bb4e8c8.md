@@ -4,32 +4,32 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 8
+  number: 9
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-04T05:15:32Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/wall_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/business_tasks.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/board_semantic_search_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_summaries.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reviews.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reading_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_figure_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_assets.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_collection_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_background_process_execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_review_execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_ccf_enrichment_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/business_tasks.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/search_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/summaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reviews.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reading_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/figure_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/assets.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/collection_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/wall/test_background_process_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_review_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_ccf_enrichment_execution.py
   related:
   - decision_25eb93d803a4
   - decision_6ad0384e020d
@@ -90,7 +90,7 @@ business_tasks.start
                    移除登记，线程结束
 ```
 
-启动入口是 `management_portal/business_tasks.py` 中的 `start(task_id, target, *args, on_error=None, daemon=True, **kwargs)`。它先去掉任务 ID 两端的空白，结果为空时抛出 `ValueError`；检查和登记由同一把进程内锁保护，同一进程中的两个请求不会同时通过检查。线程名为 `portal-business-` 加任务 ID 的前 80 个字符，便于排查。位置参数和关键字参数原样传给业务函数。
+启动入口是 `management_portal/resources/business_tasks.py` 中的 `start(task_id, target, *args, on_error=None, daemon=True, **kwargs)`。它先去掉任务 ID 两端的空白，结果为空时抛出 `ValueError`；检查和登记由同一把进程内锁保护，同一进程中的两个请求不会同时通过检查。线程名为 `portal-business-` 加任务 ID 的前 80 个字符，便于排查。位置参数和关键字参数原样传给业务函数。
 
 `is_active(task_id)` 是只读查询：它在同一把锁下回答“这个任务 ID 当前是否在本进程的活动登记表中”。它看不到其他进程，也不说明业务是否已经成功。业务方常用它判断一条“进行中”的记录是否还有线程在推进，例如 Paper 页面据此发现进程重启后已经没有人在运行的图表解释任务。
 

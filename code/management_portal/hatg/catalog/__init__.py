@@ -1,12 +1,16 @@
 """The HATG ISA instruction catalog: the declarations of all instruction categories.
 
 The core categories are declared here; an installed feature adds its own
-instructions and categories through ``isa.instructions`` (``portal_features.py``).
+instructions and categories through ``isa.instructions``.
 """
 from __future__ import annotations
 
 from functools import lru_cache
 from dataclasses import replace
+
+from management_common.feature_contributions import contributions
+
+from ..entry_ports import entry_ports
 from ..lineage_versions import DEFINITION_MUTATIONS, VERSION_DESCRIPTION
 
 from ..declarations import CATEGORIES, InstructionDeclaration, merge
@@ -19,9 +23,7 @@ from . import (
 
 def feature_instructions() -> tuple:
     """The ISA modules of the installed features: ``DECLARATIONS``, ``HANDLERS``, ``CATEGORIES``."""
-    from management_portal import portal_features
-
-    return tuple(module for _feature, module in portal_features.contributions("isa.instructions"))
+    return tuple(module for _feature, module in contributions("isa.instructions"))
 
 
 @lru_cache(maxsize=1)
@@ -37,13 +39,11 @@ def categories() -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def _catalog() -> dict[str, InstructionDeclaration]:
-    from management_portal.portal_features import contributions
-
     catalog = merge(
         resource.DECLARATIONS,
         directory.DECLARATIONS,
         user.DECLARATIONS,
-        resident.DECLARATIONS,
+        resident.declarations(entry_ports().native_providers()),
         conversation.DECLARATIONS,
         mailbox.DECLARATIONS,
         resident_execution.DECLARATIONS,

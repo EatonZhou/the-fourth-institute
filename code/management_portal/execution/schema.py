@@ -1,18 +1,18 @@
 """Install Execution-owned storage before admitting work or starting listeners."""
 
 from management_common.portal.database import portal_database
-from management_portal import model_api_store
+from management_portal.execution.providers import model_api_store
 from management_portal.hatg.store import ExecutionStore
 
-from . import account_registrations
-from .account_login import LoginSessionStore
-from .account_observation_store import AccountObservationStore
-from .account_usage_store import AccountUsageStore
-from .agent_data_tables import initialize_agent_data
-from .harness_auto_policy import HarnessAutoPolicyStateStore
-from .harness_effectiveness import HarnessEffectivenessStore
-from .harness_evolution import HarnessEvolutionStore
-from .scheduler_schema import initialize_execution_store
+from .accounts import registrations as account_registrations
+from .accounts.login import LoginSessionStore
+from .accounts.observation_store import AccountObservationStore
+from .accounts.usage_store import AccountUsageStore
+from .agent_data.data_tables import initialize_agent_data
+from .harness.auto_policy import HarnessAutoPolicyStateStore
+from .harness.effectiveness import HarnessEffectivenessStore
+from .harness.evolution import HarnessEvolutionStore
+from .scheduler.schema import initialize_execution_store
 from .service_settings import ExecutionSettings
 
 

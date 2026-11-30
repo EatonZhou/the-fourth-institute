@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorManualEvents) return;
-
+export const PortalHatgProgramInspectorManualEvents = (() => {
   // Triggering a manual Event Source with a one-off Prompt, resetting an
   // exhausted Event Source's count, and the inspector buttons' busy state
   // while either is under way.
@@ -166,5 +162,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorManualEvents = Object.freeze({ createManualEvents, dependencies: DEPENDENCIES });
+  return Object.freeze({ createManualEvents, dependencies: DEPENDENCIES });
 })();

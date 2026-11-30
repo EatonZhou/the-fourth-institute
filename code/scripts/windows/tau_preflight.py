@@ -17,9 +17,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from management_portal.test_framework.catalog import CatalogRepository
-from management_portal.test_framework.runner_ids import TAU_RUNNER_ID
-from management_portal.test_framework.tau import TauConfig, browser_runtime_issue, executor_runtime_issue
+from management_portal.features.test_framework.catalog import CatalogRepository
+from management_portal.features.test_framework.runner_ids import TAU_RUNNER_ID
+from management_portal.features.test_framework.tau import TauConfig, browser_runtime_issue, executor_runtime_issue
 
 
 def report() -> dict:

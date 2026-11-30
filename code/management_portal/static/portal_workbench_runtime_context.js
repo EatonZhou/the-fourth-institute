@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchRuntimeContext ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchRuntimeContext) return;
 
   // The context Panels work in: the context store and command scope of the
   // workbench, the runtime context each Panel gets (its events, selections
@@ -129,5 +128,5 @@
     };
   }
 
-  global.PortalWorkbenchRuntimeContext = Object.freeze({ createRuntimeContext, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRuntimeContext, dependencies: DEPENDENCIES });
 })(window);

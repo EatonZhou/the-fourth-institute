@@ -17,7 +17,7 @@ def run_daily(call, *, since='2020-01-01T00:00:00Z', until=None,
               cache_root=USAGE_CACHE,
               refresh_cache_root=REFRESH_CACHE,
               output_root=DAILY_REPORTS, workers=8):
-    from management_portal.execution.accounts import default_execution_accounts
+    from management_portal.execution.accounts.accounts import default_execution_accounts
     from management_portal.execution.subscription_profile import collect_profiles
     from scripts import provider_weekly_usage
     from scripts.provider_usage_reset_reminders import notify_expiring_resets

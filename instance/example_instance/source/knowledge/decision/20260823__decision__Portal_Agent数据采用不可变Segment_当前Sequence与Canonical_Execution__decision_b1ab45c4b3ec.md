@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 104
+  number: 105
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:32Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,24 +18,24 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_reasoning.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_output_capture.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_session_transcript_from_trace.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_subagent_trace.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_live_trace_ingress.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/reasoning.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_output_capture.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_session_transcript_from_trace.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_subagent_trace.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_live_trace_ingress.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/provider/subagent_runs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_subagent_cards.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_interrupted_turn_continues.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_recovered_turn_item_identity.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_claude_compaction_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/claude_transcript_compaction.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_rollout_history.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_subagent_cards.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_interrupted_turn_continues.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_recovered_turn_item_identity.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_claude_compaction_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude/transcript_compaction.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/rollout_history.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/recovery_messages.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_session_bindings.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_runtime_checkpoints.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_session_bindings.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_runtime_checkpoints.py
   related:
   - decision_6b9e42f1c8a7
   - decision_3948ce9b9443

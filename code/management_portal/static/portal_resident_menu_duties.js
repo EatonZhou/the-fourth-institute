@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuDuties ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuDuties) return;
+
 
   // The Duties tab (decision_13725a7900f6): one sentence per duty the Resident
   // holds, in its order. Expanding a duty lists the events, Effects and wires
@@ -240,5 +241,5 @@
     };
   }
 
-  window.PortalResidentMenuDuties = Object.freeze({ createDuties, dependencies: DEPENDENCIES });
+  return Object.freeze({ createDuties, dependencies: DEPENDENCIES });
 })();

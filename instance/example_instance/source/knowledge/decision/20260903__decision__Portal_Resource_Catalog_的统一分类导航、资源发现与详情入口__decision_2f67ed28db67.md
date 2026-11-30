@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 24
+  number: 25
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:56:19Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_resources.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_catalog.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/resource_catalog.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_tabs.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_tabs.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_detail_surface.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_semantic_search.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_renderers.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_renderers.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   related:
   - decision_f22e45dfd382
   - decision_ad3e21094f14

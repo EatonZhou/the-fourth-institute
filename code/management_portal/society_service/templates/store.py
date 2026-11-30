@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from copy import deepcopy
 
-from ..effect_script_candidate import reconcile, template_items
+from ..graph.script_candidate import reconcile, template_items
 from .persistence import (  # noqa: F401  (the rows of the templates domain are read and written through this module)
     CONTENT, DDL, FIELDS, content_hash, database, get_persisted, read_rows, resolve_id, store_items,
     write_rows as _write, write_store_items,

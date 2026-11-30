@@ -9,7 +9,7 @@ from management_portal.hatg.contracts import invalid, not_found
 from management_portal.hatg.kernel import Invocation
 from management_portal.hatg.lineage_versions import DEFINITION_MUTATIONS
 
-from ..lineage_definition_versions import PRECONDITIONS, Preconditions
+from ..lineage.definition_versions import PRECONDITIONS, Preconditions
 
 
 LOGGER = logging.getLogger(__name__)
@@ -17,73 +17,73 @@ PLACEMENT_FIELDS = ("near_resident_id", "placement", "x", "y")
 
 
 def domain():
-    from management_portal.society_service import lineage_domain
+    from management_portal.society_service.lineage import domain as lineage_domain
 
     return lineage_domain
 
 
 def lineage_state():
-    from management_portal.society_service import lineage_state
+    from management_portal.society_service.lineage import state as lineage_state
 
     return lineage_state
 
 
 def lineage_reads():
-    from management_portal.society_service import lineage_reads
+    from management_portal.society_service.lineage import reads as lineage_reads
 
     return lineage_reads
 
 
 def lineage_resident_nodes():
-    from management_portal.society_service import lineage_resident_nodes
+    from management_portal.society_service.lineage import resident_nodes as lineage_resident_nodes
 
     return lineage_resident_nodes
 
 
 def lineage_lifecycle():
-    from management_portal.society_service import lineage_lifecycle
+    from management_portal.society_service.lineage import lifecycle as lineage_lifecycle
 
     return lineage_lifecycle
 
 
 def lineage_graph_edits():
-    from management_portal.society_service import lineage_graph_edits
+    from management_portal.society_service.lineage import graph_edits as lineage_graph_edits
 
     return lineage_graph_edits
 
 
 def lineage_moves():
-    from management_portal.society_service import lineage_moves
+    from management_portal.society_service.lineage import moves as lineage_moves
 
     return lineage_moves
 
 
 def lineage_resident_controls():
-    from management_portal.society_service import lineage_resident_controls
+    from management_portal.society_service.lineage import resident_controls as lineage_resident_controls
 
     return lineage_resident_controls
 
 
 def lineage_branches():
-    from management_portal.society_service import lineage_branches
+    from management_portal.society_service.lineage import branches as lineage_branches
 
     return lineage_branches
 
 
 def lineage_resident_workspaces():
-    from management_portal.society_service import lineage_resident_workspaces
+    from management_portal.society_service.lineage import resident_workspaces as lineage_resident_workspaces
 
     return lineage_resident_workspaces
 
 
 def lineage_handoffs():
-    from management_portal.society_service import lineage_handoffs
+    from management_portal.society_service.lineage import handoffs as lineage_handoffs
 
     return lineage_handoffs
 
 
 def protocol():
-    from management_portal.society_service import resident_protocol
+    from management_portal.society_service.resident import protocol as resident_protocol
 
     return resident_protocol
 
@@ -95,7 +95,7 @@ def store():
 
 
 def lineage_of_resident(resident_id: str) -> str:
-    from management_portal.society_service import resident_lifecycle_domain
+    from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 
     clean = str(resident_id or "").strip().lower()
     if not clean.startswith("resident_"):

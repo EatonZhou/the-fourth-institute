@@ -4,28 +4,28 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 10
+  number: 11
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T18:11:02Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_60ae6d0cdf74"
 importance: 5
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_passkeys.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_two_factor.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_passkeys.py
   related:
   - decision_3fe3cca8fd95
   - decision_3bce8b455a3c

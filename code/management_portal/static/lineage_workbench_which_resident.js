@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchWhichResident ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchWhichResident) return;
 
   // Which Resident at the top of the Resident list: the recommendation request,
   // its progress and result, the recommended Residents' cards and conversations,
@@ -902,7 +902,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchWhichResident = Object.freeze({
+  return Object.freeze({
     createWhichResident, dependencies: DEPENDENCIES,
   });
 })();

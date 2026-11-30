@@ -2,15 +2,15 @@
 import logging
 import time
 
-from management_portal.execution.account_quota import MAX_SAMPLE_AGE_SECONDS, finite_number
+from management_portal.execution.accounts.quota import MAX_SAMPLE_AGE_SECONDS, finite_number
 
 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 
-from . import family_facade, resident_backend, resident_catalog, resident_input_queue_domain
-from . import resident_record_domain, resident_session_credits
+from .family import facade as family_facade; from .resident import backend as resident_backend, catalog as resident_catalog, input_queue_domain as resident_input_queue_domain
+from .resident import record_domain as resident_record_domain, session_credits as resident_session_credits
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
-from .resident_intake_domain import _resident_quota_account_resolver
+from .resident.intake_domain import _resident_quota_account_resolver
 
 
 def _observed_intake(account, now):

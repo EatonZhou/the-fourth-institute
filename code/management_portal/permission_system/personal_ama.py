@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterable, Mapping
-from typing import Any
+from .runtime_ports import ResidentDescriptors, resource_facts
 
 _LOCK = threading.Lock()
-_DESCRIPTORS: Any = None
+_DESCRIPTORS: ResidentDescriptors | None = None
 # A Resident's owner is fixed when it is registered, so a registered Resident's answer is kept.
 _OWNERS: dict[str, str] = {}
 _KEPT = 20000
@@ -44,9 +44,7 @@ def owner_of(principal_id: object) -> str:
         if principal in _OWNERS:
             return _OWNERS[principal]
         if _DESCRIPTORS is None:
-            from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
-
-            _DESCRIPTORS = CollaborationDescriptorStore()
+            _DESCRIPTORS = resource_facts().descriptors()
     try:
         record = _DESCRIPTORS.get(principal)
     except (KeyError, ValueError):
@@ -67,9 +65,7 @@ def owners_of(principals: Iterable[object]) -> dict[str, str]:
     with _LOCK:
         known = {item: _OWNERS[item] for item in wanted if item in _OWNERS}
         if _DESCRIPTORS is None:
-            from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
-
-            _DESCRIPTORS = CollaborationDescriptorStore()
+            _DESCRIPTORS = resource_facts().descriptors()
     missing = [item for item in wanted if item not in known]
     if missing:
         attributes = _DESCRIPTORS.attributes_for_records(
@@ -88,10 +84,9 @@ def readonly_owners_of(principals: Iterable[object]) -> dict[str, str]:
               if str(item or "").strip().startswith("resident_")}
     if not wanted:
         return {}
-    from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
 
     found = {}
-    for record in CollaborationDescriptorStore().readonly_lists("resident")["resident"]:
+    for record in resource_facts().readonly_residents():
         principal = record["resource_id"]
         owner = str((record.get("attributes") or {}).get("personal_owner_id") or "").strip()
         if principal in wanted and owner:

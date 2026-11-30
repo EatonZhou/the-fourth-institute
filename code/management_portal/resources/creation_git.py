@@ -72,7 +72,7 @@ class GitWorktreeCreation:
 
     def publish(self, stage, target):
         self.check()
-        from management_portal.directory_move_owner import repair_git_worktrees
+        from management_portal.resources.directory_move_owner import repair_git_worktrees
         repair_git_worktrees(stage, target)
         dependency = self.artifact['git_dependency']
         repo = cleanup_path(dependency['repo'])

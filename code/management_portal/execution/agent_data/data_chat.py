@@ -1,0 +1,763 @@
+"""Chat reads: the messages of an Agent's trace, from its message projection."""
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from management_common.location_records import located_record
+
+from .data_messages import chat_role
+from .data_segments import existing_segment_ids, read_segments
+from management_common.canonical_json import canonical_json
+from .data_store import in_batches
+from .data_traces import PROVIDER_TURN_SQL, trace_id
+from ..conversation_projection import CHAT_PREDICATE, TYPED_BY_USER
+from ..message_projection import content_text, inline_message_text, project_message, unwrap_message, wrap_message
+from ..chat import position_index as chat_position_index
+
+
+# An Agent's Chat is not stored apart from its trace: it is the trace's
+# message Segments (``CHAT_SEGMENT``) and notices after its last context
+# reset, in trace order, as the trace's message projection places them
+# (chat_position_index).  A message's position (``ordinal``) is its trace position.
+# A message that waits in a Resident's Mailbox is not here yet: it enters
+# the trace when it is delivered.
+# A Chat message is the trace Segment that carries it: its metadata holds the
+# message (``{"message": {...}}``).  The queries that find messages in
+# Segments use ``CHAT_PREDICATE``, so that the partial indexes of
+# agent_data_tables apply; its statistics objects size their lookups.
+
+
+# A projected message Chat shows: every one but a final answer Segment
+# repeating a message that an earlier Segment of its trace carries.
+SHOWN_POSITION = (
+    "NOT (position.source_kind='segment' AND position.message_kind='final_answer' AND EXISTS ("
+    "SELECT 1 FROM chat_message_positions earlier WHERE earlier.sequence_id=position.sequence_id "
+    "AND earlier.source_kind='segment' AND earlier.message_id=position.message_id "
+    "AND earlier.ordinal<position.ordinal))"
+)
+# A projected message's metadata, read from its Segment or its notice.
+POSITION_METADATA = (
+    "CASE WHEN position.source_kind='segment' "
+    "THEN (SELECT metadata_json FROM segments WHERE segment_id=position.source_id) "
+    "ELSE (SELECT data_json->'metadata' FROM agent_operations WHERE operation_id=position.source_id) END"
+)
+# The row Chat reads build a message from (``ChatReads.messages_from_rows``).
+_POSITION_ROW = (
+    "position.ordinal, position.source_id AS segment_id, position.segment_type, position.created_at, "
+    f"position.actor_ref AS created_by_actor_ref, {POSITION_METADATA} AS metadata_json"
+)
+
+
+CHAT_COUNT_SQL = (
+    "SELECT COUNT(*) AS count FROM chat_message_positions position "
+    "WHERE position.sequence_id=%s AND position.source_kind<>'sync' AND position.ordinal<=%s "
+    f"AND {SHOWN_POSITION}"
+)
+
+
+def chat_payload(segment_id: object, metadata_json: object, content: Any = "") -> dict[str, Any]:
+    """The message a Chat Segment carries, with that Segment's identity."""
+
+    metadata = located_record(metadata_json or {})
+    return project_message(segment_id, metadata.get("message") or {}, content)
+
+
+def chat_floor(connection: Any, sequence_id: str) -> int:
+    row = connection.execute(
+        "SELECT COALESCE(MAX(position.ordinal),0) AS ordinal FROM operation_positions position "
+        "JOIN agent_operations operation USING(operation_id) WHERE position.sequence_id=%s AND operation.kind='context_reset'",
+        (sequence_id,),
+    ).fetchone()
+    return int(row["ordinal"])
+
+
+def chat_floors(connection: Any, sequence_ids: Iterable[str]) -> dict[str, int]:
+    rows = connection.execute(
+        "SELECT position.sequence_id, MAX(position.ordinal) AS ordinal FROM operation_positions position "
+        "JOIN agent_operations operation USING(operation_id) WHERE position.sequence_id=ANY(%s) "
+        "AND operation.kind='context_reset' GROUP BY position.sequence_id", (list(sequence_ids),),
+    ).fetchall()
+    return {str(row["sequence_id"]): int(row["ordinal"]) for row in rows}
+
+
+def chat_rows(
+    connection: Any,
+    sequence_id: str,
+    *,
+    after: int = 0,
+    before: int | None = None,
+    limit: int = 0,
+    user_only: bool = False,
+    sender: str = "",
+) -> list[Any]:
+    """Chat members between two trace positions, oldest first: the newest ``limit`` of them.
+
+    ``sender`` keeps only the inputs that User typed.  The trace's
+    projection must be current (``chat_traces``).
+    """
+
+    if not sequence_id:
+        return []
+    clauses = ["position.sequence_id=%s", "position.source_kind<>'sync'", "position.ordinal>%s"]
+    parameters: list[Any] = [sequence_id, int(after)]
+    if before is not None:
+        clauses.append("position.ordinal<%s")
+        parameters.append(int(before))
+    if user_only or sender:
+        clauses.append("position.segment_type='input'")
+    if sender:
+        clauses.append("lower(position.actor_ref)=lower(%s)")
+        parameters.append(sender)
+        clauses.append(TYPED_BY_USER.format(metadata=POSITION_METADATA))
+    clauses.append(SHOWN_POSITION)
+    limit_clause = "LIMIT %s" if limit else ""
+    if limit:
+        parameters.append(int(limit))
+    return list(connection.execute(
+        f"SELECT {_POSITION_ROW} FROM (SELECT * FROM chat_message_positions position "
+        f"WHERE {' AND '.join(clauses)} ORDER BY position.ordinal DESC {limit_clause}) position "
+        "ORDER BY position.ordinal",
+        parameters,
+    ).fetchall())
+
+
+def chat_member(connection: Any, sequence_id: str, message_id: str) -> Any | None:
+    """A message's newest shown position in a trace, wherever it stands there.
+
+    The trace's projection must be current: readers bring it current
+    first (``chat_traces``), writers under the trace lock (``current_member``).
+    """
+
+    if not sequence_id or not message_id:
+        return None
+    return connection.execute(
+        f"SELECT {_POSITION_ROW} FROM chat_message_positions position "
+        "WHERE position.message_id=%s AND position.sequence_id=%s AND position.source_kind<>'sync' "
+        f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1",
+        (message_id, sequence_id),
+    ).fetchone()
+
+
+def current_member(connection: Any, sequence_id: str, message_id: str) -> Any | None:
+    """``chat_member`` in a write, the trace locked and its projection brought current first."""
+
+    if sequence_id:
+        chat_position_index.bring_current(connection, sequence_id)
+    return chat_member(connection, sequence_id, message_id)
+
+
+def _shown_member(connection: Any, sequence_id: str, message_id: str) -> Any | None:
+    """A message's position while it is in the trace's Chat (after the last reset)."""
+
+    row = chat_member(connection, sequence_id, str(message_id or "").strip())
+    if row is None or int(row["ordinal"]) <= chat_floor(connection, sequence_id):
+        return None
+    return row
+
+
+def message_contents(connection: Any, identities: Sequence[str]) -> dict[str, Any]:
+    real_ids = existing_segment_ids(connection, identities)
+    contents = {item["segment_id"]: item["content"] for item in read_segments(connection, list(real_ids))}
+    remaining = [item for item in identities if item not in real_ids]
+    if remaining:
+        for row in connection.execute("SELECT operation_id, data_json FROM agent_operations WHERE operation_id=ANY(%s)", (remaining,)).fetchall():
+            contents[str(row["operation_id"])] = located_record(row["data_json"]).get("content", "")
+    return contents
+
+
+def _chat_input_contents(
+    connection: Any, metadata: dict[str, Any], contents: dict[str, Any],
+) -> dict[str, Any]:
+    """Locate an unwrapped message body inside a recorded Provider input."""
+    unwrapped = {}
+    for segment_id, facts in metadata.items():
+        if facts.get("kind") not in {"provider_input", "effective_provider_input", "appended_provider_input"}:
+            continue
+        if (facts.get("message") or {}).get("role") != "user":
+            continue
+        text = content_text(contents[segment_id])
+        if unwrap_message(text) == text:
+            unwrapped[segment_id] = text
+    if not unwrapped:
+        return contents
+    sources = connection.execute("""
+        SELECT direct.target_segment_id AS target_id,
+               COALESCE(composed.source_segment_id, direct.source_segment_id) AS source_id
+        FROM segment_relations direct
+        LEFT JOIN segment_relations composed ON composed.target_segment_id = direct.source_segment_id
+            AND direct.operation_type = 'agent_harness.prepare_invocation'
+            AND composed.relation_type = 'transformed_from'
+            AND composed.operation_type = 'provider_input.compose'
+        WHERE direct.target_segment_id = ANY(%s)
+          AND direct.relation_type = 'transformed_from'
+          AND (direct.operation_type IN ('provider_input.compose', 'provider_input.append')
+               OR composed.source_segment_id IS NOT NULL)
+        """, (list(unwrapped),)).fetchall()
+    records = {item["segment_id"]: item for item in read_segments(
+        connection, list(dict.fromkeys(source["source_id"] for source in sources)),
+    )}
+    for source in sources:
+        target_id = source["target_id"]
+        original = records.get(source["source_id"])
+        if original is None:
+            continue
+        facts = original["metadata"].get("message") or {}
+        if facts.get("message_id") != metadata[target_id]["message"].get("message_id"):
+            continue
+        # The accepted Segment identifies the current body, including the
+        # recorded file substitutions used when it was prepared for tools.
+        body = unwrap_message(content_text(original["content"]))
+        candidates = [body]
+        if facts.get("parts_encoding") == "inline-v1" and facts.get("file_references"):
+            accepted = project_message(source["source_id"], facts, original["content"])
+            candidates.insert(0, inline_message_text(accepted["content_parts"], facts["file_references"]))
+        bounded = "\n" + unwrapped[target_id] + "\n"
+        for candidate in dict.fromkeys(candidates):
+            if candidate and "\n" + candidate + "\n" in bounded:
+                contents[target_id] = wrap_message(candidate)
+                break
+    return contents
+
+
+def group_source_members(connection: Any, sequence_id: str, message_ids: Sequence[str]) -> list[Any]:
+    return group_source_members_for_traces(connection, [(sequence_id, message) for message in message_ids])
+
+
+def group_source_members_for_traces(connection: Any, requests: Sequence[tuple[str, str]]) -> list[Any]:
+    """Accepted sources of groups in this trace, oldest grouping operation first.
+
+    A consumed source has no current ordinal. Its content stays immutable;
+    the latest recorded grouping owns the current grouping. Start from the
+    indexed message identities, never a scan of the rendered trace.
+    """
+    if not requests:
+        return []
+    sequence_ids = list(dict.fromkeys(sequence for sequence, _ in requests))
+    message_ids = list(dict.fromkeys(message for _, message in requests))
+    return list(connection.execute(
+            "SELECT source.segment_id,source.metadata_json,member.ordinal AS group_ordinal,member.sequence_id AS trace_sequence_id, "
+            "source.metadata_json#>>'{message,message_id}' AS member_id, "
+            "target.metadata_json#>>'{message,message_id}' AS group_id "
+            "FROM (SELECT segment_id,metadata_json FROM segments "
+            f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=ANY(%s) OFFSET 0) source "
+            "JOIN LATERAL (SELECT target_segment_id,created_at FROM segment_relations relation "
+            "WHERE relation.source_segment_id=source.segment_id AND relation.operation_type='message.group' OFFSET 0) relation ON TRUE "
+            "JOIN LATERAL (SELECT metadata_json FROM segments WHERE segment_id=relation.target_segment_id OFFSET 0) target ON TRUE "
+            "JOIN LATERAL (WITH RECURSIVE versions(segment_id) AS ("
+            "SELECT relation.target_segment_id UNION SELECT revision.target_segment_id "
+            "FROM versions JOIN segment_relations revision ON revision.source_segment_id=versions.segment_id "
+            "WHERE revision.relation_type IN ('transformed_from','merged_from')) "
+            "SELECT member.ordinal,member.sequence_id FROM versions JOIN sequence_segments member USING(segment_id) "
+            "JOIN segments current USING(segment_id) WHERE member.sequence_id=ANY(%s) "
+            "AND EXISTS (SELECT 1 FROM unnest(%s::text[],%s::text[]) requested(sequence_id,message_id) "
+            "WHERE requested.sequence_id=member.sequence_id "
+            "AND requested.message_id=source.metadata_json#>>'{message,message_id}') "
+            "AND current.metadata_json#>>'{message,message_id}'=target.metadata_json#>>'{message,message_id}') member ON TRUE "
+            "ORDER BY relation.created_at,member.ordinal,source.segment_id",
+            (message_ids, sequence_ids, [sequence for sequence, _ in requests], [message for _, message in requests]),
+        ).fetchall())
+
+
+def _before_retraction(connection: Any, rows: Sequence[Any]) -> list[dict[str, Any]]:
+    """Chat rows, a retracted message's row carrying the version it replaced."""
+
+    rows = [dict(row) for row in rows]
+    retracted = [
+        str(row["segment_id"]) for row in rows
+        if (located_record(row["metadata_json"] or {}).get("message") or {}).get("retracted_at")
+    ]
+    if not retracted:
+        return rows
+    previous = {str(row["target_segment_id"]): row for row in connection.execute(
+        "SELECT relation.target_segment_id, segment.segment_id, segment.metadata_json AS metadata_json "
+        "FROM segment_relations relation JOIN segments segment ON segment.segment_id=relation.source_segment_id "
+        "WHERE relation.relation_type='transformed_from' AND relation.target_segment_id=ANY(%s)",
+        (retracted,),
+    ).fetchall()}
+    for row in rows:
+        source = previous.get(str(row["segment_id"]))
+        if source is not None:
+            row.update(segment_id=source["segment_id"], metadata_json=source["metadata_json"])
+    return rows
+
+
+class ChatReads:
+    """Reads of Agent Chats, each over a current message projection."""
+
+    def __init__(self, database: Any) -> None:
+        self.database = database
+
+    def message_agent_ids(self, message_id: str) -> list[str]:
+        """Candidate Chats for an exact identity, never proof of visibility.
+
+        Callers must read the message through the Chat owner afterwards:
+        resets, transformed inputs and stale projection marks still apply.
+        The identity index avoids walking the Chats or their message history.
+        """
+        clean = str(message_id or "").strip()
+        if not clean:
+            return []
+        return self.message_agent_ids_many([clean]).get(clean, [])
+
+    def message_agent_ids_many(self, message_ids: Sequence[str]) -> dict[str, list[str]]:
+        """Candidate owners of selected identities; each still needs visibility validation."""
+        found = {}
+        with self.database.read() as connection:
+            for chunk in in_batches(list(dict.fromkeys(message_ids))):
+                rows = connection.execute(
+                    "SELECT DISTINCT position.message_id,agent.agent_id FROM chat_message_positions position "
+                    "JOIN agents agent ON agent.trace_sequence_id=position.sequence_id "
+                    "WHERE position.message_id=ANY(%s) AND position.source_kind<>'sync' "
+                    "ORDER BY position.message_id,agent.agent_id", (chunk,),
+                ).fetchall()
+                for row in rows:
+                    found.setdefault(str(row['message_id']), []).append(str(row['agent_id']))
+        return found
+
+    def chat_traces(self, agent_ids: Sequence[str]) -> dict[str, str]:
+        """Each Agent's trace, its message projection current; an Agent that never had one is left out.
+
+        Chat reads only the projection (chat_position_index).  A trace whose
+        mark is behind its Sequence row is rebuilt from the locked trace
+        first.  Called in a read, it uses that read's connection, and a
+        rebuild joins its transaction: the read's next statements see it.  A
+        snapshot must open after it.
+        """
+        requested = list(dict.fromkeys(str(item) for item in agent_ids if str(item)))
+        traces: dict[str, str] = {}
+        behind: list[str] = []
+        with self.database.read() as connection:
+            for chunk in in_batches(requested):
+                for row in connection.execute(
+                    "SELECT agent.agent_id, agent.trace_sequence_id, "
+                    f"{chat_position_index.behind('agent.trace_sequence_id')} AS behind "
+                    "FROM agents agent WHERE agent.agent_id = ANY(%s)", (list(chunk),),
+                ).fetchall():
+                    traces[str(row["agent_id"])] = str(row["trace_sequence_id"])
+                    if row["behind"]:
+                        behind.append(str(row["trace_sequence_id"]))
+        self._bring_current(behind)
+        return traces
+
+    def _chat_trace(self, agent_id: str) -> str:
+        return self.chat_traces([agent_id]).get(str(agent_id), "")
+
+    def _bring_current(self, sequence_ids: Iterable[str]) -> None:
+        for sequence_id in sequence_ids:
+            self.database.write(lambda connection, sequence_id=sequence_id: (
+                chat_position_index.bring_current(connection, sequence_id)
+            ))
+
+    def bring_chat_current(self) -> None:
+        """Bring every Agent trace's message projection current, before a listing reads them all."""
+        with self.database.read() as connection:
+            behind = chat_position_index.lagging(connection)
+        self._bring_current(behind)
+
+    def messages_from_rows(self, rows: Sequence[Any]) -> list[dict[str, Any]]:
+        if not rows:
+            return []
+        metadata = {str(row["segment_id"]): located_record(row["metadata_json"]) for row in rows}
+        with self.database.read() as connection:
+            contents = message_contents(connection, [row["segment_id"] for row in rows])
+            contents = _chat_input_contents(connection, metadata, contents)
+            messages = [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
+            return self.decorate_messages(connection, messages)
+
+    @staticmethod
+    def decorate_messages(connection: Any, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Attach occurrence, artifact and Execution facts to the decoded Chat bodies."""
+        from ..chat.execution_annotations import annotate_messages
+        from ..chat.reply_placement import message_contexts, reply_placements
+
+        identities = [message["segment_id"] for message in messages]
+        contexts = message_contexts(connection, identities, [m.get("message_id", "") for m in messages])
+        reply_segments = [m["segment_id"] for m in messages if m.get("role") == "agent" and m.get("execution_id")]
+        placement = reply_placements(connection, reply_segments) if reply_segments else {}
+        extras = {str(row["operation_id"]).removeprefix("message_artifact:"): located_record(row["data_json"]) for row in connection.execute(
+            "SELECT operation_id,data_json FROM agent_operations WHERE operation_id=ANY(%s)",
+            (["message_artifact:" + str(identity) for identity in identities],),
+        ).fetchall()}
+        for message in messages:
+            message.update(contexts.get(message["segment_id"], {}))
+            message.update(extras.get(message["segment_id"], {}))
+            if message["segment_id"] in placement and not message.get("recipients"):
+                message["display_reply_to_message_id"] = placement[message["segment_id"]]
+        annotate_messages(connection, messages)
+        return messages
+
+    def displayed_chat_message_ids(self, agent_id: str) -> list[str]:
+        """The messages a clear now would end, oldest first, without their bodies."""
+
+        with self.database.read() as connection:
+            sequence_id = self._chat_trace(agent_id)
+            if not sequence_id:
+                return []
+            floor = chat_floor(connection, sequence_id)
+            return [
+                str(row["message_id"])
+                for row in connection.execute(
+                    "SELECT position.message_id FROM chat_message_positions position "
+                    "WHERE position.sequence_id = %s AND position.source_kind <> 'sync' AND position.ordinal > %s "
+                    f"AND {SHOWN_POSITION} ORDER BY position.ordinal",
+                    (sequence_id, floor),
+                ).fetchall()
+            ]
+
+    def read_chat_messages(
+        self,
+        agent_id: str,
+        *,
+        limit: int = 0,
+    ) -> list[dict[str, Any]]:
+        """The Agent's Chat, oldest first; the newest ``limit`` messages when given."""
+
+        with self.database.read() as connection:
+            sequence_id = self._chat_trace(agent_id)
+            if not sequence_id:
+                return []
+            return self.messages_from_rows(chat_rows(
+                connection, sequence_id, after=chat_floor(connection, sequence_id),
+                limit=max(0, int(limit)),
+            ))
+
+    def read_chat_messages_many(self, agent_ids: Sequence[str], *, limit: int = 0) -> dict[str, list[dict[str, Any]]]:
+        """Read current Chats together, retaining each trace's occurrence order.
+
+        With ``limit`` each Chat contributes its newest ``limit`` messages, as ``read_chat_messages`` does.
+
+        Search consumes bounded batches through this owner, using the same Chat
+        policy and content projection as a single conversation. Database reads
+        for traces, reset positions, content and usage are shared by the batch.
+        """
+        requested = list(dict.fromkeys(agent_ids))
+        messages: dict[str, list[dict[str, Any]]] = {agent_id: [] for agent_id in requested}
+        if not requested:
+            return messages
+        with self.database.read() as connection:
+            traces = self.chat_traces(requested)
+            if not traces:
+                return messages
+            floors = chat_floors(connection, traces.values())
+            newest = max(0, int(limit))
+            rows = connection.execute(
+                "WITH requested AS (SELECT * FROM unnest(%s::text[], %s::bigint[]) "
+                "AS wanted(sequence_id, floor)) "
+                f"SELECT requested.sequence_id, {_POSITION_ROW} "
+                "FROM requested CROSS JOIN LATERAL ("
+                "SELECT * FROM chat_message_positions position "
+                "WHERE position.sequence_id=requested.sequence_id AND position.source_kind<>'sync' "
+                f"AND position.ordinal>requested.floor AND {SHOWN_POSITION} "
+                + ("ORDER BY position.ordinal DESC LIMIT %s" if newest else "OFFSET 0")
+                + ") position ORDER BY requested.sequence_id, position.ordinal",
+                (list(traces.values()), [floors.get(trace, 0) for trace in traces.values()],
+                 *([newest] if newest else [])),
+            ).fetchall()
+            projected = self.messages_from_rows(rows)
+        by_trace: dict[str, list[dict[str, Any]]] = {}
+        for row, message in zip(rows, projected):
+            by_trace.setdefault(str(row["sequence_id"]), []).append(message)
+        messages.update({agent_id: by_trace.get(trace, []) for agent_id, trace in traces.items()})
+        return messages
+
+    def read_chat_messages_through_turn(
+        self,
+        agent_id: str,
+        message_ids: Sequence[object],
+        *,
+        limit: int,
+        include_turn: bool = True,
+    ) -> list[dict[str, Any]]:
+        """The last ``limit`` messages up to the turn of the newest of ``message_ids``.
+
+        The turn ends where the next user message begins. With include_turn=False,
+        stop strictly before the requested input (for stateless API history).
+        """
+
+        requested = list(dict.fromkeys(
+            str(value or "").strip()
+            for value in message_ids
+            if str(value or "").strip()
+        ))
+        if not requested:
+            return []
+        with self.database.read() as connection:
+            sequence_id = self._chat_trace(agent_id)
+            if not sequence_id:
+                return []
+            floor = chat_floor(connection, sequence_id)
+            target = connection.execute(
+                "SELECT MAX(position.ordinal) AS ordinal FROM chat_message_positions position "
+                "WHERE position.message_id = ANY(%s) AND position.sequence_id = %s "
+                f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION}",
+                (requested, sequence_id),
+            ).fetchone()
+            target_ordinal = int(target["ordinal"] or 0) if target else 0
+            if target_ordinal <= floor:
+                return []
+            if not include_turn:
+                reset = connection.execute(
+                    "SELECT COALESCE(MAX(p.ordinal),0) AS ordinal FROM operation_positions p "
+                    "JOIN agent_operations o USING(operation_id) WHERE p.sequence_id=%s "
+                    "AND o.kind='provider_context_reset' AND p.ordinal < %s",
+                    (sequence_id, target_ordinal),
+                ).fetchone()
+                floor = max(floor, int(reset["ordinal"]))
+                return self.messages_from_rows(chat_rows(
+                    connection, sequence_id, after=floor, before=target_ordinal,
+                    limit=max(1, int(limit)),
+                ))
+            following = connection.execute(
+                "SELECT position.ordinal FROM chat_message_positions position "
+                "WHERE position.sequence_id = %s AND position.segment_type = 'input' AND position.ordinal > %s "
+                f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION} ORDER BY position.ordinal LIMIT 1",
+                (sequence_id, target_ordinal),
+            ).fetchone()
+            return self.messages_from_rows(chat_rows(
+                connection, sequence_id, after=floor,
+                before=int(following["ordinal"]) if following else None,
+                limit=max(1, int(limit)),
+            ))
+
+    def read_chat_message_page(
+        self,
+        agent_id: str,
+        *,
+        before_ordinal: int | None = None,
+        after_ordinal: int = 0,
+        limit: int,
+    ) -> dict[str, Any]:
+        """The newest Chat messages between two trace positions.
+
+        ``ordinals`` lists each returned message's trace position, in the
+        same order, for streams that keep their own read or delivery positions.
+        """
+        safe_limit = max(1, int(limit))
+        boundary = int(before_ordinal) if before_ordinal is not None else None
+        if boundary is not None and boundary <= 0:
+            raise ValueError("Chat message page boundary must be positive")
+        lower = int(after_ordinal or 0)
+        if lower < 0:
+            raise ValueError("Chat message page lower boundary must not be negative")
+        with self.database.read() as connection:
+            sequence_id = self._chat_trace(agent_id)
+            rows = chat_rows(
+                connection, sequence_id, after=max(lower, chat_floor(connection, sequence_id)),
+                before=boundary, limit=safe_limit + 1,
+            ) if sequence_id else []
+        has_more = len(rows) > safe_limit
+        selected_rows = rows[1:] if has_more else rows
+        return {
+            "messages": self.messages_from_rows(selected_rows),
+            "ordinals": [int(row["ordinal"]) for row in selected_rows],
+            "next_before_ordinal": (
+                int(selected_rows[0]["ordinal"])
+                if has_more and selected_rows
+                else None
+            ),
+        }
+
+    def read_input_history(
+        self,
+        agent_id: str,
+        sender: str,
+        *,
+        before_ordinal: int | None = None,
+        limit: int,
+    ) -> dict[str, Any]:
+        """What ``sender`` typed in the Agent's trace, newest first: the composer's input history.
+
+        The whole trace counts, before the last context reset too, and only that User's own inputs.  A
+        retracted message gives its version before the retraction, so it can
+        be sent again.  ``before_ordinal`` continues from
+        an earlier page; ``ordinals`` lists each message's trace position.
+        """
+        safe_limit = max(1, int(limit))
+        if before_ordinal is not None and int(before_ordinal) <= 0:
+            raise ValueError("Input page boundary must be positive")
+        clean_sender = str(sender or "").strip()
+        with self.database.read() as connection:
+            sequence_id = self._chat_trace(agent_id)
+            rows = chat_rows(
+                connection, sequence_id, before=before_ordinal, limit=safe_limit + 1, sender=clean_sender,
+            ) if sequence_id and clean_sender else []
+            has_more = len(rows) > safe_limit
+            selected_rows = _before_retraction(connection, rows[1:] if has_more else rows)
+        selected_rows.reverse()
+        return {
+            "messages": self.messages_from_rows(selected_rows),
+            "ordinals": [int(row["ordinal"]) for row in selected_rows],
+            "next_before_ordinal": (
+                int(selected_rows[-1]["ordinal"]) if has_more and selected_rows else None
+            ),
+        }
+
+    def chat_message_ordinal(self, agent_id: str, message_id: str) -> int | None:
+        """Trace position of one message in the Agent's Chat; None when it is not there."""
+
+        with self.database.read() as connection:
+            row = _shown_member(connection, self._chat_trace(agent_id), message_id)
+        return int(row["ordinal"]) if row is not None else None
+
+    def trace_message_ordinals(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], int]:
+        """Positions of selected messages, including retained history before a reset.
+
+        Only named messages are read. Positions from different Agents are not
+        comparable; a relayed conversation uses them within each member only.
+        """
+        wanted = list(dict.fromkeys(requests))
+        if not wanted:
+            return {}
+        result = {}
+        with self.database.read() as connection:
+            traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in wanted)))
+            pairs = [(agent, message, traces[agent]) for agent, message in wanted if agent in traces]
+            for chunk in in_batches(pairs):
+                rows = connection.execute(
+                    "SELECT requested.agent_id,requested.message_id,MAX(position.ordinal) AS ordinal "
+                    "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
+                    "JOIN chat_message_positions position ON position.sequence_id=requested.sequence_id "
+                    "AND position.message_id=requested.message_id AND position.source_kind<>'sync' "
+                    f"WHERE {SHOWN_POSITION} GROUP BY requested.agent_id,requested.message_id",
+                    tuple(list(column) for column in zip(*chunk)),
+                ).fetchall()
+                result.update({(str(row["agent_id"]), str(row["message_id"])): int(row["ordinal"]) for row in rows})
+        return result
+
+    def chat_message(
+        self,
+        agent_id: str,
+        message_id: str,
+    ) -> dict[str, Any] | None:
+        """One message of the Agent's Chat; None when it is not there (or was cleared)."""
+
+        with self.database.read() as connection:
+            row = _shown_member(connection, self._chat_trace(agent_id), message_id)
+            return self.messages_from_rows([row])[0] if row is not None else None
+
+    def chat_message_ancestors(self, segment_id: str, message_id: str) -> list[dict[str, Any]]:
+        """Immutable input versions used to validate a delivery replay.
+
+        These are provenance records, never extra members of the current Chat.
+        """
+        with self.database.read() as connection:
+            ids = [row["segment_id"] for row in connection.execute("""
+                WITH RECURSIVE ancestors(segment_id) AS (
+                    SELECT source_segment_id FROM segment_relations WHERE target_segment_id=%s
+                    UNION
+                    SELECT relation.source_segment_id FROM segment_relations relation
+                    JOIN ancestors ON relation.target_segment_id=ancestors.segment_id
+                )
+                SELECT segment.segment_id FROM ancestors JOIN segments segment USING(segment_id)
+                WHERE segment.metadata_json#>>'{message,message_id}'=%s
+            """, (segment_id, message_id)).fetchall()]
+            return [chat_payload(row["segment_id"], canonical_json(row["metadata"]), row["content"])
+                    for row in read_segments(connection, ids)]
+
+    def chat_message_provenance(self, agent_id: str, message_id: str) -> dict[str, str]:
+        """The current occurrence directly names the Execution that delivered it."""
+        with self.database.read() as connection:
+            message = _shown_member(connection, self._chat_trace(agent_id), message_id)
+            if message is None:
+                raise KeyError(message_id)
+            segment_id = str(message["segment_id"])
+            turn = connection.execute(
+                f"SELECT execution.provider_session_ref, {PROVIDER_TURN_SQL} AS provider_turn_id "
+                "FROM segments segment JOIN executions execution USING(execution_id) WHERE segment.segment_id=%s",
+                (segment_id,),
+            ).fetchone()
+            return {"segment_id": segment_id,
+                    "provider_session_ref": str(turn["provider_session_ref"] or "") if turn else "",
+                    "provider_turn_id": str(turn["provider_turn_id"] or "") if turn else ""}
+
+    def latest_chat_message(
+        self,
+        agent_id: str,
+        *,
+        role: str = "",
+    ) -> dict[str, Any] | None:
+        """The newest message of the Agent's Chat, of ``role`` when given."""
+
+        wanted = str(role or "").strip().casefold()
+        wanted = chat_role(wanted) if wanted else ""
+        with self.database.read() as connection:
+            sequence_id = self._chat_trace(agent_id)
+            if not sequence_id:
+                return None
+            floor = chat_floor(connection, sequence_id)
+            before = None
+            while True:
+                rows = chat_rows(
+                    connection, sequence_id, after=floor, before=before, limit=50,
+                    user_only=wanted == "user",
+                )
+                for message in reversed(self.messages_from_rows(rows)):
+                    if not wanted or message["role"] == wanted:
+                        return message
+                if len(rows) < 50:
+                    return None
+                before = int(rows[0]["ordinal"])
+
+    def trace_chat_messages(self, agent_id: str, message_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """Messages of the Agent's trace by identity, wherever they stand in it (a clear does not hide them)."""
+
+        return {message: value for (_, message), value in
+                self.trace_chat_messages_many([(agent_id, identity) for identity in message_ids]).items()}
+
+    def trace_chat_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
+        """Selected trace occurrences across holders, with payload projection shared by each batch."""
+        requested = list(dict.fromkeys((agent, str(message or '').strip()) for agent, message in requests if str(message or '').strip()))
+        if not requested:
+            return {}
+        found: dict[tuple[str, str], dict[str, Any]] = {}
+        with self.database.read() as connection:
+            traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in requested)))
+            pairs = [(agent, message, traces[agent]) for agent, message in requested if agent in traces]
+            for chunk in in_batches(pairs):
+                # Each message's newest shown position.
+                rows = connection.execute(
+                    f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{_POSITION_ROW} "
+                    "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
+                    "JOIN chat_message_positions position ON position.sequence_id=requested.sequence_id "
+                    "AND position.message_id=requested.message_id WHERE TRUE "
+                    f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION} "
+                    "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",
+                    tuple(list(column) for column in zip(*chunk)),
+                ).fetchall()
+                for row, message in zip(rows, self.messages_from_rows(rows)):
+                    found[(str(row['requested_owner']), str(message['message_id']))] = message
+        return found
+
+    def group_source_message(self, agent_id: str, message_id: str) -> dict[str, Any] | None:
+        """Read a consumed member for audit/requeue, never as a current Chat entry."""
+        return self.group_source_messages(agent_id, [message_id]).get(message_id)
+
+    def group_source_messages(self, agent_id: str, message_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return {message: value for (_, message), value in
+                self.group_source_messages_many([(agent_id, identity) for identity in message_ids]).items()}
+
+    def group_source_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
+        found = {}
+        wanted = list(dict.fromkeys(requests))
+        if not wanted:
+            return found
+        with self.database.read() as connection:
+            traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in wanted)))
+            for chunk in in_batches(wanted):
+                owners = {}
+                for agent, message in chunk:
+                    if agent in traces:
+                        owners.setdefault((traces[agent], message), []).append(agent)
+                rows = group_source_members_for_traces(connection, list(owners))
+                contents = message_contents(connection, [row['segment_id'] for row in rows])
+                for row in rows:
+                    for agent in owners.get((row['trace_sequence_id'], row['member_id']), []):
+                        found[(agent, row['member_id'])] = chat_payload(row['segment_id'], row['metadata_json'], contents[row['segment_id']])
+        return found
+
+    def message_groups(self, agent_id: str, message_ids: Sequence[str]) -> dict[str, str]:
+        """Recover the latest grouping in this trace, including consumed members."""
+        with self.database.read() as connection:
+            rows = group_source_members(connection, trace_id(connection, agent_id), message_ids)
+        return {str(row["member_id"]): str(row["group_id"]) for row in rows}

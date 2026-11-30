@@ -8,6 +8,7 @@ from dataclasses import replace
 import re
 from collections.abc import Mapping
 from management_common.principal.principal_core import actor_principal, validate_user_id
+from .runtime_ports import resource_facts
 from .requests import Request, RecordNotFound
 from .scheme.compiler import Slot
 
@@ -35,8 +36,7 @@ def targets(instruction, argument_sets):
     identifiers = list(dict.fromkeys(filter(None, (resource_id(instruction, args) for args in argument_sets))))
     if not identifiers:
         return {}
-    from management_portal.resources.providers.mailbox_todo import permission_users
-    return permission_users(identifiers)
+    return resource_facts().todo_owners(identifiers)
 
 
 def requests(instruction, arguments, caller, users, original):
@@ -47,11 +47,10 @@ def requests(instruction, arguments, caller, users, original):
         return original
     principal = actor_principal(caller)
     if creating:
-        from management_portal.resources.providers.mailbox_todo import creation_user
         fields = arguments.get("fields")
         if not isinstance(fields, Mapping):
             raise ValueError("Todo fields must be an object")
-        user = creation_user(caller, fields)
+        user = resource_facts().todo_creation_user(caller, fields)
     elif searching:
         user = validate_user_id(arguments.get("user_id"))
     else:

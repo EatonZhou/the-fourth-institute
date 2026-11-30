@@ -12,7 +12,7 @@ from management_common.database.time import iso_time
 from management_common.json_columns import json_value
 from management_common.portal.database import portal_database, _database_schema
 from management_common.portal.paths import path as portal_path
-from management_portal.execution.scheduler_usage import normalize_token_usage
+from management_portal.execution.scheduler.usage import normalize_token_usage
 from scripts.provider_usage_native import record_path
 from scripts.provider_usage_provenance import recover_native_sessions, recover_prompt_sessions, runtime_config_dirs
 
@@ -47,7 +47,7 @@ def existing_evidence(since, until, *, include_home=True):
         exists = c.execute('''SELECT 1 FROM information_schema.tables
             WHERE table_schema=%s AND table_name='executions' ''', (runtime_schema,)).fetchone()
         if exists:
-            from management_portal.execution.native_options import native_config_dir
+            from management_portal.execution.native.options import native_config_dir
             for r in c.execute(f'''SELECT DISTINCT p.provider,p.backend_route_id,p.backend_session_id,
                 r.request_json::jsonb #>> '{{runtime_options,runtime_root}}' AS runtime_root,
                 r.request_json::jsonb #>> '{{session,binding_id}}' AS binding_id
@@ -64,7 +64,7 @@ def existing_evidence(since, until, *, include_home=True):
             pending = {r['execution_id']: r for r in executions if r['provider'] == 'claude'
                        and not r.get('native_session_id') and (r.get('backend_session_id') or '').startswith('execution-')}
             if pending:
-                from management_portal.claude_message_identity import turn_prompt_uuid
+                from management_portal.execution.providers.claude_message_identity import turn_prompt_uuid
                 for r in c.execute(f'''SELECT execution_id,
                     request_json::jsonb #>> '{{runtime_options,session_key}}' AS session_key,
                     request_json::jsonb #>> '{{session,binding_id}}' AS binding_id
@@ -193,7 +193,7 @@ def local_manifest(accounts, since, until, evidence_reader=existing_evidence, ca
     for p in (state / 'kimi-code').rglob('wire.jsonl'):
         if p.parent.name == 'main':
             include('kimi', p, 'kimi', p.parents[2].name)
-    from management_portal.execution.native_session_compaction import dsh_session_path
+    from management_portal.execution.native.session_compaction import dsh_session_path
     dsh = state / 'dsh'
     for root in sorted(dsh.iterdir()) if dsh.is_dir() else []:
         if root.is_dir():

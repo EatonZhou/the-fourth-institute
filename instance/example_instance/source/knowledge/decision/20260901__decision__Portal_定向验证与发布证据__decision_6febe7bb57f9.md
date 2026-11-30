@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 27
+  number: 29
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T15:52:40Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_37dd0dcc31bf"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 4
 ai_generated: false
@@ -39,7 +39,7 @@ Portal 的开发持续并行进行，每次修改之后都运行全部测试既�
 
 - **受影响面**：一次修改可能影响的范围，包括修改的文件、负责这些文件的模块、被修改的共享协议、直接调用者和关键的用户操作路径。
 - **定向验证**：只运行能够发现本次修改回归的检查，例如语法检查、相关单元测试或单个可运行的测试用例。
-- **聚合门禁**：覆盖一整块受影响面的一组测试。当前可运行的本地聚合检查是与受影响模块对应的一批 pytest 文件；仓库没有浏览器聚合测试入口。
+- **聚合检查**：覆盖一整块受影响面的一组测试。当前可运行的本地聚合检查是与受影响模块对应的一批 pytest 文件；仓库没有浏览器聚合测试入口。
 - **全面回归**：由 WALL 的“全面回归与修复”入口单独组织，对工程中当前可运行的测试进行回归。不可用的执行方式与未验证的范围单独列出，不能计为通过。
 - **验证证据**：交付时列出的检查命令和结果、测试框架的运行 ID（`testrun_…`）、以及发布命令输出、激活 receipt 和 Release 分支的 commit。
 
@@ -51,9 +51,9 @@ Portal 的开发持续并行进行，每次修改之后都运行全部测试既�
 - **开发迭代中只运行直接相关的检查。** 每完成一小批修改，运行相关的语法检查、单元测试或单个可运行的用例。
 - **已经通过的检查在它覆盖的内容没有变化时直接复用。** 覆盖的源码、测试夹具、配置和依赖的协议都没有改变，同一任务内不再重复运行。
 - **自动化断言失败后优先复验受影响的断言。** 修复后先运行失败的自动化用例或受影响文件，稳定后运行一次对应聚合检查。TAU 根据真实产品问题选择用户行为复验，缺少材料不安排重跑。
-- **一个连贯的里程碑最多运行一次与受影响面匹配的后端聚合门禁。** 界面、视觉、性能和 Live 行为按本次改动选择必要的验证，并说明实际使用的方式与前提。验证只选择目录中实际可运行的入口。
+- **一个连贯的里程碑最多运行一次与受影响面匹配的后端聚合检查。** 界面、视觉、性能和 Live 行为按本次改动选择必要的验证，并说明实际使用的方式与前提。验证只选择目录中实际可运行的入口。
 <!-- wall: {"key": "e8142ca95411d058"} -->
-- **交付时说明验证的实际情况。** 列出运行过的检查、复用的有效结果和有意没有运行的门禁及原因，使验证范围可以复核。跳过的用例、预期失败、环境缺项和并行修改造成的失败分别说明，不合并成“全部通过”。
+- **交付时说明验证的实际情况。** 列出运行过的检查、复用的有效结果和有意没有运行的检查及原因，使验证范围可以复核。跳过的用例、预期失败、环境缺项和并行修改造成的失败分别说明，不合并成“全部通过”。
 
 Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 TAU 仅在人类明确要求或本次改动直接改变对应能力且有必要时执行，不因准备发布或刚发布而自动运行。对应浏览器 spec 仍存在且确需验证时，只运行相关文件一次，使用 `--workers=1`；验证范围按实际可运行的入口确定。可复用的既有有效证据直接复用。
 
@@ -83,7 +83,7 @@ Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 
 
 ### 发布与发布证据
 
-- **发布不自动运行测试，也不以测试结果为门槛。** 发布前的验证由实施者按本 Design 完成；`tfi_dev.py publish` 负责提交、快进 Release、推送和排队激活，激活任务负责重启与健康检查（见 `decision_08bb2d9141f9`）。命令的可选参数 `--check` 会在提交前于 Dev 工作树运行调用方给出的命令，命令失败则不发布。
+- **发布不自动运行测试，也不以测试结果为条件。** 发布前的验证由实施者按本 Design 完成；`tfi_dev.py publish` 负责提交、快进 Release、推送和排队激活，激活任务负责重启与健康检查（见 `decision_08bb2d9141f9`）。命令的可选参数 `--check` 会在提交前于 Dev 工作树运行调用方给出的命令，命令失败则不发布。
 - **发布后，实施者核对实际结果再报告。** 实施者检查发布命令输出中的 `ok`、`commit`、`changed_paths` 和 `push`，等待 `activation.receipt` 指向的 receipt 写出，确认其中 `ok` 为真、`health` 的 `dev`、`release`、`public` 三项都健康，并在 Release 中确认目标功能确实生效，然后向用户报告发布的 commit；失败时说明尚未生效的部分。
 - **Release 分支的 Git 历史说明哪些 commit 已经发布。** 命令输出包含本次 commit、相对上一个 Release 的实际变化路径和推送结果；激活 receipt `runtime/tfi-pair-publish-<id>-result.json` 记录本次重启的组件和三个入口的健康，激活单元 `tfi-pair-publish-<id>` 的日志记录逐个激活的组件，Release HEAD 变化时激活任务还在 PostgreSQL 中写入一条发布事实（见 `decision_99bb5dc0f96b`、`decision_4adcc1ff2f2c`）。交付者核对实际分支与健康；WALL 用 commit 是否为 Release HEAD 或祖先校验发布结果。测试工作台中的一次“通过”不能替代上线验证。
 - **全面回归独立于发布。** WALL 的“全面回归与修复”由固定的回归测试 Resident 执行，结果附测试运行 ID；它不自动触发发布，也不是发布的前提。回归中发现并修复的问题，按日常流程定向验证后各自发布。
@@ -92,9 +92,9 @@ Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 
 
 ### pytest 的运行环境
 
-测试配置 `tests/cases/conftest.py` 在导入任何业务模块之前设置运行环境：
+测试配置 `tests/conftest.py` 在导入任何业务模块之前设置隔离运行环境，适用于整个测试树：
 
-1. 通过 `tests/cases/postgres_test_database.py` 选择测试数据库。pytest 从不使用 Portal 自己的数据库服务器：
+1. 通过 `tests/core/management_common/postgres_test_database.py` 选择测试数据库。pytest 从不使用 Portal 自己的数据库服务器：
    - 设置了 `PORTAL_POSTGRES_TEST_DSN` 时使用它。它与 Portal 数据库位于同一台服务器时（socket 目录或主机、端口与 Shell 继承的 `PORTAL_DATABASE_URL`，或 Shell 选择的实例与本机实例登记中每个实例的 `secrets/postgres.env` 里的地址相同），拒绝运行。
    - 没有设置时，本次会话用 `PORTAL_TEST_POSTGRES_ROOT` 指定目录（默认 `~/.local/postgresql-16`）中的 PostgreSQL 16，在 `/tmp/tfi-portal-pytest-pg-*` 启动一个一次性数据库：只开 Unix socket，编码、排序规则和时区与 Portal 数据库一致，会话结束时停止并删除。被强行终止的会话留下的一次性数据库，由下一次 pytest 启动时清理。
    - 选定的地址写回 `PORTAL_DATABASE_URL` 和 `PORTAL_POSTGRES_TEST_DSN`，测试中启动的子进程使用同一个数据库。
@@ -126,7 +126,7 @@ JavaScript 工具安装与可选 TAU 浏览器运行时不是验证通过证据�
 
 ### 实现来源与入口定位
 
-验证责任由实施者承担。`scripts/tfi_dev.py#publish` 负责提交与发布，`scripts/tfi_development_runtime.py#apply_request` 负责激活、健康检查和 receipt，`scripts/portal_services.py#restart` 负责按组件重启；`management_portal/wall_backend.py` 通过 `scripts/portal_release.py#require_released_commit` 核对完整 commit 是否进入 Release 历史。这些是发布阶段及发布回执的实现定位，按 `decision_08bb2d9141f9` 管理，不代表发布工具自动运行测试或把测试结果作为发布门槛。
+验证责任由实施者承担。`scripts/tfi_dev.py#publish` 负责提交与发布，`scripts/tfi_development_runtime.py#apply_request` 负责激活、健康检查和 receipt，`scripts/portal_services.py#restart` 负责按组件重启；`management_portal/features/wall/backend.py` 通过 `scripts/portal_release.py#require_released_commit` 核对完整 commit 是否进入 Release 历史。这些是发布阶段及发布回执的实现定位，按 `decision_08bb2d9141f9` 管理，不代表发布工具自动运行测试或把测试结果作为发布条件。
 
 
 ## TAU 使用报告

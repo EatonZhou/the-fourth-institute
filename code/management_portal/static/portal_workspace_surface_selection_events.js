@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSelectionEvents ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSelectionEvents) return;
 
   // The events a Preview selection follows: pointer and key releases and
   // selections in its roots, presses outside them, and the toolbar's own
@@ -55,5 +54,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSelectionEvents = Object.freeze({ createSelectionEvents, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSelectionEvents, dependencies: DEPENDENCIES });
 })();

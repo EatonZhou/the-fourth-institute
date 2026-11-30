@@ -35,26 +35,26 @@ def reset_cards(payload, *, observed_at):
 
 def read_profile(account, accounts):
     if account.provider == 'kimi':
-        from management_portal.kimi_account_runtime import client_for_route
+        from management_portal.execution.providers.kimi_account_runtime import client_for_route
         # Startup may be collecting all accounts concurrently. Allow the
         # existing server's readiness probe the normal account-read budget.
         return kimi_profile(client_for_route(account.route_id, for_control=True, probe_timeout=15)._request('GET', 'oauth/userinfo'))
     if account.provider == 'codex':
-        from management_portal.codex_app_server_client import client_for_socket
+        from management_portal.execution.providers.codex_app_server_client import client_for_socket
         route = accounts.adapters['codex'].registry.get(account.route_id)
         result = client_for_socket(route.socket_path).request('account/read', {'refreshToken': False}, timeout=15)
         plan = (result.get('account') or {}).get('planType')
         return tier_sample({'id': plan, 'name': plan}, source='codex.account/read')
     if account.provider == 'claude':
-        from .account_login import login_command, login_environment
-        from .account_observation import login_status
+        from .accounts.login import login_command, login_environment
+        from .accounts.observation import login_status
         result = login_status(login_command('claude', status=True),
                               env=login_environment('claude', account.account_id))
         data = json.loads(result.stdout)
         return tier_sample({'id': data.get('planTier'), 'name': data.get('planTier') or data.get('subscriptionType')},
                            source='claude.auth/status')
     if account.provider == 'antigravity':
-        from management_portal.antigravity_accounts import read_subscription
+        from management_portal.execution.providers.antigravity_accounts import read_subscription
         return read_subscription(account.route_id)
     return tier_sample({}, source=account.provider)
 
@@ -62,8 +62,8 @@ def read_profile(account, accounts):
 def collect_profiles(accounts, *, store=None):
     """The daily runner owns native tier reads; Home only reads persisted facts."""
     import time
-    from .account_observation_store import AccountObservationStore
-    from .account_observation import ObservationLifetime
+    from .accounts.observation_store import AccountObservationStore
+    from .accounts.observation import ObservationLifetime
     store = store if store is not None else AccountObservationStore()
     results = []
     for account in accounts.accounts():

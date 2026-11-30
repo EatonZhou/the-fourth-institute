@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchCardMenus ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchCardMenus) return;
 
   // The menus of the cards in the side views: what a Resident, Lineage or member
   // card offers the user under their permissions, the controls bound on each
@@ -830,7 +830,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchCardMenus = Object.freeze({
+  return Object.freeze({
     createCardMenus, dependencies: DEPENDENCIES, residentMemberMenuKey, residentMemberMenuButton,
     favoriteSelectionForObject,
   });

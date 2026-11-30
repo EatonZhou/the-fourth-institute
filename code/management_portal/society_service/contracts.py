@@ -52,64 +52,64 @@ def _catalog(*groups: tuple[Operation, str]) -> dict[str, Operation]:
 # The sole operation inventory: no name heuristic or positional/payload scan.
 DOMAIN_OPERATIONS = {
     "resident": _catalog(
-        (Operation('write', 'resident', implementation='management_portal.society_service.resident_work_recovery'), """
+        (Operation('write', 'resident', implementation='management_portal.society_service.resident.work_recovery'), """
             prepare_provider_runtime_update
         """),
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_policy_facts', in_process=True), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.policy_facts', in_process=True), """
             is_resident_input_open is_resident_input_open_for_issuer
         """),
         # GetInputState may wait for Execution from a Society read worker.
         # Its authorization and association lookups cannot wait for another worker.
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_input_diagnostics', in_process=True), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.input_diagnostics', in_process=True), """
             resolve_input_execution
         """),
-        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident_directory_domain'), """
+        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.directory_domain'), """
             get_resident_session_projection
         """),
         # Explicit resource history is authorized by ResourceService and may
         # outlive both active membership and the Lineage itself. Its canonical
         # reads own their snapshot; never require a live mutation aggregate.
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_directory_domain'), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.directory_domain'), """
             get_resident_resource_projection
         """),
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_workspace_domain'), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.workspace_domain'), """
             resident_deletion_complete
         """),
-        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident_workspace_domain'), """
+        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.workspace_domain'), """
             resolve_resident_identity
         """),
-        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident_restart_domain'), """
+        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.restart_domain'), """
             get_resident_restart_options get_resident_runtime_route
         """),
-        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident_watchboard_domain'), """
+        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.watchboard_domain'), """
             get_resident_watchboard
         """),
-        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident_protocol'), """
+        (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.protocol'), """
             get_resident_conversation_snapshot get_resident_state get_resident_events get_resident_input_state
             get_resident_message get_resident_artifact
         """),
-        (Operation('read', 'resident', 'resident', 'resident_id', 'resident', implementation='management_portal.society_service.resident_protocol'), """
+        (Operation('read', 'resident', 'resident', 'resident_id', 'resident', implementation='management_portal.society_service.resident.protocol'), """
             get_resident
         """),
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_intake_domain'), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.intake_domain'), """
             get_account_resident_summary
         """),
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_directory_domain'), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.directory_domain'), """
             list_resident_forward_targets list_resident_conversation_activity
         """),
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_protocol'), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.protocol'), """
             get_resident_states get_resident_list_states
         """),
         (Operation('read', 'resident', implementation='management_portal.society_service.user_pending_questions'), """
             list_user_pending_requests
         """),
-        (Operation('read', 'resident', implementation='management_portal.society_service.resident_access'), """
+        (Operation('read', 'resident', implementation='management_portal.society_service.resident.access'), """
             filter_visible_resident_ids
         """),
-        (Operation('write', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident_protocol'), """
+        (Operation('write', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.protocol'), """
             cancel_resident_service_input
         """),
-        (Operation('write', 'resident', implementation='management_portal.society_service.resident_protocol'), """
+        (Operation('write', 'resident', implementation='management_portal.society_service.resident.protocol'), """
             ensure_family_reviewers
         """),
         # Resident discovery (resident_context): searches use the embedding
@@ -141,41 +141,41 @@ DOMAIN_OPERATIONS = {
         """),
     ),
     "lineage": _catalog(
-        (Operation("write", "lineage", implementation="management_portal.society_service.lineage_domain"),
+        (Operation("write", "lineage", implementation='management_portal.society_service.lineage.domain'),
          "register_provider_validation"),
         (Operation("write", "lineage", implementation='management_common.provider.validation_timeouts'),
          "set_validation_stage finish_validation"),
         (Operation('read', 'lineage', in_process=True, implementation='management_portal.society_service.isa.definition'), """
             describe_lineage_change_permissions
         """),
-        (Operation('read', 'lineage', implementation='management_portal.society_service.lineage_reads'), """
+        (Operation('read', 'lineage', implementation='management_portal.society_service.lineage.reads'), """
             get_family_resource_projection
         """),
-        (Operation('read', 'lineage', 'lineage', 'lineage_id', implementation='management_portal.society_service.lineage_state'), """
+        (Operation('read', 'lineage', 'lineage', 'lineage_id', implementation='management_portal.society_service.lineage.state'), """
             authorize_lineage_resident_principal
         """),
-        (Operation('read', 'lineage', 'lineage', 'lineage_id', implementation='management_portal.society_service.lineage_reads'), """
+        (Operation('read', 'lineage', 'lineage', 'lineage_id', implementation='management_portal.society_service.lineage.reads'), """
             get_lineage_resource_projection get_lineage_program_resource_projection
             get_lineage_node_metadata
         """),
-        (Operation('read', 'lineage', 'lineage', 'lineage_id', 'lineage_graph', implementation='management_portal.society_service.lineage_reads'), """
+        (Operation('read', 'lineage', 'lineage', 'lineage_id', 'lineage_graph', implementation='management_portal.society_service.lineage.reads'), """
             get_lineage
         """),
-        (Operation('read', 'lineage', 'lineage', 'lineage_id', 'message_counts', implementation='management_portal.society_service.lineage_reads'), """
+        (Operation('read', 'lineage', 'lineage', 'lineage_id', 'message_counts', implementation='management_portal.society_service.lineage.reads'), """
             get_node_message_counts
         """),
-        (Operation('read', 'lineage', implementation='management_portal.society_service.lineage_reads'), """
+        (Operation('read', 'lineage', implementation='management_portal.society_service.lineage.reads'), """
             get_lineage_monitor_definitions list_lineages list_lineage_human_notifications list_resident_discovery_catalog
             list_removed_discovery_residents
         """),
-        (Operation('read', 'lineage', implementation='management_portal.society_service.lineage_domain'), """
+        (Operation('read', 'lineage', implementation='management_portal.society_service.lineage.domain'), """
             list_principal_hierarchy
         """),
-        (Operation('write', 'resident', 'lineage', 'lineage_id', implementation='management_portal.society_service.lineage_resident_nodes'), """
+        (Operation('write', 'resident', 'lineage', 'lineage_id', implementation='management_portal.society_service.lineage.resident_nodes'), """
             create_lineage_resident
         """),
         # Creates (and, with a deleted account, deletes) the User's personal Lineage; its domain serializes per User.
-        (Operation('write', 'lineage', implementation='management_portal.society_service.lineage_domain'), """
+        (Operation('write', 'lineage', implementation='management_portal.society_service.lineage.domain'), """
             ensure_personal_ama delete_personal_ama ensure_personal_assistant provision_project_principal retry_lineage_projections
         """),
     ),

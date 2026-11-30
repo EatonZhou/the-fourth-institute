@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceConversation) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceConversation ??= (() => {
   // A Resident's conversation as the Chat shows it: protocol messages as Chat
   // messages, infos folded into the request they came with, a Family facade's
   // request progress, and the Chat contract built from the snapshot.
@@ -366,7 +365,7 @@
     });
   }
 
-  window.PortalChatWorkspaceConversation = Object.freeze({
+  return Object.freeze({
     createConversation, dependencies: DEPENDENCIES, turnArtifactDisplay, FAMILY_REQUEST_ACTIONS,
     noticeQueueCleared,
   });

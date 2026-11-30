@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesRender ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesRender) return;
+
 
   // Drawing the page: the scheme list, the editor with its tabs and
   // actions, and redrawing only the status while the user types.
@@ -148,5 +149,5 @@
     };
   }
 
-  window.PortalPermissionSchemesRender = Object.freeze({ createRender, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRender, dependencies: DEPENDENCIES });
 })();

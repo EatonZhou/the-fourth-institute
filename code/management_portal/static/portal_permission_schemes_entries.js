@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesEntries ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesEntries) return;
+
 
   // The entry rules view: one card per entry rule, read-only or with its
   // controls, and the palette of nodes to drag into its cells.
@@ -96,5 +97,5 @@
     };
   }
 
-  window.PortalPermissionSchemesEntries = Object.freeze({ createEntries, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEntries, dependencies: DEPENDENCIES });
 })();

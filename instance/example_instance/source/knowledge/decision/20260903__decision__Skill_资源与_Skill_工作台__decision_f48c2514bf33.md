@@ -4,35 +4,35 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 20
+  number: 21
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T10:03:26Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/skill_board_lan/skill_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_knowledge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_index_knowledge.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/schema.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_board.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_catalog.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/resource_catalog.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_renderers.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_skill_files.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_skill_deletion.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_portal_routes.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_renderers.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_skill_files.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_skill_deletion.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resource_portal_routes.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_portal_access_control.py
   related:
   - decision_eb066fbea4ed
   - decision_58db6282c244
@@ -122,9 +122,9 @@ Portal 不提供登记新 Skill 的入口，Skill 资源类型也不接受 `Regi
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| Skill 页面 | `management_portal/resource_catalog.html`、`static/resource_catalog.js` | 筛选、分组卡片、语义搜索结果和详情入口 |
+| Skill 页面 | `management_portal/web/templates/resource_catalog.html`、`static/resource_catalog.js` | 筛选、分组卡片、语义搜索结果和详情入口 |
 | 详情界面 | `knowledge_board_lan/knowledge_board.html`（嵌入模式）与 `static/knowledge_board_detail*.js` | 文件树、预览、编辑、Chat 和删除确认 |
-| 资源索引 | `management_portal/resource_index_knowledge.py`（`SkillPackageAdapter`） | 汇总可见 Skill 的标题、摘要、Project、修改时间和属性 |
+| 资源索引 | `management_portal/resources/resource_index_knowledge.py`（`SkillPackageAdapter`） | 汇总可见 Skill 的标题、摘要、Project、修改时间和属性 |
 | ResourceService | `management_portal/resources/` | 解析 Skill ID、检查当前用户能否访问，把操作交给 Skill 后端 |
 | Skill 后端 | `skill_board_lan/skill_backend.py` | 扫描四个来源、确定主说明、限制包内路径、保存文本、按《目录与路径协议》（decision_4aa13bc21e8e）处理包删除 |
 

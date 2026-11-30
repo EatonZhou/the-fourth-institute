@@ -1,4 +1,5 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatDisplayActions ??= (() => {
   "use strict";
   // Message meaning is shared by every Resident chat host. Only Home decides
   // whether a new response may automatically replace its selected preview.
@@ -36,5 +37,5 @@
     }
     return {render, open, clear: () => actions.clear()};
   }
-  window.PortalChatDisplayActions = Object.freeze({create});
+  return Object.freeze({create});
 })();

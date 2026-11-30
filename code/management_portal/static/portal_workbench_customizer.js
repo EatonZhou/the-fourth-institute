@@ -1,7 +1,9 @@
-(function (global) {
-  "use strict";
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalWorkbenchStorage = window.PortalWorkbenchStorage;
 
-  if (global.PortalWorkbenchCustomizer) return;
+window.PortalWorkbenchCustomizer ??= (function (global) {
+  "use strict";
 
   // The layout menu (Panel toggles, presets, saved workspaces, new editors,
   // reset) with opening and closing it, and the rail of hidden Panels.
@@ -28,7 +30,7 @@
       else if (menu.hidden) openMenu();
       else closeMenu();
     });
-    const accountLayouts = options.store ? null : global.PortalWorkbenchStorage.createSavedLayouts({
+    const accountLayouts = options.store ? null : PortalWorkbenchStorage.createSavedLayouts({
       id, savedWorkspaces, shellState, persist, clone,
     });
     let savedBusy = false;
@@ -239,5 +241,6 @@
     };
   }
 
-  global.PortalWorkbenchCustomizer = Object.freeze({ createCustomizer, dependencies: DEPENDENCIES });
+  return Object.freeze({ createCustomizer, dependencies: DEPENDENCIES });
 })(window);
+})();

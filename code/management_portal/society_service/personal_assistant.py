@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import family_review_effects
+from .family import review_effects as family_review_effects
 
 TITLE = "Ask Me Anything | My Lineage"
 NAMESPACE = "lineage-workbench.personal-assistant"
@@ -68,14 +68,14 @@ def instructions(record: Mapping[str, Any]) -> str:
     if not family.get("personal_ama_id"):
         return ""
     if family.get("role") == "steward":
-        from . import family_storage
+        from .family import storage as family_storage
         from .state_store import get_lineage_data_store
         with get_lineage_data_store().database.read_current() as connection:
             roles = family_storage.roles_of(connection, family["family_id"])
         return steward_rules({**family, "facade": roles["facade"][0]}, family["family_id"])
     if family.get("role") != "member":
         return ""
-    from . import family_storage
+    from .family import storage as family_storage
     from .state_store import get_lineage_data_store
     with get_lineage_data_store().database.read_current() as connection:
         roles = family_storage.roles_of(connection, family["family_id"])

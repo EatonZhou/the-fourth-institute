@@ -1,5 +1,10 @@
-(() => {
-  'use strict';
+import { default as PortalTemplateStore } from "/static/template_store.mjs";
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
+import { LineageTemplateWorkshopDraft } from "/static/lineage_template_workshop_draft.js";
+import { LineageTemplates } from "/static/lineage_templates.js";
+import { TemplateWorkshopSurface } from "/static/template_workshop_surface.js";
+
+export const LineageTemplateWorkshop = (() => {
   const t = text => window.PortalI18n.t(text);
   const esc = text => window.PortalUIPrimitives.escapeHtml(String(text ?? ''));
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -11,7 +16,7 @@
     const canvas = element('workshopCanvas');
     const palette = element('workshopTools');
     const shelf = element('workshopShelf');
-    const surface = window.TemplateWorkshopSurface.mount({root});
+    const surface = TemplateWorkshopSurface.mount({root});
     const sessionId = window.PortalUIPrimitives.randomUUID();
     let runtime = null, templates = null, base = '', previewItem = null;
     let removed = false;
@@ -20,7 +25,7 @@
     let selection = null;
     let dutyOrigin = null;
     let restoring = false, initialization = 'reset';
-    const history = window.LineageTemplateWorkshopDraft.history(state => {
+    const history = LineageTemplateWorkshopDraft.history(state => {
       root.querySelectorAll('[data-workshop-history]').forEach(button => {button.disabled = !state[button.dataset.workshopHistory] || !!runtime?.view.working;});
     });
     function openTemplate(id, origin = null) {
@@ -113,6 +118,7 @@
       return result.template;
     }
     const editorHost = {
+      draftCodec: LineageTemplateWorkshopDraft,
       create(source) {
         runtime = null;
         const previous = form;
@@ -132,7 +138,7 @@
           <footer aria-label="${esc(t('模板操作'))}"></footer></header><main class="workshopEditorContent"></main>`;
         const cleanups = [], view = {
           root: form, form, content: form.querySelector('main'), footer: form.querySelector('footer'), cleanups,
-          workshop: true, graphViews, error, onChange: changed, save, openTemplate,
+          workshop: true, draftCodec: LineageTemplateWorkshopDraft, graphViews, error, onChange: changed, save, openTemplate,
           deleted() { removed = true; onDeleted?.(); },
           close() { cleanups.forEach(cleanup => cleanup()); form.replaceChildren(); },
           async busy(work) {
@@ -172,7 +178,7 @@
           if(previewItem.kind==='role')form.querySelector('[data-action="copy"]')?.setAttribute('hidden','');
           const install = document.createElement('button'); install.type = 'button'; install.className = 'portalButton'; install.textContent = t('安装'); install.dataset.workshopInstall = '';
           install.onclick = () => void runtime.view.busy(async () => {
-            const saved = await window.PortalTemplateStore.installItem(previewItem,{request:execute});
+            const saved = await PortalTemplateStore.installItem(previewItem,{request:execute});
             if (saved) { previewItem = null; storeId = ''; templateId = saved.template_id; runtime.edit(saved); onSaved?.(saved); }
           });
           runtime.view.footer.append(install);
@@ -181,7 +187,7 @@
           publish.textContent = t(runtime.draft.published_store?.active ? '发布新版本' : '发布到商店');
           publish.onclick = () => void runtime.view.busy(async () => {
             if (dirty()) { error(t('请先 Save 保存当前模板')); return; }
-            const saved = await window.PortalTemplateStore.publish(runtime.draft,{request:execute});
+            const saved = await PortalTemplateStore.publish(runtime.draft,{request:execute});
             if (saved) runtime.edit(saved);
           });
           runtime.view.footer.append(publish);
@@ -189,8 +195,8 @@
         changed();
       },
     };
-    const authoringItems = window.LineageTemplateGraph.authoringItems({includeResident:true});
-    const tools = window.LineageTemplateGraph.mountTools({root:palette,items:authoringItems,onInsert:(id,from)=>{
+    const authoringItems = LineageTemplateGraph.authoringItems({includeResident:true});
+    const tools = LineageTemplateGraph.mountTools({root:palette,items:authoringItems,onInsert:(id,from)=>{
       if (!runtime.editorState.graph) {error(t('请切换到图视图后插入')); return;}
       void insertTemplate(id,{kind:'canvas',...runtime.editorState.graph.insertionPosition()},from).catch(error);
     }});
@@ -203,10 +209,10 @@
         if (!['new','target'].includes(from)) return;
         source.body.roles[0] = {key:from,from,...(from==='new'?{settings:{}}:{})};
       }
-      const key = window.LineageTemplateWorkshopDraft.appendTemplate(runtime.draft, source, target);
+      const key = LineageTemplateWorkshopDraft.appendTemplate(runtime.draft, source, target);
       runtime.renderParameters(); runtime.editorState.graph.select(key); runtime.schedulePreview();
     }
-    templates = window.LineageTemplates.mount({
+    templates = LineageTemplates.mount({
       shelf, canvas, request: execute, getContext: () => ({lineage_id: lineageId}),
       editorHost, toast: (message, tone) => { if (tone === 'error') error(message); },
       toolboxItems:authoringItems,palette,isComposition:true,iconOnly:true,
@@ -235,7 +241,7 @@
           origin.savedId=newId;
           const saveReference=async (template,fields,forceCopy=false)=>{
             const body={...template.body,...fields};
-            const payload=window.LineageTemplateWorkshopDraft.payload({...template,body});
+            const payload=LineageTemplateWorkshopDraft.payload({...template,body});
             const own=!forceCopy&&!template.builtin_key&&template.created_by===window.PortalIdentity.username();
             const args=own?{template_id:template.template_id,template:payload}:{template:payload};
             await execute(own?'GetTemplateUpdatePreview':'GetTemplateCreatePreview',args);
@@ -257,7 +263,7 @@
       }
       if (event.target.closest('[data-workshop-info]')) runtime.view.openInfo();
       if (event.target.closest('[data-workshop-store]')) {
-        window.PortalTemplateStore.open({request:execute,lineageId,onOpenWorkshop:resource => onOpenWorkshop?.(resource)});
+        PortalTemplateStore.open({request:execute,lineageId,onOpenWorkshop:resource => onOpenWorkshop?.(resource)});
       }
       const action = event.target.closest('[data-workshop-history]')?.dataset.workshopHistory;
       if (action && !runtime.view.working) {
@@ -278,7 +284,7 @@
       viewState: () => clone(graphViews),
       save: () => runtime.view.busy(() => save(runtime.readDraft())), template: () => runtime?.draft,
       async acceptDraft(value) {
-        const payload = window.LineageTemplateWorkshopDraft.payload({...runtime.draft,...value});
+        const payload = LineageTemplateWorkshopDraft.payload({...runtime.draft,...value});
         await execute('GetTemplateCreatePreview', {template:payload});
         if (dirty() && !await window.PortalUI.confirm({title:t('助手草稿已就绪'), message:t('画布有未保存的修改，是否使用助手版本？'), confirmLabel:t('使用助手版本'), cancelLabel:t('保留我的版本')})) return false;
         if (payload.kind !== runtime.draft.kind) throw new Error(t('模板 kind 不可修改；请另存为副本'));
@@ -300,5 +306,5 @@
     };
     return controller;
   }
-  window.LineageTemplateWorkshop = Object.freeze({mount});
+  return Object.freeze({mount});
 })();

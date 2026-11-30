@@ -56,7 +56,7 @@ def _candidate(operation, arguments):
             resolution['resource_dependencies'] = dependencies
         return {**resolution.pop('catalog'), 'resolution': resolution}
     if operation == 'release_targets':
-        from management_common.distribution_targets import target_catalog, resolve_targets
+        from management_common.distribution.targets import target_catalog, resolve_targets
         return {**target_catalog(), 'resolution': resolve_targets(arguments.get('snapshot') or {}, arguments.get('features') or [])}
     if operation == "directories":
         return directories(arguments)
@@ -88,15 +88,9 @@ def _candidate(operation, arguments):
                 raise KeyError("Release candidate not found")
             return {"project" if operation == "GetProject" else "resource": record, "readable": True}
         if operation == "ListResourceTypes":
-            root = Path(__file__).resolve().parents[2] / "config/resource-types"
-            # Source checkout, not a guessed external registry.
-            types = []
-            for path in sorted(root.glob("*.json")):
-                if path.name.startswith("_"):
-                    continue
-                declaration = json.loads(path.read_text())
-                types.append({**declaration, "type": declaration.get("type", path.stem)})
-            return {"types": types}
+            from management_common.resource.identity import get_resource_type_registry
+
+            return {"types": list(get_resource_type_registry().declarations.values())}
         if operation == "GetLineage":
             from management_portal.society_service.state_store import get_lineage_data_store
             from .features import SYSTEM
@@ -119,9 +113,9 @@ def _candidate(operation, arguments):
             if not record:
                 raise KeyError("Release content not found")
             if record["resource_type"] == "workbench" and not separator:
-                from management_portal.workbench_projections.store import Store
+                from management_portal.workbench.store import Store
                 # Read the authoritative version without Store.get's unrelated Workbench ACL.
-                from management_portal.workbench_projections import tables
+                from management_portal.workbench import tables
                 with Store().connect() as connection:
                     row = connection.execute("SELECT * FROM apps WHERE id=%s", (identity,)).fetchone()
                     if not row:

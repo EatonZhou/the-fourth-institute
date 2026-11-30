@@ -115,10 +115,10 @@ authorization, or application storage lifecycle.
 
 ## Validation
 
-`tests/cases/test_local_file_read.py` provides direct unittest coverage without
+`tests/core/execution/test_local_file_read.py` provides direct unittest coverage without
 models, services or a database. In an isolated checkout, unset the inherited
 live `PORTAL_INSTANCE_ROOT` first, then select a disposable fixture manifest
-pointing at this checkout via `tests.cases.instance_test_support.write_instance`.
+pointing at this checkout via `tests.support.instance_test_support.write_instance`.
 Assert the imported provider_catalog file is from this checkout: production
 instance manifests otherwise intentionally redirect shared package imports.
 The accompanying delivery includes a repeatable isolated runner.

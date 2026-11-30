@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchPreviewLinks ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewLinks) return;
 
   // Where a link points: a file next to the open document or in one of the
   // Resident's roots; opening local files, Workspaces and resources in the
@@ -239,5 +239,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewLinks = Object.freeze({ createPreviewLinks, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewLinks, dependencies: DEPENDENCIES });
 })();

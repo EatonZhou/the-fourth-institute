@@ -82,7 +82,7 @@ class SocietyServiceClient:
         elif code == "instruction.conflict" and details.get("conflict") is True:
             error = LineageConflictError(message, resource=str(details.get("resource") or "lineage"))
         elif code == "service_invocation.conflict":
-            from management_portal.service_invocation_contract import ServiceInvocationConflict
+            from management_portal.runtime.service_invocation_contract import ServiceInvocationConflict
             error = ServiceInvocationConflict(message)
         elif code == "lineage.busy":
             error = SocietyServiceBusy(message)

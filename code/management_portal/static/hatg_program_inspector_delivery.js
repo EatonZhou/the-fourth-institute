@@ -1,8 +1,6 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorDelivery) return;
-
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+import { default as PortalLineageInvocationInspector } from "/static/lineage_invocation_inspector.mjs";
+export const PortalHatgProgramInspectorDelivery = (() => {
   // A Route wire's delivery: its invoke arguments per target kind, the
   // argument editor that follows a changed target, the message budget and
   // its reset, and the queue of deliveries waiting on the wire.
@@ -34,7 +32,7 @@
     }
 
     function programInvokeProfileKey(targetId) {
-      return window.PortalLineageElementFields.invokeProfileKey(displayProgramComponentById(targetId)?.kind);
+      return PortalLineageElementFields.invokeProfileKey(displayProgramComponentById(targetId)?.kind);
     }
 
     function programInvokeArguments(wire, targetId = wire?.target) {
@@ -60,7 +58,7 @@
       const targetKind = target?.kind === "effect"
         ? "effect"
         : programInvokeProfileKey(targetId);
-      return window.PortalLineageInvocationInspector.mappingEditorHtml({
+      return PortalLineageInvocationInspector.mappingEditorHtml({
         profileKey,
         mapping: mappings,
         wireKind: wire.type,
@@ -93,7 +91,7 @@
         <div data-delivery-queue-list>${pendingCount ? window.PortalI18n.t("正在加载等待条目…") : window.PortalI18n.t("暂无等待条目")}</div>
         <small data-delivery-queue-status role="status"></small>
       </section>`;
-      return window.PortalLineageElementFields.deliveryFieldsHtml(wire, readonly, {
+      return PortalLineageElementFields.deliveryFieldsHtml(wire, readonly, {
         extraHtml: budgetHtml + backlogHtml,
         messageDelivery,
         effectTarget: programInvokeProfileKey(wire.target) === "effect",
@@ -117,7 +115,7 @@
       const slot = form?.querySelector("[data-delivery-mapping-slot]");
       if (!slot) return { errors: [] };
       const editorState = programInvokeEditorState(form, wire);
-      const current = window.PortalLineageInvocationInspector.readMapping(slot);
+      const current = PortalLineageInvocationInspector.readMapping(slot);
       if (current.errors.length) return current;
       editorState.profiles[editorState.profileKey] = {
         arguments: current.mapping,
@@ -139,7 +137,7 @@
         targetId,
         nextMapping,
       );
-      window.PortalLineageInvocationInspector.bindMappingEditor(slot);
+      PortalLineageInvocationInspector.bindMappingEditor(slot);
       return { mapping: nextMapping, errors: [] };
     }
 
@@ -170,7 +168,7 @@
         }
       });
       bindPendingDeliveryQueue(panel, wire, readonly);
-      window.PortalLineageInvocationInspector.bindMappingEditor(form);
+      PortalLineageInvocationInspector.bindMappingEditor(form);
       const targetInput = form.querySelector('[name="target_endpoint_id"]');
       const switchToEnteredTarget = (event, reportMappingErrors = false) => {
         const nextTargetId = canonicalProgramEndpointId(event.currentTarget.value);
@@ -293,5 +291,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorDelivery = Object.freeze({ createDelivery, dependencies: DEPENDENCIES });
+  return Object.freeze({ createDelivery, dependencies: DEPENDENCIES });
 })();

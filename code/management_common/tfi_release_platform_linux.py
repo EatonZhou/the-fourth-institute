@@ -53,7 +53,7 @@ def manifest_unit_text(instance, component):
     # would change the security contract and belong to a separately approved
     # system unit operated by the host administrator.
     code = instance.service_code(component)
-    arguments = [str(runtime_python(code)), '-m', 'management_portal.service_runtime',
+    arguments = [str(runtime_python(code)), '-m', 'management_portal.execution.shared.service_runtime',
                  '--component', component]
     exec_start = " ".join(json.dumps(x, ensure_ascii=False).replace('%', '%%').replace('$', '$$') for x in arguments)
     from management_common.instance_service_definitions import dependencies

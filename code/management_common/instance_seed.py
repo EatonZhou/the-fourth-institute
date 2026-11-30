@@ -97,7 +97,7 @@ def read_source(repo):
 
 def build(repo, destination, *, include_examples=True):
     """Validate all inputs before replacing only the caller's generated output."""
-    from .distribution_targets import resolve_targets
+    from .distribution.targets import resolve_targets
     source, fixture, source_digest = read_source(repo)
     destination = Path(destination)
     if (source.resolve().is_relative_to(destination.resolve())

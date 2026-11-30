@@ -4,35 +4,35 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T10:03:25Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_knowledge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_knowledge.py
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_board.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/knowledge_item_chat_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/knowledge_archive_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_views.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/knowledge_item_chat_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/knowledge_archive_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_views.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_runtime.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_surface.js
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/locking.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/knowledge.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_backend_entry_roots.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_http_workflow.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_resource_provider.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_versioning.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_knowledge_backend_entry_roots.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_knowledge_http_workflow.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_knowledge_resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_knowledge_versioning.py
   related:
   - decision_ad3e21094f14
   - decision_61e50306cc79

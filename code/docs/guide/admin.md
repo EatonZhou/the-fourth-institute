@@ -204,7 +204,7 @@ Portal 管理员永远可以开关权限系统（“执行设置”中的权限�
 ### 令牌
 
 - **用户的个人访问令牌**（以 `dbu_` 开头）：只有本人能逐个撤销（`RevokeUserAccessToken`）。管理员需要强制作废时，对该用户“撤销会话”或停用账号，会撤销他的全部令牌。
-- **Resident 的令牌**：由 Portal 为 Resident 自动维护。需要停用或轮换某个 Resident 的令牌时，在主机上使用 `python -m management_portal.manage_agent_tokens`，见 `decision_ab9880dc4c9d`。
+- **Resident 的令牌**：由 Portal 为 Resident 自动维护。需要停用或轮换某个 Resident 的令牌时，在主机上使用 `python -m management_portal.identity.manage_agent_tokens`，见 `decision_ab9880dc4c9d`。
 
 ### 备份
 
@@ -250,7 +250,7 @@ Portal 不是单个程序。下表列出各部分的用途，以及仓库中描�
 | NATS | 服务之间的变化通知，页面据此实时刷新 | `scripts/tfi_release_install.py`（`nats` 组件） |
 | Portal Web | 网页与 HTTP 接口，包括 `/api/instructions/execute` | `scripts/tfi_release_install.py`（`web` 组件）、`scripts/tfi_development_runtime.py`（`dev-web`） |
 | ResourceService、SocietyService、ExecutionService、ExecutionWorker | 资源与权限、Lineage 与 Resident、模型调用的排队与执行 | `scripts/tfi_release_install.py`（`resource`、`society`、`execution`、`worker` 组件） |
-| Portal Router | 按用户把请求转给 Dev 或 Release 部署 | `management_portal/portal_deployment_router.py`（`gateway` 组件）、`management_portal/portal_deployment_registry.py` |
+| Portal Router | 按用户把请求转给 Dev 或 Release 部署 | `management_portal/runtime/portal_deployment_router.py`（`gateway` 组件）、`management_portal/runtime/portal_deployment_registry.py` |
 | Provider 后端 | 实际运行 Resident 的 AI 编程工具，例如 Codex App Server、Claude Code、Kimi Code | `scripts/portal_service_units.py`、`systemd/portal-claude-code.*`、`systemd/portal-kimi-code-config.toml`、`decision_ab9880dc4c9d` |
 
 Python 依赖见仓库根目录的 `requirements*.txt`；按档安装和检查入口见 `decision_ab9880dc4c9d`。所有服务从同一个环境文件读取 `PORTAL_DATABASE_URL`。Portal 有 Dev 和 Release 两个部署：Dev 直接运行工作目录中的代码，用于开发和验证；Release 是发布后的稳定版本，供日常使用。两者共用数据库和后台服务，见 `decision_ab9880dc4c9d`。

@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchPreviewChatLinks ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewChatLinks) return;
 
   // Links in Chat messages and Markdown previews: opening them in the
   // Preview, the Preview host other panels open documents through, and the
@@ -209,5 +209,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewChatLinks = Object.freeze({ createPreviewChatLinks, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewChatLinks, dependencies: DEPENDENCIES });
 })();

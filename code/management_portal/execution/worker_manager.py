@@ -18,7 +18,7 @@ from .transport import ExecutionServiceClient
 
 from management_common.instance.manifest import load
 from management_common import loaded_modules; from management_common.process import runtime as process_runtime
-from management_portal.shared_state import atomic_replace_json
+from management_portal.runtime.shared_state import atomic_replace_json
 
 
 HANDOVER_RPC_TIMEOUT_SECONDS = 2.0

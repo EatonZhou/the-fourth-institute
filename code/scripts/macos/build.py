@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO), str(REPO / "code")]
 from prepare_install import digest
 from management_common import host_instances
-from management_common.distribution_targets import identify_host
+from management_common.distribution.targets import identify_host
 from scripts.desktop_package import stage_sources, bundle_native_dependencies, verify_prepared_payload
 from scripts.macos.python_dependencies import bundle as bundle_python_dependencies, cache_directory
 from scripts.macos.native_smoke import INSTANCE, InstalledSession, registered_instance, verify_background
@@ -183,7 +183,7 @@ def update_smoke(argv, destination, instance_root):
     A distinct receipt simulates an older compatible package; the update only
     replaces code and restarts, so the database row must survive unchanged.
     """
-    probe = '\nimport os, pathlib, sys\nplatform, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\nsys.path.insert(0, str(platform / "code"))\nfrom management_common.instance.manifest import load\nfrom management_portal.service_runtime import clean_environment\nimport psycopg\nwith psycopg.connect(clean_environment(load(root))["PORTAL_DATABASE_URL"]) as db:\n    if sys.argv[3] == "create":\n        db.execute("CREATE TABLE public.tfi_desktop_update_probe (value text)")\n        db.execute("INSERT INTO public.tfi_desktop_update_probe VALUES (\'local data survives\')")\n    else:\n        assert db.execute("SELECT value FROM public.tfi_desktop_update_probe").fetchall() == [("local data survives",)]\n'
+    probe = '\nimport os, pathlib, sys\nplatform, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\nsys.path.insert(0, str(platform / "code"))\nfrom management_common.instance.manifest import load\nfrom management_portal.execution.shared.service_runtime import clean_environment\nimport psycopg\nwith psycopg.connect(clean_environment(load(root))["PORTAL_DATABASE_URL"]) as db:\n    if sys.argv[3] == "create":\n        db.execute("CREATE TABLE public.tfi_desktop_update_probe (value text)")\n        db.execute("INSERT INTO public.tfi_desktop_update_probe VALUES (\'local data survives\')")\n    else:\n        assert db.execute("SELECT value FROM public.tfi_desktop_update_probe").fetchall() == [("local data survives",)]\n'
     python = destination / "dependencies/python/bin/python3"
     command([python, "-c", probe, destination, instance_root, "create"])
     marker = destination / "macos-package.json"
@@ -302,7 +302,7 @@ assert cbor2.loads(cbor2.dumps({'offline': True})) == {'offline': True}
     seal_app(contents.parent)
     command([executables / "TheFourthInstitute", "--help"])
     # Drive a real Tk loop through a failed copy and retry before real installs.
-    command([python, repo / "code/tests/cases/test_macos_desktop.py",
+    command([python, repo / 'code/tests/core/management_common/test_macos_desktop.py',
              "MacDesktopGUI", "MacAppSignature"],
             cwd=payload / "code", env={**env, "PYTHONPATH": str(payload / "code")}, timeout=180)
     # Exercise real user paths, including Unicode and addresses exceeding

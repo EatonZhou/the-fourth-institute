@@ -8,17 +8,13 @@ from contextlib import AbstractContextManager
 from typing import Any
 
 from management_common.portal.database import portal_database
-from . import trigger_path_storage, family_storage, resident_storage, program_work_storage, domain_work_storage, relation_work_storage, resident_execution_storage
-from . import resident_delivery_storage, resident_prepared_input_storage
+from .graph import path_storage as trigger_path_storage; from .family import storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
+from .resident import delivery_storage as resident_delivery_storage, prepared_input_storage as resident_prepared_input_storage
 from . import blackboard_storage, workspace_dependencies
-from . import graph_storage, definition_collections, lineage_metadata_storage, duty_storage
-from . import wire_delivery_storage
-from . import (
-    lineage_data_definitions, lineage_data_effect_cleanup, lineage_data_executions, lineage_data_mailbox,
-    lineage_data_notifications, lineage_data_project_graphs, lineage_data_projection_outbox, lineage_data_residents,
-    lineage_data_runtime,
-)
-from management_portal import application_targets
+from .graph import graph_storage, duty_storage; from . import definition_collections; from .lineage import metadata_storage as lineage_metadata_storage
+from .graph import delivery_storage as wire_delivery_storage
+from .lineage import data_definitions as lineage_data_definitions, data_effect_cleanup as lineage_data_effect_cleanup, data_executions as lineage_data_executions, data_mailbox as lineage_data_mailbox, data_notifications as lineage_data_notifications, data_project_graphs as lineage_data_project_graphs, data_projection_outbox as lineage_data_projection_outbox, data_residents as lineage_data_residents, data_runtime as lineage_data_runtime
+from management_portal.tools import application_targets
 from .runtime_read_models import create_runtime_read_models
 
 
@@ -198,7 +194,7 @@ def create_lineage_data_schema(connection: Any) -> None:
         """
     )
     _create_resident_lifecycle_schema(connection)
-    from .resident_workspace_storage import create_workspace_deletion_binding
+    from .resident.workspace_storage import create_workspace_deletion_binding
     create_workspace_deletion_binding(connection)
     trigger_path_storage.create_schema(connection)
     for statement in MAILBOX_DDL:

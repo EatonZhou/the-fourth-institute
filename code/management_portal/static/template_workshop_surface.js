@@ -1,5 +1,6 @@
-(() => {
-  'use strict';
+import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
+
+export const TemplateWorkshopSurface = (() => {
   // Only component presentation: the existing Chat controller owns its session.
   function mount({root}) {
     const dock = root.querySelector('[data-workshop-dock]'), icon = root.querySelector('[data-workshop-assistant]');
@@ -22,7 +23,7 @@
     }
     function show() {panel.hidden = false;icon.setAttribute('aria-expanded','true');place();}
     function hide() {panel.hidden = true;icon.setAttribute('aria-expanded','false');}
-    const hover = window.PortalHatgPanelBindings.bindHoverPanel({trigger:icon,panel,open:show,close:()=>{if(!interactions.size)hide();},isOpen:()=>!panel.hidden,
+    const hover = PortalHatgPanelBindings.bindHoverPanel({trigger:icon,panel,open:show,close:()=>{if(!interactions.size)hide();},isOpen:()=>!panel.hidden,
       keepOpen:()=>panel.contains(document.activeElement) || interactions.size > 0});
     listen(root,'workshop:assistant-interaction',event=>{
       const {open,source}=event.detail;
@@ -45,5 +46,5 @@
     content.observe(root,{childList:true,subtree:true});syncRegion();
     return {show,hide,destroy(){disposed=true;hover.destroy();content.disconnect();observer.disconnect();abort.abort();}};
   }
-  window.TemplateWorkshopSurface = Object.freeze({mount});
+  return Object.freeze({mount});
 })();

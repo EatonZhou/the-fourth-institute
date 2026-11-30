@@ -122,7 +122,7 @@ TAU 原生执行器使用独立 Windows Job，浏览器使用受管 Job 与清�
 需在该 Windows 实例安装可选 TAU 依赖、配置测试用户、目标与模块 Resident，
 并接入本机可运行的 Codex 账号，再由它自己的 Test 工作区启动 Campaign。
 原生 CI 的进程/浏览器链路测试不调用模型，不能代替正式 TAU 用例结果；
-具体准备步骤见 `management_portal/test_framework/tau_runtime/README.md`。
+具体准备步骤见 `management_portal/features/test_framework/tau_runtime/README.md`。
 各 AI Provider、Article 编译、Device 与实际 Resident 对话仍需逐项验证。
 
 ## 发布与启动检查
@@ -234,10 +234,10 @@ Web 访问，不提供 Windows Shell；需要读取服务日志时由 Windows �
 
 Windows 安装、启动与卸载用例位于 `code/tests/cases/`，沿用 Portal 的
 `code/pytest.ini`、Test Catalog 和测试工作台。没有单独的 Windows 测试框架。
-在 `code/` 下运行 `python -m management_portal.test_framework.tools.sync_catalog`
+在 `code/` 下运行 `python -m management_portal.features.test_framework.tools.sync_catalog`
 检查目录，用测试工作台的 `operations.deployment` 分类选择相关用例。
 命令行定向验证使用同一入口，例如
-`python -m pytest tests/cases/test_windows_uninstall.py`。
+`python -m pytest tests/core/management_common/test_windows_uninstall.py`。
 `scripts/windows/` 只存放 NSIS 构建脚本、固定运行时声明和图标等构建素材；
 实例的创建、启停、代码更新与退役由共享安装器 `scripts/tfi_release_install.py`
 （服务部分 `scripts/instance_services.py`）实现，桌面启动器只调用它的命令。

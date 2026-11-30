@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.database.time import epoch_seconds, instant
-from management_portal import model_api_store, usage_read_model
+from management_portal.execution.providers import model_api_store; from management_portal.execution.usage import usage_read_model
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
 from management_portal.hatg.maintenance import recover_projections
@@ -60,7 +60,7 @@ def _client():
 
 
 def _registry():
-    from management_portal.ai_provider_registry import AIProviderRegistry
+    from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
 
     return AIProviderRegistry()
 
@@ -72,7 +72,7 @@ def _public_api(item: dict[str, Any], version: int, *, routes=None) -> dict[str,
             result[public] = copy.deepcopy(item[stored])
     result.setdefault("enabled", True)
     result["version"] = version
-    from management_portal.ai_provider_registry import DECLARED_PROTOCOL_OPTIONS, AIProviderRegistry
+    from management_portal.execution.providers.ai_provider_registry import DECLARED_PROTOCOL_OPTIONS, AIProviderRegistry
     offered = AIProviderRegistry.harness_protocols(item)
     result["harness_protocols"] = [name for name in DECLARED_PROTOCOL_OPTIONS if name in offered]
     result["compatible_harness_protocols"] = AIProviderRegistry.compatible_harness_protocols(item)
@@ -105,7 +105,7 @@ def _stored_fields(values: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_protocols(protocols: Any) -> None:
-    from management_portal.ai_provider_registry import ANTHROPIC_AUTH, DECLARED_PROTOCOL_OPTIONS
+    from management_portal.execution.providers.ai_provider_registry import ANTHROPIC_AUTH, DECLARED_PROTOCOL_OPTIONS
     if not isinstance(protocols, dict) or set(protocols) - set(DECLARED_PROTOCOL_OPTIONS):
         raise invalid("protocols 只能声明 " + "、".join(DECLARED_PROTOCOL_OPTIONS))
     for name, options in protocols.items():
@@ -127,8 +127,8 @@ def _validate_protocols(protocols: Any) -> None:
 
 
 def _check_api_kind(entry: dict[str, Any]) -> None:
-    from .model_api_protocols import PROTOCOLS
-    from management_portal.model_api_wire import KINDS
+    from .providers.model_api.api_protocols import PROTOCOLS
+    from management_portal.execution.providers.model_api_wire import KINDS
     if entry.get("kind") not in PROTOCOLS:
         raise invalid("不支持的模型接口协议")
     if entry.get("protocols") and entry.get("kind") not in KINDS:
@@ -136,12 +136,12 @@ def _check_api_kind(entry: dict[str, Any]) -> None:
 
 
 def _api_users(api_id: str) -> list[dict[str, Any]]:
-    from .account_registrations import registrations
+    from .accounts.registrations import registrations
     return [row for row in registrations() if row["config"].get("api_id") == api_id]
 
 
 def _required_protocol(provider: str) -> tuple[str, str]:
-    from .provider_catalog import AGENT_PROVIDERS
+    from .providers.catalog import AGENT_PROVIDERS
     definition = AGENT_PROVIDERS.get(provider)
     return (definition.api_protocol, definition.label) if definition else ("", provider)
 
@@ -150,13 +150,13 @@ def _check_api_protocol(provider: str, api_id: str) -> None:
     """An api_profile account's Model API must speak the protocol its harness uses."""
     protocol, label = _required_protocol(provider)
     entry = next((item for item, _version in model_api_store.apis() if item["id"] == api_id), None)
-    from .provider_catalog import AGENT_PROVIDERS
+    from .providers.catalog import AGENT_PROVIDERS
     if protocol and entry is not None and not AGENT_PROVIDERS[provider].supports_api(entry):
         raise invalid(f"模型 API {api_id} 无法提供 {label} 需要的 {protocol} 协议")
 
 
 def _check_api_users_keep_protocols(api_id: str, entry: dict[str, Any]) -> None:
-    from .provider_catalog import AGENT_PROVIDERS
+    from .providers.catalog import AGENT_PROVIDERS
     stranded = [row["account_id"] for row in _api_users(api_id)
                 if row["provider"] in AGENT_PROVIDERS and not AGENT_PROVIDERS[row["provider"]].supports_api(entry)]
     if stranded:
@@ -188,7 +188,7 @@ def list_model_apis(inv: Invocation) -> dict[str, Any]:
 
 
 def _saved_api_accounts(item, actor):
-    from .model_api_accounts import ensure_routes
+    from .providers.model_api.api_accounts import ensure_routes
     try:
         return ensure_routes(item, actor)
     except Exception as exc:
@@ -205,7 +205,7 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
     item = {"id": api_id, "kind": "openai_compatible_chat", "enabled": True, **_stored_fields(values)}
     _check_api_kind(item)
     try:
-        from .model_api_accounts import check_identity
+        from .providers.model_api.api_accounts import check_identity
         check_identity(api_id)
         created = model_api_store.create_api(item, inv.caller, secret=inv.argument("secret"))
     except InstructionError:
@@ -233,7 +233,7 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
     except ValueError as exc:
         raise invalid(str(exc)) from exc
     _check_api_users_keep_protocols(api_id, {**current, **stored})
-    from . import codex_api_accounts
+    from .providers.codex import api_accounts as codex_api_accounts
     # The edit form sends every field; only values that change reconfigure an app-server.
     changed = {name for name, value in stored.items() if current.get(name) != value}
     reconfigures = secret is not None or bool(changed & codex_api_accounts.CONFIGURED_FIELDS)
@@ -343,7 +343,7 @@ def complete_chat(inv: Invocation) -> dict[str, Any]:
         options.pop(forbidden, None)
     messages = list(inv.argument("messages") or [])
     schema = inv.argument("response_schema")
-    from .model_api_protocols import protocol_adapter
+    from .providers.model_api.api_protocols import protocol_adapter
     adapter = protocol_adapter(item.get("kind", "openai_compatible_chat"))
     adapter.validate(options, require_questions=True)
     if adapter.name == "typesafe_system_one":
@@ -393,8 +393,8 @@ def complete_chat(inv: Invocation) -> dict[str, Any]:
 
 def probe_model_api(inv: Invocation) -> dict[str, Any]:
     """Which harness protocols an endpoint serves; the arguments override a registration."""
-    from management_portal.ai_provider_registry import AIProviderRegistry
-    from .model_api_probe import probe
+    from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
+    from .providers.model_api.api_probe import probe
     api_id = inv.argument("api_id")
     entry: dict[str, Any] = {"id": api_id or "probe"}
     if api_id:
@@ -428,8 +428,8 @@ def probe_model_api(inv: Invocation) -> dict[str, Any]:
 
 
 def _registration_public(row, actor, *, login_states=None):
-    from .account_login import get_login_state
-    from .account_hosting import account_home, codex_socket_path
+    from .accounts.login import get_login_state
+    from .accounts.hosting import account_home, codex_socket_path
     from management_portal import permission_system
     try:
         login_state = get_login_state(row, states=login_states)
@@ -447,9 +447,9 @@ def _registration_public(row, actor, *, login_states=None):
 
 def list_providers(inv):
     from management_common.antigravity_platform import supports_account_isolation
-    from .account_registrations import PROVIDER_KINDS, default_route, registrations
-    from .provider_catalog import AGENT_PROVIDERS
-    from .provider_updates import provider_runtime_status
+    from .accounts.registrations import PROVIDER_KINDS, default_route, registrations
+    from .providers.catalog import AGENT_PROVIDERS
+    from .providers.updates import provider_runtime_status
     include_runtime = inv.argument("include_runtime") is not False
     runtime_status = provider_runtime_status(refresh=inv.argument("refresh") is True) if include_runtime else {}
     rows = registrations()
@@ -460,7 +460,7 @@ def list_providers(inv):
         if provider == "antigravity" and not supports_account_isolation():
             kinds = tuple(kind for kind in kinds if kind != "subscription_login")
         if provider == "kimi" and "service" in kinds:
-            from management_portal.kimi_code_server import service_configured
+            from management_portal.execution.providers.kimi_code_server import service_configured
             if not service_configured():
                 # New Kimi accounts cannot use a shared service this site lacks.
                 kinds = tuple(kind for kind in kinds if kind != "service")
@@ -482,7 +482,7 @@ def list_providers(inv):
             from management_common.provider.account_paths import default_account_directory_prefix
             item['account_directory_prefix'] = default_account_directory_prefix(provider)
         if include_runtime:
-            from .provider_updates import preparation_status
+            from .providers.updates import preparation_status
             item["runtime"] = runtime_status.get(provider, {"installed_version": "", "available_version": "",
                                                            "pending_switch": False, "checked_at": "", "check_error": ""})
             item["preparation"] = preparation_status(provider)
@@ -491,7 +491,7 @@ def list_providers(inv):
 
 
 def _registered_account(account_id):
-    from .account_registrations import registration
+    from .accounts.registrations import registration
     row = registration(account_id)
     if row is None:
         raise not_found(f"执行账号不存在：{account_id}")
@@ -499,13 +499,13 @@ def _registered_account(account_id):
 
 
 def register_provider_account(inv):
-    from . import account_registrations as store
-    from . import account_hosting as host
+    from .accounts import registrations as store
+    from .accounts import hosting as host
     data = {name: inv.argument(name) for name in
             ("account_id", "provider", "kind", "route_id", "config", "max_concurrency", "enabled")
             if inv.argument(name) is not None}
     if inv.argument("reuse_existing") is True:
-        from .account_directory_discovery import validate_reuse_directory
+        from .accounts.directory_discovery import validate_reuse_directory
         validate_reuse_directory(data)
     data = store.new_registration(data)
     store._validate(data)
@@ -526,19 +526,19 @@ def register_provider_account(inv):
            if inv.argument("reuse_existing") is True else store.create_registration(data, inv.caller))
     if row is None:
         raise InstructionError("instruction.conflict", "执行账号已经登记")
-    from .provider_updates import runtime_available
+    from .providers.updates import runtime_available
     if row["kind"] == "subscription_login":
         host.ensure_account_home(row["provider"], row["account_id"])
         if row["provider"] == "codex" and row["enabled"] and runtime_available("codex"):
             host.start_codex_instance(row["account_id"])
     elif row["provider"] == "codex":
-        from . import codex_api_accounts
+        from .providers.codex import api_accounts as codex_api_accounts
         host.ensure_account_home("codex", row["account_id"])
         if row["enabled"] and runtime_available("codex"):
             codex_api_accounts.prepare(row)
             host.start_codex_instance(row["account_id"])
     if row["kind"] == "api_profile" and secret is not None:
-        from . import codex_api_accounts
+        from .providers.codex import api_accounts as codex_api_accounts
         codex_api_accounts.refresh([other for other in codex_api_accounts.api_accounts(row["config"]["api_id"])
                                     if other["account_id"] != row["account_id"]])
     return {"registration": _registration_public(row, inv.caller)}
@@ -550,7 +550,7 @@ def _refuse_busy_codex_api_accounts(api_id):
     Bound sessions continue on the restarted app-server, as after a runtime
     update; queued or running executions would be cut off.
     """
-    from .codex_api_accounts import busy_accounts
+    from .providers.codex.api_accounts import busy_accounts
     busy = sorted(busy_accounts(api_id))
     if busy:
         raise InstructionError("instruction.conflict",
@@ -566,8 +566,8 @@ def _registration_expected_version(inv, object_id, *, minimum):
 
 
 def update_provider_account_registration(inv):
-    from . import account_registrations as store
-    from . import account_hosting as host
+    from .accounts import registrations as store
+    from .accounts import hosting as host
     account_id = inv.argument("account_id")
     previous = _registered_account(account_id)
     config = (inv.argument("changes") or {}).get("config", previous["config"])
@@ -584,7 +584,7 @@ def update_provider_account_registration(inv):
             raise invalid("账号目录不存在")
         if any(account_busy_counts(previous).values()):
             raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行")
-        from .account_login import login_store
+        from .accounts.login import login_store
         login = login_store().get(account_id)
         if login and login.get("state") in {"starting", "awaiting_user"}:
             raise InstructionError("instruction.conflict", "账号正在登录")
@@ -603,16 +603,16 @@ def update_provider_account_registration(inv):
         if previous["provider"] == "codex":
             host.stop_codex_instance(account_id)
         elif previous["provider"] == "kimi":
-            from management_portal.kimi_account_runtime import remove_account
+            from management_portal.execution.providers.kimi_account_runtime import remove_account
             remove_account(previous)
     # Disabled accounts drain through Scheduler admission; existing turns retain
     # their Provider process until explicit deletion or service maintenance.
     if row["provider"] == "codex" and row["kind"] == "api_profile":
-        from . import codex_api_accounts
+        from .providers.codex import api_accounts as codex_api_accounts
         if changed_api:
             codex_api_accounts.refresh([row])
         elif not previous["enabled"] and row["enabled"]:
-            from .provider_updates import runtime_available
+            from .providers.updates import runtime_available
             if runtime_available("codex"):
                 codex_api_accounts.prepare(row)
                 host.start_codex_instance(account_id)
@@ -638,16 +638,16 @@ def account_busy_counts(row):
 
 
 def delete_provider_account(inv):
-    from . import account_registrations as store
-    from . import account_hosting as host
-    from .account_login import delete_login_data
-    from .scheduler_recovery import LeaseRecovery
+    from .accounts import registrations as store
+    from .accounts import hosting as host
+    from .accounts.login import delete_login_data
+    from .scheduler.recovery import LeaseRecovery
     row = _registered_account(inv.argument("account_id"))
     if _SERVER is not None:
         recovery = _SERVER.scheduler.recovery
     else:
         from management_common.portal.database import portal_database
-        from .scheduler_changes import SchedulerChanges
+        from .scheduler.changes import SchedulerChanges
         recovery = LeaseRecovery(SchedulerChanges(portal_database(schema="execution_runtime")))
     recovery.cancel_unclaimed_account_checks(row["account_id"], actor=inv.caller)
     busy = account_busy_counts(row)
@@ -658,10 +658,10 @@ def delete_provider_account(inv):
     if row["provider"] == "codex":
         host.remove_codex_instance(row["account_id"])
     if row["provider"] == "kimi":
-        from management_portal.kimi_account_runtime import remove_account
+        from management_portal.execution.providers.kimi_account_runtime import remove_account
         remove_account(row)
     if row["provider"] == "antigravity":
-        from management_common.portal_service_units import antigravity_account_service
+        from management_portal.execution.providers.service_units import antigravity_account_service
         antigravity_account_service(row["account_id"], action="remove")
     delete_login_data(row["account_id"])
     host.remove_account_runtime(row["provider"], row["account_id"])
@@ -670,14 +670,14 @@ def delete_provider_account(inv):
 
 
 def list_backend_roles(inv):
-    from .account_registrations import roles
+    from .accounts.registrations import roles
     return {"roles": roles()}
 
 
 def update_backend_role(inv):
-    from .account_registrations import update_role
+    from .accounts.registrations import update_role
     if inv.argument("verification_execution_id"):
-        from .account_setup import require_verified
+        from .accounts.setup import require_verified
         require_verified(inv)
     role = inv.argument("backend_role")
     return {"role": update_role(role, inv.argument("account_id"),
@@ -723,8 +723,8 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
     snapshot = _accounts_snapshot(bool(inv.argument("refresh")), account_facts=account_facts)
     observed_accounts = [dict(item) for item in snapshot.get("accounts") or [] if isinstance(item, dict)]
     accounts = [dict(item) for item in observed_accounts]
-    from .account_registrations import registrations
-    from .account_login import login_store
+    from .accounts.registrations import registrations
+    from .accounts.login import login_store
     rows = account_facts.get("registrations")
     if rows is None:
         rows = registrations()
@@ -758,9 +758,9 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
             ]
         if isinstance(item.get("refresh_cards"), dict):
             item["refresh_cards"] = _public_observation_time(item["refresh_cards"])
-    from .accounts import default_execution_accounts
-    from .account_selection import select
-    from .provider_catalog import AGENT_PROVIDERS
+    from .accounts.accounts import default_execution_accounts
+    from .accounts.selection import select
+    from .providers.catalog import AGENT_PROVIDERS
 
     catalog = default_execution_accounts(tolerate_unavailable=True)
     default_routes = {}
@@ -869,7 +869,7 @@ def _usage_rows(start: datetime, end: datetime, provider: str, include_accounts:
 def _usage_roots(actor: str) -> dict[str, dict[str, str]]:
     # Share Home's independently authorized Resident/Lineage scope and one
     # canonical membership batch, rather than reading each Resident again.
-    from management_portal.society_service.resource_client import visible_resident_usage_roots
+    from management_common.portal_runtime_ports import visible_resident_usage_roots
 
     try:
         return visible_resident_usage_roots(actor=actor)
@@ -979,10 +979,10 @@ def get_usage(inv: Invocation) -> dict[str, Any]:
 
 
 
-from .provider_usage_events import get_provider_usage_events
-from .account_login import HANDLERS as LOGIN_HANDLERS
-from .account_setup import HANDLERS as SETUP_HANDLERS
-from .account_configuration import HANDLERS as CONFIGURATION_HANDLERS
+from .providers.usage_events import get_provider_usage_events
+from .accounts.login import HANDLERS as LOGIN_HANDLERS
+from .accounts.setup import HANDLERS as SETUP_HANDLERS
+from .accounts.configuration import HANDLERS as CONFIGURATION_HANDLERS
 
 
 HANDLERS = {
@@ -1024,7 +1024,7 @@ def version_of(inv: Invocation, object_id: str) -> Any:
 def _account_check_scope(inv: Invocation):
     if inv.declaration.name not in {"CheckProviderAccount", "DeleteProviderAccount"}:
         return nullcontext()
-    from .account_registrations import database
+    from .accounts.registrations import database
     db = database().database
     name = f"{db.schema}:account-checks:{inv.argument('account_id')}"
     key = int.from_bytes(hashlib.blake2b(name.encode(), digest_size=8).digest(), "big", signed=True)
@@ -1037,7 +1037,8 @@ def binding() -> OwnerBinding:
 
 
 def build_kernel() -> InstructionKernel:
+    from management_portal.permission_system import authorize_instruction
     from management_common.portal.database import portal_database
     from management_portal.hatg.store import ExecutionStore
 
-    return InstructionKernel(binding(), store=ExecutionStore(portal_database(schema="execution_instructions")))
+    return InstructionKernel(binding(), authorizer=authorize_instruction, store=ExecutionStore(portal_database(schema="execution_instructions")))

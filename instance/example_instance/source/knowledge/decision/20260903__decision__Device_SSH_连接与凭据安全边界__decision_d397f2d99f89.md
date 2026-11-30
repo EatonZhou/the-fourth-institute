@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 24
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T07:07:40Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_b55ce6a85708"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/device_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/device_identity_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/device.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_device_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_device_identity_backend.py
   related:
   - decision_ad3e21094f14
   - decision_b6e74d78f7b6
@@ -44,9 +44,11 @@ Portal 用 Device resource 表示一台可管理设备或设备中的硬件单�
 
 **宿主设备**是提供实际 SSH 入口的设备。GPU 等子设备可以通过父子关系指向宿主服务器。用户请求连接子设备时，Portal 沿父链找到真正提供主机地址的设备，再使用该设备的凭据。
 
-**设备使用与配置管理分别判定。** 设备命令和 SSH 配置都由权限系统判定（decision_600ae27b0538）：`RunDeviceCommand` 对目标设备要求“使用设备”（`@use_device`，协作下的分类节点，`@admin` 与 `@contributor` 持有者因包含关系同样满足）；`CheckDeviceSsh` 要求设备 `@viewer`；`UpdateDeviceSshCredential` 与 `DeleteDeviceSshCredential` 要求设备 `@admin`。默认方案的权限表让所有 Resident 对“共享”下的设备拥有“使用设备”，所以默认所有 Resident 都能使用所有设备；管理员可以写 deny 表项收回某个 Resident 或某台设备，一般用户和实习用户由管理员授予。
+**设备使用与配置管理分别判定。** `RunDeviceCommand` 对目标设备要求“使用设备”（`@use_device`，decision_600ae27b0538）；默认方案让全员对“共享”下的设备拥有它，检查对使用者是静默的，管理员写 deny 表项收回某个主体或某台设备。`CheckDeviceSsh` 要求设备 `@viewer`；`UpdateDeviceSshCredential` 与 `DeleteDeviceSshCredential` 要求设备 `@admin`。
 
-设备命令入口、权限能力投影和服务内设备使用复核都回到同一份权限判定，没有针对 Resident 的单独保证，权限系统关闭时按其统一规则处理。目标仍须是存在且可用的 Device，父链、连接参数、秘密文件、主机密钥和命令执行约束（8192 字符、30 秒、不回显凭据）照常检查。浏览器交互终端、设备登记注销及其他资源操作按各自指令判定。
+**Resident 的 ssh 静默鉴权。** Resident 照常在 shell 里执行 `ssh <别名>`（以及经 ssh 的 scp、rsync、git）：Portal 启动 Provider 进程时把自带的 ssh 包装放在 PATH 最前，它用 `ssh -G` 解析目标，静默调用 `AuthorizeSshHost` 按设备的 SSH 别名或该别名解析出的主机名找到设备并判定“使用设备”，判定结果在同一次执行内缓存 5 分钟；拒绝时打印一行原因、退出码 255，未登记的目标、没有 Resident 身份的 shell（人在主机终端里）和 Portal 无应答时直接交给真实 ssh（lukai 2026-11-29）。
+
+设备命令在指令入口经过一次方案判定，服务内不再复核。目标仍须是存在且可用的 Device，父链、连接参数、秘密文件、主机密钥和命令执行约束（8192 字符、30 秒、不回显凭据）照常检查。浏览器对有托管 SSH 配置的设备打开终端时，持有“使用设备”即可，否则按 CreateTerminal 判定。设备登记注销及其他资源操作按各自指令判定。
 
 ## 用户和调用方看到的能力
 
@@ -56,7 +58,7 @@ Portal 用 Device resource 表示一台可管理设备或设备中的硬件单�
 | 保存凭据 | 为实际连接设备保存或覆盖密码；响应不回显密码 |
 | 删除凭据 | 移除实际连接设备的密码；响应说明当前是否仍有凭据 |
 | 测试连接 | 返回是否可达、延迟、测试时间和非敏感失败说明 |
-| 执行远端命令 | 持有“使用设备”权限的调用者（默认所有 Resident）使用设备绑定身份执行命令，返回退出码、输出和截断标记 |
+| 执行远端命令 | 持有“使用设备”的调用者（默认全员）使用设备绑定身份执行命令，返回退出码、输出和截断标记 |
 | 打开终端 | 浏览器显示远程 shell 输出，并允许发送输入和窗口控制 |
 
 当用户操作 GPU 子设备时，结果同时保留“用户请求的设备”和“真正建立 SSH 连接的设备”。这样，页面可以继续显示用户选择的 GPU，同时明确连接由宿主服务器提供。
@@ -96,7 +98,7 @@ Portal 用 Device resource 表示一台可管理设备或设备中的硬件单�
 
 ### 本地终端
 
-- **本地终端只为具有入口权限的人类登录会话创建。** 受限普通用户不能绕过后端门禁直接建立终端。
+- **本地终端只为具有入口权限的人类登录会话创建。** 受限普通用户不能绕过后端检查直接建立终端。
 - **终端会话绑定创建它的人类用户。** 其他用户仅知道终端 ID 也不能接管。
 - **关闭终端不会删除保存的设备密码。** 终端进程状态和长期凭据状态分别管理。
 
@@ -190,6 +192,6 @@ Device resolver 支持根 Device 地址和已经定义的 GPU 嵌套地址。解
 
 ## 使用设备绑定的 SSH 身份
 
-调用者对设备有“使用设备”权限（默认所有 Resident）时，调用 `RunDeviceCommand(resource_id, command)`，指定已登记设备和远端命令。服务端按设备 ID 解析 SSH 入口并使用已托管的连接身份，不把密码或私钥交给调用者；执行命令不授予配置管理权限。
+调用者对设备有“使用设备”权限（默认全员）时，调用 `RunDeviceCommand(resource_id, command)`，指定已登记设备和远端命令。服务端按设备 ID 解析 SSH 入口并使用已托管的连接身份，不把密码或私钥交给调用者；执行命令不授予配置管理权限。
 
-命令返回退出码、合并输出及截断标记，最多等待 30 秒。权限被方案拒绝时，错误指明被权限方案拒绝；目标不存在或不可用、父链无效、SSH 连接失败和远端命令失败分别保留原失败语义。
+命令返回退出码、合并输出及截断标记，最多等待 30 秒。目标不存在或不可用、父链无效、SSH 连接失败和远端命令失败分别保留原失败语义。

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuEvents ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuEvents) return;
+
 
   // The dialog's controls: closing, the name form, the group and Resident
   // tabs, Move, the intake switch, journal retry, pin, copying the Session
@@ -87,5 +88,5 @@
     });
   }
 
-  window.PortalResidentMenuEvents = Object.freeze({ createEvents, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEvents, dependencies: DEPENDENCIES });
 })();

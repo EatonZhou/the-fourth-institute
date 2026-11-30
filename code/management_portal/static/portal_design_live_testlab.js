@@ -462,8 +462,11 @@
         snapshot.selection.forEach(id => test().selection.add(id));
         if (location.href !== snapshot.url) {
           const url = new URL(snapshot.url);
-          if (window.PortalTestPage?.navigate) window.PortalTestPage.navigate(`${url.pathname}${url.search}`, { replace: true });
-          else history.replaceState(snapshot.historyState, "", snapshot.url);
+          const unhandled = window.dispatchEvent(new CustomEvent("portal:test-view-navigate", {
+            cancelable: true,
+            detail: {address: `${url.pathname}${url.search}`, options: {replace: true}},
+          }));
+          if (unhandled) history.replaceState(snapshot.historyState, "", snapshot.url);
         }
         // Opening a run moves it to the front of the page's run list; the page reads the list again.
         if (snapshot.touchedRuns) {

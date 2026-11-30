@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementGuards ??= (function () {
   "use strict";
 
-  if (window.PortalManagementGuards) return;
+
 
   // Unsaved changes and work in progress: the saved state of each form,
   // the account dialogs, the user drafts kept while switching users,
@@ -80,5 +81,5 @@
     };
   }
 
-  window.PortalManagementGuards = Object.freeze({ createGuards, dependencies: DEPENDENCIES });
+  return Object.freeze({ createGuards, dependencies: DEPENDENCIES });
 })();

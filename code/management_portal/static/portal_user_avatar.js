@@ -1,4 +1,8 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalResidentAvatar = window.PortalResidentAvatar;
+
+window.PortalUserAvatar ??= (() => {
   "use strict";
   // A read avatar stays current this long before a newly bound node asks again.
   const FRESH_MS = 300000;
@@ -12,7 +16,7 @@
     if (avatar?.kind === "upload" && typeof avatar.url === "string" && avatar.url.startsWith("/api/account/avatar/image?")) {
       return window.PortalI18n.html`<img src="${escape(avatar.url)}" alt="${escape(label)}" width="${pixels}" height="${pixels}" style="object-fit:cover;border-radius:8px" />`;
     }
-    return window.PortalResidentAvatar.markup(avatar, {label, size: pixels});
+    return PortalResidentAvatar.markup(avatar, {label, size: pixels});
   }
 
   function initial(label) {
@@ -135,5 +139,6 @@
     });
     bind(document);
   });
-  window.PortalUserAvatar = Object.freeze({markup, bind, messageAvatarHtml});
+  return Object.freeze({markup, bind, messageAvatarHtml});
+})();
 })();

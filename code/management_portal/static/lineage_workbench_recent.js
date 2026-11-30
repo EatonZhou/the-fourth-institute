@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchRecent ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchRecent) return;
 
   // The activity rail: the side views it switches between and the Residents the
   // user most recently sent a command to, kept per user and shown as shortcuts
@@ -270,7 +270,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchRecent = Object.freeze({
+  return Object.freeze({
     createRecent, dependencies: DEPENDENCIES, recentAgentSessionKey,
     recentTimeMs,
   });

@@ -5,7 +5,7 @@ queues and credentials are not inputs to installation defaults.
 """
 import json
 
-from management_portal.system_application_flows import component_binding
+from management_portal.society_service.workflow.system_application_flows import component_binding
 
 
 def request_binding(rows, application, target):
@@ -32,7 +32,7 @@ def request_binding(rows, application, target):
 
 def installation_binding(source, rows, members, events):
     """Recognize only the complete selected Which Resident request entry."""
-    from management_portal.system_application_flows import ApplicationFlowUnavailable
+    from management_portal.society_service.workflow.system_application_flows import ApplicationFlowUnavailable
     targets = source.rows('lineage', 'application_targets', predicates={'application': {'resident_discovery'}})
     targets = [r for r in targets if r.get('application') == 'resident_discovery']
     if len(targets) != 1:

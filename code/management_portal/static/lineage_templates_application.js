@@ -1,8 +1,4 @@
-(() => {
-  'use strict';
-
-  if (window.LineageTemplatesApplication) return;
-
+export const LineageTemplatesApplication = (() => {
   // Applying a template to a target: the form for its parameters, title and
   // Resident settings, the preview of the existing elements it would change,
   // and applying the Family template.
@@ -166,5 +162,5 @@
     };
   }
 
-  window.LineageTemplatesApplication = Object.freeze({ createApplication, dependencies: DEPENDENCIES });
+  return Object.freeze({ createApplication, dependencies: DEPENDENCIES });
 })();

@@ -63,7 +63,7 @@ class Management:
             call = arguments.get("arguments") or {}
             if not isinstance(call, Mapping):
                 raise ValueError("arguments 必须是对象")
-            from management_portal.tool_contracts import permission_declaration
+            from management_portal.tools.tool_contracts import permission_declaration
             # A public check takes the same public arguments as the operation.
             # Internal owner-derived requirement vectors are never caller input.
             permission_declaration(instruction).validate_arguments(call)
@@ -148,16 +148,16 @@ class Management:
 
 def input_open(resident_id: str, message_id: str) -> bool:
     """Whether the Resident's input of the message is still open; only SocietyService, which holds inputs, can say."""
-    from management_portal.society_service import get_society_service
+    from .runtime_ports import society_facts
 
-    return get_society_service().resident.is_resident_input_open(resident_id=resident_id, message_id=message_id) is True
+    return society_facts().input_open(resident_id=resident_id, message_id=message_id) is True
 
 
 def input_prepared(resident_id: str, message_id: str, issuer: str) -> bool:
     """Society proves the actual issuer and prepared-only state under our message lock."""
-    from management_portal.society_service import get_society_service
+    from .runtime_ports import society_facts
 
-    return get_society_service().resident.is_resident_input_open_for_issuer(
+    return society_facts().input_prepared(
         resident_id=resident_id, message_id=message_id, issuer=issuer) is True
 
 

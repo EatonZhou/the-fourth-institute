@@ -1,4 +1,19 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalDetailSurface = window.PortalDetailSurface;
+  const PortalResidentMenuTabs = window.PortalResidentMenuTabs;
+  const PortalResidentMenuResident = window.PortalResidentMenuResident;
+  const PortalResidentMenuTransfer = window.PortalResidentMenuTransfer;
+  const PortalResidentMenuFamily = window.PortalResidentMenuFamily;
+  const PortalResidentMenuGroup = window.PortalResidentMenuGroup;
+  const PortalResidentMenuIdentity = window.PortalResidentMenuIdentity;
+  const PortalResidentMenuJournal = window.PortalResidentMenuJournal;
+  const PortalResidentMenuDuties = window.PortalResidentMenuDuties;
+  const PortalResidentMenuMemory = window.PortalResidentMenuMemory;
+  const PortalResidentMenuRuntime = window.PortalResidentMenuRuntime;
+  const PortalResidentMenuEvents = window.PortalResidentMenuEvents;
+
+window.PortalResidentMenu ??= (() => {
   "use strict";
   const esc = value => window.PortalUIPrimitives.escapeHtml(value);
   const nodeResidentId = node => String(node?.resident_id || node?.id || "");
@@ -83,15 +98,11 @@
   // share, creates the parts in that order and returns the Menu; a part that
   // calls a function of a part created after it gets an arrow forwarding the
   // call.
-  function menuPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
+
 
   function createMenu() {
     const host = document.createElement("div");
-    const menu = window.PortalDetailSurface.menu;
+    const menu = PortalDetailSurface.menu;
     const groups = [
       ["身份", [["identity", "基本信息", "Identity"], ["details", "权限", "Details"]]],
       ["配置", [["display", "运行", "Display"], ["reporting", "指令与汇报", "Reporting"],
@@ -171,7 +182,7 @@
       lineage: null, options: {}, nodeTransferContext: null, nodeTransferInFlight: false, nodeMenuContext: null,
       groupPanelCleanup: null,
     };
-    const surface = window.PortalDetailSurface.mount(modal.querySelector("[data-portal-detail-surface]"));
+    const surface = PortalDetailSurface.mount(modal.querySelector("[data-portal-detail-surface]"));
     const changed = async detail => {
       window.dispatchEvent(new CustomEvent("portal:resident-menu-changed", {detail}));
       await menuState.options.onChanged?.(detail);
@@ -192,7 +203,7 @@
     const {
       disposeNodeEditor, disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor, moveNodeSettingsTab,
       renderNodeSettingsTab, switchNodeSettingsTab,
-    } = menuPart("PortalResidentMenuTabs").createTabs({
+    } = PortalResidentMenuTabs.createTabs({
       $id, changed, disposeFamilySettings: (...args) => disposeFamilySettings(...args),
       loadNodeDuties: (...args) => loadNodeDuties(...args),
       loadNodeJournal: (...args) => loadNodeJournal(...args),
@@ -208,7 +219,7 @@
     const {
       disposeNodeMenu, confirmIdentityLeave, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
       removeDeletedResidents, submitNodeSettings, updateIntake,
-    } = menuPart("PortalResidentMenuResident").createResident({
+    } = PortalResidentMenuResident.createResident({
       $id, changed, dialog, disposeFamilySettings: (...args) => disposeFamilySettings(...args), disposeNodeEditor,
       disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor,
       loadNodeMenuIdentity: (...args) => loadNodeMenuIdentity(...args),
@@ -217,39 +228,39 @@
       switchNodeSettingsTab, toast, transferBlocker,
     });
 
-    const { openNodeTransfer, submitNodeTransfer } = menuPart("PortalResidentMenuTransfer").createTransfer({
+    const { openNodeTransfer, submitNodeTransfer } = PortalResidentMenuTransfer.createTransfer({
       $id, changed, dialog, memberFamily, menuState, nodeResidentId, nodeSettingsNode, societyService, toast,
       transferBlocker,
     });
 
-    const { disposeFamilySettings, renderFamilySettings } = menuPart("PortalResidentMenuFamily").createFamily({
+    const { disposeFamilySettings, renderFamilySettings } = PortalResidentMenuFamily.createFamily({
       $id, changed, dialog, esc, familyBlocks, familyMemberCandidates, menuState,
       nodeMenuNotice, nodeResidentId, removeFamily, toast,
     });
 
     const {
       disposeGroupPanel, groupTab, renderGroupTabs, setGroupPanelMode, switchGroupTab,
-    } = menuPart("PortalResidentMenuGroup").createGroup({ $id, esc, leaveNodeMenu, menuState, modal, open });
+    } = PortalResidentMenuGroup.createGroup({ $id, esc, leaveNodeMenu, menuState, modal, open });
 
-    const { loadNodeMenuIdentity } = menuPart("PortalResidentMenuIdentity").createIdentity({
+    const { loadNodeMenuIdentity } = PortalResidentMenuIdentity.createIdentity({
       $id, menuState, nodeMenuNotice,
     });
 
-    const { loadNodeJournal } = menuPart("PortalResidentMenuJournal").createJournal({ $id, esc, menuState });
+    const { loadNodeJournal } = PortalResidentMenuJournal.createJournal({ $id, esc, menuState });
 
-    const { focusNodeDuty, loadNodeDuties } = menuPart("PortalResidentMenuDuties").createDuties({
+    const { focusNodeDuty, loadNodeDuties } = PortalResidentMenuDuties.createDuties({
       $id, changed, esc, menuState, switchNodeSettingsTab, toast,
     });
 
-    const { loadNodeMemory } = menuPart("PortalResidentMenuMemory").createMemory({
+    const { loadNodeMemory } = PortalResidentMenuMemory.createMemory({
       $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab,
     });
 
-    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPrompt, renderNodeMenuSession } = menuPart("PortalResidentMenuRuntime").createRuntime({
+    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPrompt, renderNodeMenuSession } = PortalResidentMenuRuntime.createRuntime({
       $id, changed, esc, menuState, nodeMenuNotice,
     });
 
-    menuPart("PortalResidentMenuEvents").createEvents({
+    PortalResidentMenuEvents.createEvents({
       $id, dialog, loadNodeJournal, menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
       openNodeTransfer, removeResident, submitNodeSettings, submitNodeTransfer, switchGroupTab, switchNodeSettingsTab,
       toast, updateIntake,
@@ -320,5 +331,6 @@
     await instance.open({...options, node: {...node, id: residentId, backend: node.provider || node.backend, intake_state: runtime?.state?.intake_state || node.intake_state}, lineage});
     return instance;
   }
-  window.PortalResidentMenu = Object.freeze({open, removeFamily, removeDeletedResidents});
+  return Object.freeze({open, removeFamily, removeDeletedResidents});
+})();
 })();

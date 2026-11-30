@@ -10,23 +10,23 @@ from copy import deepcopy
 from . import rewrite
 from .registry import ApplyContext, TemplateError, result
 from .values import NAME, match_references, render, render_script
-from .. import lineage_aggregate
+from ..lineage import aggregate as lineage_aggregate
 
 
 def lineage_resident_nodes():
-    from .. import lineage_resident_nodes
+    from ..lineage import resident_nodes as lineage_resident_nodes
 
     return lineage_resident_nodes
 
 
 def lineage_graph_edits():
-    from .. import lineage_graph_edits
+    from ..lineage import graph_edits as lineage_graph_edits
 
     return lineage_graph_edits
 
 
 def lineage_branches():
-    from .. import lineage_branches
+    from ..lineage import branches as lineage_branches
 
     return lineage_branches
 
@@ -153,7 +153,7 @@ def _parts(ctx, roles, bindings=None, found=None):
 
 
 def _preflight(ctx):
-    from ..lineage_program import normalize_program
+    from ..lineage.program import normalize_program
 
     roles = _placeholder_roles(ctx)
     components, wires, _ = _parts(ctx, roles)
@@ -177,7 +177,7 @@ def _fork_provider(role, chosen, source_provider):
 
 def _role_reporting(value):
     """Reporting is independent of provider-specific runtime settings."""
-    from .. import resident_reporting
+    from ..resident import reporting as resident_reporting
     if not isinstance(value, dict) or not isinstance(value.get("settings", {}), dict):
         raise TemplateError("角色及其 settings 必须是对象")
     settings = value.get("settings", {})
@@ -194,7 +194,7 @@ def _role_reporting(value):
 
 
 def _preflight_providers(ctx, targets, leader):
-    from .. import resident_protocol
+    from ..resident import protocol as resident_protocol
 
     definitions = ctx.template["body"]["roles"]
     for role in definitions:
@@ -222,7 +222,7 @@ def _preflight_providers(ctx, targets, leader):
 
 
 def create_role(ctx, role, roles, near=""):
-    from .. import resident_protocol
+    from ..resident import protocol as resident_protocol
 
     chosen = ctx.resident_settings.get(role["key"], {})
     if role["from"] == "fork":
@@ -292,7 +292,7 @@ class StructureKind:
     targets = ("resident", "selection", "canvas")
 
     def normalize(self, template):
-        from ..lineage_program_vocabulary import PROGRAM_COMPONENT_KINDS, PROGRAM_WIRE_KINDS
+        from ..lineage.program_vocabulary import PROGRAM_COMPONENT_KINDS, PROGRAM_WIRE_KINDS
 
         body = template["body"]
         keys = set()
@@ -393,7 +393,7 @@ class StructureKind:
         if not isinstance(body["function_block"], bool):
             raise TemplateError("function_block 必须是布尔值")
         if "duty" in body:
-            from ..function_block_authoring import DUTY_CATEGORIES, normalize_memory
+            from ..graph.block_authoring import DUTY_CATEGORIES, normalize_memory
             duty = body["duty"]
             if not isinstance(duty, dict) or set(duty) - {"description", "category", "memory"}:
                 raise TemplateError("职责模板仅保存说明、类别和记忆，不保存持有者身份")
@@ -626,7 +626,7 @@ class StructureKind:
         if "organization" in ctx.template["body"]:
             from .family_duty_sources import standalone
             return standalone(ctx,dry_run=False)
-        from .. import function_block_domain
+        from ..graph import block_domain as function_block_domain
         from . import structure_layout
 
         body = ctx.template["body"]
@@ -664,7 +664,7 @@ class StructureKind:
                 positioned = {identity: layout[key] for identity, key in keys.items() if key in layout}
                 placement_request = {'authored_positions': {row['id']: positioned[row['id']] for row in components if row['id'] in positioned}}
                 if created:
-                    from .. import lineage_lifecycle
+                    from ..lineage import lifecycle as lineage_lifecycle
                     lineage_lifecycle.update_lineage_layout(ctx.lineage_id, {'positions': [
                         {'object_id': identity, **positioned[identity]} for identity in created if identity in positioned
                     ]}, ctx.actor)
@@ -889,7 +889,7 @@ def _rewrite_from_selection(lineage, element_ids):
 def from_selection(lineage_id, element_ids, actor, existing=False):
     from management_portal.hatg.catalog.resident import SETTINGS_FIELDS
 
-    from .. import resident_protocol
+    from ..resident import protocol as resident_protocol
 
     lineage = lineage_aggregate.read_lineage(lineage_id, actor=actor)
     if existing:

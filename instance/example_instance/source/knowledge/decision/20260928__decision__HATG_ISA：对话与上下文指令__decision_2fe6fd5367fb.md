@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 67
+  number: 68
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T19:41:15Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_handoff.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/handoff.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/conversation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
   related:
   - decision_6591e7793116
   - decision_3e063aac15b3

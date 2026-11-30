@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphFunctionBlocks) return;
-
+export const PortalHatgGraphFunctionBlocks = (() => {
   // Function Block boundaries: the frame drawn around a block's members and
   // nested blocks, and moving one enlarged object clear of the others.
 
@@ -209,5 +205,5 @@
     };
   }
 
-  window.PortalHatgGraphFunctionBlocks = Object.freeze({ createFunctionBlocks, dependencies: DEPENDENCIES });
+  return Object.freeze({ createFunctionBlocks, dependencies: DEPENDENCIES });
 })();

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesEditorEvents ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesEditorEvents) return;
+
 
   // The rules editor's click, input and change listeners, and going to the
   // place an error of the server's check points at.
@@ -179,5 +180,5 @@
     }
   }
 
-  window.PortalPermissionSchemesEditorEvents = Object.freeze({ createEditorEvents, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorEvents, dependencies: DEPENDENCIES });
 })();

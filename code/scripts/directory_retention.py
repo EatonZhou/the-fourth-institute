@@ -13,7 +13,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--installation-plan', action='store_true')
     args = parser.parse_args(argv)
-    from management_portal.directory_maintenance import workflow_operations, run
+    from management_portal.workbench.integration.directory_maintenance import workflow_operations, run
     if args.installation_plan:
         print(json.dumps({'operations': workflow_operations(Path(__file__).resolve())}, ensure_ascii=False, indent=2))
         return 0

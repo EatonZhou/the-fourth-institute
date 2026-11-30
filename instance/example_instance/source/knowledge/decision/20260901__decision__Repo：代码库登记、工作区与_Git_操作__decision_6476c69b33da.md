@@ -4,44 +4,44 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 48
+  number: 49
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:28:29Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/repo.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_repo.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_checkout.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_git.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_network.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_files.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_history.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_operations.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_overview.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_statistics.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_ai.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_auto_commit.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_descriptions.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_credentials_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/repo_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/registry_sync.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_repo_workspace_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_repo_credentials_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_exported_repo_source.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/http.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/checkout.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/git.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_files.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/history.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_operations.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_overview.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_statistics.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_ai.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_auto_commit.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/workspace_descriptions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/credentials_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/templates/repo_workspace.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/static/repo_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/registry_sync.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/repo/test_repo_workspace_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_repo_credentials_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/repo/test_exported_repo_source.py
   related:
   - decision_36f46b395d8e
   - decision_ad3e21094f14
@@ -234,11 +234,11 @@ Windows只读文件在创建含内容的保存临时文件前拒绝写入，并�
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| Repo 页面 | `management_portal/repo_workspace.html`、`static/repo_workspace.js` | Board、按能力呈现的 Workspace 与各浮层 |
-| HTTP 路由 | `management_portal/http_repo.py` | 校验 Repo ID 与角色，分派读取与写入操作，转换错误码 |
+| Repo 页面 | `management_portal/features/repo/templates/repo_workspace.html`、`static/repo_workspace.js` | Board、按能力呈现的 Workspace 与各浮层 |
+| HTTP 路由 | `management_portal/features/repo/http.py` | 校验 Repo ID 与角色，分派读取与写入操作，转换错误码 |
 | Workspace 后端 | `management_portal/repo_workspace_*.py` | 检出与路径边界（`checkout`）、Git 执行与状态（`git`、`state`）、网络 Git 与凭据（`network`）、文件读写（`files`）、历史与差异（`history`）、Git 操作（`operations`）、概览与统计（`overview`、`statistics`）、AI 提交与说明（`ai`、`auto_commit`、`descriptions`）；Article 范围的 Git 在 `repo_workspace_scoped_git` |
 | Repo 登记 | ResourceService 中的 `resources/providers/repo.py`、`resource_identity_backend.py`；与 Article 共用的 `registry_sync.py` | 登记、修改、撤销登记。`resource_identity_backend.py` 声明 checkout 的匹配键并合并字段，`registry_sync.py` 按匹配键找到已有记录、分配新 ID 并写回 |
-| 凭据存储 | `management_portal/repo_credentials_backend.py` | 按用户加密保存、匹配和失效 Git 凭据 |
+| 凭据存储 | `management_portal/resources/git/credentials_backend.py` | 按用户加密保存、匹配和失效 Git 凭据 |
 
 ```text
 repo_* → Repo 登记 → source_kind

@@ -1,10 +1,23 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalDetailSurface = window.PortalDetailSurface;
+  const PortalManagementLayout = window.PortalManagementLayout;
+  const PortalManagementPaths = window.PortalManagementPaths;
+  const PortalManagementExecution = window.PortalManagementExecution;
+  const PortalManagementServices = window.PortalManagementServices;
+  const PortalManagementPermissionSystem = window.PortalManagementPermissionSystem;
+  const PortalManagementGuards = window.PortalManagementGuards;
+  const PortalManagementSections = window.PortalManagementSections;
+  const PortalManagementUsers = window.PortalManagementUsers;
+  const PortalManagementAccounts = window.PortalManagementAccounts;
+
+window.PortalManagementPanel ??= (function () {
   "use strict";
 
-  if (window.PortalManagementPanel) return;
+
 
   function panelMarkup() {
-    const menu = window.PortalDetailSurface.menu;
+    const menu = PortalDetailSurface.menu;
     const tabs = [
       ["users", "用户"], ["backend", "AI Backend"], ["execution", "执行设置"], ["resource-types", "资源类型"],
       ["schemes", "权限方案"], ["entries", "权限表项"], ["paths", "数据目录"], ["network", "网络设置"], ["instances", "Portal 实例"],
@@ -368,11 +381,7 @@
   // invitations, holds the state the parts share, creates the parts in that
   // order, opens the first view and owns teardown; a part that calls a
   // function of a part created after it gets an arrow forwarding the call.
-  function managementPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
+
 
   async function mount(root, options = {}) {
     if (!root) throw new Error("Portal Management panel host is unavailable.");
@@ -407,12 +416,12 @@
 
     const {
       entries, executionSection, permissionStatus, permissionViews, tabs,
-    } = managementPart("PortalManagementLayout").createLayout({ $, allows, me, panelState, portalAdmin, root });
-    const { readPaths } = managementPart("PortalManagementPaths").createPaths({ panelState, root });
+    } = PortalManagementLayout.createLayout({ $, allows, me, panelState, portalAdmin, root });
+    const { readPaths } = PortalManagementPaths.createPaths({ panelState, root });
     const {
       acceptExecution, executionStatus, included, maySwitch, permissionSwitches, readExecutionSettings, showSetting,
       startExecutionInputs, switchMessages,
-    } = managementPart("PortalManagementExecution").createExecution({
+    } = PortalManagementExecution.createExecution({
       allows, executionSection, me, panelState,
       readFeatureSwitches: (...args) => readFeatureSwitches(...args), readSchemes: (...args) => readSchemes(...args),
       readTelepus: (...args) => readTelepus(...args), readWallScheduling: (...args) => readWallScheduling(...args),
@@ -422,12 +431,12 @@
     });
     const {
       readFeatureSwitches, readTelepus, readWallScheduling,
-    } = managementPart("PortalManagementServices").createServices({
+    } = PortalManagementServices.createServices({
       allows, executionSection, included, panelState, portalAdmin,
     });
     const {
       readSchemes, savePermissionSystem, showReadNote, syncPermissionSystem,
-    } = managementPart("PortalManagementPermissionSystem").createPermissionSystem({
+    } = PortalManagementPermissionSystem.createPermissionSystem({
       $, acceptExecution, entries, executionSection, executionStatus, maySwitch, me, panelState, permissionStatus,
       permissionSwitches, root, showSetting, switchMessages, tabs,
     });
@@ -436,12 +445,12 @@
     const {
       accountDialogs, allowLeave, baselines, closeAccountDialog, hasUnsavedChanges, isBusy, openAccountDialog,
       remember, run, saveUserDraft,
-    } = managementPart("PortalManagementGuards").createGuards({
+    } = PortalManagementGuards.createGuards({
       $, enrollment, entries, notice: (...args) => notice(...args), panelState, root, state, userDrafts,
     });
     const {
       disposePermission, invalidate, openInitialSection, openSection, showView,
-    } = managementPart("PortalManagementSections").createSections({
+    } = PortalManagementSections.createSections({
       $, accessUser: (...args) => accessUser(...args), entries, me, mountNetwork,
       notice: (...args) => notice(...args), options, panelState, permissionViews, portalAdmin, readExecutionSettings,
       readPaths, renderEditor: (...args) => renderEditor(...args),
@@ -449,10 +458,10 @@
     });
     const {
       accessUser, loadAccess, notice, renderEditor, renderUserList, saveAccess, userInstruction,
-    } = managementPart("PortalManagementUsers").createUsers({
+    } = PortalManagementUsers.createUsers({
       $, baselines, invalidate, me, openSection, panelState, remember, saveUserDraft, state, userDrafts,
     });
-    managementPart("PortalManagementAccounts").createAccounts({
+    PortalManagementAccounts.createAccounts({
       $, accessUser, allowLeave, closeAccountDialog, invalidate, isBusy, loadAccess, me, notice, openAccountDialog,
       openSection, panelState, remember, run, saveAccess, userInstruction,
     });
@@ -474,7 +483,7 @@
     };
   }
 
-  window.PortalManagementPanel = { mount };
+  const controller = { mount };
 
   async function initStandalone() {
     const host = document.querySelector("[data-portal-management-host]");
@@ -501,4 +510,6 @@
   } else {
     initStandalone();
   }
+  return controller;
+})();
 })();

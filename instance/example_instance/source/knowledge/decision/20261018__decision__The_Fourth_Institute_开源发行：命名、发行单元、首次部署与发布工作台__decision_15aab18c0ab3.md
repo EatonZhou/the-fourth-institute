@@ -27,12 +27,12 @@ links:
   derived_from: []
 
 version:
-  number: 81
+  number: 82
   created_at: "2026-10-18T12:51:08Z"
   created_by:
     user: "ET"
     agent: "resident_667111522609"
-  updated_at: "2026-11-30T04:24:23Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -88,6 +88,8 @@ Linux 的服务文件描述符热交接和原生系统的停止/启动是不同�
 
 发布配置以同一区域提供 Portal 设置中各项功能、Portal System 中的功能和流程，以及 Telepus、Resident 向量／语义搜索等能力的带出选择。候选按当前实际设置、Lineage 成员、组件及流程核实，不只列资源类型或少数示例；同一功能只维护一份选择，已有 TAU 等区域与此共用选择结果。基础代码和权限系统必需支持继续保留，不重复列为可取消项目。
 
+发行按功能包归集实现及其静态资源、模板、翻译和测试入口。已安装功能在启动装配中通过声明和具名贡献接入核心，核心入口依自己的对象职责工作。发行副本按所选功能及其明确依赖携带实现和资源类型所需的提供者。带出范围、默认开启状态和实际运行时的授权各遵守各自的合同。
+
 `lineage_ed619225d417`（Portal System）默认随发行版带出，其所属 Project 和必要结构自动包含。该 Lineage 仍是普通 Lineage，不另造特殊系统类型；其中可选功能、流程按本区域的选择带出所需 Resident、组件和连线，未选部分按依赖整理，不因默认带出 Lineage 就复制所有可选流程。此处的按功能选择适用于 Portal System，其他 Lineage 沿用既有规则。经历和 Workspace 内容仍按各自选项处理。
 
 可选功能及 Portal System 的功能与流程分别提供“是否带出”和“安装后默认开启”两个独立设置。同一功能在不同区域出现时共用同一份带出和默认启用状态，不能分别维护相互冲突的开关。未带出的功能不应用默认启用值，页面禁用或隐藏其启用控件；已带出可默认开启，也可默认关闭。默认关闭仍保留功能代码、配置、相关结构及正常启用入口，安装后可由使用者启用。
@@ -98,7 +100,7 @@ Linux 的服务文件描述符热交接和原生系统的停止/启动是不同�
 
 旧配置未含默认启用字段时明确显示未设置及解析来源，按可核实的功能初始化规则处理，不把字段缺失解释为全部开启。历史执行快照和原提交保持原文，兼容解析只记录派生结果。完整发布测试核对安装后的实际启停状态、默认关闭流程不会自动运行，以及升级后本站已有选择得到保留。
 
-功能跨模块协作通过正式贡献入口声明。presentation 功能拥有展示偏好及 Project 删除时的收藏清理，由 `management_portal.presentation_store` 通过 `project.deletion_effects` 的 `PROJECT_DELETION_EFFECTS` 提供回调；Project 删除协调器只消费声明，不导入展示实现。该贡献的键是删除收据中的稳定游标（收藏为 `favorites`），与功能名及 `relation:<feature>` 的关系清理游标分别维护；完成、错误及重试语义遵循 decision_4aa13bc21e8e。
+功能跨模块协作通过正式贡献入口声明。presentation 功能拥有展示偏好及 Project 删除时的收藏清理，由 `management_portal.identity.presentation_store` 通过 `project.deletion_effects` 的 `PROJECT_DELETION_EFFECTS` 提供回调；Project 删除协调器只消费声明，不导入展示实现。该贡献的键是删除收据中的稳定游标（收藏为 `favorites`），与功能名及 `relation:<feature>` 的关系清理游标分别维护；完成、错误及重试语义遵循 decision_4aa13bc21e8e。
 
 ### 权限模板与实例
 
@@ -228,8 +230,8 @@ SPEC.md、IMPROVE.md 分别作为独立区域选择是否带出，不再使用�
 
 三平台共用同一仓库主线、业务逻辑、领域数据、消息协议和配置／运行身份。业务与安装编排依赖稳定的能力接口，平台差异集中在对应能力实现；共用 POSIX 或已有跨平台实现继续复用，不复制三套安装业务流程。
 
-- 常驻服务生命周期复用 `scripts/portal_service_control.py`；服务注册与卸载资产归安装服务适配，实例拓扑来自本次安装描述，不读取源 Dev／Release 布局。已有服务控制接口不代表常驻服务已可安装。
-- 临时后台作业复用 `scripts/portal_background_jobs.py`，任务持久状态仍归调用领域；后台启动不替代 Windows 常驻服务安装。
+- 常驻服务生命周期复用 `management_common/portal_service_control.py`；服务注册与卸载资产归安装服务适配，实例拓扑来自本次安装描述，不读取源 Dev／Release 布局。已有服务控制接口不代表常驻服务已可安装。
+- 临时后台作业复用 `management_common/portal_background_jobs.py`，任务持久状态仍归调用领域；后台启动不替代 Windows 常驻服务安装。
 - 文件锁复用 `management_common/file/lock.py`，保持跨进程互斥，不以进程内锁代替；安装入口不得顶层依赖 `fcntl`。
 - 本地 IPC 的端点、监听和连接由既有 transport 负责适配，上层协议、错误、超时与认证保持一致。逐项处理 AF_UNIX、端点路径长度和服务发现；替代传输继续限定本地范围并保留身份认证。
 - 路径及依赖由 `portal_paths` 与安装参数负责，按实际系统和架构探测路径及 PostgreSQL、NATS、Python 等依赖；命令转义归对应服务适配，不把 systemd 字符限制扩为通用路径约束。

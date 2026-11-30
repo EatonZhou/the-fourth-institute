@@ -5,7 +5,7 @@ frozen allocation, its parent and registration check; no original caller replay.
 """
 from management_portal.resources.creation import get_resource_creation, cancel_resource_creation, resource_creation_status
 from .creation_intents import resident_creation_intent, record_intent_cancellation
-from . import resident_record_domain
+from .resident import record_domain as resident_record_domain
 from contextlib import contextmanager
 import hashlib
 import json
@@ -22,7 +22,7 @@ def resource_creation(lineage_id, resource_id, actor, *, cancel=False, originati
         if intent.request.get('payload', {}).get('lineage_id') != lineage_id:
             raise PermissionError('Creation does not belong to the authorized parent Lineage')
         def validate(row, connection):
-            from .resident_creation_recovery import validate_unregistered_creation
+            from .resident.creation_recovery import validate_unregistered_creation
             validate_unregistered_creation(intent, resource_id, row)
         if cancel:
             return cancel_resource_creation(resource_id, validate=validate,
@@ -50,7 +50,7 @@ def _synchronous_completion(intent, row, lineage_id, instruction_id, connection)
     from management_portal.hatg.store import ExecutionStore
     from management_portal.resources.creation import SynchronousCreationCompletion
     from .state_store import get_lineage_data_store
-    from .resident_registration_domain import require_synchronous_resident_creation
+    from .resident.registration_domain import require_synchronous_resident_creation
 
     require_synchronous_resident_creation(intent.request, intent.snapshot)
     if (not row['artifacts'] or any(a.get('kind') != 'directory' or a.get('git_dependency')

@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-05-11'
 version:
-  number: 35
+  number: 36
   created_at: "2026-05-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-16T03:14:32Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_561324ac1c0c"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_provider_transport_diagnostics.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/provider_transport_diagnostics.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_provider_transport_diagnostics.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/provider_transport_diagnostics.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/requests.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/ai_provider_registry.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/model_api_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_model_api_registry_postgres.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/chat_completion_service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/ai_provider_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/model_api_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_model_api_registry_postgres.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/chat/completion_service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_ai_provider_registry.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_service_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_ai_provider_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
   related:
   - decision_6b9e42f1c8a7
   - decision_3948ce9b9443

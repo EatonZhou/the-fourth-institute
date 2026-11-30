@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from management_portal import permission_system, project_registry
+from management_portal import permission_system; from management_portal.resources import project_registry
 from ..errors import ResourceVersionConflict
 
 

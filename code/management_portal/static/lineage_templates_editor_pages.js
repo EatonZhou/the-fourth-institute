@@ -1,8 +1,8 @@
-(() => {
-  'use strict';
+import { PortalHatgGraph } from "/static/lineage_graph.js";
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
+import { LineageTemplateResidentMenu } from "/static/lineage_template_resident_menu.js";
 
-  if (window.LineageTemplatesEditorPages) return;
-
+export const LineageTemplatesEditorPages = (() => {
   // The pages of the template editor: the body page for each template kind,
   // a structure's graph, list and JSON views, and the parameters table.
 
@@ -50,13 +50,13 @@
       if (mode === 'json') { content.innerHTML = '<div class="templateCodeEditor" data-code-editor></div>'; mountCode(content.firstElementChild, JSON.stringify(draft.body, null, 2), 'json'); return; }
       if (mode === 'list') { renderStructureLists(); return; }
       content.innerHTML = `<div class="templateGraphWorkspace ${editorState.workshop ? 'is-workshop' : ''}"><div class="templateGraphHost" data-template-graph></div><aside class="templateGraphInspector portalHatgOverlayComponent" data-graph-inspector aria-label="${esc(t('选中元素'))}"></aside></div>${functionBlockField()}`;
-      editorState.graph = window.LineageTemplateGraph.mount({ root: content.querySelector('[data-template-graph]'), body: () => draft.body, workshop: editorState.workshop,
+      editorState.graph = LineageTemplateGraph.mount({ root: content.querySelector('[data-template-graph]'), body: () => draft.body, workshop: editorState.workshop,
         onBeforeChange: readDraft, onChange: schedulePreview, onSelect:key=>{
-          renderInspector(key);const binding=window.LineageTemplateGraph.bindings(draft.body)[key];
+          renderInspector(key);const binding=LineageTemplateGraph.bindings(draft.body)[key];
           if(binding)content.querySelector('[data-graph-inspector]').insertAdjacentHTML('afterbegin',`<p class="templateBindingInfo" data-template-binding-info>${esc(binding.key)} · ${esc(binding.type)} · ${esc(binding.direction)} · ${esc(binding.cardinality)} · ${esc(t(binding.required?'必需':'可选'))}</p>`);
         },onOpenResident:key=>{readDraft();editorState.recipeMenu.open(key);} });
-      const menu=window.LineageTemplateResidentMenu.create({root:bodyPage,draft,editorState,readDraft,onChange:schedulePreview,
-        projection:()=>({body:{...draft.body,presentation:{residents:window.LineageTemplateGraph.residentContexts(draft.body)}}}),
+      const menu=LineageTemplateResidentMenu.create({root:bodyPage,draft,editorState,readDraft,onChange:schedulePreview,
+        projection:()=>({body:{...draft.body,presentation:{residents:LineageTemplateGraph.residentContexts(draft.body)}}}),
         onInspect:renderInspector,onExpand:()=>editorState.graph.fit(),onLocalGraph:()=>editorState.graph.fit()});
       editorState.recipeMenu=menu;
       renderInspector('');
@@ -73,7 +73,7 @@
       } else if (draft.kind === 'structure') {
         bodyPage.innerHTML = editorState.workshop ? '<div data-structure-content></div>' : `<p class="templateHelp">${esc(t('可以先在画布搭好结构，再用“存为模板”开始创作。'))}</p>
             <div class="templateStructureToolbar" role="group" aria-label="${esc(t('结构视图'))}">${[['graph', '图视图'], ['list', '列表视图'], ['json', 'JSON 视图']].map(([mode, label]) => `<button type="button" class="portalButton is-compact" data-structure-view="${mode}" aria-pressed="false">${esc(t(label))}</button>`).join('')}</div><div data-structure-content></div>`;
-        showStructure(window.LineageTemplateGraph && window.PortalHatgGraph ? 'graph' : 'list');
+        showStructure(LineageTemplateGraph && PortalHatgGraph ? 'graph' : 'list');
       } else if (draft.kind === 'script') {
         bodyPage.innerHTML = `<label class="templateField"><span>${esc(t('Endpoints（每行一个）'))}</span><textarea data-endpoints rows="2">${esc((draft.body.endpoints || []).join('\n'))}</textarea></label><div class="templateCodeEditor" data-code-editor></div>`;
         bodyPage.querySelector('[data-endpoints]').addEventListener('input', event => { draft.body.endpoints = event.target.value.split('\n').map(item => item.trim()).filter(Boolean); });
@@ -115,7 +115,7 @@
           (edge.source===key || edge.target===key || (selectedHandoff && edge.source===selectedHandoff.source && edge.target===selectedHandoff.target)));
         const handoffList=handoffs.length?`<h4>${esc(t('职责交接'))}</h4><ul data-duty-handoffs>${handoffs.map(edge=>
           `<li>${esc(edge.label)}</li>`).join('')}</ul>`:'';
-        const binding = node?._template_binding || window.LineageTemplateGraph.bindings(projection.body)[key];
+        const binding = node?._template_binding || LineageTemplateGraph.bindings(projection.body)[key];
         if(binding){inspector.innerHTML=`<button type="button" class="portalButton is-quiet is-compact" data-close-recipe-inspector aria-label="${esc(t('关闭检查器'))}">×</button><h3>${esc(row?.title || binding.key)}</h3><dl class="templateBindingInfo">${[['绑定 key',binding.key],['类型',binding.type],['方向',binding.direction],['数量',binding.cardinality],['必需',binding.required?t('是'):t('否')]].map(([label,value])=>`<dt>${esc(t(label))}</dt><dd>${esc(value)}</dd>`).join('')}</dl>${handoffList}`;return;}
         const resident=projection.body.presentation?.residents?.[key];
         if(resident){
@@ -189,8 +189,8 @@
         select.hidden=!!duty;
         const byDuty=viewState.duties ||= {};
         const camera=duty?(byDuty[JSON.stringify([owner,duty.key])] ||= {}):viewState;
-        const local=duty?window.LineageTemplateGraph.dutyScope(owner,duty):null;
-        editorState.graph=window.LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),body:()=>projection.body,
+        const local=duty?LineageTemplateGraph.dutyScope(owner,duty):null;
+        editorState.graph=LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),body:()=>projection.body,
           workshop:true,readOnly:true,viewState:camera,scope:()=>local,onSelect:inspect,onOpenResident:openMenu,
           onOpenDuty:openDuty,residentInfo:metadata});
       }
@@ -199,7 +199,7 @@
         const owner=Object.keys(projection.body.presentation?.residents || {}).find(id=>dutyRows(id).some(duty=>duty.key===key));
         if(owner)openDuty(owner,key);
       };
-      const menu=window.LineageTemplateResidentMenu.create({root:bodyPage,draft,editorState,projection:()=>projection,readDraft,onChange:schedulePreview,onInspect:inspect,
+      const menu=LineageTemplateResidentMenu.create({root:bodyPage,draft,editorState,projection:()=>projection,readDraft,onChange:schedulePreview,onInspect:inspect,
         onSource:id=>editorState.openTemplate?.(id),onLocalGraph:(owner,duty)=>openDuty(owner,duty.key)});
       editorState.recipeMenu=menu;
       back.onclick=()=>{selectedDuty=null;mountGraph();};
@@ -266,5 +266,5 @@
     };
   }
 
-  window.LineageTemplatesEditorPages = Object.freeze({ createEditorPages, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorPages, dependencies: DEPENDENCIES });
 })();

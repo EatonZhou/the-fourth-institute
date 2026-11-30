@@ -6,7 +6,7 @@ from pathlib import Path
 
 @lru_cache(maxsize=1)
 def _labels():
-    path = Path(__file__).resolve().parents[2] / 'config/principal-labels.json'
+    path = (Path(__file__).resolve().parents[2] / 'config/principal-labels.json')
     if not path.exists():
         return {}
     return json.loads(path.read_text(encoding='utf-8'))

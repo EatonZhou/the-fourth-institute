@@ -10,42 +10,42 @@ import time
 from xml.etree import ElementTree
 
 
+# f5ab3af1 removed the retired account-gate sample; it has no live node.
 SAMPLES = (
-    "test_tau_usage_report.py",
-    "test_tau_fixture_native_ownership.py",
-    "test_tau_fixture_prerequisites.py",
-    "test_tau_runtime.py::test_tau_gate_matches_registered_account_identity",
-    "test_tau_runtime.py::test_tau_prompt_carries_the_campaign_resident_runtime",
-    "test_tau_runtime.py::test_tau_checks_actual_business_binding_before_dispatch",
-    "test_tfi_framework_format_writers.py::test_tfi_framework_format_writers_report_keeps_usage_and_budget",
-    "test_tfi_framework_format_writers.py::test_tau_report_uses_observed_deployment",
-    "test_tau_review_evidence.py",
-    "test_tau_route_limit_evidence.py",
-    "test_tau_editor_evidence.py",
-    "test_tau_editor_response_deadline.py",
-    "test_tau_evidence_readiness.py::test_network_review_separates_refusal_from_unproven_cancellation",
-    "test_watchboard_action_contract.py::test_tau_finite_instruction_evidence_keeps_the_original_response",
-    "test_tau_evidence_api.py",
-    "test_tau_workspace_root_read.py",
-    "test_tau_browser_bootstrap.py::test_instruction_helper_failures_keep_original_safe_target_scope",
-    "test_tau_observer_request_contract.py::test_native_resource_instruction_failures_retain_safe_target_scope",
-    "test_tau_chat_ready_evidence.py",
-    "test_tau_readiness_samples.py",
-    "test_tau_home_chat_navigation.py",
-    "test_tau_session_dom_evidence.py::test_session_prerequisites_read_native_identity_search_and_node_captures",
-    "test_tau_hatg_fork_evidence.py",
-    "test_tau_browser_bootstrap.py::test_template_account_preflight_checks_steward_before_apply",
-    "test_tau_browser_bootstrap.py::test_region_wait_follows_replaced_dom_and_requires_settled_attribute",
-    "test_tau_browser_bootstrap.py::test_trigger_path_wait_observes_original_path_after_input_completion",
-    "test_tau_browser_bootstrap.py::test_terminal_wait_retains_transient_reads_and_original_deadline",
-    "test_tau_browser_bootstrap.py::test_prompt_first_refresh_waits_for_the_original_view_to_remount",
-    "test_family_lifecycle_elements.py::test_tau_fixture_isolation_preserves_existing_family_policy_and_members",
-    "test_family_lifecycle_elements.py::test_tau_creation_records_family_wire_before_fixture_isolation",
-    "test_family_lifecycle_elements.py::test_tau_family_template_disables_migration_before_first_delivery",
-    "test_hatg_arrange_viewport.py::test_hatg_effect_diagnostics_and_script_remain_readable",
-    "test_tau_browser_bootstrap.py::test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card[summary]",
-    "test_tau_browser_bootstrap.py::test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card[reloaded_detail]",
-    "test_tau_browser_bootstrap.py::test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card[completed_only]",
+    "tests/features/test_framework/test_tau_usage_report.py",
+    "tests/features/test_framework/test_tau_fixture_native_ownership.py",
+    "tests/features/test_framework/test_tau_fixture_prerequisites.py",
+    "tests/features/test_framework/test_tau_runtime.py::test_tau_prompt_carries_the_campaign_resident_runtime",
+    "tests/features/test_framework/test_tau_runtime.py::test_tau_checks_actual_business_binding_before_dispatch",
+    "tests/features/test_framework/test_tfi_framework_format_writers.py::test_tfi_framework_format_writers_report_keeps_usage_and_budget",
+    "tests/features/test_framework/test_tfi_framework_format_writers.py::test_tau_report_uses_observed_deployment",
+    "tests/core/resources/test_tau_review_evidence.py",
+    "tests/core/test_tau_route_limit_evidence.py",
+    "tests/core/test_tau_editor_evidence.py",
+    "tests/core/test_tau_editor_response_deadline.py",
+    "tests/features/test_framework/test_tau_evidence_readiness.py::test_network_review_separates_refusal_from_unproven_cancellation",
+    "tests/core/test_watchboard_action_contract.py::test_tau_finite_instruction_evidence_keeps_the_original_response",
+    "tests/core/test_tau_evidence_api.py",
+    "tests/core/test_tau_workspace_root_read.py",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_instruction_helper_failures_keep_original_safe_target_scope",
+    "tests/core/test_tau_observer_request_contract.py::test_native_resource_instruction_failures_retain_safe_target_scope",
+    "tests/core/resources/test_tau_chat_ready_evidence.py",
+    "tests/core/test_tau_readiness_samples.py",
+    "tests/core/test_tau_home_chat_navigation.py",
+    "tests/core/test_tau_session_dom_evidence.py::test_session_prerequisites_read_native_identity_search_and_node_captures",
+    "tests/core/test_tau_hatg_fork_evidence.py",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_template_account_preflight_checks_steward_before_apply",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_region_wait_follows_replaced_dom_and_requires_settled_attribute",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_trigger_path_wait_observes_original_path_after_input_completion",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_terminal_wait_retains_transient_reads_and_original_deadline",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_prompt_first_refresh_waits_for_the_original_view_to_remount",
+    "tests/core/society_service/test_family_lifecycle_elements.py::test_tau_fixture_isolation_preserves_existing_family_policy_and_members",
+    "tests/core/society_service/test_family_lifecycle_elements.py::test_tau_creation_records_family_wire_before_fixture_isolation",
+    "tests/core/society_service/test_family_lifecycle_elements.py::test_legacy_family_template_omits_migration_before_first_delivery",
+    "tests/core/test_hatg_arrange_viewport.py::test_hatg_effect_diagnostics_and_script_remain_readable",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card[summary]",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card[reloaded_detail]",
+    "tests/features/test_framework/test_tau_browser_bootstrap.py::test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card[completed_only]",
 )
 
 
@@ -56,7 +56,7 @@ def main():
     env["PYTHONPATH"] = str(code)
     env["TFI_TEST_PYTHON"] = sys.executable
     # Repository test fixtures select their disposable database and runtime.
-    framework = code / "management_portal/test_framework"
+    framework = code / "management_portal/features/test_framework"
     def sources():
         paths = [framework / "config/tau_runner_prompt.md", framework / "tau.py",
                  framework / "workflows.py", framework / "tau_campaign.py", framework / "tau_fixtures.py",
@@ -72,7 +72,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="tau-fixed-samples-") as temporary:
         report = Path(temporary) / "results.xml"
         command = [sys.executable, "-m", "pytest", "-q", "-ra", "--junitxml=" + str(report),
-                   *("tests/cases/" + node for node in SAMPLES)]
+                   *SAMPLES]
         try:
             result = subprocess.run(command, cwd=code, env=env, check=False, timeout=300)
         except subprocess.TimeoutExpired:
@@ -87,7 +87,7 @@ def main():
         print("FAIL: prompt/helpers changed during the sample run", flush=True)
         return 1
     print(f"PASS: {len(SAMPLES)} fixed selections, {time.monotonic() - started:.2f}s; "
-          f"prompt sha256={before['management_portal/test_framework/config/tau_runner_prompt.md']}", flush=True)
+          f"prompt sha256={before['management_portal/features/test_framework/config/tau_runner_prompt.md']}", flush=True)
     return 0
 
 

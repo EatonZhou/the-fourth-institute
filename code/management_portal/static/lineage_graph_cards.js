@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphCards) return;
-
+export const PortalHatgGraphCards = (() => {
   // Node cards and the chrome around them: the card itself, the Family
   // disclosure, node controls, hover actions and the open menu, and where that
   // chrome sits on the measured card.
@@ -392,5 +388,5 @@
     };
   }
 
-  window.PortalHatgGraphCards = Object.freeze({ createCards, dependencies: DEPENDENCIES });
+  return Object.freeze({ createCards, dependencies: DEPENDENCIES });
 })();

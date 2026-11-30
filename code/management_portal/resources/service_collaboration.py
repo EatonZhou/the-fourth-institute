@@ -1,6 +1,8 @@
 """ResourceService projection of committed SocietyService collaboration objects."""
 from __future__ import annotations
 
+from .society_ports import society
+
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Iterable
 
@@ -51,8 +53,7 @@ def sync_collaboration_resources(
         historical_tombstone_retry,
     )
     from management_portal import permission_system
-    from management_portal.society_service.business_fact_views import projection_transaction, live_projection
-    with projection_transaction(prepared, service._collaboration._registry) as connection, \
+    with society().projection_transaction(prepared, service._collaboration._registry) as connection, \
             service._collaboration.projection_scope(connection=connection) as writer:
         # Validate all deletion/Workspace lifecycle events before any live
         # domain metadata. Invalid mixed bundles never partially commit.
@@ -70,7 +71,7 @@ def sync_collaboration_resources(
             # is the sole difference, without rewriting that event.
             accepted = writer.get("domain_live_sources", descriptor["resource_id"])
             event = accepted if same_descriptor(accepted, descriptor) else descriptor
-            return live_projection(event, writer, service._collaboration)
+            return society().live_projection(event, writer, service._collaboration)
 
         projected = [
             (lifecycle[descriptor["resource_id"]] if descriptor["resource_id"] in lifecycle else

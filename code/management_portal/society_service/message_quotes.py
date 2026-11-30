@@ -15,7 +15,7 @@ from typing import Any, Mapping
 from management_common.principal.principal_core import MAX_QUOTE_TEXT, message_quote
 from management_portal.execution.message_projection import quote_block
 
-from . import family_facade, resident_access, resident_conversation_stream
+from .family import facade as family_facade; from .resident import access as resident_access, conversation_stream as resident_conversation_stream
 
 
 def quote_text(message: Mapping[str, Any]) -> str:
@@ -113,7 +113,7 @@ def with_quote(text: str, quote: Mapping[str, Any] | None) -> str:
 
     if not quote:
         return text
-    from . import resident_record_domain
+    from .resident import record_domain as resident_record_domain
 
     author = str(quote.get("author_id") or "")
     title = str((resident_record_domain.find_resident_for_admission(author) or {}).get("title") or "") if author.startswith("resident_") else ""
@@ -128,7 +128,7 @@ def relay_quote(source: tuple[str, str] | None, member_id: str) -> dict[str, str
     otherwise it keeps only the author and the excerpt.
     """
 
-    from . import resident_record_domain
+    from .resident import record_domain as resident_record_domain
 
     if source is None:
         return {}

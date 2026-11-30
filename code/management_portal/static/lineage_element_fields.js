@@ -1,4 +1,9 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalLineageProgram = window.PortalLineageProgram;
+  const PortalDetailSurface = window.PortalDetailSurface;
+
+window.PortalLineageElementFields ??= (function (global) {
   "use strict";
 
   // Field editors of HATG program elements, shared by the Lineage HATG inspector
@@ -13,7 +18,7 @@
   const value = (root, name, fallback = "") => String(field(root, name)?.value ?? fallback);
 
   function isOperatorKind(kind) {
-    return global.PortalLineageProgram?.packetOperatorKinds?.includes(String(kind || "")) === true;
+    return PortalLineageProgram?.packetOperatorKinds?.includes(String(kind || "")) === true;
   }
 
   function operatorImplementation(config, kind = "") {
@@ -396,7 +401,7 @@
         </footer>
       </section>`;
     document.body.append(overlay);
-    const surface = global.PortalDetailSurface?.mount?.(overlay.firstElementChild) || null;
+    const surface = PortalDetailSurface?.mount?.(overlay.firstElementChild) || null;
     const $ = selector => overlay.querySelector(selector);
     const search = $("[data-recipients-search]");
     const dialog = global.PortalUI.createDialogController({
@@ -617,7 +622,7 @@
   // ---------- Packet operators ----------
 
   function packetSelectionEditorHtml(rawSelection, readonly, prefix = "selection", title = "Packet 选择规则") {
-    const filter = global.PortalLineageProgram?.normalizePacketFilter?.(rawSelection)
+    const filter = PortalLineageProgram?.normalizePacketFilter?.(rawSelection)
       || { mode: "all", conditions: [], order_by: "input", limit: null };
     return i18n().html`<section class="programPacketFilter" data-route-filter-editor="${esc(prefix)}">
       <header><strong>${esc(title)}</strong><small>只选择，不改写 Packet</small></header>
@@ -648,7 +653,7 @@
       return { filter: null, error: "字段路径必须以 packet. 开头，例如 packet.events.0.type。" };
     }
     const limitRaw = value(root, `${prefix}_limit`).trim();
-    const filter = global.PortalLineageProgram?.normalizePacketFilter?.({
+    const filter = PortalLineageProgram?.normalizePacketFilter?.({
       mode: field(root, `${prefix}_mode`)?.value,
       conditions,
       order_by: field(root, `${prefix}_order_by`)?.value,
@@ -661,7 +666,7 @@
   }
 
   function selectorBranchesEditorHtml(rawBranches, readonly) {
-    const branches = global.PortalLineageProgram?.normalizeSelectorBranches?.(rawBranches) || [];
+    const branches = PortalLineageProgram?.normalizeSelectorBranches?.(rawBranches) || [];
     return i18n().html`<section class="programSelectorBranches" data-selector-branches-editor>
       <header><span><strong>Selector 输出分支</strong><small>一个 Invoke → 多个具名输出端口</small></span><button type="button" data-selector-branch-add${readonly ? " disabled" : ""}>添加分支</button></header>
       <p>最常用的配置是“Packet 路由标签 → 分支”。例如标签 <code>frontend</code> 会从对应的 <code>branch:&lt;id&gt;</code> 端口输出。</p>
@@ -746,7 +751,7 @@
       }
       authored.push({ id, label, description, match });
     }
-    const branches = global.PortalLineageProgram?.normalizeSelectorBranches?.(authored) || [];
+    const branches = PortalLineageProgram?.normalizeSelectorBranches?.(authored) || [];
     if (branches.length !== authored.length) {
       return {
         branches: null,
@@ -945,7 +950,7 @@
     };
   }
 
-  global.PortalLineageElementFields = Object.freeze({
+  return Object.freeze({
     isOperatorKind,
     operatorImplementation,
     invokeProfileKey,
@@ -982,3 +987,4 @@
     deliveryConfigFromFields,
   });
 })(window);
+})();

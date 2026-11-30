@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceResidentWorkspace) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceResidentWorkspace ??= (() => {
   // The Chat of one Resident as a Workspace: its header chrome and ids, the
   // session actions it offers, and selecting messages to forward.
   const DEPENDENCIES = Object.freeze([
@@ -452,7 +451,7 @@
     });
   }
 
-  window.PortalChatWorkspaceResidentWorkspace = Object.freeze({
+  return Object.freeze({
     createResidentWorkspace, dependencies: DEPENDENCIES, residentSessionActions,
   });
 })();

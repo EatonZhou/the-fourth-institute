@@ -1,5 +1,4 @@
-(() => {
-  'use strict';
+export const LineageTemplateWorkshopChat = (() => {
   const t = text => window.PortalI18n.t(text);
   const DUTY_DESCRIPTION = '模板工坊助手：校验并交回草稿，由用户保存';
   const DUTY_PROMPT = `你是用户自己的工坊助手，住在用户的 My Lineage，协助编辑各个工作台中的模板。当前模板 ID 与本轮草稿路径由对话附带的上下文给出；不要使用所在 Lineage 代替模板目标。
@@ -160,5 +159,5 @@ Effect 描述与确认协议：读取组件 config.script_draft.description，�
       destroy() { disposed = true; root.removeEventListener('workshop:draft-changed',updateWarning); panel?.destroy(); },
     };
   }
-  window.LineageTemplateWorkshopChat = Object.freeze({mount,findAssistant,DUTY_PROMPT,DUTY_DESCRIPTION});
+  return Object.freeze({mount,findAssistant,DUTY_PROMPT,DUTY_DESCRIPTION});
 })();

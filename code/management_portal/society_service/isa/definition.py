@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import secrets
 import time
-from .. import effect_script_authoring
+from ..graph import script_authoring as effect_script_authoring
 from management_common.service.shutdown import wait_for_shutdown
 from typing import Any, Iterator, Mapping
 
@@ -73,7 +73,7 @@ def update_lineage(inv: Invocation) -> dict[str, Any]:
         metadata = {key: lineage.get(key) for key in ("lineage_id", *sorted(LINEAGE_CHANGE_FIELDS)) if key in lineage}
     if has_avatar:
         # The avatar is kept beside the definition: it changes no revision.
-        from management_portal.avatar_store import change_avatar, scope_avatar_store, scope_subject
+        from management_portal.resources.avatar_uploads import change_avatar; from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
 
         try:
             metadata["avatar"] = change_avatar(scope_avatar_store(), scope_subject("lineage", lineage_id), avatar, inv.caller)
@@ -90,7 +90,7 @@ def update_lineage_layout(inv: Invocation) -> dict[str, Any]:
 def delete_lineage(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     result = lineage_lifecycle().delete_lineage(lineage_id, inv.caller)
-    from management_portal.avatar_store import scope_avatar_store, scope_subject
+    from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
 
     scope_avatar_store().delete(scope_subject("lineage", lineage_id))
     return {
@@ -100,9 +100,7 @@ def delete_lineage(inv: Invocation) -> dict[str, Any]:
 
 
 def list_component_types(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import (
-        lineage_primitive_definitions, lineage_program_vocabulary,
-    )
+    from management_portal.society_service.lineage import primitive_definitions as lineage_primitive_definitions, program_vocabulary as lineage_program_vocabulary
 
     return {
         "component_types": lineage_primitive_definitions.component_type_catalog(),
@@ -227,12 +225,8 @@ def relocate_workspace_handoff(inv: Invocation) -> dict[str, Any]:
 
 
 def get_lineage_diagnostics(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import (
-        lineage_program_compilation, lineage_program_diagnostics,
-    )
-    from ..lineage_program_runtime_projection import (
-        _program_event_source_runtime_view, event_source_diagnostics,
-    )
+    from management_portal.society_service.lineage import program_compilation as lineage_program_compilation, program_diagnostics as lineage_program_diagnostics
+    from ..lineage.program_runtime_projection import _program_event_source_runtime_view, event_source_diagnostics
 
     lineage = lineage_reads().get_lineage_definition_for_analysis(inv.argument("lineage_id"), inv.caller)
     plan = lineage_program_compilation.compile_program(lineage.get("program"), lineage.get("nodes") or [])
@@ -346,8 +340,8 @@ def _operation_permission_checks(
 
 def lineage_changes_permission_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
     from management_portal.hatg.catalog import declaration
-    from ..lineage_graph_edits import _lineage_change_requirements
-    from ..lineage_program_graph_mutation import normalize_graph_mutations
+    from ..lineage.graph_edits import _lineage_change_requirements
+    from ..lineage.program_graph_mutation import normalize_graph_mutations
 
     declaration("ApplyLineageChanges").validate_arguments(arguments)
     program, residents, _ = translate_changes(arguments["operations"])

@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect and steer the Harness policy cells; run their daily evaluation.
-
-The cells evolve from daily use (``management_portal.execution.harness_evolution``):
-each Provider and load family has a champion parameter set and at most one
-challenger running on a share of its sessions.  ``daily`` uses the same ExecutionService-owned routine as the
-Lineage maintenance instruction: it keeps the calls of recent turns, decides every
-challenger, starts new ones and writes the report; ``collect`` keeps the calls
-only (hourly).  ``estimate`` replays a step on the recorded calls.  ``sample``
-and ``label`` are the reviewer's side: it reads sampled turns and keeps its
-judgement as their quality labels.
-"""
+"Inspect and steer the Harness policy cells; run their daily evaluation.\n\nThe cells evolve from daily use (``management_portal.execution.harness.evolution``):\neach Provider and load family has a champion parameter set and at most one\nchallenger running on a share of its sessions.  ``daily`` uses the same ExecutionService-owned routine as the\nLineage maintenance instruction: it keeps the calls of recent turns, decides every\nchallenger, starts new ones and writes the report; ``collect`` keeps the calls\nonly (hourly).  ``estimate`` replays a step on the recorded calls.  ``sample``\nand ``label`` are the reviewer's side: it reads sampled turns and keeps its\njudgement as their quality labels.\n"
 
 from __future__ import annotations
 
@@ -25,24 +15,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from management_portal.execution.harness_evolution import (  # noqa: E402
-    DEFAULT_CHALLENGER_SHARE,
-    HarnessEvolutionStore,
-)
-from management_portal.execution.harness_evolution_offline import (  # noqa: E402
-    collect_turn_calls,
-    estimate_step,
-    load_turn_calls,
-)
-from management_portal.execution.harness_evolution_evaluation import (  # noqa: E402
-    cell_traffic,
-    record_review,
-    sample_for_review,
-)
-from management_portal.execution.harness_policy_table import (  # noqa: E402
-    TUNABLES,
-    parse_override,
-)
+from management_portal.execution.harness.evolution import DEFAULT_CHALLENGER_SHARE, HarnessEvolutionStore
+from management_portal.execution.harness.evolution_offline import collect_turn_calls, estimate_step, load_turn_calls
+from management_portal.execution.harness.evolution_evaluation import cell_traffic, record_review, sample_for_review
+from management_portal.execution.harness.policy_table import TUNABLES, parse_override
 
 
 def _print(value: object) -> None:
@@ -57,7 +33,7 @@ def _actor(args: argparse.Namespace) -> str:
 
 
 def daily(args: argparse.Namespace) -> dict[str, object]:
-    from management_portal.execution.harness_evolution_runner import run_daily
+    from management_portal.execution.harness.evolution_runner import run_daily
 
     return run_daily(dry_run=args.dry_run, no_proposals=args.no_proposals,
                      auto_promote=args.auto_promote, report_path=args.report, status_path=args.status)

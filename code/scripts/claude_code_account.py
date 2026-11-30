@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_portal.claude_provider_catalog import NATIVE_KIND, login_environment
+from management_portal.execution.providers.claude_provider_catalog import NATIVE_KIND, login_environment
 
 
 def main() -> int:

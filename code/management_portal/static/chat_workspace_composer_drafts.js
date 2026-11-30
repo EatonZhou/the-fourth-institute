@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceComposerDrafts) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceComposerDrafts ??= (() => {
   // One Workspace's drafts: the message being written, saved per conversation
   // (decision_f560803947c6). An edit is saved after a pause, and at once when
   // the page is hidden or left, the conversation changes or the Workspace is
@@ -157,5 +156,5 @@
     };
   }
 
-  window.PortalChatWorkspaceComposerDrafts = Object.freeze({ createComposerDrafts, dependencies: DEPENDENCIES });
+  return Object.freeze({ createComposerDrafts, dependencies: DEPENDENCIES });
 })();

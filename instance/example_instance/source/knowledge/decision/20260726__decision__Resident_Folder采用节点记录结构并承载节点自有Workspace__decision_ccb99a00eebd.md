@@ -4,29 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 23
+  number: 24
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T18:50:23Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_workbench.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_runtime_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_record_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_agent_workbench.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/runtime_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/record_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_folder_creation_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_resident_rule_injection.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_resident_rule_injection.py
   related:
   - decision_0571f3741e23
   - decision_5bf5bfbd52cb
@@ -129,4 +129,4 @@ Society 页面的节点面板提供 Resident 的文件树，页面中的文件�
 
 ### 实现来源与入口定位
 
-Resident 目录定位与准备分别见 `resident_record_domain.py#resident_folder_path` 和 `resident_workspace_domain.py#ensure_resident_workspace`；`resident_domain.py` 为公开聚合入口，实际目录规则不由该重导出文件另行实现。实现来源保留具体文件，入口在此作为调用定位。
+Resident 目录定位与准备分别见 `resident_record_domain.py#resident_folder_path` 和 `resident_workspace_domain.py#ensure_resident_workspace`；`management_portal/society_service/resident/domain.py` 为公开聚合入口，实际目录规则不由该重导出文件另行实现。实现来源保留具体文件，入口在此作为调用定位。

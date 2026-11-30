@@ -4,37 +4,37 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 53
+  number: 54
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T20:57:20Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_workspace_name_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_workspace_resource_rename.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resident_workspace_name_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/hatg/test_workspace_resource_rename.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/workspace.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/workspace_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_isa_g5_audit_regressions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/workspace/store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_isa_g5_audit_regressions.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_workspace_binding.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_record_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/workspace_binding.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/record_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_storage.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resource_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_workspace_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoff_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_folder_creation_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_handoff_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_repo_workspace_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_workspace_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/repo/test_repo_workspace_backend.py
   related:
   - decision_c616d197abbb
   - decision_5bf5bfbd52cb

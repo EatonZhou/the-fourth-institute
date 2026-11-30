@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..lineage_effect_script import deliver_message_script
+from ..lineage.effect_script import deliver_message_script
 from .registry import template_id  # noqa: F401  (builtins' identities stay available here)
 
 

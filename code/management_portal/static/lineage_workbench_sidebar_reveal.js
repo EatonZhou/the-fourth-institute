@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSidebarReveal ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebarReveal) return;
 
   // Revealing a Resident in the side views: opening its groups, clearing
   // filters that hide it, switching to the view that lists it and
@@ -110,5 +110,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchSidebarReveal = Object.freeze({ createSidebarReveal, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSidebarReveal, dependencies: DEPENDENCIES });
 })();

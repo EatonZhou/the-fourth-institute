@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from .contracts import TOKEN_USAGE_KEYS, execution_timestamp, positive_int
 
-from .provider_catalog import AGENT_PROVIDERS
+from .providers.catalog import AGENT_PROVIDERS
 
 import logging
 import threading
@@ -15,10 +15,10 @@ from .backend_services import AgentSessionService, ExecutionServiceAdapter, defa
 from .contracts import ExecutionRecoveryDeferred, ExecutionRequest
 from .injection_plan import plan_injection
 from .config import execution_state_root
-from .harness import AgentHarness, default_agent_harness
-from .session_manager import SessionManager
-from .agent_data_store import utc_now
-from .agent_data_projection import AgentDataProjector
+from .harness.core import AgentHarness, default_agent_harness
+from .session.manager import SessionManager
+from .agent_data.data_store import utc_now
+from .agent_data.data_projection import AgentDataProjector
 from .recovery_messages import RECOVERY_INPUT_EVENT, stamp_recovery_input
 
 LOGGER = logging.getLogger(__name__)
@@ -605,7 +605,7 @@ class _ExecutionAttempt:
 
     def emit(self, event_type: str, details: dict[str, Any]) -> None:
         if event_type == "resident_mcp_observation":
-            from . import mcp_observations
+            from .resident import mcp_observations
             row = mcp_observations.observation(details)
             if row is None:
                 return

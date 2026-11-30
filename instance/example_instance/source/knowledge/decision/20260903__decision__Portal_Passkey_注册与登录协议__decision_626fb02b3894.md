@@ -4,25 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 9
+  number: 10
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-27T12:51:23Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_passkeys.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_passkeys.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_passkeys.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave7.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_passkeys.py
   related:
   - decision_6c3d74a9bc9d
   - decision_34158fdd4078
@@ -173,3 +172,7 @@ Portal 从可信请求信息计算站点域名和来源地址。站点域名取�
 `GET /api/account/security` 返回当前用户的 Passkey 启用状态、数量和公开列表。列表包含凭据 ID、名称、创建时间、最近使用时间、设备类型与备份状态。
 
 `POST /api/account/passkeys/delete` 要求有效浏览器会话和同源请求。删除成功后记录 `passkey_deleted`；删除最后一枚凭据后，公开状态中的启用值变为 false。当前接口不执行额外再认证。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave7.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

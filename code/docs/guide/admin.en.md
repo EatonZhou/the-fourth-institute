@@ -171,7 +171,7 @@ Administrators change their own password in Account security and cannot delete t
 
 ### Tokens
 
-Users revoke individual personal tokens with `RevokeUserAccessToken`. To invalidate another user's tokens, an administrator revokes sessions or disables the account. Portal maintains Resident tokens automatically; host maintenance uses `python -m management_portal.manage_agent_tokens` according to the installation's operating procedures.
+Users revoke individual personal tokens with `RevokeUserAccessToken`. To invalidate another user's tokens, an administrator revokes sessions or disables the account. Portal maintains Resident tokens automatically; host maintenance uses `python -m management_portal.identity.manage_agent_tokens` according to the installation's operating procedures.
 
 ### Backups
 
@@ -216,7 +216,7 @@ Home → Usage Attribution reports tokens; AI Activity & Accounts reports accoun
 | ResourceService | Resources and permission-related operations | The installer's `resource` component. |
 | SocietyService | Lineages and Residents | The installer's `society` component. |
 | ExecutionService and ExecutionWorker | Model request scheduling and execution | The installer's `execution` and `worker` components. |
-| Portal Router | User routing to the Dev or Release deployment | The `gateway` component (`management_portal/portal_deployment_router.py`) and the deployment registry. |
+| Portal Router | User routing to the Dev or Release deployment | The `gateway` component (`management_portal/runtime/portal_deployment_router.py`) and the deployment registry. |
 | Provider backends | AI tools such as Codex App Server, Claude Code, and Kimi Code | Provider service templates and the operating design. |
 
 Python dependencies are in `requirements*.txt`. Services read the configured `PORTAL_DATABASE_URL`. Dev runs working source for development; Release runs published source for everyday use. They share the configured database and background services. Adapt paths, system accounts, and ports to your installation.

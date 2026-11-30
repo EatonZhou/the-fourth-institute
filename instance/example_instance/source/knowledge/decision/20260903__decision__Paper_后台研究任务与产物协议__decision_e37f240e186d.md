@@ -4,35 +4,35 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 67
+  number: 69
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T04:54:55Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_adapter.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_resident.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_summaries.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reviews.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reading_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_figure_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_assets.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_collection_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_review_execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_deep_read_execution_boundary.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_ccf_enrichment_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/resident.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/summaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reviews.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reading_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/figure_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/assets.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/collection_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/state_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_review_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_deep_read_execution_boundary.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_ccf_enrichment_execution.py
   related:
   - decision_1a2730dcd3d1
   - decision_f67ae5e70793
@@ -116,7 +116,7 @@ Resident 最终回复交付完整正文或结构化结果，由业务 owner 校�
 
 Codex 额度不足时，目标是在同 Provider、同模型和 effort 内选择当前执行身份有权使用、enabled、登录有效、支持模型、额度样本新鲜且未冷却的订阅账号。按有效窗口最小剩余比例评分，最高优先，同分保持当前账号再按稳定顺序；样本过期先刷新，无可用账号则排队并说明原因。额度足够不频繁切换，不跨 Provider、不转付费 API。Kimi 不自动转 Codex/API。
 
-Dev 已实现显式 `quota_switch_strategy=legacy|same_provider_model`；缺省 legacy 保留旧行为，只有显式 opt-in 才使用新策略，未知值拒绝。该实现未发布、加载或改正式配置。现行执行合同使用站点管理员治理的共享登记账号池，候选受 enabled、登录状态、后端选择策略及调度准入限制；逐账号 use ACL 不是本任务前置条件。有效开关已开启时，内部可信 quota_switch 复用既有恢复授权，公开 RestartSession 不接受该可信原因，人工重启仍检查目标 Resident 管理权限。Admission 的 disabled、quota_reserve、dispatch_interval 等检查负责运行准入；实际权限拒绝、确定性迁移失败或无候选时保留原工作，不以无限换号掩盖拒绝。逐账号隔离属于另行提出时由账号及权限 owner 定义的公共能力，不列为本批强制门槛。
+Dev 已实现显式 `quota_switch_strategy=legacy|same_provider_model`；缺省 legacy 保留旧行为，只有显式 opt-in 才使用新策略，未知值拒绝。该实现未发布、加载或改正式配置。现行执行合同使用站点管理员治理的共享登记账号池，候选受 enabled、登录状态、后端选择策略及调度准入限制；逐账号 use ACL 不是本任务前置条件。有效开关已开启时，内部可信 quota_switch 复用既有恢复授权，公开 RestartSession 不接受该可信原因，人工重启仍检查目标 Resident 管理权限。Admission 的 disabled、quota_reserve、dispatch_interval 等检查负责运行准入；实际权限拒绝、确定性迁移失败或无候选时保留原工作，不以无限换号掩盖拒绝。逐账号隔离属于另行提出时由账号及权限 owner 定义的公共能力，不列为本批强制要求。
 
 切换由正式执行 owner 记录前后账号及原因；请求结果未知时先核对原执行，不盲目重复提交。摘要拆分已完成；其余角色正式配置授权仍待完成，本方案尚未整体应用；现行共享池和可信 quota 恢复链路可复用，不以新增逐账号 use ACL 为应用前提。历史来源继续从原输入用量读取，不以此目标表改写。
 
@@ -132,7 +132,7 @@ Dev 已实现显式 `quota_switch_strategy=legacy|same_provider_model`；缺省 
 | Business task | Paper 领域协调业务记录、输入与产物的任务 | 解析功能流程绑定、关联规范输入及对应结果，校验并保存业务产物；AI 执行由 Lineage/Resident 负责，非 AI 处理可以调用普通工具 |
 | Provider | 实际提供模型或执行能力的后端 | 由功能 Resident 自己的设置决定；Paper 领域只投递任务，不选择 Provider 或模型 |
 | Canonical execution | 已提交给 Resident 的规范执行，使用稳定 Resident 消息标识 | 让恢复过程继续等待同一工作，而不重复提交输入 |
-| Paper bundle | 指定 Paper 的长期文件边界 | 保存成功的 Analysis、Review、Experiment、Refs、Figures 和 Notes |
+| Paper bundle | 指定 Paper 的长期文件范围 | 保存成功的 Analysis、Review、Experiment、Refs、Figures 和 Notes |
 | Manifest | Paper 当前业务元数据 | 只接收已经形成业务结果的状态，不充当活动任务队列 |
 
 ### 状态和业务键

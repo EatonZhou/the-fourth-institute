@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgWorkspaceResults) return;
-
+export const PortalHatgWorkspaceResults = (() => {
   // The Workspaces of the shown Lineage's Residents: reading the selected Resident's
   // results and the bindings the Workspace view draws, and opening a result file
   // in the unified Preview.
@@ -152,7 +148,7 @@
     });
   }
 
-  window.PortalHatgWorkspaceResults = Object.freeze({
+  return Object.freeze({
     createWorkspaceResults, dependencies: DEPENDENCIES,
   });
 })();

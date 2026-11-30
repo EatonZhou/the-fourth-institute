@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 from management_common.execution.association import current_execution_id
 from management_common.portal.database import portal_database
-from management_portal.execution.service import get_execution_service
+from .service_ports import service_ports
 
 
 _CAPTURE = ContextVar("resource_content_changes", default=None)
@@ -64,7 +64,7 @@ def capture_content_changes(*, actor, resource_id):
     execution_id = current_execution_id()
     capture = None
     if execution_id:
-        snapshot = get_execution_service().status(execution_id, include_events=False, include_result=False)
+        snapshot = service_ports().execution_status(execution_id, include_events=False, include_result=False)
         if (snapshot.get("request") or {}).get("agent_id") != actor:
             capture = {"recorded": 0, "errors": 0, "unconfirmed_reason": "execution_actor_mismatch"}
         elif snapshot.get("status") != "running":

@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSidebarTargets ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebarTargets) return;
 
   // What the side views list: the Lineages with their Residents in recent
   // order, the Lineage of a Resident, Projects, known users, the personal
@@ -232,5 +232,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchSidebarTargets = Object.freeze({ createSidebarTargets, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSidebarTargets, dependencies: DEPENDENCIES });
 })();

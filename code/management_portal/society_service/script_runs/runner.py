@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.request
 
-from management_portal.shared_state import atomic_replace_json
+from management_portal.runtime.shared_state import atomic_replace_json
 from management_common.local_ipc import LocalListener
 from management_common.process import runtime as process_runtime
 

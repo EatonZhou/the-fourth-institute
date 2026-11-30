@@ -37,7 +37,7 @@ def assess_local_file_read(
     No caller-supplied receipt, Web ``os.access`` or native tool-event flag can
     promote a file to available. Consumers must not treat this as authorization.
     """
-    from .provider_catalog import AGENT_PROVIDERS
+    from .providers.catalog import AGENT_PROVIDERS
 
     scope = "policy" if path == "" else "file"
 

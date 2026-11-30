@@ -1,8 +1,6 @@
-(() => {
-  "use strict";
+import { PortalHatgGraph } from "/static/lineage_graph.js";
 
-  if (window.PortalHatgLayout) return;
-
+export const PortalHatgLayout = (() => {
   // Where objects sit on the HATG canvas: each viewer's saved camera and Workspace
   // positions, edited positions and the projection they invalidate, separating
   // objects that grew into their neighbours, and arranging a scope automatically.
@@ -294,7 +292,7 @@
     async function autoLayoutGraph() {
       if (!state.lineage) return;
       if (state.autoLayoutInFlight) return;
-      const computeLayout = window.PortalHatgGraph?.computeBranchAwareLayout;
+      const computeLayout = PortalHatgGraph?.computeBranchAwareLayout;
       if (typeof computeLayout !== "function") return toast(window.PortalI18n.t("图布局引擎尚未就绪。"), "error");
 
       if (state.graphViewMode === "workspace") {
@@ -398,7 +396,7 @@
     });
   }
 
-  window.PortalHatgLayout = Object.freeze({
+  return Object.freeze({
     createLayout, dependencies: DEPENDENCIES, HATG_WORLD_SIZE, AUTO_LAYOUT_VIEW,
     normalizeHatgViewPreference,
   });

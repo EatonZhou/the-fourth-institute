@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesActions ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesActions) return;
+
 
   // The editor's actions: saving rules after their check and instance
   // difference, discarding, merging the source's changes, copying,
@@ -225,5 +226,5 @@
     };
   }
 
-  window.PortalPermissionSchemesActions = Object.freeze({ createActions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createActions, dependencies: DEPENDENCIES });
 })();

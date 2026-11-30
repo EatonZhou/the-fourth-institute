@@ -10,7 +10,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolate_host_service_manager(monkeypatch):
-    from tests.cases.host_service_isolation import protect_host_services
+    from tests.core.management_common.host_service_isolation import protect_host_services
     protect_host_services(monkeypatch)
 
 
@@ -19,13 +19,7 @@ def isolate_host_service_manager(monkeypatch):
 # disposable one for this session. Child processes inherit the same choice.
 # The choice is made before the shell's instance selection is replaced below,
 # so the selected instance's own database is known and refused.
-from tests.cases.postgres_test_database import (
-    TEMP_PREFIX,
-    choose_test_database,
-    mark_owner,
-    production_addresses,
-    sweep_abandoned_roots,
-)
+from tests.core.management_common.postgres_test_database import TEMP_PREFIX, choose_test_database, mark_owner, production_addresses, sweep_abandoned_roots
 
 _PRODUCTION_DATABASE_ADDRESSES = production_addresses(dict(os.environ))
 from management_common import host_instances
@@ -39,7 +33,7 @@ os.environ["PORTAL_POSTGRES_TEST_DSN"] = _PYTEST_DATABASE_URL
 # Every directory a case works in comes from this disposable instance's
 # manifest. The fixture contains no credentials and installs no services; a
 # case that needs other locations selects an instance of its own.
-from tests.cases.instance_test_support import write_instance
+from tests.support.instance_test_support import write_instance
 
 _PYTEST_DATABASE_TEMP_DIR = tempfile.TemporaryDirectory(prefix="tfi-portal-pytest-")
 _PYTEST_DATABASE_ROOT = Path(_PYTEST_DATABASE_TEMP_DIR.name).resolve()
@@ -112,15 +106,13 @@ bind_configuration(_TEST_CONFIGURATION)
 from management_portal.society_service.application import (
     configure_default_domain_ports,
 )
-from tests.runtime_owner_support import (
-    drop_test_database_schemas, install_test_owner_storage, reset_port_overrides_for_tests, reset_test_database,
-)
+from tests.support.runtime_owner_support import drop_test_database_schemas, install_test_owner_storage, reset_port_overrides_for_tests, reset_test_database
 
 
 configure_default_domain_ports()
 
 
-_CODEX_RUNTIME_CATALOG = Path(__file__).parent / "cases" / "fixtures" / "codex_runtime_catalog.json"
+_CODEX_RUNTIME_CATALOG = (Path(__file__).parents[1] / 'tests/fixtures/codex_runtime_catalog.json')
 
 
 @pytest.fixture(autouse=True)
@@ -205,7 +197,7 @@ def _register_test_site(request, monkeypatch, root):
     if (request.path.stem in {"test_account_registrations", "test_execution_accounts"}
             or request.node.get_closest_marker("empty_execution_registrations")):
         return None
-    from tests.cases.account_registration_test_support import register_site_defaults
+    from tests.support.account_registration_test_support import register_site_defaults
 
     return register_site_defaults(
         monkeypatch, root,

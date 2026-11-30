@@ -59,7 +59,7 @@ def export(review_id, output_dir, resident_id, *, group='subject', call=request)
     manifest = (record or {}).get('handoff', {}).get(group)
     if not manifest:
         raise ValueError('本轮尚无固定交接清单；原blocked可由请求者显式--resume')
-    from management_portal.quality_review_transfer import digest
+    from management_portal.web.views.quality_review_transfer import digest
     if digest(manifest['entries']) != manifest['digest']:
         raise ValueError('交接清单摘要不符')
     output_dir = Path(output_dir)

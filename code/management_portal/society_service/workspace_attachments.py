@@ -5,7 +5,7 @@ from typing import Any
 
 from management_common.actor_identity import canonical_actor_id, same_actor
 
-from . import resident_store
+from .resident import store as resident_store
 from .domain_ports import resident_domain_port
 
 

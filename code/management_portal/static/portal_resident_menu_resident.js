@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuResident ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuResident) return;
+
 
   // The Menu of one Resident: opening it (its menu context, name, identity
   // readouts, intake switch, Move button and removal), leaving and
@@ -268,5 +269,5 @@
     };
   }
 
-  window.PortalResidentMenuResident = Object.freeze({ createResident, dependencies: DEPENDENCIES });
+  return Object.freeze({ createResident, dependencies: DEPENDENCIES });
 })();

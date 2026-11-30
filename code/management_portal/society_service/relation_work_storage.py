@@ -55,7 +55,7 @@ def put(connection, lineage_id, before, after):
 
 def resident_observations(connection, lineage_id):
     from management_common.portal.database import _database_schema
-    from management_portal.execution.agent_data_store import get_agent_data_store
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
     get_agent_data_store()
     table = '"' + _database_schema("agent") + '".executions'
     rows = connection.execute(f"""

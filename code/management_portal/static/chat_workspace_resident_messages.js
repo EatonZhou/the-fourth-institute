@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceResidentMessages) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceResidentMessages ??= (() => {
   // How a Resident's messages show: the body by kind, the footers for delivery,
   // infos, Mailbox groups, Family replies, recipients and token use, and a
   // request's progress after its last shown message.
@@ -390,7 +389,7 @@
     });
   }
 
-  window.PortalChatWorkspaceResidentMessages = Object.freeze({
+  return Object.freeze({
     createResidentMessages, dependencies: DEPENDENCIES, familyExecution, formatTokenCount,
   });
 })();

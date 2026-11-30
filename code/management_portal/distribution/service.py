@@ -1,6 +1,8 @@
 """Release business orchestration over the existing Family and script tooling."""
 from __future__ import annotations
 
+from management_common.resource.identity import resource_declaration_paths
+
 import hashlib
 import json
 from pathlib import Path
@@ -25,7 +27,7 @@ def dispatch_run(run):
 There is no admin impersonation and no publish permission check. Ordinary
 Resident inputs and other business operations retain their authorization.
     """
-    from management_portal.society_service import resident_input_scope, resident_message_contract, resident_protocol
+    from management_portal.society_service.resident import input_scope as resident_input_scope, message_contract as resident_message_contract, protocol as resident_protocol
     prompt = (
         "执行TFI完整发行运行 " + run["run_id"] + "。本次配置快照已固定在distribution运行记录，后续配置变更不影响它。\n"
         "读取命令：python scripts/generate_tfi_distribution.py show --run-id " + run["run_id"] + "\n"
@@ -96,7 +98,7 @@ def generate_run(run_id, *, resolution=None, attempt=1):
             return finish(manifest)
         with read_snapshot() as source:
             resolved = resolve(run["snapshot"], source, resolution=resolution)
-            from management_common.distribution_targets import resolve_targets
+            from management_common.distribution.targets import resolve_targets
             targets = resolve_targets(run['snapshot'], resolved.get('features', []))
             resolved['targets'] = targets
             if not targets['installable']:
@@ -169,7 +171,7 @@ def rebuild_code_run(run_id, *, data_manifest, expected_manifest_sha256, attempt
         resolved['lineage_options'] = previous.get('lineage_options', {})
         resolved['anonymization'] = previous.get('anonymization', {})
         resolved.update(selected_ids=previous['resolved_objects'], files=files, unresolved=[], path_mappings=[],
-                        resource_types=[p.stem for p in (previous_root / 'code/config/resource-types').glob('*.json') if not p.name.startswith('_')])
+                        resource_types=[p.stem for p in resource_declaration_paths(previous_root / 'code/config/resource-types')])
         target_fields = ('selected_targets', 'target_resolution', 'support_matrix', 'capability_gaps', 'installable', 'architecture_constraints', 'dependency_requirements')
         resolved['targets'] = {key: previous[key] for key in target_fields}
         source ={'selection': run['snapshot']['source'],

@@ -25,13 +25,13 @@ MAX_BINDINGS = 200
 
 
 def _wire_kinds():
-    from ..lineage_program_vocabulary import PROGRAM_WIRE_KINDS
+    from ..lineage.program_vocabulary import PROGRAM_WIRE_KINDS
 
     return PROGRAM_WIRE_KINDS
 
 
 def _node_kinds():
-    from ..lineage_program_vocabulary import PROGRAM_COMPONENT_KINDS
+    from ..lineage.program_vocabulary import PROGRAM_COMPONENT_KINDS
 
     return PROGRAM_COMPONENT_KINDS | {"resident"}
 
@@ -138,7 +138,7 @@ def order(body) -> list[tuple[str, str]]:
 
 def graph(lineage) -> dict:
     """The Lineage's Residents, components and wires, and what Function Blocks hold."""
-    from ..lineage_program import normalize_program
+    from ..lineage.program import normalize_program
 
     nodes = lineage.get("nodes") or []
     program = normalize_program(lineage.get("program"), lineage_nodes=nodes)

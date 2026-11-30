@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-07-17'
 version:
-  number: 28
+  number: 29
   created_at: "2026-07-17"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T06:26:12Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_542c6868f7e5"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_provider_activity.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_options.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_provider_activity.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/options.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/kimi_account_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi_account_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/systemd/portal-kimi-code-config.toml
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/kimi_code_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/kimi_code_server.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/kimi_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_socket_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_kimi_code_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_kimi_code_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi_code_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi_code_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/socket_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_kimi_code_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_kimi_code_server.py
   related:
   - decision_d40f59f5508f
   - decision_6c2f91a7d84e

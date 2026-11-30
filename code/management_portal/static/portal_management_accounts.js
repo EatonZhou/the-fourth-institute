@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementAccounts ??= (function () {
   "use strict";
 
-  if (window.PortalManagementAccounts) return;
+
 
   // Account actions: resetting a password, revoking sessions, deleting
   // and creating users, and the buttons and dialogs that start them.
@@ -187,5 +188,5 @@
     }
   }
 
-  window.PortalManagementAccounts = Object.freeze({ createAccounts, dependencies: DEPENDENCIES });
+  return Object.freeze({ createAccounts, dependencies: DEPENDENCIES });
 })();

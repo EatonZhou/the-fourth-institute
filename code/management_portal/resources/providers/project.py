@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from management_common.principal.principal_core import actor_principal
 from management_common.instance.locations import current_instance
-from management_portal.portal_access_control import get_portal_access_store
-from management_portal import project_registry
+from management_portal.permission_system.access.portal_access_control import get_portal_access_store
+from management_portal.resources import project_registry
 
 from .common import canonical_record
 from ..creation import Creation
@@ -188,7 +188,7 @@ def _write_project_seed_files(
     tag_folders: list[str],
     language: str = "zh-CN",
 ) -> None:
-    from management_portal.workspace_seed import create_workspace_folder
+    from management_portal.resources.workspace_seed import create_workspace_folder
 
     normalize_project_type(project_type)
     directories = [
@@ -246,7 +246,7 @@ class _ProjectCreation(Creation):
     @contextmanager
     def prepare(self, artifacts):
         from .. import project_deletion_effects as effects
-        from ..directory_registrations import is_deleted
+        from ..directory.registrations import is_deleted
         from management_common.resource.lifecycle import LifecycleStore
         with effects.exclusive(self.resource_id):
             self._retire_previous = None
@@ -261,7 +261,7 @@ class _ProjectCreation(Creation):
                     yield self
 
     def _prepare_identity(self, connection):
-        from ..directory_registrations import is_deleted, PROJECTION_RELEASES
+        from ..directory.registrations import is_deleted, PROJECTION_RELEASES
         from ..registry_store import get_registry_store
         if not is_deleted(self.resource_id, connection=connection):
             return
@@ -313,7 +313,7 @@ def create_project(
     if not project_root.is_relative_to(PROJECTS_ROOT.resolve(strict=False)):
         raise PermissionError(f"Project path must be under {PROJECTS_ROOT}.")
 
-    from ..directory_registrations import directory_writer
+    from ..directory.registrations import directory_writer
     creation = _ProjectCreation(project_id, actor=actor, payload=payload, operation_id=operation_id)
 
     def place(document: dict[str, Any], connection: Any) -> None:
@@ -321,7 +321,7 @@ def create_project(
         saved = next(item for item in document["projects"] if item.get("id") == project_id)
         with creation.registration(connection):
             permission_system.sync_resource({**saved, "resource_id": project_id}, resource_type="project", connection=connection)
-            from management_portal.workspace_seed import register_owned_workspace
+            from management_portal.resources.workspace_seed import register_owned_workspace
             register_owned_workspace(project_id, PROJECTS_ROOT / project_id / "workspace", creation, connection)
 
     with creation.prepare([(PROJECTS_ROOT / project_id, 'directory')]):

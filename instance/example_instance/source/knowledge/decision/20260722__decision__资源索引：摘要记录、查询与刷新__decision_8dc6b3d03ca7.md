@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-22'
 version:
-  number: 48
+  number: 50
   created_at: "2026-07-22"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-12T11:07:51Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -22,31 +22,31 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/access.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/core_skills/tfi-unified-id/SKILL.md
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_refresh.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_adapters.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_knowledge.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_registries.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_resource_index.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_resource_index.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_features.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_optional_features.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_source_changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/resource_index_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/resource_index_refresh.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_index_adapters.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_index_knowledge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_registries.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/resource_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/resource_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/workbench/test_resource_index_optional_features.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_source_changes.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/schema.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/query.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/search_identity_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/search.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/test.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/test_framework/catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/test_framework/resource_index.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_source_changes.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/test_framework/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/test_framework/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/test_framework/resource_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_resource_source_changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resource_service_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_search_identity_backend.py
   related:
   - decision_b820faf42218
   - decision_600ae27b0538
@@ -125,7 +125,7 @@ Portal 的资源列表、资源选择器、全局搜索框和语义搜索，需�
 - **第二步按需补齐描述并投影当前业务事实。** 粗筛命中的协作资源候选先补齐所需协作描述，再由索引统一应用领域的规范业务事实；同一候选批次只应用一次。没有协作候选时跳过这些领域读取。描述补齐与当前事实投影是两项职责，自定义描述投影不能省略规范事实。生命周期、Project、Family 关系及只读父级事实按各自领域的当前值参与后续筛选，索引旧值不能覆盖它们（见下一节）。
 - **第三步完整筛选。** 应用 Project 交集、精确状态、隐藏已删除记录和属性交集规则。
 - **第四步身份与业务可见性过滤。** 查询入口已由权限系统完成指令授权；索引先投影当前领域事实、应用查询条件与私有记录可见性（个人 AMA 只对所有者和代表所有者的 Resident 可见），再排序、计数和分页。ResourceAccessPolicy 只确认 User/Resident 身份；领域提供者继续负责自己的业务约束。
-- **索引不缓存授权结果。** 每次指令授权使用当前权限实例与当前调用者。索引读取的一批当前领域事实可供本次查询过滤复用，但不是权限快照；详情或正文读取须重新经过其指令及领域边界。
+- **索引不缓存授权结果。** 每次指令授权使用当前权限实例与当前调用者。索引读取的一批当前领域事实可供本次查询过滤复用，但不是权限快照；详情或正文读取须重新经过其指令及领域范围。
 - **第五步评分、排序、分页。** 关键词对标准文本字段和适配器提供的可检索属性评分；排序先比较匹配分数，再用确定的记录字段区分并列，同一索引状态下翻页结果稳定。需要的结果少于授权后的候选时，只排序前 `offset + limit` 项；`total` 仍精确计算。`limit` 默认 50，范围 1–5000；`offset` 从 0 开始。结果返回 `total`、`offset`、实际 `limit` 和索引更新时间。
 - **只复制最终返回的记录。** 粗筛、协作状态替换、筛选和授权使用的候选是索引记录的浅层视图：查询只替换其中的顶层字段（例如 `url`、`attributes`、能力），不修改索引中的记录。分页之后，只有返回的记录被完整复制，复制前去掉 `search_terms` 和未请求的 `attributes`；无需当前业务事实的资源，其页面地址也只为结果页生成。各领域投影仅为自己负责的类型建立浅层视图，并为要替换的属性建立新字典；其它类型只读透传，不能在进入领域前递归复制整批候选。最终返回结果的嵌套内容与索引隔离，调用方修改结果不能污染下一次查询。
 - **完整的资源地址直接解析。** `q` 是完整地址时，ResourceService 先按当前访问者解析它；解析成功后跳过关键词评分，但仍经过其他筛选和授权。

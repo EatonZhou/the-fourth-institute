@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 41
+  number: 42
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-29T10:37:22Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family_facade.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family_definition.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family/facade.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family/definition.py
   related:
   - decision_44cf587c1721
   - decision_89b9df038a95

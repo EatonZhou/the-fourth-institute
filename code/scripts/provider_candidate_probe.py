@@ -41,7 +41,7 @@ RECEIPT = {"name": "receipt", "description": "Get one of the two fixture receipt
 
 @contextmanager
 def codex_server(root):
-    from management_portal.execution.provider_updates import npm_binary
+    from management_portal.execution.providers.updates import npm_binary
     binary = root
     if root.is_dir():
         binary = root / "portal-codex" if sys.platform == "linux" else npm_binary(root, "codex")
@@ -116,8 +116,15 @@ def codex(root, model):
 async def claude(root, model):
     sys.path.insert(0, str(root))
     from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
-    from management_portal.claude_tool_bridge import ClaudeToolBridge
-    bridge = ClaudeToolBridge([RECEIPT])
+    # Handoff starts in the installed immutable release, which can predate
+    # the provider package move. Import the bridge shipped by that release.
+    from importlib import import_module
+    prefix = ("management_portal.execution.providers" if
+              (root / "management_portal/execution/providers/claude_tool_bridge.py").is_file()
+              else "management_portal")
+    bridge_module = import_module(prefix + ".claude_tool_bridge")
+    check(Path(bridge_module.__file__).resolve().is_relative_to(root.resolve()), "packaged Claude bridge")
+    bridge = bridge_module.ClaudeToolBridge([RECEIPT])
     calls = []
     async def dispatch(name, arguments):
         check(name == "receipt", "tool name")
@@ -131,7 +138,7 @@ async def claude(root, model):
     if model.previous_id:
         # Exercise the receiving daemon's environment contract on the candidate.
         # The old daemon only seeds the session and may predate workspace fields.
-        from management_portal import claude_code_daemon as daemon
+        daemon = import_module(prefix + ".claude_code_daemon")
         check(Path(daemon.__file__).resolve().is_relative_to(root.resolve()), "packaged Claude daemon")
         workspace = os.getcwd()
         resident_env = {
@@ -175,8 +182,8 @@ async def claude(root, model):
 
 
 def antigravity(root):
-    from management_portal import antigravity_runtime as runtime
-    from management_portal.antigravity_client import AcpClient, AcpError
+    from management_portal.execution.providers import antigravity_runtime as runtime
+    from management_portal.execution.providers.antigravity_client import AcpClient, AcpError
     env = {**os.environ, **runtime.credential_environment()}
     env.pop("PORTAL_INSTANCE_ROOT", None)
     with AcpClient(runtime._cli_args(runtime.binary_path(root), env), cwd=os.getcwd(), env=env) as client:
@@ -193,9 +200,9 @@ def antigravity(root):
             raise ValueError("unknown ACP method accepted")
 
     if os.environ.get("TFI_PROBE_AUTHENTICATED") == "1":
-        from management_portal.antigravity_client import ToolServer
-        from management_portal.execution import antigravity_cli
-        from management_portal.execution.antigravity_history import _latest_checkpoint
+        from management_portal.execution.providers.antigravity_client import ToolServer
+        from management_portal.execution.providers.antigravity import cli as antigravity_cli
+        from management_portal.execution.providers.antigravity.history import _latest_checkpoint
 
         cwd = str(Path.cwd() / "project")
         if not Path(cwd).exists():
@@ -275,7 +282,7 @@ def http_server(binary, args, ready_path):
 
 
 def opencode(root, model):
-    from management_portal.antigravity_client import ToolServer
+    from management_portal.execution.providers.antigravity_client import ToolServer
     calls = []
     def dispatch(call):
         check(call["tool"] == "receipt", "tool name")
@@ -289,7 +296,7 @@ def opencode(root, model):
 
 
 def opencode_session(root, model, tools):
-    from management_portal.execution.provider_updates import npm_binary
+    from management_portal.execution.providers.updates import npm_binary
     os.environ.update(OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1",
                       OPENCODE_DISABLE_SHARE="1", OPENCODE_DISABLE_PROJECT_CONFIG="1")
     os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps({"permission": {"portal_receipt": "allow"}, "mcp": {
@@ -346,7 +353,7 @@ def opencode_session(root, model, tools):
 
 
 def kimi(root, model):
-    from management_portal.antigravity_client import ToolServer
+    from management_portal.execution.providers.antigravity_client import ToolServer
     with ToolServer([RECEIPT], lambda call: model.dispatch(call["arguments"])) as server:
         descriptor = server.descriptor()
         headers = {item["name"]: item["value"] for item in descriptor["headers"]}
@@ -356,11 +363,11 @@ def kimi(root, model):
 
 
 def kimi_session(root, model):
-    from management_portal.execution.provider_updates import npm_binary
-    from management_portal.kimi_account_runtime import _server_busy
-    from management_portal.kimi_live_events import wait_for_idle
-    from management_portal.kimi_code_client import runtime_client
-    from management_portal.kimi_code_server import DEFAULT_CONFIG_TEMPLATE
+    from management_portal.execution.providers.updates import npm_binary
+    from management_portal.execution.providers.kimi_account_runtime import _server_busy
+    from management_portal.execution.providers.kimi_live_events import wait_for_idle
+    from management_portal.execution.providers.kimi_code_client import runtime_client
+    from management_portal.execution.providers.kimi_code_server import DEFAULT_CONFIG_TEMPLATE
     template = DEFAULT_CONFIG_TEMPLATE.read_text().replace("__PORTAL_KIMI_DEFAULT_MODEL__", '"kimi-k3"')
     template = template.replace("__PORTAL_KIMI_API_KEY__", '"probe"').replace(
         "__PORTAL_KIMI_BASE_URL__", json.dumps(model.url + "/v1"))
@@ -408,8 +415,8 @@ def kimi_session(root, model):
 
 
 def dsh(root, model):
-    from management_portal import dsh_client as module
-    from management_portal.native_agent_transport import NativeAgentError
+    from management_portal.execution.providers import dsh_client as module
+    from management_portal.execution.native.transport import NativeAgentError
     module.RUNTIME = root
     module.STATE, module.SOCKETS = Path.cwd() / "dsh", Path.cwd() / "s"
     key = Path.cwd() / "probe.key"

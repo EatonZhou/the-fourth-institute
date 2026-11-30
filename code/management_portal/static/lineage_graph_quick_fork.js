@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphQuickFork) return;
-
+export const PortalHatgGraphQuickFork = (() => {
   // A Resident's quick Fork: the "+" beside its card forks it on a click, opens
   // the menu of Fork modes on hover or arrow keys, and dragged onto a Seed makes
   // the Resident that Seed's candidate fork.
@@ -292,5 +288,5 @@
     };
   }
 
-  window.PortalHatgGraphQuickFork = Object.freeze({ createQuickFork, dependencies: DEPENDENCIES });
+  return Object.freeze({ createQuickFork, dependencies: DEPENDENCIES });
 })();

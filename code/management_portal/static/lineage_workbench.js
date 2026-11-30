@@ -1,3 +1,24 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalResidentDiscoveryService = window.PortalResidentDiscoveryService;
+  const PortalTemplateWorkshopLoader = window.PortalTemplateWorkshopLoader;
+  const PortalLineageWorkbenchLocation = window.PortalLineageWorkbenchLocation;
+  const PortalLineageWorkbenchState = window.PortalLineageWorkbenchState;
+  const PortalLineageWorkbenchController = window.PortalLineageWorkbenchController;
+  const PortalLineageWorkbenchChatrooms = window.PortalLineageWorkbenchChatrooms;
+  const PortalLineageWorkbenchChatTargets = window.PortalLineageWorkbenchChatTargets;
+  const PortalLineageWorkbenchSelection = window.PortalLineageWorkbenchSelection;
+  const PortalLineageWorkbenchLayout = window.PortalLineageWorkbenchLayout;
+  const PortalLineageWorkbenchWhichResident = window.PortalLineageWorkbenchWhichResident;
+  const PortalLineageWorkbenchPreview = window.PortalLineageWorkbenchPreview;
+  const PortalLineageWorkbenchChatDetail = window.PortalLineageWorkbenchChatDetail;
+  const PortalLineageWorkbenchResidentDialogs = window.PortalLineageWorkbenchResidentDialogs;
+  const PortalLineageWorkbenchCardMenus = window.PortalLineageWorkbenchCardMenus;
+  const PortalLineageWorkbenchSidebar = window.PortalLineageWorkbenchSidebar;
+  const PortalLineageWorkbenchRecent = window.PortalLineageWorkbenchRecent;
+  const PortalLineageWorkbenchEditors = window.PortalLineageWorkbenchEditors;
+  const PortalLineageWorkbenchDialogControls = window.PortalLineageWorkbenchDialogControls;
+
 (async () => {
       "use strict";
 
@@ -5,7 +26,7 @@
       const {
         initialResidentIdFromUrl, initialLineageIdFromUrl, initialOpenChatFromUrl,
         consumeOpenChatNavigationIntent, initialProgramItemIdFromUrl, initialChatroomIdFromUrl,
-      } = workbenchModule("PortalLineageWorkbenchLocation");
+      } = PortalLineageWorkbenchLocation;
 
       // Preserve the user's opening intent before restored panels publish their
       // own locations. An empty panel is not a new navigation request.
@@ -37,23 +58,13 @@
       const PERSONAL_AMA_UI_NAMESPACE = "lineage-workbench.personal-ama";
       const PDFJS_WORKER_SRC = "/static/vendor/pdfjs/pdf.worker.min.js";
       if (window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
-      const stateFactory = window.PortalLineageWorkbenchState;
-      if (!stateFactory) throw new Error("PortalLineageWorkbenchState is not loaded.");
-      const controllerFactory = window.PortalLineageWorkbenchController;
-      if (!controllerFactory) throw new Error("PortalLineageWorkbenchController is not loaded.");
-      // The workbench takes its parts from module scripts that lineage.html
-      // loads before this one.
-      function workbenchModule(name) {
-        const module = window[name];
-        if (!module) throw new Error(`${name} is not loaded.`);
-        return module;
-      }
-      const state = stateFactory.createState();
+      const controllerFactory = PortalLineageWorkbenchController;
+      const state = PortalLineageWorkbenchState.createState();
 
       const {
         chatroomOverlay, chatroomDisplayTitle, renderChatroomList, applyPersonalAmaAssociation, loadChatrooms,
         applyChatroomRecords, chatroomRecord, selectChatroom, closeChatroomView, openCreateChatroomPicker,
-      } = workbenchModule("PortalLineageWorkbenchChatrooms").createChatrooms({
+      } = PortalLineageWorkbenchChatrooms.createChatrooms({
         $id, consoleStateHtml, currentAgentChatPanel: () => agentChatPanel,
         currentLineageWorkbench: () => lineageWorkbench, esc, renderChatHeader, setSideView, state,
         // Resident sidebar is created after this part.
@@ -129,7 +140,7 @@
       const residentService = window.PortalResidentService.createClient({
         api: { get: apiGet, post: apiPost },
       });
-      const residentDiscovery = window.PortalResidentDiscoveryService.createClient({
+      const residentDiscovery = PortalResidentDiscoveryService.createClient({
         post: apiPost,
         resolveNavigationTarget: residentId => residentService.navigationTarget(residentId),
       });
@@ -143,7 +154,7 @@
         runChatTargetEffect, beginChatWorkspaceNavigation, rememberChatWorkspaceBeforeSwitch,
         previousChatWorkspaceFromInterfaceHistory, isResidentChatSelection, goPreviousChatWorkspace,
         lineageIdForResident, registeredLineageIdForResident,
-      } = workbenchModule("PortalLineageWorkbenchChatTargets").createChatTargets({
+      } = PortalLineageWorkbenchChatTargets.createChatTargets({
         currentChatSelectionContextController: () => chatSelectionContextController,
         currentPersonalWorkspaces: () => personalWorkspaces, readLineageUiState, residentDiscovery,
         state, writeLineageUiState,
@@ -161,7 +172,7 @@
         handleResidentCardClick, selectDerivedResident, publishConversationSelection, selectResident,
         syncSelectedResidentSurface, activateLineageChatWorkspace, handleResidentMemberCardAction,
         refreshResidentSidebarIfDue,
-      } = workbenchModule("PortalLineageWorkbenchSelection").createSelection({
+      } = PortalLineageWorkbenchSelection.createSelection({
         $id, activeChatTargetId, activeLineageId, beginChatWorkspaceNavigation,
         bindLineageChatWorkspace, closeChatroomView, commitChatTarget,
         currentAgentChatPanel: () => agentChatPanel,
@@ -212,7 +223,7 @@
         navigationPinned, setNavigationPinned, hoverNavigationView, leaveNavigationView, selectNavigationView, revealNavigation,
         applyNavigationPin, closeNavigationFlyout,
         syncPreviewPanelControl, setPreviewPanelVisible, ensurePreviewVisible, bindWatchboardSplitter,
-      } = workbenchModule("PortalLineageWorkbenchLayout").createLayout({
+      } = PortalLineageWorkbenchLayout.createLayout({
         $id, chatElement, currentActivityRail: () => currentLineageActivityRail(),
         currentLineageLayoutStore: () => lineageLayoutStore,
         currentLineageWorkbench: () => lineageWorkbench,
@@ -224,7 +235,7 @@
       const {
         whichResidentCardHtml, recommendationConversationView, refreshRecommendationChats,
         restoreLatestWhichResident, bindWhichResidentControls, restoreWhichResidentState,
-      } = workbenchModule("PortalLineageWorkbenchWhichResident").createWhichResident({
+      } = PortalLineageWorkbenchWhichResident.createWhichResident({
         appendChatWorkspaceDraft, currentLineageWorkbench: () => lineageWorkbench, esc,
         registeredLineageIdForResident, residentDiscovery, selectResident, state, writeLineageUiState,
         writeLineageUiStateSoon,
@@ -273,7 +284,7 @@
       const {
         syncHatgLocation, syncChatTargetLocation, clearDeletedLineageLocation,
         clearDeletedResidentLocation,
-      } = workbenchModule("PortalLineageWorkbenchLocation").createLocation({
+      } = PortalLineageWorkbenchLocation.createLocation({
         openingNavigation, registeredLineageIdForResident, selectedResidentId, state,
       });
 
@@ -286,7 +297,7 @@
         openPreviewInNewTab, renderPreviewActions, setPreviewMode, runPreviewEditorCommand, savePreviewEdit,
         currentPreviewTabsController, currentPreviewSelectionController, currentAgentPreviewSource,
         currentAgentPreviewPanelComponent,
-      } = workbenchModule("PortalLineageWorkbenchPreview").createPreview({
+      } = PortalLineageWorkbenchPreview.createPreview({
         $id, apiGet, apiPost, currentAgentChatPanel: () => agentChatPanel,
         currentAgentChatWorkspace: () => agentChatWorkspace, currentLineageWorkbench: () => lineageWorkbench,
         currentPersonalWorkspaces: () => personalWorkspaces, currentResident, ensurePreviewVisible,
@@ -298,7 +309,7 @@
         closeChatExtensionMenu, renderChatExtensionMenu, updateCurrentResidentWatchboard,
         workspaceMessageByKey, syncResidentStatusSignatures, composerDraftKey, messageRole,
         handleLineageChatPanelDetail, loadDetail,
-      } = workbenchModule("PortalLineageWorkbenchChatDetail").createChatDetail({
+      } = PortalLineageWorkbenchChatDetail.createChatDetail({
         activeLineageId, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
         currentAgentChatWorkspace: () => agentChatWorkspace, currentChatTarget,
         currentLineageWorkbench: () => lineageWorkbench, currentResident,
@@ -311,7 +322,7 @@
 
       function onLineagePanelBinding({ event, sourcePanelId, detail }, workbench) {
         if (event === 'workshop-open') {
-          void window.PortalTemplateWorkshopLoader.openInWorkbench(workbench, detail.resource, sourcePanelId)
+          void PortalTemplateWorkshopLoader.openInWorkbench(workbench, detail.resource, sourcePanelId)
             .catch(error => window.PortalUI.toast(error.message || error,'error'));
           return;
         }
@@ -438,7 +449,7 @@
         handleForkCreateAction, completeResidentFork, closeResidentEditModal, editDerivedResidentFromSidebar,
         submitResidentEditSurface, renderCrossLineageForkModal, loadCrossLineageForkNodes,
         closeCrossLineageForkModal, submitCrossLineageFork,
-      } = workbenchModule("PortalLineageWorkbenchResidentDialogs").createResidentDialogs({
+      } = PortalLineageWorkbenchResidentDialogs.createResidentDialogs({
         $id, activeChatTargetId, activeLineageId, appendChatWorkspaceDraft, beginChatWorkspaceNavigation,
         chatTargetForPanel, commitChatTarget, currentAgentChatWorkspace: () => agentChatWorkspace,
         currentLineageWorkbench: () => lineageWorkbench, esc, lineageIdForResident, loadDetail, loadFolder,
@@ -463,7 +474,7 @@
         showResidentEditorOpenMenu, renderAgentFloatingMenu, deleteResidentFromWorkbench,
         deleteLineageFromConsole, favoriteSelectionForObject, handleAgentCardAction,
         currentAgentFloatingMenuOverlay, currentLineageEditorOpenCommands,
-      } = workbenchModule("PortalLineageWorkbenchCardMenus").createCardMenus({
+      } = PortalLineageWorkbenchCardMenus.createCardMenus({
         $id, activeChatTargetId, beginChatWorkspaceNavigation, clearDeletedLineageLocation,
         clearDeletedResidentLocation, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
         currentChatTarget, currentLineageWorkbench: () => lineageWorkbench, esc,
@@ -500,7 +511,7 @@
         renderRegisteredResidentItem, derivedResidentForSidebar, lineageSidebarResidentsForItem, knownUsers,
         refreshPersonalAssistantShortcut, renderAgentList, syncResidentNavigationSelection, renderFavoriteList,
         menuTargetById, isFavoriteAgent, revealResidentSidebarTarget, focusPreferredSidebarTarget,
-      } = workbenchModule("PortalLineageWorkbenchSidebar").createSidebar({
+      } = PortalLineageWorkbenchSidebar.createSidebar({
         $id, activeChatTargetId, activeLineageId, bindAgentCardControls, bindWhichResidentControls,
         consoleStateHtml, currentAgentChatPanel: () => agentChatPanel,
         currentAgentFilterDropdown: () => agentFilterDropdown,
@@ -516,7 +527,7 @@
       const {
         recentAgentSessionKey, dismissRecentAgentSession, rememberResidentShortcutSession, recentTimeMs,
         initLineageActivityRail, renderActivityRecentRail, currentLineageActivityRail,
-      } = workbenchModule("PortalLineageWorkbenchRecent").createRecent({
+      } = PortalLineageWorkbenchRecent.createRecent({
         fmtDateTime, focusPreferredSidebarTarget, registeredLineageIdForResident, residentExactId,
         hoverNavigationView, leaveNavigationView, navigationPinned, residentRootForExactId, selectedResidentId, selectResident,
         selectNavigationView, setNavigationPinned, state,
@@ -525,7 +536,7 @@
       const {
         terminalAllowed, terminalEditorType, lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
         currentLineageEditorResource, lineageEditorDescriptor, lineageHatgWorkspace,
-      } = workbenchModule("PortalLineageWorkbenchEditors").createEditors({
+      } = PortalLineageWorkbenchEditors.createEditors({
         activateLineageChatWorkspace, activePreviewPayload, apiGet, apiPost, bindChatMarkdownLinks,
         bindLineageChatWorkspace, chatTargetForPanel, completeResidentFork, currentAgentPreviewSource,
         currentInitialLineageReadyResolved: () => initialLineageReadyResolved,
@@ -1118,7 +1129,7 @@
         if (!lineageWorkbench.getPanelsByType('workshop').some(panel => !hiddenPanels.includes(panel.id))) lineageWorkbench.applyWorkspace(lineageHatgWorkspace());
         else if (!lineageWorkbench.isPanelExpanded('hatg')) lineageWorkbench.showPanel('hatg');
         lineageWorkbench.focusPanel("hatg");
-        if (openingNavigation.dutyId) void window.PortalTemplateWorkshopLoader.openInWorkbench(lineageWorkbench,
+        if (openingNavigation.dutyId) void PortalTemplateWorkshopLoader.openInWorkbench(lineageWorkbench,
           {lineage_id:openingNavigation.lineageId,function_block_id:openingNavigation.dutyId},'hatg')
           .catch(error => toast(error.message || String(error),"error"));
         return applied;
@@ -1214,7 +1225,7 @@
       });
       lineageStateController.listen("page", window, "pagehide", persistCurrentSideView);
 
-      workbenchModule("PortalLineageWorkbenchDialogControls").createDialogControls({
+      PortalLineageWorkbenchDialogControls.createDialogControls({
         $id, closeCrossLineageForkModal, closeResidentAttachChoiceModal, closeResidentEditModal,
         closeResidentForkCreateModal, closeResidentRegisterModal, handleForkCreateAction,
         lineageIdForResident, lineageLeaderResidentId, loadCrossLineageForkNodes,
@@ -1341,4 +1352,5 @@
       bindWatchboardSplitter();
       bindPreviousChatWorkspaceNavigation();
       void initializeLineageWorkbench();
+})();
 })();

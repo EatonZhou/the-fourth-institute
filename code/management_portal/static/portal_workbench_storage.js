@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchStorage ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchStorage) return;
 
   // What a workbench starts from: the store of the signed-in user, the
   // state read from it, whether that state locks the layout
@@ -119,5 +118,5 @@
     });
   }
 
-  global.PortalWorkbenchStorage = Object.freeze({ createStorage, createSavedLayouts, dependencies: DEPENDENCIES });
+  return Object.freeze({ createStorage, createSavedLayouts, dependencies: DEPENDENCIES });
 })(window);

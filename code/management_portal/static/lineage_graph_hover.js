@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphHover) return;
-
+export const PortalHatgGraphHover = (() => {
   // A node's ports and hover chrome show while the node is hovered, focused or
   // selected; leaving the node hides them after a short delay.
 
@@ -129,5 +125,5 @@
     };
   }
 
-  window.PortalHatgGraphHover = Object.freeze({ createHover, dependencies: DEPENDENCIES });
+  return Object.freeze({ createHover, dependencies: DEPENDENCIES });
 })();

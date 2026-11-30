@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-11-09'
 version:
-  number: 26
+  number: 27
   created_at: "2026-11-09"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-29T03:49:06Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 6
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/channel.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/weixin_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/weixin_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/weixin_binding.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/weixin_format.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/weixin_adapter.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/weixin_service.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/telepus/router_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/channel.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/weixin_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/weixin_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/weixin_binding.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/weixin_format.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/weixin_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/weixin_service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/router_store.py
   - https://github.com/Tencent/openclaw-weixin
   - https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md
   - https://github.com/xmanrui/dsh-im
@@ -151,7 +151,7 @@ Telepus 投递的消息在 Portal 中带渠道来源：消息的 `origin.channel
 
 ## 格式
 
-微信客户端按 Markdown 渲染机器人消息：标题、列表、引用、链接、表格、粗体、行内代码和代码块都能显示；这是客户端的表现，接口没有约定，不同微信版本可能不同。Markdown 中单个换行不分段，前后两行会连成一段：成员标题会和第一句连在一起，列表或引用后面的一句会被画进列表或引用里。Telepus 发送前按下面的规则排版（`management_portal/telepus/weixin_format.py`）：
+微信客户端按 Markdown 渲染机器人消息：标题、列表、引用、链接、表格、粗体、行内代码和代码块都能显示；这是客户端的表现，接口没有约定，不同微信版本可能不同。Markdown 中单个换行不分段，前后两行会连成一段：成员标题会和第一句连在一起，列表或引用后面的一句会被画进列表或引用里。Telepus 发送前按下面的规则排版（`management_portal/features/telepus/weixin_format.py`）：
 
 - **块之间空一行。** 标题、段落、列表、引用、表格和代码块之间插入空行；同一个列表（含缩进的续行）、同一个引用、同一张表格的行保持相连。第一行的承接成员名因此独占一行。
 - **宽表格改为逐行列出。** 三列及以上的表格在手机上很挤，改为每行一组：第一列作粗体小标题，其余各列写成“列名：值”的列表。两列表格保持原样。
@@ -208,9 +208,9 @@ Telepus 自己生成的说明（`/help`、问答卡片等）按同样规则排�
 
 微信提醒的入口为绑定行上的“聊天室 @ 我”开关、“待我回答”三档选择、“Lineage 自动执行失败”开关及 `/notify`；设置工具为 `GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`，只允许本人或 Portal 管理员操作。`notifications.py` 消费本人 Mailbox，`refresh_service.py` 调度监听，`weixin_adapter.py` 在普通回复之后发送经复核的提醒，每批最多五项、其余保持待发，保留额度提示位。基线、字段缺失、来源去重及链接约定见 decision_c41e1310c463。
 
-引用解析优先由 `notifications.py` 查询同一用户已发提醒的服务端 ID 或可见文本指纹，命中单条 @ 时交给 `mention_reply.py` 调用聊天室接口；命中问题提醒交给 `question_answer.py` 复核并回答，含授权的问题组提示回 Portal；汇总只回说明。其他引用映射由 `management_portal/telepus/weixin_adapter.py` 提取标识和摘录，`router_store.py` 查找同聊天的对应关系；`quote_text.py` 使用 Markdown 解析器取可见文字、统一空白。文字比对取最近 500 条登记记录（发出段与用户输入），按 Portal 对话和消息 ID 去重，恰好一条来源时才采用。`router_core.py` 在投递成功后登记用户输入，并为问答卡片设置来源；两个适配层在每段发送成功后记录实际文字与来源，包含 `/more`、`/history` 和 `/full`。已保存的用户输入也可参与 ID 和文字查找。引用字段的读取集中在 `weixin_quote.py`（`quote_id`、`quote_excerpt`、`quote_shape`），`weixin_adapter._content` 与 `notifications.quoted` 共用；同一文件的 `QuoteRecord` 读写 `weixin_messages`，`TimedClient` 包住 iLink 客户端，使每次发送都登记消息时间；提醒也因此能按时间被引用作答。`quote_received` 审计只带标识、匹配步骤、来源和结构，不带引用正文。Portal 现有引用 owner 填充作者与摘录，门面投影及 Chat 保留引用块和跳转目标。回归入口为 `tests/cases/test_telepus_quote_mapping.py`、`test_personal_phone_assistant.py` 与 `javascript/chat_conversation_projection.cjs`。
+引用解析优先由 `notifications.py` 查询同一用户已发提醒的服务端 ID 或可见文本指纹，命中单条 @ 时交给 `mention_reply.py` 调用聊天室接口；命中问题提醒交给 `question_answer.py` 复核并回答，含授权的问题组提示回 Portal；汇总只回说明。其他引用映射由 `management_portal/features/telepus/weixin_adapter.py` 提取标识和摘录，`router_store.py` 查找同聊天的对应关系；`quote_text.py` 使用 Markdown 解析器取可见文字、统一空白。文字比对取最近 500 条登记记录（发出段与用户输入），按 Portal 对话和消息 ID 去重，恰好一条来源时才采用。`router_core.py` 在投递成功后登记用户输入，并为问答卡片设置来源；两个适配层在每段发送成功后记录实际文字与来源，包含 `/more`、`/history` 和 `/full`。已保存的用户输入也可参与 ID 和文字查找。引用字段的读取集中在 `weixin_quote.py`（`quote_id`、`quote_excerpt`、`quote_shape`），`weixin_adapter._content` 与 `notifications.quoted` 共用；同一文件的 `QuoteRecord` 读写 `weixin_messages`，`TimedClient` 包住 iLink 客户端，使每次发送都登记消息时间；提醒也因此能按时间被引用作答。`quote_received` 审计只带标识、匹配步骤、来源和结构，不带引用正文。Portal 现有引用 owner 填充作者与摘录，门面投影及 Chat 保留引用块和跳转目标。回归入口为 `tests/features/telepus/test_telepus_quote_mapping.py`、`test_personal_phone_assistant.py` 与 `javascript/chat_conversation_projection.cjs`。
 
-等待提示由 `management_portal/telepus/waiting.py` 统一判断，计时、已回复和已提示状态保存在桥接库的 `meta` 中；每聊天事务锁避免并发刷新重复发出。两个适配层确认发送成功后登记，微信在发送前检查额度，跳过的提示不入队。渠道经 `telepus/portal_client.py`、`hatg/contracts.py` 的可信 `InstructionContext.channel`、`society_service/resident_protocol.py` 的投递上下文进入输入署名；Family 的路由任务和经过核验的转交从持久原消息继承渠道。`resident_prompt_domain.py` 生成手机回复说明，`static/chat_workspace_messages.js` 显示作者旁标记。定向回归在 `tests/cases/test_telepus_waiting.py`、`test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
+等待提示由 `management_portal/features/telepus/waiting.py` 统一判断，计时、已回复和已提示状态保存在桥接库的 `meta` 中；每聊天事务锁避免并发刷新重复发出。两个适配层确认发送成功后登记，微信在发送前检查额度，跳过的提示不入队。渠道经 `telepus/portal_client.py`、`hatg/contracts.py` 的可信 `InstructionContext.channel`、`society_service/resident_protocol.py` 的投递上下文进入输入署名；Family 的路由任务和经过核验的转交从持久原消息继承渠道。`management_portal/society_service/resident/prompt_domain.py` 生成手机回复说明，`static/chat_workspace_messages.js` 显示作者旁标记。定向回归在 `tests/features/telepus/test_telepus_waiting.py`、`test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
 
 微信渠道位于 `management_portal/telepus/`：`weixin_client` 实现 iLink 请求、CDN 加解密与上传，`weixin_adapter` 负责收取、转换、发送与额度，`weixin_format` 负责格式与分段，`weixin_binding` 实现绑定领域服务。`router_core` 通过渠道呈现对象生成交互，`channel` 声明按钮、编辑、发送、命令菜单和长度能力并提供公共分段；`telegram_presentation` 保持 Telegram 呈现，`weixin_format` 提供微信文字问答与命令。`telepus-weixin-router` 是新的 Portal 内置组件；Telepus 服务开关管理三个服务（decision_692a484e9bea）。联系人入口位于 Telepus 门面（`resident_4d7f422f024f`）的 Watchboard 应用，按 Telegram 与 WeChat · 微信分区，使用登录用户身份展示二维码、轮询与提交 PIN，状态变化后更新联系人区域。测试使用模拟的 iLink 服务端，覆盖绑定状态流转、去重、引用对应（微信消息 ID、引用文字、用户自己的消息）、额度暂停与补发、编号作答和 `-14` 失效。
 

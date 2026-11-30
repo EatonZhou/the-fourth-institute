@@ -1,8 +1,6 @@
-(() => {
-  "use strict";
+import { PortalHatgPanelState } from "/static/hatg_panel_state.js";
 
-  if (window.PortalHatgPanelLineageLoading) return;
-
+export const PortalHatgPanelLineageLoading = (() => {
   // Which Lineage the panel shows: reading the Lineage list and the
   // catalogs its dialogs offer (Residents, Projects, Agent backends),
   // opening a Lineage with the Resident or program object asked for,
@@ -83,7 +81,7 @@
       activateLineageEdits();
       state.graphFocusMode = false;
       state.graphRelationFilter = "all";
-      state.graphViewMode = window.PortalHatgPanelState.viewModeFromLocation();
+      state.graphViewMode = PortalHatgPanelState.viewModeFromLocation();
       state.selectedEdgeId = "";
       state.selectedProgramObjectId = "";
       programFeature.clearForLineageChange();
@@ -298,5 +296,5 @@
     };
   }
 
-  window.PortalHatgPanelLineageLoading = Object.freeze({ createLineageLoading, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLineageLoading, dependencies: DEPENDENCIES });
 })();

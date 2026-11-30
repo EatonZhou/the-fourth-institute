@@ -6,9 +6,9 @@ No preparation, allocation, message dispatch or schema migration occurs here.
 """
 from pathlib import Path
 
-from management_portal.resources.workspace_store import get_workspace_store
-from . import lineage_aggregate, lineage_state
-from .lineage_handoffs import _handoff_edge, _handoff_lease
+from management_portal.resources.workspace.store import get_workspace_store
+from .lineage import aggregate as lineage_aggregate, state as lineage_state
+from .lineage.handoffs import _handoff_edge, _handoff_lease
 from .state_store import get_lineage_data_store
 from .handoff_location_storage import synchronize
 
@@ -82,7 +82,7 @@ def relocate_copy(lineage_id, handoff_id, item_id, actor, *, workspace_id,
                         expected_path=expected_path)
         from management_portal import permission_system
         from management_portal.resources.collaboration_registry import descriptor_resource_record
-        from .lineage_access_policy import hidden_private_ids
+        from .lineage.access_policy import hidden_private_ids
         def check(connection):
             row = store.require_owner(workspace_id, connection=connection, **snapshot)
             if hidden_private_ids(actor, [descriptor_resource_record(store.descriptor(row))]):

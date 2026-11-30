@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceRuntimeControls) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceRuntimeControls ??= (() => {
   // One Workspace's runtime controls, for the Resident whose Chat this is
   // (contractResidentId). PortalResidentRuntimeController holds the Resident's
   // settings, catalog and dialogs; this part binds one for the contract's
@@ -229,5 +228,5 @@
     return { quotaSubmitted, sessionRestartAvailable, bindRuntimeButton, followContractResident, releaseRuntimeTarget, destroyRuntimeControls };
   }
 
-  window.PortalChatWorkspaceRuntimeControls = Object.freeze({ createRuntimeControls, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRuntimeControls, dependencies: DEPENDENCIES });
 })();

@@ -1,8 +1,6 @@
-(() => {
-  'use strict';
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
 
-  if (window.LineageTemplatesEditorActions) return;
-
+export const LineageTemplatesEditorActions = (() => {
   // What the template editor's controls do: saving, copying, deleting and
   // restoring the template, tabs and structure views, rows and parameters.
   // It binds the dialog's listeners when it is created.
@@ -37,7 +35,7 @@
     view.form.addEventListener('change', schedulePreview);
     const viewButton=view.form.querySelector('[data-workshop-view]');
     if(viewButton){
-      const choice=window.LineageTemplateGraph.bindChoiceMenu(viewButton,view.form.querySelector('[data-workshop-view-menu]'),mode=>{
+      const choice=LineageTemplateGraph.bindChoiceMenu(viewButton,view.form.querySelector('[data-workshop-view-menu]'),mode=>{
         if(mode===editorState.structureMode)return;
         try {readDraft();showStructure(mode);}
         catch(error){view.error(error);}
@@ -53,7 +51,7 @@
         const index = Number(row.dataset.structureRow);
         readDraft();
         const item = draft.body[list][index];
-        if (name === 'key') window.LineageTemplateGraph.renameKey(draft.body, row.dataset.rowKey, item.key);
+        if (name === 'key') LineageTemplateGraph.renameKey(draft.body, row.dataset.rowKey, item.key);
         if (name === 'from' && item.from === 'fork') delete item.provider;
         if (editorState.graph) {
           if (['key', 'from'].includes(name)) editorState.graph.select(item.key);
@@ -94,7 +92,7 @@
           const row = element.closest('[data-structure-row]');
           const key = draft.body[row.closest('[data-structure-list]').dataset.structureList][Number(row.dataset.structureRow)].key;
           if (editorState.graph) editorState.graph.remove(key);
-          else { window.LineageTemplateGraph.removeElement(draft.body, key); renderStructureLists(); schedulePreview(); }
+          else { LineageTemplateGraph.removeElement(draft.body, key); renderStructureLists(); schedulePreview(); }
         } else if (action === 'revert-update') {
           const row = draft.body.match.find(item => item.key === element.closest('[data-row-key]')?.dataset.rowKey);
           if (row) { row.op = 'keep'; delete row.update; schedulePreview(); editorState.graph?.render(); renderInspector(row.key); }
@@ -118,5 +116,5 @@
     });
   }
 
-  window.LineageTemplatesEditorActions = Object.freeze({ createEditorActions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorActions, dependencies: DEPENDENCIES });
 })();

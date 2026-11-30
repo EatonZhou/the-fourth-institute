@@ -28,6 +28,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from management_portal.hatg.authorization_contract import Unresolved
+
 from .scheme.compiler import CompiledScheme, Slot
 from .scheme.vocabulary import NAMED_TYPES
 
@@ -36,10 +38,6 @@ _UNIFIED_ID = re.compile(r"^([a-z][a-z0-9]*(?:_[a-z0-9]+)*)_[0-9a-f]{12}$")
 # (record IDs, the call's arguments) -> record ID -> the record's fields naming objects ("" for none);
 # a record that does not exist is left out.
 RecordReader = Callable[[list[str], Mapping[str, Any]], Mapping[str, Mapping[str, str]]]
-
-
-class Unresolved(ValueError):
-    """The call does not name a resource a requirement needs, or names the wrong kind."""
 
 
 class RecordNotFound(LookupError):

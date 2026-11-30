@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 74
+  number: 75
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:28Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -20,22 +20,22 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/database.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_effect_script_journal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/effect_recovery_worker.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_input_scope.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_event_relay.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/effect_script_journal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/recovery_worker.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/input_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_event_relay.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime_read_models.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state_domains.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_stream.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/state_domains.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_stream.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/postgres/database.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_object_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_catalogs.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_resource_projection_outbox.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_conversation_projection_authority.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_object_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_catalogs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_resource_projection_outbox.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_conversation_projection_authority.py
   related:
   - decision_0e043d5f81be
   - decision_1b2bdf5c33d6
@@ -77,9 +77,9 @@ LineageData 是 SocietyService（decision_1b2bdf5c33d6）的数据层：它把 L
 | `LineageDataStore`（`society_service/state_store.py`） | 把结构化的值映射到 PostgreSQL 表，提供事务、结构初始化与校验、健康信息 | LineageData 的表结构与当前记录 |
 | Lineage 定义的写入者 | 创建、修改、删除 Lineage | revision、当前定义与对象删除状态 |
 | 各运行领域的写入者 | 推进所属领域的待处理工作，并提交 Trigger Path 的进度和结果 | 各领域工作表与 Trigger Path 表 |
-| Resident 对话流（`resident_conversation_stream.py`） | 提交对话状态、输入状态和对话事件 | 每个 Resident 的对话游标与事件；消息正文和模型对话记录归 AgentData（decision_b1ab45c4b3ec） |
-| 对话事件转发器（`resident_conversation_event_relay.py`） | 把新提交的对话事件发布为变化通知 | 本进程已发布到哪里；不保存业务事实 |
-| 资源投影投递器（`resident_resource_projection.py`） | 从待发件箱取出 Resident 的资源投影，同步给 ResourceService | 待发件箱的领取与重试状态；资源登记本身归 ResourceService |
+| Resident 对话流（`management_portal/society_service/resident/conversation_stream.py`） | 提交对话状态、输入状态和对话事件 | 每个 Resident 的对话游标与事件；消息正文和模型对话记录归 AgentData（decision_b1ab45c4b3ec） |
+| 对话事件转发器（`management_portal/society_service/resident/conversation_event_relay.py`） | 把新提交的对话事件发布为变化通知 | 本进程已发布到哪里；不保存业务事实 |
+| 资源投影投递器（`management_portal/society_service/resident/resource_projection.py`） | 从待发件箱取出 Resident 的资源投影，同步给 ResourceService | 待发件箱的领取与重试状态；资源登记本身归 ResourceService |
 | 指令内核（`hatg/store.py`） | 保存 SocietyService 执行的写操作恢复记录与过期请求防重栅栏 | `instruction_executions`、`instruction_retry_guards`；其他 ISA owner 各自拥有同样的契约 |
 | Effect 恢复维护者 | 在终态提交后释放恢复依赖并完成清理；不依赖图仍然存在 | `effect_recovery_cleanup`；跨 owner 的释放通过受认证内部确认，不直接写对方表 |
 

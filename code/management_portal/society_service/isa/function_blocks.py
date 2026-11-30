@@ -1,5 +1,5 @@
 """ISA adapters for Lineage Function Block boundaries."""
-from .. import function_block_domain as blocks
+from ..graph import block_domain as blocks
 
 
 def functionalize(inv):

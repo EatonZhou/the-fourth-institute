@@ -4,9 +4,9 @@ from pathlib import Path
 from management_common.operation.errors import OperationError
 from management_common.portal.database import _database_schema
 from management_common.resource.lifecycle import current_lifecycle
-from management_portal.resources.workspace_store import get_workspace_store
+from management_portal.resources.workspace.store import get_workspace_store
 
-from .identity_contract import validate_id
+from ..identity.resource_ids import validate_id
 
 
 _RESOURCE_UNKNOWN_REASONS = frozenset({
@@ -381,7 +381,7 @@ def _pending_resident_dependency(workspace_id, *, connection, unknown_reasons):
 
 def _possible_default_workspace(workspace_id, record, *, connection):
     from management_common.directory.paths import cleanup_path
-    from management_portal.resources.workspace_store import canonical_path, stored_location
+    from management_portal.resources.workspace.store import canonical_path, stored_location
 
     table = f'"{_database_schema("workspace")}".workspaces'
     row = connection.execute(

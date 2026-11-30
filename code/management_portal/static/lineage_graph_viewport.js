@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphViewport) return;
-
+export const PortalHatgGraphViewport = (() => {
   // The viewport: its size, the insets a caller and the minimap take from it,
   // the world it shows, and conversion between screen and world points.
 
@@ -77,5 +73,5 @@
     };
   }
 
-  window.PortalHatgGraphViewport = Object.freeze({ createViewport, dependencies: DEPENDENCIES });
+  return Object.freeze({ createViewport, dependencies: DEPENDENCIES });
 })();

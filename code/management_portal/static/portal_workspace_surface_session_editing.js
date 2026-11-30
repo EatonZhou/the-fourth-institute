@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSessionEditing ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSessionEditing) return;
 
   // Editing in a document session: starting, the draft, cancelling,
   // saving (whose result a newer save supersedes) and the actions the
@@ -129,5 +128,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSessionEditing = Object.freeze({ createSessionEditing, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSessionEditing, dependencies: DEPENDENCIES });
 })();

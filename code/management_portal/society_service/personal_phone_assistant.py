@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 
-from . import family_familize, lineage_aggregate, lineage_resident_nodes, resident_record_domain
+from .family import familize as family_familize; from .lineage import aggregate as lineage_aggregate, resident_nodes as lineage_resident_nodes; from .resident import record_domain as resident_record_domain
 
 TITLE = "手机助手"
 INSTRUCTIONS = """# 手机助手
@@ -26,14 +26,14 @@ def is_mobile(facade, message):
 
 def ensure(facade, actor):
     """Use the same creation and roster owners as Steward, with a durable creation receipt."""
-    from .resident_runtime_domain import read_resident_runtime_settings
+    from .resident.runtime_domain import read_resident_runtime_settings
     from .templates import familize
     lineage_id = facade['lineage_id']
     family_id = facade['family']['family_id']
     store = lineage_aggregate.lineage_catalog_store().state_store
     receipt = store.resident_creation_operations.get(lineage_id, creation_key(family_id))
     if receipt.get('resident_id'):
-        from .family_facade import family_member_ids
+        from .family.facade import family_member_ids
         if receipt['resident_id'] in family_member_ids(facade):
             return receipt['resident_id']
     key = int.from_bytes(hashlib.sha256(f'{store.database.schema}:phone:{family_id}'.encode()).digest()[:8],

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuIdentity ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuIdentity) return;
+
 
   // The Resident's portrait and avatar editor.
 
@@ -69,5 +70,5 @@
     };
   }
 
-  window.PortalResidentMenuIdentity = Object.freeze({ createIdentity, dependencies: DEPENDENCIES });
+  return Object.freeze({ createIdentity, dependencies: DEPENDENCIES });
 })();

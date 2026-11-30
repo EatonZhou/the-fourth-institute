@@ -6,7 +6,7 @@ import json
 from management_common.clock import utc_now_iso
 from management_common.database.time import instant
 
-from . import family_facade, invariant_locks, resident_access, resident_conversation_stream, resident_record_domain
+from .family import facade as family_facade; from . import invariant_locks; from .resident import access as resident_access, conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
 from .state_store import get_lineage_data_store
 
 

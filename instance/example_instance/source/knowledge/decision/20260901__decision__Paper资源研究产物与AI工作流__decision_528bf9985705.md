@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 39
+  number: 42
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T09:18:20Z"
+  updated_at: "2026-11-30T04:31:32Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,20 +18,20 @@ metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_resources.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_detail.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reviews.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_reading_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper_figure_jobs.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/paper.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_views.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_registration_authors.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_store_index.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_library_search.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_registration_upload.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/detail.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reviews.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reading_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/figure_jobs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/templates/paper.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_views.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_registration_authors.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_store_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_library_search.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_registration_upload.py
   related:
   - decision_1a2730dcd3d1
   - decision_e37f240e186d
@@ -143,7 +143,7 @@ Research Chat 的目标由当前用户范围关联持有。新建持续研究槽
 
 ### 搜索、筛选、打开和导出
 
-1. 用户打开 `/paper`。Library 只返回当前用户可见的 Paper。
+1. 用户打开 `/paper` 时，页面确认登录身份并显示当前站点、当前账号的本地目录。首次使用分批建立基线，再补上期间的变更。之后，浏览器按游标收取新增、修改或移除的论文以及评审和个人收藏变更，按 ID 更新本地目录，并在同一事务保存进度。权限变化时服务端重新检查受影响论文的可见性。整个可见范围变化时分批建立新基线。
 2. 用户输入文本，并按年份、venue、标签、Project 或 folder tree 组合筛选。文本相关性按标题优先、精确标签高于摘要的顺序计算，作者、摘要和其他元数据参加后续匹配。
 3. 页面先显示前 100 条结果，每次“加载更多”再追加 100 条；用户也可以把当前筛选后的列表导出为 Markdown。
 4. 用户选择 Paper。中间区域按需请求 manifest 和指定长期产物，PDF 通过单独受控 URL 加载，不嵌入详情 JSON。
@@ -254,7 +254,7 @@ Viewer 绑定当前 Paper，不允许通过本地打开或拖放替换文档。P
 
 | 组件 | 负责什么 | 故障后的处理 |
 |---|---|---|
-| Paper 页面 | 三栏布局、查询条件、当前 Paper、模式切换和可见反馈 | 刷新后重新读取 Library 与详情 |
+| Paper 页面 | 三栏布局、查询条件、当前 Paper、模式切换和可见反馈 | 重新打开时复用本人目录缓存并静默更新，单篇详情按需读取 |
 | PaperStore | 登记、稳定身份、manifest、去重 fingerprint 和 bundle 生命周期 | 在锁内重建过期索引后继续去重 |
 | 统一资源索引的 Paper 记录 | Library 的可见集合、筛选输入和语义搜索候选；每次查询按当前用户鉴权 | ResourceService 从全部 manifest 重新投影 |
 | PaperStore 索引 | 本地登记匹配与 fingerprint 去重 | 从全部 manifest 重建 |
@@ -274,6 +274,8 @@ PDF 或外部来源 → 私有登记草稿 → 权限检查 → fingerprint 去�
 ```
 
 这种结构让同一论文从不同来源登记时仍保持唯一身份；索引可以重建，长期文件不会依赖查询缓存；后台任务也可以围绕稳定 Paper ID 独立演进。
+
+Paper 目录缓存按当前登录者隔离。目录根据已提交的索引变化和权限变化增量更新，读取端按当前策略复核每条论文。关键词预览可即时使用本地目录，正式结果仍由服务端返回。服务端按索引中的正文和元数据匹配，复用原有排序和授权边界。
 
 Research Workspace 按论文与正式产物类型查询内容。通过 Lineage 功能流程或授权工具提交的有效产物，与页面按钮产生的产物使用同一发现和显示规则；无需本页面先启动一个 job。页面依据领域变更重新查询，并在重新打开或刷新时重建内容。正式产物的关联、提交和入口无关更新由 `decision_e37f240e186d` 定义。
 

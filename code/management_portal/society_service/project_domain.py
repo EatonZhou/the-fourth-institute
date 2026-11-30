@@ -10,10 +10,10 @@ from uuid import uuid4
 from management_common.instance.locations import located_path
 from management_common.directory.paths import validate_removal
 from management_common.clock import utc_now_iso
-from management_portal import project_registry, project_rename
+from management_portal.resources import project_registry, project_rename
 
 from . import project_folders
-from . import lineage_aggregate
+from .lineage import aggregate as lineage_aggregate
 
 
 PROJECTS_ROOT = (portal_path('projects'))
@@ -31,7 +31,7 @@ class ProjectExecutionControl:
         self.actor, self.entry = actor, entry
 
     def _call(self, instruction, arguments):
-        from management_portal import isa_client
+        from management_portal.hatg import isa_client
         return isa_client.call(self.actor, instruction, arguments, entry=self.entry)
 
     def busy(self, resident_ids):
@@ -47,7 +47,7 @@ class ProjectExecutionControl:
 
     def affected_residents(self, change):
         from .state_store import get_lineage_data_store
-        from . import resident_lifecycle_domain
+        from .resident import lifecycle_domain as resident_lifecycle_domain
 
         with get_lineage_data_store().database.snapshot() as connection:
             found = {row['resident_id'] for row in connection.execute(
@@ -62,7 +62,7 @@ class ProjectExecutionControl:
         return sorted(found)
 
     def move_scope(self, resident_ids):
-        from . import resident_lifecycle_domain
+        from .resident import lifecycle_domain as resident_lifecycle_domain
         return resident_lifecycle_domain.directory_move_execution_scope(
             resident_ids=resident_ids, actor=self.actor)
 
@@ -142,8 +142,8 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
     Leader, how many members it has and how many of them are running now.
     """
     from . import principal_hierarchy
-    from .lineage_access_policy import changeable_ids
-    from .resident_protocol import read_resident_states
+    from .lineage.access_policy import changeable_ids
+    from .resident.protocol import read_resident_states
 
     wanted = list(dict.fromkeys(str(item or "").strip() for item in project_ids if str(item or "").strip()))
     catalog = lineage_aggregate.lineage_catalog_store()
@@ -217,7 +217,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
     failures remain queue retries after this transaction has committed.
     """
 
-    from . import lineage_lifecycle
+    from .lineage import lifecycle as lineage_lifecycle
 
     actor_id = _actor_id(actor)
     if not actor_id:
@@ -236,7 +236,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
     project_root = _registered_deletable_root(project_record)
     identities = _project_identities(project_id, project_record, project_root)
     ordinary, principals = _project_lineage_ids(identities)
-    from .resident_workspace_deletion import remove_deleted_folder
+    from .resident.workspace_deletion import remove_deleted_folder
     from .state_store import get_lineage_data_store
     store = get_lineage_data_store()
     lineage_ids: list[str] = []
@@ -244,7 +244,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
     try:
         from management_portal.resources.registry_store import get_registry_store
         registry = get_registry_store()
-        from management_portal.portal_features import contributions
+        from management_common.feature_contributions import contributions
         project_deletion_owners = [prepare() for _feature, prepare in contributions("project.deletion_transaction")]
         with ExitStack() as preparation:
             from . import invariant_locks
@@ -253,7 +253,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
             commits = [(lineage_id, preparation.enter_context(
                 lineage_lifecycle.prepare_lineage_deletion(lineage_id, actor_id)))
                 for lineage_id in [*ordinary, *principals]]
-            from . import resident_catalog
+            from .resident import catalog as resident_catalog
             member_ids = [record['resident_id'] for lineage_id in [*ordinary, *principals]
                           for record in resident_catalog.get_catalog().for_lineage(lineage_id)]
             connection = preparation.enter_context(store.database.transaction())
@@ -273,7 +273,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                 cancel_owner_moves(connection, registry_id)
                 workbench_ids = sorted({resource_id for delete in project_deletion_owners
                                         for resource_id in delete(registry_id, connection=connection, actor=actor_id)})
-                from management_portal.resources.directory_registrations import unregister_tree
+                from management_portal.resources.directory.registrations import unregister_tree
                 nested = unregister_tree(
                     [project_root],
                     owner_ids=[registry_id, *ordinary, *principals, *member_ids], connection=connection, actor=actor_id)
@@ -296,13 +296,13 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                     "effects": {"status": "pending", "completed": {}, "errors": {}, "attempts": 0},
                 }
                 document["projects"] = _registry_without_project(document, registry_id)["projects"]
-                from .resident_workspace_deletion import delete_workspaces
+                from .resident.workspace_deletion import delete_workspaces
                 delete_workspaces(connection, owner_ids=[registry_id], deleted_at=entry['deleted_at'],
                                   deleted_by=actor_id, preserve_resources=False)
                 remove_deleted_folder(project_root, connection=connection, owner_id=registry_id,
                                       actor=actor_id, preserve_resources=False,
                                       operation_id='delete-project:' + uuid4().hex)
-                from management_portal.resources.directory_registrations import unregister_identity
+                from management_portal.resources.directory.registrations import unregister_identity
                 unregister_identity(registry_id, connection=connection, actor=actor_id)
                 writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)
                 writer.put('project_deletions', registry_id, entry)

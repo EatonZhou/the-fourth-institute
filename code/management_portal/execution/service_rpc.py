@@ -13,7 +13,7 @@ from management_common.account_concurrency import MAX_ACCOUNT_CONCURRENCY, MIN_A
 from management_common import society_rpc_client
 from management_common.operation.errors import OperationError
 
-from . import provider_default_efforts
+from .providers import default_efforts as provider_default_efforts
 from .activity_redaction import redact_sensitive_mapping
 from .contracts import (
     ExecutionInputControl,
@@ -103,7 +103,7 @@ def runtime_catalog(server: Any, params: dict[str, Any]) -> Any:
         include_backends=bool(params.get("include_backends")),
     )
     if catalog.get("backends"):
-        from .account_selection import recommend_backend_routes
+        from .accounts.selection import recommend_backend_routes
         try:
             samples = server.quota_monitor.snapshot()["accounts"]
         except Exception:  # The manual picker remains usable without monitor observations.

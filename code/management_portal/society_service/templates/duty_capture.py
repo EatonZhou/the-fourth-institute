@@ -5,8 +5,8 @@ from .registry import TemplateError
 
 
 def capture(lineage, block):
-    from ..family_review_duty import capture as capture_review
-    from ..lineage_state import _normalize_lineage_payload
+    from ..family.review_duty import capture as capture_review
+    from ..lineage.state import _normalize_lineage_payload
     from .family_reconcile import install_review
     from .registry import template_id
 

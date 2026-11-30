@@ -21,7 +21,6 @@ import re
 import stat
 import subprocess
 import sys
-import types
 from urllib.parse import urlsplit
 
 import yaml
@@ -63,32 +62,208 @@ def indexed_ids(text, kind):
     return result
 
 
-FEATURE_DECLARATIONS = 'management_portal/portal_features.py'
+FEATURE_ROOT = 'management_portal/features/'
+FEATURE_DECLARATIONS = FEATURE_ROOT + 'registry.py'
 # The packages Portal services import; scripts and test cases are entry points, not core.
 CORE_PACKAGES = ('management_portal/', 'management_common/', 'knowledge_board_lan/', 'skill_board_lan/')
 
 
-def feature_modules(repo):
-    """``{feature key: module patterns}`` declared in the audited version of portal_features.py."""
-    if not repo.exists(FEATURE_DECLARATIONS):
+def feature_owner(module, patterns):
+    return next((key for key, globs in patterns.items()
+                 if any(fnmatchcase(module, glob) for glob in globs)), None)
+
+
+def legacy_feature_modules(repo, registry, mapping):
+    """Inspect the old declaration format for historical audit commits."""
+    if not registry:
         return {}
-    source = repo.read(FEATURE_DECLARATIONS)
-    if repo.exists("architecture/modules.yaml"):
-        rows = (yaml.safe_load(repo.read("architecture/modules.yaml")) or {}).get("features", ())
-        table = {item["id"]: tuple(item["python_modules"]) for item in rows if "python_modules" in item}
-        if table:
-            keys = [ast.literal_eval(node.args[0]) for node in ast.walk(ast.parse(source))
-                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                    and node.func.id == "PortalFeature"]
-            return {key: table.get(key, ()) for key in keys}
-    module = types.ModuleType('portal_features_under_audit')
-    sys.modules[module.__name__] = module  # dataclasses look their module up
+    configured = {item["id"]: tuple(item.get("python_modules", ()))
+                  for item in mapping.get("features", ())}
+    features = {}
+    for statement in ast.parse(repo.read(registry)).body:
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            continue
+        targets = statement.targets if isinstance(statement, ast.Assign) else (statement.target,)
+        if not any(isinstance(target, ast.Name) and target.id == "FEATURES" for target in targets):
+            continue
+        for node in ast.walk(statement.value):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != "PortalFeature":
+                continue
+            arguments = {arg.arg: arg.value for arg in node.keywords}
+            key = ast.literal_eval(node.args[0] if node.args else arguments["key"])
+            modules = arguments.get("modules")
+            if isinstance(modules, (ast.Tuple, ast.List)):
+                features[key] = tuple(ast.literal_eval(modules))
+            else:
+                features[key] = configured.get(key, ())
+    return features
+
+
+def literal_feature(source, directory):
+    """Read the package-owned contract without running its source."""
+    body = ast.parse(source).body
+    if (len(body) != 1 or not isinstance(body[0], ast.Assign) or len(body[0].targets) != 1
+            or not isinstance(body[0].targets[0], ast.Name) or body[0].targets[0].id != "FEATURE"):
+        raise ValueError("expected one literal FEATURE assignment")
+    node = body[0].value
+    if not isinstance(node, ast.Dict):
+        raise ValueError("FEATURE must be a dictionary")
+    data = ast.literal_eval(node)
+    if len(data) != len(node.keys):
+        raise ValueError("duplicate FEATURE field")
+    if data.get("key") != directory:
+        raise ValueError("feature key differs from directory")
+    if not isinstance(data.get("title"), str) or not data["title"].strip() or type(data.get("order")) is not int:
+        raise ValueError("feature title and order must be explicit")
+    if not isinstance(data.get("contributions"), dict):
+        raise ValueError("contributions must be a dictionary")
+    for key_node, value in zip(node.keys, node.values):
+        if ast.literal_eval(key_node) == "contributions" and (
+            not isinstance(value, ast.Dict) or len(data["contributions"]) != len(value.keys)
+        ):
+            raise ValueError("duplicate hook declaration")
+    requires = data.get("requires", ())
+    if not isinstance(requires, (list, tuple)) or any(not isinstance(key, str) or not key for key in requires):
+        raise ValueError("requires must list feature keys")
+    if len(requires) != len(set(requires)):
+        raise ValueError("duplicate required feature")
+    return data
+
+
+def feature_inventory(repo, mapping, files):
+    """Read package contracts and their ownership even when declarations are invalid."""
+    registry = next((path for path in (FEATURE_DECLARATIONS, 'management_portal/portal_features.py')
+                     if path in files), '')
+    directories = {parts[2] for path in files if path.startswith(FEATURE_ROOT)
+                   and len(parts := path.split('/')) >= 4}
+    packaged = (FEATURE_ROOT + 'manifest.py' in files
+                or (directories and registry != 'management_portal/portal_features.py'
+                    and (not registry or 'installed_features' in repo.read(registry))))
+    if not packaged:
+        try:
+            patterns = legacy_feature_modules(repo, registry, mapping)
+        except (SyntaxError, ValueError, TypeError, KeyError):
+            return {}, None, [('feature.inventory_invalid', registry, {})]
+        if not patterns and (registry or mapping.get('features')):
+            return {}, None, [('feature.inventory_missing', registry or FEATURE_ROOT, {})]
+        return patterns, None, []
+
+    patterns, requires, findings = {}, {}, []
+    modules = {module_name(path) for path in files if path.endswith('.py')}
+    for key in sorted(directories):
+        module = f'management_portal.features.{key}'
+        patterns[key] = (module, module + '.*')
+        path = f'{FEATURE_ROOT}{key}/feature.py'
+        if path not in files:
+            findings.append(('feature.manifest_missing', key, {'path': path}))
+            continue
+        try:
+            declaration = literal_feature(repo.read(path), key)
+        except (SyntaxError, ValueError, TypeError) as error:
+            findings.append(('feature.manifest_invalid', key, {'path': path, 'error': str(error)}))
+            continue
+        requires[key] = set(declaration.get('requires', ()))
+        for hook, reference in declaration['contributions'].items():
+            details = {'path': path, 'hook': str(hook), 'reference': str(reference)}
+            if (not isinstance(hook, str) or not hook or not isinstance(reference, str)
+                    or not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?::[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)?', reference)):
+                findings.append(('feature.hook_invalid', key, details))
+                continue
+            target = reference.split(':', 1)[0]
+            if not target.startswith(module + '.'):
+                findings.append(('feature.hook_outside_package', key, details))
+            elif target not in modules:
+                findings.append(('feature.hook_target_missing', key, details))
+
+    for key, dependencies in sorted(requires.items()):
+        for target in sorted(dependencies - patterns.keys()):
+            findings.append(('feature.dependency_missing', key, {'target': target}))
+        if key in dependencies:
+            findings.append(('feature.dependency_cycle', key, {'features': [key]}))
+    graph = {key: requires.get(key, set()) & patterns.keys() for key in patterns}
+    for group in import_cycles(graph):
+        findings.append(('feature.dependency_cycle', group[0], {'features': group}))
+    if not patterns and any(row.get('python_modules') for row in mapping.get('features', ())):
+        findings.append(('feature.inventory_missing', FEATURE_ROOT, {}))
+    findings.extend(feature_asset_collisions(files, patterns))
+    return patterns, requires, findings
+
+
+def core_registry(repo, files, features):
+    """Inspect core contributions separately from optional feature packages."""
+    areas, findings = set(), []
+    if FEATURE_DECLARATIONS not in files:
+        return areas, findings
+    modules = {module_name(path) for path in files if path.endswith('.py')}
     try:
-        exec(compile(source, FEATURE_DECLARATIONS, 'exec'), module.__dict__)
-    finally:
-        sys.modules.pop(module.__name__, None)
-    # Versions before the module lists declare no feature modules.
-    return {feature.key: tuple(getattr(feature, 'modules', ())) for feature in module.FEATURES}
+        statements = ast.parse(repo.read(FEATURE_DECLARATIONS)).body
+    except SyntaxError as error:
+        return areas, [('feature.registry_invalid', FEATURE_DECLARATIONS, {'error': error.msg})]
+    for statement in statements:
+        if not isinstance(statement, ast.Assign) or len(statement.targets) != 1:
+            continue
+        target = statement.targets[0]
+        if not isinstance(target, ast.Name) or target.id not in {'CORE_AREAS', '_CORE_CONTRIBUTORS'}:
+            continue
+        if not isinstance(statement.value, (ast.Tuple, ast.List)):
+            findings.append(('feature.registry_invalid', target.id, {'path': FEATURE_DECLARATIONS}))
+            continue
+        for item in statement.value.elts:
+            if isinstance(item, ast.Starred):
+                continue  # CORE_AREAS are checked at their declaration.
+            if not isinstance(item, ast.Call):
+                findings.append(('feature.registry_invalid', target.id, {'path': FEATURE_DECLARATIONS}))
+                continue
+            args = {arg.arg: arg.value for arg in item.keywords}
+            try:
+                key = ast.literal_eval(args['key'])
+                hooks = ast.literal_eval(args['contributions'])
+                if not isinstance(key, str) or not isinstance(hooks, dict):
+                    raise ValueError("core key and contributions must be literal")
+            except (KeyError, TypeError, ValueError) as error:
+                findings.append(('feature.registry_invalid', target.id, {
+                    'path': FEATURE_DECLARATIONS, 'error': str(error),
+                }))
+                continue
+            if target.id == 'CORE_AREAS':
+                areas.add(key)
+            if key in features:
+                findings.append(('feature.core_key_collision', key, {'path': FEATURE_DECLARATIONS}))
+            for hook, reference in hooks.items():
+                details = {'path': FEATURE_DECLARATIONS, 'hook': str(hook), 'reference': str(reference)}
+                if not isinstance(reference, str) or not isinstance(hook, str) or not hook:
+                    findings.append(('feature.hook_invalid', key, details))
+                    continue
+                module = reference.split(':', 1)[0]
+                if feature_owner(module, features):
+                    findings.append(('feature.core_hook_import', key, details))
+                elif module not in modules:
+                    findings.append(('feature.hook_target_missing', key, details))
+    return areas, findings
+
+
+def feature_asset_collisions(files, features):
+    """Check the URL and template namespaces used by the Web catalog."""
+    static = ['management_portal/static/'] + [f'{FEATURE_ROOT}{key}/static/' for key in features]
+    templates = ['management_portal/web/templates/'] + [f'{FEATURE_ROOT}{key}/templates/' for key in features]
+    findings = []
+    for kind, roots in (('static', static), ('template', templates)):
+        names = defaultdict(set)
+        for path in files:
+            if kind == 'template' and path.startswith('management_portal/') and path.count('/') == 1 and path.endswith('.html'):
+                names[PurePosixPath(path).name.casefold()].add(path)
+            for root in roots:
+                if path.startswith(root):
+                    names[path.removeprefix(root).casefold()].add(path)
+        for name, paths in sorted(names.items()):
+            if len(paths) > 1:
+                findings.append((f'feature.{kind}_duplicate', name, {'paths': sorted(paths)}))
+    return findings
+
+
+def feature_modules(repo):
+    mapping = yaml.safe_load(repo.read('architecture/modules.yaml')) if repo.exists('architecture/modules.yaml') else {}
+    return feature_inventory(repo, mapping or {}, repo.product_files())[0]
 
 
 def module_name(path):
@@ -159,8 +334,10 @@ def import_cycles(graph):
 
 def layering_report(repo, mapping):
     """Observe deferred imports and current layer violations without enforcing them."""
-    features = feature_modules(repo)
-    requires = {item["id"]: set(item.get("requires", ())) for item in mapping.get("features", ())}
+    features, declared_requires, _ = feature_inventory(repo, mapping, repo.product_files())
+    requires = declared_requires if declared_requires is not None else {
+        item["id"]: set(item.get("requires", ())) for item in mapping.get("features", ())
+    }
     layers = {name: index for index, name in enumerate(mapping.get("view", {}).get("layers", ()))}
     owners = [(pattern, layers[item["layer"]]) for item in mapping.get("modules", ())
               if item.get("layer") in layers for pattern in item.get("code_paths", ())]
@@ -196,57 +373,88 @@ def layering_report(repo, mapping):
     return report
 
 
-def feature_imports(repo):
-    """Core modules that import a feature's module at the top level (decision_15aab18c0ab3).
-
-    A package that leaves the feature out could not import such a core module.
-    Returns ``(path, line, feature, module)`` rows.
-    """
-    features = feature_modules(repo)
-    if not any(features.values()):
-        return []
-
-    def owner(name):
-        return next((key for key, patterns in features.items() if any(fnmatchcase(name, p) for p in patterns)), None)
-
-    files = repo.files if repo.commit else {
-        path for path in repo.git('ls-files').splitlines() if (repo.root / path).is_file()}
-    found = {}
+def feature_import_findings(repo, features, requires, files):
+    """Find direct imports across feature boundaries, including deferred imports in C."""
+    known_modules = {module_name(path) for path in files if path.endswith('.py')}
+    known_modules.update(f'management_portal.features.{key}' for key in features)
     for path in sorted(files):
-        if not path.endswith('.py') or not path.startswith(CORE_PACKAGES) or owner(module_name(path)):
+        if not path.endswith('.py') or not path.startswith(CORE_PACKAGES):
             continue
-        for line, name in top_level_imports(repo.read(path), path):
-            if (feature := owner(name)) and len(name) < len(found.get((path, line, feature), name + '.')):
-                found[(path, line, feature)] = name
-    return [(path, line, feature, name) for (path, line, feature), name in sorted(found.items())]
+        origin = feature_owner(module_name(path), features)
+        if origin and requires is None:
+            continue
+        try:
+            sites = top_level_imports(repo.read(path), path, include_deferred=requires is not None)
+        except SyntaxError as error:
+            yield 'feature.source_invalid', path, {'line': error.lineno, 'error': error.msg}
+            continue
+        found = {}
+        for line, name in sites:
+            target = feature_owner(name, features)
+            if not target or origin == target or (origin and target in requires.get(origin, ())):
+                continue
+            found.setdefault((line, target), set()).add(name)
+        for (line, target), seen in sorted(found.items()):
+            modules = seen & known_modules or seen
+            for name in sorted(modules):
+                if any(other.startswith(name + '.') for other in modules):
+                    continue
+                if origin:
+                    yield 'feature.dependency_undeclared', origin, {
+                        'path': path, 'line': line, 'target': target, 'module': name,
+                    }
+                else:
+                    yield 'feature.core_import', path, {'line': line, 'feature': target, 'module': name}
 
 
-def feature_mapping(repo, mapping, by_id):
-    """``(code, feature, details)`` for the ``features`` section of modules.yaml.
+def feature_imports(repo):
+    """Core imports of optional features, as (path, line, feature, module)."""
+    mapping = yaml.safe_load(repo.read('architecture/modules.yaml')) if repo.exists('architecture/modules.yaml') else {}
+    files = repo.product_files()
+    features, requires, _ = feature_inventory(repo, mapping or {}, files)
+    return [(path, item['line'], item['feature'], item['module'])
+            for code, path, item in feature_import_findings(repo, features, requires, files)
+            if code == 'feature.core_import']
 
-    Each feature portal_features.py declares is listed once with the modules
-    holding its code, and every module file of the feature lies in the code
-    paths of a listed module.
-    """
-    declared = feature_modules(repo)
-    if not any(declared.values()):
-        return []
+
+def feature_mapping(repo, mapping, by_id, *, inventory=None, files=None, core_areas=None):
+    """Check the architecture map against the package inventory."""
+    files = repo.product_files() if files is None else files
+    declared, requires, _ = feature_inventory(repo, mapping, files) if inventory is None else inventory
     found, listed = [], {}
     for entry in mapping.get('features') or []:
         if entry.get('id') in listed:
             found.append(('feature.duplicate', entry.get('id'), {}))
         listed[entry.get('id')] = entry
-    files = sorted(repo.files if repo.commit else repo.git('ls-files').splitlines())
+    if core_areas is None:
+        core_areas = core_registry(repo, files, declared)[0] if requires is not None else set()
     for key in sorted(set(declared) | set(listed), key=str):
+        # Core registry areas participate in feature selection but ship in all distributions.
+        if key in core_areas and key not in declared:
+            continue
         if key not in listed or key not in declared:
             found.append(('feature.unmapped' if key in declared else 'feature.unknown', key, {}))
             continue
         modules = listed[key].get('modules') or []
         found.extend(('feature.unknown_module', key, {'module': mid}) for mid in modules if mid not in by_id)
         paths = [pattern for mid in modules if mid in by_id for pattern in by_id[mid].get('code_paths', [])]
-        found.extend(('feature.code_outside_modules', key, {'path': path}) for path in files
-                     if path.endswith('.py') and any(fnmatchcase(module_name(path), p) for p in declared[key])
-                     and not any(repo.matches(path, pattern) for pattern in paths))
+        if requires is not None and 'python_modules' in listed[key]:
+            mapped_patterns = sorted(listed[key]['python_modules'])
+            if mapped_patterns != sorted(declared[key]):
+                found.append(('feature.module_map_drift', key, {
+                    'actual': sorted(declared[key]), 'mapped': mapped_patterns,
+                }))
+        if requires is not None and key in requires:
+            mapped_requires = set(listed[key].get('requires', ()))
+            if mapped_requires != requires[key]:
+                found.append(('feature.dependency_map_drift', key, {
+                    'declared': sorted(requires[key]), 'mapped': sorted(mapped_requires),
+                }))
+        for path in sorted(files):
+            is_code = path.endswith('.py') and feature_owner(module_name(path), declared) == key
+            is_declaration = requires is not None and path.startswith(f'{FEATURE_ROOT}{key}/resource_types/')
+            if (is_code or is_declaration) and not any(repo.matches(path, pattern) for pattern in paths):
+                found.append(('feature.code_outside_modules', key, {'path': path}))
     return found
 
 
@@ -289,6 +497,17 @@ class Repository:
 
     def read(self, path):
         return self.git('show', self.object_name(path)) if self.commit else (self.root / path).read_text()
+
+    def product_files(self):
+        if self.commit:
+            return {path for path in self.files if path.startswith(CORE_PACKAGES)}
+        if self.has_worktree:
+            paths = self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+            return {path for path in paths if path.startswith(CORE_PACKAGES) and (self.root / path).is_file()}
+        return {path.relative_to(self.root).as_posix()
+                for package in CORE_PACKAGES for path in (self.root / package).rglob('*')
+                if path.is_file() and not path.is_symlink()
+                and not {'__pycache__', 'node_modules'}.intersection(path.parts)}
 
     def layering_sources(self):
         if self.commit:
@@ -629,9 +848,17 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
 
     for pid in sorted(graph):
         visit(pid)
-    for path, line, feature, name in feature_imports(repo):
-        note('feature.core_import', path, line=line, feature=feature, module=name)
-    for code, feature, details in feature_mapping(repo, mapping, by_id):
+    feature_files = repo.product_files()
+    inventory = feature_inventory(repo, mapping, feature_files)
+    features, requires, feature_findings = inventory
+    core_areas, core_findings = core_registry(repo, feature_files, features) if requires is not None else (set(), [])
+    for code, subject, details in (*feature_findings, *core_findings):
+        note(code, subject, **details)
+    if features:
+        for code, subject, details in feature_import_findings(repo, features, requires, feature_files):
+            note(code, subject, **details)
+    for code, feature, details in feature_mapping(
+            repo, mapping, by_id, inventory=inventory, files=feature_files, core_areas=core_areas):
         note(code, feature, **details)
     for address, error in sorted((read_errors or {}).items()):
         note('resource.read_failed', address, error=error)
@@ -647,6 +874,8 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
                        'external_references': len(external_references)},
             'by_code': dict(sorted(Counter(f['code'] for f in findings).items())),
             'audit_failed': bool(read_errors) or any(r['status'] == 'check_failed' for r in external_references),
+            'feature_inventory': {'packages': sorted(features), 'core_areas': sorted(core_areas),
+                                  'requires': {key: sorted(targets) for key, targets in sorted((requires or {}).items())}},
             'findings': findings, 'external_references': external_references}
 
 

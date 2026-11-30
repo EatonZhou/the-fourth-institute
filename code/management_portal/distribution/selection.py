@@ -527,7 +527,7 @@ class _ExportScope:
         # Release copies contain source bytes without Git storage. The
         # native Repo contract must survive automatic reconciliation
         # and must not advertise the source machine's Git capabilities.
-        from management_portal.resource_identity_backend import repo_source_kind
+        from management_portal.resources.resource_identity_backend import repo_source_kind
         repo_source_kind(document)
         if identity in self.projection_scope['repositories']:
             root = '${code_root}'
@@ -619,7 +619,7 @@ class _ExportScope:
             if build.get('status') != 'ready':
                 self.unresolved.append({'id': row['app_id'], 'reason': 'Selected workbench has no ready application artifact'})
                 continue
-            from management_portal.workbench_projections.application_build import _artifact_root, read_artifact
+            from management_portal.workbench.application_build import _artifact_root, read_artifact
             for asset in build.get('files', {}):
                 read_artifact(build, asset)
             artifact = _artifact_root() / build['artifact_hash']

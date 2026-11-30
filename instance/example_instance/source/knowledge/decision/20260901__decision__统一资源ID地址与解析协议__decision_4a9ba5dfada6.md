@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 27
+  number: 28
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:27Z"
+  updated_at: "2026-11-30T04:31:32Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,7 +18,7 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_resources.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/core_skills/tfi-unified-id/SKILL.md
   - /opt/tfi/the-fourth-institute-dev/code/config/resource-types/_registry.json
@@ -27,10 +27,10 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_portal_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_identity_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_resolver_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_portal_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_resolver_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/project_resources/test_resource_service.py
   related:
   - decision_ad3e21094f14
   - decision_a4e5f03c8b9b
@@ -129,7 +129,7 @@ ResourceService 在普通资源地址解析之前把这类引用交给上传文�
   | Chatroom | `/lineage?chatroom=<ID>` |
   | TODO | `/resource/knowledge?item=<ID>` |
   | Workbench | `/workbenches/view?id=<ID>` |
-  | Project | `/projects?project=<Project ID>`，由 Projects 功能在 `management_portal/http_projects.py` 的 `RESOURCE_ROUTES` 中登记 |
+  | Project | `/projects?project=<Project ID>`，由 Projects 功能在 `management_portal/features/projects/http.py` 的 `RESOURCE_ROUTES` 中登记 |
   | 保存的语义搜索 | 发起搜索的页面，附带 `semantic=<ID>`；WALL 的搜索还附带工程 |
 
   嵌套目标优先使用领域解析器给出的精确子目标地址。规则中没有的类型不生成打开地址，引用中保留通用的 `/r/` 地址；显式给出的类型与 ID 前缀不一致时也不生成。

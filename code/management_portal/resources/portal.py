@@ -45,10 +45,10 @@ NAVIGATION_REFERENCE_ROUTES = {
 @cache
 def portal_routes() -> dict[str, tuple[str, str]]:
     """Resource type -> (page path, identity parameter), the installed features' pages included."""
-    from management_portal import portal_features
+    from management_common.feature_contributions import contributions
 
     routes = dict(RESOURCE_PORTAL_ROUTES)
-    for _feature, contributed in portal_features.contributions("resource.portal_routes"):
+    for _feature, contributed in contributions("resource.portal_routes"):
         routes.update(contributed)
     return routes
 

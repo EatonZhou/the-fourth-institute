@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSelection ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSelection) return;
 
   // Selecting a Resident: switching the chat panel to it, the empty chat
   // workspace, the Resident cards and member actions that select one, opening
@@ -50,7 +50,7 @@
     async function removeDeletedResidentSurfaces(residentIds) {
       const deleted = new Set(residentIds.map(id => String(id || "").trim()).filter(Boolean));
       if (!deleted.size) return;
-      window.PortalResidentMenu?.removeDeletedResidents([...deleted]);
+      window.PortalNav?.removeDeletedResidents?.([...deleted]);
       for (const id of deleted) unavailableResidentBindings.add(id);
       if (deleted.has(selectedResidentId())) {
         const resident = currentResident();
@@ -410,5 +410,5 @@
     });
   }
 
-  window.PortalLineageWorkbenchSelection = Object.freeze({ createSelection, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSelection, dependencies: DEPENDENCIES });
 })();

@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceRuntimeSettings) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceRuntimeSettings ??= (() => {
   // The Resident runtime panel (account and parameters on one page), shown in
   // a dialog or in place, and the shared parameter editor also used by
   // workspaces that expose settings without Session operations.
@@ -914,7 +913,7 @@
     });
   }
 
-  window.PortalChatWorkspaceRuntimeSettings = Object.freeze({
+  return Object.freeze({
     createRuntimeSettings, dependencies: DEPENDENCIES, residentRuntimeSettingRows,
     residentRuntimeStatusText, notifyRuntimeSettingsSaved, showResidentBackendNotices,
     sessionRestartActive,

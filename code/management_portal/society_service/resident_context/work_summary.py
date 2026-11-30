@@ -31,7 +31,7 @@ REMINDER = (
 
 
 def _record(resident_id: str) -> dict:
-    from .. import resident_record_domain
+    from ..resident import record_domain as resident_record_domain
     record = resident_record_domain.find_resident(resident_id)
     if not record:
         raise KeyError("Resident 不存在")
@@ -39,7 +39,7 @@ def _record(resident_id: str) -> dict:
 
 
 def _records(resident_ids: list[str]) -> dict[str, dict]:
-    from .. import resident_catalog
+    from ..resident import catalog as resident_catalog
     # Summary eligibility needs identity/Family facts, not Workspace projections.
     return {record['resident_id']: record
             for record in resident_catalog.get_catalog().get_identity_records(resident_ids)
@@ -55,7 +55,7 @@ def _visible(actor: str, resident_id: str) -> dict:
 
 def _family(record: dict) -> tuple[dict, dict]:
     from ..state_store import get_lineage_data_store
-    from .. import family_storage
+    from ..family import storage as family_storage
     fid = (record.get("family") or {}).get("family_id")
     if not fid:
         raise ValueError("Resident 不属于 Family")
@@ -90,7 +90,7 @@ def maintenance_views(actor: str, resident_ids: list[str], *, visible: set[str] 
     if strict and any(rid not in records for rid in ids):
         raise KeyError("Resident 不存在")
     items = context.store.work_summaries(list(records))
-    from .. import family_facade
+    from ..family import facade as family_facade
     candidates = {rid: record for rid, record in records.items() if items[rid]['missing_message_ids']}
     with family_facade.membership_projection(candidates):
         candidates = {rid: record for rid, record in candidates.items() if _tracks_work_rounds(record)}
@@ -105,14 +105,14 @@ def maintenance_views(actor: str, resident_ids: list[str], *, visible: set[str] 
 
 
 def _tracks_work_rounds(record: dict) -> bool:
-    from .. import family_facade
+    from ..family import facade as family_facade
     return (not record.get("deleted_at") and (record.get("family") or {}).get("role") == "member"
             and not family_facade.is_facade(record))
 
 
 def record_completed_work_round(resident_id: str, message_id: str) -> None:
     """Register a completed business input for coverage before terminal observers read it."""
-    from .. import resident_conversation_stream, resident_held_infos
+    from ..resident import conversation_stream as resident_conversation_stream, held_infos as resident_held_infos
     key = (resident_id, message_id)
     repo = resident_conversation_stream.get_repository()
     if repo.input_statuses_by_id([key]).get(key, {}).get("state") != "completed":
@@ -129,14 +129,14 @@ def record_completed_work_round(resident_id: str, message_id: str) -> None:
 
 
 def _work_summary_reminder(record: dict, resident_id: str, missing_ids: list[str]) -> dict | None:
-    from .. import resident_held_infos
+    from ..resident import held_infos as resident_held_infos
     return _work_summary_reminders({resident_id: record}, {resident_id: missing_ids},
                                   held={resident_id: resident_held_infos.peek(record)}).get(resident_id)
 
 
 def _work_summary_reminders(records: dict[str, dict], missing: dict[str, list[str]], *, held=None) -> dict[str, dict]:
     """Request-local batches; canonical message holders still decide acceptance."""
-    from .. import resident_conversation_stream, resident_held_infos
+    from ..resident import conversation_stream as resident_conversation_stream, held_infos as resident_held_infos
     if not records:
         return {}
     repo = resident_conversation_stream.get_repository()
@@ -168,12 +168,12 @@ def _work_summary_reminders(records: dict[str, dict], missing: dict[str, list[st
             if (message.get('message_id') != message_id or message.get('role') != 'user'
                     or message.get('business_ref') != REMINDER_REF
                     or not isinstance(message.get('content_parts'), list) or not message['content_parts']):
-                from ..resident_message_contract import MessageIdentityConflict
+                from ..resident.message_contract import MessageIdentityConflict
                 raise MessageIdentityConflict(f"Summary reminder identity has conflicting acceptance: {message_id}")
             continue
         if key in receipts:
             # Missing content is not proof that this ID has never been accepted.
-            from ..resident_message_contract import MessageIdentityConflict
+            from ..resident.message_contract import MessageIdentityConflict
             raise MessageIdentityConflict(f"Summary reminder acceptance content is unavailable: {message_id}")
         reminders[resident_id] = {'message_id': message_id, 'content_parts': [{'type': 'text', 'text': REMINDER}]}
     return reminders
@@ -181,7 +181,7 @@ def _work_summary_reminders(records: dict[str, dict], missing: dict[str, list[st
 
 def update_resident_work_summary(actor: str, resident_id: str,
                                  summary: Any = None, message_ids: list[str] | None = None) -> dict:
-    from .. import resident_conversation_stream, family_facade
+    from ..resident import conversation_stream as resident_conversation_stream; from ..family import facade as family_facade
     record = _visible(actor, resident_id)
     if actor != resident_id or family_facade.is_facade(record):
         raise PermissionError("工作摘要只能由 Resident 本人写入")
@@ -203,7 +203,7 @@ def update_resident_work_summary(actor: str, resident_id: str,
 
 
 def update_resident_summary_consolidation(actor: str, resident_id: str, consolidation: dict) -> dict:
-    from .. import family_facade
+    from ..family import facade as family_facade
     record = _visible(actor, resident_id)
     if family_facade.is_facade(record):
         raise ValueError("门面由本 Family Steward 整体汇总，不归纳门面时间层")
@@ -224,7 +224,7 @@ def _facade_family(record: dict) -> tuple[dict, dict]:
 
 
 def update_facade_summary(actor: str, resident_id: str, summary: Any, source_versions: dict) -> dict:
-    from .. import family_facade
+    from ..family import facade as family_facade
     facade = _visible(actor, resident_id)
     _, roles = _facade_family(facade)
     if resident_id not in roles["facade"] or actor not in roles["steward"] or not family_facade.is_facade(facade):
@@ -237,8 +237,8 @@ def update_facade_summary(actor: str, resident_id: str, summary: Any, source_ver
 
 
 def _rollup_delivery(facade_id: str, steward_id: str, message_id: str) -> dict:
-    from ..resident_conversation_records import INPUT_STATES
-    from ..resident_conversation_stream import get_repository
+    from ..resident.conversation_records import INPUT_STATES
+    from ..resident.conversation_stream import get_repository
 
     repository = get_repository()
     key = (steward_id, message_id)
@@ -259,7 +259,7 @@ def _rollup_delivery(facade_id: str, steward_id: str, message_id: str) -> dict:
 
 def get_facade_summary_inputs(actor: str, resident_id: str, *, overview_only: bool = False) -> dict:
     from management_portal import permission_system
-    from .. import family_facade
+    from ..family import facade as family_facade
     facade = _visible(actor, resident_id)
     family, roles = _facade_family(facade)
     owns_family_summary = resident_id in roles["facade"] and actor in roles["facade"] + roles["steward"]

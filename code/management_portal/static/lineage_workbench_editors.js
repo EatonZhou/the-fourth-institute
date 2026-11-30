@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchEditors ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchEditors) return;
 
   // The workbench's editor panels (chat, HATG, Preview, terminal): what each
   // one opens and the options it is created with.
@@ -287,5 +287,5 @@
     });
   }
 
-  window.PortalLineageWorkbenchEditors = Object.freeze({ createEditors, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditors, dependencies: DEPENDENCIES });
 })();

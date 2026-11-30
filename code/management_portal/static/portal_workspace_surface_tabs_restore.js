@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceTabsRestore ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceTabsRestore) return;
 
   // Restoring a persisted tab set (a newer restore or open supersedes it),
   // reporting the documents that could not be restored, and destroying the
@@ -126,5 +125,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceTabsRestore = Object.freeze({ createTabsRestore, hasPersistenceShape, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTabsRestore, hasPersistenceShape, dependencies: DEPENDENCIES });
 })();

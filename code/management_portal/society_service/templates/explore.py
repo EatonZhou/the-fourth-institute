@@ -10,7 +10,7 @@ from copy import deepcopy
 from .registry import TemplateError, now, result
 from .values import render
 from ..seed_state_marker import read_marker, MARKER_NAME
-from .. import lineage_aggregate
+from ..lineage import aggregate as lineage_aggregate
 
 LOGGER = logging.getLogger(__name__)
 MAX_SEEDS_PER_SET = 32
@@ -18,13 +18,13 @@ DISMISSED_MARKER = '<!-- ' + MARKER_NAME + ' {"status":"dismissed"} -->'
 
 
 def _lineage_state():
-    from .. import lineage_state
+    from ..lineage import state as lineage_state
 
     return lineage_state
 
 
 def _lineage_graph_edits():
-    from .. import lineage_graph_edits
+    from ..lineage import graph_edits as lineage_graph_edits
 
     return lineage_graph_edits
 

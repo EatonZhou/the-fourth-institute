@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 48
+  number: 49
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T02:51:50Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,15 +18,15 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/capacity_alerts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/capacity_alerts.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_capacity_alerts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/scheduled_triggered_monitor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_event_dispatch_rules.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/workflow/scheduled_triggered_monitor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/event_dispatch_rules.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/builtins.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_recurring_schedule.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/recurring_schedule.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/config.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/domain.py
   related:
   - decision_b06ae321a668
   - decision_865ac8ebef25

@@ -11,15 +11,15 @@ from typing import Any, Callable, Iterable, Mapping
 
 from management_common.actor_identity import canonical_actor_id
 from management_common.principal.principal_core import actor_principal
-from .. import family_facade, family_familize as facts, family_workflows, family_tasks
-from ..family_definition import find_review_duty
+from ..family import facade as family_facade, familize as facts, workflows as family_workflows, tasks as family_tasks
+from ..family.definition import find_review_duty
 from .family_reconcile import (  # noqa: F401  (reconcile_in_body and _values stay available here)
     RESIDENT_ROLES, reconcile_in_body, resident_settings as _resident_settings,
     validate_resident_settings as _validate_resident_settings, values as _values,
 )
 from .registry import ApplyContext, TemplateError, result
-from .. import lineage_aggregate
-from .. import function_block_authoring
+from ..lineage import aggregate as lineage_aggregate
+from ..graph import block_authoring as function_block_authoring
 
 TEMPLATE_ID = "template_" + hashlib.sha256(b"builtin-template:family").hexdigest()[:12]
 REWIRED_KINDS = frozenset({"route", "target"})
@@ -31,27 +31,27 @@ class FamilyBusy(RuntimeError):
 
 
 def _domain():
-    from .. import lineage_domain
+    from ..lineage import domain as lineage_domain
     return lineage_domain
 
 
 def _lineage_state():
-    from .. import lineage_state
+    from ..lineage import state as lineage_state
     return lineage_state
 
 
 def _lineage_resident_nodes():
-    from .. import lineage_resident_nodes
+    from ..lineage import resident_nodes as lineage_resident_nodes
     return lineage_resident_nodes
 
 
 def _lineage_graph_edits():
-    from .. import lineage_graph_edits
+    from ..lineage import graph_edits as lineage_graph_edits
     return lineage_graph_edits
 
 
 def _lineage_resident_controls():
-    from .. import lineage_resident_controls
+    from ..lineage import resident_controls as lineage_resident_controls
     return lineage_resident_controls
 
 
@@ -404,20 +404,20 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
         'duty_parameters':stored_parameters,'role_templates': {
         key: source['template_id'] for key, source in role_sources.items()}}, placement) if all(placement.get(axis) is not None for axis in ('x', 'y')) else None
     if authored_layout:
-        from .. import lineage_lifecycle
+        from ..lineage import lifecycle as lineage_lifecycle
         lineage_lifecycle.update_lineage_layout(lineage_id, {'positions': [
             {'object_id': identity, **authored_layout[role + '_resident']} for role, identity in roles.items()
         ]}, actor)
     leader = str(lineage.get("leader_resident_id") or "")
-    from .. import identity_contract
+    from ...identity import resource_ids as identity_contract
     family = {"resource_id": identity_contract.new_id("family"), "title": title, **values, **roles, "members": members, "lineage_scope": scope == "lineage",
               "previous_leader_id": leader if leader in members else "",
               "human_familizer_id": canonical_actor_id(actor) if actor_principal(actor).kind == "user" else ""}
     if duty_arguments:
         family['duty_arguments']=duty_arguments
     if personal_ama_id:
-        from .. import resident_conversation_stream
-        from ..lineage_primitives import now_iso
+        from ..resident import conversation_stream as resident_conversation_stream
+        from ..lineage.primitives import now_iso
         page = resident_conversation_stream.get_repository().agent_data.read_chat_message_page(personal_ama_id, limit=1)
         family.update(personal_ama_id=personal_ama_id, history_before=now_iso(),
                       history_before_ordinal=(page.get("ordinals") or [0])[-1] + 1)
@@ -447,7 +447,7 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
                                        "key": "member:" + roles["facade"]})
         family_workflows.update(body, block, actor, collect=True)
         if role_sources or organization:
-            from .. import family_role_composition
+            from ..family import role_composition as family_role_composition
             family_role_composition.assemble(body, block, role_sources, actor, organization)
         reconcile_in_body(body, block, actor, installing=True)
         family_graph.apply_tasks(body, block, tasks)
@@ -462,7 +462,7 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
     view, outcome = _lineage_graph_edits().commit_lineage_edit(lineage_id, actor, edit, reason="Familize：创建 Family")
     block = facts.family_block(view, outcome["family_id"])
     if 'organization' in family_tasks.configured(view, block):
-        from .. import resident_conversation_stream, resident_message_contract
+        from ..resident import conversation_stream as resident_conversation_stream, message_contract as resident_message_contract
 
         message_id = resident_message_contract.derived_message_identity("family-created", lineage_id, block["id"])
         if not resident_conversation_stream.get_repository().message(roles["steward"], message_id):
@@ -519,7 +519,7 @@ def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids
         if not ownership_only:
             reconcile_in_body(body, block, actor)
             if review_interval_seconds is not None:
-                from ..family_definition import family_elements
+                from ..family.definition import family_elements
                 event_id = next((e["id"] for e in family_elements(body, block) if e.get("key") == "periodic_review"), None)
                 event = next((c for c in body["program"]["components"] if c["id"] == event_id), None)
                 if event:
@@ -562,7 +562,7 @@ def unfamilize(lineage_id: str, family_id: str, actor: str, *, successor_id: str
     target = rewire_to or successor
     if target and target not in members:
         raise TemplateError("门面上的外部连线只能改接到 Family 成员")
-    from ..family_definition import family_elements
+    from ..family.definition import family_elements
     owned = {e["id"] for e in family_elements(lineage, block) if facts.is_generated(e)}
     external = [w for w in lineage.get("program", {}).get("wires", [])
                 if w["kind"] in REWIRED_KINDS and w["target"] == facade and w["id"] not in owned]
@@ -601,7 +601,7 @@ def unfamilize(lineage_id: str, family_id: str, actor: str, *, successor_id: str
             if successor:
                 body["leader_resident_id"] = successor
             internals = {e["id"] for e in current["elements"] if facts.is_generated(e)} | set(roles)
-            from .. import family_roles
+            from ..family import roles as family_roles
             for role in family_roles.role_blocks(body, current):
                 scope, _ = function_block_authoring.deletion_scope(body, role['id'])
                 internals.update(scope)
@@ -789,9 +789,9 @@ def _central_member(lineage: Mapping[str, Any], members: list[str]) -> str:
 
 
 def _stop_roles(lineage_id: str, resident_ids: list[str], actor: str, *, wait_seconds: float | None = None) -> None:
-    from .. import resident_lifecycle_domain
+    from ..resident import lifecycle_domain as resident_lifecycle_domain
 
-    from ..resident_protocol import clear_resident_queue
+    from ..resident.protocol import clear_resident_queue
 
     roles = [item for item in resident_ids if item]
     # Even an idle role must close intake before the family can be removed.

@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 35
+  number: 36
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-24T09:40:26Z"
+  updated_at: "2026-11-30T04:31:31Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 1
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/scheduled_triggered_monitor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_status_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/workflow/scheduled_triggered_monitor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/agent_status_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   related:
   - decision_ef80c6d3b5ee

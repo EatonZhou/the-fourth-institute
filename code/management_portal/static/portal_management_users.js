@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementUsers ??= (function () {
   "use strict";
 
-  if (window.PortalManagementUsers) return;
+
 
   // The users view: the notice, the user list, the selected user's
   // editor and the access audit, reading the directory and saving a
@@ -185,5 +186,5 @@
     };
   }
 
-  window.PortalManagementUsers = Object.freeze({ createUsers, dependencies: DEPENDENCIES });
+  return Object.freeze({ createUsers, dependencies: DEPENDENCIES });
 })();

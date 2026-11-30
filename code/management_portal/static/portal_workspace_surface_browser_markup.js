@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceBrowserMarkup ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceBrowserMarkup) return;
 
   // The markup of a workspace browser: its ids and action ids, the file
   // tree section when the browser has one, and the document surface with
@@ -77,5 +76,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceBrowserMarkup = Object.freeze({ createBrowserMarkup, dependencies: DEPENDENCIES });
+  return Object.freeze({ createBrowserMarkup, dependencies: DEPENDENCIES });
 })();

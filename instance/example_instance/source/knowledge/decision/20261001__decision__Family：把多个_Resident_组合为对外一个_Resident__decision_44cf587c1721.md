@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 174
+  number: 176
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-29T10:37:24Z"
+  updated_at: "2026-11-30T04:31:31Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family_workflows.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family/workflows.py
   - resident_4b1da6140cf2
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_effect_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/service.py
   related:
   - decision_9ad68dd077d4
@@ -208,4 +208,4 @@ families.independent_duties 是独立管理范围的权威记录，目前支持 
 
 独立职责仍沿用业务活动水位、空闲门控及受限的门面执行身份。嵌套职责的 Effect 只在本 Family、对应触发及参数匹配时取得该身份。UpdateFamily 的周期更新定位现有职责定时器；已撤下时不恢复结构。Unfamilize 清理这条职责及其内部元素，保留普通工作流的既有展开语义。
 
-本切片的可复用 family_duty 模板保存周期、指南和含事实占位符的触发提示词，施加时根据目标 Steward 绑定所属普通 Family；不接受个人 AMA Family。自定义结构、脚本或附加职责记忆不静默压缩进该配方，保存时明确拒绝；它们仍可作为实例编辑。完整角色模板待 Router 与 Steward 的真实职责边界稳定后确定。
+本切片的可复用 family_duty 模板保存周期、指南和含事实占位符的触发提示词，施加时根据目标 Steward 绑定所属普通 Family；不接受个人 AMA Family。自定义结构、脚本或附加职责记忆不静默压缩进该配方，保存时明确拒绝；它们仍可作为实例编辑。完整角色模板待 Router 与 Steward 的真实职责范围稳定后确定。

@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
+  number: 17
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-31T01:59:55Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/service_invocation_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/wall.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/wall_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/semantic_search_surfaces.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_invocation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_adapter.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/board_semantic_search_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_shared_search_adapter.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_search_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/static/wall.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/tools/semantic_search_surfaces.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/shared_search_invocation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/search_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_shared_search_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_search_identity_backend.py
   related:
   - decision_6591e7793116
   - decision_6e230393221c
@@ -133,10 +133,10 @@ WALL 使用 Portal 范围职责 `search.wall` 的 Resident。候选冻结、输�
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| 页面 | `management_portal/static/wall.js` | 提交查询、读取任务列表、显示进度、分数和理由 |
-| HTTP 路由 | `wall_backend.py` | 固定页面类型，取得登录用户，检查参数和工程 |
+| 页面 | `management_portal/features/wall/static/wall.js` | 提交查询、读取任务列表、显示进度、分数和理由 |
+| HTTP 路由 | `management_portal/features/wall/backend.py` | 固定页面类型，取得登录用户，检查参数和工程 |
 | 搜索任务 | `semantic_search_jobs.py`（所有语义搜索页面共用） | 保存任务、检查结果、刷新与删除；WALL 的搜索必须属于一个可读工程 |
-| 候选目录 | `board_semantic_search_backend.py` | 按创建者权限选出 WALL 的候选 |
+| 候选目录 | `management_portal/features/wall/search_catalog.py` | 按创建者权限选出 WALL 的候选 |
 | 共享搜索执行 | `shared_search_adapter.py` 与 SocietyService 的服务调用 | 按 decision_eb066fbea4ed 执行完整候选输入并恢复历史已冻结运行 |
 | 搜索 Resident | Portal 范围职责 `search.wall` 登记的 Resident | 阅读查询和候选，返回相关条目、分数和理由 |
 

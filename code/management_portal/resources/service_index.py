@@ -2,6 +2,8 @@
 warm-up, and routing source changes to the index."""
 from __future__ import annotations
 
+from .society_ports import society
+
 import time
 from typing import TYPE_CHECKING, Any, Iterable
 
@@ -97,9 +99,9 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
         # The registered resolver owns fresh records and domain privacy;
         # resolve also applies enabled-type and generic read authorization.
         return service.resolve(resource_id, actor=actor)["record"]
-    from management_portal import portal_features
+    from management_common.feature_contributions import contributions
     authorities = {}
-    for _feature, providers in portal_features.contributions('resource.authoritative_records'):
+    for _feature, providers in contributions('resource.authoritative_records'):
         for kind, provider in providers.items():
             if kind in authorities:
                 raise ValueError(f'multiple authoritative resource providers: {kind}')
@@ -130,9 +132,8 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
             # do not mix its title/version with attributes from a later read.
             if resource_types[0] != "workspace":
                 record = service._with_collaboration_descriptor(record)
-            from management_portal.society_service.lineage_access_policy import hidden_private_ids
 
-            if not service._access.can_read(record, actor=str(actor or "")) or hidden_private_ids(actor, [record]):
+            if not service._access.can_read(record, actor=str(actor or "")) or society().hidden_private_ids(actor, [record]):
                 raise KeyError(resource_id)
             record["capabilities"] = {name: True for name in ("discover", "read", "manage")}
             record.pop("search_terms", None)
@@ -156,8 +157,7 @@ def with_collaboration_descriptors(
     service: "ResourceService",
     records: Iterable[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    from management_portal.society_service.business_fact_views import project_resources as domain_facts
-    return domain_facts(service._collaboration_descriptors(records))
+    return society().project_resources(service._collaboration_descriptors(records))
 
 
 def collaboration_descriptors(

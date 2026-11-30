@@ -1,6 +1,12 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalDetailSurface = window.PortalDetailSurface;
+  const PortalResidentAvatar = window.PortalResidentAvatar;
+  const PortalUserAvatar = window.PortalUserAvatar;
+
+window.PortalPrincipalBackpack ??= (() => {
   "use strict";
-  if (window.PortalPrincipalBackpack) return;
+
   let active = null;
   function create({ mode = "details", container = null, managementView = "entries" } = {}) {
   // Permission schemes are their own page (portal_permission_schemes.js).
@@ -10,23 +16,27 @@
   const titleCache = new Map();
   let entryCard = null;
   let releasePrincipalEvents = null;
-  const root = document.createElement("div");
-  root.className = container ? "backpackEmbedded" : "portalDetailOverlay backpackOverlay";
-  root.dataset.backpackMode = mode;
-  root.hidden = true;
-  if (!container) root.dataset.portalDetailOverlay = "";
-  root.innerHTML = window.PortalI18n.html`<section class="portalDetailSurface backpackSurface" ${container ? "" : "data-portal-detail-surface"} aria-label="${mode === "management" ? window.PortalI18n.t("Permission Management") : container ? window.PortalI18n.t("Package") : window.PortalI18n.t("Menu")}">
-    <header class="portalDetailHeader backpackHeader"><div><h2>${mode === "management" ? window.PortalI18n.t("Permission Management") : window.PortalI18n.t("Menu")}</h2><p class="backpackSubtitle">角色档案与持有物</p></div><button type="button" class="portalDetailClose" data-portal-detail-close aria-label="关闭 ${mode === "management" ? window.PortalI18n.t("Permission Management") : window.PortalI18n.t("Menu")}" data-portal-icon="close"></button></header>
-    <div class="portalDetailBody backpackBody backpackDetailBody"><button class="portalButton quiet" type="button" id="backpackRetry" hidden>重试读取</button><p id="backpackStatus" role="status" aria-live="polite">正在读取角色档案…</p>
+  const menu = PortalDetailSurface.menu;
+  const body = window.PortalI18n.html`<button class="portalButton quiet" type="button" id="backpackRetry" hidden>重试读取</button><p id="backpackStatus" role="status" aria-live="polite">正在读取角色档案…</p>
     <div class="backpackLayout">
       <aside class="portalCard backpackPanel backpackRoster"><h2>角色名册</h2><form id="rosterSearch"><label for="principalSearch">名称或身份 ID</label><div class="backpackSearch"><input id="principalSearch" maxlength="160" placeholder="寻找 User / Resident" /><button class="portalButton" type="submit">查找</button></div></form><div id="principalRoster"></div><div class="backpackPager"><button class="portalButton" id="previousPage" type="button" disabled>上一页</button><span id="pageIndicator"></span><button class="portalButton" id="nextPage" type="button" disabled>下一页</button></div></aside>
       <section id="principalDetail" class="portalCard backpackPanel" aria-label="角色档案"><p class="backpackEmpty">选择一位角色，查看 Package。</p></section>
     </div>
-  </div>
-  </section>`;
+  `;
+  const host = document.createElement("div");
+  const title = window.PortalI18n.t(mode === "management" ? "Permission Management" : "Menu");
+  host.innerHTML = container
+    ? `<div class="backpackEmbedded" hidden><section class="portalDetailSurface backpackSurface">
+        <div class="portalDetailBody backpackBody backpackDetailBody">${body}</div></section></div>`
+    : menu.frame({
+        title, titleId: "principal-backpack-title", overlayClass: "backpackOverlay", surfaceClass: "backpackSurface",
+        headerClass: "backpackHeader", bodyClass: "backpackBody backpackDetailBody",
+        headerExtras: window.PortalI18n.markup('<p class="backpackSubtitle">角色档案与持有物</p>'), body,
+      });
+  const root = host.firstElementChild;
+  root.dataset.backpackMode = mode;
   (container || document.body).append(root);
   root.querySelector(".backpackRoster").hidden = true;
-  if (container) root.querySelector(".backpackHeader").hidden = true;
   function decorateControls() {
     root.querySelectorAll(".packageItem:not([data-package-ready])").forEach(item => {
       item.dataset.packageReady = "true";
@@ -50,13 +60,13 @@
     });
   }
   decorateControls();
-  const surface = container ? null : window.PortalDetailSurface.mount(root.firstElementChild);
+  const surface = container ? null : PortalDetailSurface.mount(root.firstElementChild);
   const dialog = container ? null : window.PortalUI.createDialogController({
     modal: root, backdropClose: true, escapeClose: true,
     initialFocus: () => root.querySelector("[data-portal-detail-close]"),
     onClose: () => queueMicrotask(destroy),
   });
-  root.querySelector("[data-portal-detail-close]").addEventListener("click", () => dialog?.close());
+  root.querySelector("[data-portal-detail-close]")?.addEventListener("click", () => dialog.close());
   function destroy() {
     if (lifetime.signal.aborted) return;
     lifetime.abort();
@@ -82,7 +92,7 @@
   let detailPrincipal = null;
   const renderPortrait = row => {
     const avatar = row.kind === "user" && userAvatarUpdates.has(row.id) ? userAvatarUpdates.get(row.id) : row.avatar;
-    $("principalDetail").querySelector("[data-backpack-avatar]").innerHTML = (row.kind === "resident" ? window.PortalResidentAvatar : window.PortalUserAvatar).markup(avatar, { label: row.title, size: 80 });
+    $("principalDetail").querySelector("[data-backpack-avatar]").innerHTML = (row.kind === "resident" ? PortalResidentAvatar : PortalUserAvatar).markup(avatar, { label: row.title, size: 80 });
   };
   window.addEventListener("portal:user-avatar-changed", event => {
     const { username, avatar } = event.detail || {};
@@ -160,7 +170,7 @@
     if (entry.message_id) addField("随消息借出", entry.message_id);
     addField("表项 ID", entry.entry_id);
     document.body.append(overlay);
-    const surface = window.PortalDetailSurface.mount(overlay.firstElementChild);
+    const surface = PortalDetailSurface.mount(overlay.firstElementChild);
     const close = overlay.querySelector("[data-portal-detail-close]");
     const card = { item, title, dispose() {
       if (!overlay.isConnected) return;
@@ -431,5 +441,6 @@
     instance.open(String(principalId || "").trim());
     return instance;
   }
-  window.PortalPrincipalBackpack = Object.freeze({ open, mount, close: () => active?.dialog.close() });
+  return Object.freeze({ open, mount, close: () => active?.dialog.close() });
+})();
 })();

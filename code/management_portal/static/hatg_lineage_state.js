@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgLineageState) return;
-
+export const PortalHatgLineageState = (() => {
   // The HATG panel's copy of the open Lineage: how reads and edit results merge
   // into it, the edit queue that orders this page's writes, layout saves, and the
   // single commit through which every new Lineage reaches the page state.
@@ -493,7 +489,7 @@
     });
   }
 
-  window.PortalHatgLineageState = Object.freeze({
+  return Object.freeze({
     createLineageState, dependencies: DEPENDENCIES, createLineageEditQueue, lineagePayloadsEqual,
   });
 })();

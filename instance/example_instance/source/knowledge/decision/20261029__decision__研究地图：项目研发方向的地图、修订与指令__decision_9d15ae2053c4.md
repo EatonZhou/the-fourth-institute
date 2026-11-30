@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 7
+  number: 8
   created_at: "2026-10-29"
   created_by:
     user: "weihao"
     agent: "resident_dbfb834a0539"
-  updated_at: "2026-11-29T06:41:15Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_web_isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_instructions.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/research_map_automation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_instructions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_automation.py
   - /share/Skills/write-research-map/SKILL.md
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map_drawer.js

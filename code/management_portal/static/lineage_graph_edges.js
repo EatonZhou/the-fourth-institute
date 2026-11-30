@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphEdges) return;
-
+export const PortalHatgGraphEdges = (() => {
   // Drawing edges and their labels: an edge's kind, whether it is selected,
   // touches the selected node or carries running work, and what its label
   // says and opens.
@@ -184,5 +180,5 @@
     };
   }
 
-  window.PortalHatgGraphEdges = Object.freeze({ createEdges, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEdges, dependencies: DEPENDENCIES });
 })();

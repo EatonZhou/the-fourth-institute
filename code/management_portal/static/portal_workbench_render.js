@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchRender ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchRender) return;
 
   // Rendering: drawing or refreshing the layout and mounting its Panels,
   // committing the result or rolling back to the last committed layout,
@@ -223,5 +222,5 @@
     };
   }
 
-  global.PortalWorkbenchRender = Object.freeze({ createRender, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRender, dependencies: DEPENDENCIES });
 })(window);

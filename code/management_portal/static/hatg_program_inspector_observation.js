@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorObservation) return;
-
+import { default as PortalScriptRuns } from "/static/portal_script_runs.mjs";
+export const PortalHatgProgramInspectorObservation = (() => {
   // What the open object did: the last run of an Effect, the rounds of a
   // loop, the Trigger Path of the last run with its steps, Executions and
   // unknown outcomes to resolve, and the saved Effect script's diagnostics.
@@ -138,7 +135,7 @@
               if (current(request)) status.textContent = String(error.message || error);
             } finally { if (current(request)) control.disabled = false; }
           });
-          scriptView = window.PortalScriptRuns.mount(body.querySelector("[data-trigger-path-script-calls]"), {lineageId, triggerPathId, response});
+          scriptView = PortalScriptRuns.mount(body.querySelector("[data-trigger-path-script-calls]"), {lineageId, triggerPathId, response});
         } catch (error) {
           if (current(request)) { status.textContent = String(error.message || error); body.replaceChildren(); }
         } finally { if (current(request)) refresh.disabled = false; }
@@ -187,5 +184,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorObservation = Object.freeze({ createObservation, dependencies: DEPENDENCIES });
+  return Object.freeze({ createObservation, dependencies: DEPENDENCIES });
 })();

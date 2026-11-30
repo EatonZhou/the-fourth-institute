@@ -80,7 +80,7 @@ def asked_kind(resident_id: str, message: Mapping[str, Any]) -> str:
 
 
 def _answered_inputs(resident_id: str, message: Mapping[str, Any]) -> list[str]:
-    from . import resident_mailbox
+    from .resident import mailbox as resident_mailbox
 
     reply_to = str(message.get("reply_to_message_id") or "").strip()
     if not reply_to:
@@ -95,7 +95,7 @@ def _open_place(resident_id: str, input_id: str, message_id: str, author: str, r
     asked of each Family facade around the Resident, as its projection does.
     """
 
-    from . import family_facade, resident_record_domain
+    from .family import facade as family_facade; from .resident import record_domain as resident_record_domain
 
     place = resident_id
     sources = family_facade.relay_sources_of(resident_id, input_id)
@@ -239,7 +239,7 @@ def _waiting(row: Mapping[str, Any], place_record: Mapping[str, Any] | None, rep
              relay_replies: Mapping[tuple[str, str], Any] | None = None) -> bool:
     """Whether the asking message still waits, as its holder and the place it opens at see it now."""
 
-    from . import family_facade
+    from .family import facade as family_facade
 
     holder, message_id, place = str(row["source_resident_id"]), str(row["source_message_id"]), str(row["resident_id"])
     if place_record is None:
@@ -265,7 +265,7 @@ def _may_answer(record: Mapping[str, Any], kind: str, actor: str) -> bool:
     """The User may open the Conversation there and give the answer it takes."""
 
     from management_portal import permission_system
-    from . import resident_access
+    from .resident import access as resident_access
 
     arguments = {"resident_id": record.get("resident_id")}
     if not permission_system.allows(actor, "GetConversation", arguments):
@@ -283,7 +283,7 @@ def list_user_pending_requests(actor: str) -> dict[str, list[dict[str, Any]]]:
     Raises ``IndexNotReady`` rather than return a list that could miss one.
     """
 
-    from . import resident_catalog, resident_conversation_stream
+    from .resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream
     from .state_store import get_lineage_data_store
 
     user = canonical_actor_id(actor)
@@ -317,7 +317,7 @@ def list_user_pending_requests(actor: str) -> dict[str, list[dict[str, Any]]]:
     records = {record['resident_id']: record for record in
                resident_catalog.get_catalog().get_identity_records(
                    dict.fromkeys(str(row['resident_id']) for row in candidates))}
-    from . import family_facade
+    from .family import facade as family_facade
     records_read = time.perf_counter()
     by_place: dict[str, list[str]] = {}
     for row in candidates:
@@ -375,7 +375,7 @@ def maintain(*, batch_size: int = 32) -> None:
     A durable keyset cursor visits open rows too, so a prefix of unanswered
     questions cannot indefinitely hide stale rows later in the index.
     """
-    from . import resident_conversation_stream, resident_record_domain
+    from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
     from .state_store import get_lineage_data_store
     store = get_lineage_data_store()
     repository = resident_conversation_stream.get_repository()
@@ -492,7 +492,7 @@ def backfill_step(*, time_budget_seconds: float = 2.0) -> bool:
 
     import time
 
-    from . import resident_conversation_stream, resident_record_domain
+    from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
     from .state_store import get_lineage_data_store
 
     store = get_lineage_data_store()

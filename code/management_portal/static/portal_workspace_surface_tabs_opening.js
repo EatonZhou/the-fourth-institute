@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceTabsOpening ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceTabsOpening) return;
 
   // Moving through a tab set: activating a tab, opening a document (in a
   // new tab, in place of an unpinned one only once the new one is
@@ -192,5 +191,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceTabsOpening = Object.freeze({ createTabsOpening, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTabsOpening, dependencies: DEPENDENCIES });
 })();

@@ -4,25 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 9
+  number: 10
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-27T12:55:50Z"
+  updated_at: "2026-11-30T04:31:38Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_two_factor.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave3.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_two_factor.py
   related:
   - decision_6c3d74a9bc9d
   - decision_34158fdd4078
@@ -128,3 +127,7 @@ PortalTwoFactorStore 按用户名保存三类状态：加密种子、最近接�
 | SessionAuthority | 使用验证结果签发统一浏览器会话，不接触 TOTP 种子 |
 
 强制启用策略或新的第二因子应进入认证编排层。TOTP Store 继续只负责 TOTP 和恢复码证明。新的恢复流程必须明确认证强度、审计和失败处理，不能通过忽略不可读状态实现降级。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave3.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

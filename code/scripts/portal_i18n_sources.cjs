@@ -18,18 +18,7 @@ const excludedNames = /prompt|instruction|seed|export|serialize|markdown|sourceC
 const svgGeometry = value => /^\s*<(?:svg|path|circle|ellipse|rect|line|polyline|polygon|g|defs|use)\b/i.test(value);
 const human = value => /[\p{Script=Han}]/u.test(value) || /^[A-Za-z][A-Za-z0-9 ,.!?…:;()\-–—/·+]*$/.test(value.trim().replace(/\{p\d+\}/g, ""));
 
-function discover(directory, result = []) {
-  if (!fs.existsSync(directory)) return result;
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if (["vendor", "node_modules", "__pycache__"].includes(entry.name)) continue;
-    const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) discover(file, result);
-    else if (/\.(js|html)$/.test(entry.name) && !/portal_i18n|portal_translations/.test(entry.name)) result.push(file);
-  }
-  return result;
-}
-const directories = ["management_portal/static", "knowledge_board_lan", "management_portal/test_framework/page"];
-const files = [...new Set([...directories.flatMap(name => discover(path.join(root, name))), ...fs.readdirSync(path.join(root, "management_portal")).filter(name => name.endsWith(".html")).map(name => path.join(root, "management_portal", name))])];
+const files = require("./portal_i18n_input_files.cjs")(root);
 
 function excluded(p) {
   return p.findParent(parent => {
@@ -112,7 +101,7 @@ for (const filename of files) {
   if (process.argv.includes("--progress")) console.error(path.relative(root, filename));
   const source = fs.readFileSync(filename, "utf8");
   let output, count = 0;
-  if (filename.endsWith(".js")) ({ source: output, count } = processJs(source, filename));
+  if (/\.m?js$/.test(filename)) ({ source: output, count } = processJs(source, filename));
   else {
     output = source.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (whole, open, js, close) => {
       if (/\bsrc=|application\/(?:json|ld\+json)/i.test(open) || !js.trim()) return whole;

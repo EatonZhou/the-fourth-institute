@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.portal.database import portal_database
-from management_portal.service_invocation_contract import PLAN_SCHEMA, ServiceInvocationConflict
+from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA, ServiceInvocationConflict
 from . import service_invocation_storage as storage
 
 

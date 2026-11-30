@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from management_portal.capacity_alerts import run_once
+from management_portal.society_service.shared.capacity_alerts import run_once
 
 
 def main():

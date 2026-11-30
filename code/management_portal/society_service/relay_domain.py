@@ -9,8 +9,8 @@ from management_common.principal.principal_core import OperationIdentity
 from management_common.resident_handoff_cards import selected_card
 from management_portal.hatg.contracts import InstructionError
 
-from . import facade_members, family_facade, invariant_locks, resident_access
-from . import resident_conversation_stream, resident_record_domain
+from . import facade_members, invariant_locks; from .family import facade as family_facade; from .resident import access as resident_access
+from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
 from .domain_ports import resident_domain_port
 from .state_store import get_lineage_data_store
 
@@ -64,7 +64,7 @@ def check_target(resident_id, member_id, actor):
 
 def target_status(facade, member_id):
     """Check a target for a facade whose caller or admission is already verified."""
-    from . import resident_deferred_restart
+    from .resident import deferred_restart as resident_deferred_restart
     if not family_facade.is_relay_target(facade, member_id):
         raise ValueError("所选 Resident 不在门面转交成员中")
     member = resident_record_domain.find_resident_for_admission(member_id)
@@ -87,7 +87,7 @@ def _readiness(status, reason):
 def relay_message(resident_id, message_id, member_id, actor, *, notice=False,
                   continue_previous=False, reassign=False, reason=""):
     """Transfer an already stored request or keep it as a notice."""
-    from . import family_reassign
+    from .family import reassign as family_reassign
 
     if notice and (member_id or reassign or continue_previous):
         raise ValueError("notice 不和 member_id、reassign 或 continue_previous 同用")
@@ -112,8 +112,8 @@ def relay_message(resident_id, message_id, member_id, actor, *, notice=False,
 
 
 def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous, reason):
-    from . import family_chat_preferences, family_continuation, outward_messages
-    from . import resident_intake_admission, resident_message_contract, resident_protocol
+    from .family import chat_preferences as family_chat_preferences, continuation as family_continuation; from . import outward_messages
+    from .resident import intake_admission as resident_intake_admission, message_contract as resident_message_contract, protocol as resident_protocol
 
     facade = resident_record_domain.find_resident_for_admission(resident_id)
     if not family_facade.is_facade(facade):
@@ -191,8 +191,8 @@ def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous
 
 def requeue_failed(resident_id, message_id, actor):
     """Reopen the existing routing input; the Conversation owns its envelope."""
-    from . import lineage_message_events
-    from .resident_mailbox import MailboxConflict
+    from .lineage import message_events as lineage_message_events
+    from .resident.mailbox import MailboxConflict
 
     repository = resident_conversation_stream.get_repository()
     with resident_record_domain.state_lock(resident_id), invariant_locks.resident_conversation_lock(resident_id):

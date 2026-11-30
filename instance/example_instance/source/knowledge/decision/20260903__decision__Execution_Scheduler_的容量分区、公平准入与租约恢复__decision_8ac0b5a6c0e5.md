@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 26
+  number: 27
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T10:37:24Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_account_close_threshold.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_quota.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_account_close_threshold.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/accounts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/quota.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_scheduler.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_token_usage.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_token_usage.py
   related:
   - decision_f1331d57be89
   - decision_25eb93d803a4
@@ -227,7 +227,7 @@ Worker 等待控制时，Scheduler 只把控制交给当前持有者。处于 `d
 
 ## 持久结构与版本
 
-Scheduler 协议版本是 `tfi.execution-scheduler.v10`，数据库结构版本是 `19`（`scheduler.py` 的 `EXECUTION_STORE_SCHEMA_VERSION`）。启动时，Scheduler 为全新的空数据库创建该版本的全部表，或者严格核对已有数据库的表、列、索引和版本号；只接受当前版本，结构不符时拒绝启动。
+Scheduler 协议版本是 `tfi.execution-scheduler.v10`，数据库结构版本是 `19`（`management_portal/execution/scheduler/service.py` 的 `EXECUTION_STORE_SCHEMA_VERSION`）。启动时，Scheduler 为全新的空数据库创建该版本的全部表，或者严格核对已有数据库的表、列、索引和版本号；只接受当前版本，结构不符时拒绝启动。
 
 这个持久边界让 Dev、Release、Worker 各代和服务进程可以各自重启。Scheduler 只负责准入、运行所有权、恢复控制和运营账本；它不保证 Provider 的外部动作天然只执行一次，也不保存完整的会话内容。
 

@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewDocuments) return;
 
   // The Preview panel's documents: the active document session and its
   // snapshot, the document tabs, creating, activating and emptying sessions,
@@ -304,5 +304,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewDocuments = Object.freeze({ createPreviewDocuments, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewDocuments, dependencies: DEPENDENCIES });
 })();

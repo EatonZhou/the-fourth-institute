@@ -34,8 +34,8 @@ def _private_storage():
         for name, source in _BUNDLED_PRIVATE_FILES.items():
             parent = None
             parts = name.split(".")
-            for index, part in enumerate(parts[:-1], 1):
-                prefix = ".".join(parts[:index])
+            for i, part in enumerate(parts[:-1], 1):
+                prefix = ".".join(parts[:i])
                 package = sys.modules.setdefault(prefix, types.ModuleType(prefix))
                 if parent is not None:
                     setattr(parent, part, package)

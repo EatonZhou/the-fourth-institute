@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfacePanelChrome ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfacePanelChrome) return;
 
   // The chrome of a Preview panel: the ids scoped to the panel, its markup
   // and the workspace browser it shows documents in, with the back button
@@ -72,5 +71,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfacePanelChrome = Object.freeze({ createPanelChrome, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelChrome, dependencies: DEPENDENCIES });
 })();

@@ -1,7 +1,27 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalWorkbenchStorage = window.PortalWorkbenchStorage;
+  const PortalWorkbenchRuntimeContext = window.PortalWorkbenchRuntimeContext;
+  const PortalWorkbenchLayoutModel = window.PortalWorkbenchLayoutModel;
+  const PortalWorkbenchViewport = window.PortalWorkbenchViewport;
+  const PortalWorkbenchChrome = window.PortalWorkbenchChrome;
+  const PortalWorkbenchLayoutLock = window.PortalWorkbenchLayoutLock;
+  const PortalWorkbenchPanelRuntimes = window.PortalWorkbenchPanelRuntimes;
+  const PortalWorkbenchSnapshot = window.PortalWorkbenchSnapshot;
+  const PortalWorkbenchPanelMounts = window.PortalWorkbenchPanelMounts;
+  const PortalWorkbenchTabDrag = window.PortalWorkbenchTabDrag;
+  const PortalWorkbenchLayoutView = window.PortalWorkbenchLayoutView;
+  const PortalWorkbenchCustomizer = window.PortalWorkbenchCustomizer;
+  const PortalWorkbenchRender = window.PortalWorkbenchRender;
+  const PortalWorkbenchPanelActions = window.PortalWorkbenchPanelActions;
+  const PortalWorkbenchEditorOpening = window.PortalWorkbenchEditorOpening;
+  const PortalWorkbenchActivityRailItems = window.PortalWorkbenchActivityRailItems;
+  const PortalWorkbenchActivityRailViews = window.PortalWorkbenchActivityRailViews;
+
 (function (global) {
   "use strict";
 
-  if (global.PortalWorkbench) return;
+  if (global.PortalWorkbench) return global.PortalWorkbench;
 
   const SCHEMA_VERSION = 2;
   const SPLIT_HANDLE_SIZE = 7;
@@ -368,12 +388,12 @@
     root.classList.add("portalActivityRail", "activityBar");
     root.setAttribute("aria-label", options.label || window.PortalI18n.t("Workspace panels"));
 
-    const { renderItems } = workbenchPart("PortalWorkbenchActivityRailItems").createActivityRailItems({
+    const { renderItems } = PortalWorkbenchActivityRailItems.createActivityRailItems({
       escapeHtml, options, railState, root,
     });
     const {
       normalizeOrder, persistOrder, render,
-    } = workbenchPart("PortalWorkbenchActivityRailViews").createActivityRailViews({
+    } = PortalWorkbenchActivityRailViews.createActivityRailViews({
       escapeHtml, itemsAction, options, railState, renderItems, root, storage,
     });
     railState.controller = Object.freeze({
@@ -947,11 +967,7 @@
   // create holds the state the parts share, creates the parts in that order,
   // builds the controller and owns teardown; a part that calls a function of a
   // part created after it gets an arrow forwarding the call.
-  function workbenchPart(name) {
-    const part = global[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
+
 
   function create(options = {}) {
     const id = String(options.id || "").trim();
@@ -975,21 +991,21 @@
     };
 
 
-    const { initialPanelStates, readStoredState, stored } = workbenchPart("PortalWorkbenchStorage").createStorage({
+    const { initialPanelStates, readStoredState, stored } = PortalWorkbenchStorage.createStorage({
       SCHEMA_VERSION, defaultWorkbenchStore, id, options, shellState,
     });
 
     const {
       callPanelLifecycle, commandScope, contextStore, executeCommand, ownsContextStore, runtimeContext,
       unavailableBindings,
-    } = workbenchPart("PortalWorkbenchRuntimeContext").createRuntimeContext({
+    } = PortalWorkbenchRuntimeContext.createRuntimeContext({
       id, options, persist: (...args) => persist(...args), root, shellState,
     });
 
     const {
       defaultLayout, defaultPreset, descriptors, factoryPresets, hiddenPanelsForLayout, lastOpenTargetByType,
       normalizeCurrent, panelIds, placements, restoreIdentityLayout, savedWorkspaces,
-    } = workbenchPart("PortalWorkbenchLayoutModel").createLayoutModel({
+    } = PortalWorkbenchLayoutModel.createLayoutModel({
       SCHEMA_VERSION, clone, collectPanelIds, defaultWorkbenchStore, descriptorOf, id, layoutLockSynchronizers,
       normalizeLayout, normalizeNode, options, panelPackages, persist: (...args) => persist(...args), readStoredState,
       render: (...args) => render(...args), restorePanelState: (...args) => restorePanelState(...args), root,
@@ -998,18 +1014,18 @@
 
     root.classList.add("portalWorkbench");
     root.dataset.portalWorkbenchId = id;
-    const { destroyViewport, followViewport } = workbenchPart("PortalWorkbenchViewport").createViewport({
+    const { destroyViewport, followViewport } = PortalWorkbenchViewport.createViewport({
       options, root, shellState,
     });
 
     const {
       canvas, chrome, customizeButton, customizeLabel, fixedSwitchers, hiddenRail, lockButton, menu, mobileSwitcher,
       parking, stage, toolbar,
-    } = workbenchPart("PortalWorkbenchChrome").createChrome({ elementOf, escapeHtml, id, options, root, shellState });
+    } = PortalWorkbenchChrome.createChrome({ elementOf, escapeHtml, id, options, root, shellState });
 
     const {
       destroyLayoutLock, inheritedLayoutLock, isLayoutLocked, setLayoutLocked, syncLayoutLock,
-    } = workbenchPart("PortalWorkbenchLayoutLock").createLayoutLock({
+    } = PortalWorkbenchLayoutLock.createLayoutLock({
       announceBeforeLayout: (...args) => announceBeforeLayout(...args),
       announceChange: (...args) => announceChange(...args), canvas, closeMenu: (...args) => closeMenu(...args),
       customizeButton, descriptors, fixedSwitchers, focusPanel: (...args) => focusPanel(...args), instances,
@@ -1018,29 +1034,29 @@
 
     const {
       destroyPanelRuntimes, reconcilePanelVisibility, registerPanelCommands, unregisterPanelCommands,
-    } = workbenchPart("PortalWorkbenchPanelRuntimes").createPanelRuntimes({
+    } = PortalWorkbenchPanelRuntimes.createPanelRuntimes({
       callPanelLifecycle, canFocusFixedPanel: (...args) => canFocusFixedPanel(...args), commandScope, contextStore,
       descriptors, isLayoutLocked, root, runtimeContext, shellState,
     });
 
-    const { persist, restorePanelState, stateSnapshot } = workbenchPart("PortalWorkbenchSnapshot").createSnapshot({
+    const { persist, restorePanelState, stateSnapshot } = PortalWorkbenchSnapshot.createSnapshot({
       SCHEMA_VERSION, callPanelLifecycle, clone, descriptors, id, initialPanelStates, options, panelIds, placements,
       runtimeContext, savedWorkspaces, shellState, unavailableBindings,
     });
 
     const {
       mountPanelElement, panelFramesIn, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
-    } = workbenchPart("PortalWorkbenchPanelMounts").createPanelMounts({ descriptors, parking, root, shellState });
+    } = PortalWorkbenchPanelMounts.createPanelMounts({ descriptors, parking, root, shellState });
 
     const {
       bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, destroy: destroyTabDrag,
-    } = workbenchPart("PortalWorkbenchTabDrag").createTabDrag({
+    } = PortalWorkbenchTabDrag.createTabDrag({
       autoHideTabHeader: options.autoHideTabHeader === true,
       canvas, clone, descriptors, findNode, isLayoutLocked, normalizeCurrent, panelNode, removePanelFromNode,
       render: (...args) => render(...args), replaceNode, shellState, splitNode, stackNode,
     });
 
-    const { refreshNode, renderNode, topologyOf } = workbenchPart("PortalWorkbenchLayoutView").createLayoutView({
+    const { refreshNode, renderNode, topologyOf } = PortalWorkbenchLayoutView.createLayoutView({
       announceChange: (...args) => announceChange(...args), bindKeyboardResize, bindPointerResize,
       bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, clamp, compactExtentForNode, descriptors,
       executeCommand, expandPanel: (...args) => expandPanel(...args), isLayoutLocked, lastOpenTargetByType,
@@ -1050,13 +1066,13 @@
 
     const {
       closeMenu, openMenu, renderHiddenRail, renderMenu,
-    } = workbenchPart("PortalWorkbenchCustomizer").createCustomizer({
+    } = PortalWorkbenchCustomizer.createCustomizer({
       applyWorkspace: (...args) => applyWorkspace(...args), clone, customizeButton, descriptors, escapeHtml,
       executeCommand, factoryPresets, hiddenRail, id, isLayoutLocked, menu,
       openResource: (...args) => openResource(...args), options, panelPackages, persist, savedWorkspaces, shellState,
     });
 
-    const { announceBeforeLayout, announceChange, render } = workbenchPart("PortalWorkbenchRender").createRender({
+    const { announceBeforeLayout, announceChange, render } = PortalWorkbenchRender.createRender({
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
       lastOpenTargetByType, mobileSwitcher, mountPanelElement, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
@@ -1066,7 +1082,7 @@
     const {
       addPanel, applyWorkspace, canFocusFixedPanel, closePanel, collapsePanel, expandPanel, focusPanel, hidePanel,
       setPanelTitle, showPanel, toggleCollapsed, togglePanel,
-    } = workbenchPart("PortalWorkbenchPanelActions").createPanelActions({
+    } = PortalWorkbenchPanelActions.createPanelActions({
       SPLIT_HANDLE_SIZE, callPanelLifecycle, canvas, clone, closeMenu, collectPanelIds, descriptorOf, descriptors,
       findNode, findPanel, firstStack, hiddenPanelsForLayout, id, isLayoutLocked, lastOpenTargetByType,
       minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, placements,
@@ -1074,7 +1090,7 @@
       stackNode, unregisterPanelCommands,
     });
 
-    const { openResource, startEditorOpening } = workbenchPart("PortalWorkbenchEditorOpening").createEditorOpening({
+    const { openResource, startEditorOpening } = PortalWorkbenchEditorOpening.createEditorOpening({
       addPanel, canFocusFixedPanel, clone, descriptors, findPanel, isLayoutLocked, lastOpenTargetByType, options,
       render, shellState, uid,
     });
@@ -1251,4 +1267,6 @@
     registerPanelPackage,
     registeredPanelPackages: () => [...panelPackages.values()],
   });
+  return global.PortalWorkbench;
 })(window);
+})();

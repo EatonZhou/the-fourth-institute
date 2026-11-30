@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchViewport ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchViewport) return;
 
   // Fitting the workbench to the viewport: the height left below the page
   // header, the offset of a viewport shell, the insets the page asks for,
@@ -107,5 +106,5 @@
     };
   }
 
-  global.PortalWorkbenchViewport = Object.freeze({ createViewport, dependencies: DEPENDENCIES });
+  return Object.freeze({ createViewport, dependencies: DEPENDENCIES });
 })(window);

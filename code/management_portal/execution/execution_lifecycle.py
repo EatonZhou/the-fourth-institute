@@ -112,7 +112,7 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
 
 def record_unstarted_handoff(connection: Any, *, agent_id: str, receipt: dict,
                              performed_by: str, at: str) -> None:
-    from .agent_operations import put_operation
+    from .agent_data.operations import put_operation
     with _agent_transaction(connection) as agent_connection:
         put_operation(agent_connection, operation_id="execution_handoff:" + receipt['execution_id'],
                       kind="execution_handoff", agent_id=agent_id, created_at=at,
@@ -123,8 +123,8 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
     if event_type not in TERMINAL_STATUSES | {'queued'}:
         return
     # Initialization is strict/versioned and cached by the domain owner.
-    from . import agent_data_executions
-    from .agent_data_store import get_agent_data_store
+    from .agent_data import data_executions as agent_data_executions
+    from .agent_data.data_store import get_agent_data_store
     get_agent_data_store()
     table = '"' + _database_schema("agent") + '".executions'
     row = connection.execute(

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 39
+  number: 41
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T14:31:30Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,17 +18,17 @@ metaness: 3
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/application_bindings.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_lineages.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/discussion_residents.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/service_invocation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/application_bindings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_lineages.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/discussion_residents.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/service_invocation_contract.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/service_invocation_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/service_invocation_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_search_invocation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_handoff.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_business_execution_handoff.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_invocation_backend_binding.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_invocation_wait.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/shared_search_invocation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/handoff.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/hatg/test_business_execution_handoff.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_invocation_backend_binding.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/hatg/test_resident_invocation_wait.py
   related:
   - decision_2fe6fd5367fb
   - decision_eb066fbea4ed
@@ -43,7 +43,7 @@ links:
 ---
 # Portal Resident Invocation 的共享业务调用与结果收敛
 
-Portal 的很多功能需要让 AI 做一件事：深读一篇论文、给一条 Notice 分类、在知识条目旁边讨论、为 WALL 的设计点实现代码、做一次语义搜索。这些工作都由长期存在的 Resident 完成。**Resident Invocation** 是业务代码调用 Resident 的共享适配层（`management_portal/resident_handoff.py`）：业务模块提交一次任务，立即拿到可以长期追踪的句柄，也可以同步等到标准化的结果；业务模块不需要各自实现“找到或创建 Resident、投递消息、补读事件、解析回复”这一整套逻辑。
+Portal 的很多功能需要让 AI 做一件事：深读一篇论文、给一条 Notice 分类、在知识条目旁边讨论、为 WALL 的设计点实现代码、做一次语义搜索。这些工作都由长期存在的 Resident 完成。**Resident Invocation** 是业务代码调用 Resident 的共享适配层（`management_portal/society_service/resident/handoff.py`）：业务模块提交一次任务，立即拿到可以长期追踪的句柄，也可以同步等到标准化的结果；业务模块不需要各自实现“找到或创建 Resident、投递消息、补读事件、解析回复”这一整套逻辑。
 
 本篇面向业务模块的开发者，说明调用前要提供什么、同一业务范围怎样复用同一个 Resident、等待怎样经得起断线和重启、以及业务任务与 Resident 输入各自负责什么。消息和状态的对外规则见 decision_c524c775e0be；执行链路见 decision_edc470e09f5a。
 
@@ -186,7 +186,7 @@ WALL 和资源页中的“讨论”面板用 Invocation 为“某个用户对某
   | `cancel_invocation(job, surface, deleted=False)` / `fail_invocation(...)` | 写入屏障并取消仍在进行的输入 |
   | `list_for_service(actor, resident_id, lineage_id, limit=100)` | 列出这个调用者对指定搜索服务的调用，最多 100 条，不含其他用户的记录 |
 
-- 业务侧的等待与结果整理在 `management_portal/shared_search_invocation.py`；公开入口是 `resident_invocation.run_shared_search_turn(job, surface, prompt, timeout_seconds=120, cancellation_requested, on_assigned)`，它为单个提示词准备一个批次并执行。`on_assigned` 在发送前收到完整收据的副本，页面必须先保存成功才会发送。
+- 业务侧的等待与结果整理在 `management_portal/society_service/runtime/shared_search_invocation.py`；公开入口是 `resident_invocation.run_shared_search_turn(job, surface, prompt, timeout_seconds=120, cancellation_requested, on_assigned)`，它为单个提示词准备一个批次并执行。`on_assigned` 在发送前收到完整收据的副本，页面必须先保存成功才会发送。
 
 ## 其他后台能力使用的 Lineage
 
@@ -199,7 +199,7 @@ WALL 和资源页中的“讨论”面板用 Invocation 为“某个用户对某
 
 - **目标由指令系统按真实调用者鉴权。** Invocation 在已有的 Lineage 中找到或创建目标，鉴权由目标 Resident、Lineage 和对应的 ISA 指令按真实调用者完成；调用层不额外要求“能创建 Project 团队”的资格，也不扫描其他 Project 作为退路。业务资源本身的访问检查由业务入口负责；失效的绑定保留并明确报错，由有权的主体修复。
 - **提交前的失败不产生句柄。** 缺少调用者、scope 为空、找不到或无法创建身份时，在投递前失败；消息校验、接单、Provider 能力或投递失败由标准消息协议返回，不会伪造句柄。
-- **身份已分配、提交结果未确认时，保留已记录的身份与请求。** 业务可以据此显示状态和对话入口，沿原指令与路径只读恢复；未知不授权重新发送。工作区交接门禁仍由交接协议负责。只有明确未受理后才能由业务另作重试决定；已确认输入仅继续等待。
+- **身份已分配、提交结果未确认时，保留已记录的身份与请求。** 业务可以据此显示状态和对话入口，沿原指令与路径只读恢复；未知不授权重新发送。工作区交接检查仍由交接协议负责。只有明确未受理后才能由业务另作重试决定；已确认输入仅继续等待。
 - **业务事件触发的中断恢复。** 业务通过 Lineage 事件触发调用时，遇到传输中断或指令仍在执行，保留原请求参数和幂等键，恢复同一次指令的回执后再观察原消息。发送前的 Resident 绑定核对、账号迁移和配置准备也接续原来保存的意图；这一阶段收到取消就不发送消息，鉴权被拒立即结束。Paper、WALL 和 TAU 通过 Workbench 的公共调用适配层共享这套恢复边界：准备恢复期间已确认的 Resident 身份保持不变，模型调用不在重试范围内。客户端没拿到回执不能作为重新创建事件、Resident 或业务运行的理由。
 
 ## 约束

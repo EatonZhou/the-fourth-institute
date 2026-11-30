@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-from management_portal.agent_skill_context import PORTAL_ROLE_FILES, materialize_portal_skills
+from management_portal.execution.prompt.agent_skill_context import PORTAL_ROLE_FILES, materialize_portal_skills
 
 CORE_SUPPORT_FILES = ('SKILL.md', 'scripts/resource_id.py')
 SYSTEM_SKILL = 'tfi-agent-rule'

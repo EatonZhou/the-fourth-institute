@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceComposerUndo) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceComposerUndo ??= (() => {
   // One Workspace's composer undo. Ctrl/⌘+Z takes back what the Workspace put
   // in itself: pasted text and inserted attachments, newest first, the last
   // twenty. Each change records a frame with the composition before it and,
@@ -118,5 +117,5 @@
     };
   }
 
-  window.PortalChatWorkspaceComposerUndo = Object.freeze({ createComposerUndo, dependencies: DEPENDENCIES });
+  return Object.freeze({ createComposerUndo, dependencies: DEPENDENCIES });
 })();

@@ -7,18 +7,26 @@ importance: 10
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_instruction_server.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/feature_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service_ports.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/isa_composition.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_composition.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/feature_contributions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_instruction_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/kernel.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/routing.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/bus.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
   related:
   - decision_b820faf42218
   - decision_3fe3cca8fd95
@@ -58,15 +66,15 @@ links:
   - thinking_ca8f397a47de
   - thinking_ab37a18be710
 version:
-  number: 46
+  number: 47
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T21:16:52Z"
+  updated_at: "2026-11-30T04:31:31Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 metaness: 3
 ---
 # Portal 系统架构
@@ -156,7 +164,11 @@ ResourceService  SocietyService       ExecutionService ──→ ExecutionWorker
 
 ## 代码分层
 
-服务进程之外，代码包按层次单向依赖。`management_portal` 与 `management_common` 的每个模块属于一层，从下到上依次是：共享运行设施（common）；各服务都读取的声明，包括 ISA 目录与契约、功能声明表和各服务地址（contracts）；各包的存储、平面存储与变化通知总线（stores）；权限系统、Portal 访问控制和它们判断所依据的事实（policy）；ResourceService、指令内核与路由、核心资源类型的后端（resources）；ExecutionService、Worker 与各 Provider 运行时（execution）；SocietyService（society）；其余都属于功能层，包括各功能模块、Web 外壳、工作台投影和测试框架（features）。模块只导入本层和更低层的模块。核心层需要功能时通过 `portal_features` 的钩子取得，例如 Chatroom 经 `resident.inputs` 与 `conversation.forwarding` 两个钩子投递 Resident 输入和转发对话，核心层不直接导入功能模块。
+Portal 的进程边界与源码依赖层次分别建模。核心从高到低依次为发行、工作台、Web、Watchboard、SocietyService、ExecutionService、ResourceService、运行时、身份、权限、工具、通知、HATG 和共享设施。模块可使用本层和下层，函数内导入也遵循同一规则。功能包位于核心之上。功能之间的依赖以明确声明为准，核心通过具名贡献使用已安装的功能。
+
+启动装配属于组合入口。HATG 核心声明权限与执行回执所需的端口，由拥有权限和回执的服务提供实现。ResourceService 与 SocietyService 各提供自己掌握的权限事实，日常执行读取实时事实，只读预览读取明确提供的快照。组装完成后，调用沿原身份、授权方案和领域事务运行。Search、Workbench、Paper 和 Wall 等通过属主安装的端口或贡献接入。
+
+ResourceService 在监听前安装其运行所需的存储。组合层注入 Society 索引与 Workbench 存储安装器，各属主保有自己的表定义和事务边界。可选功能通过 `resource.storage` 声明安装贡献，发行裁掉功能后不加载该功能的安装器。Web 仍只使用已安装的表。最小安装的首次访问页由发行通过 `workbench.installation_view` 提供，显式启用工作台后继续走原工作台入口。
 
 共享运行设施 `management_common.clock` 提供 UTC 时钟。既有字段分别固定秒、毫秒、微秒或 ISO 自动精度，保留原字段的 `Z` 或 `+00:00` 后缀。调度器使用可注入时钟；本地日历、单调时钟、数据库时间和外部协议时间分别遵循其声明。
 

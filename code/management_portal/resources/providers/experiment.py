@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any, Iterable
 import yaml
 
 from management_common.text_values import stripped_text
-from management_portal.shared_state import exclusive_file_lock
+from management_portal.runtime.shared_state import exclusive_file_lock
 
 from .common import canonical_record
-from ..directory_registrations import directory_writer, register_owned, unregister_owned, is_deleted
+from ..directory.registrations import directory_writer, register_owned, unregister_owned, is_deleted
 from management_common.directory.cleanup_store import get_directory_cleanup_store
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ def _importance(value: object) -> int:
 
 
 def _project_roots() -> list[tuple[str, Path]]:
-    from management_portal import project_registry
+    from management_portal.resources import project_registry
 
     return project_registry.project_roots()
 

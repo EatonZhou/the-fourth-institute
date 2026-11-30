@@ -1,7 +1,10 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalCodeEditor = window.PortalCodeEditor;
+
+window.PortalLineageWorkbenchPreviewEditing ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewEditing) return;
 
   // Editing a text document in the Preview panel: the code editor, entering
   // and leaving the editing mode, undo and redo, and saving.
@@ -40,7 +43,7 @@
       applyPreviewWordWrap();
       renderPreviewActions();
       try {
-        const editor = await window.PortalCodeEditor.mount({
+        const editor = await PortalCodeEditor.mount({
           root: "#previewMonacoEditor",
           statusBar: true,
           path: payload.path || payload.rel_path || "",
@@ -116,5 +119,6 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewEditing = Object.freeze({ createPreviewEditing, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewEditing, dependencies: DEPENDENCIES });
+})();
 })();

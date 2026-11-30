@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 46
+  number: 48
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:06:56Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_resource_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/function_block_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/resource_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/block_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/routing.py
@@ -28,7 +28,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/transport.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/application.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/changes.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/config.py
@@ -38,8 +38,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_graph.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_lock_boundaries.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_society_service_coordinator.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_lock_boundaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_society_service_coordinator.py
   related:
   - decision_abaedeefca6f
   - decision_86aed2f0e8c7
@@ -178,11 +178,11 @@ ExecutionWorker（Harness 工具）──instruction.execute──┤
 | 客户端 | `society_service/transport.py` | `SocietyServiceClient`，Portal Web 等进程用它调用 Domain RPC 和 `runtime.resident.wake` |
 | 协调器 | `society_service/coordinator.py` | `LineageCoordinator` 在启动时恢复工作，合并重复唤醒，按对象有界并行地推动 Resident 执行、Lineage 对账、生命周期操作和周期清理 |
 | 运行端口 | `society_service/runtime/` | 把“归并 Resident 终态、轮询系统事件”两类运行操作接到 Program 运行器 |
-| Lineage 与 Program 领域 | `lineage_domain.py`（组合根）、`lineage_state.py`（状态事务与共享规则）及 `lineage_reads.py`、`lineage_lifecycle.py`、`lineage_graph_edits.py` 等按操作划分的 Lineage 模块，`lineage_program*.py`、`function_block_domain.py` 等 | Lineage 定义的读写、Program 编译、事件分发、Effect 执行、Function Block 定义与实例 |
-| Resident 领域 | `resident_*_domain.py`、`resident_protocol.py` 等 | Resident 身份、输入、执行、对话、Fork 与生命周期 |
+| Lineage 与 Program 领域 | `management_portal/society_service/lineage/domain.py`（组合根）、`lineage_state.py`（状态事务与共享规则）及 `management_portal/society_service/lineage/reads.py`、`management_portal/society_service/lineage/lifecycle.py`、`management_portal/society_service/lineage/graph_edits.py` 等按操作划分的 Lineage 模块，`lineage_program*.py`、`management_portal/society_service/graph/block_domain.py` 等 | Lineage 定义的读写、Program 编译、事件分发、Effect 执行、Function Block 定义与实例 |
+| Resident 领域 | `resident_*_domain.py`、`management_portal/society_service/resident/protocol.py` 等 | Resident 身份、输入、执行、对话、Fork 与生命周期 |
 | 数据存储 | `society_service/state_store.py` | LineageData 的 PostgreSQL 读写 |
-| 锁与变化通知 | `invariant_locks.py`、`changes.py`、`lineage_definition_merge.py` | Resident 锁、目录锁及其等待统计；Lineage 作用域把副作用推迟到最外层操作结束，不互斥；提交时的定义合并；在锁外归并并发布变化通知 |
-| 后台转发 | `resident_conversation_event_relay.py`、`resident_resource_projection.py` | 把新的对话事件转发给通知系统；把 Resident 的资源投影同步到 ResourceService |
+| 锁与变化通知 | `invariant_locks.py`、`changes.py`、`management_portal/society_service/lineage/definition_merge.py` | Resident 锁、目录锁及其等待统计；Lineage 作用域把副作用推迟到最外层操作结束，不互斥；提交时的定义合并；在锁外归并并发布变化通知 |
+| 后台转发 | `management_portal/society_service/resident/conversation_event_relay.py`、`management_portal/society_service/resident/resource_projection.py` | 把新的对话事件转发给通知系统；把 Resident 的资源投影同步到 ResourceService |
 | 领域端口装配 | `society_service/application.py` | 把 ResourceService、ExecutionService、Project 领域的客户端接到领域模块 |
 
 `SocietyServiceServer` 的顶层方法如下：
@@ -276,6 +276,6 @@ Society与独立读取进程共用一个诊断owner，默认不采样、不跟�
 
 ## 现存数据的可用性边界
 
-Society 启动不以 LineageData、Invocation 存储的全库结构集合或描述性版本标签作统一门禁。各操作使用其实际字段并报告真实错误；已定义默认值的可选汇报策略在列缺失时仍可读取默认，显式写入需要相应列。现存库初始化不自动迁移；完全空库由所属 owner 创建基本结构，规则见 decision_71aa039e3211。
+Society 启动不以 LineageData、Invocation 存储的全库结构集合或描述性版本标签作统一检查。各操作使用其实际字段并报告真实错误；已定义默认值的可选汇报策略在列缺失时仍可读取默认，显式写入需要相应列。现存库初始化不自动迁移；完全空库由所属 owner 创建基本结构，规则见 decision_71aa039e3211。
 
 Conversation 快照和事件、Lineage runtime snapshot 对同一类型的数字格式后缀不要求与生产者当前数字相等，仍验证数组、Segment、lineage_id、runtime_revision 等实际结构。持久 Invocation 的输入指纹、冻结回执、控制身份与并发 CAS 保留；数字放宽不改变消息归属或取消语义。

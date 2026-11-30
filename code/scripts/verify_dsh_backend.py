@@ -8,7 +8,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_common.product_environment import mirror_product_env
-from management_portal.dsh_client import DshClient
+from management_portal.execution.providers.dsh_client import DshClient
 
 
 def main():

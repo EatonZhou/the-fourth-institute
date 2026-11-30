@@ -1,5 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceRoundRail) return;
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceRoundRail ??= (() => {
   const t = value => window.PortalI18n.t(value);
   const flagEvent = 'portal:chat-round-flags-changed';
   const terminal = new Set(['completed', 'failed', 'cancelled', 'rejected', 'stopped']);
@@ -680,5 +680,5 @@
       destroy() { disposed = true; navigation++; cancelAnimationFrame(frame); cancelPress(); closePreview(); mutation.disconnect(); resize.disconnect(); intersection?.disconnect(); cleanups.forEach(fn => fn()); wrapper.before(viewport); wrapper.remove(); },
     };
   }
-  window.PortalChatWorkspaceRoundRail = Object.freeze({ create });
+  return Object.freeze({ create });
 })();

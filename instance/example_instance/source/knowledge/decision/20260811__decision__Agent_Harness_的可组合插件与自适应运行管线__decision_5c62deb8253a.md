@@ -4,54 +4,53 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 44
+  number: 45
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:29:59Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_settings.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_effectiveness.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_early_compaction.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_jev.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_isa_tool.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_auto_policy.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_native_loop.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_tool_output_offloading.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_harness.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_harness_benchmark.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_recovery.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_recovery_budget.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_capabilities.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_policy_table.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_tool_events.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/effectiveness.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/early_compaction.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/jev.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/isa_tool.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/core.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/auto_policy.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/native_loop.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/tool_output_offloading.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_agent_harness.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/recovery.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_recovery_budget.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/capabilities.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/policy_table.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/tool_events.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_continuation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/kimi_tool_gateway.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/kimi_portal_tools.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_tool_bridge.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/dsh_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_harness_capabilities.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/capability_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_egress.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_provider_error_continuation.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_kimi_portal_tools.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_tool_dedup.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/continuation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi/tool_gateway.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi_portal_tools.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_tool_bridge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/dsh_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_harness_capabilities.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/capability_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/egress.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_provider_error_continuation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_kimi_portal_tools.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_tool_dedup.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/turn_input_pump.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_code_daemon.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/kimi_code_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_turn_input_during_turn.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_claude_turn_steer.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_code_daemon.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi_code_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_turn_input_during_turn.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_claude_turn_steer.py
   related:
   - decision_6c2f91a7d84e
   - decision_91eb3626d323
@@ -167,7 +166,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 
 插件按上表顺序运行。某项插件不可用，表示当前 Adapter 缺少它声明的能力；可用插件是否采取动作，还取决于本轮输入和已有历史。
 
-插件 ID、顺序、默认开关、参数字段和是否改写模型输入集中登记在 `harness.py` 的注册表。构造器、自动策略、能力目录、设置校验及界面均使用这一来源。
+插件 ID、顺序、默认开关、参数字段和是否改写模型输入集中登记在 `management_portal/execution/harness/core.py` 的注册表。构造器、自动策略、能力目录、设置校验及界面均使用这一来源。
 
 
 ## 自动策略怎样选择插件
@@ -204,7 +203,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 
 ### 各 Provider 的策略参数
 
-插件能不能用只看能力；用起来的参数（何时启用、阈值、预算）可以因 Provider 而异，但必须有数据依据。这些参数集中放在 `harness_policy_table.py` 的一张表里：所有 Provider 从同一组默认值出发，只有测量结果表明需要时，才给某个 Provider 单独的取值，并把依据写在取值旁边。策略代码只读这张表，不判断 Provider 名称。
+插件能不能用只看能力；用起来的参数（何时启用、阈值、预算）可以因 Provider 而异，但必须有数据依据。这些参数集中放在 `management_portal/execution/harness/policy_table.py` 的一张表里：所有 Provider 从同一组默认值出发，只有测量结果表明需要时，才给某个 Provider 单独的取值，并把依据写在取值旁边。策略代码只读这张表，不判断 Provider 名称。
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
@@ -369,3 +368,6 @@ Provider 错误续跑由插件配置、Adapter 执行。用户可以关闭 `prov
 - 信号保存能力列表和因缺少能力未运行的插件；自动策略的跨轮状态首次写入及随后按时间清理，保留 30 天。
 - 测试使用 `PORTAL_DATABASE_NAMESPACE` 隔离数据库，不能写生产账本。观察表和 artifact 的保留期是管理员设置的 Harness 保留天数（默认 30 天，decision_25eb93d803a4）；artifact 超过保留期且没有任何对话或 operation 引用才清理，被引用的继续保留。put、grant、read、search 刷新访问时间。清理由系统演化 Lineage 的产物保留 Event 触发，分批执行（decision_fd760e898f9a）。
 
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_harness_benchmark.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

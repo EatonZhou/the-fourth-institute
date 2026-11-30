@@ -1,6 +1,6 @@
 """Generic resource adapters for the single Mailbox Todo domain owner."""
 import json
-from management_portal import mailbox_todos as owner
+from management_portal.resources import mailbox_todos as owner
 
 
 _TEXT = {"type": "string", "pattern": r"^\s*\S(?:[\s\S]{0,98}\S)?\s*$", "description": "待办正文；去首尾空白后 1–100 字符。"}

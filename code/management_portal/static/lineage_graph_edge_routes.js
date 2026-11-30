@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphEdgeRoutes) return;
-
+export const PortalHatgGraphEdgeRoutes = (() => {
   // Edge geometry: where an edge starts and ends, its curve, the detour around
   // the cards in its way, the lanes of parallel edges and where its label
   // goes. Computed routes are kept until the geometry they depend on changes.
@@ -535,5 +531,5 @@
     };
   }
 
-  window.PortalHatgGraphEdgeRoutes = Object.freeze({ createEdgeRoutes, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEdgeRoutes, dependencies: DEPENDENCIES });
 })();

@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 22
+  number: 23
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-04T14:34:13Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/shared_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_ui_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/shared_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/invariant_locks.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_definition_merge.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_catalogs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/definition_merge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_catalogs.py
   related:
   - decision_1b2bdf5c33d6
   - decision_f55bac7fc199
@@ -63,7 +63,7 @@ Portal 的业务状态主要保存在 PostgreSQL 中（decision_86aed2f0e8c7）�
 | 组件 | 负责什么 | 不负责什么 |
 | --- | --- | --- |
 | 文件的负责者 | 选择锁、解析旧内容、检查条件并生成新内容 | — |
-| `exclusive_file_lock(path)`（`management_portal/shared_state.py`） | 对调用方给出的锁文件取得跨进程独占锁 | 不附带进程内锁，也不推断要保护哪个文件 |
+| `exclusive_file_lock(path)`（`management_portal/runtime/shared_state.py`） | 对调用方给出的锁文件取得跨进程独占锁 | 不附带进程内锁，也不推断要保护哪个文件 |
 | `atomic_replace_text(path, content)` | 在目标目录写完整的 UTF-8 文本，flush 并 fsync 临时文件后原子替换 | 不取锁，不做业务校验，不 fsync 父目录；不提供跨写者 CAS |
 | `atomic_replace_json(path, payload)` | 统一序列化 JSON，写临时文件并 `fsync`，原子替换后再 `fsync` 所在目录 | 不取锁，不检测版本冲突 |
 | `atomic_create_json(path, payload)` | 以“目标已存在就失败”的方式创建只写一次的 JSON，写完后 `fsync` 文件和目录 | 只用于创建后不可覆盖的文件 |

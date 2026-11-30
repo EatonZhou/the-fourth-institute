@@ -7,18 +7,19 @@ did not change add nothing to the commit.
 """
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path, PurePosixPath
 from typing import Iterable
+
+from management_portal.web import script_groups
 
 # A Lineage page is one browser runtime, even though its implementation is
 # split across an HTML shell and lazily loaded modules. Publishing only one
 # member can leave the Release DOM and JavaScript contracts at different
 # revisions, so selecting any member captures the whole compatibility unit.
 LINEAGE_WORKBENCH_RELEASE_UNIT = (
-    'management_portal/lineage.html',
-    'management_portal/hatg-panel.html',
+    'management_portal/web/templates/lineage.html',
+    'management_portal/web/templates/hatg-panel.html',
     'management_portal/static/lineage_workbench.css',
     'management_portal/static/lineage_workbench.js',
     'management_portal/static/lineage_workbench_watchboard.js',
@@ -153,40 +154,28 @@ LINEAGE_WORKBENCH_RELEASE_UNIT = (
     'management_portal/static/lineage_function_blocks.css',
 )
 
-# The Chat entry script calls each Chat module's factory by name and hands it
-# its dependencies, so the entry script and every module are one unit. Pages
-# load them as the "chat-workspace" script group, and the group's list in
-# ``script_groups.json`` joins the unit: Release then never lists a module it
-# lacks, nor lacks one the entry script calls.
+# Compatibility units follow the browser dependency graph in the selected tree.
+
 SCRIPT_GROUPS = 'management_portal/script_groups.json'
+CLASSIC_GENERATOR = 'scripts/build_portal_classic_scripts.py'
+GROUP_RESOLVER = 'management_portal/web/script_groups.py'
 CHAT_WORKSPACE_GROUP = 'chat-workspace'
+PART_SCRIPT_GROUPS = ('portal-workbench', 'portal-workspace-surface', 'lineage-workbench')
 
 
 def chat_workspace_unit(root: Path) -> tuple[str, ...]:
-    """The script groups file and the Chat group's scripts, as source paths under ``root``."""
-    groups = root / SCRIPT_GROUPS
-    if not groups.is_file():
-        return ()
-    listed = json.loads(groups.read_text(encoding='utf-8'))[CHAT_WORKSPACE_GROUP]
-    return (SCRIPT_GROUPS, *(f'management_portal{source}' for source in listed))
-
-
-# portal_workbench.js creates each workbench, and portal_workspace_surface.js
-# its Preview panels, workspace browsers, document sessions, document tabs and
-# selection controllers, from the part factories their script groups load
-# before them, so each root script and its parts are one unit. The group list
-# itself stays with the Chat unit, which already carries it; joining it here
-# would bind every workbench publication to the Chat.
-PART_SCRIPT_GROUPS = ('portal-workbench', 'portal-workspace-surface')
+    return script_group_unit(root, CHAT_WORKSPACE_GROUP)
 
 
 def script_group_unit(root: Path, group: str) -> tuple[str, ...]:
-    """The scripts of one group in ``script_groups.json``, as source paths under ``root``."""
-    groups = root / SCRIPT_GROUPS
-    if not groups.is_file():
+    static = root / 'management_portal/static'
+    if not (static / script_groups.entrypoint(group)).is_file():
         return ()
-    listed = json.loads(groups.read_text(encoding='utf-8')).get(group, ())
-    return tuple(f'management_portal{source}' for source in listed)
+    bridges, modules = script_groups.assets(group, static)
+    return (
+        *(f'management_portal{url}' for url in bridges),
+        *(f'management_portal/static/{name}' for name in modules),
+    )
 
 
 # The Paper, Article, Repo and Projects pages each load their root script after
@@ -196,22 +185,26 @@ def script_group_unit(root: Path, group: str) -> tuple[str, ...]:
 # files. The page lists them, so the page and every script and style sheet it
 # loads by the page's prefix are one unit.
 PAGES = (
-    ('management_portal/paper.html', 'paper'),
-    ('management_portal/article_workspace.html', 'article_workspace'),
-    ('management_portal/repo_workspace.html', 'repo_workspace'),
-    ('management_portal/projects.html', 'project'),
-    ('management_portal/index.html', 'home'),
-    ('management_portal/test_demo_components.html', 'test_demo_components'),
+    ('management_portal/features/paper/templates/paper.html', 'paper'),
+    ('management_portal/features/article/templates/article_workspace.html', 'article_workspace'),
+    ('management_portal/features/repo/templates/repo_workspace.html', 'repo_workspace'),
+    ('management_portal/features/projects/templates/projects.html', 'project'),
+    ('management_portal/web/templates/index.html', 'home'),
+    ('management_portal/features/test_framework/templates/test_demo_components.html', 'test_demo_components'),
     ('knowledge_board_lan/knowledge_board.html', 'knowledge_board'),
 )
 
 # Reader assets are loaded after the Paper page opens (dynamic import or a
 # separately served reader surface), so HTML tags alone cannot close the unit.
 PAGE_RUNTIME_FILES = {
-    'management_portal/paper.html': (
-        'management_portal/static/paper_fullscreen_reader.js',
+    'management_portal/web/templates/index.html': (
+        'management_portal/static/home_daily_news.js',
+        'management_portal/static/home_status_markup.js',
+    ),
+    'management_portal/features/paper/templates/paper.html': (
+        'management_portal/features/paper/static/paper_fullscreen_reader.js',
         'management_portal/static/paper_pdfjs_viewer.css',
-        'management_portal/static/paper_reader_http_transport.js',
+        'management_portal/features/paper/static/paper_reader_http_transport.js',
     ),
 }
 
@@ -232,14 +225,21 @@ def page_unit(root: Path, page: str, prefix: str) -> tuple[str, ...]:
 # management scripts portal_management.html loads, with the page, and every
 # portal_permission_schemes script. The management panel's other modules,
 # which it imports when a section opens, stay outside.
-MANAGEMENT_PAGE = ('management_portal/portal_management.html', 'portal_management')
+MANAGEMENT_PAGE = ('management_portal/web/templates/portal_management.html', 'portal_management')
 PERMISSION_SCHEMES_PREFIX = 'portal_permission_schemes'
 
 # Home embeds the native map surfaces through adapters. The host and adapters
 # must reach Release with the native lifecycle/focus interfaces they consume;
 # their different filename prefixes are not captured by page_unit alone.
 HOME_DISPLAY_RELEASE_UNIT = (
-    'management_portal/index.html',
+    'management_portal/web/templates/index.html',
+    'management_portal/web/frontend_assets.py',
+    'management_portal/web/http_portal_pages.py',
+    'management_portal/web/http_static_files.py',
+    'management_portal/static/portal_page_entry.js',
+    'management_portal/static/portal_feature_modules.js',
+    'management_portal/static/home_daily_news.js',
+    'management_portal/static/home_status_markup.js',
     'management_portal/static/home_dialogue.js',
     'management_portal/static/home_dialogue_state.js',
     'management_portal/static/portal_file_preview.js',
@@ -248,11 +248,12 @@ HOME_DISPLAY_RELEASE_UNIT = (
     'management_portal/static/portal_preview_runtime.js',
     'management_portal/static/portal_preview_renderers.js',
     'management_portal/static/home_dialogue.css',
-    'management_portal/static/home_report.js',
+    'management_portal/features/home_report/feature.py',
+    'management_portal/features/home_report/static/home_report.js',
     'management_portal/static/home_report.css',
     'management_portal/static/home_explanation.js',
     'management_portal/static/home_explanation.css',
-    'management_portal/static/home_explanation_authoring.md',
+    'management_portal/features/home_report/static/home_explanation_authoring.md',
     'management_portal/static/home_map_view.js',
     'management_portal/static/project_map.js',
     'management_portal/static/project_map.css',
@@ -269,9 +270,55 @@ def prefix_unit(root: Path, prefix: str) -> tuple[str, ...]:
                         if path.stem == prefix or path.stem.startswith(f'{prefix}_')))
 
 
+def feature_frontend_units(root: Path) -> tuple[tuple[str, ...], ...]:
+    """Publish each feature's declared/frontend files as one unit."""
+    units = []
+    for manifest in sorted((root / "management_portal/features").glob("*/feature.py")):
+        feature = manifest.parent
+        resources = (manifest, feature / "translations.json",
+                     *sorted((feature / "static").rglob("*")),
+                     *sorted((feature / "templates").rglob("*")))
+        units.append(tuple(path.relative_to(root).as_posix() for path in resources if path.is_file()))
+    return tuple(units)
+
+
+def native_frontend_unit(root: Path, *entries: str) -> tuple[str, ...]:
+    """A lazy entry and its deployable dependencies, including classic callers."""
+    paths = {}
+    stable_entries = {
+        'portal_foundation.mjs', 'portal_shell.mjs', 'portal_workbench.mjs',
+        'portal_workspace_surface.mjs', 'portal_chat_workspace.mjs', 'lineage_workbench_controller.mjs',
+        'portal_detail_surface.mjs', 'portal_resident_avatar.mjs', 'portal_user_avatar.mjs',
+        'portal_code_editor.mjs', 'portal_resident_discovery_service.mjs',
+    }
+    imports = re.compile(r"""(?m)^(?:import|export)\s+(?:[^;'"\n]+?\s+from\s+)?["'](?:/static/|\./)([^"']+)["']""")
+    sources = root / 'management_portal'
+    roots = (sources / 'static', sources / 'test_framework/page',
+             sources / 'features/test_framework/page',
+             *(feature / 'static' for feature in (sources / 'features').glob('*')))
+
+    def visit(name):
+        path = next((folder / name for folder in roots if (folder / name).is_file()), None)
+        if path is None or path in paths or (name in stable_entries and name not in entries):
+            return
+        source = path.read_text(encoding='utf-8')
+        if path.suffix == '.js' and name not in entries and not re.search(r'(?m)^(?:import|export) ', source):
+            return
+        paths[path] = None
+        for dependency in imports.findall(source):
+            visit(dependency)
+        bridge = path.with_suffix('.js')
+        if path.suffix == '.mjs' and '// @classic' in source and bridge.is_file():
+            paths[bridge] = None
+
+    for name in entries:
+        visit(name)
+    return tuple(path.relative_to(root).as_posix() for path in paths)
+
+
 def release_units(root: Path) -> tuple[tuple[str, ...], ...]:
     frontier = (
-        'management_portal/frontier.html',
+        'management_portal/web/templates/frontier.html',
         'management_portal/static/frontier_entry.js',
         'management_portal/static/frontier.js',
         'management_portal/static/frontier_model.js',
@@ -281,7 +328,36 @@ def release_units(root: Path) -> tuple[tuple[str, ...], ...]:
         'management_portal/static/hatg_graph_view.js',
         'management_portal/static/project_map.js',
     )
-    return (LINEAGE_WORKBENCH_RELEASE_UNIT, frontier, HOME_DISPLAY_RELEASE_UNIT, chat_workspace_unit(root),
+    entry_tools = (GROUP_RESOLVER, CLASSIC_GENERATOR, SCRIPT_GROUPS)
+    public_entries = (
+        (
+            'management_portal/web/templates/login.html', 'management_portal/web/templates/login_verify.html',
+            'management_portal/web/templates/forgot_password.html', 'management_portal/web/templates/reset_password.html',
+            'management_portal/web/http_public_pages.py',
+            'management_portal/static/portal_login.mjs', 'management_portal/static/portal_public_login.mjs',
+            'management_portal/static/portal_foundation.mjs',
+        ),
+        ('management_portal/web/templates/user_guide.html', 'management_portal/static/portal_user_guide.mjs'),
+    )
+    native_panels = (
+        *(native_frontend_unit(root, script) for script in (
+            'portal_detail_surface.mjs', 'portal_resident_avatar.mjs', 'portal_user_avatar.mjs',
+            'portal_code_editor.mjs', 'portal_resident_discovery_service.mjs',
+        )),
+        ('management_portal/web/templates/workbenches.html', 'management_portal/static/development_workspace.js',
+         *native_frontend_unit(root, 'workbenches_entry.mjs')),
+        ('management_portal/web/templates/portal_management.html', *native_frontend_unit(root, 'portal_management.mjs')),
+        ('management_portal/web/templates/settings.html', *native_frontend_unit(root, 'settings.mjs')),
+        native_frontend_unit(root, 'portal_permission_schemes.mjs'),
+        native_frontend_unit(root, 'portal_resident_menu_host.mjs', 'portal_chat_navigation.mjs'),
+        native_frontend_unit(root, 'portal_detail_navigation.mjs', 'principal_backpack.mjs', 'portal_scope_menu.mjs'),
+        native_frontend_unit(root, 'portal_resource_navigation.mjs'),
+        native_frontend_unit(root, 'portal_agent_inbox.mjs', 'portal_mailbox_alerts.mjs'),
+        native_frontend_unit(root, 'hatg_panel.js', 'template_workshop_entry.js'),
+        ('management_portal/features/wall/templates/wall.html', 'management_portal/features/test_framework/page/test_native_view.html',
+         *native_frontend_unit(root, 'wall_native_entry.mjs', 'test_native_entry.mjs')),
+    )
+    return (*native_panels, LINEAGE_WORKBENCH_RELEASE_UNIT, frontier, HOME_DISPLAY_RELEASE_UNIT, entry_tools, *public_entries, chat_workspace_unit(root),
             *(script_group_unit(root, group) for group in PART_SCRIPT_GROUPS),
             *(page_unit(root, page, prefix) for page, prefix in PAGES),
             page_unit(root, *MANAGEMENT_PAGE), prefix_unit(root, PERMISSION_SCHEMES_PREFIX))

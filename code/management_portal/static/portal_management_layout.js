@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementLayout ??= (function () {
   "use strict";
 
-  if (window.PortalManagementLayout) return;
+
 
   // The panel's layout: the tabs, the stage with one pane per view, the
   // sections each pane holds, the permission system row on the schemes
@@ -70,5 +71,5 @@
     };
   }
 
-  window.PortalManagementLayout = Object.freeze({ createLayout, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLayout, dependencies: DEPENDENCIES });
 })();

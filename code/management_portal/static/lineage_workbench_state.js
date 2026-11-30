@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchState ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchState) return;
 
   function createState() {
     const state = {
@@ -143,5 +143,5 @@
     return state;
   }
 
-  window.PortalLineageWorkbenchState = Object.freeze({ createState });
+  return Object.freeze({ createState });
 })();

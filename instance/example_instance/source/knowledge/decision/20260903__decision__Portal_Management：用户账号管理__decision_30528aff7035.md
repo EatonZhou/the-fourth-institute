@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 49
+  number: 50
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:24Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,19 +19,18 @@ ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_admin.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_network_settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_network_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_enrollment.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_user_enrollment.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_enrollment.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave5.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/join.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/login.html
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/join.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/login.html
   related:
   - decision_3286d4167180
   - decision_600ae27b0538
@@ -199,3 +198,7 @@ MigrateBusinessOwners 已移出公共 ISA。历史迁移证据保留，清理数
   - 此地址只提供 GET；全部账号写入通过 ISA 提交。
 
 ISA 拒绝未知字段和不合法的 changes。字段非法返回 400，无权操作返回 403，目标用户不存在返回 404，用户名或邮箱冲突返回 409；其他异常返回不含内部细节的 500。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave5.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

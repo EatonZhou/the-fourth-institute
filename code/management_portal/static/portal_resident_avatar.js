@@ -1,4 +1,5 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentAvatar ??= (() => {
   "use strict";
   // An uploaded avatar: {kind: "upload", url} as saved, or the avatar_url that
   // run and conversation entries carry beside their own kind and url.
@@ -34,5 +35,5 @@
     // like any attribute value; unescaped quotes would cut the attribute short.
     return window.PortalI18n.html`<span class="${view.className}" style="${escape(view.style)}" role="img" aria-label="${escape(title)}" title="${escape(title)}" data-sprite-rarity="${view.rarity}"></span>`;
   }
-  window.PortalResidentAvatar = Object.freeze({ presentation, markup });
+  return Object.freeze({ presentation, markup });
 })();

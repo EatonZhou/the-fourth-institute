@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceReadObserver) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceReadObserver ??= (() => {
   // The read receipt of a Resident's conversation: while the viewer can see it,
   // it is marked read in the Conversation store, at most once a frame, and
   // again after a failed attempt.
@@ -133,7 +132,7 @@
     });
   }
 
-  window.PortalChatWorkspaceReadObserver = Object.freeze({
+  return Object.freeze({
     createReadObserver, dependencies: DEPENDENCIES,
   });
 })();

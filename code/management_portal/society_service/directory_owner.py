@@ -32,8 +32,8 @@ def delete_folder(connection, *, table, identity, folder, actor, deleted_at=None
     prepare_write(connection)
     from management_common.directory.move_store import cancel_owner_moves
     cancel_owner_moves(connection, identity)
-    from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
-    from .lineage_data_columns import now_iso_millis
+    from management_portal.resources.directory.identity_lifecycle import retire_identity_directory
+    from .lineage.data_columns import now_iso_millis
     timestamp = deleted_at or now_iso_millis()
     # Ownership/dependencies were registered at creation or during the explicit
     # offline migration. The resource owner persists the exact cleanup plan in
@@ -44,16 +44,16 @@ def delete_folder(connection, *, table, identity, folder, actor, deleted_at=None
 
 def record_resident_directory(connection, resident_id, lineage_id):
     """Index the current root from canonical membership, never a usage binding."""
-    from .lineage_storage import lineage_folders
-    from management_portal.resources.directory_identity_lifecycle import record_identity_directory
+    from .lineage.storage import lineage_folders
+    from management_portal.resources.directory.identity_lifecycle import record_identity_directory
     root = lineage_folders([lineage_id], connection=connection)[lineage_id]
     record_identity_directory(resident_id, root / 'residents' / resident_id, connection=connection)
 
 
 def record_lineage_directory(connection, lineage_id, project_id, *, include_residents=False):
     """A Project handoff relocates this Lineage and only its indexed members."""
-    from .lineage_storage import lineage_folder_for_project
-    from management_portal.resources.directory_identity_lifecycle import record_identity_directory
+    from .lineage.storage import lineage_folder_for_project
+    from management_portal.resources.directory.identity_lifecycle import record_identity_directory
     root = lineage_folder_for_project(lineage_id, project_id)
     record_identity_directory(lineage_id, root, connection=connection)
     if include_residents:
@@ -74,10 +74,10 @@ def migrate_identity_directories(connection):
     transaction as its Resource/Workspace backfill. Its search_path is not a
     Society identity or schema selector.
     """
-    from .lineage_storage import lineage_folder_for_project
+    from .lineage.storage import lineage_folder_for_project
     from management_common.directory.dependencies import install_writer_fence
     from management_common.portal.database import _database_schema
-    from management_portal.resources.directory_identity_lifecycle import record_identity_directory
+    from management_portal.resources.directory.identity_lifecycle import record_identity_directory
     schema = '"' + _database_schema('lineage') + '"'
     watched = {
         'residents': ['directory_json'],

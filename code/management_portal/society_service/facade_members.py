@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .identity_contract import validate_id
+from ..identity.resource_ids import validate_id
 
 
 def ensure_schema(connection: Any) -> None:

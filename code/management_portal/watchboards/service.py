@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
-from management_portal import portal_features
+from management_common import feature_contributions
 from management_portal.society_service import get_society_service
-from management_portal.shared_state import exclusive_file_lock
+from management_portal.runtime.shared_state import exclusive_file_lock
 
 
 LOG = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ LOG = logging.getLogger(__name__)
 
 def applications() -> tuple:
     """The installed Watchboard applications (``watchboard.application``), e.g. Telepus."""
-    return tuple(part for _feature, part in portal_features.contributions("watchboard.application"))
+    return tuple(part for _feature, part in feature_contributions.contributions("watchboard.application"))
 
 
 @dataclass(frozen=True)

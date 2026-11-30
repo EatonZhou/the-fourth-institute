@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesCheck ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesCheck) return;
+
 
   // The try-decide view: a call's principal, instruction and arguments,
   // and the decision on the active scheme's instance.
@@ -99,5 +100,5 @@
     };
   }
 
-  window.PortalPermissionSchemesCheck = Object.freeze({ createCheck, dependencies: DEPENDENCIES });
+  return Object.freeze({ createCheck, dependencies: DEPENDENCIES });
 })();

@@ -1,6 +1,7 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalMailboxTodos ??= (function () {
   "use strict";
-  if (window.PortalMailboxTodos) return;
+
   let readerSequence = 0;
 
   function create(container, { onChange = () => {} } = {}) {
@@ -388,5 +389,5 @@
       destroy() { controller.abort(); window.clearInterval(timer); container.replaceChildren(); },
     });
   }
-  window.PortalMailboxTodos = Object.freeze({ create });
+  return Object.freeze({ create });
 }());

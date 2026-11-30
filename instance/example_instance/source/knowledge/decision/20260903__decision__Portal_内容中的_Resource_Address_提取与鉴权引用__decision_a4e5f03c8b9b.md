@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 7
+  number: 8
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-31T01:59:16Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_context_selection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_refs.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_refs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/agent_context_selection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_refs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_resource_refs.py
   related:
   - decision_5c62deb8253a
   - decision_cf27d39e39cd
@@ -47,7 +47,7 @@ links:
 - **上下文引用集合**：业务记录中保存引用快照的字段 `context_refs.resources`。每个业务模块在自己的记录里保存这个集合。
 - **引用区块**：交给 Agent 时追加在消息后面的 `<resource_references>` 文本区块，列出本次消息的全部引用。
 
-所有这些规则都由共享模块 `management_portal/resource_refs.py` 实现，各业务入口调用它，不各自编写识别规则。
+所有这些规则都由共享模块 `management_portal/resources/resource_refs.py` 实现，各业务入口调用它，不各自编写识别规则。
 
 ## 设计点
 

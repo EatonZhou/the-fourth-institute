@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 38
+  number: 39
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-11-30T04:24:22Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,7 +18,7 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_feature_switches.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/portal_feature_switches.py
   - /opt/tfi/the-fourth-institute-dev/code/SPEC.md
   - /opt/tfi/the-fourth-institute-dev/code/IMPROVE.md
   related:
@@ -187,7 +187,7 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
 
 当前地图写出 `tfi.portal-architecture.v1`，数组与 ID 地址结构保持不变，以 `model_version: 2` 标记运行单元模型。读取器按模块、协议和 Design 主归属字段核对地图，标签可省略；当前地图覆盖更新，不另建历史地图副本或提交索引。`system` 与 `external_actors` 说明系统边界；`modules` 用 `level` 区分运行单元、组件和外部系统，`parent` 表达真实的组成归属，可以继续指向内部组件，`layer` 提供布局提示。共享库可用 `deployed_in` 说明实际嵌入哪些进程，不把共享库假设为独立服务。部署位置不能穷尽职责分解，跨运行单元的能力视图通过明确关联组织现有对象，不改变真实归属。模块关系、协议和机制事实由同一架构权威维护，视图选择不建立另一套事实。流程放在 `scenarios`，必须区分规范演示与实际执行记录。
 
-`features` 是地图的功能维度：发行包可以摘掉的每个功能（`management_portal/portal_features.py` 的功能声明，decision_15aab18c0ab3）列出一次，写功能键、标题和承载它代码的模块。功能横跨模块，例如 Paper 的页面接口在 Web、业务流程在领域工作流、资源提供者在资源类型；这一段只说明功能落在哪些模块，不改变模块的组成归属。
+`features` 是地图的功能维度：发行包可以摘掉的每个功能（`management_portal/features/registry.py` 的功能声明，decision_15aab18c0ab3）列出一次，写功能键、标题和承载它代码的模块。功能横跨模块，例如 Paper 的页面接口在 Web、业务流程在领域工作流、资源提供者在资源类型；这一段只说明功能落在哪些模块，不改变模块的组成归属。
 
 每份 Design 的主归属写在唯一一个模块、协议或 `system` 节点的 `designs` 中；`system` 只用于描述整体运行边界的总览 Design。协议的 `related_designs` 只声明交互依据，不增加主归属；参与者数组不表示调用先后。核对脚本对每份地图执行相同的归属、端点和实现路径检查。
 
@@ -212,6 +212,8 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
   - **仓库外路径**（如 skills 区域、Lineage 目录中的规则、文档与脚本）、**URL** 和 **资源地址**（`resident_*`、`decision_*` 等 Resource ID 及其嵌套地址）不参与模块归属与协议边核对，只核对引用是否存在、可读；路径不存在、URL 格式无效或地址无法解析时报为“失效引用”。这些引用在报告中单列为外部引用清单，便于看到 Design 依赖了哪些仓库外的规则和资源。
 - 每个 HATG 指令 `owner` 对应到一个模块。
 - 模块地图登记的代码路径存在。
+
+模块地图的运行归属与源码依赖层次分别核对。组合入口记录它装配的端口和贡献，接口所有者与具体实现仍归各自模块。代码重排的证据记录绝对、相对及函数内导入，分别列出向上依赖、核心引用功能和未声明的功能依赖。证据随固定提交阅读，沿用现有发布与验收机制。
 - 地图的 `features` 与功能声明一一对应：声明了而地图未列的功能、地图列出而未声明的功能、不存在的模块，以及功能模块文件不在所列模块代码路径中，都报为偏离。
 - 演化图引用的 Plan 存在且仍在 `IMPROVE.md` 中。
 

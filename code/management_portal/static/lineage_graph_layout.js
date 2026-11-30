@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphLayout) return;
-
+export const PortalHatgGraphLayout = (() => {
   // Automatic layouts of a Lineage graph: positions for the nodes of a
   // Workspace view and for a branch-aware layered view of a Lineage. They read
   // only their arguments; createGraph is not needed.
@@ -1019,7 +1015,7 @@
     });
   }
 
-  window.PortalHatgGraphLayout = Object.freeze({
+  return Object.freeze({
     computeBranchAwareLayout,
     computeWorkspaceGraphLayout,
     // The world the layouts fill; a graph uses it unless its options size the world.

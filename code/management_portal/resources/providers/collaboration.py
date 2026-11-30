@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from ..society_ports import society
+from ..service_ports import service_ports
+
 from management_common.canonical_json import canonical_json
 from typing import TYPE_CHECKING, Any
 
@@ -19,10 +22,6 @@ def _resolution(service: "ResourceService", address: object, **context: Any):
     clean_address = str(address or "").strip()
     root_id, _, suffix = clean_address.partition("/")
     if root_id.startswith("lineage_") and suffix.startswith("program/"):
-        from management_portal.society_service import get_society_service
-        from management_portal.society_service.lineage_program_addresses import (
-            parse_program_resource_suffix,
-        )
         from ..portal import portal_url_for_address
 
         resolved = canonical_resolution(
@@ -32,7 +31,7 @@ def _resolution(service: "ResourceService", address: object, **context: Any):
                 resource_service=service,
             )
         )
-        namespace, item_id = parse_program_resource_suffix(suffix)
+        namespace, item_id = society().parse_program_resource_suffix(suffix)
         resolved.update({
             "address": clean_address,
             "target_kind": f"lineage_program_{namespace.replace('-', '_')}",
@@ -41,7 +40,7 @@ def _resolution(service: "ResourceService", address: object, **context: Any):
         })
         if not resolved["exists"]:
             return resolved
-        projection = get_society_service().lineage.get_lineage_program_resource_projection(
+        projection = society().lineage_program_projection(
             root_id, suffix,
         )
         item = projection["item"]
@@ -72,7 +71,6 @@ def _folder_root(resolved: dict[str, Any]):
 
 def _folder_file(service: "ResourceService", address: str, root_id: str, parts: tuple[str, ...], actor: str):
     """A file in a Resident Folder or Lineage Folder: readable by whoever may read the Resident or Lineage."""
-    from management_portal.society_service.lineage_access_policy import file_reaches, is_personal_lineage
 
     from .. import indexed_content
 
@@ -81,11 +79,11 @@ def _folder_file(service: "ResourceService", address: str, root_id: str, parts: 
     )
     attributes = (resolved.get("record") or {}).get("attributes") or {}
     if resolved["resource_type"] == "lineage":
-        owner = str(attributes.get("created_by") or "") if is_personal_lineage(attributes) else ""
+        owner = str(attributes.get("created_by") or "") if society().is_personal_lineage(attributes) else ""
     else:
         owner = str(attributes.get("personal_owner_id") or "")
     # Before any file is touched, so a denied read looks like a missing one.
-    if not file_reaches(actor, root_id, write=False, owner=owner):
+    if not society().file_reaches(actor, root_id, write=False, owner=owner):
         raise KeyError(address)
     resolved["address"] = address
     # Portal-managed folders keep their dot and credential paths out of reach.
@@ -93,7 +91,6 @@ def _folder_file(service: "ResourceService", address: str, root_id: str, parts: 
 
 
 def _read_content(resolved: dict[str, Any], **context: Any):
-    from management_portal.society_service import get_society_service
 
     # ResourceService has already authorized this root address.  SocietyService
     # owns only the bounded content projection and deliberately receives no
@@ -102,21 +99,20 @@ def _read_content(resolved: dict[str, Any], **context: Any):
     resource_type = str(resolved.get("resource_type") or "").strip()
     if resolved.get("target_kind") in {"file", "directory"}:
         return folder_files.read_content(resolved, _folder_root(resolved), max_bytes=context.get("max_bytes") or 4 * 1024 * 1024)
-    service = get_society_service()
     if resolved.get("program_suffix"):
         if not resolved.get("exists"):
             raise KeyError(resolved["address"])
-        payload = service.lineage.get_lineage_program_resource_projection(
+        payload = society().lineage_program_projection(
             resource_id, resolved["program_suffix"],
         )
         if payload["item"] is None:
             raise KeyError(resolved["address"])
     elif resource_type == "resident":
-        payload = service.resident.get_resident_resource_projection(resource_id)
+        payload = society().resident_projection(resource_id)
     elif resource_type == "lineage":
-        payload = service.lineage.get_lineage_resource_projection(resource_id)
+        payload = society().lineage_projection(resource_id)
     elif resource_type == "family":
-        payload = service.lineage.get_family_resource_projection(resource_id)
+        payload = society().family_projection(resource_id)
     else:
         raise ValueError(f"{resource_type} resources expose no byte content")
     data = canonical_json(payload).encode("utf-8")
@@ -159,15 +155,11 @@ def install_resolver(service: "ResourceService") -> None:
 
 def install_mutation_provider(service: "ResourceService") -> None:
     def unregister_workspace_resource(resource_id, *, actor, authorize, preserve_files=False):
-        from management_portal.society_service.state_store import get_lineage_data_store
-        from management_portal.society_service.resident_workspace_deletion import unregister_workspace
-
-        with get_lineage_data_store().database.transaction() as connection:
-            return unregister_workspace(resource_id, connection=connection, actor=actor,
-                                        authorize=authorize, preserve_files=preserve_files)
+        return society().unregister_workspace(
+            resource_id, actor=actor, authorize=authorize, preserve_files=preserve_files)
 
     workspace.install_mutation_provider(service, unregister_workspace=unregister_workspace_resource)
-    from management_portal import isa_client
+    from management_portal.hatg import isa_client
     from management_portal.hatg.contracts import InstructionError
 
     def unregister(resource_id, *, actor="", **_context):
@@ -178,9 +170,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
             resource = isa_client.call(actor, read, {field: resource_id})[kind]
             if resource.get('status') != 'deleted':
                 if kind == 'resident':
-                    from management_portal.resident_handoff import release_resident
-
-                    release_resident(actor=actor, resident_id=resource_id, lineage_id=resource['lineage_id'])
+                    service_ports().release_resident(actor=actor, resident_id=resource_id, lineage_id=resource['lineage_id'])
                 else:
                     isa_client.call(actor, 'DeleteLineage', {field: resource_id}, key=f'resource-unregister:{resource_id}')
                 if isa_client.call(actor, read, {field: resource_id})[kind].get('status') != 'deleted':

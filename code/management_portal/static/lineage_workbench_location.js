@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchLocation ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchLocation) return;
 
   // The workbench's address: what the opening URL asks for, and keeping the
   // URL in step with the selected Lineage, Resident and program object.
@@ -119,7 +119,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchLocation = Object.freeze({
+  return Object.freeze({
     createLocation, dependencies: DEPENDENCIES, initialResidentIdFromUrl, initialLineageIdFromUrl,
     initialOpenChatFromUrl, consumeOpenChatNavigationIntent, initialProgramItemIdFromUrl,
     initialChatroomIdFromUrl,

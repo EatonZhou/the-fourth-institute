@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 17
+  number: 18
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-15T12:24:00Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
-    agent: "resident_2546a3558662"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/presentation_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_ui_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_ui_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/presentation_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_ui_state.py
   related:
   - decision_a6bebf4ac283
   - decision_6eac174d85bf

@@ -16,7 +16,7 @@ from typing import Any
 from management_common.provider import turn_artifacts as provider_turn_artifacts
 from management_common.message_identity import derived_message_identity
 
-from .provider_item_projection import ITEM_PHASES, project_item
+from .providers.item_projection import ITEM_PHASES, project_item
 from .runtime_details import EventContext, RuntimeDetails, mapping, nonnegative_int, plan_update_id
 
 Notification = Callable[[dict[str, Any], dict[str, Any], EventContext, RuntimeDetails], None]

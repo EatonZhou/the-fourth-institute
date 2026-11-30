@@ -13,9 +13,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-from management_portal.office_preview import supports_pdf_preview
+from management_portal.resources.office_preview import supports_pdf_preview
 
-from . import resident_store
+from .resident import store as resident_store
 from .domain_ports import resident_domain_port
 from .workspace_attachments import authorize_attachment_read
 from .workspace_contracts import (
@@ -427,7 +427,7 @@ def _workspace_link_file_payload(
         data = data[:FILE_PREVIEW_MAX_BYTES]
     binary = kind == "binary" or kind in MEDIA_KINDS or b"\x00" in data[:2048]
     editable = kind in {"markdown", "json", "jsonl", "text"} and not binary and not truncated
-    from .lineage_access_policy import workspace_file_address
+    from .lineage.access_policy import workspace_file_address
 
     # UpdateWorkspaceFile takes only a Workspace address; "" when the file is in no registered Workspace.
     file_address = workspace_file_address(str(path)) if editable and authorization.can_write else ""

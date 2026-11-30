@@ -7,10 +7,10 @@ importance: 8
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_initialization.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/initialization.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_fork_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/fork_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/__init__.py
   related:
   - decision_898b8911a2ff
   - decision_0f57656a2acd
@@ -26,15 +26,15 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 97
+  number: 98
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T17:45:17Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 metaness: 2
 ---
 # HATG ISA：Resident 指令

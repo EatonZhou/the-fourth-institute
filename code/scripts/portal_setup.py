@@ -27,8 +27,8 @@ def load_environment(path):
 
 
 def first_admin(args):
-    from management_portal.portal_access_control import PortalCredentialStore, get_portal_access_store
-    from management_portal.user_enrollment import UserEnrollment
+    from management_portal.permission_system.access.portal_access_control import PortalCredentialStore, get_portal_access_store
+    from management_portal.permission_system.access.user_enrollment import UserEnrollment
 
     enrollment = UserEnrollment(get_portal_access_store(), PortalCredentialStore())
     if args.if_needed and enrollment.has_accounts():

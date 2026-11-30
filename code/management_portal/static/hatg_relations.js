@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgRelations) return;
-
+export const PortalHatgRelations = (() => {
   // Relations between Residents on the HATG canvas: the relation inspector, and
   // handoffs, from picking source and target on the canvas through editing the
   // handed-over items to saving, retrying and removing the relation.
@@ -895,7 +891,7 @@
     });
   }
 
-  window.PortalHatgRelations = Object.freeze({
+  return Object.freeze({
     createRelations, dependencies: DEPENDENCIES,
   });
 })();

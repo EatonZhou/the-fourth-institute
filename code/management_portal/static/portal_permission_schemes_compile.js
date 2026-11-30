@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesCompile ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesCompile) return;
+
 
   // A changed draft: marking it changed and the server's dry_run checks of
   // it, the quick compile while editing and the instance difference before
@@ -72,5 +73,5 @@
     };
   }
 
-  window.PortalPermissionSchemesCompile = Object.freeze({ createCompile, dependencies: DEPENDENCIES });
+  return Object.freeze({ createCompile, dependencies: DEPENDENCIES });
 })();

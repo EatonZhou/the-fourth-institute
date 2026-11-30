@@ -1,8 +1,10 @@
-(() => {
-  'use strict';
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { default as PortalLineagePrimitiveInspector } from "/static/lineage_primitive_inspector.mjs";
+import { default as PortalLineageInvocationInspector } from "/static/lineage_invocation_inspector.mjs";
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
 
-  if (window.LineageTemplatesEditorElements) return;
-
+export const LineageTemplatesEditorElements = (() => {
   // The elements of a structure template as the inspector edits them: the
   // settings fields of roles, components and wires, settings bound to
   // template parameters, reading the fields back, and the updates a found
@@ -21,8 +23,8 @@
 
     // The inspector beside the graph edits the selected element with the HATG
     // editing area's fields; edits go to the draft and are saved with the template.
-    const elementFields = () => window.PortalLineageElementFields;
-    const graphTools = () => window.LineageTemplateGraph;
+    const elementFields = () => PortalLineageElementFields;
+    const graphTools = () => LineageTemplateGraph;
     const roleKeys = () => (draft.body.roles || []).map(role => role.key);
     const elementByKey = key => ['roles', 'components', 'match'].map(list => (draft.body[list] || []).find(row => row.key === key)).find(Boolean) || null;
     const isWire = row => graphTools().isWireKind(row.kind);
@@ -48,8 +50,8 @@
       if (list === 'components') {
         const config = row.config || {};
         if (row.kind === 'event_source') {
-          const typeId = config.event_type || window.PortalLineageProgram?.primitiveDefaultType?.('event') || '';
-          return window.PortalLineagePrimitiveInspector.inspectorHtml({ typeId, config, readonly: false });
+          const typeId = config.event_type || PortalLineageProgram?.primitiveDefaultType?.('event') || '';
+          return PortalLineagePrimitiveInspector.inspectorHtml({ typeId, config, readonly: false });
         }
         if (row.kind === 'effect') return fields.effectFieldsHtml(config, false, {reviewId:row.key});
         if (row.kind === 'loop') return fields.loopFieldsHtml(config, false);
@@ -60,7 +62,7 @@
         const kind = targetKind(row);
         const profileKey = fields.invokeProfileKey(kind);
         const target = elementByKey(row.target);
-        const mappingHtml = window.PortalLineageInvocationInspector.mappingEditorHtml({
+        const mappingHtml = PortalLineageInvocationInspector.mappingEditorHtml({
           profileKey, mapping: row.config?.invoke_profiles?.[profileKey]?.arguments || {}, wireKind: row.kind,
           targetKind: kind === 'effect' ? 'effect' : profileKey, effectConfig: kind === 'effect' ? target?.config || {} : null,
           editorId: `template-${draft.template_id || 'new'}-${row.key}-${profileKey}`, readonly: false,
@@ -117,7 +119,7 @@
       if (list === 'components') {
         const result = readWithTokens(root, () => {
           if (row.kind === 'event_source') {
-            const { config, errors } = window.PortalLineagePrimitiveInspector.readConfig(root);
+            const { config, errors } = PortalLineagePrimitiveInspector.readConfig(root);
             return { config, error: errors.join(' ') };
           }
           if (row.kind === 'effect') return { config: fields.effectConfigFromFields(root) };
@@ -130,7 +132,7 @@
         return '';
       }
       if (list === 'wires' && invokeWire(row)) {
-        const parsed = window.PortalLineageInvocationInspector.readMapping(root);
+        const parsed = PortalLineageInvocationInspector.readMapping(root);
         if (parsed.errors.length) return parsed.errors.join(' ');
         const profileKey = fields.invokeProfileKey(targetKind(row));
         const profiles = { ...(row.config?.invoke_profiles || {}) };
@@ -173,5 +175,5 @@
     };
   }
 
-  window.LineageTemplatesEditorElements = Object.freeze({ createEditorElements, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorElements, dependencies: DEPENDENCIES });
 })();

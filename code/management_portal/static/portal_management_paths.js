@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementPaths ??= (function () {
   "use strict";
 
-  if (window.PortalManagementPaths) return;
+
 
   // The data directories: the instance root, each area's location, size and
   // free space, and the fixed directories. An administrator submits「移动区域」
@@ -177,5 +178,5 @@
     };
   }
 
-  window.PortalManagementPaths = Object.freeze({ createPaths, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPaths, dependencies: DEPENDENCIES });
 })();

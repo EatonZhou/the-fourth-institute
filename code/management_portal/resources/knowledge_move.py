@@ -26,7 +26,7 @@ from management_common.directory.paths import assert_missing_location, cleanup_l
 from management_common.instance.manifest import current_instance
 from management_common.instance.locations import located_path, stored_location
 from management_portal import permission_system
-from .directory_registrations import directory_writer, is_deleted, locations
+from .directory.registrations import directory_writer, is_deleted, locations
 from .errors import ResourceVersionConflict
 from .locking import mutation_projection_scope, resource_mutation_lock
 from .knowledge_move_locks import knowledge_identity_lock

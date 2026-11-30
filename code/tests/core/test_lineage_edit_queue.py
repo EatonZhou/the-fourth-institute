@@ -1,0 +1,59 @@
+"""
+:module: lineage.service
+"""
+import json
+import subprocess
+import hashlib
+
+
+from tests.support.lineage_component_placement_test_support import ROOT, browser_owner_server, isolated_owner
+
+
+# The HATG panel runtime: hatg_panel.js and the parts it creates.
+PANEL_SCRIPTS = [
+    "hatg_panel.js", "hatg_panel_lineage_loading.js", "hatg_panel_template_shelf.js",
+    "hatg_panel_bindings.js", "hatg_panel_mount.js",
+]
+
+
+# The production module scripts the probe drives: the Resident ID of a node,
+# the edit queue, layout save and Lineage commit, program edits and the
+# creation of a dropped component, and object separation.
+MODULES = [
+    "hatg_graph_model.js", "hatg_lineage_state.js", "hatg_program_edits.js", "hatg_layout.js",
+]
+DRIVER = ROOT / 'tests/core/javascript/lineage_edit_queue.cjs'
+
+
+def run_probe(mode, record_property, **values):
+    source = "".join((ROOT / "management_portal/static" / name).read_text() for name in MODULES)
+    result = subprocess.run(
+        ["node", str(DRIVER)], cwd=ROOT,
+        input=json.dumps({"mode": mode, "root": str(ROOT), "modules": MODULES, **values}),
+        text=True, capture_output=True, timeout=65,
+    )
+    assert result.returncode == 0, result.stderr[-6000:]
+    proof = json.loads(result.stdout)
+    record_property("probe", json.dumps(proof, ensure_ascii=False))
+    record_property("module_bundle_sha256", hashlib.sha256(source.encode()).hexdigest())
+    return proof
+
+
+def test_lineage_edit_queue_boundaries(record_property, subtests, isolated_portal_case):
+    """编辑队列失败时阻止后续创建并保留较新位置，切换或销毁 Lineage 时作废旧编辑意图"""
+    for scenario in [
+    "failure_blocks_creation", "newer_positions_survive_failure", "drain_positions",
+    "switch_does_not_block_other_lineage", "same_id_new_visit_fences_old_intent",
+    "destroy_fences_queued_intents", "layout_waits_for_program",
+]:
+        with subtests.test(scenario=scenario), isolated_portal_case() as case_path:
+            assert run_probe("node", record_property, scenario=scenario)["passed"]
+
+
+def test_delayed_layout_then_creation_uses_committed_obstacles(browser_owner_server, record_property):
+    """Node 控制器等待隔离 owner 提交布局，再创建组件并避开已移动节点的位置"""
+    origin, observations = browser_owner_server
+    proof = run_probe("owner", record_property, origin=origin)
+    assert proof["moved_position"] != proof["created_position"]
+    assert not proof["writes_before_layout_release"]
+    assert all(not row["layout_held"] for row in observations if row["path"].endswith("/components/create"))

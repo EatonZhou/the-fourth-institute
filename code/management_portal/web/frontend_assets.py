@@ -1,0 +1,152 @@
+"""Frontend contributions owned by installed features and core URL resolution."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from functools import cache
+from html import escape
+from importlib import import_module
+from pathlib import Path
+from urllib.parse import unquote
+
+
+ROOT = Path(__file__).resolve().parents[2] / "management_portal"
+
+
+def _name(value: str) -> str:
+    if not value or "\\" in value or "\x00" in value or any(
+        part in {"", ".", ".."} for part in value.split("/")
+    ):
+        raise ValueError(f"Invalid frontend resource name: {value!r}")
+    return value
+
+
+def _existing(root: Path, name: str) -> Path | None:
+    root = root.resolve()
+    path = (root / name).resolve()
+    if path.is_relative_to(root) and path.is_file():
+        return path
+    return None
+
+
+@dataclass(frozen=True)
+class Frontend:
+    """The frontend section of a feature.py; every value is a relative name."""
+
+    public_static: tuple[str, ...] = ()
+    home_panels: tuple[str, ...] = ()
+    named_modules: dict[str, str] = field(default_factory=dict)
+    page_modules: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+class Catalog:
+    def __init__(self, root: Path, installed: dict[str, Frontend]):
+        self.root = root
+        self.installed = installed
+        self.features = {key: root / "features" / key for key in installed}
+        self.static_roots = (root / "static", *(base / "static" for base in self.features.values()))
+        self.template_roots = (root / "web" / "templates", *(base / "templates" for base in self.features.values()))
+        self._verify_unique(self.static_roots, "static URL")
+        self._verify_unique(self.template_roots, "template", extra=root.glob("*.html"))
+        self.named_modules()
+        for key, part in installed.items():
+            folder = self.features[key]
+            for name in (*part.public_static, *part.named_modules.values(), *(name for page in part.page_modules.values() for name in page)):
+                if not _existing(folder / "static", _name(name)):
+                    raise ValueError(f"Feature {key} references missing static asset {name}")
+            for name in part.home_panels:
+                if not _existing(folder / "templates", _name(name)):
+                    raise ValueError(f"Feature {key} references missing template {name}")
+
+    @staticmethod
+    def _verify_unique(roots: tuple[Path, ...], label: str, *, extra=()) -> None:
+        seen = {file.name.casefold(): file for file in extra if file.is_file()}
+        for root in roots:
+            for file in sorted(root.rglob("*")):
+                if not file.is_file():
+                    continue
+                name = file.relative_to(root).as_posix()
+                key = name.casefold()
+                if key in seen:
+                    raise ValueError(f"Duplicate {label} {name}: {seen[key]} and {file}")
+                seen[key] = file
+
+    def static(self, url: str) -> Path | None:
+        if not url.startswith("/static/"):
+            return None
+        try:
+            name = _name(unquote(url.removeprefix("/static/")))
+        except ValueError:
+            return None
+        found = None
+        for root in self.static_roots:
+            if path := _existing(root, name):
+                if found is not None:
+                    raise ValueError(f"Duplicate static URL {name}: {found} and {path}")
+                found = path
+        return found
+
+    def template(self, name: str) -> Path:
+        name = _name(name)
+        found = []
+        for root in self.template_roots:
+            if path := _existing(root, name):
+                found.append(path)
+        # The final C relocation puts core documents into web/templates.
+        if "/" not in name and (root_page := _existing(self.root, name)):
+            found.append(root_page)
+        if not found:
+            raise FileNotFoundError(name)
+        if len(found) > 1:
+            raise ValueError(f"Duplicate template {name}: {found}")
+        return found[0]
+
+    def translation_paths(self) -> tuple[Path, ...]:
+        return tuple(path for root in self.features.values()
+                     if (path := _existing(root, "translations.json")))
+
+    def public_paths(self) -> tuple[str, ...]:
+        return tuple("/static/" + name for part in self.installed.values() for name in part.public_static)
+
+    def named_modules(self) -> dict[str, str]:
+        entries = {}
+        for part in self.installed.values():
+            for key, name in part.named_modules.items():
+                if key in entries:
+                    raise ValueError(f"Duplicate browser module key: {key}")
+                entries[key] = "/static/" + name
+        return entries
+
+    def home_panels(self) -> tuple[Path, ...]:
+        return tuple(self.template(name) for part in self.installed.values() for name in part.home_panels)
+
+    def page_entry(self, page: str, entry: str) -> bytes:
+        modules = dict.fromkeys(
+            [name for part in self.installed.values() for name in part.page_modules.get(page, ())]
+            + [_name(entry)])
+        links = [f'<link rel="modulepreload" data-portal-page-module href="/static/{escape(name, quote=True)}">'
+                 for name in modules]
+        links.append('<script type="module" src="/static/portal_page_entry.js"></script>')
+        return "\n    ".join(links).encode()
+
+
+@cache
+def catalog(root: Path = ROOT) -> Catalog:
+    """Discover frontend sections in the same feature.py files the C registry owns."""
+    installed = {}
+    # Alternate roots are supplied by the template server and its tests. The
+    # live package registry is used only for the running source tree.
+    if root.resolve() == ROOT.resolve():
+        from management_common.feature_contributions import contributions
+
+        for key, _ in contributions("features.manifest"):
+            folder = root / "features" / key
+            if not folder.is_dir():
+                continue
+            part = Frontend()
+            if (folder / "feature.py").is_file():
+                module = import_module(f"management_portal.features.{key}.feature")
+                part = getattr(module, "FRONTEND", part)
+            if not isinstance(part, Frontend):
+                raise TypeError(f"Invalid FRONTEND declaration in {key}")
+            installed[key] = part
+    return Catalog(root, installed)

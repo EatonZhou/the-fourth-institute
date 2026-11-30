@@ -1,7 +1,11 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalDetailSurface = window.PortalDetailSurface;
+
+window.PortalSettingsPanel ??= (function () {
   "use strict";
 
-  if (window.PortalSettingsPanel) return;
+
 
   const COLOR_PRESETS = [
     ["", "默认"], ["#0f766e", "青绿"], ["#3563c6", "湖蓝"],
@@ -53,20 +57,19 @@
   }
 
   function panelMarkup() {
-    return window.PortalI18n.html`
-      <div class="residentMenuIdentity userMenuIdentity">
-        <div class="residentMenuPortrait" data-menu-user-avatar></div>
-        <div class="residentMenuIdentityCopy">
-          <div class="residentMenuName"><strong data-menu-user-name></strong></div>
-          <div class="residentMenuIdRow" data-menu-user-id-row><code data-menu-user-id></code></div>
-        </div>
-      </div>
-      <div class="userMenuBody"><div class="nodeSettingsTabs" role="tablist" aria-label="User Menu" aria-orientation="vertical">
-        <button class="nodeSettingsTab" type="button" role="tab" aria-selected="true" data-settings-tab="settings">Settings</button>
-        <button class="nodeSettingsTab" type="button" role="tab" aria-selected="false" tabindex="-1" data-settings-tab="appearance">Appearance</button>
-        <button class="nodeSettingsTab" type="button" role="tab" aria-selected="false" tabindex="-1" data-settings-tab="package">Package</button>
-      </div>
-      <div class="userMenuPanels">
+    const menu = PortalDetailSurface.menu;
+    const identity = menu.identity({
+      className: "userMenuIdentity",
+      portrait: '<div class="residentMenuPortrait" data-menu-user-avatar></div>',
+      name: '<strong data-menu-user-name></strong>',
+      meta: '<div class="residentMenuIdRow" data-menu-user-id-row><code data-menu-user-id></code></div>',
+    });
+    const rail = menu.rail({ label: "User Menu", tabs: menu.tabs([
+      {key: "settings", label: "Settings"}, {key: "appearance", label: "Appearance"}, {key: "package", label: "Package"},
+    ], { attribute: "data-settings-tab", active: "settings" }) });
+    return identity + menu.layout({
+      rail, layoutClass: "userMenuBody", panelsClass: "userMenuPanels",
+      panels: window.PortalI18n.html`
       <div class="settingsNotice" data-settings-notice role="status" hidden></div>
       ${appearanceMarkup()}
       <div data-settings-package role="tabpanel" aria-label="Package" hidden></div>
@@ -183,7 +186,8 @@
           <div class="settingsPasskeyList menuRowEditor" data-settings-passkey-list></div>
       </section>
       <section class="menuRow userMenuTokens" data-user-tokens aria-label="Personal access tokens"></section>
-      </div></div></div>`;
+      </div>`,
+    });
   }
 
   async function mount(root, options = {}) {
@@ -191,7 +195,10 @@
     // The identity header, the tab rail, the rows and the avatar editor are the
     // other Menus'.
     const { loadAsset } = window.PortalUIPrimitives;
-    await loadAsset("/static/portal_resident_menu.css").catch(() => {});
+    await Promise.all([
+      loadAsset("/static/portal_resident_menu.css").catch(() => {}),
+      loadAsset("/static/portal_detail_surface.js", {ready: () => PortalDetailSurface}),
+    ]);
     const avatarModule = loadAsset("/static/portal_avatar_editor.js", { ready: () => window.PortalAvatarEditor });
     root.classList.add("userMenu");
     root.innerHTML = panelMarkup();
@@ -738,7 +745,7 @@
     };
   }
 
-  window.PortalSettingsPanel = { mount };
+  const controller = { mount };
 
   async function initStandalone() {
     const host = document.querySelector("[data-portal-settings-host]");
@@ -757,4 +764,6 @@
   } else {
     initStandalone();
   }
+  return controller;
+})();
 })();

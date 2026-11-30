@@ -1,5 +1,6 @@
-(() => {
-  'use strict';
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
+
+export const LineageTemplateWorkshopDraft = (() => {
   const clone = value => JSON.parse(JSON.stringify(value));
   const lists = ['roles', 'components', 'wires', 'match'];
   const empty = () => ({roles:[],components:[],wires:[],match:[],function_block:true});
@@ -38,9 +39,9 @@
   }
   function append(body, incoming, position) {
     const source = clone(incoming);
-    const geometry=window.LineageTemplateGraph.placement(source);
+    const geometry=LineageTemplateGraph.placement(source);
     source.layout=geometry.layout;
-    const existing=Object.values(window.LineageTemplateGraph.placement(body).layout);
+    const existing=Object.values(LineageTemplateGraph.placement(body).layout);
     const incomingPoints=Object.values(geometry.layout);
     const anchor={...position};
     // Keep the composed topology intact while moving the entire insertion to
@@ -65,12 +66,12 @@
     for (const [previous] of renamed) {
       const row = lists.flatMap(list => source[list] || []).find(item => item.key === previous);
       row.key = `${prefix}${previous}`;
-      window.LineageTemplateGraph.renameKey(source, previous, row.key);
+      LineageTemplateGraph.renameKey(source, previous, row.key);
     }
     for (const [previous, key] of renamed) {
       const row = lists.flatMap(list => source[list] || []).find(item => item.key === `${prefix}${previous}`);
       row.key = key;
-      window.LineageTemplateGraph.renameKey(source, `${prefix}${previous}`, key);
+      LineageTemplateGraph.renameKey(source, `${prefix}${previous}`, key);
     }
     const layout = source.layout || {};
     const center = geometry.anchor;
@@ -80,7 +81,7 @@
       body[list] ||= [];
       (source[list] || []).forEach(row => {
         body[list].push(row);
-        if (list === 'wires' || window.LineageTemplateGraph.isWireKind(row.kind)) return;
+        if (list === 'wires' || LineageTemplateGraph.isWireKind(row.kind)) return;
         const origin = layout[row.key] || {x: 50 + (index % 3) * 18, y: 50 + Math.floor(index++ / 3) * 15};
         body.layout[row.key] = {x: anchor.x + origin.x - center.x, y: anchor.y + origin.y - center.y};
       });
@@ -108,5 +109,5 @@
     };
     return append(draft.body,renameParameters(source.body),position);
   }
-  window.LineageTemplateWorkshopDraft = Object.freeze({empty,history,targets, payload, append, appendTemplate});
+  return Object.freeze({empty,history,targets, payload, append, appendTemplate});
 })();

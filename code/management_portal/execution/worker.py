@@ -19,8 +19,8 @@ from .contracts import (
     ExecutionResult,
 )
 from .runtime import ExecutionCancelled, ExecutionRuntime, RuntimeContext
-from .scheduler import SchedulerClient
-from .provider_catalog import AGENT_PROVIDERS
+from .scheduler.service import SchedulerClient
+from .providers.catalog import AGENT_PROVIDERS
 from .recovery_checkpoint import checkpoint_resumable
 from .transport import (
     ExecutionClaimOwnershipLost,
@@ -31,7 +31,7 @@ from .transport import (
 
 from management_common.instance.manifest import instance_runtime_root
 from management_common import loaded_modules; from management_common.portal import network as portal_network; from management_common.process import runtime as process_runtime
-from management_portal.shared_state import atomic_replace_json
+from management_portal.runtime.shared_state import atomic_replace_json
 
 LOGGER = logging.getLogger(__name__)
 

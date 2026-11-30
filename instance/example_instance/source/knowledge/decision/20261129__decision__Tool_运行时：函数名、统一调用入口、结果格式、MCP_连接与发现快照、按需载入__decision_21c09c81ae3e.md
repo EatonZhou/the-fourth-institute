@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 12
+  number: 13
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T19:31:47Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: true
 links:
@@ -65,7 +65,7 @@ links:
 - **OpenCode。**每个 session 经 `POST /mcp` 注册 `local`（`command` 数组、`environment`）或 `remote`（`url`、`headers`，`oauth` 为假）条目，并在每个 prompt 的 `tools` 映射里放开 `<工具名>_*`；选有 MCP 的会话使用专属的原生注册主机，保留原账号与原生会话存储归属，避免同一工作目录中的并发会话替换或调用彼此的服务器。注册只在主机内存里，桥进程在会话关闭、退出和选择变化时断开自己注册过的服务器，主机重启后桥重新注册。同一个 Resident 同时选中的两个工具，名字不得互为 `<名字>_` 前缀（否则 `a_*` 会匹配 `a_b` 的工具），装配发现时只投影按名字排序靠前的一个，另一个写 `name_ambiguous` 观察记录。
 - **DSH。**每个 Portal DSH session 是一个独立进程，在启动时生成的 `cordis.patch.yml` 里为每个选中的服务器加一行 `@deepseek-ai/dsh-mcp-client`（`serverName`、`transport`、`command`/`args`/`env`/`cwd` 或 `url`/`headers`）；凭据值不写进这个文件：文件里的 `env` 与 `headers` 取值引用 DSH 进程的环境变量（`!!js process.env.<变量>`），变量由 Portal 在启动进程时放进它的环境；投影列表的摘要并入进程的环境摘要，变化时空闲进程重启。`startupTimeoutMs` 取 `min(配置, 60 秒)`，`failOnStartupError` 为假：Portal 启动 DSH 进程最多等 75 秒，MCP 初始连接不能把进程杀掉；超时之后服务器在后台继续连接。DSH 的 MCP 客户端没有逐工具白名单，按整个服务器选择。没有 MCP 投影时，进程的环境摘要与现在逐字相同，不会因发布而重启空闲进程。Portal 控制桥要求 DSH 启动器提供 `appReady.onReady`；就绪接口缺失或不可调用时，控制插件报告启动配置错误，桥保持未激活。启动器完成 profile 插件的初始连接、工具发现与启动检查并发出就绪信号后，控制桥才接收首轮。初始连接在 60 秒预算内成功时，首个模型请求可见已注册的原生工具；初始连接超时且 `failOnStartupError` 为假时，首轮只包含当时已注册的工具。
 - **Kimi 与 Antigravity 暂不投影。**Kimi 的会话创建接口不接受会话级 MCP，用户级 `mcp.json` 由账号下所有 Resident 共用；Antigravity 目前只确认能声明 HTTP，没有原生工具白名单，非受限会话对任何调用自动放行。对这两个后端，选中的第三方 MCP 工具在装配记录里写明 `provider_mcp_unsupported`，说明与使用方式仍照常送达；以后补上对应的投影适配即可，不影响其他后端。
-- Harness 能力集新增 `native_mcp`（`harness_capabilities.py`），Provider 声明里 Claude、Codex、OpenCode、DSH 具备；装配只对声明了它的后端投影。
+- Harness 能力集新增 `native_mcp`（`management_portal/execution/harness/capabilities.py`），Provider 声明里 Claude、Codex、OpenCode、DSH 具备；装配只对声明了它的后端投影。
 
 ### 每轮的工作与缓存
 

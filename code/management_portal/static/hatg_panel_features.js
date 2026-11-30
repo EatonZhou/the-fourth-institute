@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgPanelFeatures) return;
-
+export const PortalHatgPanelFeatures = (() => {
   const PROGRAM_ALIASES = Object.freeze({
     selectedCanvasObjectIds: "selectedObjectIds",
     canvasSelectionAnchorId: "selectionAnchorId",
@@ -196,5 +192,5 @@
     return Object.freeze({ program: createProgramController() });
   }
 
-  window.PortalHatgPanelFeatures = Object.freeze({ createFeatures, attachAliases });
+  return Object.freeze({ createFeatures, attachAliases });
 })();

@@ -29,7 +29,7 @@ CREATION_RECORD = 'runtime/creation.json'
 
 
 def wait_database(instance, timeout=60):
-    from management_portal.service_runtime import clean_environment
+    from management_common.service_launch_environment import clean_environment
     program = Path(instance.document['dependencies']['postgres']['bin']) / ('pg_isready.exe' if os.name == 'nt' else 'pg_isready')
     host = '127.0.0.1' if os.name == 'nt' else str(instance.directory('runtime') / 's')
     command = [str(program), '-h', host, '-p', str(instance.document['network']['postgres_port'])]
@@ -360,8 +360,8 @@ def stop_native_agents(instance):
     if not state.is_dir() or not any(state.iterdir()):
         return
     from management_common.code_environment import runtime_python
-    from management_portal.service_runtime import clean_environment
+    from management_common.service_launch_environment import clean_environment
     code = instance.code_root()
-    subprocess.run([str(runtime_python(code)), '-m', 'management_portal.native_agent_lifecycle'],
+    subprocess.run([str(runtime_python(code)), '-m', 'management_portal.web.views.native_agent_lifecycle'],
                    env=clean_environment(instance), cwd=code, check=True,
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)

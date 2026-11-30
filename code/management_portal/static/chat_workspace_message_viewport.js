@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessageViewport) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessageViewport ??= (() => {
   // One Workspace's message viewport: which scrolls are the reader's (the wheel,
   // scroll keys, a scrollbar drag, a touch), following the tail, and the reading
   // place kept while Workbench Panels lay out. It listens on the message list and
@@ -240,7 +239,7 @@
     });
   }
 
-  window.PortalChatWorkspaceMessageViewport = Object.freeze({
+  return Object.freeze({
     createMessageViewport, dependencies: DEPENDENCIES,
   });
 })();

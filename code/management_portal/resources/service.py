@@ -486,7 +486,7 @@ class ResourceService:
         registrant: str = "",
     ) -> str:
         """The Workspace registered at ``path``, registering it when new; ``registrant`` is the actor who asked (BindWorkspace)."""
-        from .workspace_store import get_workspace_store
+        from .workspace.store import get_workspace_store
         def allocate():
             from management_common.resource.lifecycle import current_lifecycle
             from .lifecycle_associations import project_root_owner

@@ -1,6 +1,10 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const LineageTemplatesShelf = window.LineageTemplatesShelf;
+
+window.PortalTemplateStore ??= (() => {
   'use strict';
-  if (window.PortalTemplateStore) return;
+
   const t = value => window.PortalI18n.t(value);
   const esc = value => window.PortalUIPrimitives.escapeHtml(String(value ?? ''));
   const execute = (name, args) => window.PortalInstructionClient.execute(name, args);
@@ -60,9 +64,9 @@
       if (closed) return;
       const query = search.value.toLocaleLowerCase();
       const matches=rows.filter(item => [item.title,item.description,item.publisher_title,item.publisher].join(' ').toLocaleLowerCase().includes(query));
-      const visible = matches.filter(item => !group || window.LineageTemplatesShelf.storeGroupFor(item) === group);
-      view.root.querySelectorAll('[data-store-group]').forEach(node=>{const key=node.dataset.storeGroup;node.textContent=`${t({'':'全部',duty:'职责',role:'角色',organization:'组织',task:'交办'}[key])} ${matches.filter(item=>!key || window.LineageTemplatesShelf.storeGroupFor(item)===key).length}`;});
-      grid.innerHTML = visible.map(item => `<article class="templateStoreCard ${selected===item.store_id?'is-selected':''}" data-store-id="${esc(item.store_id)}"><button type="button" class="templateStoreCardOpen" data-store-select="${esc(item.store_id)}" aria-pressed="${selected===item.store_id}">${window.LineageTemplatesShelf.thumbnail(item)}<strong>${esc(item.title)}</strong><small>${esc(meta(item))}</small></button>${button(item)}</article>`).join('');
+      const visible = matches.filter(item => !group || LineageTemplatesShelf.storeGroupFor(item) === group);
+      view.root.querySelectorAll('[data-store-group]').forEach(node=>{const key=node.dataset.storeGroup;node.textContent=`${t({'':'全部',duty:'职责',role:'角色',organization:'组织',task:'交办'}[key])} ${matches.filter(item=>!key || LineageTemplatesShelf.storeGroupFor(item)===key).length}`;});
+      grid.innerHTML = visible.map(item => `<article class="templateStoreCard ${selected===item.store_id?'is-selected':''}" data-store-id="${esc(item.store_id)}"><button type="button" class="templateStoreCardOpen" data-store-select="${esc(item.store_id)}" aria-pressed="${selected===item.store_id}">${LineageTemplatesShelf.thumbnail(item)}<strong>${esc(item.title)}</strong><small>${esc(meta(item))}</small></button>${button(item)}</article>`).join('');
       status.textContent = visible.length ? '' : t(query ? '没有匹配的模板' : group ? '此分组暂无模板' : '暂无上架模板');
       const item = rows.find(row => row.store_id === selected);
       details.hidden = !item; view.root.classList.toggle('has-detail', !!item);
@@ -95,5 +99,6 @@
     void load().catch(error => { status.textContent = window.PortalI18n.message(error.message || error); });
     return view;
   }
-  window.PortalTemplateStore = Object.freeze({open,publish,updateTemplate,installItem});
+  return Object.freeze({open,publish,updateTemplate,installItem});
+})();
 })();

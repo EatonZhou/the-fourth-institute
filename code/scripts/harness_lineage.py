@@ -16,11 +16,11 @@ import time
 import traceback
 
 EVOLUTION_SOURCES = (
-    "management_portal/execution/harness_evolution.py",
-    "management_portal/execution/harness_evolution_evaluation.py",
-    "management_portal/execution/harness_evolution_offline.py",
-    "management_portal/execution/harness_evolution_runner.py",
-    "management_portal/execution/harness_policy_table.py",
+    'management_portal/execution/harness/evolution.py',
+    'management_portal/execution/harness/evolution_evaluation.py',
+    'management_portal/execution/harness/evolution_offline.py',
+    'management_portal/execution/harness/evolution_runner.py',
+    'management_portal/execution/harness/policy_table.py',
 )
 BATCH_SCHEMA = "tfi.harness-review-batch.v1"
 RESULT_SCHEMA = "tfi.harness-review-results.v1"
@@ -122,7 +122,7 @@ def batch_path(state_dir: Path, batch_id: str) -> Path:
 
 
 def sample_review(batch_id: str, options: dict, *, state_dir: Path | None = None) -> dict:
-    from management_portal.execution.harness_evolution_evaluation import sample_for_review
+    from management_portal.execution.harness.evolution_evaluation import sample_for_review
 
     limits = {"hours": (24, 168), "per_arm": (4, 24), "limit": (24, 100)}
     if set(options) - limits.keys():
@@ -177,8 +177,8 @@ def validated_reviews(batch: dict, results: dict) -> list[dict]:
 
 
 def record_batch(batch_id: str, *, state_dir: Path | None = None) -> dict:
-    from management_portal.execution.harness_effectiveness import HarnessEffectivenessStore
-    from management_portal.execution.harness_evolution_evaluation import record_review
+    from management_portal.execution.harness.effectiveness import HarnessEffectivenessStore
+    from management_portal.execution.harness.evolution_evaluation import record_review
 
     root = batch_path(state_dir if state_dir is not None else _deployment_path("harness_state_dir"), batch_id)
     with locked(root / "batch.lock"):
@@ -209,8 +209,8 @@ def record_batch(batch_id: str, *, state_dir: Path | None = None) -> dict:
 
 
 def maintain(operation: str, *, state_dir: Path | None = None) -> dict:
-    from management_portal.execution.harness_evolution_offline import collect_turn_calls
-    from management_portal.execution.harness_evolution_runner import run_daily
+    from management_portal.execution.harness.evolution_offline import collect_turn_calls
+    from management_portal.execution.harness.evolution_runner import run_daily
 
     if state_dir is None:
         state_dir = _deployment_path("harness_state_dir")

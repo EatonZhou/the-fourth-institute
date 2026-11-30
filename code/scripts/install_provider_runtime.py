@@ -12,7 +12,7 @@ def main() -> int:
     provider = arguments.get("provider")
     if set(arguments) != {"provider"} or not isinstance(provider, str) or not provider.strip():
         raise ValueError("参数须包含 Provider 标识 provider")
-    from management_portal.execution.provider_updates import prepare_runtime
+    from management_portal.execution.providers.updates import prepare_runtime
 
     preparation = prepare_runtime(provider, background=False)
     set_output({"preparation": preparation})

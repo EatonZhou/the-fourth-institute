@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 15
+  number: 16
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T06:34:45Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/shared_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_graph_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/graph_state.py
   related:
   - decision_898b8911a2ff
   - decision_4adcc1ff2f2c

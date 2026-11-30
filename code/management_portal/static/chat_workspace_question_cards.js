@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceQuestionCards) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceQuestionCards ??= (() => {
   // The questions a Resident asks in the Chat: asynchronous question groups
   // and their answers saved per conversation, native approval and MCP cards,
   // and the plan and changes card of a turn.
@@ -808,7 +807,7 @@
     });
   }
 
-  window.PortalChatWorkspaceQuestionCards = Object.freeze({
+  return Object.freeze({
     createQuestionCards, dependencies: DEPENDENCIES,
   });
 })();

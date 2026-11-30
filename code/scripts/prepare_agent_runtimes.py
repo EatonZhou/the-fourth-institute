@@ -8,8 +8,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from management_portal.execution.provider_catalog import AGENT_PROVIDERS
-from management_portal.execution.provider_updates import DshRuntime, _link
+from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+from management_portal.execution.providers.updates import DshRuntime, _link
 
 
 def npm_executable() -> str:

@@ -289,7 +289,7 @@ def exercise(exe, root, included, evidence):
         change_request = {'since': 0, 'files': [str(marker)], 'paths': [str(marker)]}
         changed = subprocess.run(
             [str(root / 'dependencies/python/python.exe'), '-I',
-             str(root / 'code/management_portal/resource_source_changes.py')],
+             str(root / 'code/management_portal/resources/resource_source_changes.py')],
             input=json.dumps(change_request, ensure_ascii=False).encode('utf-8'),
             capture_output=True, timeout=30, check=True,
         )

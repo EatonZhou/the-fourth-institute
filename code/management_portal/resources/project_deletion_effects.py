@@ -20,7 +20,7 @@ def status_for_actor(project_id, actor):
     must not require permission on an object that no longer exists, nor expose
     another actor's audit or mistake a reused Project name for the old object.
     """
-    from management_portal import project_registry
+    from management_portal.resources import project_registry
 
     registry = get_registry_store()
     entry = registry.get(COLLECTION, project_id)
@@ -35,7 +35,7 @@ def status_for_actor(project_id, actor):
 
 def registration_release_complete(project_id):
     """Confirm the current Project owner has neither the identity nor unfinished deletion effects."""
-    from management_portal import project_registry
+    from management_portal.resources import project_registry
 
     registry = get_registry_store()
     with exclusive(project_id):
@@ -52,7 +52,7 @@ def _permissions(entry):
 
 
 def _avatar(entry):
-    from management_portal.avatar_store import scope_avatar_store, scope_subject
+    from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
     scope_avatar_store().delete(scope_subject('project', entry['project_id']))
 
 
@@ -65,14 +65,14 @@ def _index(entry):
 
 
 def _effects():
-    from management_portal import portal_features
+    from management_common.feature_contributions import contributions
     effects = [
         *[('relation:' + feature, lambda entry, relate=relate: relate(entry['project_id']))
-          for feature, relate in portal_features.contributions('project.relations')],
+          for feature, relate in contributions('project.relations')],
         ('permissions', _permissions), ('avatar', _avatar),
     ]
     claimed = {name for name, _apply in effects} | {'index'}
-    for feature, callbacks in portal_features.contributions('project.deletion_effects'):
+    for feature, callbacks in contributions('project.deletion_effects'):
         for cursor, apply in callbacks.items():
             if not isinstance(cursor, str) or not cursor or cursor in claimed:
                 raise ValueError(f'Duplicate or invalid Project deletion cursor from {feature}: {cursor}')

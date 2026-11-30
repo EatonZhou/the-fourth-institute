@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceInputs) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceInputs ??= (() => {
   // Inputs kept beside the conversation: the queue of sent inputs waiting for the
   // Resident, the Arrow-key history of what this person typed, and the drafts
   // saved per conversation.
@@ -470,7 +469,7 @@
     });
   }
 
-  window.PortalChatWorkspaceInputs = Object.freeze({
+  return Object.freeze({
     createInputs, dependencies: DEPENDENCIES, workspaceQueueActionId, normalizeWorkspaceQueue,
     bindWorkspaceQueue,
   });

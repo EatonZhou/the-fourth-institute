@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 64
+  number: 65
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-11-29T23:03:18Z"
+  updated_at: "2026-11-30T04:31:38Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/template.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_templates.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_template_graph.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/template_store.js

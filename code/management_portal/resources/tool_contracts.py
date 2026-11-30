@@ -1,5 +1,5 @@
 """Tool mutation contracts and complete-record validation."""
-from management_portal.tool_mounts import validate_mount, valid_tool_name
+from management_portal.tools.tool_mounts import validate_mount, valid_tool_name
 from .errors import ResourceOperationError
 
 MAX_TOOL_TEXT_BYTES = 256 * 1024

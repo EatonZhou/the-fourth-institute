@@ -4,40 +4,40 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 69
+  number: 70
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:12:01Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/directory_registrations.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/article_workspace_registration.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/directory/registrations.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/static/article_workspace_registration.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resource_registration_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_auto_registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/article.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_articles.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_files.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_settings.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_semantic_index.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_build.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_synctex.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_git.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/registry_sync.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_texlab_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/article_workspace.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/article_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/repo_workspace_scoped_git.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_article_identity_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_auto_registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/http.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/files.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/registration.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/semantic_index.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/build.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/synctex.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/git.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/registry_sync.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/texlab_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/templates/article_workspace.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/static/article_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/git/scoped_git.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/article/test_article_identity_backend.py
   related:
   - decision_4aa13bc21e8e
   - decision_ad3e21094f14
@@ -253,7 +253,7 @@ TexLab 由 Article 后端持有并通过共享进程运行器管理整个原生�
 
 | 组件 | 位置 | 职责 | 出错后 |
 | --- | --- | --- | --- |
-| Article 工作区页面 | `management_portal/article_workspace.html`、`static/article_workspace.js` | 组合工作台、文章会话及领域服务，通过面板公开接口连接导航、编辑、编译和聊天 | 操作失败保留当前文稿及反馈 |
+| Article 工作区页面 | `management_portal/features/article/templates/article_workspace.html`、`static/article_workspace.js` | 组合工作台、文章会话及领域服务，通过面板公开接口连接导航、编辑、编译和聊天 | 操作失败保留当前文稿及反馈 |
 | Article 工具面板 | `static/article_workspace_tools.js` | 登记 `article-files`、`article-favorites`、`article-search`、`article-git`、`article-chat`、`article-settings`、`article-library` 单实例 Panel Package；持有工具根节点与激活/显隐/销毁生命周期，使用注入的 Article 会话服务；`article_workspace_layout.js` 负责组合、图标聚焦及旧布局迁移 | 激活失败保留工具内容并提示；拖动不销毁实例 |
 | Article 源码面板 | `static/article_workspace_monaco.js` | `article-editor` Panel Package 持有模板生成的 DOM、编辑器实例、事件、尺寸监听和视图状态，公开编辑与保存接口；移动和隐藏保持实例，销毁释放监听与模型 | 初始化失败沿用文本编辑器；冲突比较取消保留草稿 |
 | Article 文档 | `static/article_workspace_documents.js` | 每份文档持有唯一草稿、保存基线及 revision，统一所有保存入口；页面与 DocumentSession 不再复制维护草稿 | 保存失败保留草稿；在途新输入不被保存响应覆盖 |
@@ -265,7 +265,7 @@ TexLab 由 Article 后端持有并通过共享进程运行器管理整个原生�
 | TexLab 管理 | `article_texlab_backend.py` | 按资源生命周期与 Article 复用语言服务；普通编辑器独立由 Web 生命周期持有，同步编辑内容与诊断 | 开放生命周期内可重建退出或源码根变化的服务；关闭后等待当前请求、禁止重启并回收进程树，失败保留所有权重试 |
 | 自动登记 | `resource_auto_registration.py` | 按 decision_36f46b395d8e 发现稿件并调用正式登记 | 跳过忽略列表中的路径 |
 | 源码评论 | `article_comments.py`、`static/article_workspace_comments.js` | 共享讨论串、源码选区定位、回复与解决状态 | 事务保存；冲突保留草稿，无法定位时保留原始引用 |
-| HTTP 接口 | `http_articles.py` | 校验 Article ID 与角色，调用后端，统一错误码 | — |
+| HTTP 接口 | `management_portal/features/article/http.py` | 校验 Article ID 与角色，调用后端，统一错误码 | — |
 
 ```text
 article_* ─→ Article 登记确定源码根 ─→ 文件树与编辑内容 ─→ 保存到源码

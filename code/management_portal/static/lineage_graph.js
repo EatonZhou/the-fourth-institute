@@ -1,50 +1,28 @@
-(function () {
-  "use strict";
+import { d3, graphGeometry } from "/static/portal_graph_vendor.mjs";
+import { PortalHatgGraphCamera } from "/static/lineage_graph_camera.js";
+import { PortalHatgGraphCanvasEvents } from "/static/lineage_graph_canvas_events.js";
+import { PortalHatgGraphCards } from "/static/lineage_graph_cards.js";
+import { PortalHatgGraphDrag } from "/static/lineage_graph_drag.js";
+import { PortalHatgGraphEdgeRoutes } from "/static/lineage_graph_edge_routes.js";
+import { PortalHatgGraphEdges } from "/static/lineage_graph_edges.js";
+import { PortalHatgGraphElementIndex } from "/static/lineage_graph_element_index.js";
+import { PortalHatgGraphFunctionBlocks } from "/static/lineage_graph_function_blocks.js";
+import { PortalHatgGraphHover } from "/static/lineage_graph_hover.js";
+import { PortalHatgGraphLayout } from "/static/lineage_graph_layout.js";
+import { PortalHatgGraphMinimap } from "/static/lineage_graph_minimap.js";
+import { PortalHatgGraphNodes } from "/static/lineage_graph_nodes.js";
+import { PortalHatgGraphPorts } from "/static/lineage_graph_ports.js";
+import { PortalHatgGraphQuickFork } from "/static/lineage_graph_quick_fork.js";
+import { PortalHatgGraphRender } from "/static/lineage_graph_render.js";
+import { PortalHatgGraphSelection } from "/static/lineage_graph_selection.js";
+import { PortalHatgGraphViewport } from "/static/lineage_graph_viewport.js";
+import { PortalHatgGraphWiring } from "/static/lineage_graph_wiring.js";
 
-  // createGraph draws a Lineage graph with D3. Its parts live in module
-  // scripts that load before this one; graphPart(name) returns what a script
-  // registers:
-  //   lineage_graph_layout.js  automatic layouts and the default world size
-  //   lineage_graph_viewport.js  the viewport's size and insets, the world it
-  //     shows and screen to world conversion
-  //   lineage_graph_nodes.js  a node's kind, status, content, position and
-  //     measured size
-  //   lineage_graph_element_index.js  the rendered elements of each node and
-  //     edge, indexed after every render
-  //   lineage_graph_ports.js  program ports, their positions and the wire draft
-  //   lineage_graph_hover.js  showing a node's ports and chrome while it is
-  //     hovered, focused or selected
-  //   lineage_graph_edge_routes.js  edge geometry: routes, detours, parallel
-  //     lanes and label positions
-  //   lineage_graph_edges.js  drawing edges and their labels
-  //   lineage_graph_minimap.js  the minimap and navigating from it
-  //   lineage_graph_function_blocks.js  Function Block boundaries and object
-  //     separation
-  //   lineage_graph_camera.js  zoom, semantic zoom, fitting, centering,
-  //     focusing, saved views and following the viewport's size
-  //   lineage_graph_selection.js  selection presentation and box selection
-  //   lineage_graph_wiring.js  dragging a wire out of an output port
-  //   lineage_graph_quick_fork.js  a Resident's quick Fork button, menu and
-  //     candidate-fork drag
-  //   lineage_graph_drag.js  dragging node cards
-  //   lineage_graph_cards.js  node cards and the chrome around them
-  //   lineage_graph_canvas_events.js  the canvas's click, keyboard, hover and
-  //     palette drop events
-  //   lineage_graph_render.js  structural renders, runtime patches and
-  //     geometry refreshes
-  // This script resolves the graph's elements and layers, holds the render
-  // state the parts share, creates the parts in that order and owns teardown;
-  // a part that calls a function of a part created after it gets an arrow
-  // forwarding the call.
-  function graphPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
-
-  const graphGeometry = window.PortalGraphGeometry;
+export const PortalHatgGraph = (() => {
+  // The graph owns the render state and creates the consumers of that state.
+  // A part that calls a later-created part gets a function forwarding the call.
   if (!graphGeometry) throw new Error("Portal graph geometry must load before LineageGraph");
-  const layout = graphPart("PortalHatgGraphLayout");
+  const layout = PortalHatgGraphLayout;
 
   const DEFAULT_SCALE_EXTENT = [0.35, 3.2];
 
@@ -64,7 +42,6 @@
   }
 
   function createGraph(options = {}) {
-    const d3 = window.d3;
     if (!d3?.zoom || !d3?.drag || !d3?.select) throw new Error("HATG requires D3 zoom, drag and selection");
 
     const root = element(options.root);
@@ -164,14 +141,14 @@
 
     const {
       currentViewportInsets, currentViewportSize, screenToWorld, transformForCenter, viewCenter, visibleWorldBounds,
-    } = graphPart("PortalHatgGraphViewport").createViewport({
+    } = PortalHatgGraphViewport.createViewport({
       d3, graphGeometry, minimap, number, options, root, scaleExtent, state, worldSize,
     });
 
     const {
       getNodeSizes, getPlacementGeometry, isActiveStatus, isWorkspaceNode, nodeContent, nodeContextHeat,
       nodeHalfExtents, nodeHasQuickFork, nodePosition, nodeStatus, primitiveNodeKind, refreshNodeExtentCache,
-    } = graphPart("PortalHatgGraphNodes").createNodes({
+    } = PortalHatgGraphNodes.createNodes({
       invalidateEdgeGeometry: (...args) => invalidateEdgeGeometry(...args), layers, nodeLayer, number, options,
       state, worldSize,
     });
@@ -180,12 +157,12 @@
       edgeIdsForSelection, edgeLabelElement, edgePathElement, edgeSelectionId, hasNodeElement, incidentEdgeIds,
       minimapEdgeElement, minimapNodeElement,
       nodeElement, ownerChromeElements, portElements, positionedElements, refreshInteractionIndexes,
-    } = graphPart("PortalHatgGraphElementIndex").createElementIndex({ layers, minimapLayers, state });
+    } = PortalHatgGraphElementIndex.createElementIndex({ layers, minimapLayers, state });
 
     const {
       connectToItem, normalizeWireDraft, portCompatibility, portIdentity, portPosition, portsForNode, renderPorts,
       resetPortCache, updatePortGeometry,
-    } = graphPart("PortalHatgGraphPorts").createPorts({
+    } = PortalHatgGraphPorts.createPorts({
       clamp, isWorkspaceNode, layers, nodeHalfExtents, nodeHasQuickFork, nodePosition, options, portElements,
       primitiveNodeKind, root, state, worldSize,
     });
@@ -193,26 +170,26 @@
     const {
       concealFocusedPorts, concealHoveredPorts, destroyHover, revealFocusedPorts, revealHoveredPorts,
       syncPortOwnerVisibility,
-    } = graphPart("PortalHatgGraphHover").createHover({ ownerChromeElements, portElements, root, state });
+    } = PortalHatgGraphHover.createHover({ ownerChromeElements, portElements, root, state });
 
     const {
       computeEdgeGeometry, edgeGeometry, endpointById, forgetEdgeGeometry, invalidateEdgeGeometry, isProgramWire,
       parallelEdgeLane, refreshParallelEdgeLanes, rememberEdgeGeometry, resolveEdgeLabelCollisions, validEdges,
-    } = graphPart("PortalHatgGraphEdgeRoutes").createEdgeRoutes({
+    } = PortalHatgGraphEdgeRoutes.createEdgeRoutes({
       clamp, edgeLabelElement, graphGeometry, nodeHalfExtents, nodePosition, number, portPosition, portsForNode,
       state, worldSize, routeEdge: options.routeEdge,
     });
 
     const {
       edgeIsActive, edgeIsSelected, renderEdges, renderLabels, renderEdgeLabelLeaders, removeEdgeLabelLeader,
-    } = graphPart("PortalHatgGraphEdges").createEdges({
+    } = PortalHatgGraphEdges.createEdges({
       connectToItem, edgeGeometry, edgeSelectionId, endpointById, isActiveStatus, isProgramWire, layers, nodeStatus, options,
       parallelEdgeLane, state,
     });
 
     const {
       destroyMinimap, renderMinimap, updateDraggedMinimapGeometry, updateMinimapGeometry, updateMinimapViewport,
-    } = graphPart("PortalHatgGraphMinimap").createMinimap({
+    } = PortalHatgGraphMinimap.createMinimap({
       centerAt: (...args) => centerAt(...args), clamp, currentViewportInsets, d3, isProgramWire, minimap,
       minimapEdgeElement, minimapLayers, minimapNodeElement, minimapSelection, nodeContextHeat, nodePosition,
       number, options, primitiveNodeKind, state, visibleWorldBounds,
@@ -220,7 +197,7 @@
 
     const {
       functionBlockBoundaryBounds, getObjectSeparation, renderFunctionBlockBoundaries,
-    } = graphPart("PortalHatgGraphFunctionBlocks").createFunctionBlocks({
+    } = PortalHatgGraphFunctionBlocks.createFunctionBlocks({
       d3, layers, nodeHalfExtents, nodePosition, options, portPosition, portsForNode, refreshNodeExtentCache,
       state, worldSize,
     });
@@ -229,7 +206,7 @@
       applyTransformImmediately, center, centerAt, destroyCamera, ensureNodeVisible, fit, fitUnsavedContext,
       focusNode, getNavigationSequence, noteNavigation, persistTransform, reset, setContext, setTransform,
       startCamera, zoomBy,
-    } = graphPart("PortalHatgGraphCamera").createCamera({
+    } = PortalHatgGraphCamera.createCamera({
       animationDuration, clamp, closeQuickForkMenu: (...args) => closeQuickForkMenu(...args),
       currentViewportInsets, currentViewportSize, d3, element, functionBlockBoundaryBounds, invalidateEdgeGeometry,
       layers, nodeHalfExtents, nodePosition, number, options,
@@ -241,24 +218,24 @@
 
     const {
       backgroundClickSuppressed, destroySelection, patchSelection,
-    } = graphPart("PortalHatgGraphSelection").createSelection({
+    } = PortalHatgGraphSelection.createSelection({
       clamp, edgeIdsForSelection, edgeIsActive, edgeIsSelected, edgeLabelElement, edgePathElement,
       graphGeometry, hasNodeElement, incidentEdgeIds, minimapNodeElement, nodeElement, nodeHalfExtents,
       nodePosition, options, ownerChromeElements, root, screenToWorld, state, syncPortOwnerVisibility,
     });
 
-    const { cancelWireGesture, destroyWiring } = graphPart("PortalHatgGraphWiring").createWiring({
+    const { cancelWireGesture, destroyWiring } = PortalHatgGraphWiring.createWiring({
       connectToItem, options, portCompatibility, portIdentity, root, state,
     });
 
     const {
       candidateForkTargetId, closeQuickForkMenu, destroyQuickFork, renderQuickForkButtons, repositionQuickForkMenu,
       syncQuickForkMenu,
-    } = graphPart("PortalHatgGraphQuickFork").createQuickFork({
+    } = PortalHatgGraphQuickFork.createQuickFork({
       animationDuration, layers, nodeHasQuickFork, nodePosition, options, root, state,
     });
 
-    const { nodeDrag, stopDragAutoPan } = graphPart("PortalHatgGraphDrag").createDrag({
+    const { nodeDrag, stopDragAutoPan } = PortalHatgGraphDrag.createDrag({
       applyTransformImmediately, cancelPendingNodeClick: (...args) => cancelPendingNodeClick(...args), clamp,
       computeEdgeGeometry, d3, edgeGeometry, edgeLabelElement, edgePathElement, forgetEdgeGeometry,
       incidentEdgeIds, layers, nodeElement, nodePosition, number, options, persistTransform, portElements,
@@ -269,7 +246,7 @@
 
     const {
       renderNodeHoverActions, renderNodeOpenMenus, renderNodes, resolveNodeOpenMenu, syncNodeHoverActionOffsets,
-    } = graphPart("PortalHatgGraphCards").createCards({
+    } = PortalHatgGraphCards.createCards({
       animationDuration, candidateForkTargetId, concealFocusedPorts, concealHoveredPorts, isActiveStatus,
       isWorkspaceNode, layers, nodeContent, nodeContextHeat, nodeDrag, nodeHalfExtents, nodePosition, nodeStatus,
       options, primitiveNodeKind, renderQuickForkButtons, revealFocusedPorts, revealHoveredPorts, state,
@@ -278,14 +255,14 @@
 
     const {
       cancelPendingNodeClick, destroyCanvasEvents,
-    } = graphPart("PortalHatgGraphCanvasEvents").createCanvasEvents({
+    } = PortalHatgGraphCanvasEvents.createCanvasEvents({
       backgroundClickSuppressed, cancelWireGesture, concealFocusedPorts, concealHoveredPorts, connectToItem, fit,
       isWorkspaceNode, nodeDoubleClickDelay, nodeElement, nodeLayer, noteNavigation, options, portCompatibility,
       portElements, reset, resolveNodeOpenMenu, revealFocusedPorts, revealHoveredPorts, root, screenToWorld, state,
       zoomBy,
     });
 
-    const { patchRuntimePresentation, render, updateGeometry } = graphPart("PortalHatgGraphRender").createRender({
+    const { patchRuntimePresentation, render, updateGeometry } = PortalHatgGraphRender.createRender({
       edgeGeometry, fitUnsavedContext, hasNodeElement, invalidateEdgeGeometry, isActiveStatus, isWorkspaceNode,
       layers, minimapNodeElement, nodeContent, nodeContextHeat, nodeElement, nodePosition, nodeStatus,
       normalizeWireDraft, portIdentity, portsForNode, primitiveNodeKind, refreshInteractionIndexes,
@@ -335,7 +312,7 @@
     };
   }
 
-  window.PortalHatgGraph = Object.freeze({
+  return Object.freeze({
     schema: "portal.hatg.graph.v1",
     computeBranchAwareLayout: layout.computeBranchAwareLayout,
     computeWorkspaceGraphLayout: layout.computeWorkspaceGraphLayout,

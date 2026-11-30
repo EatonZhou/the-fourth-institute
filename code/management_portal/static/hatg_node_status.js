@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgNodeStatus) return;
-
+export const PortalHatgNodeStatus = (() => {
   // What a canvas card shows about the work behind it, and the controls on the card:
   // an Event or Effect's on/off switch and listening state, the manual trigger or
   // reset, a Resident's work phase, intake and Stop action, its message count and
@@ -340,7 +336,7 @@
     });
   }
 
-  window.PortalHatgNodeStatus = Object.freeze({
+  return Object.freeze({
     createNodeStatus, dependencies: DEPENDENCIES,
   });
 })();

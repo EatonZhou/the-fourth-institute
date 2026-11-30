@@ -354,7 +354,7 @@ class Creation:
 
     def _check_identity(self, connection):
         """Normal creation never reuses a deleted identity."""
-        from .directory_registrations import is_deleted
+        from .directory.registrations import is_deleted
         from .registry_store import get_registry_store
         deleted = is_deleted(self.resource_id, connection=connection)
         registry = get_registry_store()
@@ -425,7 +425,7 @@ class Creation:
     @contextmanager
     def prepare(self, artifacts):
         """Persist intent before any filesystem effect; artifacts are (path, kind)."""
-        from .directory_registrations import assert_empty_location
+        from .directory.registrations import assert_empty_location
         self.scope_id = current_lifecycle()
         self.lifecycle = LifecycleStore() if self.scope_id else None
         lease = self.lifecycle.owner_lease(self.scope_id) if self.lifecycle else nullcontext()
@@ -519,7 +519,7 @@ class Creation:
         actual = _workspace_dependency_document(ids)['workspace_ids']
         if not set(actual) <= set(declaration['workspace_ids']):
             raise ValueError('Creation bindings exceed declared Workspace dependencies')
-        from .directory_registrations import is_deleted
+        from .directory.registrations import is_deleted
         if any(is_deleted(identity, connection=connection) for identity in declaration['workspace_ids']):
             raise ValueError('Creation Workspace dependency was retired')
 
@@ -528,7 +528,7 @@ class Creation:
             self.lifecycle.assert_open(self.scope_id, connection=connection)
         parent_id = self.payload.get('parent_id')
         if parent_id:
-            from .directory_registrations import is_deleted
+            from .directory.registrations import is_deleted
             if is_deleted(parent_id, connection=connection):
                 raise KeyError('Creation parent was deleted: ' + parent_id)
 
@@ -620,7 +620,7 @@ class Creation:
         releases those claims in that same transaction.
         """
         from management_common.directory import dependencies as deps
-        from .directory_identity_lifecycle import _initial_registration
+        from .directory.identity_lifecycle import _initial_registration
         if not connection.in_transaction:
             raise RuntimeError('Identity registration requires an owner transaction')
         deps.require_ready(connection)
@@ -751,7 +751,7 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
             f'SELECT operation_id,resource_id,payload,aborted FROM {table} WHERE ' + ' AND '.join(filters),
             tuple(values)).fetchall()
         if deleted_only:
-            from .directory_registrations import is_deleted
+            from .directory.registrations import is_deleted
             rows = [row for row in rows if row['aborted'] or is_deleted(row['resource_id'], connection=conn)
                     or (row['payload'].get('parent_id')
                         and is_deleted(row['payload']['parent_id'], connection=conn))]

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 102
+  number: 105
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-11-28T19:17:51Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -39,9 +39,9 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/permission.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/system_workflows.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/personal_ama.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_permission_engine.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_permission_system_switch.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_permission_schemes.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_engine.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_system_switch.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_schemes.py
   related:
   - thinking_3cbdd375ebf8
   - decision_600ae27b0538
@@ -188,7 +188,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 
 ## 4. 权限与领域功能的划分
 
-设备命令不设固定领域能力：`RunDeviceCommand` 与其他指令一样按方案判定，默认方案以“使用设备”分类和一条 Resident 表规则让所有 Resident 使用所有设备，deny 可以收回（decision_600ae27b0538、decision_d397f2d99f89）。
+设备命令不设固定领域能力：`RunDeviceCommand` 在指令入口按方案判定一次，Resident 直接 ssh 时由 `AuthorizeSshHost` 按同一要求静默判定；默认方案以“使用设备”分类和一条全员表规则放行，deny 可以收回（decision_600ae27b0538、decision_d397f2d99f89）。
 
 **方案表达的授权由 PAR 引擎判定。** 引擎拿到权限树和权限表后作答；业务代码和指令处理器不另写与方案竞争的授权。权限端口保留第 3.1 节明定的管理员保底，本节的领域规则也继续有效。A 树、R 树上的节点名（如“免检”“共享”）对代码没有语义，只是集合节点：一条指令落在“免检”下，所有人都能调用，完全因为表里有 (P 根, 免检, R 根) permit。
 

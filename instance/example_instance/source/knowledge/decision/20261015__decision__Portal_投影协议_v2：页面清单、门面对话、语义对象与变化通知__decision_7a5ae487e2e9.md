@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 22
+  number: 23
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-11-28T19:17:52Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench_projections/sdk.md
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/sdk.md
   related:
   - decision_f67ae5e70793
   - decision_4348ed990621
@@ -37,7 +37,7 @@ links:
 
 投影协议把这种对应关系封装成标准接口。任何满足协议的界面都能与 Portal 连接，包括 Portal 内生成的页面，以及以后由外部开发的 Workbench。本篇规定 v2 协议的分层、页面清单、对话区、语义对象、动作和变化通知，以及投影界面模板的统一基座与可自由配置的部分。
 
-v1 的规则保持有效并作为 v2 的基础，见 decision_f67ae5e70793 与 `management_portal/workbench_projections/sdk.md`：页面绑定普通 Lineage，调用者始终是当前登录用户，改变状态的指令由宿主确认，AI 结果按输入消息 ID 和输入状态追踪，产物按领域对象查询。v1 的单页面工作台视为“只有一个功能区、没有对话区”的 v2 页面，继续运行。
+v1 的规则保持有效并作为 v2 的基础，见 decision_f67ae5e70793 与 `management_portal/workbench/sdk.md`：页面绑定普通 Lineage，调用者始终是当前登录用户，改变状态的指令由宿主确认，AI 结果按输入消息 ID 和输入状态追踪，产物按领域对象查询。v1 的单页面工作台视为“只有一个功能区、没有对话区”的 v2 页面，继续运行。
 
 WALL 的领域身份与动作由 decision_06defc47e960 维护；它与 Test 的页面组合入口见 decision_13e1a748cf04。
 

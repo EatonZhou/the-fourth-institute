@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 42
+  number: 43
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T07:14:52Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -27,7 +27,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_layout.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_lineage.py
   related:
   - decision_0820081083f5
   - decision_71aa039e3211
@@ -156,7 +156,7 @@ HATG 面板的运行时 `hatg_panel.js` 创建下面的模块并把它们接在�
 - **创建顺序与延迟调用。** 模块按上表的顺序创建，后创建的模块直接收到先创建模块的函数。先创建的模块要调用后创建模块的函数时，收到一个包装函数，调用时才去找真正的目标。运行时把这些包装放在工厂参数的末尾，并用注释 `… is created after this part.` 标出被等待的模块；例如 Lineage 状态模块通过包装调用检查器的 `renderProgramInspector`，画布视图通过包装调用 Resident 运行状态模块的 `stopLineageNode`。
 - **不依赖运行时的函数放在模块顶层。** 这类函数随登记对象一起导出，运行时和测试直接调用。例如 `PortalHatgToolbar.observeNavigationHeight(viewport, toolbar)` 测量工具栏高度，在下一帧写入视口的 `--hatg-navigation-height`，使画布从工具栏下方开始；它返回停止测量的函数，运行时在挂载时调用它，在销毁或加载失败时停止。
 - **模块状态由模块持有。** 只属于一个模块的状态放在模块内部，例如 Fork 弹窗的请求序号和子图迁移的进行状态。运行时通过模块提供的函数读写这些状态，例如 `subgraphMoveBusy()` 和 `resetBranchModalState()`。
-- **测试加载真实模块。** 测试经 `tests/cases/javascript/hatg_modules.cjs` 加载模块脚本。测一个模块时，`createHatgModule` 创建它，只替换清单中的依赖，未替换的依赖一旦被使用就报错。测跨模块的流程时，`startHatgRuntime` 启动真实运行时：执行全部模块脚本和运行时，记录每个模块收到的依赖与返回的函数，测试用 `get(name)` 按名字取用任一模块或运行时中的函数。需要替换某个函数时（通常是绘制、提示或网络边界），`overrideHatgFunctions` 改写该函数所在文件中的声明，所有调用方因此都会用到替换后的函数。测浏览器布局时，Playwright 用例加载真实模板、样式和模块脚本，再调用模块函数；`hatg_mount_layout.cjs` 在 JSDOM 中用真实模板挂载整个运行时，由测试驱动 ResizeObserver 回调和动画帧，检查挂载与销毁的流程。测试不按字符串截取运行时源码来执行。
+- **测试加载真实模块。** 测试经 `tests/core/javascript/hatg_modules.cjs` 加载模块脚本。测一个模块时，`createHatgModule` 创建它，只替换清单中的依赖，未替换的依赖一旦被使用就报错。测跨模块的流程时，`startHatgRuntime` 启动真实运行时：执行全部模块脚本和运行时，记录每个模块收到的依赖与返回的函数，测试用 `get(name)` 按名字取用任一模块或运行时中的函数。需要替换某个函数时（通常是绘制、提示或网络边界），`overrideHatgFunctions` 改写该函数所在文件中的声明，所有调用方因此都会用到替换后的函数。测浏览器布局时，Playwright 用例加载真实模板、样式和模块脚本，再调用模块函数；`hatg_mount_layout.cjs` 在 JSDOM 中用真实模板挂载整个运行时，由测试驱动 ResizeObserver 回调和动画帧，检查挂载与销毁的流程。测试不按字符串截取运行时源码来执行。
 - **新增模块的登记。** 新模块需要同时登记在加载器的脚本列表、服务端的公开静态资源清单（`http_public_pages.py` 的 `PublicPagesHttp.routes`）和发布单元 `LINEAGE_WORKBENCH_RELEASE_UNIT`（`scripts/portal_release_units.py`）中。
 
 ## Society 工作台的模块结构
@@ -178,7 +178,7 @@ Lineage 页面的入口脚本 `lineage_workbench.js` 负责首次读取与刷新
 依赖交付、创建顺序与延迟调用的规则与 HATG 面板相同：会被入口脚本重新赋值的变量以 `current…` 读取函数交付；先创建的模块要调用后创建模块的函数时收到包装函数，包装放在工厂参数末尾，并用注释 `… is created after this part.` 标出被等待的模块。此外：
 
 - **模块持有的变量由读取函数导出。** 模块内部赋值、入口脚本也要读取的变量，例如 Preview 的标签页控制器和快捷栏实例，由模块导出 `currentPreviewTabsController()`、`currentLineageActivityRail()` 这样的读取函数，入口脚本经它们读取。
-- **测试加载真实页面。** 测试经 `tests/cases/javascript/lineage_workbench_modules.cjs` 加载模块。`startWorkbenchPage` 在 JSDOM 中按服务端展开脚本组后的 `lineage.html` 的顺序执行它列出的全部脚本，对接一个假的 Portal 服务：`answers` 按请求路径给出响应，`instructions` 按 ISA 指令给出结果，处理函数抛出的错误按失败的指令返回。它记录每次请求和每个脚本、页面或控制台错误，并在 `parts[global]` 中记下入口脚本交给每个模块的依赖和模块返回的函数，测试由此调用真实部件并检查真实 DOM。只测一个模块时，`createWorkbenchModule` 创建它，只替换清单中的依赖。仍留在入口脚本中的函数由 `findWorkbenchFunction` 按名字在入口脚本和全部模块脚本中查找。`lineage_workbench_start.cjs` 检查页面启动时加载全部脚本、创建每个模块且没有页面错误。
+- **测试加载真实页面。** 测试经 `tests/core/javascript/lineage_workbench_modules.cjs` 加载模块。`startWorkbenchPage` 在 JSDOM 中按服务端展开脚本组后的 `lineage.html` 的顺序执行它列出的全部脚本，对接一个假的 Portal 服务：`answers` 按请求路径给出响应，`instructions` 按 ISA 指令给出结果，处理函数抛出的错误按失败的指令返回。它记录每次请求和每个脚本、页面或控制台错误，并在 `parts[global]` 中记下入口脚本交给每个模块的依赖和模块返回的函数，测试由此调用真实部件并检查真实 DOM。只测一个模块时，`createWorkbenchModule` 创建它，只替换清单中的依赖。仍留在入口脚本中的函数由 `findWorkbenchFunction` 按名字在入口脚本和全部模块脚本中查找。`lineage_workbench_start.cjs` 检查页面启动时加载全部脚本、创建每个模块且没有页面错误。
 - **新增模块的登记。** 新模块需要同时登记在 `lineage.html` 的脚本列表、服务端的公开静态资源清单（`http_public_pages.py` 的 `PublicPagesHttp.routes`）和发布单元 `LINEAGE_WORKBENCH_RELEASE_UNIT`（`scripts/portal_release_units.py`）中。
 
 ## Chat 工作区的模块结构
@@ -223,5 +223,5 @@ Chat 工作区的入口脚本 `portal_chat_workspace.js` 保留两个组装部�
 - **按依赖安排创建顺序。** 模块在入口脚本启动时依次创建，交给工厂的依赖必须已经有值。入口脚本中的函数声明在启动时已经可用，因此 `normalizeResidentTarget`、`residentSessionScope`、`footerTime`、`outwardToResidents` 这类被先创建的模块用到的小函数留在入口脚本中，按名字交给模块。一个模块需要另一个模块的函数时，排在那个模块之后创建，例如 `chat_workspace_resident_messages.js` 用到单条消息模块的 `messageRole`，排在它之后。
 - **组装部分留在入口脚本。** `ResidentChatPanel` 使用四十多个模块函数，负责把模块接在一起，不再整体移入模块。`createWorkspace` 持有一个工作区的全部状态，其中的各项功能移入“每个工作区一份”的模块：这类模块的工厂在 `createWorkspace` 里调用，每创建一个工作区就得到自己的一份。工作区共用的数据（例如菜单的候选和当前行）留在工作区的 `state` 中，模块读写它；只属于这项功能的计时器、请求序号和取消句柄留在模块内部。模块需要的监听器在创建时由模块自己注册，例如消息视口监听消息列表的滚动和工作区根节点的工作台布局通知。工作区销毁时调用模块导出的清理函数：`destroyMentionMenu()` 关闭提及菜单并取消尚未绘制的一帧，`destroyMessageViewport()` 解除监听、取消排好的恢复并交还滚动锚定，`destroyMessageActions()` 解除消息列表的点击和右键监听并关闭打开的消息菜单，`destroyMessageFolds()` 停止观察列表宽度和正文图片加载，`destroyComposerAttachments()` 回收工作区仍持有的附件预览地址，`destroyComposerDrafts()` 写入最后的改动并停止监听页面隐藏与离开。撤销模块不持有计时器和监听，没有销毁函数；清空输入框时 `forgetComposerUndo()` 丢掉撤销记录。`destroyMessageHistory()` 解除消息列表和输入区上的点击监听，并让进行中的查找停止；监听挂在工作区自己的元素上，不挂在宿主传入的 root 上，旧工作区不会因宿主的元素继续留在内存里。`destroyComposerHeight()` 解除分隔条和窗口大小监听，销毁前已经开始的拖动也不再改变或保存高度。`destroyRuntimeControls()` 放开 Resident 的运行控制器，停止跟随它的重启，移除顶部的重启进度，并解除顶部按钮的点击监听。绘制模块不持有监听和计时器，没有销毁函数。工作区自己往输入框写附件标记时（加入附件、恢复草稿、撤销、宿主设置草稿），用 `withoutAttachmentReconcile(write)` 暂停按输入框标记对账，写完恢复原来的状态。工作区中定义在工厂调用之后的函数以包装函数 `(...args) => fn(...args)` 交给工厂，工作区的 `controller` 通过 `currentController()` 读取，因为工厂调用时它们还没有值。
 - **消息列表的绘制。** 消息列表由 `chat_workspace_message_drawing.js` 的 `setMessages`、`appendMessage` 和 `setRuntime` 三个入口绘制，工作区的 controller 直接导出这三个函数。每条消息的签名与 `state.messages` 同时写入，下一次绘制据此比较。`setMessages` 先比较每条消息的签名和渲染上下文 `messageRenderContext`，其中包括渲染选项、所属 Resident、宿主的渲染状态、读者折叠或展开的组，以及按引用比较的渲染函数。两者都没变时不重画；如果只有实时运行状态变了，交给 `setRuntime` 原地替换运行行。已显示的行可以保留时，往前加载历史用 `prependedMessageRange` 算重画范围，其他变化用 `changedMessageRange`。范围要覆盖改动波及的所有行，例如不再是最新的回复、末尾变了的回复组、标题移到更早一页的 Family 工作。画完之后统一经过 `afterMessagesDrawn(roots, { incremental })`：给新画的节点绑定附件、来源、资源标签、头像和链接预览，测量折叠，再调用宿主的 `onMessagesRendered(列表, controller, incremental, roots)`。`appendMessage` 报告 `incremental: true` 和变化的行，宿主只处理这些行；`setMessages` 报告整表绘制，宿主据此重画它为整段对话维护的内容，例如 Resident Chat 的问题卡片。对应的行为测试有三份：`chat_message_render_paths.cjs` 检查每条绘制路径给画出的按钮绑定点击、按画了多少通知宿主、保持阅读位置；`chat_message_partial_renders.cjs` 检查局部重画波及的行，例如不再是最新的回复和移动的组按钮；`chat_message_drawing.cjs` 用宿主 `renderMessageBody` 的调用记录核对每次绘制渲染了哪些消息及其序号，并要求变化后的列表与新工作区画出的同一组消息一致，同时检查追加的拒绝条件、运行行，以及资源、链接、头像和图片编辑器交给宿主的处理。
-- **测试加载真实脚本。** 测试经 `tests/cases/javascript/chat_workspace_modules.cjs` 加载 Chat：`chatWorkspaceScripts()` 按脚本组清单的顺序列出全部 Chat 脚本，用例在 JSDOM 中执行这些脚本，再调用 `PortalChatWorkspace` 导出的函数或某个模块的工厂并检查真实 DOM。需要找到某个声明的源码时，`findChatWorkspaceFunction` 按名字在入口脚本和全部模块脚本中查找，代码在文件之间移动不影响用例。用例结束时先断开 MutationObserver 再关闭窗口；不等待任何异步操作的用例先等文档载入，让页面的增强器在断开之前登记。`test_chat_workspace_hosts.py` 检查脚本组列出全部模块各一次、入口脚本排在最后，页面不再逐个列出 Chat 脚本，每个页面展开后按组内顺序、以占位元素的加载方式加载全部 Chat 脚本，服务端公开了组内每个脚本。
+- **测试加载真实脚本。** 测试经 `tests/core/javascript/chat_workspace_modules.cjs` 加载 Chat：`chatWorkspaceScripts()` 按脚本组清单的顺序列出全部 Chat 脚本，用例在 JSDOM 中执行这些脚本，再调用 `PortalChatWorkspace` 导出的函数或某个模块的工厂并检查真实 DOM。需要找到某个声明的源码时，`findChatWorkspaceFunction` 按名字在入口脚本和全部模块脚本中查找，代码在文件之间移动不影响用例。用例结束时先断开 MutationObserver 再关闭窗口；不等待任何异步操作的用例先等文档载入，让页面的增强器在断开之前登记。`test_chat_workspace_hosts.py` 检查脚本组列出全部模块各一次、入口脚本排在最后，页面不再逐个列出 Chat 脚本，每个页面展开后按组内顺序、以占位元素的加载方式加载全部 Chat 脚本，服务端公开了组内每个脚本。
 - **新增模块的登记。** 新模块按载入顺序登记在 `script_groups.json` 的 `chat-workspace` 组中，并在入口脚本开头的模块注释中写明职责。页面、原生视图的资源清单、测试框架的沙盒帧和服务端的公开静态资源清单都从这一组取得脚本，不再各自列出。入口脚本、全部 `chat_workspace_*.js` 模块和 `script_groups.json` 是一个发布单元（`scripts/portal_release_units.py`），发布其中任一个文件时，新模块、入口脚本和新清单一起到达 Release。

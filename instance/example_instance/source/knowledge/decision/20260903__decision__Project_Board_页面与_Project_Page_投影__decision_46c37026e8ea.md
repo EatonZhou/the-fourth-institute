@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
+  number: 17
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-22T06:18:07Z"
+  updated_at: "2026-11-30T04:31:31Z"
   updated_by:
     user: ""
-    agent: "resident_83d75ad3a6c7"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_projects.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/projects.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_list.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/http.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/templates/projects.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/static/project.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/static/project_list.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/static/project_home.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/static/project_settings.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_common.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/project_domain.py
@@ -154,7 +154,7 @@ Society 的 Project 菜单只保留权限：Package（这个 Project 上的权�
 
 | 文件 | 职责 |
 | --- | --- |
-| `http_projects.py` | 页面路由、私有资源讨论列表、导航入口和 `project` 的资源地址 |
+| `management_portal/features/projects/http.py` | 页面路由、私有资源讨论列表、导航入口和 `project` 的资源地址 |
 | `project_resource_discussions.py` | 按用户授权组合项目关系、讨论绑定及发送背景 |
 | `projects.html`、`static/project.css` | 页面外壳与样式 |
 | `static/project.js` | 按地址显示列表、项目页或地图页，管理浏览器历史、未保存修改的确认和 Project Resident 对话侧栏 |

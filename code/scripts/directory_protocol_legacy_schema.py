@@ -46,7 +46,7 @@ def retire_workspace_creation_schema(connection, schema):
 
 
 def migrate_context_file_references(context_refs):
-    from management_portal.resource_refs import _address_from_item
+    from management_portal.resources.resource_refs import _address_from_item
     from management_portal.resources.file_references import file_reference_from_address
     result = dict(context_refs)
     resources = result.get('resources')

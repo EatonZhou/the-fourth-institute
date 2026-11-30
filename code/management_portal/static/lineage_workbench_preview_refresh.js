@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchPreviewRefresh ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewRefresh) return;
 
   // Refreshing the open document when its file changes: the refresh
   // coordinator, which documents can refresh, and which changes concern
@@ -124,5 +124,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewRefresh = Object.freeze({ createPreviewRefresh, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewRefresh, dependencies: DEPENDENCIES });
 })();

@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceForwardDialog) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceForwardDialog ??= (() => {
   // Forwarding chosen messages: the dialog picks a Resident in a Lineage or
   // project, by resident_id, or a Chatroom, with the targets the caller loads,
   // and hands the messages and a note to the caller's submit.
@@ -394,7 +393,7 @@
     });
   }
 
-  window.PortalChatWorkspaceForwardDialog = Object.freeze({
+  return Object.freeze({
     createForwardDialog, dependencies: DEPENDENCIES,
   });
 })();

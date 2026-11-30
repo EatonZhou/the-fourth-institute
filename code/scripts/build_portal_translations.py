@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "management_portal/static/portal_translations.js"
 sys.path.insert(0, str(ROOT))
 
-from management_portal.localization import catalog_paths, merge_catalogs  # noqa: E402
+from management_portal.web.localization import catalog_paths, merge_catalogs  # noqa: E402
 
 
 def build() -> str:

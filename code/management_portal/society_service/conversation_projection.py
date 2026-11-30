@@ -6,8 +6,8 @@ import hashlib
 from typing import Any
 from urllib.parse import unquote
 
-from . import identity_contract, resident_protocol, resource_client
-from . import resident_conversation_records
+from ..identity import resource_ids as identity_contract; from .resident import protocol as resident_protocol; from . import resource_client
+from .resident import conversation_records as resident_conversation_records
 from management_common.text_values import stripped_text
 
 

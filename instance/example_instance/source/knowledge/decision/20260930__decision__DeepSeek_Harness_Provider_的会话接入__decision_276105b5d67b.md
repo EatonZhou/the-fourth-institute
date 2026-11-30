@@ -4,32 +4,32 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 26
+  number: 27
   created_at: "2026-09-30T12:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_f46ff0e5d912"
-  updated_at: "2026-11-26T06:26:13Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_542c6868f7e5"
+    agent: "resident_60ae6d0cdf74"
 importance: 6
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/dsh_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/dsh_provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/dsh_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/dsh_provider_catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/dsh_runtime/bridge.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/dsh_runtime/package.json
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/dsh_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_socket_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_options.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_harness_tools.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_adapters.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_updates.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_dsh_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/dsh/dsh_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/socket_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/options.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/harness_tools.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/adapters.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/updates.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_dsh_backend.py
   related:
   - decision_425e428410e0
   - decision_6ad0384e020d

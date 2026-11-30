@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 68
+  number: 69
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-29T19:31:47Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -20,24 +20,24 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_lineage_catalogs.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/resident_runtime_settings.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_runtime_settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/resident/runtime_settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/runtime_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/slash_commands.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_runtime_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_settings_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/runtime_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/settings_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/storage.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_stream.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_settings_authority.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_options.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_app_server_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_stream.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_settings_authority.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/options.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_app_server_client.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resident.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_runtime_controller.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_menu.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/javascript/resident_runtime_controller.cjs
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/javascript/resident_runtime_controller.cjs
   related:
   - decision_ccbb1cac24aa
   - decision_f560803947c6
@@ -263,7 +263,7 @@ off 的展示名称为“不开启”，在当前可信 effective 的标准 Prom
 
 在汇报能力开启时，质量约束已经决定制作的汇报、解释页及明确委托的解释成果。已接受的高质量解释、页面或视频要求在消息转交及后续输入中继续有效，除非用户明确变更或取消；缺少 Home 上下文、改称普通答复或业务最终交付均不免除已有委托。质量低使用 Markdown，中使用现有交互网页模板并按理解任务选择有用的表达，高由独立 Resident 检查内容与形式是否足以完成理解任务。高档委托采用简洁文字时仍保存实际成果的固定包并独立检查，不以降为 Markdown 绕过审查。没有该委托的简单事实回答不因此增加报告或审查任务。
 
-Society 按可信 effective 策略选择 `society_service/prompt_templates/reporting/` 下 initiative_off/low/medium/high、quality_low/medium/high、enabled 和 unknown 九份标准模板。`resident_prompt_domain.reporting_instructions(record, job)` 统一物化正式 SystemInstructions 的 `reporting_policy` part（every_turn、prompt_prefix），pure 不关闭。首轮、后续轮、压缩后、设置切换及 Preview 使用相同物化入口；运行中追加输入也使用同一 helper，正式请求正文不重复拼接。off 只物化关闭模板，unknown 不推断开启；Home 只提供声明性协议、已核配置和指南引用，不硬拼档位正文或以本地默认冒充已核策略。开启状态提供统一作者入口，独立于 Home 前端上下文、可选消息外壳和输入隔离模式。提示从当前代码根定位 management_portal/static/home_explanation_authoring.md，同时给出同源 /static/home_explanation_authoring.md；该指南拥有解释创作标准及三篇参考。构建入口 scripts/build_explanation_package.py 显式接收本次 --quality、作者自己的 --resident-id、正式 Workspace 地址和 --task，保存固定包，high 经正式入口送检。已有固定包由 scripts/submit_explanation_review.py 送检和 --read 回读；代码根随实际运行部署解析，不依赖某个实例绝对路径或 Home 注入。提示只指向这些既有 owner，不复制其媒体实现，不增加身份或资源权限。
+Society 按可信 effective 策略选择 `society_service/prompt_templates/reporting/` 下 initiative_off/low/medium/high、quality_low/medium/high、enabled 和 unknown 九份标准模板。`resident_prompt_domain.reporting_instructions(record, job)` 统一物化正式 SystemInstructions 的 `reporting_policy` part（every_turn、prompt_prefix），pure 不关闭。首轮、后续轮、压缩后、设置切换及 Preview 使用相同物化入口；运行中追加输入也使用同一 helper，正式请求正文不重复拼接。off 只物化关闭模板，unknown 不推断开启；Home 只提供声明性协议、已核配置和指南引用，不硬拼档位正文或以本地默认冒充已核策略。开启状态提供统一作者入口，独立于 Home 前端上下文、可选消息外壳和输入隔离模式。提示从当前代码根定位 management_portal/features/home_report/static/home_explanation_authoring.md，同时给出同源 /static/home_explanation_authoring.md；该指南拥有解释创作标准及三篇参考。构建入口 scripts/build_explanation_package.py 显式接收本次 --quality、作者自己的 --resident-id、正式 Workspace 地址和 --task，保存固定包，high 经正式入口送检。已有固定包由 scripts/submit_explanation_review.py 送检和 --read 回读；代码根随实际运行部署解析，不依赖某个实例绝对路径或 Home 注入。提示只指向这些既有 owner，不复制其媒体实现，不增加身份或资源权限。
 
 汇报配置及可信请求的继承只控制标准 Prompt 的指导内容。Web、Report、Media、Authoring、CLI 及其读写/创作路径均不以 initiative/quality、effective 或 active context 作为业务准入；不提供 reporting_creation_allowed RPC 或 creation_allowed 策略检查。实际资源权限、认证身份、负责者 proof、摘要、固定版本与 CAS 继续由原 owner 校验，读取已有成果仍按原 ACL。Prompt 指导不授予权限，也不替代这些校验。
 

@@ -4,34 +4,34 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 16
+  number: 17
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:06:58Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_portal_session.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/runtime_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_portal_session.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker_manager.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_runtime_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_society_service_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_development_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_runtime_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_society_service_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resource_service_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_services.py
   related:
   - decision_b1ab45c4b3ec
   - decision_08bb2d9141f9
@@ -147,8 +147,8 @@ ResourceService 没有忙碌状态。
 
 | 进程 | `PORTAL_BUILD_ID` 的来源 |
 | --- | --- |
-| Release Web、ResourceService、ExecutionService、SocietyService 和 Worker Manager | `management_portal/service_runtime.py` 为组件生成启动环境时读取 `runtime/deployments/release/generation.env`；每次发布激活改写为 `portal-<Release 提交的前 12 位>`，尚无该文件时不设置，进程报告缺省值 `development` |
-| Dev Web | `management_portal/service_runtime.py` 启动时设为 `dev-<Dev 工作树 HEAD 的前 12 位>` |
+| Release Web、ResourceService、ExecutionService、SocietyService 和 Worker Manager | `management_portal/execution/shared/service_runtime.py` 为组件生成启动环境时读取 `runtime/deployments/release/generation.env`；每次发布激活改写为 `portal-<Release 提交的前 12 位>`，尚无该文件时不设置，进程报告缺省值 `development` |
+| Dev Web | `management_portal/execution/shared/service_runtime.py` 启动时设为 `dev-<Dev 工作树 HEAD 的前 12 位>` |
 | ExecutionWorker | Worker Manager 每次启动新 Worker 时读取实例清单给出的 `runtime/deployments/release/generation.env`，Worker ID 中包含该标识 |
 
 Worker Manager 收到 HUP 时重新读取标识：与当前 Worker 相同就保留当前 Worker，不同才按交接协议换代。因此只改写 `runtime/deployments/release/generation.env` 不会让任何组件换代，必须重启组件或通知 Worker Manager。

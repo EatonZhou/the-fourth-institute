@@ -4,40 +4,40 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 65
+  number: 66
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T17:45:17Z"
+  updated_at: "2026-11-30T04:31:27Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_registration_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_lifecycle_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_resource_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/registration_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/lifecycle_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/resource_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_storage.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_agent_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_deletion_record.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_hatg_credentials.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_agent_lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_deletion_record.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/hatg_credentials.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_subgraph.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_record_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/subgraph.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/record_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_lineage.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_folder_creation_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_workbench_membership.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/lineage.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_workbench_membership.py
   related:
   - decision_b820faf42218
   - decision_600ae27b0538
@@ -134,7 +134,7 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 
 数据库中的 Resident 行不保存 `schema_name` 或 `folder_schema`。当前格式由代码和数据库迁移共同确定；接口需要 `schema`、`folder_schema` 时返回当前常量，写回时忽略这些投影字段。Resident 业务读写不按逐行格式值选择分支；实际文件格式校验仍归文件解析器负责。
 
-对外 Resident 记录的 API 结构保持 `tfi.resident.v6`，Resident Folder 格式保持 `lineage-folder-v3`。LineageData 的当前数据库契约统一见 decision_71aa039e3211，不在身份篇另存结构版本副本。API 将各领域的明确字段和派生结果组合成一条记录；持久化按字段归属写入对应表。`resident_storage.py` 定义允许字段、列名与类型，未知字段或类型错误在写入前拒绝。
+对外 Resident 记录的 API 结构保持 `tfi.resident.v6`，Resident Folder 格式保持 `lineage-folder-v3`。LineageData 的当前数据库契约统一见 decision_71aa039e3211，不在身份篇另存结构版本副本。API 将各领域的明确字段和派生结果组合成一条记录；持久化按字段归属写入对应表。`management_portal/society_service/resident/storage.py` 定义允许字段、列名与类型，未知字段或类型错误在写入前拒绝。
 
 | 事实与字段 | 权威位置及负责领域 |
 | --- | --- |
@@ -266,6 +266,6 @@ Resident 删除后，资源目录保留其描述符并标记为已删除。若�
 
 ### 实现来源与入口定位
 
-Resident 的公开聚合入口为 `resident_domain.py`，该文件重导出领域函数。注册实现定位到 `resident_registration_domain.py#register_resident`，生命周期推进位于 `resident_lifecycle_domain.py`，删除身份位于 `resident_workspace_domain.py#delete_resident_identities`。上方实现来源列具体实现文件，聚合入口在此保留为调用定位。
+Resident 的公开聚合入口为 `management_portal/society_service/resident/domain.py`，该文件重导出领域函数。注册实现定位到 `resident_registration_domain.py#register_resident`，生命周期推进位于 `management_portal/society_service/resident/lifecycle_domain.py`，删除身份位于 `resident_workspace_domain.py#delete_resident_identities`。上方实现来源列具体实现文件，聚合入口在此保留为调用定位。
 
 按实际字段、身份与引用关系验证结构；格式名和版本仅为描述标签，不单独决定是否接受。

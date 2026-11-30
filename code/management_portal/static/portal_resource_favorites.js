@@ -1,6 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResourceFavorites ??= (() => {
   "use strict";
-  if (window.PortalResourceFavorites) return;
+
   const endpoint = "/api/resources/favorites";
   const knowledgeTypes = new Set(window.PortalResourceRoutes.routes
     .filter(route => route.detail_kind === "knowledge").map(route => route.resource_type));
@@ -165,5 +166,5 @@
     identity++; revision++; loading = null; loaded = false; items = []; error = ""; pending.clear(); render(); reload();
   });
   document.addEventListener("click", event => { if (event.target.closest("#favoriteRefreshBtn")) reload(); });
-  window.PortalResourceFavorites = Object.freeze({ mountButton, refresh, set, open });
+  return Object.freeze({ mountButton, refresh, set, open });
 })();

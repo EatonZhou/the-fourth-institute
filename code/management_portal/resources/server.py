@@ -218,9 +218,7 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
     def _start_background_maintenance(self) -> None:
         if self._auto_registration_thread is not None:
             return
-        from management_portal.resource_auto_registration import (
-            start_auto_registration_worker,
-        )
+        from management_portal.resources.resource_auto_registration import start_auto_registration_worker
 
         self._auto_registration_thread = start_auto_registration_worker(
             service=self.service,

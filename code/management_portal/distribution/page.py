@@ -8,8 +8,8 @@ from .store import database
 def context(actor, app_id='', *, original_build=False):
     if not actor:
         raise PermissionError('Login required')
-    from management_portal.workbench_projections.store import Store, ProjectionError
-    from management_portal.workbench_projections import tables
+    from management_portal.workbench.store import Store, ProjectionError
+    from management_portal.workbench import tables
     owner = Store()
     with owner.connect() as connection:
         row = connection.execute("SELECT apps.* FROM apps JOIN native_entrypoints n ON n.app_id=apps.id WHERE n.name='development'").fetchone()
@@ -52,7 +52,7 @@ def state(actor, app_id, value=None):
             return row['value']
         # Recover only this actor's packaging panel after validating the published
         # entrypoint above. No ordinary Workbench read or other panel is exposed.
-        from management_portal.workbench_projections.store import Store
+        from management_portal.workbench.store import Store
         with Store().connect() as legacy:
             old = legacy.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s',
                                  (actor, app.get('workbench_id') or app_id)).fetchone()
@@ -73,8 +73,8 @@ class PublishedPackaging:
 
 
 def read_asset(path, actor):
-    from management_portal.workbench_projections.application_http import _ASSET, _relative, _headers
-    from management_portal.workbench_projections.application_build import read_artifact
+    from management_portal.workbench.application_http import _ASSET, _relative, _headers
+    from management_portal.workbench.application_build import read_artifact
     match = _ASSET.fullmatch(path.removeprefix('/api/workbenches/release-assets/'))
     if not match:
         raise ValueError('Invalid release asset address')
@@ -91,6 +91,6 @@ def read_asset(path, actor):
 
 
 def serve_asset(handler, path, actor):
-    from management_portal.http_responses import _serve_payload
+    from management_portal.web.http_responses import _serve_payload
     content, content_type, headers = read_asset(path, actor)
     return _serve_payload(handler, 200, content, content_type, cache_control='private, no-store', extra_headers=headers)

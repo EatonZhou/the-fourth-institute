@@ -7,7 +7,7 @@ from .common import canonical_record
 
 
 def install_resolver(service):
-    from management_portal import isa_client
+    from management_portal.hatg import isa_client
 
     def resolve(address, *, actor="", **_context):
         template_id, separator, _suffix = str(address).partition("/")

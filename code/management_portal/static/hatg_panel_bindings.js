@@ -1,8 +1,7 @@
-(() => {
-  "use strict";
+import { default as PortalTemplateStore } from "/static/template_store.mjs";
+import { PortalHatgToolbar } from "/static/hatg_toolbar.js";
 
-  if (window.PortalHatgPanelBindings) return;
-
+export const PortalHatgPanelBindings = (() => {
   // Canvas drawers share pointer, keyboard and touch behavior in HATG and the workshop.
   function bindHoverPanel({trigger, panel, open, close, isOpen, keepOpen = () => false}) {
     const abort = new AbortController();
@@ -50,7 +49,7 @@
     "cancelGraphInteractionMode", "cancelHandoffMode", "changeGraphRelationFilter",
     "clearCanvasSelection", "clone", "closeModal", "closeRelationInspector", "commitLineage",
     "configureBranchProvider", "deleteAbsorbedSourceNode", "deleteCurrentLineage", "focusLineageLeader",
-    "handleFamilyUnfamilized", "hatgModule", "keepAbsorbedSourceNode", "loadLineages", "loadSubgraphMoveTargets",
+    "handleFamilyUnfamilized", "keepAbsorbedSourceNode", "loadLineages", "loadSubgraphMoveTargets",
     "openBranchModal", "openEditLineageModal", "openFamilize", "openFunctionalize", "openNodeModal",
     "openSeedDismissModal", "openSeedPromoteModal", "openSubgraphMove", "panelHost",
     "positionSeedInspector", "previewSubgraphMove", "reconcileLineageRuntime", "removeEditingEdge",
@@ -70,7 +69,7 @@
       batchDeleteCanvasSelection, bindGraphNodeSearch, bindPrimitiveLibrary, cancelGraphInteractionMode,
       cancelHandoffMode, changeGraphRelationFilter, clearCanvasSelection, clone, closeModal,
       closeRelationInspector, commitLineage, configureBranchProvider, deleteAbsorbedSourceNode,
-      deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, hatgModule, keepAbsorbedSourceNode, loadLineages,
+      deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, keepAbsorbedSourceNode, loadLineages,
       loadSubgraphMoveTargets, openBranchModal, openEditLineageModal, openFamilize, openFunctionalize,
       openNodeModal, openSeedDismissModal, openSeedPromoteModal, openSubgraphMove, panelHost,
       positionSeedInspector, previewSubgraphMove, reconcileLineageRuntime, removeEditingEdge,
@@ -122,7 +121,7 @@
       $id("hatgToolboxStore")?.replaceChildren(storeButton);
       listen(storeButton, 'click', () => {
         drawerHover.close();
-        window.PortalTemplateStore.open({lineageId:state.lineage?.lineage_id || '',
+        PortalTemplateStore.open({lineageId:state.lineage?.lineage_id || '',
           onOpenWorkshop:resource => panelHost.hatgComponentOptions.emit('workshop-open',{resource})});
       });
       listen(drawer, "portal:template-picked", () => drawerHover.close());
@@ -259,7 +258,7 @@
         if (observedCanvas.isConnected) positionSeedInspector();
       });
       seedInspectorObserver.observe(observedCanvas);
-      stopNavigationMeasurement = hatgModule("PortalHatgToolbar").observeNavigationHeight(
+      stopNavigationMeasurement = PortalHatgToolbar.observeNavigationHeight(
         $id("hatgViewport"), $id("graphNavigationBar"),
       );
       $id("seedDismissForm").addEventListener("submit", submitSeedDismissal);
@@ -284,5 +283,5 @@
     };
   }
 
-  window.PortalHatgPanelBindings = Object.freeze({ createBindings, bindHoverPanel, dependencies: DEPENDENCIES });
+  return Object.freeze({ createBindings, bindHoverPanel, dependencies: DEPENDENCIES });
 })();

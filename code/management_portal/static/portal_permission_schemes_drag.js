@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesDrag ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesDrag) return;
+
 
   // Dragging tree nodes, object types and instructions onto tree nodes and
   // entry cells, and the page's drag and drop listeners.
@@ -100,5 +101,5 @@
     };
   }
 
-  window.PortalPermissionSchemesDrag = Object.freeze({ createDrag, dependencies: DEPENDENCIES });
+  return Object.freeze({ createDrag, dependencies: DEPENDENCIES });
 })();

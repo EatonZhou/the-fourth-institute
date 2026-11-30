@@ -4,36 +4,36 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 21
+  number: 22
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T15:37:24Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_bootstrap.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_page_boot.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_page_bootstrap.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/repo_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/static/repo_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_media_range.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_media_range.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_asgi.py
   related:
   - decision_08bb2d9141f9
   - decision_daba6706a788
@@ -64,22 +64,22 @@ metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_bootstrap.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_page_boot.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_page_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_page_bootstrap.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/repo_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/static/repo_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_media_range.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_media_range.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_asgi.py
   related:
   - decision_08bb2d9141f9
   - decision_daba6706a788

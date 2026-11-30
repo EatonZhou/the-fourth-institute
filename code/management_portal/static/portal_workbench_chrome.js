@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchChrome ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchChrome) return;
 
   // The workbench chrome: the stage, the toolbar with the hidden-Panel rail,
   // fixed-Panel switchers, layout and lock buttons, the layout menu, the
@@ -94,5 +93,5 @@
     };
   }
 
-  global.PortalWorkbenchChrome = Object.freeze({ createChrome, dependencies: DEPENDENCIES });
+  return Object.freeze({ createChrome, dependencies: DEPENDENCIES });
 })(window);

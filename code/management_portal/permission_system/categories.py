@@ -37,7 +37,7 @@ def accounts() -> Any:
     """The account store whose records hold the categories (its own handle on the account tables)."""
     global _ACCOUNTS
     if _ACCOUNTS is None:
-        from management_portal.portal_access_control import PortalAccessStore
+        from management_portal.permission_system.access.portal_access_control import PortalAccessStore
 
         _ACCOUNTS = PortalAccessStore()
     return _ACCOUNTS

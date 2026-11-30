@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesInstructions ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesInstructions) return;
+
 
   // The instruction map view: each instruction with its A elements and
   // their classification, the filters, the drop bar and an instruction's
@@ -145,5 +146,5 @@
     };
   }
 
-  window.PortalPermissionSchemesInstructions = Object.freeze({ createInstructions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createInstructions, dependencies: DEPENDENCIES });
 })();

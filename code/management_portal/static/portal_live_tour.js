@@ -150,7 +150,13 @@
     if (Object.hasOwn(DESIGN_ADAPTER_ASSETS, id)) {
       return global.PortalDesignLiveAdapters?.[id] || null;
     }
-    if (id === "test-lab") return global.PortalTestLabDemoAdapter || null;
+    if (id === "test-lab") {
+      let adapter = null;
+      global.dispatchEvent(new CustomEvent("portal:request-view-adapter", {
+        detail: {id, provide: value => { adapter = value; }},
+      }));
+      return adapter;
+    }
     return null;
   }
 
@@ -864,7 +870,7 @@
       && !Array.isArray(providedOriginState)
     )
       ? providedOriginState
-      : global.PortalTestLabDemoAdapter?.capture?.(caseId) || {
+      : adapterFor("test-lab")?.capture?.(caseId) || {
         scrollY: global.scrollY,
         focusCaseId: caseId,
         focusAction: "demo",

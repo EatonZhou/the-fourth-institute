@@ -13,7 +13,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from management_portal import permission_system, portal_features, resource_identity_backend as repos
+from management_common.feature_contributions import contribution
+from management_portal import permission_system; from management_portal.resources import resource_identity_backend as repos
 from .providers.common import canonical_record
 from .registry_store import announce_registry_changes, get_registry_store
 from .deleted_identity_boundary import reject_deleted
@@ -128,7 +129,7 @@ def restore_registration(service, resource_id: str, payload: dict, *, actor: str
                 unavailable_heads.append(head)
     if len(repos.group_logical_repos(group)) != 1:
         raise ValueError("Recovery destinations are not one logical Git repository")
-    article = portal_features.contribution("resource.article_registration")
+    article = contribution("resource.article_registration")
     if article and any(article.is_storage_path(item["path"]) for item in group):
         raise ValueError("Article storage cannot be recovered as a Repo")
 
@@ -148,9 +149,9 @@ def restore_registration(service, resource_id: str, payload: dict, *, actor: str
     receipt_id = resource_id + ":" + fingerprint
     store = get_registry_store()
     changed = False
-    from management_portal.resource_auto_registration import IGNORE_COLLECTION
+    from management_portal.resources.resource_auto_registration import IGNORE_COLLECTION
 
-    from .directory_registrations import directory_writer
+    from .directory.registrations import directory_writer
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     with directory_writer(repos.REPO_COLLECTION, RECOVERIES, IGNORE_COLLECTION) as writer:
         for checkout in group:

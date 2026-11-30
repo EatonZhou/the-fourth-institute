@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphCanvasEvents) return;
-
+export const PortalHatgGraphCanvasEvents = (() => {
   // The canvas's DOM events: clicks, double clicks and context menus on cards,
   // ports and menus, which a double-click delay may hold back; hovering and
   // focusing them; keyboard navigation and zoom keys; background clicks; and
@@ -270,5 +266,5 @@
     };
   }
 
-  window.PortalHatgGraphCanvasEvents = Object.freeze({ createCanvasEvents, dependencies: DEPENDENCIES });
+  return Object.freeze({ createCanvasEvents, dependencies: DEPENDENCIES });
 })();

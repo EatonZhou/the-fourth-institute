@@ -18,15 +18,17 @@ import secrets
 import threading
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass, field
-from typing import Any, Callable, ContextManager, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, ContextManager, Iterator, Mapping, Protocol
 
 from management_common.clock import utc_now_iso_millis as now_iso
+from management_common.feature_contributions import contributions
 from management_common.operation.identity import operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity
 from management_common.projection_receipts import CommittedProjectionError, collect_projection_failures
 
 from . import slow_call_profile
+from .authorization_contract import Unresolved
 from .catalog import declaration as declaration_for, instruction_catalog
 from .contracts import (
     InstructionCall,
@@ -37,6 +39,7 @@ from .contracts import (
     normalize_error,
 )
 from .declarations import OWNER_MARKS, InstructionDeclaration
+from .entry_ports import entry_ports
 from .store import ExecutionStore, PRUNE_BATCH_SIZE
 
 LOGGER = logging.getLogger(__name__)
@@ -151,9 +154,6 @@ class OwnerBinding:
 
 
 def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
-    from dataclasses import replace
-    from management_portal.portal_features import contributions
-
     handlers = dict(binding.handlers)
     versions = {}
     for feature, module in contributions("tools.handlers"):
@@ -175,6 +175,13 @@ def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
     return replace(binding, handlers=handlers, version_of=version_of)
 
 
+class Authorizer(Protocol):
+    def __call__(
+        self, declaration: InstructionDeclaration, arguments: Mapping[str, Any],
+        context: InstructionContext, *, instruction_id: str = "",
+    ) -> None: ...
+
+
 class InstructionKernel:
     def __init__(
         self,
@@ -182,6 +189,7 @@ class InstructionKernel:
         *,
         store: ExecutionStore | None,
         authorize: Callable[[InstructionDeclaration, Mapping[str, Any], InstructionContext], None] | None = None,
+        authorizer: Authorizer | None = None,
         catalog: Mapping[str, InstructionDeclaration] | None = None,
         maintenance_lookup: Callable[[str], InstructionDeclaration] | None = None,
     ) -> None:
@@ -193,6 +201,7 @@ class InstructionKernel:
         self._projection_cursor = ""
         self._maintenance_lock = threading.Lock()
         self._authorize = authorize
+        self._authorizer = entry_ports().authorize_instruction if authorizer is None else authorizer
         self._catalog = instruction_catalog(scope="script") if catalog is None else dict(catalog)
         self._maintenance_lookup = maintenance_lookup or (lambda name: declaration_for(name, scope="script"))
         missing = sorted(
@@ -244,9 +253,7 @@ class InstructionKernel:
         arguments = derive(declaration, call.arguments, context) if derive is not None else call.arguments
         if self._authorize is not None:
             return self._authorize(declaration, arguments, context)
-        from management_portal import permission_system
-
-        return permission_system.authorize_instruction(declaration, arguments, context, instruction_id=instruction_id)
+        return self._authorizer(declaration, arguments, context, instruction_id=instruction_id)
 
     @staticmethod
     @contextmanager
@@ -723,8 +730,6 @@ def receipt_scopes(instruction_ids: list[str], _arguments: Mapping[str, Any]) ->
 
     Receipts are read from this process's kernels; one kept by another service cannot be judged here.
     """
-    from management_portal.permission_system.requests import Unresolved
-
     in_hand = _RECEIPT_IN_HAND.get()
     found = {}
     for instruction_id in instruction_ids:

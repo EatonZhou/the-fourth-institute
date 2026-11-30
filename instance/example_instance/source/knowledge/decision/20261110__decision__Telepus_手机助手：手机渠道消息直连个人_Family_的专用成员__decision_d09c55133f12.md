@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-11-10'
 version:
-  number: 2
+  number: 3
   created_at: "2026-11-10"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-10T12:26:26Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_6d2f1e2db936"
+    agent: "resident_60ae6d0cdf74"
 importance: 6
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/personal_phone_assistant.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family_facade.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_personal_phone_assistant.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family/facade.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_personal_phone_assistant.py
   related:
   - decision_e1f177f05e4c
   - decision_66f5be947b67
@@ -67,7 +67,7 @@ Telepus 把 Telegram 和微信上的消息交给用户的个人助手门面（de
 
 ## 代码位置
 
-- 成员选择：`management_portal/society_service/family_facade.py` 的 `direct_member` 按消息的渠道来源先于 Solo 和接续规则选择手机助手；Family 定义记录手机助手的成员 ID。
+- 成员选择：`management_portal/society_service/family/facade.py` 的 `direct_member` 按消息的渠道来源先于 Solo 和接续规则选择手机助手；Family 定义记录手机助手的成员 ID。
 - 加入成员：个人 Family 的成员管理沿用 steward 加入成员的同一流程（decision_44cf587c1721、decision_328fb2548b8f）。
 - Telepus：`/where`、`/help`、Solo 提示位于 `management_portal/telepus/`。
 

@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchPanelActions ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchPanelActions) return;
 
   // What the controller does to Panels: focusing, collapsing, expanding,
   // hiding, closing, showing and adding them, renaming them and applying a
@@ -275,5 +274,5 @@
     };
   }
 
-  global.PortalWorkbenchPanelActions = Object.freeze({ createPanelActions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelActions, dependencies: DEPENDENCIES });
 })(window);

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuMemory ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuMemory) return;
+
 
   // The Memory tab (decision_13725a7900f6): what enters this Resident's
   // context, by the four memory levels, each item with its source. Duty
@@ -142,5 +143,5 @@
     return { loadNodeMemory };
   }
 
-  window.PortalResidentMenuMemory = Object.freeze({ createMemory, levelsHtml, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMemory, levelsHtml, dependencies: DEPENDENCIES });
 })();

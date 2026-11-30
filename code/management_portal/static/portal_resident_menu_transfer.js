@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuTransfer ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuTransfer) return;
+
 
   // Moving the Resident to another Lineage: listing the Lineages that can
   // take it, confirming, and submitting the move with the dialog's
@@ -110,5 +111,5 @@
     };
   }
 
-  window.PortalResidentMenuTransfer = Object.freeze({ createTransfer, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTransfer, dependencies: DEPENDENCIES });
 })();

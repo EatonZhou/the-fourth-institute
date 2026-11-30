@@ -4,43 +4,43 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 61
+  number: 62
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T03:49:13Z"
+  updated_at: "2026-11-30T04:31:34Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_society_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/organization.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/organization.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_read_cache.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/read_cache.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/builtins.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_definition_normalization.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_subgraph.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_graph_edits.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_definition_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_recurring_schedule.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_generic_primitives.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/definition_normalization.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/subgraph.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/graph_edits.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/definition_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/recurring_schedule.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_generic_primitives.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_lock_boundaries.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_state_domains.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_execution_forks.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_folder_creation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_lock_boundaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_state_domains.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_forks.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
   related:
   - decision_ae422b92c6f3
   - decision_d19b9909a674

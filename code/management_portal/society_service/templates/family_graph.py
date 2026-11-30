@@ -9,14 +9,14 @@ from . import role_recipes
 from .family_reconcile import reconcile_in_body, values as family_values
 from .presentation import annotate, task_entries
 from .registry import TemplateError
-from .. import family_tasks
+from ..family import tasks as family_tasks
 
 
 def apply_tasks(body, block, tasks):
     if not isinstance(tasks, dict):
         raise TemplateError('Family tasks 必须是场景对象')
     if block['family'].get('role_bindings'):
-        from .. import family_roles
+        from ..family import roles as family_roles
         available = family_roles.configured(body, block)
         if set(tasks) - set(available):
             raise TemplateError('Family 模板包含未安装的工作场景')
@@ -58,7 +58,7 @@ def generate(recipe, *, resolve_roles=False):
             'function_blocks': [block], 'program': {'components': [], 'wires': []}}
     reconcile_in_body(body, block, 'template-preview')
     if sources or organization:
-        from .. import family_role_composition
+        from ..family import role_composition as family_role_composition
         block['family']['duty_arguments']=duty_arguments
         validate_composition(sources,organization)
         family_role_composition.assemble(body, block, sources, 'template-preview', organization)
@@ -86,7 +86,7 @@ def place_generated(body, block, layout):
     """
     family = block['family']
     roles = {role: family[role] for role in ('facade', 'steward', 'router')}
-    from ..family_definition import family_elements
+    from ..family.definition import family_elements
     keys = {row['id']: row['key'] for row in family_elements(body, block)}
     for component in body['program']['components']:
         key = local_key(keys.get(component['id'], ''), roles)
@@ -96,7 +96,7 @@ def place_generated(body, block, layout):
 
 def project(template):
     body, parent, roles = generate(template['body'], resolve_roles=True)
-    from .. import family_roles
+    from ..family import roles as family_roles
     scopes = [parent, *family_roles.role_blocks(body,parent), *family_roles.organization_duties(body,parent)]
     for role in family_roles.role_blocks(body,parent):
         scopes.extend(family_roles.duties(body,role))

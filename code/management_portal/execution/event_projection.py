@@ -22,9 +22,9 @@ from typing import Any, Iterable
 from management_common.file.lock import lock_stream
 from management_common.message_identity import derived_message_identity
 from .config import execution_state_root
-from .harness_activity_card import harness_activity_card
+from .harness.activity_card import harness_activity_card
 from .message_projection import model_message_id
-from .provider_event_projection import project_provider_event
+from .providers.event_projection import project_provider_event
 from .recovery_messages import RECOVERY_INPUT_EVENT, recovery_input_message
 from .runtime_details import EventContext, RuntimeDetails, activity_identity, mapping, nonnegative_int
 

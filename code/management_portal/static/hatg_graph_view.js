@@ -1,8 +1,9 @@
-(() => {
-  "use strict";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { default as PortalDetailSurface } from "/static/portal_detail_surface.mjs";
+import { PortalHatgGraph } from "/static/lineage_graph.js";
+import { LineageTemplates } from "/static/lineage_templates.js";
 
-  if (window.PortalHatgGraphView) return;
-
+export const PortalHatgGraphView = (() => {
   // The HATG canvas on the page: the graph controller and what each card shows,
   // drawing the projection, the selection and the running state, the navigator,
   // revealing and focusing objects, the context and Workspace views, the relation
@@ -81,7 +82,7 @@
       if (isFunctionBlockInstance(node)) {
         const failures = functionBlockInstanceUnacknowledgedFailures(node);
         // A placed block is its pigeon alone: the Family's, its template's, or one from its ID.
-        const pigeon = window.LineageTemplates.pigeonPosition(node.family
+        const pigeon = LineageTemplates.pigeonPosition(node.family
           ? { builtin_key: "family" }
           : { builtin_key: currentTemplateController()?.find?.(node.template_id)?.builtin_key, id: node.template_id || node.id });
         const title = node.title || window.PortalI18n.t("Function Block");
@@ -97,7 +98,7 @@
         const explanation = programExecutionExplanation(node.id);
         const eventStatus = event ? programEventSourceStatus(node.id) : null;
         let detail = event
-          ? window.PortalLineageProgram?.manifest?.event_types?.[config.event_type]?.title
+          ? PortalLineageProgram?.manifest?.event_types?.[config.event_type]?.title
             || "选择系统事件"
           : effect
             ? config.script_draft
@@ -210,7 +211,7 @@
         await Promise.all([
           window.PortalUIPrimitives.loadAsset("/static/portal_resident_menu.css"),
           window.PortalUIPrimitives.loadAsset("/static/portal_workspace_menu.css"),
-          window.PortalUIPrimitives.loadAsset("/static/portal_detail_surface.js", {ready: () => window.PortalDetailSurface}),
+          window.PortalUIPrimitives.loadAsset("/static/portal_detail_surface.js", {ready: () => PortalDetailSurface}),
           window.PortalUIPrimitives.loadAsset("/static/portal_workspace_menu.js", {ready: () => window.PortalWorkspaceMenu}),
         ]);
         if (!isCurrent() || openSequence !== workspaceMenuOpenSequence) return;
@@ -310,7 +311,7 @@
     function wireTargetIsCompatible(source, target) {
       if (!validateWireTarget) {
         const program = currentProgram();
-        validateWireTarget = window.PortalLineageProgram.createConnectionValidator({
+        validateWireTarget = PortalLineageProgram.createConnectionValidator({
           existingWires: program.wires,
           nodes: [...(state.lineage?.nodes || []), ...program.components],
         });
@@ -402,7 +403,7 @@
     }
 
     function initHatgGraph() {
-      const factory = window.PortalHatgGraph?.createGraph;
+      const factory = PortalHatgGraph?.createGraph;
       if (!factory) throw new Error("HATG 图形引擎未加载");
       state.graphController?.destroy?.();
       state.graphController = factory({
@@ -494,11 +495,11 @@
           : residentEditorOpenMenu(node),
         portsForNode: node => (
           node.accessible !== false && state.graphViewMode === "context"
-            ? window.PortalLineageProgram?.portsForNode?.(node) || []
+            ? PortalLineageProgram?.portsForNode?.(node) || []
             : []
         ),
         onPortClick: port => handleProgramPortClick(port).catch(() => {}),
-        connectionTargets: (source, item) => window.PortalLineageProgram.connectionTargets(source, item),
+        connectionTargets: (source, item) => PortalLineageProgram.connectionTargets(source, item),
         onWireDraftCancel: () => {
           cancelProgramWireDraft();
         },
@@ -863,7 +864,7 @@
     });
   }
 
-  window.PortalHatgGraphView = Object.freeze({
+  return Object.freeze({
     createGraphView, dependencies: DEPENDENCIES,
   });
 })();

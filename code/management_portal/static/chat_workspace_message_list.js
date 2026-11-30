@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessageList) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessageList ??= (() => {
   // The message list: grouping consecutive replies and Family work, the list HTML
   // with inheritance cards and the live runtime stream, quoting a text selection,
   // and reconciling the rendered list with new messages without losing state.
@@ -736,7 +735,7 @@
     });
   }
 
-  window.PortalChatWorkspaceMessageList = Object.freeze({
+  return Object.freeze({
     createMessageList, dependencies: DEPENDENCIES, preserveRuntimeDisclosureState,
     messageViewportAtTail,
   });

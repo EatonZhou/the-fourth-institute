@@ -5,9 +5,9 @@ users belong to Resident lifecycle; native Git/Provider mechanics belong to the
 resource owner. Recovery uses the same admission check as normal completion.
 """
 from management_common.directory.move_store import DirectoryMoveStore
-from management_portal import directory_move_owner
+from management_portal.resources import directory_move_owner
 from . import directory_execution_admission, handoff_location_storage
-from .resident_lifecycle_domain import require_idle_directory
+from .resident.lifecycle_domain import require_idle_directory
 from .state_store import get_lineage_data_store
 
 
@@ -57,7 +57,7 @@ def recover_pending_moves():
 
 def rewrite_project_database(change, rewriter, *, apply):
     """Compose Project identity/resource rewrites with current Handoff storage."""
-    from management_portal.project_rename import rewrite_database
+    from management_portal.resources.project_rename import rewrite_database
     database = get_lineage_data_store().database
     with (database.transaction() if apply else database.snapshot()) as connection:
         if apply:

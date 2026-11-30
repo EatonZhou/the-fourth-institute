@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchTabDrag ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchTabDrag) return;
 
   const PANEL_TYPE = "application/x-portal-workbench-panel";
   // A native drag has one source, even when Workbenches are nested.
@@ -213,5 +212,5 @@
     };
   }
 
-  global.PortalWorkbenchTabDrag = Object.freeze({ createTabDrag, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTabDrag, dependencies: DEPENDENCIES });
 })(window);

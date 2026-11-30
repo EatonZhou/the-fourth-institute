@@ -3,6 +3,8 @@
 This module reads definitions, never source runtime switches or credentials.
 Its initialization actions are consumed only by the independent installer.
 """
+
+from management_common.feature_contributions import contributions
 from copy import deepcopy
 import json
 import re
@@ -38,11 +40,10 @@ def catalog(source=None):
         _spec('pulse', 'Pulse', None, 'explicit intent; native component mapping is not an installation default', adapter='native_component_switch'),
         _spec('architecture_audit', '架构审计', None, 'explicit intent; native component mapping is not an installation default', adapter='native_component_switch'),
     ]
-    from management_portal.portal_features import FEATURES
     present = {v['id'] for v in values}
-    for feature in FEATURES:
+    for _key, feature in contributions("features.manifest"):
         if feature.key not in present:
-            values.append(_spec(feature.key, feature.title, True, 'portal_features: installed contribution available', adapter='availability'))
+            values.append(_spec(feature.key, feature.title, True, 'installed feature manifest', code=feature.requires, adapter='availability'))
     values.extend([_spec('portal_core', 'Portal 基础支持', True, 'mandatory core', adapter='availability', mandatory=True),
                    _spec('test_view', 'Test 界面', True, 'installed view available', code=('test_framework',), runtime=('test_framework',), adapter='availability'),
                    _spec('society_templates', 'Society 模板支持', True, 'installed templates available', adapter='availability')])

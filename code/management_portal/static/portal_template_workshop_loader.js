@@ -1,21 +1,25 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalHatgLoader = window.PortalHatgLoader;
+  const PortalWorkbench = window.PortalWorkbench;
+
+window.PortalTemplateWorkshopLoader ??= (() => {
   'use strict';
-  if (window.PortalTemplateWorkshopLoader) return;
   let loading = null, markup = null;
   async function load() {
     if (!loading) loading = (async () => {
-      await window.PortalHatgLoader.load();
-      for (const source of ['/static/lineage_templates.css','/static/lineage_function_blocks.css','/static/template_workshop.css',
-        '/static/vendor/monaco/vs/nls/lang/zh-cn.js','/static/vendor/monaco/vs/loader.js','/static/portal_code_editor.js',
-        '/static/lineage_template_workshop_draft.js','/static/template_workshop_surface.js','/static/lineage_template_workshop.js',
-        '/static/lineage_duty_workshop_model.js','/static/lineage_duty_workshop.js','/static/lineage_template_workshop_chat.js']) {
-        await window.PortalUIPrimitives.loadAsset(source);
-      }
+      const hatg = PortalHatgLoader;
+      await hatg.load();
+      await hatg.loadLegacy("/static/lineage_templates.css");
+      await hatg.loadLegacy("/static/lineage_function_blocks.css");
+      await hatg.loadLegacy("/static/template_workshop.css");
+      return hatg.loadModule("/static/template_workshop_entry.js");
     })().catch(error => { loading = null; throw error; });
     return loading;
   }
   async function panelMarkup() {
-    if (!markup) markup = fetch('/static/template_workshop_panel.html').then(response => {
+    if (!markup) markup = fetch(window.PortalUIPrimitives.staticAssetUrl("/static/template_workshop_panel.html"),
+      { credentials: "same-origin" }).then(response => {
       if (!response.ok) throw new Error(`Workshop HTTP ${response.status}`);
       return response.text();
     }).catch(error => { markup = null; throw error; });
@@ -49,14 +53,14 @@
     async function mount() {
       if (pending) return pending;
       pending = (async () => {
-        await load();
+        const modules = await load();
         const html = await panelMarkup();
         if (destroyed) return;
         root.innerHTML = html;
         const host = root.firstElementChild;
         host.querySelectorAll('[id]').forEach(node => { node.dataset.workshopId = node.id; node.id = `${id}-${node.id}`; });
         window.PortalI18n.renderStatic(host);
-        const factory = target.function_block_id ? window.LineageDutyWorkshop : window.LineageTemplateWorkshop;
+        const factory = target.function_block_id ? modules.LineageDutyWorkshop : modules.LineageTemplateWorkshop;
         workshop = factory.mount({root:host,graphViews,lineageId:target.lineage_id || '',functionBlockId:target.function_block_id || '',templateId:target.template_id || '',storeId:target.store_id || '',
           onSwitchTemplate:async resource => {
             const serial = ++navigation, previous = workshop;
@@ -88,7 +92,7 @@
         if (destroyed) { workshop.destroy(); return; }
         target = {...target,...(workshop.template().template_id ? {template_id:workshop.template().template_id} : {}),title:workshop.template().title};
         options.emit?.('workshop-title',target);
-        chat = window.LineageTemplateWorkshopChat.mount({root:host,workshop,execute:options.execute,listLineages:options.listLineages});
+        chat = modules.LineageTemplateWorkshopChat.mount({root:host,workshop,execute:options.execute,listLineages:options.listLineages});
         await chat.load();
         if (destroyed) { chat.destroy(); return; }
         if (visible && needsFit) { workshop.fit(); needsFit = false; }
@@ -135,6 +139,8 @@
     commands:[{id:'open-template',title:window.PortalI18n.t('打开模板'),capability:'template-edit',execute:({panel,args}) => panel.openResource(args?.resource || args || {})}],
     persistence:{schemaVersion:1},create,
   };
-  window.PortalTemplateWorkshopLoader = Object.freeze({load,create,openInWorkbench,panelPackage});
-  window.PortalWorkbench.registerPanelPackage(panelPackage);
+  const loader = Object.freeze({load,create,openInWorkbench,panelPackage});
+  PortalWorkbench.registerPanelPackage(panelPackage);
+  return loader;
+})();
 })();

@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 40
+  number: 41
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-24T09:40:34Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_isa_audit_g4.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_hatg_run_observation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/trigger_path_observation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_isa_audit_g4.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_hatg_run_observation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/path_observation.py
   related:
   - decision_898b8911a2ff
   - decision_4adcc1ff2f2c

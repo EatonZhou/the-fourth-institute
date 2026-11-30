@@ -69,7 +69,7 @@ class PlatformPreflightError(ValueError):
 
 def platform_preflight(manifest):
     # The target catalog is the sole capability authority.
-    from management_common.distribution_targets import preflight_manifest
+    from management_common.distribution.targets import preflight_manifest
     result = preflight_manifest(manifest)
     if not result["ok"]:
         raise PlatformPreflightError(result)
@@ -352,7 +352,7 @@ def write_secret(path, text):
 # ------------------------------------------------------------------ processes
 
 def postgres_environment(instance):
-    from management_portal.service_runtime import clean_environment
+    from management_common.service_launch_environment import clean_environment
     return clean_environment(instance, postgres=True)
 
 
@@ -379,7 +379,7 @@ def database_command(instance, tool, *arguments):
 
 def code_child(instance, script, *arguments, timeout=1800):
     """Run an installer helper with the instance's own code environment."""
-    from management_portal.service_runtime import clean_environment
+    from management_common.service_launch_environment import clean_environment
     code = instance.code_root()
     command = [str(runtime_python(code)), str(code / "scripts" / script), *arguments]
     result = run_utf8_capture(command, env=clean_environment(instance), cwd=code, timeout=timeout)
@@ -586,7 +586,7 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
     prepare_code(SOURCE_ROOT, base_python=base_python, offline=offline, postgres=postgres is None)
     from scripts.tfi_release_native_dependencies import postgres_dependency
     postgres_dependency(Path(instance.document["dependencies"]["postgres"]["bin"]).parent)
-    from management_common.distribution_targets import identify_host
+    from management_common.distribution.targets import identify_host
     if identify_host()["architecture"] not in binary_architectures(
             Path(instance.document["dependencies"]["postgres"]["bin"]) / native_tool("postgres")):
         raise ValueError("PostgreSQL does not match this host's architecture")
@@ -746,7 +746,7 @@ def retire(instance, *, delete_external_areas=False):
 
 
 def first_admin(instance, username, *, if_needed=False):
-    from management_portal.service_runtime import clean_environment
+    from management_common.service_launch_environment import clean_environment
     if not username:
         raise ValueError("first-admin requires --username")
     code = instance.code_root()

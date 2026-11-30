@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 32
+  number: 33
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:26Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -20,16 +20,16 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/rpc_auth.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_enrollment.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_api_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_api_auth.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/__init__.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_session_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_passkeys.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_password_reset.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_token_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_session_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_passkeys.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/agent_token_auth.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/access.py
   related:
   - decision_b820faf42218

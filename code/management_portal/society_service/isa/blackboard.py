@@ -14,7 +14,7 @@ from management_common.service.shutdown import wait_for_shutdown
 from management_portal.hatg.contracts import invalid, not_found
 from management_portal.hatg.kernel import Invocation
 
-from .. import blackboard_storage, lineage_blackboard_events
+from .. import blackboard_storage; from ..lineage import blackboard_events as lineage_blackboard_events
 from .common import lineage_of_resident, store
 
 STREAM_POLL_SECONDS = 1.0

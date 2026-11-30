@@ -6,7 +6,7 @@ import secrets
 
 from management_common.database.time import decode_times
 
-from ..effect_script_candidate import require_publishable
+from ..graph.script_candidate import require_publishable
 from . import kinds, store
 from .persistence import STORE_FIELDS as FIELDS, STORE_TIMES as TIMES, store_items as items, write_store_items as _write
 from .registry import TemplateError, now
@@ -21,7 +21,7 @@ def group_for(template):
 
 
 def instructions_used(template):
-    from ..lineage_effect_script import parse
+    from ..lineage.effect_script import parse
 
     kind, body = template["kind"], template["body"]
     if kind == "prompt":
@@ -123,7 +123,7 @@ def _store_inventory(connection, actor, records):
 
 
 def _describe_item(item, actor, admin, own, installed):
-    from ..resident_record_domain import find_resident
+    from ..resident.record_domain import find_resident
     publisher = find_resident(item['publisher']) if item['publisher'].startswith('resident_') else None
     local = installed.get(item["store_id"])
     status = local["store_status"] if local else {}

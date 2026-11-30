@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-12'
 version:
-  number: 23
+  number: 24
   created_at: "2026-09-12"
   created_by:
     user: ""
     agent: "resident_8be5b285cc4b"
-  updated_at: "2026-11-30T04:24:31Z"
+  updated_at: "2026-11-30T04:31:38Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -17,17 +17,17 @@ importance: 7
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_terminal_reconciliation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_terminal_reconciliation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_subgraph.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_effect_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/subgraph.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/operation/identity.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/kernel.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_resident_controls.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/resident_controls.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
   related:
   - decision_4adcc1ff2f2c
@@ -84,7 +84,7 @@ Portal 用 `Principal`（身份）表示一个参与者。一个身份由类型�
 | `initiated_by` | 可选。有可靠的因果信息时，记录促成这条消息的身份，例如 Lineage 中的 Effect 投递消息时记录本次运行的发起者 |
 | `channel` | 可选。消息经外部聊天渠道到达时记录渠道，例如 `{"kind":"weixin"}`、`{"kind":"telegram"}`。只由声明该渠道的受信服务入口（Telepus，decision_e1f177f05e4c）写入，指令参数和正文不能设置；Family 门面转交请求时沿用原请求的渠道。渠道不改变发出者和权限 |
 
-`management_common/principal/principal_core.py` 校验 `channel` 仅含已知 `kind`。`hatg/contracts.py` 的 `InstructionContext.channel` 经内部客户端与服务间传输交给 `society_service/isa/conversation.py`；Web 与 Harness 入口不从请求参数或正文填入该字段。投递通过 `ResidentDeliveryContext` 写入新消息的 `origin`，已签名的新消息不能改换渠道。历史消息重放保留原有署名，不回填渠道，也不修改热表结构。Family 从已核验的原请求读取渠道，转交不会改换根身份。验证见 `tests/cases/test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
+`management_common/principal/principal_core.py` 校验 `channel` 仅含已知 `kind`。`hatg/contracts.py` 的 `InstructionContext.channel` 经内部客户端与服务间传输交给 `society_service/isa/conversation.py`；Web 与 Harness 入口不从请求参数或正文填入该字段。投递通过 `ResidentDeliveryContext` 写入新消息的 `origin`，已签名的新消息不能改换渠道。历史消息重放保留原有署名，不回填渠道，也不修改热表结构。Family 从已核验的原请求读取渠道，转交不会改换根身份。验证见 `tests/features/telepus/test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
 
 消息的 `author_id` 是发出者的 ID，用于查询和展示；它与 `origin.sender` 不一致时，这条消息被拒绝写入。
 

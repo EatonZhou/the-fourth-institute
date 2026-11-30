@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceComposerHeight) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceComposerHeight ??= (() => {
   // One Workspace's composer height. The reader drags the splitter above the
   // composer, or moves it with the arrow keys, Home and End; when the move
   // ends the height is kept for this Chat and written with the draft. The
@@ -86,5 +85,5 @@
     return { applyComposerInputLayout, destroyComposerHeight };
   }
 
-  window.PortalChatWorkspaceComposerHeight = Object.freeze({ createComposerHeight, dependencies: DEPENDENCIES });
+  return Object.freeze({ createComposerHeight, dependencies: DEPENDENCIES });
 })();

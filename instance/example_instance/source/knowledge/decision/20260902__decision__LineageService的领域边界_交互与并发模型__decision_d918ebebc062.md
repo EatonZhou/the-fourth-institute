@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-24T09:40:25Z"
+  updated_at: "2026-11-30T04:31:40Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -27,29 +27,29 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/invariant_locks.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/transport.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_work.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_stream.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_work.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_stream.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/workspace_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/project_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_reads.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/reads.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/declarations.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_society_service_process.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_society_service_process.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/changes.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/coordinator.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_lock_boundaries.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_society_service_coordinator.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_definition_merge.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_definition_merge.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_concurrent_writes.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_storage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_lifecycle_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_registration_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_fork_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_lock_boundaries.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_society_service_coordinator.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/definition_merge.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_definition_merge.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_concurrent_writes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/lifecycle_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/registration_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/fork_domain.py
   related:
   - decision_3e07c6d35cac
   - decision_96a887d83e8a
@@ -243,7 +243,7 @@ Fork、迁移与删除先校验成员关系，并保存可恢复的操作意图�
 
 读取 Provider 支持的模型和配置可能需要网络请求，这一步在 Resident 锁之外完成。提交设置时重新核对账号路线和当前配置；期间有变化就重新校验，持续变化时返回冲突。读取配置期间，停止、会话重启和输入状态提交照常处理。
 
-复用 Resident 的业务调用使用 `resident_handoff.py`，保留已有 Resident 自身的 Provider、账号和运行设置；调用参数只用于新建初值，不在每次调用时发起迁移或设置更新。共享适配层与显式控制入口的分工见 decision_725dedbe89b2。
+复用 Resident 的业务调用使用 `management_portal/society_service/resident/handoff.py`，保留已有 Resident 自身的 Provider、账号和运行设置；调用参数只用于新建初值，不在每次调用时发起迁移或设置更新。共享适配层与显式控制入口的分工见 decision_725dedbe89b2。
 
 ### 指令的重复提交
 
@@ -288,7 +288,7 @@ SocietyService 的 ISA 执行使用统一指令内核，幂等键、活动调用
 
 ## 方法目录的维护
 
-完整领域、方法名、参数签名、读写模式和锁范围以 `management_portal/society_service/contracts.py` 的 `DOMAIN_OPERATIONS` 为准，服务启动时绑定实际实现并校验签名；文档不复制易漂移的方法清单。`tests/cases/test_lineage_rpc_contracts.py` 与 `test_lineage_server_dispatch.py` 核对声明和分派。
+完整领域、方法名、参数签名、读写模式和锁范围以 `management_portal/society_service/contracts.py` 的 `DOMAIN_OPERATIONS` 为准，服务启动时绑定实际实现并校验签名；文档不复制易漂移的方法清单。`tests/core/society_service/test_lineage_rpc_contracts.py` 与 `test_lineage_server_dispatch.py` 核对声明和分派。
 
 ServiceInvocationStore 按数据库实例初始化并校验结构一次。写锁按 `(actor, surface, search_id)` 区分，读取使用一致快照；轮询和读取计划不重复初始化结构或获取全局写锁。
 

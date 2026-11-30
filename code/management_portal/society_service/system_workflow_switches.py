@@ -13,8 +13,8 @@ from management_common.projection_receipts import project_committed
 from management_common.site.config import read_site_config
 from management_portal.execution.service_settings import ExecutionSettings
 
-from . import invariant_locks, lineage_program_runtime
-from . import lineage_aggregate
+from . import invariant_locks; from .lineage import program_runtime as lineage_program_runtime
+from .lineage import aggregate as lineage_aggregate
 
 
 WORKFLOW_FIELDS = {

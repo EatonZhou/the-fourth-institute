@@ -7,27 +7,27 @@ importance: 10
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_isa_g1_audit_regressions.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_hatg_isa_catalog_spec.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_isa_g1_audit_regressions.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/hatg/test_hatg_isa_catalog_spec.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_society_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_primitive_definitions.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_primitives.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitive_definitions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitives.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_primitive_definitions.json
   - /opt/tfi/the-fourth-institute-dev/code/scripts/resident_hatg_instruction.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_primitive_definitions.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_handoff_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_hatg_instruction_cli.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_primitive_definitions.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_resident_hatg_instruction_cli.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/requests.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/transport.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_permission_engine.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_engine.py
   related:
   - decision_b820faf42218
   - decision_22227d0ad075
@@ -55,15 +55,15 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 131
+  number: 133
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T11:26:41Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 metaness: 2
 ---
 # HATG ISA：指令格式、调用入口与执行规则
@@ -253,7 +253,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 - **不为同一操作设置多个名称。** 调用者不同、入口不同或选项不同时，仍使用同一条指令；例如五种 Fork 方式都使用 `ForkResident`，由 `fork_mode` 参数区分。
 - **按读取对象定义入口。** 同一对象下的检查项可用参数选择，如 `GetDeviceStatus` 的 `kind`。读取的对象、权限或结果契约不同时用具名入口，例如 `SearchResidentMessages` 与 `SearchChatroomMessages`，`ListResidentInputHistory` 与 `ListChatroomInputHistory`。
-- **新增动词有门槛。** 需要新动词时，先说明读写动词和控制动词为什么不能表达，再在表中登记。只有一条指令使用的动词优先考虑成对或成组设计。表中每个动词都至少有一条指令在用，指令删除或改名后不再使用的动词同时从表中移除。目录测试逐条比对两边。
+- **新增动词有要求。** 需要新动词时，先说明读写动词和控制动词为什么不能表达，再在表中登记。只有一条指令使用的动词优先考虑成对或成组设计。表中每个动词都至少有一条指令在用，指令删除或改名后不再使用的动词同时从表中移除。目录测试逐条比对两边。
 
 ### 动词表
 
@@ -365,6 +365,8 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 指令集自描述类中，读取指令目录在入口本地完成；`GetInstructionExecution` 可以按 `instruction_id` 中的服务标记路由，也可以按原提交的 `instruction + idempotency_key` 路由至原指令 owner。后者只读匹配当前调用者的原请求，取回真实执行 ID 后仍按原记录真实归属授权；不执行原指令，不允许代查其他调用者的幂等键。按参数分流的指令不能用幂等键查询，因为仅凭指令名找不到记录所在的服务，需要用 `instruction_id`。
 
+各入口在启动时装配权限方案读取和拥有服务内核的入口。首次自描述通过装配好的权限端口读取当前方案，读取目录无需启动其他 owner 的执行内核。领域已提交而投影待补偿时，补偿按原调用者、原执行回执和失败列表交由投影属主，沿用原指令的授权、幂等和版本语义。
+
 每个拥有服务都提供同一个内部 Unix socket 指令接口 `instruction.execute`，接收调用、入口种类和入口已经确认的调用者身份，传输与错误语义遵循 decision_96a887d83e8a。Portal Web 也提供这个接口：Harness 工具入口运行在 ExecutionWorker 中，通过它调用用户、公共讨论、User Mailbox、Portal 服务与设备状态等由 Portal Web 执行的指令，不经过 HTTP 回环。
 
 入口所在的进程本身就是拥有服务时（例如 SocietyService 执行 Effect 生成的 Lineage 指令），直接在进程内调用。拥有服务执行一条指令时如果需要其他服务配合，例如 Fork 需要 ExecutionService 复制模型轨迹，由拥有服务通过领域客户端直接调用对方的领域接口；这种协作属于这条指令的实现，在服务之间直接进行，不经过指令入口。
@@ -442,7 +444,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 1. **先查目录。** 用 `ListInstructions`、`GetInstructionSchema` 确认现有指令组合不出所需操作。
 2. **先写契约。** 在类别 Design 中写好上一节“登记要求”中的契约。新主对象不属于任何现有类别时，按“指令怎样分类”新建类别和它的 Design。
-3. **自查。** 新增或修改指令的人按本章逐条检查契约，再开始实现。没有专门的审查人；发布的硬门槛只有目录测试，测试判断不了的条件（是否重复、名字是否合适、是否应该用组合流程）靠这一步自查。
+3. **自查。** 新增或修改指令的人按本章逐条检查契约，再开始实现。没有专门的审查人；发布的硬条件只有目录测试，测试判断不了的条件（是否重复、名字是否合适、是否应该用组合流程）靠这一步自查。
 4. **同一次提交。** 指令声明（含判定槽）、实现、默认方案的分类、类别 Design 和测试一起提交，目录测试通过后发布。
 5. **修改和删除走同一流程。** 改名、改参数或删除指令时，同一次提交改完所有调用方：页面、脚本、Skill、Lineage 中的 Effect 与连线配置。不保留旧名或旧参数作为别名。
 

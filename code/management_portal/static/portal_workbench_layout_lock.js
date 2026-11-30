@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchLayoutLock ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchLayoutLock) return;
 
   // Locking the layout: the lock of this workbench and the one it inherits
   // from an outer workbench, the toolbar, tabs and split handles that follow
@@ -189,5 +188,5 @@
     };
   }
 
-  global.PortalWorkbenchLayoutLock = Object.freeze({ createLayoutLock, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLayoutLock, dependencies: DEPENDENCIES });
 })(window);

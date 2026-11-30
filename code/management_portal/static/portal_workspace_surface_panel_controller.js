@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfacePanelController ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfacePanelController) return;
 
   // The controller of a Preview panel: what the Workbench and pages call
   // (opening, closing, snapshots and restoring, navigation adapters and
@@ -224,5 +223,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfacePanelController = Object.freeze({ createPanelController, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelController, dependencies: DEPENDENCIES });
 })();

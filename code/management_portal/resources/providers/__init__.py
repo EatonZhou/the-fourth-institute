@@ -12,15 +12,15 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ProviderPlugin:
-    name: str
+    module_name: str
     ownership: dict[str, frozenset[str]]
 
     def install(self, capability: str, service: "ResourceService") -> None:
-        module = import_module(f"{__name__}.{self.name}")
+        module = import_module(self.module_name)
         method = {"resolver": "install_resolver", "mutation": "install_mutation_provider"}[capability]
         installer = getattr(module, method, None)
         if not callable(installer):
-            raise TypeError(f"resource provider {self.name!r} declares {capability!r} without a callable installer")
+            raise TypeError(f"resource provider {self.module_name!r} declares {capability!r} without a callable installer")
         installer(service)
 
 
@@ -40,7 +40,7 @@ def provider_plugins(resource_type: str = "") -> tuple[ProviderPlugin, ...]:
         module = import_module(module_name)
         if not callable(getattr(module, attribute)):
             raise TypeError(f'{kind}: provider attribute must be callable')
-        ownership = groups.setdefault(module_name.removeprefix(__name__ + '.'), {})
+        ownership = groups.setdefault(module_name, {})
         for capability, installer in {'resolver': 'install_resolver', 'mutation': 'install_mutation_provider'}.items():
             if callable(getattr(module, installer, None)):
                 ownership.setdefault(capability, set()).add(kind)
@@ -68,7 +68,7 @@ class ProviderLoader:
             plugin.install(self.capability, service)
             return plugin.ownership[self.capability]
         if self.capability == "resolver":
-            ProviderPlugin("indexed", {"resolver": frozenset()}).install(self.capability, service)
+            ProviderPlugin(f"{__name__}.indexed", {"resolver": frozenset()}).install(self.capability, service)
         return frozenset({resource_type})
 
     def __call__(self, service: "ResourceService") -> None:

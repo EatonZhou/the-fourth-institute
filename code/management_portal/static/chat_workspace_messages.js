@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessages) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessages ??= (() => {
   // One message in the list: its role and identity, the author header and avatar,
   // the references and attachments it carries, its action menu, the quote and copy
   // text it gives, folding long replies, and the keys that name it in the list.
@@ -427,7 +426,7 @@
     });
   }
 
-  window.PortalChatWorkspaceMessages = Object.freeze({
+  return Object.freeze({
     createMessages, dependencies: DEPENDENCIES, messageRole, newMessageIdentity, messageIdentity,
     messageAuthoredByViewer, messageSystemPresentation, messageTitle, closeMessageSubmenus,
     bindMessageSubmenus, messageQuoteExcerpt, messageQuotable, messageCopyText,

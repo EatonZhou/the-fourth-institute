@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceHarnessPanel) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceHarnessPanel ??= (() => {
   // A Resident's Agent Harness panel and menu: the harness mode and feature
   // switches with their tooltips, and the prompt injection presets and preview.
   const DEPENDENCIES = Object.freeze([
@@ -618,7 +617,7 @@
     });
   }
 
-  window.PortalChatWorkspaceHarnessPanel = Object.freeze({
+  return Object.freeze({
     createHarnessPanel, dependencies: DEPENDENCIES, residentAgentHarnessSettings,
   });
 })();

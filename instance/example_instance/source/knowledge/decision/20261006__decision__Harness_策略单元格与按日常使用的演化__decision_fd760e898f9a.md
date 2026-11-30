@@ -7,16 +7,16 @@ importance: 7
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_policy_table.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_evolution.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_evolution_evaluation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_evolution_offline.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_auto_policy.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/policy_table.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/evolution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/evolution_evaluation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/evolution_offline.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/auto_policy.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/harness_evolution.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_harness_evolution.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_harness_evolution_offline.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_harness_evolution.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_harness_evolution_offline.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/harness_lineage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness_evolution_runner.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/evolution_runner.py
   related:
   - decision_5c62deb8253a
   - decision_5ff0cb51ed84
@@ -25,15 +25,15 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 32
+  number: 34
   created_at: "2026-10-06T10:53:38Z"
   created_by:
     user: "ET"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-28T19:47:45Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 metaness: 2
 ---
 # Harness 策略单元格与按日常使用的演化
@@ -53,7 +53,7 @@ AgentHarness 的自动策略（decision_5c62deb8253a）按信号选插件，再�
   - 负载族按 turn 开始时的信号算出，在算出参数之前确定，所以单元格不随参数变化。
   - 手动计划（`load_family=manual`）不属于任何单元格。
 - **冠军**是这个单元格里每个 turn 使用的参数覆盖值。
-  - 它覆盖的是 `harness_policy_table.py` 中这个 Provider 的参数；
+  - 它覆盖的是 `management_portal/execution/harness/policy_table.py` 中这个 Provider 的参数；
   - 空的冠军就是 Provider 自己的参数。
 - **挑战者**是冠军改动一个可调参数、只走一步得到的参数集。
   - 它在一部分会话上运行，默认占 10%，上限 25%。
@@ -146,7 +146,7 @@ RunScript 在主机上以服务所属操作系统账号执行 Release 树内的 
 | 回滚 | 挑战者的策略失败率比冠军高 5 个百分点以上，且显著（单侧 z ≥ 1.645）。受影响的 turn 与全部 turn 各看一次，至少 15 个 turn | 立即结束挑战者 |
 | 拒绝（质量） | 两组各有至少 20 个评审标签，挑战者的评审通过率低 10 个百分点以上，且显著 | 结束挑战者 |
 | 拒绝（成本） | 离线重放显示输入 token 至少多 5%，且 90% 区间整体低于 0 | 结束挑战者 |
-| 拒绝（省得太少） | 离线重放的 90% 区间上界低于 5%：这一步不可能达到建议采用的门槛 | 结束挑战者 |
+| 拒绝（省得太少） | 离线重放的 90% 区间上界低于 5%：这一步不可能达到建议采用的标准 | 结束挑战者 |
 | 建议采用 | 离线重放：输入 token 至少节省 5%，90% 区间下界大于 0，且不增加压缩等待。线上（非劣效）：运行满 7 天；挑战者受影响的 turn 至少 30 个，策略失败率比冠军高出的 90% 上界低于 5 个百分点；两组各有至少 20 个评审标签，评审通过率比冠军低出的 90% 上界低于 10 个百分点 | 状态改为 `promotion_recommended`，等人确认 |
 | 取舍 | 满足“建议采用”的其他条件，但重放显示压缩次数增加、每天要多等压缩 | 记录本次评估，挑战者继续运行，由人决定采用还是撤下 |
 | 无结论 | 运行满 21 天仍不满足以上任一条 | 结束挑战者 |
@@ -171,7 +171,7 @@ RunScript 在主机上以服务所属操作系统账号执行 Release 树内的 
 
 ## 离线重放
 
-`harness_evolution_offline.py` 按会话重放记录下来的模型调用，估算一步压缩参数改动对输入 token 的影响。
+`management_portal/execution/harness/evolution_offline.py` 按会话重放记录下来的模型调用，估算一步压缩参数改动对输入 token 的影响。
 
 **数据**：执行服务只在执行记录保留期间（约 7 天）保存每次调用的用量，所以每小时由同一 Lineage 的间隔事件源激活 Effect，通过 RunScript 执行收集脚本，把已结束 turn 的调用复制到 `harness_evolution.harness_turn_calls`，按 Harness 保留天数保留（默认 30 天，见“产物清理的触发与扫描范围”）。每个 turn 一行，内容包括：
 

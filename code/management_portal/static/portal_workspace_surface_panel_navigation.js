@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfacePanelNavigation ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfacePanelNavigation) return;
 
   // Where a Preview panel has been: the locators it persists for a
   // resource (through a navigation adapter when one is set), the history
@@ -144,5 +143,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfacePanelNavigation = Object.freeze({ createPanelNavigation, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelNavigation, dependencies: DEPENDENCIES });
 })();

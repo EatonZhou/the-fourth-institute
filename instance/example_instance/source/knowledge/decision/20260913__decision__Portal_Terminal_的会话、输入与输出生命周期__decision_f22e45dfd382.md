@@ -4,20 +4,20 @@ type: decision
 project: AI员工
 created_at: '2026-09-13'
 version:
-  number: 8
+  number: 9
   created_at: "2026-09-13"
   created_by:
     user: ""
     agent: "resident_aa1c241df99a"
-  updated_at: "2026-11-24T09:40:29Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/local_terminal_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/local_terminal_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_terminal.js
   related:
   - decision_741b04821171

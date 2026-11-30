@@ -4,26 +4,26 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 18
+  number: 19
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T06:26:13Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_542c6868f7e5"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session/manager.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_session_bindings.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_session_bindings.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_context.py
   related:
   - decision_8ac0b5a6c0e5
   - decision_d40f59f5508f

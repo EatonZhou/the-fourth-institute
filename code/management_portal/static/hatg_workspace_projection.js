@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-
+export const PortalHatgWorkspaceProjection = (() => {
   function workspaces(binding) {
     const roots = (binding?.roots || []).filter(root => (
       root.root_kind === "workspace"
@@ -70,5 +68,5 @@
     return { nodes: [...nodes.values()], edges };
   }
 
-  window.PortalHatgWorkspaceProjection = Object.freeze({ project, workspaces });
+  return Object.freeze({ project, workspaces });
 })();

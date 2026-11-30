@@ -1,7 +1,7 @@
 """Typed invocation identity and bounded batch execution data."""
 from copy import deepcopy
 from psycopg.types.json import Jsonb
-from management_portal.service_invocation_contract import PLAN_SCHEMA
+from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA
 
 KEY_FIELDS = ("actor", "surface", "search_id", "generation")
 TEXT = ("resident_id", "lineage_id", "message_id", "status", "plan_fingerprint",

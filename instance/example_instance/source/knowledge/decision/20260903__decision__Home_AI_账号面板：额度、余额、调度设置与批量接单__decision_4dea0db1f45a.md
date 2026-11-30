@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 179
+  number: 180
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T14:58:01Z"
+  updated_at: "2026-11-30T04:31:32Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -20,37 +20,37 @@ status: obsolete
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_status_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_status.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_claude_account_usage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_resources.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_monitor.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/claude_account_usage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_exchange_rates.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_balance_adapters.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/agent_status_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_agent_status.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_claude_account_usage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/monitor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude_account_usage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/exchange_rates.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/balance_adapters.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_intake_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/intake_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_account_resources.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_account_exchange_rates.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_adapters.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_quota.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_quota.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/account_usage_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_account_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_account_exchange_rates.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/accounts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/adapters.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/quota.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/quota.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/accounts/usage_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_account_close_threshold.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_quota_reserve.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_usage_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_turn_usage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_turn_run.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_socket_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_app_server_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_token_usage.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_account_close_threshold.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_quota_reserve.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/usage_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/turn_usage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/turn_run.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/socket_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_app_server_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_token_usage.py
   related:
   - decision_898b8911a2ff
   - decision_4527448ad07f

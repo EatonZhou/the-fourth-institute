@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceBrowserExplorer ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceBrowserExplorer) return;
 
   // The file tree section of a workspace browser: the stored layout,
   // folding the tree and the Preview, the tree's height between its limits,
@@ -115,5 +114,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceBrowserExplorer = Object.freeze({ createBrowserExplorer, dependencies: DEPENDENCIES });
+  return Object.freeze({ createBrowserExplorer, dependencies: DEPENDENCIES });
 })();

@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSidebarFilters ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebarFilters) return;
 
   // Searching and filtering the Agent list: the Project options, the
   // filter panel, the search and filter buttons and changing the filters.
@@ -136,5 +136,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchSidebarFilters = Object.freeze({ createSidebarFilters, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSidebarFilters, dependencies: DEPENDENCIES });
 })();

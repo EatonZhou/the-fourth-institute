@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSidebarAgentList ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebarAgentList) return;
 
   // The Agent list: Which Resident and the personal assistant above the
   // Projects with their Lineages, cards, groups that open and close, and
@@ -397,5 +397,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchSidebarAgentList = Object.freeze({ createSidebarAgentList, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSidebarAgentList, dependencies: DEPENDENCIES });
 })();

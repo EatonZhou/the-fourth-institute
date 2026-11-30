@@ -14,6 +14,15 @@ from typing import Iterable
 DEFAULT_RESOURCE_TYPES_PATH = Path(__file__).resolve().parents[2] / "config" / "resource-types"
 
 
+def resource_declaration_paths(directory: Path) -> list[Path]:
+    """Return declarations shipped with this registry, including installed feature packages."""
+    paths = [path for path in directory.glob("*.json") if path.name != "_registry.json"]
+    if directory.parts[-2:] == ("config", "resource-types"):
+        features = directory.parent.parent / "management_portal" / "features"
+        paths.extend(features.glob("*/resource_types/*.json"))
+    return sorted(paths, key=lambda path: (path.name, path))
+
+
 @dataclass(frozen=True)
 class ParsedResourceId:
     resource_id: str
@@ -42,11 +51,14 @@ class ResourceTypeRegistry:
 
     def _signature(self) -> tuple:
         try:
-            stat = self.path.stat()
-            files = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in sorted(self.path.glob("*.json")))
+            paths = [self.path / "_registry.json", *resource_declaration_paths(self.path)]
+            files = []
+            for path in paths:
+                stat = path.stat()
+                files.append((path, stat.st_mtime_ns, stat.st_size))
         except OSError as exc:
             raise RuntimeError("TFI Portal resource type registry is unavailable") from exc
-        return stat.st_mtime_ns, len(files), files
+        return tuple(files)
 
     def _load(self) -> None:
         if (
@@ -67,9 +79,9 @@ class ResourceTypeRegistry:
             try:
                 payload = json.loads((self.path / "_registry.json").read_text(encoding="utf-8"))
                 declarations = {}
-                for path in sorted(self.path.glob("*.json")):
-                    if path.name == "_registry.json":
-                        continue
+                for path, _, _ in signature[1:]:
+                    if path.stem in declarations:
+                        raise RuntimeError(f"duplicate resource type declaration: {path.stem}")
                     definition = json.loads(path.read_text(encoding="utf-8"))
                     self._validate_declaration(path.stem, definition)
                     declarations[path.stem] = definition
@@ -117,7 +129,9 @@ class ResourceTypeRegistry:
         if type(definition["catalog_order"]) is not int:
             raise RuntimeError(f"invalid resource type catalog order: {name}")
         provider = definition["provider"]
-        if not isinstance(provider, str) or (provider and not re.fullmatch(r"management_portal\.resources\.providers\.[a-z_]+:[A-Za-z_][A-Za-z_0-9]*", provider)):
+        pattern = (r"management_portal\.(?:resources\.providers|features\.[a-z][a-z_0-9]*)"
+                   r"(?:\.[a-z_][a-z_0-9]*)+:[A-Za-z_][A-Za-z_0-9]*")
+        if not isinstance(provider, str) or (provider and not re.fullmatch(pattern, provider)):
             raise RuntimeError(f"invalid resource type provider: {name}")
 
     @property

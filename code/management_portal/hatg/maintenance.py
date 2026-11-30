@@ -4,7 +4,10 @@ from __future__ import annotations
 import logging
 import threading
 
-from .kernel import InstructionKernel
+from typing import Any
+
+from .entry_ports import entry_ports
+from .kernel import InstructionKernel, Invocation
 
 
 class InstructionMaintenance:
@@ -31,8 +34,6 @@ class InstructionMaintenance:
                 return
 
 
-def recover_projections(failures, invocation) -> None:
-    """Other owners carry Lineage's committed projection receipts over RPC."""
-    from management_portal.society_service import get_society_service
-
-    get_society_service().lineage.retry_lineage_projections(failures, invocation.caller)
+def recover_projections(failures: list[dict[str, Any]], invocation: Invocation) -> None:
+    """Retry Lineage projection receipts using the original caller."""
+    entry_ports().retry_projections(failures, invocation.caller)

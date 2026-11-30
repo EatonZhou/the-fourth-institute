@@ -25,7 +25,7 @@ try {
     `$env:PATH = '$path'
     `$env:PYTHONUTF8 = '1'
     `$env:PLAYWRIGHT_BROWSERS_PATH = '$browsers'
-    & '$binary' -m unittest tests.cases.test_windows_tau_executor -v *> '$output/native-tests.log'
+    & '$binary' -m unittest tests.features.test_framework.test_windows_tau_executor -v *> '$output/native-tests.log'
     `$result = `$LASTEXITCODE
     @{ exit_code=`$result; platform='Windows'; campaign_started=`$false; real_model_used=`$false } | ConvertTo-Json | Set-Content '$output/native-result.json' -Encoding utf8
     exit `$result

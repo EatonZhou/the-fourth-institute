@@ -5,11 +5,11 @@ from typing import Any, Mapping
 
 from management_common.principal.principal_core import message_origin
 
-from . import agent_data_segments, agent_data_traces
+from .agent_data import data_segments as agent_data_segments, data_traces as agent_data_traces
 from management_common.canonical_json import canonical_json
-from .agent_data_store import AgentDataStore, stable_segment_id
+from .agent_data.data_store import AgentDataStore, stable_segment_id
 from .contracts import ExecutionInputControl, InputMedia
-from .agent_data_input import input_message
+from .agent_data.data_input import input_message
 
 
 def materialize_delivered_input(
@@ -89,7 +89,7 @@ def materialize_delivered_input(
             if source_ordinal is not None:
                 connection.execute("UPDATE sequence_segments SET segment_id=%s WHERE sequence_id=%s AND segment_id=%s", (segment_id, trace_id, source_id))
                 agent_data_traces.touch_sequence(connection, trace_id, control.actor)
-                from . import chat_position_index
+                from .chat import position_index as chat_position_index
                 chat_position_index.refresh_sequence(connection, trace_id)
             else:
                 agent_data_traces.append_sequence_ids(

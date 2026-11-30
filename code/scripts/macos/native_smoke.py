@@ -153,7 +153,7 @@ class InstalledSession:
 def verify_background(destination, instance_root, marker):
     result = subprocess.run(
         [str(destination / 'dependencies/python/bin/python3'), '-I',
-         str(destination / 'code/management_portal/resource_source_changes.py')],
+         str(destination / 'code/management_portal/resources/resource_source_changes.py')],
         input=json.dumps({'since': 0, 'files': [str(marker)], 'paths': [str(marker)]},
                          ensure_ascii=False).encode('utf-8'),
         capture_output=True, timeout=30, check=True,

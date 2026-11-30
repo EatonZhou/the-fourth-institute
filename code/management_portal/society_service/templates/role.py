@@ -10,7 +10,7 @@ from .role_recipes import KEYS, definition, references, resolve  # noqa: F401  (
 
 def install(body, resident_id, template, actor):
     """Bind the role's Resident of a Family and install the recipe's memories and duties."""
-    from .. import family_role_composition
+    from ..family import role_composition as family_role_composition
     from .family_reconcile import reconcile_in_body
     key = template['body']['role_key']
     parent = next((b for b in body['function_blocks'] if b.get('family', {}).get(key) == resident_id), None)
@@ -26,7 +26,7 @@ def install(body, resident_id, template, actor):
 
 def project(template):
     """The disposable graph an editor shows for one role recipe."""
-    from .. import family_role_composition, family_roles
+    from ..family import role_composition as family_role_composition, roles as family_roles
     from . import family_graph
     from .family_reconcile import reconcile_in_body
     key = template['body']['role_key']
@@ -45,7 +45,7 @@ class RoleKind:
 
     def normalize(self, template):
         from .family_reconcile import validate_resident_settings as _validate_resident_settings
-        from .. import function_block_authoring
+        from ..graph import block_authoring as function_block_authoring
         body = template['body']
         if set(body) != {'role_key', 'resident', 'memories', 'duties'} or body.get('role_key') not in KEYS:
             raise TemplateError('角色需要类型、一个 Resident 配置、分层记忆、职责及外部绑定')
@@ -75,7 +75,7 @@ class RoleKind:
         return {'persistent': True, 'steps': ['绑定所属 Family 的对应 Resident，安装此角色的配置、记忆和职责；共享对象保持外部引用。']}
 
     def _apply(self, ctx, dry_run):
-        from .. import lineage_graph_edits
+        from ..lineage import graph_edits as lineage_graph_edits
         if len(ctx.target['resident_ids']) != 1:
             raise TemplateError('请选择所属 Family 的对应角色 Resident')
         def edit(body):

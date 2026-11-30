@@ -1,0 +1,277 @@
+// @classic PortalResidentMenuTabs
+export default (() => {
+  "use strict";
+
+
+
+  // Resident tab navigation and selected-panel lifecycle.
+
+  const DEPENDENCIES = Object.freeze([
+    "$id", "changed", "confirmIdentityLeave", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
+    "loadNodeMenuReporting", "loadNodeMenuRuntime", "mountNodeMenuPrompt", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
+  ]);
+
+  function createTabs(dependencies) {
+    const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
+    if (missing.length) throw new Error(`PortalResidentMenuTabs is missing: ${missing.join(", ")}`);
+    const {
+      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, mountNodeMenuPrompt, renderFamilySettings, menuState,
+      nodeResidentId, nodeSettingsNode, toast,
+    } = dependencies;
+
+    let nodeEditorInstance = null;
+    let nodeEditorEpoch = 0;
+    let nodeEditorTransition = false;
+
+    function disposeNodeEditor() {
+      nodeEditorEpoch += 1;
+      nodeEditorInstance?.destroy?.();
+      nodeEditorInstance = null;
+      $id("nodeDetailsPanel")?.replaceChildren();
+      $id("nodeToolsEditor")?.replaceChildren();
+      $id("nodeMenuPrompt")?.replaceChildren();
+      const extensions = $id("nodeMenuExtensions");
+      if (extensions) { extensions.replaceChildren(); extensions.hidden = true; }
+    }
+
+    async function leaveNodeEditor() {
+      if (nodeEditorTransition || menuState.nodeTransferInFlight || menuState.nodeMenuContext?.busy || menuState.nodeMenuContext?.saving || menuState.nodeMenuContext?.intakeBusy || menuState.nodeMenuContext?.extensionBusy) return false;
+      if (nodeEditorInstance?.isBusy?.() || nodeHarnessInstance?.isBusy?.()) {
+        toast(window.PortalI18n.t(selectedTab() === "tools" ? "工具设置正在保存，请稍后再试。" : "凭证操作正在处理，请稍后再试。"), "info");
+        return false;
+      }
+      const epoch = nodeEditorEpoch;
+      nodeEditorTransition = true;
+      try {
+        if (nodeEditorInstance?.hasUnsavedChanges?.() && !await window.PortalUI.confirm({
+          title: window.PortalI18n.t("放弃未保存的修改？"),
+          confirmLabel: window.PortalI18n.t("放弃修改"), tone: "danger",
+        })) return false;
+        return epoch === nodeEditorEpoch && !nodeEditorInstance?.isBusy?.();
+      } finally {
+        nodeEditorTransition = false;
+      }
+    }
+
+    // The node dialog's vertical navigation: tab name -> [tab button, panel].
+    const tablist = $id("nodeIdentityTab").closest('[role="tablist"]');
+    const tabs = new Map(Array.from(tablist.querySelectorAll("[data-resident-tab]"), button => [button.dataset.residentTab, button]));
+    const selectedTab = () => Array.from(tabs).find(([, button]) => button.getAttribute("aria-selected") === "true")?.[0] || "identity";
+    const panelOf = button => $id(button.getAttribute("aria-controls"));
+    let nodeMailboxInstance = null;
+    let nodeHarnessInstance = null;
+
+    // The Harness page holds the Resident's Harness settings, moved here from the Chat gear.
+    function disposeNodeHarness() {
+      nodeHarnessInstance?.destroy?.();
+      nodeHarnessInstance = null;
+      $id("nodeHarnessContent")?.replaceChildren();
+    }
+
+    // The Mailbox tab follows the queue only while it is open.
+    function disposeNodeMailbox() {
+      nodeMailboxInstance?.destroy?.();
+      nodeMailboxInstance = null;
+      $id("nodeMailboxPanel")?.replaceChildren();
+    }
+
+    function renderNodeSettingsTab(tab) {
+      for (const [name, button] of tabs) {
+        const selected = name === tab;
+        panelOf(button).hidden = !selected;
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+        button.classList.toggle("active", selected);
+      }
+      const panels = panelOf(tabs.get(tab)).closest(".nodeSettingsPanels");
+      panels.scrollTop = 0;
+      panels.closest(".nodeSettingsBody").scrollTop = 0;
+    }
+
+    function moveNodeSettingsTab(event) {
+      const names = [...tabs.keys()];
+      const index = names.indexOf(selectedTab());
+      const next = {
+        ArrowDown: names[(index + 1) % names.length],
+        ArrowUp: names[(index + names.length - 1) % names.length],
+        Home: names[0],
+        End: names[names.length - 1],
+      }[event.key];
+      if (!next) return;
+      event.preventDefault();
+      void switchNodeSettingsTab(next).then(() => tabs.get(selectedTab())?.focus());
+    }
+
+    function showRouterLink(tab, panel = panelOf(tabs.get(tab))) {
+      const context = menuState.nodeMenuContext;
+      const router = context?.family?.family?.router;
+      if (!router) return;
+      panel.querySelector(".residentMenuRouterLink")?.remove();
+      const notice = document.createElement("div");
+      notice.className = "residentMenuRouterLink";
+      const name = menuState.lineage.nodes?.find(node => nodeResidentId(node) === router)?.title || router;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "portalButton is-compact";
+      button.textContent = window.PortalI18n.t("打开 Router 菜单");
+      button.onclick = () => window.PortalNav.openResidentMenu({residentId: router, tab})
+        .catch(error => toast(error.message, "error"));
+      notice.append(window.PortalI18n.text`这些设置属于 Router ${name}`, button);
+      panel.prepend(notice);
+    }
+
+    function mountWatchboardExtension(host, context) {
+      const service = window.PortalResidentService;
+      if (!service?.watchboard || !service?.updateWatchboard) return;
+      const t = value => window.PortalI18n.t(value);
+      const epoch = nodeEditorEpoch;
+      const active = () => epoch === nodeEditorEpoch && menuState.nodeMenuContext === context && selectedTab() === "tools";
+      const heading = document.createElement("h3");
+      heading.textContent = t("扩展");
+      const receipt = document.createElement("p");
+      receipt.setAttribute("role", "status");
+      function control(label, action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "portalButton is-compact";
+        button.textContent = t(label);
+        button.onclick = action;
+        return button;
+      }
+      async function load(message = "") {
+        try {
+          const result = await service.watchboard(context.residentId);
+          if (!active()) return;
+          const board = result.watchboard_capabilities;
+          if (!board) return;
+          const action = board.installed ? "remove" : "add";
+          const button = control(board.installed ? "移除 Watchboard" : "安装 Watchboard", async () => {
+            if (!active() || context.extensionBusy) return;
+            context.extensionBusy = true;
+            button.disabled = true;
+            try {
+              if (action === "remove" && !await window.PortalUI.confirm({title: t("移除 Watchboard？"),
+                message: t("只会解除 Portal 挂载，不会删除脚本文件。"), confirmLabel: t("移除")})) return;
+              if (!active()) return;
+              receipt.textContent = t("保存中");
+              const update = await service.updateWatchboard(action, {resident_id: context.residentId});
+              window.PortalResidentProjection?.invalidate?.(context.residentId);
+              const warning = update.lineageRefreshError?.message;
+              await changed({type: "watchboard", residentId: context.residentId, lineageId: context.lineageId, result: update})
+                .catch(error => toast(error.message, "warning"));
+              await load(warning || t("已保存"));
+            } catch (error) {
+              if (active()) await load(error.message || String(error));
+            } finally {
+              context.extensionBusy = false;
+              button.disabled = false;
+            }
+          });
+          button.disabled = board.installed ? !board.can_remove : !board.can_install;
+          receipt.textContent = message;
+          host.replaceChildren(heading, button, receipt);
+          host.hidden = false;
+        } catch (error) {
+          if (!active()) return;
+          receipt.textContent = error.message || String(error);
+          host.replaceChildren(heading, receipt, control("重试", () => void load()));
+          host.hidden = false;
+        }
+      }
+      void load();
+    }
+
+    async function switchNodeSettingsTab(tab) {
+      if (tab === "journal") tab = "memory";
+      if (!tabs.has(tab) || selectedTab() === tab) return;
+      if (menuState.nodeMenuContext?.avatarEditor?.isBusy()) { toast(window.PortalI18n.t("头像正在保存，请稍后再试。"), "info"); return; }
+      if (!await leaveNodeEditor()) return;
+      if (selectedTab() === "identity" && !await confirmIdentityLeave()) return;
+      // Leaving Settings drops an unsaved avatar choice, and the portrait shows the saved one again.
+      menuState.nodeMenuContext?.avatarEditor?.close();
+      disposeNodeEditor();
+      for (const notice of tablist.closest(".nodeSettingsBody").querySelectorAll(".residentMenuRouterLink")) notice.remove();
+      disposeNodeMailbox();
+      disposeNodeHarness();
+      disposeFamilySettings();
+      renderNodeSettingsTab(tab);
+      const node = nodeSettingsNode();
+      if (!node) return;
+      if (["display", "tools", "harness"].includes(tab)) showRouterLink(tab);
+      if (tab === "mailbox") {
+        nodeMailboxInstance = window.PortalMailboxPanel?.mount({
+          container: $id("nodeMailboxPanel"),
+          residentId: nodeResidentId(node),
+          toast,
+        }) || null;
+        return;
+      }
+      if (tab === "identity") {
+        if (menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
+        return;
+      }
+      if (tab === "reporting") {
+        const context = menuState.nodeMenuContext;
+        nodeEditorInstance = mountNodeMenuPrompt(context);
+        showRouterLink(tab, $id("nodeMenuPrompt"));
+        await loadNodeMenuReporting(context);
+        return;
+      }
+      if (tab === "duties") { await loadNodeDuties(); return; }
+      if (tab === "memory") { await Promise.all([loadNodeJournal(), loadNodeMemory()]); return; }
+      if (tab === "harness") {
+        const residentId = nodeResidentId(node);
+        nodeHarnessInstance = window.PortalChatWorkspace?.mountResidentHarnessPanel?.({
+          container: $id("nodeHarnessContent"), inline: true,
+          residentId,
+          onChanged: () => changed({type: "settings", residentId, lineageId: menuState.nodeMenuContext?.lineageId}),
+        }) || null;
+        return;
+      }
+      if (tab === "display") { await loadNodeMenuRuntime(); return; }
+      if (tab !== "details" && tab !== "tools") return;
+      const epoch = nodeEditorEpoch;
+      const container = document.createElement("div");
+      container.textContent = window.PortalI18n.t(tab === "tools" ? "正在加载工具设置…" : "正在加载 Package…");
+      (tab === "tools" ? $id("nodeToolsEditor") : panelOf(tabs.get(tab))).replaceChildren(container);
+      try {
+        let instance;
+        if (tab === "tools") {
+          await window.PortalUIPrimitives.loadAsset("/static/portal_tool_settings.js", {ready: () => window.PortalToolSettings});
+          if (epoch !== nodeEditorEpoch) return;
+          const extensions = $id("nodeMenuExtensions");
+          extensions.replaceChildren();
+          extensions.hidden = true;
+          menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
+          if (!extensions.hidden) {
+            const heading = document.createElement("h3");
+            heading.textContent = window.PortalI18n.t("扩展");
+            extensions.prepend(heading);
+          } else if (!menuState.options.renderExtensions) mountWatchboardExtension(extensions, menuState.nodeMenuContext);
+          instance = window.PortalToolSettings.mount(container, {
+            residentId: nodeResidentId(node), inline: true,
+            projectId: menuState.lineage.project_id || node.project_id,
+          });
+        } else {
+          instance = await window.PortalNav.mountPrincipalDetails({ container, principalId: nodeResidentId(node) });
+        }
+        if (epoch !== nodeEditorEpoch) {
+          instance?.destroy?.();
+          return;
+        }
+        nodeEditorInstance = instance;
+      } catch (error) {
+        if (epoch === nodeEditorEpoch) container.textContent = tab === "tools"
+          ? window.PortalI18n.text`工具设置加载失败：${error.message || error}`
+          : window.PortalI18n.text`Package 加载失败：${error.message || error}`;
+      }
+    }
+
+    return {
+      disposeNodeEditor, disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor, moveNodeSettingsTab,
+      renderNodeSettingsTab, switchNodeSettingsTab,
+    };
+  }
+
+  return Object.freeze({ createTabs, dependencies: DEPENDENCIES });
+})();

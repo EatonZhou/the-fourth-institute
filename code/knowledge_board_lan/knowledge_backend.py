@@ -26,7 +26,7 @@ from management_common.text_values import strip_quotes
 from management_portal.resources import get_resource_service
 from management_portal.resources.locking import resource_mutation_lock
 from management_portal.resources.knowledge_move_locks import knowledge_identity_lock
-from management_portal import resource_views
+from management_portal.resources import resource_views
 
 from knowledge_board_lan.knowledge_details import _article_item_record, _indexed_item_files
 from knowledge_board_lan.knowledge_source import (
@@ -686,7 +686,7 @@ def resolve_item_record(
     clean_id = str(kb_id or "").strip()
     if not is_canonical_kb_id(clean_id):
         raise ValueError("canonical kb_id required")
-    from management_portal.resources.directory_registrations import is_deleted
+    from management_portal.resources.directory.registrations import is_deleted
     if is_deleted(clean_id):
         raise KeyError('knowledge item not found')
 
@@ -1131,7 +1131,7 @@ def register_item(
         creating=True,
     )
 
-    from management_portal.resources.directory_registrations import directory_writer, register_owned
+    from management_portal.resources.directory.registrations import directory_writer, register_owned
     from management_portal.resources.creation import Creation
     from management_portal.resources.registry_store import get_registry_store
     creation = Creation(clean_id, actor=actor, payload=payload, operation_id=operation_id)
@@ -1381,7 +1381,7 @@ def update_item_text(
 def create_item_file(kb_id: str, filename: str, text: str, *, actor: str,
                      expected_version: object) -> dict:
     """Create a text companion within the resource's already registered scope."""
-    from management_portal.resources.directory_registrations import locations
+    from management_portal.resources.directory.registrations import locations
     from management_portal.resources.registry_store import get_registry_store
     from management_common.instance.locations import located_path
     from management_portal.resources.content_changes import record_text_change
@@ -1482,8 +1482,8 @@ def delete_item(kb_id: str, *, actor: str = "") -> dict:
         path = Path(str(record.get("path") or ""))
         if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
             raise ValueError("text file required")
-        from management_portal.workbench_projections.resource_lifecycle import finish_resource_releases
-        from management_portal.resources.directory_registrations import unregister_owned
+        from management_portal.workbench.resource_lifecycle import finish_resource_releases
+        from management_portal.resources.directory.registrations import unregister_owned
         result = unregister_owned('knowledge', clean_id, actor=actor)
         result['projection_cleanup_errors'] = finish_resource_releases([clean_id])
         with _LOCK:

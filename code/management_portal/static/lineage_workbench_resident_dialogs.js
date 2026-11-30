@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchResidentDialogs ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchResidentDialogs) return;
 
   // The dialogs that add a Resident to a Lineage (register a new one, attach an
   // existing one or fork it), edit a Resident, and fork a Resident into another
@@ -923,7 +923,7 @@
     });
   }
 
-  window.PortalLineageWorkbenchResidentDialogs = Object.freeze({
+  return Object.freeze({
     createResidentDialogs, dependencies: DEPENDENCIES,
   });
 })();

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesEdits ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesEdits) return;
+
 
   // Editing the rules: moving, adding and removing tree nodes, classifying
   // A elements under A class nodes, switching an entry between a node rule
@@ -129,5 +130,5 @@
     };
   }
 
-  window.PortalPermissionSchemesEdits = Object.freeze({ createEdits, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEdits, dependencies: DEPENDENCIES });
 })();

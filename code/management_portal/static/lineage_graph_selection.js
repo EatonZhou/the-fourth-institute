@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphSelection) return;
-
+export const PortalHatgGraphSelection = (() => {
   // Selection: showing which nodes and edges are selected, patching a new
   // selection into the drawn graph, and shift-dragging a box over the
   // background to add the nodes inside it.
@@ -280,5 +276,5 @@
     };
   }
 
-  window.PortalHatgGraphSelection = Object.freeze({ createSelection, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSelection, dependencies: DEPENDENCIES });
 })();

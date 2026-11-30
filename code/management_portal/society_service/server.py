@@ -42,7 +42,7 @@ from management_portal.society_service.runtime.contracts import (
 
 from .config import society_service_socket
 from .state_store import get_lineage_data_store
-from .resident_conversation_stream import get_repository as get_resident_conversation_stream
+from .resident.conversation_stream import get_repository as get_resident_conversation_stream
 from .changes import (
     collect_changes,
     publish_collected_changes,
@@ -54,7 +54,7 @@ from .contracts import (
     Operation,
     operation_contract,
 )
-from . import lineage_message_events
+from .lineage import message_events as lineage_message_events
 from .coordinator import LineageCoordinator
 from .lifecycle import (
     set_execution_cancellation_handler,
@@ -62,8 +62,8 @@ from .lifecycle import (
 )
 from .active_agent_projection import publish_changed as publish_active_agents_changed
 from .application import configure_default_domain_ports
-from .resident_conversation_event_relay import ResidentConversationEventRelay
-from .resident_resource_projection import ResidentResourceProjectionWorker
+from .resident.conversation_event_relay import ResidentConversationEventRelay
+from .resident.resource_projection import ResidentResourceProjectionWorker
 from . import execution_client, principal_hierarchy_domain, resource_client
 
 
@@ -90,7 +90,7 @@ def _read_worker_identity(delay: float = 0.0) -> int:
 
 def _execute_read_domain_call(params: dict[str, Any]) -> Any:
     from .read_snapshot import read_snapshot_scope
-    from .resident_lineage import access_snapshot_scope
+    from .resident.lineage import access_snapshot_scope
 
     with read_snapshot_scope(), access_snapshot_scope():
         return _execute_scoped_read_domain_call(params)
@@ -150,7 +150,7 @@ def _is_read_instruction(params: Any) -> bool:
 def _read_instruction_response(params: dict[str, Any], request_id: str, verified_caller: str) -> dict[str, Any]:
     from management_portal.hatg.socket_rpc import serve
     from .read_snapshot import read_snapshot_scope
-    from .resident_lineage import access_snapshot_scope
+    from .resident.lineage import access_snapshot_scope
 
     if not _is_read_instruction(params):
         raise ValueError("Lineage read workers only accept non-streaming read instructions")
@@ -306,18 +306,18 @@ def _json_value(value: Any) -> Any:
 
 def _domain_module(domain: str) -> Any:
     if domain == "resident":
-        from . import resident_domain
+        from .resident import domain as resident_domain
 
         return resident_domain
     if domain == "lineage":
-        from . import lineage_domain
+        from .lineage import domain as lineage_domain
 
         return lineage_domain
     raise ValueError(f"unsupported SocietyService domain: {domain}")
 
 
 def _lost_terminal_facts(started_at: str) -> list[dict[str, Any]]:
-    from . import family_recovery, lost_terminal_facts
+    from .family import recovery as family_recovery; from . import lost_terminal_facts
 
     family_recovery.reconcile_failed_route_tasks()
     return lost_terminal_facts.find(started_at)
@@ -559,9 +559,9 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             resource_client,
             batch_size=1,
         )
-        from .effect_recovery_worker import EffectRecoveryWorker
+        from .graph.recovery_worker import EffectRecoveryWorker
         self.effect_recovery_worker = EffectRecoveryWorker()
-        from .family_resource_projection import FamilyResourceProjectionWorker
+        from .family.resource_projection import FamilyResourceProjectionWorker
         self.family_resource_projection = FamilyResourceProjectionWorker()
         self.runtime_ports = build_backend_runtime_ports()
         from .domain_ports import resident_terminal_port
@@ -579,7 +579,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             get_resident_conversation_stream().prune_event_deliveries(
                 older_than=delivered_before.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             )
-            from . import trigger_paths
+            from .graph import paths as trigger_paths
             trigger_paths.prune_finished(time_budget_seconds=2.0)
             from . import user_pending_questions
             # Once per store: a background thread of this service runs it to the end.

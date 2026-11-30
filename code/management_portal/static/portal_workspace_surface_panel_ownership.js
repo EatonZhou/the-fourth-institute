@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfacePanelOwnership ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfacePanelOwnership) return;
 
   // What a Preview panel owns: the document sessions, tab sets, selection
   // controllers and Preview hosts created through it (a tab set restores
@@ -99,5 +98,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfacePanelOwnership = Object.freeze({ createPanelOwnership, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelOwnership, dependencies: DEPENDENCIES });
 })();

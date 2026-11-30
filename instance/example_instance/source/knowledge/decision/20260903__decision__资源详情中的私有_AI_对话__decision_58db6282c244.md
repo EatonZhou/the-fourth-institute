@@ -4,29 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 8
+  number: 9
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-22T06:18:07Z"
+  updated_at: "2026-11-30T04:31:32Z"
   updated_by:
     user: ""
-    agent: "resident_83d75ad3a6c7"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/article_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/article/static/article_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_board.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_knowledge.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_lineages.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/discussion_residents.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/knowledge_item_chat_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_item_chat_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_http_workflow.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_knowledge.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_lineages.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/discussion_residents.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/knowledge_item_chat_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_knowledge_item_chat_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_knowledge_http_workflow.py
   related:
   - decision_6591e7793116
   - decision_f560803947c6
@@ -81,11 +81,11 @@ Chat 面板包含私有对话历史、输入框、附件、发送、停止、刷
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
 | Knowledge 详情页 | `knowledge_board_lan/knowledge_board.html`，`static/knowledge_board_chat.js` | Chat 面板 |
-| Article 工作区 | `management_portal/static/article_workspace.js` | Chat 面板，使用同一套接口 |
-| 私有对话后端 | `management_portal/knowledge_item_chat_backend.py` | 读取资源、找到或创建对话 Resident、生成对话状态与初始上下文 |
-| 对话 Resident 解析 | `management_portal/discussion_residents.py`、`resource_lineages.py` | 通过 `application_targets` 的 `resource_chat:<页面类型>` 找到 Lineage，在其中找到或创建 Resident；目标解析仍校验调用者访问权限 |
-| 项目协作投影 | `management_portal/project_resource_discussions.py` | 组合正式资源归属和用户私有绑定，生成当前项目背景与自己的讨论列表 |
-| HTTP 路由 | `management_portal/http_knowledge.py` | 取得登录用户，检查 viewer / contributor 权限，转换错误码 |
+| Article 工作区 | `management_portal/features/article/static/article_workspace.js` | Chat 面板，使用同一套接口 |
+| 私有对话后端 | `management_portal/web/knowledge_item_chat_backend.py` | 读取资源、找到或创建对话 Resident、生成对话状态与初始上下文 |
+| 对话 Resident 解析 | `management_portal/web/views/discussion_residents.py`、`resource_lineages.py` | 通过 `application_targets` 的 `resource_chat:<页面类型>` 找到 Lineage，在其中找到或创建 Resident；目标解析仍校验调用者访问权限 |
+| 项目协作投影 | `management_portal/web/project_resource_discussions.py` | 组合正式资源归属和用户私有绑定，生成当前项目背景与自己的讨论列表 |
+| HTTP 路由 | `management_portal/web/http_knowledge.py` | 取得登录用户，检查 viewer / contributor 权限，转换错误码 |
 
 ```text
 用户在 Chat 中发送

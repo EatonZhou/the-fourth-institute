@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 from management_common.principal.principal_core import is_user_or_resident
-from management_portal.resources import article_restore_commit, article_restore_preview
+from management_portal.features.article import restore_commit as article_restore_commit, restore_preview as article_restore_preview
 from scripts.portal_operations import script_context
 
 

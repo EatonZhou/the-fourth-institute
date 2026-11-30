@@ -1,6 +1,7 @@
 """Release type/page dependencies from native provider and application owners."""
+
+from management_common.feature_contributions import contributions
 from copy import deepcopy
-import importlib
 
 from .sanitize import RESOURCE_ID
 from .store import digest
@@ -18,15 +19,11 @@ def input_digest(snapshot):
 
 def projection_owners():
     """Use native builtin identity; names, labels and old URLs are not IDs."""
-    from management_portal.portal_features import FEATURES
-    result = {}
-    for feature in FEATURES:
-        reference = feature.contributions.get('workbench.builtin')
-        if reference:
-            module, attribute = reference.split(':', 1)
-            builtin = getattr(importlib.import_module(module), attribute)['name']
-            result[builtin] = {'feature': feature.key, 'selection_feature': feature.presentation_feature}
-    return result
+    manifests = dict(contributions("features.manifest"))
+    return {
+        builtin["name"]: {"feature": key, "selection_feature": manifests[key].presentation_feature}
+        for key, builtin in contributions("distribution.workbench")
+    }
 
 
 def presentation_selection(snapshot):
@@ -62,10 +59,9 @@ def type_reasons(snapshot, additional_ids=()):
 
 
 def feature_requirements(types):
-    from management_portal.portal_features import FEATURES
     required = {}
     for kind in types:
-        owners = {feature.key for feature in FEATURES if kind in feature.related_types}
+        owners = {key for key, feature in contributions("features.manifest") if kind in feature.related_types}
         # Existing release code capabilities for resource owners without a
         # Workbench contribution still retain their explicit type contract.
         if kind in {'repo', 'article'}:
@@ -78,8 +74,7 @@ def feature_requirements(types):
 def resolve(snapshot, source, *, additional_ids=()):
     from management_common.resource.identity import get_resource_type_registry
     from management_common.knowledge.resource_types import KNOWLEDGE_TYPES
-    from management_portal.application_targets import CHAT_TYPES
-    from management_portal.portal_features import FEATURES
+    from management_portal.tools.application_targets import CHAT_TYPES
     declarations = get_resource_type_registry().declarations
     origins = type_reasons(snapshot, additional_ids)
     types = set(origins)
@@ -91,6 +86,8 @@ def resolve(snapshot, source, *, additional_ids=()):
         projects.setdefault(identity, set()).add('manual.projects')
     required_features, applications = set(feature_requirements(types)), set()
     owners = projection_owners()
+    builtins_by_feature = {owner["feature"]: builtin for builtin, owner in owners.items()}
+    feature_manifests = contributions("features.manifest")
     selected_presentations = set(presentation_selection(snapshot))
     apps = source.rows('workbenches', 'apps') if types or snapshot.get('projections') or selected_presentations else []
     bindings = source.rows('workbenches', 'bindings') if apps else []
@@ -145,15 +142,13 @@ def resolve(snapshot, source, *, additional_ids=()):
             applications.add(application)
             include(lineages, lineage, page)
             edges.append({'from': page, 'to': lineage, 'relation': 'application_target', 'application': application})
-        for feature in FEATURES:
+        for _key, feature in feature_manifests:
             if kind not in feature.related_types:
                 continue
             required_features.add(feature.key)
-            hook = feature.contributions.get('workbench.builtin')
-            if not hook:
+            builtin = builtins_by_feature.get(feature.key)
+            if builtin is None:
                 continue
-            module, attribute = hook.split(':', 1)
-            builtin = getattr(importlib.import_module(module), attribute)['name']
             matches = [app for app in apps if app['builtin'] == builtin]
             if len(matches) != 1:
                 gaps.append({'id': kind, 'builtin': builtin, 'reason': 'Required page must have one unambiguous installed projection'})

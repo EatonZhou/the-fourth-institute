@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphSearch) return;
-
+export const PortalHatgGraphSearch = (() => {
   // Finding objects on the HATG canvas: local matches by identity and text,
   // the server-side smart search, and the results popover.
   const DEPENDENCIES = Object.freeze([
@@ -310,7 +306,7 @@
     });
   }
 
-  window.PortalHatgGraphSearch = Object.freeze({
+  return Object.freeze({
     createGraphSearch, dependencies: DEPENDENCIES,
   });
 })();

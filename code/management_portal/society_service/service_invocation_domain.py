@@ -3,18 +3,15 @@ from __future__ import annotations
 import hashlib
 
 from management_common.principal.principal_core import validate_user_id
-from management_portal.resident_handoff import deliver_resident_message, cancel_resident_invocation
-from management_portal.portal_access_control import get_portal_access_store
-from management_portal.semantic_search_surfaces import canonical_surface, search_binding
-from management_portal.service_invocation_contract import (
-    PLAN_SCHEMA, digest as _digest, input_fingerprint,
-    plan_fingerprint, plan_fingerprint_matches, validate_manifest,
-)
+from management_portal.society_service.resident.handoff import deliver_resident_message, cancel_resident_invocation
+from management_portal.permission_system.access.portal_access_control import get_portal_access_store
+from management_portal.tools.semantic_search_surfaces import canonical_surface, search_binding
+from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA, digest as _digest, input_fingerprint, plan_fingerprint, plan_fingerprint_matches, validate_manifest
 
-from . import resident_catalog, resident_protocol, resident_input_scope
+from .resident import catalog as resident_catalog, protocol as resident_protocol, input_scope as resident_input_scope
 from .domain_ports import resource_port
 from .service_invocation_store import TERMINAL_STATUSES, ServiceInvocationConflict, get_store as _store
-from . import lineage_aggregate
+from .lineage import aggregate as lineage_aggregate
 
 
 def _job_identity(job, surface):
@@ -102,7 +99,7 @@ def prepare_batches(*, job: dict, surface: str, batches: list[dict]) -> dict:
               "status": "prepared", "cancel_requested": False, "fenced": False}
     members = []
     for batch in batches:
-        from .resident_message_contract import derived_message_identity
+        from .resident.message_contract import derived_message_identity
         message_id = derived_message_identity("search-input", fingerprint + ":" + batch["batch_id"])
         members.append({**record, **batch, "message_id": message_id})
     record["batches"] = members

@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchLayoutModel ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchLayoutModel) return;
 
   // The layout state: the Panel descriptors (with the editors the stored
   // state reopens), presets, saved workspaces and remembered placements, the
@@ -27,7 +26,7 @@
   function hasPreviewTabsShape(panelState) {
     const tabs = panelState?.value?.documentTabs;
     if (panelState?.packageType !== "preview" || tabs === undefined) return true;
-    const validate = global.PortalWorkspaceSurfaceTabsRestore?.hasPersistenceShape;
+    const validate = global.PortalDocumentTabsPersistence?.hasPersistenceShape;
     return Array.isArray(tabs) && tabs.every(snapshot => validate?.(snapshot) === true);
   }
 
@@ -229,5 +228,5 @@
     };
   }
 
-  global.PortalWorkbenchLayoutModel = Object.freeze({ createLayoutModel, hasStateShape, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLayoutModel, hasStateShape, dependencies: DEPENDENCIES });
 })(window);

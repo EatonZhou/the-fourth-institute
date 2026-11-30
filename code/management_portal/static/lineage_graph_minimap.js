@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphMinimap) return;
-
+export const PortalHatgGraphMinimap = (() => {
   // The minimap: the whole graph in miniature with the visible part outlined;
   // a click or drag on it moves the view there.
 
@@ -212,5 +208,5 @@
     };
   }
 
-  window.PortalHatgGraphMinimap = Object.freeze({ createMinimap, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMinimap, dependencies: DEPENDENCIES });
 })();

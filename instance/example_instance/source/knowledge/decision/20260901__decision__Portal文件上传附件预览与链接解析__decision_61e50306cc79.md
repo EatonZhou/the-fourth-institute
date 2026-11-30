@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T07:40:01Z"
+  updated_at: "2026-11-30T04:31:33Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resource.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_media_range.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_media_range.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_instruction_client.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/workspace.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_preview_source.js
@@ -36,7 +36,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_file_links.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/workspace_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_paper_registration_upload.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_registration_upload.py
   related:
   - decision_e5f66e2f6a5e
   - decision_864d4fe41934

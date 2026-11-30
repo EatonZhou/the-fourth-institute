@@ -6,7 +6,9 @@ from management_common.account_concurrency import (
     MAX_ACCOUNT_CONCURRENCY,
     MIN_ACCOUNT_CONCURRENCY,
 )
-from management_portal.execution.service_settings import RETENTION_DAYS
+from management_common.service.components import RESTART_COMPONENTS as COMPONENTS
+
+from ..configuration_contracts import RETENTION_DAYS
 
 from ..declarations import FIXED, InstructionDeclaration as D, P, R
 
@@ -20,7 +22,6 @@ def _d(name, decides, description, parameters=(), result=(), *, mutates=False, t
              } else "operations"))
 
 
-from management_common.service.components import RESTART_COMPONENTS as COMPONENTS
 MODEL_API = R("api", "object", "模型接口登记：api_id、base_url、default_model、provider、enabled、version、routes…；不含密钥")
 SETTINGS = ("执行设置：model_request_timing_enabled、harness_recording_enabled、permission_system_enabled、"
             "harness_retention_days")

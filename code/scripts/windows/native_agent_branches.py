@@ -121,8 +121,8 @@ class Model:
 def codex(binary, root, record):
     from management_common.file.permissions import ensure_private_directory
     from management_common.local_ipc import rendezvous_path
-    from management_portal import codex_app_server_host as host
-    from management_portal import codex_app_server_client as wire
+    from management_portal.execution.providers import codex_app_server_host as host
+    from management_portal.execution.providers import codex_app_server_client as wire
     from management_common.portal import network as portal_network
     model = Model()
     home = root / 'codex-home'
@@ -218,8 +218,8 @@ def codex(binary, root, record):
 
 
 async def claude(root, record):
-    from management_portal import claude_code_daemon as module
-    from management_portal.claude_runtime import native_cli_path
+    from management_portal.execution.providers import claude_code_daemon as module
+    from management_portal.execution.providers.claude_runtime import native_cli_path
     assert Path(native_cli_path()).is_file()
     record('active_sdk_native_cli_resolution')
     model = Model()

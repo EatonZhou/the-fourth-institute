@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-24'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-24"
   created_by:
     user: ""
     agent: "resident_403556d33f74"
-  updated_at: "2026-11-29T22:47:51Z"
+  updated_at: "2026-11-30T04:31:27Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
@@ -21,8 +21,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_release_units.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_prompt_context.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_skill_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/prompt/agent_prompt_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/prompt/agent_skill_context.py
   - /opt/tfi/the-fourth-institute-dev/code/core_skills/tfi-agent-rule/portal-development.md
   related:
   - decision_ab9880dc4c9d

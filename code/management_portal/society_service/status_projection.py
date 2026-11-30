@@ -4,7 +4,7 @@ from typing import Any
 
 
 def collect_resident_usage(*, actor: str) -> dict[str, Any]:
-    from .resident_usage_projection import collect
+    from .resident.usage_projection import collect
 
     return collect(actor=str(actor or ""))
 

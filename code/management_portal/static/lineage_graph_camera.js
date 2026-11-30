@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphCamera) return;
-
+export const PortalHatgGraphCamera = (() => {
   // The camera: the D3 zoom behavior and the transform it applies to the
   // world, the semantic zoom levels and level of detail that follow the
   // scale, fitting, centering and focusing animations, the view each context
@@ -597,5 +593,5 @@
     };
   }
 
-  window.PortalHatgGraphCamera = Object.freeze({ createCamera, dependencies: DEPENDENCIES });
+  return Object.freeze({ createCamera, dependencies: DEPENDENCIES });
 })();

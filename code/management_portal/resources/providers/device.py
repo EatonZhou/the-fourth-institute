@@ -80,7 +80,7 @@ UPDATE_CONTRACT = {
 
 
 def install_resolver(service: "ResourceService") -> None:
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
 
     service.register_resolver(
         "device",
@@ -91,7 +91,7 @@ def install_resolver(service: "ResourceService") -> None:
 
 
 def install_mutation_provider(service: "ResourceService") -> None:
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
 
     def register(
         payload: dict[str, Any],
@@ -130,7 +130,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
 
 
 def check_device_ssh(service, resource_id, *, actor, timeout_seconds=15):
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="CheckDeviceSsh")
     report = device_identity_backend.test_ssh_connection(resource_id, timeout_seconds=timeout_seconds)
@@ -143,7 +143,7 @@ def check_device_ssh(service, resource_id, *, actor, timeout_seconds=15):
 
 
 def update_device_ssh_credential(service, resource_id, password, *, actor):
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="UpdateDeviceSshCredential")
     access = device_identity_backend.effective_ssh_access(resource_id)
@@ -154,7 +154,7 @@ def update_device_ssh_credential(service, resource_id, password, *, actor):
 
 
 def delete_device_ssh_credential(service, resource_id, *, actor):
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="DeleteDeviceSshCredential")
     access = device_identity_backend.effective_ssh_access(resource_id)
@@ -170,7 +170,7 @@ def authorize_ssh_host(host, hostname="", *, actor):
     A device names a target by its SSH alias or the host name that alias
     resolves to; a target no device names is not Portal's to judge.
     """
-    from management_portal import device_identity_backend, permission_system
+    from management_portal.resources import device_identity_backend; from management_portal import permission_system
     names = {str(item).strip().lower() for item in (host, hostname) if isinstance(item, str) and item.strip()}
     if not names:
         raise ValueError("Provide the ssh target host")
@@ -182,7 +182,7 @@ def authorize_ssh_host(host, hostname="", *, actor):
 
 
 def run_device_command(service, resource_id, command, *, actor):
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="RunDeviceCommand")
     return device_identity_backend.run_device_ssh(resource_id, command)

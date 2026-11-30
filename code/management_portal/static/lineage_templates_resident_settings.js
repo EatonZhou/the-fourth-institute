@@ -1,8 +1,4 @@
-(() => {
-  'use strict';
-
-  if (window.LineageTemplatesResidentSettings) return;
-
+export const LineageTemplatesResidentSettings = (() => {
   // The Residents a template creates: which of its roles start new
   // Residents, and the Provider, account, model and runtime fields that set
   // up each one.
@@ -118,5 +114,5 @@
     };
   }
 
-  window.LineageTemplatesResidentSettings = Object.freeze({ createResidentSettings, dependencies: DEPENDENCIES });
+  return Object.freeze({ createResidentSettings, dependencies: DEPENDENCIES });
 })();

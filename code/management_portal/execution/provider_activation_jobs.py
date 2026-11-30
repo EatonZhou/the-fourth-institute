@@ -10,9 +10,8 @@ import time
 from management_common.postgres_notifications import notifications
 from management_common.instance.manifest import load
 from management_common.code_environment import runtime_python
-from .provider_activation import RECONCILE_SECONDS, pending_update_listener
-from .provider_updates import (ACTIVATION_WAIT_SECONDS, activate_pending_provider, pending_activation_failures,
-                               pending_provider_updates, runtimes, wait_for_installation_unlock)
+from .providers.activation import RECONCILE_SECONDS, pending_update_listener
+from .providers.updates import ACTIVATION_WAIT_SECONDS, activate_pending_provider, pending_activation_failures, pending_provider_updates, runtimes, wait_for_installation_unlock
 
 
 def _watch_pending() -> int:

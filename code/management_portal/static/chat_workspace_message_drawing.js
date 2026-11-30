@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessageDrawing) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessageDrawing ??= (() => {
   // One Workspace's drawing of its message list. Three entries draw it:
   // setMessages with the whole conversation, appendMessage with one new message
   // at the end, and setRuntime with the live runtime rows after the messages.
@@ -441,5 +440,5 @@
     return { appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences };
   }
 
-  window.PortalChatWorkspaceMessageDrawing = Object.freeze({ createMessageDrawing, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMessageDrawing, dependencies: DEPENDENCIES });
 })();

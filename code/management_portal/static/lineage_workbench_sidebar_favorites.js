@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSidebarFavorites ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebarFavorites) return;
 
   // The favourites list: the favourite Projects and Lineages, also those
   // no longer reachable, in groups that open and close.
@@ -182,5 +182,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchSidebarFavorites = Object.freeze({ createSidebarFavorites, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSidebarFavorites, dependencies: DEPENDENCIES });
 })();

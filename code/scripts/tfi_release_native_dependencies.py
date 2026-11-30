@@ -15,7 +15,7 @@ import tempfile
 import zipfile
 
 from management_common.code_environment import dependencies_directory, native_directory
-from management_common.distribution_targets import identify_host
+from management_common.distribution.targets import identify_host
 from management_common.file.lock import lock_stream
 from management_common.installation_progress import report
 from management_common.native_output import run_native_capture

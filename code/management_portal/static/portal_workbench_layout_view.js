@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchLayoutView ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchLayoutView) return;
 
   // Drawing the layout: stacks with their tabs and Panel frames, splits
   // with their resize handles, refreshing a drawn layout in place, the
@@ -395,5 +394,5 @@
     };
   }
 
-  global.PortalWorkbenchLayoutView = Object.freeze({ createLayoutView, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLayoutView, dependencies: DEPENDENCIES });
 })(window);

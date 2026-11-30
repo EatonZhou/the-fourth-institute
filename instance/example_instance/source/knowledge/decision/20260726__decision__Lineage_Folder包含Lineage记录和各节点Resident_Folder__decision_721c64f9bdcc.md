@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 18
+  number: 19
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T18:52:24Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_storage.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/storage.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_folder_creation_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/lifecycle.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_backend.py
   related:
   - decision_4637ca4a69e2
   - decision_8838269736d3

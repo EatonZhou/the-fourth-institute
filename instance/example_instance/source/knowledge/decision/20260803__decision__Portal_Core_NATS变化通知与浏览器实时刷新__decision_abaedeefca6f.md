@@ -4,35 +4,35 @@ type: decision
 project: AI员工
 created_at: '2026-08-03'
 version:
-  number: 17
+  number: 18
   created_at: "2026-08-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T03:38:31Z"
+  updated_at: "2026-11-30T04:31:38Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_sse.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_sse.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/changes.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/subjects.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/bus.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/async_fanout.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/realtime_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resident_protocol.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_notifications.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/notifications/test_notifications.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/config.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/chatroom_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/backend.py
   related:
   - decision_0e043d5f81be
   - decision_71aa039e3211

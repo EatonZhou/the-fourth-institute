@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphElementIndex) return;
-
+export const PortalHatgGraphElementIndex = (() => {
   // The rendered elements of each node and edge, indexed after every render so
   // that a drag, a runtime patch or a selection change updates them without
   // querying the layers. Rendering also indexes the edges by id, including the
@@ -139,5 +135,5 @@
     };
   }
 
-  window.PortalHatgGraphElementIndex = Object.freeze({ createElementIndex, dependencies: DEPENDENCIES });
+  return Object.freeze({ createElementIndex, dependencies: DEPENDENCIES });
 })();

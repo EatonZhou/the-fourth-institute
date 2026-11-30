@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 83
+  number: 84
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-11-30T04:24:23Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,38 +18,38 @@ metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_mailbox.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_intake_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_input_recovery.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_catalog.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_protocol.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/mailbox.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/intake_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/input_recovery.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/runtime/backend_adapter.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/outward_messages.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_human_notifications.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_failure_notifications.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/human_notifications.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/failure_notifications.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resident_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/conversation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/mailbox_todos.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/mailbox_todos.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_mailbox_todos.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_conversation_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/conversation_index_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/conversation_completion.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_portal_session.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_projection_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/agent_conversation_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/conversation_index_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/conversation_completion.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_portal_session.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_projection_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_inbox.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_conversation_store.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_mailbox.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_mailbox_requeue.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_queue_after_turn.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_batch_deletion.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_conversation_pagination.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_conversation_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_conversation_projection_authority.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_mailbox.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_mailbox_requeue.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_queue_after_turn.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_batch_deletion.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/notice_board/test_conversation_pagination.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/notice_board/test_agent_conversation_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_conversation_projection_authority.py
   related:
   - concept_83af607c587f
   - concept_43c793b4f3ab
@@ -491,9 +491,9 @@ Portal Web 按用户和查询把读取结果缓存 2 秒，并合并同时到达
 
 Mailbox 入口角标与标题显示对话和通知的未读之和，To Do 入口及标题独立显示未完成数，标题另显示总条数。入口位置保存在设备级偏好 `agent-inbox` 中：`dockSide` 为 `left` 或 `right`，`verticalRatio` 保存纵向比例；缺少或无效的停靠方向按右侧处理，已有纵向位置继续生效。旧 `section` 字段不再读取或写入，不影响独立入口的选择。共享 `PortalAgentInbox` 负责三个入口的拖动、停靠与面板朝向；`PortalMailboxTodos` 继续负责待办编辑、刷新与数据协议，不增加页面私有状态或后端接口。需要为入口留白的页面使用共享样式提供的 `--portal-agent-inbox-left-clearance` 和 `--portal-agent-inbox-right-clearance`。条目的地址、种类和来源显示由 `PortalNav.agentEntryDefaults` 统一补齐。列表只负责界面，缓存、游标、回执和清除的状态都由会话状态层管理。
 
-独立入口与左右停靠的隔离浏览器回归见 `tests/cases/test_agent_inbox_docking.py` 与 `tests/cases/javascript/agent_inbox_docking.cjs`，覆盖三个入口成组拖放、旧偏好恢复、拖动取消和误点击、面板互斥与朝向、独立 To Do 新增/编辑/完成/删除、按日期收起已完成项及取消完成回归、折叠状态刷新保持、完成失败回滚、拖序跳过隐藏行、中间按钮及柔和角标、消息未读隔离、待办失败恢复、窗口边界与输入区避让、触屏新增与窄屏关闭、无个人助手时保留两个入口及重复挂载。这些用例使用真实共享脚本与样式、隔离数据接口，不修改真实用户待办或布局，属于定向浏览器回归。
+独立入口与左右停靠的隔离浏览器回归见 `tests/core/test_agent_inbox_docking.py` 与 `tests/core/javascript/agent_inbox_docking.cjs`，覆盖三个入口成组拖放、旧偏好恢复、拖动取消和误点击、面板互斥与朝向、独立 To Do 新增/编辑/完成/删除、按日期收起已完成项及取消完成回归、折叠状态刷新保持、完成失败回滚、拖序跳过隐藏行、中间按钮及柔和角标、消息未读隔离、待办失败恢复、窗口边界与输入区避让、触屏新增与窄屏关闭、无个人助手时保留两个入口及重复挂载。这些用例使用真实共享脚本与样式、隔离数据接口，不修改真实用户待办或布局，属于定向浏览器回归。
 
-新增一种条目来源时，所属功能在功能登记中提供 `mailbox.source` 接入点：`management_portal/mailbox_sources.py` 中的 `MailboxSource`，包括条目键的前缀、某个用户的条目，以及条目是否属于对话栏。功能自己记录成员阅读位置时（例如 Chatroom），还要提供标记已读或未读、确认条目在某个用户的 Mailbox 中这两个操作，它的条目自带 `unread`；其余条目的阅读状态由 Mailbox 的阅读状态行记录。服务端需要为它规定：哪些用户能看到、属于哪一栏、哪些事件为谁写入提醒、打开后前往哪里。新的状态只需要在列表中补上图标和文字。长正文、讨论、审批和搜索仍由各自的功能组件承载；Mailbox 仅为 Chatroom 提供内嵌宿主。
+新增一种条目来源时，所属功能在功能登记中提供 `mailbox.source` 接入点：`management_portal/web/views/mailbox_sources.py` 中的 `MailboxSource`，包括条目键的前缀、某个用户的条目，以及条目是否属于对话栏。功能自己记录成员阅读位置时（例如 Chatroom），还要提供标记已读或未读、确认条目在某个用户的 Mailbox 中这两个操作，它的条目自带 `unread`；其余条目的阅读状态由 Mailbox 的阅读状态行记录。服务端需要为它规定：哪些用户能看到、属于哪一栏、哪些事件为谁写入提醒、打开后前往哪里。新的状态只需要在列表中补上图标和文字。长正文、讨论、审批和搜索仍由各自的功能组件承载；Mailbox 仅为 Chatroom 提供内嵌宿主。
 
 ## 平台事件的收件
 
@@ -557,7 +557,7 @@ Mailbox 栏用只读指令 `GetMailbox`（传 `resident_id`）读取三部分内
 
 完成记录按当前字段结构读取，读取修订号用于防止过期状态覆盖较新的状态。
 
-内嵌群聊的隔离浏览器验证：`tests/cases/test_mailbox_chatroom.py`，使用真实 Mailbox、群聊与会话组件和合成 ISA 数据，覆盖桌面/窄屏、鼠标移出收起与内部移动、键盘保持/退出、触屏外点关闭、发送、返回位置、草稿恢复、精确链接、无权、关闭中加载、账号切换与其他对话导航。
+内嵌群聊的隔离浏览器验证：`tests/core/resources/test_mailbox_chatroom.py`，使用真实 Mailbox、群聊与会话组件和合成 ISA 数据，覆盖桌面/窄屏、鼠标移出收起与内部移动、键盘保持/退出、触屏外点关闭、发送、返回位置、草稿恢复、精确链接、无权、关闭中加载、账号切换与其他对话导航。
 
 
 Mailbox 公开投影先按条目身份合并已加载列表与摘要，同身份由已加载条目覆盖，再对各条目生成一次展示结果。一次公开投影内，同一 Resident 只取得一份状态快照，供已读、静音、角标与行状态共同使用；该副本不跨下一次公开投影缓存，viewer 的已读修订与待确认操作仍按现有规则核对。

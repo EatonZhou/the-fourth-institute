@@ -79,7 +79,7 @@ def _change_lines(change: dict[str, Any], directions: dict[str, dict[str, Any]],
 
 def _digest_prompt(project_id: str, revision: int, since: str, until: str, entries: list[dict[str, Any]],
                    goal_changes: list[dict[str, Any]]) -> str:
-    from management_portal import research_map_automation
+    from management_portal.features.projects import map_automation as research_map_automation
 
     lines = [f"研究地图每日整理：项目 {project_id} 在 {since} 至 {until}（UTC）之间有新动静。",
              f"按 {research_map_automation.skill_path()} 的步骤整理下面列出的方向；没有列出的方向这次不用看。",

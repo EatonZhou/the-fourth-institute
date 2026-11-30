@@ -4,32 +4,32 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 36
+  number: 37
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T10:04:55Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_isa_g5_audit_regressions.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_isa_g5_audit_regressions.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_event_observers.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/event_observers.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/lineage_definition.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/definition.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoff_execution.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoff_preparation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoff_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state_domains.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_handoffs.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_handoff_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_preparation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/state_domains.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoffs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_backend.py
   related:
   - decision_4adcc1ff2f2c
   - decision_4637ca4a69e2
@@ -189,6 +189,6 @@ Context 图显示 Resident 之间的交接关系；Workspace 图按交接项将�
 
 ## 实现说明
 
-- `society_service/isa/definition.py` 实现上述指令；`lineage_handoffs.py` 的 `create_handoff`、`update_handoff`、`delete_handoff`、`execute_handoff` 负责权限、锁和状态变化。
-- `lineage_handoff_preparation.py` 生成交接项并按“先准备目录、再建立绑定”的顺序执行；`lineage_handoff_backend.py` 负责校验、复制、Git 命令、超时和清理；`lineage_handoff_execution.py` 记录每次尝试。
+- `society_service/isa/definition.py` 实现上述指令；`management_portal/society_service/lineage/handoffs.py` 的 `create_handoff`、`update_handoff`、`delete_handoff`、`execute_handoff` 负责权限、锁和状态变化。
+- `management_portal/society_service/lineage/handoff_preparation.py` 生成交接项并按“先准备目录、再建立绑定”的顺序执行；`management_portal/society_service/lineage/handoff_backend.py` 负责校验、复制、Git 命令、超时和清理；`management_portal/society_service/lineage/handoff_execution.py` 记录每次尝试。
 - 准备目录和运行外部命令时不持有 Lineage 的状态锁，只在开始和结束时短暂加锁写入状态。

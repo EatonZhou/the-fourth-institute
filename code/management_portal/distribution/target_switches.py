@@ -9,8 +9,8 @@ import json
 
 from psycopg import sql
 
-from management_portal.portal_feature_switches import installation_mapping, mapping_contract
-from management_portal.society_service.component_runtime import update_pause_checkpoint
+from management_portal.society_service.shared.portal_feature_switches import installation_mapping, mapping_contract
+from management_portal.society_service.graph.runtime import update_pause_checkpoint
 
 
 def _object(value):

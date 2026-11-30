@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchLayout ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchLayout) return;
 
   // The workbench layout: the Watchboard's width and splitter, and showing or
   // hiding the navigation and Preview panels.
@@ -293,5 +293,5 @@
     });
   }
 
-  window.PortalLineageWorkbenchLayout = Object.freeze({ createLayout, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLayout, dependencies: DEPENDENCIES });
 })();

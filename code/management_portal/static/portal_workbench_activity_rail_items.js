@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchActivityRailItems ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchActivityRailItems) return;
 
   // The items of an activity rail (recent sessions): their buttons with
   // marks, accents and running, queued and unread badges, redrawing only
@@ -127,5 +126,5 @@
     };
   }
 
-  global.PortalWorkbenchActivityRailItems = Object.freeze({ createActivityRailItems, dependencies: DEPENDENCIES });
+  return Object.freeze({ createActivityRailItems, dependencies: DEPENDENCIES });
 })(window);

@@ -12,11 +12,11 @@ import logging
 from typing import Any, Protocol
 
 from .backend_contracts import Backend, BackendContext, BackendInvocation, BackendResult
-from .chat_completion_service import ChatCompletionService
-from .context_seed import prepare_backend_context_seed
+from .chat.completion_service import ChatCompletionService
+from .context.seed import prepare_backend_context_seed
 from .contracts import ExecutionRecoveryDeferred
-from .harness import AgentHarness, default_agent_harness
-from .provider_catalog import AGENT_PROVIDERS
+from .harness.core import AgentHarness, default_agent_harness
+from .providers.catalog import AGENT_PROVIDERS
 
 LOGGER = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ class AgentSessionService:
                 "unsupported Agent Backend Provider: "
                 f"{invocation.request.provider}"
             ) from exc
-        from .native_options import prepare_invocation
+        from .native.options import prepare_invocation
         capability_config = (invocation.request.runtime_options.get("runtime_settings") or {}).get("capability_config")
         invocation = prepare_invocation(invocation)
         # Native account/model settings have been consumed by the adapter. The
@@ -78,19 +78,19 @@ class AgentSessionService:
             options["runtime_settings"] = {**options.get("runtime_settings", {}), "capability_config": capability_config}
             invocation = replace(invocation, request=replace(invocation.request, runtime_options=options))
         invocation = self.harness.prepare_invocation(invocation, provider)
-        from .mcp_projection import turn_projection
+        from .resident.mcp_projection import turn_projection
 
         @turn_projection()
         def execute_with_context_seed(
             prepared: BackendInvocation,
             backend_context: BackendContext,
         ) -> BackendResult:
-            from .resident_capability_assembly import prepare, observe_delivery
+            from .resident.capability_assembly import prepare, observe_delivery
             prepared = prepare(prepared, backend_context)
             prepared = prepare_backend_context_seed(provider, prepared)
-            from . import resident_tool_prompt
+            from .resident import tool_prompt as resident_tool_prompt
             prepared, tool_prompt_receipt = resident_tool_prompt.attach(prepared)
-            from .input_variants import select_input_variant, input_variant_result
+            from .input.variants import select_input_variant, input_variant_result
             prepared = select_input_variant(prepared, backend_context)
             if prepared.request.metadata.get("input_variants") is not None:
                 backend_context.observe_invocation(prepared, [])
@@ -102,7 +102,7 @@ class AgentSessionService:
                     LOGGER.warning("Resident capability delivery of %s could not be observed",
                                    prepared.request.execution_id, exc_info=True)
             try:
-                from .input_variant_trace import trace_invocation
+                from .input.variant_trace import trace_invocation
                 trace_invocation('adapter_send', prepared, backend_context)
                 result = provider.execute(prepared, backend_context)
             except ExecutionRecoveryDeferred:

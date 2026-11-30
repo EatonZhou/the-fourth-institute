@@ -12,7 +12,7 @@ def entry(actor, *, packaging=False):
     from management_common.instance.manifest import load
     if not re.fullmatch(r'minimal-[0-9a-f]{24}', str(load().document.get('seed_version', ''))):
         return None
-    from management_portal.workbench_projections.store import Store
+    from management_portal.workbench.store import Store
     with Store().connect() as connection:
         if connection.execute("SELECT 1 FROM native_entrypoints WHERE name='development'").fetchone():
             return None

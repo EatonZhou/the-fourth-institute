@@ -17,7 +17,7 @@ def list_resident_states(inv: Invocation) -> dict[str, Any]:
     )
     states = list(result.get("items") or [])
     if inv.argument("include_viewer_state") is not False:
-        from management_portal.resident_view_projection import attach_viewer_state
+        from management_portal.society_service.resident.view_projection import attach_viewer_state
         states = attach_viewer_state(states, inv.caller)
     return {"states": states}
 
@@ -29,13 +29,13 @@ def get_input_state(inv: Invocation) -> dict[str, Any]:
         include_context=inv.argument("include_context") is True,
     )
     if inv.argument("include_execution_diagnostics") is True:
-        from ..resident_input_diagnostics import read_input_diagnostics
+        from ..resident.input_diagnostics import read_input_diagnostics
         state = {**state, "execution_diagnostics": read_input_diagnostics(
             actor=inv.caller, resident_id=inv.argument("resident_id"),
             message_id=inv.argument("message_id"),
         )}
     if inv.argument("include_input_facts") is True:
-        from .. import resident_conversation_stream, resident_held_infos
+        from ..resident import conversation_stream as resident_conversation_stream, held_infos as resident_held_infos
 
         repository = resident_conversation_stream.get_repository()
         resident_id, message_id = inv.argument("resident_id"), inv.argument("message_id")
@@ -134,8 +134,8 @@ def _relayed_message(resident_id: str, message_id: str) -> tuple[bool, tuple[str
     cancellation authority on the facade named by the caller.
     """
 
-    from management_portal.society_service import family_facade
-    from management_portal.society_service import resident_record_domain
+    from management_portal.society_service.family import facade as family_facade
+    from management_portal.society_service.resident import record_domain as resident_record_domain
 
     if not family_facade.is_facade(resident_record_domain.find_resident(resident_id)):
         return False, None
@@ -161,8 +161,8 @@ def cancel_input(inv: Invocation) -> dict[str, Any]:
     the member message the Router relayed it to, and one not relayed yet is
     withdrawn from the facade (decision_44cf587c1721).
     """
-    from management_portal.society_service import family_reassign
-    from .. import resident_prepared_inputs
+    from management_portal.society_service.family import reassign as family_reassign
+    from ..resident import prepared_inputs as resident_prepared_inputs
 
     preparation = resident_prepared_inputs.cancel(inv.argument("resident_id"), inv.caller, inv.argument("message_id"))
     if preparation is not None:
@@ -232,7 +232,7 @@ def reorder_mailbox(inv: Invocation) -> dict[str, Any]:
 
 
 def _mailbox_call(call):
-    from management_portal.society_service.resident_mailbox import MailboxConflict
+    from management_portal.society_service.resident.mailbox import MailboxConflict
 
     try:
         result = call()
@@ -258,7 +258,7 @@ def merge_mailbox_items(inv: Invocation) -> dict[str, Any]:
 
 
 def set_mailbox_item_hold(inv: Invocation) -> dict[str, Any]:
-    from ..resident_mailbox import MailboxConflict
+    from ..resident.mailbox import MailboxConflict
     try:
         result = protocol().set_mailbox_item_hold(
             inv.argument("resident_id"), inv.caller, inv.argument("message_id"), inv.argument("held"),
@@ -279,8 +279,8 @@ def split_mailbox_item(inv: Invocation) -> dict[str, Any]:
 
 
 def requeue_message(inv: Invocation) -> dict[str, Any]:
-    from .. import family_facade, relay_domain, resident_record_domain
-    from ..resident_mailbox import MailboxConflict
+    from ..family import facade as family_facade; from .. import relay_domain; from ..resident import record_domain as resident_record_domain
+    from ..resident.mailbox import MailboxConflict
 
     resident_id = inv.argument("resident_id")
     message_id = inv.argument("message_id")

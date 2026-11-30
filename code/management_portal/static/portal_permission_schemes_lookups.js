@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesLookups ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesLookups) return;
+
 
   // What the permission scheme page reads off its state: whether the draft
   // has unsaved changes, whether the permission system is on, which
@@ -63,5 +64,5 @@
     };
   }
 
-  window.PortalPermissionSchemesLookups = Object.freeze({ createLookups, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLookups, dependencies: DEPENDENCIES });
 })();

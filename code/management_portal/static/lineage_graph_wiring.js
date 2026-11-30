@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphWiring) return;
-
+export const PortalHatgGraphWiring = (() => {
   // Dragging a wire out of an output port: the dashed preview follows the
   // pointer and the release connects the draft to the port or item under it.
 
@@ -97,5 +93,5 @@
     };
   }
 
-  window.PortalHatgGraphWiring = Object.freeze({ createWiring, dependencies: DEPENDENCIES });
+  return Object.freeze({ createWiring, dependencies: DEPENDENCIES });
 })();

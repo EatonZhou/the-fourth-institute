@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceComposerMenus) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceComposerMenus ??= (() => {
   // The two menus a Workspace's composer opens from what is typed: slash
   // commands after "/" and Resident mentions after "@". Each Workspace creates
   // its own menus; their items and active row live in the Workspace state, the
@@ -273,7 +272,7 @@
     });
   }
 
-  window.PortalChatWorkspaceComposerMenus = Object.freeze({
+  return Object.freeze({
     createComposerMenus, dependencies: DEPENDENCIES,
   });
 })();

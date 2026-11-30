@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T10:51:17Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -48,8 +48,8 @@ Portal 的测试框架（Python 包 `management_portal/test_framework`）把仓�
 - 该 Profile 保持独立 pytest 隔离。运行方使用已有受控测试账号、路线、模型及隔离环境；目录和 Planner 不获取凭据，不转授配置管理权限。显式选择后遇到缺前提或真实失败，仍按原结果和证据报告。在默认计划中排除的用例没有执行结果，不记为跳过或通过。
 - **RunPlan（运行计划）**：一次请求选中的具体 Implementation 列表，固定每个实现的入口、配置和源码摘要。
 - **Run record（运行记录）**：一次执行的发起者、状态、输出、逐项结果、产物和报告。
-- **功能模块**：`module` 字段的取值来自测试分类表（`management_portal/test_framework/taxonomy.py`），它按 SPEC.md 的十一个顶层领域分组，每个模块列出相关的 Design ID。
-- **所需功能**：`features` 字段列出运行这条测试必须安装的可选功能（`management_portal/portal_features.py` 的功能键，decision_15aab18c0ab3）。测试文件导入了哪个功能的模块，它就需要哪个功能；测试经 HTTP 或文件用到功能时，用 `:feature:` 字段补充。列表为空的是核心测试。去掉某个功能的发行包同时去掉需要它的测试，Test 工作区用“所需功能”筛选。
+- **功能模块**：`module` 字段的取值来自测试分类表（`management_portal/features/test_framework/taxonomy.py`），它按 SPEC.md 的十一个顶层领域分组，每个模块列出相关的 Design ID。
+- **所需功能**：`features` 列出测试所需的可选功能键。Catalog 按当前功能包的 `feature.modules` 匹配测试源码导入。可在文件 docstring 用 `:feature-defaults:` 显式声明整份测试的功能默认值，取一组功能键或单独的 `core`（空默认值）；它替代导入推断。文件和测试的 `:feature:` 在默认值上累加，用于 HTTP、文件等间接依赖。最终空列表表示核心测试。发行按所需功能裁剪测试，Test 工作区可按功能键筛选。
 - **WALL 设计点绑定**：一个 Test Case 可以声明它专门验证 WALL 中的某一个设计点（`design_point_ref`，形如 `<来源>#<点>`），WALL 的设计点卡片据此显示对应的测试。
 - **Live 演示**：Test Case 可以附带一段只读的步骤演示，帮助读者理解测试在页面上验证什么。
 
@@ -90,7 +90,7 @@ Implementation 的字段：
 
 - **每个 pytest 测试自动成为 Catalog 中的 Test Case。** `tests/cases/test_*.py` 的顶层 `test_` 函数和 `Test*` 类（或 `unittest.TestCase` 子类）的方法由 `catalog_source.py` 在加载时发现；pytest fixture 不生成用例。显式 JSON 声明的入口归相应用例所有。
 <!-- wall: {"key": "42b0749716d58c15"} -->
-- **测试的 docstring 是目录条目。** 第一段为标题，其余为说明；末尾可写 `:module:`、`:feature:`、`:importance:`、`:aspects:`、`:design:`、`:design-point:`、`:lifecycle:`、`:risk:`、`:profiles:`。文件 docstring 提供默认值，测试自身字段覆盖默认值，`:design:` 合并；未声明的字段由 `catalog_metadata.py` 推断。例如：
+- **测试的 docstring 是目录条目。** 第一段为标题，其余为说明；末尾可写 `:module:`、`:feature:`、`:importance:`、`:aspects:`、`:design:`、`:design-point:`、`:lifecycle:`、`:risk:`、`:profiles:`。文件 docstring 另可用 `:feature-defaults:` 设置功能默认值。普通字段由测试自身字段覆盖默认值，`:design:` 与 `:feature:` 累加；未声明的字段由 `catalog_metadata.py` 推断。例如：
 
   ```python
   def test_arrow_history_recalls_own_inputs():
@@ -105,8 +105,8 @@ Implementation 的字段：
 - **保留的用例 ID 稳定，新测试的 ID 由入口派生。** 仍存在的旧 pytest 入口在 `tests/cases/case_ids.json` 中保留 ID；已删除的浏览器入口从该映射中清除。其他测试 ID 由入口摘要派生。测试移动、改名和显式 JSON 入口的冲突仍由目录同步校验。
 <!-- wall: {"key": "db0d87294e8b4f9b"} -->
 - **`sync_catalog` 检查、固定和导出目录。** `python -m management_portal.test_framework.tools.sync_catalog` 报告被拒绝的字段和无法解析的源码、测试已经不存在的 `case_ids.json` 条目、按移动规则沿用的 ID，以及测试已经不存在的 `live_cases.json` Live 定义；有错误时以状态 1 退出。它还报告两类需要人处理、但不影响退出状态的问题：标题不含中文的测试（没有 docstring 标题，目录显示函数名），以及设计点已不在设计文档中的绑定。WALL 用设计点标签文字的哈希作点 ID，改写标签就会让绑定失效，除非该点带有 `<!-- wall: {"key": ...} -->` 显式 key。工具按 `<Projects>/<项目>/knowledge_base/<类型>/*__<ID>.md` 读取设计文档，读不到的绑定只计入“未检查”。`--apply` 把沿用的 ID 写入新入口并删除失效条目（在各文件的 `.lock` 文件锁内原子替换）；`--pin-derived` 将当前派生的用例 ID 固定到源码入口，保留已有登记；`--export <路径>` 把完整目录写成一份 `tfi.test-catalog.v2` 文档，供留存证据。`live_cases.json` 继续按入口为自动发现的测试提供 Live 定义。
-- **SPEC.md 索引的每份 Design 都要出现在测试分类表中。** `tests/cases/test_test_framework.py` 检查分类表覆盖 SPEC.md 的全部顶层领域和当前索引的每个 Design ID，并检查每个条目的 `module` 都来自分类表；在 SPEC.md 新增或移动 Design 时，同时把它的 ID 加入对应模块，否则该检查失败。
-- **目录校验在读取时进行。** 每个条目必须有合法 ID、`key`、标题和能识别的模块，说明可以为空；`is_design_point` 为真或含 `architecture-conformance` 的条目必须有非空 `design_refs`（含 `architecture-conformance` 而没有声明时默认为 SPEC.md）；Test Case 的 `id`、`key` 以及 Implementation 的 `id`、`entrypoint` 在目录内唯一。模块 ID 必须来自当前分类表；旧模块名没有别名映射。`tests/cases/test_catalog_from_code.py` 检查仓库目录没有错误。
+- **SPEC.md 索引的每份 Design 都要出现在测试分类表中。** `tests/features/test_framework/test_test_framework.py` 检查分类表覆盖 SPEC.md 的全部顶层领域和当前索引的每个 Design ID，并检查每个条目的 `module` 都来自分类表；在 SPEC.md 新增或移动 Design 时，同时把它的 ID 加入对应模块，否则该检查失败。
+- **目录校验在读取时进行。** 每个条目必须有合法 ID、`key`、标题和能识别的模块，说明可以为空；`is_design_point` 为真或含 `architecture-conformance` 的条目必须有非空 `design_refs`（含 `architecture-conformance` 而没有声明时默认为 SPEC.md）；Test Case 的 `id`、`key` 以及 Implementation 的 `id`、`entrypoint` 在目录内唯一。模块 ID 必须来自当前分类表；旧模块名没有别名映射。`tests/features/test_framework/test_catalog_from_code.py` 检查仓库目录没有错误。
 - **单个条目有错误时，其余条目照常可用。** docstring 中被拒绝的字段（未知字段、未知模块、无效等级）记入 `catalog_errors`，这个测试仍按其余字段和推断值留在目录中；无法解析的源码文件记一条错误，它的测试暂时不出现；重复的 ID、入口或设计点绑定使相关条目进入 `catalog_errors`，其他条目正常返回。
 <!-- wall: {"key": "ae08985efa54f238"} -->
 - **目录按源码文件缓存。** 每个测试文件按修改时间和大小缓存解析结果，任一来源文件变化时重建目录；首次构建需要解析全部测试文件，之后的读取只检查文件状态。ResourceService 的 `test` 资源按同一组来源文件判断是否需要刷新。

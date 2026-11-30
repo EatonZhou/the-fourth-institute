@@ -4,6 +4,8 @@ No source connection, credentials, service startup, job dispatch or global
 runtime settings client is used. The installer owns target validation,
 backup/restore, its transaction boundary and the no-active-work check.
 """
+
+from management_common.feature_contributions import contribution
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -62,8 +64,8 @@ def restore_lineage_events(manifest, connection):
     This also serves the explicit repair command for older installations.
     """
     from .features import SYSTEM
-    from management_portal.society_service.component_runtime import update_pause_checkpoint
-    from management_portal.society_service.lineage_program_runtime import _normalized_event_source
+    from management_portal.society_service.graph.runtime import update_pause_checkpoint
+    from management_portal.society_service.lineage.program_runtime import _normalized_event_source
 
     if manifest.get('history_freeze', {}).get('event_sources_paused') is not True:
         return {'status': 'not_declared', 'event_sources': [], 'work_dispatched': False}
@@ -191,13 +193,11 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                             stream.write(json.dumps({'enabled': enabled}) + '\n')
                 elif adapter == 'wall_setting':
                     with _TargetDatabase(connection, 'wall').transaction() as wall:
-                        from management_portal.wall_store import DDL
-                        wall.execute(DDL)
-                        old = wall.execute("SELECT enabled FROM wall_settings WHERE name='scheduled_jobs'").fetchone()
-                        if old:
+                        initialize_scheduling = contribution("distribution.wall_scheduling")
+                        if initialize_scheduling is None:
+                            raise RuntimeError("WALL scheduling initializer is unavailable")
+                        if initialize_scheduling(wall, enabled):
                             evidence['status'] = 'preserved_existing'
-                        else:
-                            wall.execute("INSERT INTO wall_settings(name,enabled) VALUES('scheduled_jobs',%s)", (enabled,))
                 elif adapter == 'application_admission':
                     with _TargetDatabase(connection, 'lineage').transaction() as target:
                         exists = target.execute("SELECT to_regclass('lineage.application_targets') AS present").fetchone()['present']
@@ -220,7 +220,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                             raise ValueError('Initialization references an absent event source')
                         checkpoint = {'paused': True}
                         if enabled:
-                            from management_portal.society_service.component_runtime import _resume_event_source
+                            from management_portal.society_service.graph.runtime import _resume_event_source
                             config = definition['config_json']
                             _resume_event_source(checkpoint, json.loads(config) if isinstance(config,str) else config)
                         c.execute('INSERT INTO lineage.event_source_progress(lineage_id,source_id,checkpoint_json) VALUES(%s,%s,%s) '

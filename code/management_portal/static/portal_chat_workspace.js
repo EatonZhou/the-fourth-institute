@@ -1,4 +1,38 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalChatDisplayActions = window.PortalChatDisplayActions;
+  const PortalChatWorkspaceMessageContent = window.PortalChatWorkspaceMessageContent;
+  const PortalChatWorkspaceComposer = window.PortalChatWorkspaceComposer;
+  const PortalChatWorkspaceComposerMenus = window.PortalChatWorkspaceComposerMenus;
+  const PortalChatWorkspaceRefs = window.PortalChatWorkspaceRefs;
+  const PortalChatWorkspaceInputs = window.PortalChatWorkspaceInputs;
+  const PortalChatWorkspaceMessages = window.PortalChatWorkspaceMessages;
+  const PortalChatWorkspaceMessageList = window.PortalChatWorkspaceMessageList;
+  const PortalChatWorkspaceMessageViewport = window.PortalChatWorkspaceMessageViewport;
+  const PortalChatWorkspaceMessageActions = window.PortalChatWorkspaceMessageActions;
+  const PortalChatWorkspaceMessageFolds = window.PortalChatWorkspaceMessageFolds;
+  const PortalChatWorkspaceComposerAttachments = window.PortalChatWorkspaceComposerAttachments;
+  const PortalChatWorkspaceComposerDrafts = window.PortalChatWorkspaceComposerDrafts;
+  const PortalChatWorkspaceComposerUndo = window.PortalChatWorkspaceComposerUndo;
+  const PortalChatWorkspaceMessageHistory = window.PortalChatWorkspaceMessageHistory;
+  const PortalChatWorkspaceRoundRail = window.PortalChatWorkspaceRoundRail;
+  const PortalChatWorkspaceComposerHeight = window.PortalChatWorkspaceComposerHeight;
+  const PortalChatWorkspaceRuntimeControls = window.PortalChatWorkspaceRuntimeControls;
+  const PortalChatWorkspaceMessageDrawing = window.PortalChatWorkspaceMessageDrawing;
+  const PortalChatWorkspaceRuntimeSettings = window.PortalChatWorkspaceRuntimeSettings;
+  const PortalChatWorkspaceHarnessPanel = window.PortalChatWorkspaceHarnessPanel;
+  const PortalChatWorkspaceSubagents = window.PortalChatWorkspaceSubagents;
+  const PortalChatWorkspaceConversation = window.PortalChatWorkspaceConversation;
+  const PortalChatWorkspaceQuestionCards = window.PortalChatWorkspaceQuestionCards;
+  const PortalChatWorkspaceResidentMessages = window.PortalChatWorkspaceResidentMessages;
+  const PortalChatWorkspaceReadObserver = window.PortalChatWorkspaceReadObserver;
+  const PortalChatWorkspaceFamilyStatus = window.PortalChatWorkspaceFamilyStatus;
+  const PortalChatWorkspaceForwardDialog = window.PortalChatWorkspaceForwardDialog;
+  const PortalChatWorkspaceSearch = window.PortalChatWorkspaceSearch;
+  const PortalChatWorkspaceResidentWorkspace = window.PortalChatWorkspaceResidentWorkspace;
+
 (function () {
+  if (window.PortalChatWorkspace) return window.PortalChatWorkspace;
   const escapeHtml = value => window.PortalUIPrimitives.escapeHtml(value);
 
   function isInterruptedResidentRequest(error) {
@@ -7,72 +41,7 @@
       || error?.name === "NetworkError" || error?.name === "TimeoutError";
   }
 
-  // Parts of the chat workspace live in module scripts that pages load before
-  // this one: the "chat-workspace" group of management_portal/script_groups.json
-  // lists them in load order. chatWorkspaceModule(name) returns what a script
-  // registers:
-  //   chat_workspace_message_content.js  handoff cards, forward references, runtime
-  //     status, response sources, attachment references, Markdown and previews
-  //   chat_workspace_composer.js  the message input, its tokens, caret, paste and
-  //     drop, attachment tray, slash and @mention menu markup, sent content parts
-  //   chat_workspace_composer_menus.js  one Workspace's slash command and @mention
-  //     menus: opening them from what is typed, keys, choosing, the mention search
-  //   chat_workspace_refs.js  the Skills, Agents and resources picked for a
-  //     message, their popover, count, summary and payload
-  //   chat_workspace_inputs.js  queued inputs, the Arrow-key input history and
-  //     the drafts saved per conversation
-  //   chat_workspace_messages.js  one message: role, identity, author and avatar,
-  //     its refs and attachments, action menu, quote and copy text, folding, keys
-  //   chat_workspace_message_list.js  grouping, the list HTML, inheritance cards,
-  //     the live runtime stream, quoting a selection, reconciling the list
-  //   chat_workspace_message_viewport.js  one Workspace's message viewport: reader
-  //     scrolls, following the tail, the reading place across Workbench layouts
-  //   chat_workspace_message_actions.js  one Workspace's message actions: the
-  //     right-click menu, copy, links, host actions, handoff asks, folding runs
-  //   chat_workspace_message_folds.js  one Workspace's long-body folds: measuring
-  //     bodies, which messages start expanded, the reader's toggle
-  //   chat_workspace_composer_attachments.js  one Workspace's composer attachments:
-  //     adding, uploading, retrying, removing and replacing edited images, previews
-  //   chat_workspace_composer_drafts.js  one Workspace's drafts: when the message
-  //     being written is saved per conversation, and a failed send kept as a draft
-  //   chat_workspace_composer_undo.js  one Workspace's composer undo: Ctrl/⌘+Z
-  //     takes back its own pastes and inserted attachments
-  //   chat_workspace_message_history.js  one Workspace's way back: loading earlier
-  //     messages, the Fork card's compaction, revealing a message, the quote bar
-  //   chat_workspace_composer_height.js  one Workspace's composer height: the
-  //     splitter, limits that follow the Workspace, the kept height
-  //   chat_workspace_runtime_controls.js  one Workspace's runtime controls for its
-  //     Resident: the runtime button, the Session restart and its progress
-  //   chat_workspace_message_drawing.js  one Workspace's drawing of its message
-  //     list: whole, appended and runtime draws, what each redraws, binding it
-  //   chat_workspace_runtime_settings.js  the Runtime Settings dialog, notices after
-  //     saving, the session restart dialog and its progress
-  //   chat_workspace_harness_panel.js  the Agent Harness panel and menu, prompt
-  //     injection presets and preview
-  //   chat_workspace_subagents.js  the subagents a Resident's model starts: run
-  //     cards, live cards and their clocks, badge title, the detail dialog
-  //   chat_workspace_conversation.js  protocol messages as Chat messages, infos
-  //     folded into their request, Family request progress, the snapshot contract
-  //   chat_workspace_question_cards.js  question groups and their saved answers,
-  //     native approval and MCP cards, a turn's plan and changes card
-  //   chat_workspace_resident_messages.js  a Resident message's body by kind, its
-  //     footers (delivery, infos, Mailbox, Family, recipients, tokens), progress
-  //   chat_workspace_read_observer.js  the read receipt sent while the viewer sees
-  //     the conversation
-  //   chat_workspace_family_status.js  the Family status view: members' work,
-  //     accounts and quota, session moves, member runtime controls
-  //   chat_workspace_forward_dialog.js  where chosen messages are forwarded: a
-  //     Resident in a Lineage or project, by resident_id, or a Chatroom
-  //   chat_workspace_search.js  searching a conversation, its query and results
-  //   chat_workspace_resident_workspace.js  one Resident's Chat as a Workspace:
-  //     header chrome and ids, session actions, selecting messages to forward
-  // Most parts are created once below. A part marked "one Workspace's" is
-  // created inside createWorkspace, so each Workspace has its own.
-  function chatWorkspaceModule(name) {
-    const module = window[name];
-    if (!module) throw new Error(`${name} is not loaded.`);
-    return module;
-  }
+  // Each workspace creates its own stateful controllers from the imported factories.
 
   const resourceChips = window.PortalResourceChips;
   if (!resourceChips) throw new Error("PortalResourceChips must load before PortalChatWorkspace");
@@ -89,7 +58,7 @@
     bindAttachmentRefs, openImagePreview, closeImagePreview, bindLinkPreview, bindImagePreview,
     messagePreviewContent, messagePreviewText, releaseDeferredImages,
     attachmentPreviewUrl, attachmentKind, mediaPartPath,
-  } = chatWorkspaceModule("PortalChatWorkspaceMessageContent").createMessageContent({
+  } = PortalChatWorkspaceMessageContent.createMessageContent({
     escapeHtml, resourceChips,
   });
 
@@ -97,7 +66,7 @@
     subagentTypeLabel, subagentRunTitle, subagentRunCard, subagentLiveHtml, subagentLiveRuns, patchSubagentLive,
     subagentLiveById, rememberSubagentPlaces, revealFinishedSubagents, badgeTitleForSubagent,
     subagentFullResult, openSubagentDetail, subagentSlug, subagentResultMarkdown, SUBAGENT_STOP_REASONS,
-  } = chatWorkspaceModule("PortalChatWorkspaceSubagents").createSubagents({
+  } = PortalChatWorkspaceSubagents.createSubagents({
     bindLinkPreview, bindResourceChips, bindResponseSourcePaths, escapeHtml, linkifyResourceAddresses,
     requestWorkspacePreview, runtimeStatusLabel,
   });
@@ -113,7 +82,7 @@
     setInputText, setComposerDraftInput, composerSelectionSnapshot, restoreComposerSelection,
     inputCaretLineState, isComposerImeActive, insertPlainText, handleAttachmentPaste, handleAttachmentDrop,
     handleAttachmentDragOver, bindWorkspaceComposer,
-  } = chatWorkspaceModule("PortalChatWorkspaceComposer").createComposer({
+  } = PortalChatWorkspaceComposer.createComposer({
     attachmentKind, attachmentPreviewUrl, bindImagePreview, bindResourceChips, escapeHtml,
     messageAvatarPlaceholderHtml,
   });
@@ -121,21 +90,21 @@
   const {
     turnArtifactDisplay, residentProtocolMessageToWorkspace, FAMILY_REQUEST_ACTIONS, noticeQueueWithdrawn,
     noticeQueueCleared, projectResidentConversation, loadResidentConversation, nativeInteractionNames,
-  } = chatWorkspaceModule("PortalChatWorkspaceConversation").createConversation({
+  } = PortalChatWorkspaceConversation.createConversation({
     DEFAULT_RESIDENT_HISTORY_PAGE_SIZE, mediaPartPath, normalizeResidentTarget,
     subagentRunTitle,
   });
 
   const {
     ResidentQuestionCards,
-  } = chatWorkspaceModule("PortalChatWorkspaceQuestionCards").createQuestionCards({
+  } = PortalChatWorkspaceQuestionCards.createQuestionCards({
     escapeHtml, nativeInteractionNames, requestWorkspacePreview, residentSessionScope,
   });
 
   const {
     normalizeRefs, refCount, refsPayload, selectedRefLabels, refsControlHtml, bindRefsControl,
     renderRefsSummary,
-  } = chatWorkspaceModule("PortalChatWorkspaceRefs").createRefs({
+  } = PortalChatWorkspaceRefs.createRefs({
     escapeHtml,
   });
 
@@ -143,7 +112,7 @@
     workspaceQueueActionId, normalizeWorkspaceQueue, workspaceQueueHtml, bindWorkspaceQueue, isQueueMergeCandidate,
     createInputHistory, persistedDraftAttachments, normalizeWorkspaceDraft, workspaceDraftHasContent,
     createDraftStore,
-  } = chatWorkspaceModule("PortalChatWorkspaceInputs").createInputs({
+  } = PortalChatWorkspaceInputs.createInputs({
     attachmentKind, COMPOSER_DRAFT_ATTACHMENT_RE, escapeHtml, inputCaretLineState, isComposerImeActive,
     normalizeComposerAttachments, refsPayload, renderMarkdownWithAttachmentRefs,
     residentProtocolMessageToWorkspace,
@@ -157,7 +126,7 @@
     MESSAGE_FOLD_MIN_LINES, messageFoldChoices, messageFoldDefaults, messageFoldBodyHtml,
     applyMessageFold, normalizeMessageStream, messageRenderKey, messageInstanceKey, messageNodeKey,
     messageInstanceSelector, messageAfterKey, messageSenderIdentity,
-  } = chatWorkspaceModule("PortalChatWorkspaceMessages").createMessages({
+  } = PortalChatWorkspaceMessages.createMessages({
     escapeHtml, messageAvatarPlaceholderHtml, outwardToResidents, resourceChips,
     runtimeActivityPhase, selectedRefLabels,
   });
@@ -166,7 +135,7 @@
     consecutiveAgentGroups, familyWorkGroups, messageListHtml, inheritanceCardHtml, runtimeStreamHtml,
     createMessageSelectionController, preserveRuntimeDisclosureState, reconcileMessageList,
     messageViewportAtTail,
-  } = chatWorkspaceModule("PortalChatWorkspaceMessageList").createMessageList({
+  } = PortalChatWorkspaceMessageList.createMessageList({
     commonMessageActionsHtml, escapeHtml, footerTime, messageAfterKey, renderMessageAttachments, renderMessageContent,
     messageAuthoredByViewer, messageAuthorHeaderHtml, messageContextRefsHtml, messageFoldBodyHtml,
     messageFoldChoices, messageFoldDefaults, messageInstanceKey, messageNodeKey, messageQuoteHtml,
@@ -181,20 +150,20 @@
     residentRuntimeSettingRows, residentRuntimeStatusText, residentRuntimeMetaHtml, notifyRuntimeSettingsSaved,
     showResidentBackendNotices, createRuntimeSettingsDialog, sessionRestartActive,
     createSessionRestartProgress, createRuntimePanel, createSessionRestartDialog,
-  } = chatWorkspaceModule("PortalChatWorkspaceRuntimeSettings").createRuntimeSettings({
+  } = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({
     escapeHtml,
   });
 
   const {
     residentAgentHarnessSettings, mountResidentHarnessPanel, residentHarnessMenuHtml,
-  } = chatWorkspaceModule("PortalChatWorkspaceHarnessPanel").createHarnessPanel({
+  } = PortalChatWorkspaceHarnessPanel.createHarnessPanel({
     escapeHtml,
   });
 
   const {
     residentMessageBody, familyExecution, familyReassignMenuItems, residentMessageFooter, residentMessageAfter,
     requestProgressHtml, formatTokenCount, nativePlanLiveHtml,
-  } = chatWorkspaceModule("PortalChatWorkspaceResidentMessages").createResidentMessages({
+  } = PortalChatWorkspaceResidentMessages.createResidentMessages({
     escapeHtml, footerTime, messageQuotable, messageRole, messageSubmenuHtml, nativeInteractionNames,
     outwardToResidents, parseForwardReference, PRE_PROVIDER_RUNTIME_PHASES, resourceChips,
     RUNTIME_PHASE_STATUS, runtimeDetailsHtml, subagentLiveHtml, subagentRunCard, turnArtifactDisplay,
@@ -202,29 +171,29 @@
 
   const {
     ResidentReadObserver,
-  } = chatWorkspaceModule("PortalChatWorkspaceReadObserver").createReadObserver();
+  } = PortalChatWorkspaceReadObserver.createReadObserver();
 
   const {
     createFamilyStatusView, createFamilyMemberNavigation, createFamilyReplyControls, mountFamilyStatus, openFamilyStatus,
-  } = chatWorkspaceModule("PortalChatWorkspaceFamilyStatus").createFamilyStatus({
+  } = PortalChatWorkspaceFamilyStatus.createFamilyStatus({
     escapeHtml, footerTime, sessionRestartActive,
   });
 
   const {
     openResidentForwardDialog,
-  } = chatWorkspaceModule("PortalChatWorkspaceForwardDialog").createForwardDialog({
+  } = PortalChatWorkspaceForwardDialog.createForwardDialog({
     escapeHtml,
   });
 
   const {
     createConversationSearch,
-  } = chatWorkspaceModule("PortalChatWorkspaceSearch").createSearch({
+  } = PortalChatWorkspaceSearch.createSearch({
     escapeHtml, messageRenderKey, messageRole, messageTitle,
   });
 
   const {
     residentSessionActions, ResidentChatWorkspace,
-  } = chatWorkspaceModule("PortalChatWorkspaceResidentWorkspace").createResidentWorkspace({
+  } = PortalChatWorkspaceResidentWorkspace.createResidentWorkspace({
     createWorkspace, escapeHtml, messageIdentity, messageRole, messageTitle, normalizeRefs,
     normalizeResidentTarget, residentProtocolMessageToWorkspace, residentSessionScope, workspaceInstanceId,
   });
@@ -422,7 +391,7 @@
       .filter(Boolean));
   }
 
-  const { defaultWorkspaceUpload } = chatWorkspaceModule("PortalChatWorkspaceComposerAttachments");
+  const { defaultWorkspaceUpload } = PortalChatWorkspaceComposerAttachments;
 
   let workspaceInstanceSequence = 0;
 
@@ -654,7 +623,7 @@
     };
     const {
       quotaSubmitted, sessionRestartAvailable, bindRuntimeButton, followContractResident, releaseRuntimeTarget, destroyRuntimeControls,
-    } = chatWorkspaceModule("PortalChatWorkspaceRuntimeControls").createRuntimeControls({
+    } = PortalChatWorkspaceRuntimeControls.createRuntimeControls({
       contractResidentId, createSessionRestartProgress, currentController: () => controller, els, options,
       residentRuntimeStatusText, sessionRestartActive, state,
     });
@@ -788,14 +757,14 @@
       messageViewportMeasurable, syncMessageScrollMode, resetMessageScrollGesture, prepareMessageNavigation, followTailAfterResize,
       captureReadingPosition, restoreReadingPosition,
       destroyMessageViewport,
-    } = chatWorkspaceModule("PortalChatWorkspaceMessageViewport").createMessageViewport({
+    } = PortalChatWorkspaceMessageViewport.createMessageViewport({
       els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root, state,
     });
 
     const {
       measureMessageFolds, updateMessageFoldDefaults, showMessageFoldDefaults, toggleMessageFold,
       destroyMessageFolds,
-    } = chatWorkspaceModule("PortalChatWorkspaceMessageFolds").createMessageFolds({
+    } = PortalChatWorkspaceMessageFolds.createMessageFolds({
       MESSAGE_FOLD_MIN_LINES, applyMessageFold, els, messageFoldChoices, messageFoldDefaults,
       messageRenderKey, messageViewportAtTail, messageViewportMeasurable, state, syncMessageScrollMode,
     });
@@ -810,7 +779,7 @@
       refreshSlashCommandMenu, closeSlashCommandMenu, chooseSlashCommand, handleSlashCommandKey,
       scheduleMentionRender, closeMentionMenu, destroyMentionMenu, refreshMentionMenu, chooseMention,
       handleMentionKey,
-    } = chatWorkspaceModule("PortalChatWorkspaceComposerMenus").createComposerMenus({
+    } = PortalChatWorkspaceComposerMenus.createComposerMenus({
       bindMessageAvatars, composerMentionToken, currentController: () => controller, els, insertPlainText,
       isComposerImeActive, mentionMenuHtml, normalizeSlashCommands, options, setComposerDraftInput,
       slashCommandMatches, slashCommandMenuHtml, state,
@@ -831,7 +800,7 @@
     const {
       captureWorkspaceDraft, saveActiveDraft, markDraftSaved, openDraftScope, clearActiveDraft, clearDraft,
       recoverSubmission, keepSubmissionDraft, forgetConfirmedSubmission, destroyComposerDrafts, clearDraftQuote,
-    } = chatWorkspaceModule("PortalChatWorkspaceComposerDrafts").createComposerDrafts({
+    } = PortalChatWorkspaceComposerDrafts.createComposerDrafts({
       composerSelectionSnapshot, createDraftStore, els, id, normalizeWorkspaceDraft, options,
       persistedDraftAttachments, refsPayload, serializeComposerInput, state, workspaceDraftHasContent,
       draftQuote: () => composerQuote(state.activeDraftScope),
@@ -842,7 +811,7 @@
       setAttachments, updateAttachment, addFiles, addReference, uploadComposerAttachment, removeComposerAttachment,
       reconcileAttachmentsFromInput, discardComposerAttachments, releaseAttachmentPreviews, reportAttachmentError,
       destroyComposerAttachments,
-    } = chatWorkspaceModule("PortalChatWorkspaceComposerAttachments").createComposerAttachments({
+    } = PortalChatWorkspaceComposerAttachments.createComposerAttachments({
       composerAttachmentTokenOrder, composerSelectionSnapshot,
       createConversationSelectionReference, currentController: () => controller, els, historyScope,
       insertComposerAttachmentRef, isComposerImeActive, mediaPartPath, normalizeComposerAttachment, normalizeComposerAttachments, options,
@@ -858,7 +827,7 @@
     const {
       composerSnapshot, composerMutationSignature, pushComposerUndoSnapshot, dropComposerUndoSnapshot,
       markComposerUndoAfterSnapshot, forgetComposerUndo, restoreComposerSnapshot, undoComposerMutation,
-    } = chatWorkspaceModule("PortalChatWorkspaceComposerUndo").createComposerUndo({
+    } = PortalChatWorkspaceComposerUndo.createComposerUndo({
       composerSelectionSnapshot, currentController: () => controller, discardComposerAttachments, els,
       normalizeComposerAttachments, options, refsPayload, renderAttachmentTrayOnly, renderAttachments,
       restoreComposerSelection, serializeComposerInput, state, withoutAttachmentReconcile,
@@ -866,11 +835,11 @@
 
     const {
       revealMessage, cancelMessageNavigation, navigateUserMessage, inheritanceViewFor, composerQuote, renderComposerQuote, setQuote, clearQuote, messageQuoteTarget, toggleMessagePin, isMessagePinned, renderPinnedMessages, destroyMessageHistory, restoreQuote,
-    } = chatWorkspaceModule("PortalChatWorkspaceMessageHistory").createMessageHistory({
+    } = PortalChatWorkspaceMessageHistory.createMessageHistory({
       bindResourceChips, composerQuoteHtml, currentController: () => controller, els, historyScope, inheritanceCardHtml, prepareMessageNavigation,
       messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, messageViewportAtTail, options, state, syncMessageScrollMode, toggleMessageFold,
     });
-    roundRail = chatWorkspaceModule("PortalChatWorkspaceRoundRail").create({
+    roundRail = PortalChatWorkspaceRoundRail.create({
       root, viewport: els.messages, state, scope: historyScope, keyFor: messageRenderKey, roleFor: messageRole,
       reveal: revealMessage, loadOlder: () => options.onLoadOlder?.(controller),
       previewText: messagePreviewText,
@@ -889,11 +858,11 @@
       },
     });
 
-    const { applyComposerInputLayout, destroyComposerHeight } = chatWorkspaceModule("PortalChatWorkspaceComposerHeight")
+    const { applyComposerInputLayout, destroyComposerHeight } = PortalChatWorkspaceComposerHeight
       .createComposerHeight({
         composerResizeEnabled, els, followTailAfterResize, id, options, root, saveActiveDraft, state,
       });
-    const { appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences } = chatWorkspaceModule("PortalChatWorkspaceMessageDrawing")
+    const { appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences } = PortalChatWorkspaceMessageDrawing
       .createMessageDrawing({
         addFiles, bindAttachmentRefs, bindLinkPreview, bindMessageAvatars, bindResourceChips, bindResponseSourcePaths,
         contractResidentId, currentController: () => controller, currentConversationSearch: () => conversationSearch,
@@ -907,7 +876,7 @@
         showMessageFoldDefaults, state, syncHistory: (...args) => syncHistory(...args), syncMessageScrollMode,
         updateMessageFoldDefaults,
       });
-    const { destroyMessageActions } = chatWorkspaceModule("PortalChatWorkspaceMessageActions").createMessageActions({
+    const { destroyMessageActions } = PortalChatWorkspaceMessageActions.createMessageActions({
       bindMessageSubmenus, closeMessageSubmenus, consecutiveAgentGroups, currentController: () => controller, els,
       messageCopyText, messageRenderKey, messageRole, options, redrawMessages, residentHandoffCards,
       state, toggleMessageFold,
@@ -1828,7 +1797,7 @@
         "onSent", "onRollback", "onError", "onForkCreated", "conversationView", "onDisplayAction", "onWatchboardAction", "onInteractionChange",
       ].filter(key => Object.prototype.hasOwnProperty.call(options, key)).map(key => [key, options[key]]));
       this.options = hostOptions;
-      this.displayActions = window.PortalChatDisplayActions.create({residentId: () => this.target().resident_id, onOpen: action => this.options.onDisplayAction?.(action)});
+      this.displayActions = PortalChatDisplayActions.create({residentId: () => this.target().resident_id, onOpen: action => this.options.onDisplayAction?.(action)});
       this.initialContext = null;
       this.selectionController = null;
       this.selectionRoot = null;
@@ -3844,4 +3813,6 @@
     window.PortalWorkbench.registerPanelPackage(panelPackage);
   }
   requireImageEditor().catch(error => window.PortalUI.toast(error.message, "error"));
+  return window.PortalChatWorkspace;
 }());
+})();

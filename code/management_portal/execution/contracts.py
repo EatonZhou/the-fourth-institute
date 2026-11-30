@@ -28,7 +28,7 @@ EXECUTION_INPUT_CONTROL_ID_RE = re.compile(r"^control-[0-9a-f]{24}$")
 MAX_EXECUTION_INPUT_CONTROL_ITEMS = 16
 MAX_EXECUTION_INPUT_CONTROL_TEXT_CHARS = 200_000
 EXECUTION_SERVICE_TYPES = frozenset({"agent_session", "chat_completion"})
-from .provider_catalog import AGENT_PROVIDERS
+from .providers.catalog import AGENT_PROVIDERS
 AGENT_SESSION_OPERATIONS = frozenset({"create", "turn", "fork", "compact", "release"})
 GENERATION_OPERATIONS = frozenset({"generate"})
 # When Portal-added input reaches a Provider session: on the session's first
@@ -400,7 +400,7 @@ class ExecutionRequest:
         if not isinstance(self.metadata, dict):
             raise ValueError("execution metadata must be an object")
         if "input_variants" in self.metadata:
-            from .input_variants import validate_input_variants
+            from .input.variants import validate_input_variants
             validate_input_variants(self)
         self.session.validate()
         self.system_instructions.validate()

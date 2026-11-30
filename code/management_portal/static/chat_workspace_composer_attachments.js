@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceComposerAttachments) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceComposerAttachments ??= (() => {
   // Chat attachments are uploads (CreateUpload + its data channel); the
   // message then refers to the upload ID (decision_ad3e21094f14).
   async function defaultWorkspaceUpload(file, options = {}) {
@@ -445,7 +444,7 @@
     };
   }
 
-  window.PortalChatWorkspaceComposerAttachments = Object.freeze({
+  return Object.freeze({
     createComposerAttachments, defaultWorkspaceUpload, dependencies: DEPENDENCIES,
   });
 })();

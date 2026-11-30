@@ -55,21 +55,21 @@ def trigger_event(inv: Invocation) -> dict[str, Any]:
 
 
 def resolve_effect_activation(inv: Invocation) -> dict[str, Any]:
-    from ..effect_disposition import resolve
+    from ..graph.disposition import resolve
 
     return {"activation": resolve(inv.argument("lineage_id"), inv.argument("activation_key"),
                                   inv.argument("status"), inv.caller, note=inv.argument("note") or "")}
 
 
 def resolve_trigger_path(inv: Invocation) -> dict[str, Any]:
-    from ..effect_disposition import resolve_path
+    from ..graph.disposition import resolve_path
 
     return {"path": resolve_path(inv.argument("lineage_id"), inv.argument("trigger_path_id"), inv.caller,
                                  note=inv.argument("note") or "")}
 
 
 def get_component_runtime(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import component_runtime
+    from management_portal.society_service.graph import runtime as component_runtime
 
     return {
         "components": component_runtime.views(
@@ -79,7 +79,7 @@ def get_component_runtime(inv: Invocation) -> dict[str, Any]:
 
 
 def pause_component(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import component_runtime
+    from management_portal.society_service.graph import runtime as component_runtime
 
     return {"runtime": component_runtime.set_paused(
         inv.argument("lineage_id"), inv.argument("component_id"), bool(inv.argument("paused")), inv.caller,
@@ -90,7 +90,7 @@ def reset_component_runtime(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     wire_id = inv.argument("wire_id")
     if wire_id:
-        from .. import lineage_aggregate, lineage_program_queries, wire_delivery_budget
+        from ..lineage import aggregate as lineage_aggregate, program_queries as lineage_program_queries; from ..graph import delivery_budget as wire_delivery_budget
 
         with lineage_aggregate.execution_authority(lineage_id):
             lineage = lineage_aggregate.read_lineage(lineage_id, actor=inv.caller)
@@ -98,7 +98,7 @@ def reset_component_runtime(inv: Invocation) -> dict[str, Any]:
             config = lineage_program_queries.resident_route_config(lineage, wire_id)
             runtime = wire_delivery_budget.reset_generation(lineage_id, wire_id, config)
     else:
-        from management_portal.society_service import component_runtime
+        from management_portal.society_service.graph import runtime as component_runtime
 
         runtime = component_runtime.reset(lineage_id, inv.argument("component_id"), inv.caller)
     return {"runtime": runtime, "generation": int(runtime.get("generation") or 0)}

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 34
+  number: 35
   created_at: "2026-09-30T11:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-30T04:24:24Z"
+  updated_at: "2026-11-30T04:31:28Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,15 +19,15 @@ ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_app_server_client.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_app_server_client.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/provider/turn_artifacts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/event_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_turn_run.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_socket_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_questions.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_resource_changes.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_stream.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/turn_run.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/socket_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/questions.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/resource_changes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_stream.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   related:
   - decision_f560803947c6

@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorReferences) return;
-
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+export const PortalHatgProgramInspectorReferences = (() => {
   // The objects an inspector field can refer to: the Resident, Event Source,
   // Effect and Route wire options and pickers, the errors of a reference that
   // is not in the current HATG, and the reference controls that describe the
@@ -160,7 +157,7 @@
             allowed.has(component.kind) && component.id !== wire.source
           ))
         .map(component => (
-          window.PortalI18n.html`<option value="${esc(component.id)}">${esc(component.title || component.id)} · ${esc(window.PortalLineageProgram?.manifest?.component_kinds?.[component.kind]?.title || component.kind)}</option>`
+          window.PortalI18n.html`<option value="${esc(component.id)}">${esc(component.title || component.id)} · ${esc(PortalLineageProgram?.manifest?.component_kinds?.[component.kind]?.title || component.kind)}</option>`
         ))
         .join("");
       return `${residentOptions}${componentOptions}`;
@@ -250,5 +247,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorReferences = Object.freeze({ createReferences, dependencies: DEPENDENCIES });
+  return Object.freeze({ createReferences, dependencies: DEPENDENCIES });
 })();

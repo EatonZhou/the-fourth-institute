@@ -65,8 +65,8 @@ def holdings_summary() -> dict:
     owners = {}
     for label, module_name, method in [
         ('database_pools', 'management_common.postgres.database', 'pool_diagnostics'),
-        ('lineage_read_cache', 'management_portal.society_service.lineage_state', 'read_cache_diagnostics'),
-        ('compiled_plans', 'management_portal.society_service.lineage_program_compilation', 'plan_cache_diagnostics')]:
+        ('lineage_read_cache', 'management_portal.society_service.lineage.state', 'read_cache_diagnostics'),
+        ('compiled_plans', 'management_portal.society_service.lineage.program_compilation', 'plan_cache_diagnostics')]:
         module = sys.modules.get(module_name)
         provider = getattr(module, method, None) if module is not None else None
         if provider is not None:
@@ -75,8 +75,8 @@ def holdings_summary() -> dict:
             except Exception as error:
                 owners[label] = {'diagnostic_error_type': type(error).__name__}
     for label, module_name, method in [
-        ('web_read_caches', 'management_portal.web_read_caches', 'memory_diagnostics'),
-        ('web_runtime', 'management_portal.asgi', 'memory_diagnostics')]:
+        ('web_read_caches', 'management_portal.web.web_read_caches', 'memory_diagnostics'),
+        ('web_runtime', 'management_portal.web.asgi', 'memory_diagnostics')]:
         module = sys.modules.get(module_name)
         provider = getattr(module, method, None) if module is not None else None
         if provider is not None:

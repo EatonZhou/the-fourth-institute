@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy
 from .errors import ResourceProjectionConflict
-from . import identity_contract
+from ..identity import resource_ids as identity_contract
 
 # Query owners must preserve these candidates until current domain facts
 # have been applied. Extend this contract with every new projection type.
@@ -38,7 +38,7 @@ def read_records(resource_ids, *, state=None):
                     pass
         family_ids = [rid for rid in ids if rid.startswith('family_')]
         if family_ids:
-            from . import family_storage
+            from .family import storage as family_storage
             with state.database.snapshot() as connection:
                 for record in family_storage.resource_records(connection, resource_ids=family_ids):
                     result[record['resource_id']] = record
@@ -62,7 +62,7 @@ def _lifecycle_facts(records):
                     ).fetchall()
                     facts.update({row['resource_id']: dict(row) for row in rows})
     if grouped['workspace']:
-        from management_portal.resources.workspace_store import get_workspace_store
+        from management_portal.resources.workspace.store import get_workspace_store
         facts.update(get_workspace_store().lifecycle_facts(grouped['workspace']))
     return facts
 

@@ -16,14 +16,9 @@ from copy import deepcopy
 from typing import Any, Callable, Mapping, Protocol
 
 from .contracts import ExecutionRequest, ProviderInputBinding, positive_int
-from .harness import (
-    AgentLoopProviderEventProcessor,
-    AgentLoopToolBatchProcessor,
-    HarnessTool,
-    ProviderErrorRecoveryPolicy,
-)
-from .provider_activity_events import _compact_provider_activity_event
-from .session_manager import RuntimeSession
+from .harness.core import AgentLoopProviderEventProcessor, AgentLoopToolBatchProcessor, HarnessTool, ProviderErrorRecoveryPolicy
+from .providers.activity_events import _compact_provider_activity_event
+from .session.manager import RuntimeSession
 
 
 _CONTEXT_USAGE_ALIASES = {
@@ -195,7 +190,7 @@ class BackendContext:
     ) -> None:
         """Project one Provider event into canonical and activity streams."""
 
-        from .native_tool_events import normalize_native_tool_event
+        from .native.tool_events import normalize_native_tool_event
         event = normalize_native_tool_event(event)
 
         if self._provider_event_observer is not None:

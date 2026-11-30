@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSelectionToolbar ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSelectionToolbar) return;
 
   // The toolbar of a Preview selection: the button the page passes (or one
   // the controller adds to the document), and showing it at the selection
@@ -83,5 +82,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSelectionToolbar = Object.freeze({ createSelectionToolbar, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSelectionToolbar, dependencies: DEPENDENCIES });
 })();

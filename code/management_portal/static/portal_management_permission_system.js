@@ -1,7 +1,8 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalManagementPermissionSystem ??= (function () {
   "use strict";
 
-  if (window.PortalManagementPermissionSystem) return;
+
 
   // The permission system: the scheme in use and activating another one
   // after confirming its effect, and turning the system on or off, which
@@ -51,10 +52,8 @@
     const authDiffRows = async (schemeId, report) => {
       if (!report) return [];
       try {
-        await window.PortalUIPrimitives.loadAsset("/static/portal_permission_schemes.js", {ready: () => window.PortalPermissionSchemes});
-        const rules = report.groups?.items?.length
-          ? (await window.PortalInstructionClient.execute("GetPermissionScheme", {scheme_id: schemeId}).catch(() => null))?.rules : null;
-        const parts = window.PortalPermissionSchemes.authDiffParts(report, rules);
+        const { default: schemes } = await import("/static/portal_permission_schemes.mjs");
+        const parts = schemes.authDiffParts(report, rules);
         const t = window.PortalI18n.t;
         return [
           {label: t("授权差"), value: parts.head}, {label: t("未算完"), value: parts.incomplete},
@@ -155,5 +154,5 @@
     };
   }
 
-  window.PortalManagementPermissionSystem = Object.freeze({ createPermissionSystem, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPermissionSystem, dependencies: DEPENDENCIES });
 })();

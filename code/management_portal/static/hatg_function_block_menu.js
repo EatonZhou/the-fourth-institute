@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgFunctionBlockMenu) return;
-
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+export const PortalHatgFunctionBlockMenu = (() => {
   // A Function Block's Menu: its objects and their status, who hears about
   // Effect failures, a Family's work guides and progress settings, and the
   // unwrap and delete actions. Double-clicking a block's pigeon opens it.
@@ -23,12 +20,12 @@
   // the inspector, a folded module's objects and its overview open the same editor
   // for one Effect or several.
   function effectRecipients(component) {
-    return window.PortalLineageElementFields.recipientList(component?.config?.failure_recipients || []);
+    return PortalLineageElementFields.recipientList(component?.config?.failure_recipients || []);
   }
 
   // "unset" (an older Effect without a list, not notified) is never shown as "off".
   function effectRecipientsState(component) {
-    return window.PortalLineageElementFields.recipientState(component?.config);
+    return PortalLineageElementFields.recipientState(component?.config);
   }
 
   function createFunctionBlockMenu(dependencies) {
@@ -121,7 +118,7 @@
       const effects = effectIds.map(id => displayProgramComponentById(id)).filter(item => item?.kind === "effect");
       if (!effects.length || state.programMutationInFlight) return null;
       const revision = state.lineage.revision;
-      return window.PortalLineageElementFields.openRecipientEditor({
+      return PortalLineageElementFields.openRecipientEditor({
         effects: effects.map(item => ({ id: item.id, title: item.title || item.id, recipients: effectRecipients(item), state: effectRecipientsState(item) })),
         me: state.me,
         onSave: changes => saveEffectRecipients(changes, revision),
@@ -129,7 +126,7 @@
     }
 
     async function saveEffectRecipients(changes, revision) {
-      const fields = window.PortalLineageElementFields;
+      const fields = PortalLineageElementFields;
       const single = changes.length === 1 ? changes[0] : null;
       const message = single
         ? (single.recipients.length
@@ -154,7 +151,7 @@
     }
 
     function effectRecipientsChipsHtml(recipients, recipientsState, limit) {
-      return `<span class="effectRecipientChips" data-recipient-chips="${esc(JSON.stringify(recipients))}" data-recipients-state="${esc(recipientsState)}" data-recipient-limit="${limit}">${window.PortalLineageElementFields.recipientChipsHtml(recipients, { limit, state: recipientsState })}</span>`;
+      return `<span class="effectRecipientChips" data-recipient-chips="${esc(JSON.stringify(recipients))}" data-recipients-state="${esc(recipientsState)}" data-recipient-limit="${limit}">${PortalLineageElementFields.recipientChipsHtml(recipients, { limit, state: recipientsState })}</span>`;
     }
 
     function effectRecipientsButtonHtml(effect, { limit = 3 } = {}) {
@@ -582,7 +579,7 @@
           changeEvents(!programEventSourceRuntime(item.id).paused, [item])
             .catch(error => toast(error.message || String(error), "error"));
         }));
-        window.PortalLineageElementFields.hydrateRecipientChips(root);
+        PortalLineageElementFields.hydrateRecipientChips(root);
         if (editingId && components.some(item => item.id === editingId)) {
           root.querySelector("[data-block-object-editor]").append(editor);
           renderProgramInspector({ panel: editor, objectId: editingId, onClose: () => { editingId = ""; draw(); }, onSaved: () => { editor.querySelector("form")?.setAttribute("data-program-draft-dirty", "false"); draw(); } });
@@ -628,7 +625,7 @@
     });
   }
 
-  window.PortalHatgFunctionBlockMenu = Object.freeze({
+  return Object.freeze({
     createFunctionBlockMenu, dependencies: DEPENDENCIES, effectRecipients, effectRecipientsState,
   });
 })();

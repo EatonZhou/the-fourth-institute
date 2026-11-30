@@ -13,8 +13,8 @@ from contextlib import contextmanager
 
 from management_common import secure_paths
 from management_common.upload.layout import payload_parent
-from management_portal.file_access_policy import authorize, file_reference
-from management_portal.office_preview import supports_pdf_preview
+from management_portal.permission_system.access.file_access_policy import authorize, file_reference
+from management_portal.resources.office_preview import supports_pdf_preview
 
 
 def _regular(info):

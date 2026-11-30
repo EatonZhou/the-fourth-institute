@@ -15,7 +15,7 @@ from management_common.scan_cancellation import check_scan_cancelled, walk_paths
 from management_common.portal.paths import path as portal_path
 from management_common.text_values import strip_quotes
 
-from management_portal import project_registry
+from management_portal.resources import project_registry
 
 PROJECTS_ROOT = portal_path('projects')
 SHARED_SKILLS_ROOT = portal_path('skills')
@@ -461,7 +461,7 @@ def scan_index_source(active_only: bool = False) -> dict[str, Any]:
             return
         if not item:
             return
-        from management_portal.resources.directory_registrations import register_owned
+        from management_portal.resources.directory.registrations import register_owned
         if not re.fullmatch(r'skill_[0-9a-f]{12}', str(item.get('skill_id') or '')):
             return
         registration = register_owned('knowledge', item['skill_id'], [root], scanning=True)
@@ -543,7 +543,7 @@ def _path_is_allowed(path: Path, *, text_only: bool = False) -> bool:
 
 
 def _resolve_skill_record(skill_id: str, *, actor: str = "") -> dict[str, Any]:
-    from management_portal.resources.directory_registrations import is_deleted
+    from management_portal.resources.directory.registrations import is_deleted
     if is_deleted(skill_id):
         raise KeyError('skill not found')
     from management_portal.resources import get_resource_service
@@ -619,10 +619,10 @@ def _delete_skill_locked(address: str, *, actor: str = "") -> tuple[int, dict[st
         if attrs.get("single_file") is not True and not target.is_dir():
             raise KeyError("skill package not found")
         original_path = str(target)
-        from management_portal.workbench_projections.resource_lifecycle import finish_resource_releases
+        from management_portal.workbench.resource_lifecycle import finish_resource_releases
         from management_portal.resources.locking import resource_mutation_lock
         with resource_mutation_lock(source_path.parent, clean):
-            from management_portal.resources.directory_registrations import unregister_owned
+            from management_portal.resources.directory.registrations import unregister_owned
             deletion = unregister_owned('knowledge', clean, actor=actor)
             deletion['projection_cleanup_errors'] = finish_resource_releases([clean])
         _MD_CACHE.clear()

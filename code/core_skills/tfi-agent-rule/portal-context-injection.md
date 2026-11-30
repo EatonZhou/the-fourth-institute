@@ -6,10 +6,10 @@ agent 入口。
 ## Portal 上游统一物化
 
 Portal 调用模型前，统一使用
-`management_portal.agent_prompt_context.portal_system_instructions` 把 role、
+`management_portal.execution.prompt.agent_prompt_context.portal_system_instructions` 把 role、
 task-specific Skills、是否允许 sub-agent 和注入策略物化为完整 system instructions。
 
-角色集合由 `management_portal.agent_skill_context.PORTAL_ROLE_FILES` 定义：当前为
+角色集合由 `management_portal.execution.prompt.agent_skill_context.PORTAL_ROLE_FILES` 定义：当前为
 `resident`、`development`，另有不附加角色文件的 `general`。主文件和对应角色正文由
 服务端读取、按 SHA 去重并注入；任务 Skill 保留为明确引用，按需读取。个人 AMA 和资源讨论
 使用 Resident 的执行入口，不以页面名称增加系统角色。

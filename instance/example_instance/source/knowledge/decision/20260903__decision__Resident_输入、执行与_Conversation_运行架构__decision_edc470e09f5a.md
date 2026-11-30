@@ -4,33 +4,33 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 42
+  number: 43
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T10:37:28Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_input_scope.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/input_scope.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_intake_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/intake_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/invariant_locks.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_work.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_stream.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_provider.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_conversation_event_relay.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_work.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_stream.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_event_relay.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resident_chat_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_chat_projection.py
   related:
   - decision_725dedbe89b2
   - decision_91eb3626d323

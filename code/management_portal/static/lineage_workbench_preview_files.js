@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchPreviewFiles ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewFiles) return;
 
   // The selected Resident's files: reading its folder, previewing its first
   // file, and reading and opening a file of it.
@@ -124,5 +124,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewFiles = Object.freeze({ createPreviewFiles, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewFiles, dependencies: DEPENDENCIES });
 })();

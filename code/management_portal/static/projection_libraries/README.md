@@ -42,4 +42,4 @@ python3 management_portal/static/projection_libraries/sync.py
 
 脚本优先复用 npm 缓存，校验官方发布包的完整性，再生成 vendor 文件与清单；不执行依赖安装脚本。该脚本不属于应用包构建过程，运行时与隔离构建器均不调用它。第三方版本升级使用新的版本目录，并由应用修订明确选用；已发布的版本目录不原地替换。
 
-定向检查：`pytest tests/cases/test_projection_libraries.py`。其中 Node 几何契约检查也可直接运行 `node --test tests/cases/fixtures/projection_geometry.test.cjs`。
+定向检查：`pytest tests/core/resources/test_projection_libraries.py`。其中 Node 几何契约检查也可直接运行 `node --test tests/fixtures/projection_geometry.test.cjs`。

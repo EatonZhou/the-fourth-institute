@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceSubagents) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceSubagents ??= (() => {
   // The subagents a Resident's model starts: the finished run card, the live
   // cards with their clocks and steps, the badge title, and the detail dialog
   // with its timeline, trace pages and full result.
@@ -623,7 +622,7 @@
     });
   }
 
-  window.PortalChatWorkspaceSubagents = Object.freeze({
+  return Object.freeze({
     createSubagents, dependencies: DEPENDENCIES, patchSubagentLive, subagentFullResult,
     subagentSlug, SUBAGENT_STOP_REASONS,
   });

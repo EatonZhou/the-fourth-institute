@@ -6,7 +6,7 @@
     "zh": "工作台",
     "en": "Workbench"
   },
-  "provider": "management_portal.resources.providers.workbench:install_resolver",
+  "provider": "management_portal.resources.providers.workbench_binding:install_resolver",
   "catalog_section": "",
   "catalog_order": 0,
   "registerable": true,

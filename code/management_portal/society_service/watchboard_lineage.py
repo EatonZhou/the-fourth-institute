@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import hashlib
 
-from . import lineage_aggregate
+from .lineage import aggregate as lineage_aggregate
 
 
 def root(record):
-    from . import resident_record_domain
+    from .resident import record_domain as resident_record_domain
     return resident_record_domain.resident_owned_workspace_path(record) / "watchboard"
 
 
@@ -21,7 +21,7 @@ def prefix(record):
 
 
 def definition(record):
-    from . import resident_lineage
+    from .resident import lineage as resident_lineage
     lineage_id = resident_lineage.lineage_id(record)
     if not lineage_id:
         return {"revision": 0, "program": {}}

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .provider_catalog import AGENT_PROVIDERS
+from .providers.catalog import AGENT_PROVIDERS
 
 
 def checkpoint_resumable(checkpoint: dict[str, Any], request: dict[str, Any] | None = None) -> bool:

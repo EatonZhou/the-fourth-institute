@@ -1,6 +1,7 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalMailboxAlerts ??= (function () {
   "use strict";
-  if (window.PortalMailboxAlerts) return;
+
   let instance = null;
 
   function mount() {
@@ -107,5 +108,5 @@
     instance = { destroy() { controller.abort(); unsubscribe(); root.remove(); } };
     void store.refresh({ force: true }).catch(() => {});
   }
-  window.PortalMailboxAlerts = Object.freeze({ mount, destroy() { instance?.destroy(); instance = null; } });
+  return Object.freeze({ mount, destroy() { instance?.destroy(); instance = null; } });
 }());

@@ -31,6 +31,8 @@ from management_portal.hatg.declarations import cursor_offset, offset_cursor
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
 from management_portal.hatg.maintenance import recover_projections
 
+from .society_ports import society
+
 
 UPLOAD_TTL_SECONDS = 24 * 60 * 60
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
@@ -173,7 +175,7 @@ _PREVIEW_BINARY_KINDS = frozenset({"binary", "image", "pdf"})
 
 def _file_metadata(resolved: dict[str, Any]) -> dict[str, Any]:
     """Name, preview kind and modification time of the file a resolution names, and its Portal content address."""
-    from .workspace_files import workspace_file_kind
+    from .workspace.files import workspace_file_kind
 
     mtime_ns = int(resolved.get("content_mtime_ns") or 0)
     name = str(resolved.get("filename") or "")
@@ -192,13 +194,12 @@ def _save_allows(resolved: dict[str, Any], caller: str) -> dict[str, Any]:
     """``allows.UpdateWorkspaceFile`` of a Workspace file, for the save button that runs it on this address."""
     if resolved.get("resource_type") != "workspace":
         return {}
-    from management_portal.society_service.lineage_access_policy import workspace_reaches
 
     root = str(((resolved.get("record") or {}).get("attributes") or {}).get("path") or "")
     native_root = Path(root)
     relative = str(resolved.get("relative_path") or "")
     path = str(native_root.joinpath(*relative.split("/"))) if native_root.is_absolute() else ""
-    return {"allows": {"UpdateWorkspaceFile": workspace_reaches(caller, str(resolved.get("root_id") or ""), write=True, path=path)}}
+    return {"allows": {"UpdateWorkspaceFile": society().workspace_reaches(caller, str(resolved.get("root_id") or ""), write=True, path=path)}}
 
 
 def _directory_result(data: bytes, resolved: dict[str, Any]) -> dict[str, Any]:
@@ -332,14 +333,13 @@ def _register_resource(resource_type: str, fields: dict[str, Any], actor: str, *
         record = _service().register(resource_type, fields, actor=actor, operation_id=operation_id)
     if resource_type == "project":
         from management_common.projection_receipts import project_committed
-        from management_portal import project_registry
-        from management_portal.society_service import get_society_service
+        from management_portal.resources import project_registry
 
         project_id = str(record["resource_id"])
         project_committed({
             "projection": "project.principal", "project_id": project_id,
             "committed_revision": project_registry.revision(),
-        }, lambda: get_society_service().lineage.provision_project_principal(project_id, actor))
+        }, lambda: society().provision_project_principal(project_id, actor))
     return record
 
 
@@ -587,8 +587,8 @@ def _write_upload_payload(directory: Path, meta: dict, data: bytes) -> None:
 
 
 def _purpose_policy(purpose: str) -> dict[str, Any]:
-    from management_portal import portal_features
-    from management_portal.avatar_store import MAX_IMAGE_BYTES
+    from management_common import feature_contributions
+    from management_portal.identity.avatar_store import MAX_IMAGE_BYTES
 
     policies = {
         "conversation_attachment": {"max_bytes": MAX_UPLOAD_BYTES},
@@ -596,7 +596,7 @@ def _purpose_policy(purpose: str) -> dict[str, Any]:
                    "image_formats": ("image/png", "image/jpeg", "image/webp"),
                    "format_error": "头像格式必须是 PNG、JPEG 或 WebP"},
     }
-    for _feature, declared in portal_features.contributions("upload.purposes"):
+    for _feature, declared in feature_contributions.contributions("upload.purposes"):
         for name, policy in declared.items():
             if name in policies:
                 raise ValueError(f"multiple upload purpose owners: {name}")
@@ -647,10 +647,9 @@ def _check_target(target: str, caller: str) -> None:
     """
 
     if target.startswith("resident_"):
-        from management_portal.society_service import get_society_service
 
         try:
-            get_society_service().resident.get_resident(target, caller)
+            society().get_resident(target, caller)
         except Exception as exc:  # noqa: BLE001 - invisible and missing Residents look the same
             raise InstructionError("instruction.not_found", f"上传目标不存在：{target}") from exc
         return
@@ -855,10 +854,9 @@ def update_workspace_file(inv: Invocation) -> dict[str, Any]:
     if len(encoded) > MAX_WORKSPACE_TEXT_BYTES:
         raise invalid(f"文件内容不能超过 {MAX_WORKSPACE_TEXT_BYTES} 字节")
     record = _service().get(root_id, actor=inv.caller)
-    from management_portal.society_service.lineage_access_policy import workspace_reaches
 
     root = _root(record)
-    if not workspace_reaches(inv.caller, root_id, write=True, path=str(root / relative)):
+    if not society().workspace_reaches(inv.caller, root_id, write=True, path=str(root / relative)):
         raise InstructionError("instruction.forbidden", f"无权写入 {root_id}")
     expected = _expected_file_version(inv, address)
     with _workspace_directory(root, parts) as directory, secure_paths.lock_directory(directory):
@@ -917,9 +915,8 @@ _TEAM_READS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="project-team
 
 
 def _read_teams(project_ids: list[str], actor: str) -> Future:
-    from management_portal.society_service import get_society_service
 
-    teams = get_society_service().project.project_teams
+    teams = society().project_teams
     return _TEAM_READS.submit(contextvars.copy_context().run, teams, project_ids, actor)
 
 
@@ -952,7 +949,7 @@ def _modified_at(item: dict[str, Any]) -> str:
 
 
 def _project_fields(record: dict[str, Any]) -> dict[str, Any]:
-    from management_portal.avatar_store import get_scope_avatar
+    from management_portal.identity.avatar_store import get_scope_avatar
 
     attributes = record.get("attributes") or {}
     project_id = str(record.get("resource_id") or "")
@@ -1066,7 +1063,7 @@ def update_project(inv: Invocation) -> dict[str, Any]:
     if summary is not None:
         save_project_summary(resource_id, str(summary))
     if has_avatar:
-        from management_portal.avatar_store import change_avatar, scope_avatar_store, scope_subject
+        from management_portal.resources.avatar_uploads import change_avatar; from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
 
         try:
             record = {**record, "avatar": change_avatar(scope_avatar_store(), scope_subject("project", resource_id), avatar, inv.caller)}
@@ -1076,12 +1073,11 @@ def update_project(inv: Invocation) -> dict[str, Any]:
 
 
 def delete_project(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import get_society_service
     from .project_deletion_effects import finish
 
     project_id = inv.argument("project_id")
     try:
-        contents = get_society_service().project.delete_project(project_id, inv.caller)
+        contents = society().delete_project(project_id, inv.caller)
     except KeyError as exc:
         raise not_found(f"Project 不存在：{project_id}") from exc
     return finish(contents)
@@ -1097,11 +1093,10 @@ def get_project_deletion(inv: Invocation) -> dict[str, Any]:
 
 
 def rename_project(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service import get_society_service
 
     record = _project_record(inv.argument("project_id"), inv.caller)
     try:
-        result = get_society_service().project.rename_project(
+        result = society().rename_project(
             str(record.get("resource_id") or inv.argument("project_id")), inv.argument("new_project_id"),
             inv.caller, dry_run=bool(inv.argument("dry_run")), entry=inv.context.entry,
         )
@@ -1124,11 +1119,10 @@ def rename_project(inv: Invocation) -> dict[str, Any]:
 
 def _permission_check_arguments(instruction, arguments, *, actor, principal_id):
     if instruction in {"ApplyLineageChanges", "GetLineageChangesPreview"}:
-        from management_portal.society_service import get_society_service
 
         # The subject is judged by PAR; it never becomes the caller of this
         # owner port. Society validates the request and derives exact targets.
-        return get_society_service().lineage.describe_lineage_change_permissions(
+        return society().describe_lineage_change_permissions(
             arguments, actor=actor)
     return arguments
 
@@ -1147,13 +1141,13 @@ def permission_instruction(inv: Invocation) -> dict[str, Any]:
     if inv.name in {"GetPermissionSchemeCreatePreview", "GetPermissionSchemeUpdatePreview",
                     "GetPermissionSchemeActivationPreview"}:
         from management_portal.permission_system.facts import collect_portal_facts
-        from management_portal.society_service import get_society_service
         from .runtime import readonly_index_snapshot
 
         collect_facts = lambda: collect_portal_facts(
             read_only=True,
             index_snapshot=readonly_index_snapshot,
-            resident_workspaces=lambda: get_society_service().projection.list_permission_resident_workspaces())
+            resident_workspaces=society().readonly_resident_workspaces,
+        )
     else:
         collect_facts = lambda: _service().permission_facts()
     options = {"derive_arguments": _permission_check_arguments} if inv.name == "CheckInstructionPermission" else {}
@@ -1172,7 +1166,7 @@ PERMISSION_INSTRUCTIONS = (
 )
 
 
-from . import directory_isa
+from .directory import isa as directory_isa
 
 
 def correct_resource_lifecycle_association(inv):
@@ -1252,9 +1246,10 @@ def version_of(inv: Invocation, object_id: str) -> Any:
 
 
 def build_kernel() -> InstructionKernel:
+    from management_portal.permission_system import authorize_instruction
     from management_portal.hatg.store import ExecutionStore
 
-    return InstructionKernel(binding(), store=ExecutionStore(_execution_database()))
+    return InstructionKernel(binding(), authorizer=authorize_instruction, store=ExecutionStore(_execution_database()))
 
 
 def _execution_database():

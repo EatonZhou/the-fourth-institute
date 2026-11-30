@@ -118,7 +118,7 @@ def agent_branches(provider, python, binary, root, code, evidence):
 
 
 def opencode_probe(binary, root, version):
-    from management_portal import opencode_client as client, opencode_provider_catalog as catalog
+    from management_portal.execution.providers import opencode_client as client, opencode_provider_catalog as catalog
     fixture = ModelFixture()
     route = 'native-opencode'
     entry = {'id': 'native', 'kind': 'openai_compatible_chat', 'enabled': True, 'provider': 'deepseek',
@@ -161,8 +161,8 @@ def opencode_probe(binary, root, version):
 
 def kimi_probe(binary, root):
     from management_common.process.runtime import spawn_process, terminate_process_tree
-    from management_portal.kimi_code_client import KimiCodeClient
-    from management_portal.kimi_code_server import _write_runtime_config, DEFAULT_CONFIG_TEMPLATE
+    from management_portal.execution.providers.kimi_code_client import KimiCodeClient
+    from management_portal.execution.providers.kimi_code_server import _write_runtime_config, DEFAULT_CONFIG_TEMPLATE
     fixture = ModelFixture()
     fixture.model = 'kimi-k2.7-code'
     home = root / 'kimi-home'
@@ -299,8 +299,8 @@ def exercise_cli(args, root):
     runtimes = root / 'runtimes'
     runtimes.mkdir()
     code_environment.provider_directory = lambda instance=None: runtimes
-    from management_portal.execution import provider_updates as updates
-    from management_portal.opencode_runtime import OpenCodeRuntime
+    from management_portal.execution.providers import updates as updates
+    from management_portal.execution.providers.opencode_runtime import OpenCodeRuntime
     updates.RUNTIMES = runtimes
     receipt = {'schema': 'tfi.windows-native-cli.v1', 'source_commit': os.environ.get('TFI_PACKAGE_SHA', ''),
                'harness_source_commit': os.environ.get('GITHUB_SHA', ''),

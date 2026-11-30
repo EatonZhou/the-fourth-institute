@@ -1,8 +1,6 @@
-(() => {
-  "use strict";
+import { PortalHatgPanelFeatures } from "/static/hatg_panel_features.js";
 
-  if (window.PortalHatgPanelState) return;
-
+export const PortalHatgPanelState = (() => {
   function viewModeFromLocation() {
     if (!/^\/lineage\/?$/.test(window.location?.pathname || "")) return "context";
     const mode = new URLSearchParams(window.location.search).get("view");
@@ -10,7 +8,7 @@
   }
 
   function createState() {
-    const featureFactory = window.PortalHatgPanelFeatures;
+    const featureFactory = PortalHatgPanelFeatures;
     if (!featureFactory) throw new Error("PortalHatgPanelFeatures is not loaded.");
     const features = featureFactory.createFeatures();
     const state = {
@@ -113,5 +111,5 @@
     return featureFactory.attachAliases(state, features);
   }
 
-  window.PortalHatgPanelState = Object.freeze({ createState, viewModeFromLocation });
+  return Object.freeze({ createState, viewModeFromLocation });
 })();

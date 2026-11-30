@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 33
+  number: 34
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:30Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,7 +19,7 @@ ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/errors.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_instruction_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_instruction_server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/routing.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/transport.py
@@ -27,18 +27,18 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/service/socket.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/service_rpc.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/service/endpoint.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_service_endpoint.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_service_endpoint.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/rpc_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_internal_socket_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_internal_socket_auth.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/transport.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/transport.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service_process.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_society_service_process.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_service_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_service_restart_wait.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_service_process.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_society_service_process.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_service_restart_wait.py
   related:
   - decision_1b2bdf5c33d6
   - decision_abaedeefca6f

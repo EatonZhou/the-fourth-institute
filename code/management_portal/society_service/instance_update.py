@@ -4,8 +4,8 @@ from pathlib import Path
 
 from management_common.configuration_files import atomic_json
 from management_common.instance.assets import reconcile
-from . import resident_catalog, watchboard_lineage
-from . import resident_watchboard_domain as panels
+from .resident import catalog as resident_catalog; from . import watchboard_lineage
+from .resident import watchboard_domain as panels
 
 
 def update(instance, phase, plan):

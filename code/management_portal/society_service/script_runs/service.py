@@ -68,7 +68,7 @@ def _payload_tree(identifier):
 
 
 def _issue_token(caller, run_id, private, timeout):
-    from management_portal import agent_token_auth as auth
+    from management_portal.identity import agent_token_auth as auth
     token = auth.generate_token()
     auth.get_agent_token_store().put(run_id, {
         'token_hash': auth.hash_token(token), 'token_lookup': auth.token_lookup(token), 'enabled': True,
@@ -79,7 +79,7 @@ def _issue_token(caller, run_id, private, timeout):
 
 
 def revoke(record):
-    from management_portal import agent_token_auth as auth
+    from management_portal.identity import agent_token_auth as auth
     private = runtime.PRIVATE_ROOT / (record['script_run_id'] + '.json')
     private.unlink(missing_ok=True)
     tokens = auth.get_agent_token_store()
@@ -164,7 +164,7 @@ def owning_lineage(arguments, caller):
     if not lineage_id and str(caller).startswith('resident_'):
         from ..isa.common import lineage_of_resident
         lineage_id = lineage_of_resident(caller)
-    from ..identity_contract import is_valid_id
+    from ...identity.resource_ids import is_valid_id
     if not is_valid_id(lineage_id, 'lineage'):
         raise ValueError('RunScript 需要有效的所属 lineage_id')
     if arguments.get('lineage_id') and arguments['lineage_id'] != lineage_id:
@@ -173,7 +173,7 @@ def owning_lineage(arguments, caller):
 
 
 def start(arguments, caller, *, idempotency_key='', trigger_path_id=''):
-    from .. import lineage_aggregate, directory_execution_admission
+    from ..lineage import aggregate as lineage_aggregate; from .. import directory_execution_admission
     from psycopg.errors import LockNotAvailable
     from management_portal.hatg.contracts import InstructionError
     lineage_id = owning_lineage(arguments, caller)

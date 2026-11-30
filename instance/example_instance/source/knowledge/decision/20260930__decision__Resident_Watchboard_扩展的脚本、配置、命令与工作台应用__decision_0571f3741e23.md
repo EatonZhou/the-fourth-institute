@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 33
+  number: 34
   created_at: "2026-09-30T13:04:00Z"
   created_by:
     user: "weihao"
     agent: "resident_83172d354aa9"
-  updated_at: "2026-11-19T13:17:56Z"
+  updated_at: "2026-11-30T04:31:27Z"
   updated_by:
     user: ""
-    agent: "resident_40987d147438"
+    agent: "resident_60ae6d0cdf74"
 importance: 6
 metaness: 2
 ai_generated: false
@@ -21,14 +21,14 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/watchboard_lineage.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_watchboard_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/watchboard_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/telepus.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_agent_workbench.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/telepus/watchboard.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_agent_workbench.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_watchboard.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/watchboard_applications/registry.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_watchboard.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_watchboard_applications.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_watchboard.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_watchboard_applications.py
   - /share/Skills/create-resident-watchboard/SKILL.md
   related:
   - decision_898b8911a2ff
@@ -155,7 +155,7 @@ distribution:
 
 ### 组件与接口
 
-`resident_watchboard_domain.py` 只投影清单、配置与状态。`watchboard_lineage.py` 从当前定义生成安装计划：面板标识事件源使用 `client_key=watchboard.<resident_id>.view`，每次安装的组件与连线 ID 包含安装计划所依据的定义 revision，因此移除后重装使用新身份，不能复用已删除对象的 ID。命令的稳定 client_key 保留 Resident 与命令身份；读取按钮目标时按 client_key 查找当前图中的实际 ID，后续无关定义修改不改变已安装命令的目标。文件写入与图提交相互独立；Lineage 定义使用读取时的 revision 作冲突前提，组件和连线作为一次原子修改提交。
+`management_portal/society_service/resident/watchboard_domain.py` 只投影清单、配置与状态。`watchboard_lineage.py` 从当前定义生成安装计划：面板标识事件源使用 `client_key=watchboard.<resident_id>.view`，每次安装的组件与连线 ID 包含安装计划所依据的定义 revision，因此移除后重装使用新身份，不能复用已删除对象的 ID。命令的稳定 client_key 保留 Resident 与命令身份；读取按钮目标时按 client_key 查找当前图中的实际 ID，后续无关定义修改不改变已安装命令的目标。文件写入与图提交相互独立；Lineage 定义使用读取时的 revision 作冲突前提，组件和连线作为一次原子修改提交。
 
 浏览器 `PortalResidentService` 组合以下既有指令。Effect 和脚本执行逻辑没有 Watchboard 专用指令：
 
@@ -187,7 +187,7 @@ distribution:
 
 ### 工作台应用的接入
 
-服务端应用是 `watchboards/` 下的一个模块，提供 `APPLICATION_ID` 和三个函数：`matches(context)` 判断是否适用，`project(context)` 返回要补充到读取结果中的字段，`act(context, operation, arguments)` 执行一项操作。`context` 包含 Resident ID、当前用户、Watchboard 数据和脚本目录，通用命令通过页面的 Lineage 指令流程执行。`watchboards/service.py` 按 `portal_features.py` 中功能声明的顺序取各功能的 `watchboard.application` 接入点（当前只有 Telepus 的 `watchboards/telepus.py`，decision_15aab18c0ab3），依次检查这些服务端应用，第一个匹配的应用附加自己的数据和 `application_id`。没有打包 Telepus 时没有服务端应用，Watchboard 只返回通用数据。
+服务端应用是 `watchboards/` 下的一个模块，提供 `APPLICATION_ID` 和三个函数：`matches(context)` 判断是否适用，`project(context)` 返回要补充到读取结果中的字段，`act(context, operation, arguments)` 执行一项操作。`context` 包含 Resident ID、当前用户、Watchboard 数据和脚本目录，通用命令通过页面的 Lineage 指令流程执行。`watchboards/service.py` 按 `management_portal/features/registry.py` 中功能声明的顺序取各功能的 `watchboard.application` 接入点（当前只有 Telepus 的 `watchboards/telepus.py`，decision_15aab18c0ab3），依次检查这些服务端应用，第一个匹配的应用附加自己的数据和 `application_id`。没有打包 Telepus 时没有服务端应用，Watchboard 只返回通用数据。
 
 执行应用操作时，Portal Web 先检查请求带有认证身份且 Watchboard 已启用（否则报错“工作台应用操作需要认证身份和已启用的 Watchboard”），再取得脚本目录中的文件锁 `.portal-application.lock`，锁内重新读取 Watchboard 数据并再次检查权限、脚本目录和应用匹配，然后调用 `act`，返回完整的 Watchboard 数据。每个应用自己校验操作名和参数，只接受它声明过的操作。Telepus Contacts 对任何登录用户开放绑定和解绑本人的 Telegram；页面操作从认证上下文确定用户，其他用户的联系人行只读，管理员代绑和代解绑通过专用 ISA 指令执行。
 

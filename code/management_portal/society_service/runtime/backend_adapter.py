@@ -19,9 +19,9 @@ def _chatroom_terminal(fact: ResidentTerminalFact) -> dict[str, Any]:
 
     business_ref = str(fact.business_ref or "")
     try:
-        from management_portal import portal_features
+        from management_common import feature_contributions
 
-        for _feature, delivered in portal_features.contributions("resident.inputs"):
+        for _feature, delivered in feature_contributions.contributions("resident.inputs"):
             if business_ref.startswith(delivered.BUSINESS_REF_PREFIX):
                 return delivered.handle_resident_terminal(
                     business_ref=fact.business_ref,
@@ -39,7 +39,7 @@ def _mailbox_terminal(fact: ResidentTerminalFact) -> list[str]:
     """A finished Mailbox group finishes its members with its state and replies (decision_15f7df737ed5)."""
 
     try:
-        from .. import resident_mailbox, resident_record_domain
+        from ..resident import mailbox as resident_mailbox, record_domain as resident_record_domain
 
         record = resident_record_domain.find_resident(fact.resident_id) or {}
         if not record or not resident_mailbox.members_of(record, fact.message_id):
@@ -56,7 +56,7 @@ class LineageBackendRuntimeAdapter:
 
     @staticmethod
     def _backend() -> Any:
-        from .. import lineage_domain
+        from ..lineage import domain as lineage_domain
 
         return lineage_domain
 
@@ -70,7 +70,7 @@ class LineageBackendRuntimeAdapter:
 
             work_summary.record_completed_work_round(fact.resident_id, fact.message_id)
         elif fact.terminal_status == "failed":
-            from .. import family_recovery
+            from ..family import recovery as family_recovery
             family_recovery.route_task_failed(fact.resident_id, fact.message_id)
         result = self._backend().handle_resident_message_terminal(
             fact.resident_id,

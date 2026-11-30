@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 24
+  number: 25
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:22Z"
+  updated_at: "2026-11-30T04:31:27Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,15 +19,15 @@ ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/user.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_paper.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/http.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_resources.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/operation/errors.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_errors.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_routes.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_errors.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_routes.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_management_portal_resilience.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_management_portal_resilience.py
   related:
   - decision_34158fdd4078
   - decision_3bce8b455a3c
@@ -65,7 +65,7 @@ Portal Web 是 Portal 的浏览器应用层，位于浏览器与后台领域服�
 | ASGI 应用 | 接收请求；事件流、指令、上传和下载等少数路由直接处理，其余交给同步 Handler | `asgi.py` |
 | 同步 Handler | 认证、路由分派、返回页面、文件和 JSON | `serve_management_portal.py` 中的 `Handler` |
 | 路由目录 | 登记全部同步 GET 和 POST 路由，检查重复；可选功能的路由由功能声明的 `web.routes` 接入点提供（decision_15aab18c0ab3） | `http_routes.py`、`serve_management_portal.py` 中的 `_portal_route_definitions` |
-| 各模块的 HTTP 处理类 | 解析某个页面模块的请求参数并调用后端 | `http_*.py`（例如 `http_resources.py`、`http_paper.py`、`http_lineage.py`） |
+| 各模块的 HTTP 处理类 | 解析某个页面模块的请求参数并调用后端 | `http_*.py`（例如 `http_resources.py`、`management_portal/features/paper/http.py`、`http_lineage.py`） |
 | 错误格式 | 把异常转换成统一的 JSON 错误 | `http_errors.py`、`management_common/operation/errors.py` |
 | 领域客户端 | 调用三个领域服务 | `resources/transport.py`、`society_service/transport.py`、`execution/transport.py` |
 
@@ -110,7 +110,7 @@ Portal Web 是 Portal 的浏览器应用层，位于浏览器与后台领域服�
 
 **目录在启动时检查冲突。** 同一方法、同一 phase 下，两条路由可能匹配同一路径时（精确与精确相同、精确落在前缀内、前缀互相包含、模板与前缀或模板重叠），目录构建失败并报出两个所属分组。兜底路由之后不能再登记同一方法和 phase 的路由。
 
-**目录先放核心路由，再放已安装功能的路由，最后是外壳兜底路由。** Paper、Article、WALL、Test 等可选功能在 `portal_features.py` 的声明中提供 `web.routes`：一个接收外壳模块、返回该功能 `RouteDefinition` 列表的函数，写在功能自己的 `http_*.py` 中。没有打包的功能不提供路由，它的路径落到兜底处理，Web 照常启动。功能后台任务通过 `web.lifespan` 接入；进程启动、反序停止和执行容量由 decision_ecf0f2b2de28 说明。
+**目录先放核心路由，再放已安装功能的路由，最后是外壳兜底路由。** Paper、Article、WALL、Test 等可选功能在 `management_portal/features/registry.py` 的声明中提供 `web.routes`：一个接收外壳模块、返回该功能 `RouteDefinition` 列表的函数，写在功能自己的 `http_*.py` 中。没有打包的功能不提供路由，它的路径落到兜底处理，Web 照常启动。功能后台任务通过 `web.lifespan` 接入；进程启动、反序停止和执行容量由 decision_ecf0f2b2de28 说明。
 
 **GET 请求的处理顺序：**
 

@@ -238,7 +238,7 @@ class CollaborationDescriptorStore:
         clean_id = stripped_text(resource_id)
         resource_type = self._resource_type(clean_id)
         if resource_type == "workspace":
-            from .workspace_store import get_workspace_store
+            from .workspace.store import get_workspace_store
             stored = get_workspace_store().descriptors([clean_id]).get(clean_id)
         else:
             stored = self._registry.get(resource_type, clean_id)
@@ -263,7 +263,7 @@ class CollaborationDescriptorStore:
         for resource_type, identifiers in grouped.items():
             mark = time.perf_counter()
             if resource_type == "workspace":
-                from .workspace_store import get_workspace_store
+                from .workspace.store import get_workspace_store
                 documents = get_workspace_store().descriptors(identifiers)
                 mark = timing.lap("descriptor_workspace_fetch", mark)
                 for resource_id, stored in documents.items():
@@ -422,7 +422,7 @@ class CollaborationDescriptorStore:
                 f"unsupported collaboration resource type: {clean_type}"
             )
         if clean_type == "workspace":
-            from .workspace_store import get_workspace_store
+            from .workspace.store import get_workspace_store
             return list(get_workspace_store().descriptors().values())
         with self._cache_lock:
             self._refresh_type_locked(clean_type)

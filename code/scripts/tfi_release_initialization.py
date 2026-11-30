@@ -46,10 +46,10 @@ def initialize_imported_lineages():
     """Complete imported definitions in the new, offline installation."""
     from management_common.instance.locations import stored_location
     from management_common.portal.database import portal_database
-    from management_portal.resources.workspace_store import get_workspace_store
-    from management_portal.society_service.identity_contract import creation_candidate_id
-    from management_portal.society_service.lineage_state import initialize_lineage_folder
-    from management_portal.society_service.lineage_storage import lineage_folder_for_project
+    from management_portal.resources.workspace.store import get_workspace_store
+    from management_portal.identity.resource_ids import creation_candidate_id
+    from management_portal.society_service.lineage.state import initialize_lineage_folder
+    from management_portal.society_service.lineage.storage import lineage_folder_for_project
 
     database = portal_database(schema='lineage')
     with database.readonly_snapshot() as connection:
@@ -80,7 +80,7 @@ def initialize_imported_lineages():
 def initialize_directory_dependencies(connection):
     """Installer's imported or empty database, before application services start."""
     from management_common.postgres.database import PostgresConnection, _portal_row_factory
-    from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
+    from management_portal.resource_composition import initialize_installed_dependencies
     connection.row_factory = _portal_row_factory
     return initialize_installed_dependencies(PostgresConnection(connection))
 

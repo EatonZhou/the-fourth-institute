@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgResidentDialogs) return;
-
+export const PortalHatgResidentDialogs = (() => {
   // Resident nodes' dialogs and menu actions on the HATG canvas: creating and
   // editing a Resident, absorbing one into another, deleting, forking and quick
   // forks, and placing a new Resident next to its source.
@@ -807,7 +803,7 @@
     });
   }
 
-  window.PortalHatgResidentDialogs = Object.freeze({
+  return Object.freeze({
     createResidentDialogs, dependencies: DEPENDENCIES,
   });
 })();

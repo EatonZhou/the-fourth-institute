@@ -45,7 +45,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
-from . import administrators
+from . import administrators, runtime_ports
 
 PAR = "par"
 OPEN = "open"
@@ -60,13 +60,12 @@ PROMPT_RULE_OFF = ("权限系统已关闭：已登录的 User 与 Resident 可�
 LOGGER = logging.getLogger(__name__)
 _LOCK = threading.Lock()
 _IMPLEMENTATION: Any = None
-_SETTINGS: Any = None
 _MODE: tuple[str, float] | None = None
 
 
 def configured_mode() -> str:
     """The mode saved in 执行设置; until it can be read the permission system stays on."""
-    global _SETTINGS, _MODE
+    global _MODE
     now = time.monotonic()
     cached = _MODE
     if cached is not None and now < cached[1]:
@@ -76,11 +75,7 @@ def configured_mode() -> str:
         if cached is not None and now < cached[1]:
             return cached[0]
         try:
-            if _SETTINGS is None:
-                from management_portal.execution.service_settings import ExecutionSettings
-
-                _SETTINGS = ExecutionSettings(initialize=False)
-            value = PAR if _SETTINGS.permission_system_enabled() else OPEN
+            value = PAR if runtime_ports.permission_enabled() else OPEN
         except Exception:
             value = cached[0] if cached is not None else PAR
             LOGGER.warning("permission system mode unreadable; keeping %s", value, exc_info=True)
@@ -168,7 +163,7 @@ def _upload_read(declaration, arguments, context):
     """
     if declaration.name not in {"ReadResource", "ResolveResource"}:
         return False
-    from management_portal import file_access_policy
+    from management_portal.permission_system.access import file_access_policy
 
     if file_access_policy.file_reference(arguments.get("address")) is None:
         return False
@@ -394,10 +389,8 @@ def on_behalf_of(actor: str) -> str:
         return ""
     if principal.kind != "resident" or not execution_id:
         return ""
-    from management_portal.society_service.resident_work_origin import execution_initiator
-
     try:
-        return execution_initiator(principal.id, execution_id)
+        return runtime_ports.society_facts().execution_initiator(principal.id, execution_id)
     except Exception:  # noqa: BLE001 - a creation never fails over whom it was for
         LOGGER.warning("could not read the initiator of %s for %s", execution_id, principal.id, exc_info=True)
         return ""
@@ -486,7 +479,7 @@ def accept_user_authorization(connection: Any, *, issuer: str, resident_id: str,
     from . import user_authorization
     from . import inline
     from .schemes import instruction_errors
-    from management_portal.identity_store import lock_active_user
+    from management_portal.permission_system.access.identity_store import lock_active_user
 
     implementation = active()
     _scheme, initial_engine, _instance = implementation.current()

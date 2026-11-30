@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphPorts) return;
-
+export const PortalHatgGraphPorts = (() => {
   // Program ports: the ports of each node, where they sit on its card, the
   // wire draft a selected output port starts and which ports it may connect to.
 
@@ -259,5 +255,5 @@
     };
   }
 
-  window.PortalHatgGraphPorts = Object.freeze({ createPorts, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPorts, dependencies: DEPENDENCIES });
 })();

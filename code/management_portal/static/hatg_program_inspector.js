@@ -1,8 +1,13 @@
-(() => {
-  "use strict";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { PortalHatgProgramInspectorDelivery } from "/static/hatg_program_inspector_delivery.js";
+import { PortalHatgProgramInspectorManualEvents } from "/static/hatg_program_inspector_manual_events.js";
+import { PortalHatgProgramInspectorObservation } from "/static/hatg_program_inspector_observation.js";
+import { PortalHatgProgramInspectorPrimitiveFields } from "/static/hatg_program_inspector_primitive_fields.js";
+import { PortalHatgProgramInspectorReferences } from "/static/hatg_program_inspector_references.js";
+import { PortalHatgProgramInspectorRender } from "/static/hatg_program_inspector_render.js";
+import { PortalHatgProgramInspectorSaving } from "/static/hatg_program_inspector_saving.js";
 
-  if (window.PortalHatgProgramInspector) return;
-
+export const PortalHatgProgramInspector = (() => {
   // The inspector for the open program object: Event sources, Effects, wires and
   // primitives, their reference pickers and invoke editors, runtime and Trigger
   // Path observations, and saving, deleting, triggering and resetting them.
@@ -31,7 +36,7 @@
       return options.required === false ? "" : "请填写 Resident ID。";
     }
     const pattern = String(
-      window.PortalLineageProgram?.manifest?.resident_reference?.pattern
+      PortalLineageProgram?.manifest?.resident_reference?.pattern
       || "^resident_[0-9a-f]{12}$",
     );
     if (!(new RegExp(pattern)).test(residentId)) {
@@ -46,7 +51,7 @@
 
   function programWireAllowedTargetKinds(wire) {
     const definition = (
-      window.PortalLineageProgram?.manifest?.wire_types?.[wire?.type]
+      PortalLineageProgram?.manifest?.wire_types?.[wire?.type]
       || {}
     );
     return new Set(definition.target_kinds || []);
@@ -62,7 +67,7 @@
     const residentAllowed = ["agent", "role"].some(kind => (
       allowed.has(kind)
     ));
-    const componentAllowed = window.PortalLineageProgram?.componentKinds?.some(
+    const componentAllowed = PortalLineageProgram?.componentKinds?.some(
       kind => allowed.has(kind),
     );
     if (residentAllowed && componentAllowed) {
@@ -99,7 +104,7 @@
   }
 
   function programPrimitiveDefaultType() {
-    return window.PortalLineageProgram?.primitiveDefaultType?.() || "";
+    return PortalLineageProgram?.primitiveDefaultType?.() || "";
   }
 
   // Card and summary label of an Effect script: the instructions it calls.
@@ -117,7 +122,7 @@
 
   // createProgramInspector is the HATG panel's part for the open program
   // object. Its own parts live in module scripts that load before this one;
-  // inspectorPart(name) returns what a script registers:
+  // Imports provide each inspector factory:
   //   hatg_program_inspector_references.js  reference options, pickers and
   //     errors, and the reference controls
   //   hatg_program_inspector_primitive_fields.js  the primitive inspector and
@@ -133,11 +138,6 @@
   //   hatg_program_inspector_render.js  drawing the inspector and its listeners
   // createProgramInspector creates the parts in that order and returns the
   // inspector's functions.
-  function inspectorPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
 
   function createProgramInspector(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
@@ -162,7 +162,7 @@
       programEventSourceReferenceError, programEventWireReferenceError, programObservableEventWireOptions,
       programResidentOptions, programResidentSetPicker, programWatchedResidentPicker, programWireTargetOptions,
       programWireTargetReferenceError, showProgramReferenceWire,
-    } = inspectorPart("PortalHatgProgramInspectorReferences").createReferences({
+    } = PortalHatgProgramInspectorReferences.createReferences({
       canonicalProgramEndpointId, canonicalProgramResidentId, displayNodeById, displayProgramComponentById,
       displayProgramWireById, displayedProgram, esc, isOperatorExecutorNode, programResidentReferenceError,
       programWireAllowedTargetKinds, referenceChangeMessage, renderGraph, state, toast,
@@ -170,7 +170,7 @@
 
     const {
       bindProgramPrimitiveInspector, programPrimitiveInspectorHtml,
-    } = inspectorPart("PortalHatgProgramInspectorPrimitiveFields").createPrimitiveFields({
+    } = PortalHatgProgramInspectorPrimitiveFields.createPrimitiveFields({
       bindProgramReferenceControls, canonicalProgramResidentId, displayNodeById, displayProgramWireById,
       displayedProgram, esc, programEffectOptions, programEventSourceOptions, programObservableEventWireOptions,
       programResidentOptions, programResidentSetPicker, programWatchedResidentPicker,
@@ -179,7 +179,7 @@
     const {
       bindProgramInvokeEditor, programDeliveryWireFieldsHtml, programInvokeEditorState, programInvokeProfileKey,
       switchProgramInvokeEditorTarget,
-    } = inspectorPart("PortalHatgProgramInspectorDelivery").createDelivery({
+    } = PortalHatgProgramInspectorDelivery.createDelivery({
       canonicalProgramEndpointId, clone, commitLineage, displayProgramComponentById, esc, formatDate,
       programWireTargetReferenceError, renderGraph, setBusy, societyService, state, toast,
     });
@@ -187,14 +187,14 @@
     const {
       bindProgramTriggerPathObservation, loopRuntimeRowsHtml, programEffectRuntimeHtml,
       programTriggerPathObservationHtml, renderEffectDiagnostics,
-    } = inspectorPart("PortalHatgProgramInspectorObservation").createObservation({
+    } = PortalHatgProgramInspectorObservation.createObservation({
       displayNodeById, esc, executeHatgInstruction, formatDate, programComponentById, programEffectRuntime,
       societyService, state,
     });
 
     const {
       emitManualProgramEvent, resetProgramEventSource, syncManualProgramEventInspectorBusy,
-    } = inspectorPart("PortalHatgProgramInspectorManualEvents").createManualEvents({
+    } = PortalHatgProgramInspectorManualEvents.createManualEvents({
       $id, commitLineage, manualProgramEventKey, programComponentById, programComponentPaused,
       programEventSourceRuntime, programFeature, renderGraph, renderLineageSurface, setBusy, societyService, state,
       toast,
@@ -203,7 +203,7 @@
     const {
       deleteProgramComponent, deleteProgramWire, saveProgramComponentFromInspector, saveProgramWireFromInspector,
       setSeedCandidateFork,
-    } = inspectorPart("PortalHatgProgramInspectorSaving").createSaving({
+    } = PortalHatgProgramInspectorSaving.createSaving({
       applyProgramMutation, canonicalProgramEndpointId, canonicalProgramResidentId, clone, commitLineage,
       definitionRevisions, displayProgramWireById, executeHatgInstruction, isPacketOperatorComponent, nodeById,
       programComponentById, programEffectReferenceError, programEventSourceReferenceError,
@@ -213,7 +213,7 @@
       switchProgramInvokeEditorTarget, toast,
     });
 
-    const { renderProgramInspector } = inspectorPart("PortalHatgProgramInspectorRender").createRender({
+    const { renderProgramInspector } = PortalHatgProgramInspectorRender.createRender({
       $id, AUTO_LAYOUT_VIEW, applyProgramMutation, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
       bindProgramReferenceControls, bindProgramTriggerPathObservation, candidateForkOf, definitionRevisions,
       deleteProgramComponent, deleteProgramWire, displayNodeById, displayProgramComponentById, displayProgramWireById,
@@ -235,7 +235,7 @@
     });
   }
 
-  window.PortalHatgProgramInspector = Object.freeze({
+  return Object.freeze({
     createProgramInspector, dependencies: DEPENDENCIES, effectScriptLabel,
   });
 })();

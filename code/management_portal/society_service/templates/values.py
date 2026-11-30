@@ -151,7 +151,7 @@ def render(
 
 
 def render_script(source, params, **context):
-    from ..lineage_effect_script import render_template_value
+    from ..lineage.effect_script import render_template_value
 
     return TOKEN.sub(
         lambda match: render_template_value(

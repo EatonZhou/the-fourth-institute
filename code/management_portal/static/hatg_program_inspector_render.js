@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramInspectorRender) return;
-
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+export const PortalHatgProgramInspectorRender = (() => {
   // Drawing the inspector for the open object (Seed, loop, Event Source,
   // Effect, Packet Operator or wire) with its listeners, keeping an open
   // draft through redraws, and syncing the Event Source fields.
@@ -26,7 +23,7 @@
   ]);
 
   function syncProgramWireInspectorFields(panel) {
-    window.PortalLineageElementFields.syncDeliveryFields(panel);
+    PortalLineageElementFields.syncDeliveryFields(panel);
   }
 
   function createRender(dependencies) {
@@ -164,7 +161,7 @@
         <form class="programInspectorForm" data-program-component-form>
           ${programResourceAddressHtml("component", component.id)}
           <label><span>名称</span><input name="title" maxlength="120" value="${esc(component.title || "")}" required${readonly ? " disabled" : ""}></label>
-          ${window.PortalLineageElementFields.loopFieldsHtml(config, readonly)}
+          ${PortalLineageElementFields.loopFieldsHtml(config, readonly)}
           <div class="programInspectorActions" data-portal-inbox-avoid data-loop-runtime-actions>
             <button type="button" data-loop-refresh>读取运行状态</button>
             <button type="button" data-loop-pause${readonly ? " disabled" : ""}>暂停</button>
@@ -214,7 +211,7 @@
         <form class="programInspectorForm" data-program-component-form>
           ${programResourceAddressHtml("component", component.id)}
           <label><span>名称</span><input name="title" maxlength="120" value="${esc(component.title || "")}" required${readonly ? " disabled" : ""}></label>
-          ${window.PortalLineageElementFields.blackboardFieldsHtml(config, readonly)}
+          ${PortalLineageElementFields.blackboardFieldsHtml(config, readonly)}
           <dl class="programInspectorLifecycle"><div><dt>已连接的 Resident</dt><dd>${attached.length ? attached.map(item => `${esc(item.source)}（${esc(item.config?.access || "read_write")}）`).join("、") : "尚无；从黑板的“连接 Resident”端口拖到 Resident 上"}</dd></div></dl>
           <div class="programInspectorActions" data-portal-inbox-avoid>
             <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除</button>
@@ -418,7 +415,7 @@
           ${programComponentSwitchHtml(component, readonly)}
           ${programResourceAddressHtml("component", component.id)}
           <label><span>名称</span><input name="title" maxlength="120" value="${esc(component.title || "")}" required${readonly ? " disabled" : ""}></label>
-          ${window.PortalLineageElementFields.effectFieldsHtml(config, readonly, { effectId: component.id })}
+          ${PortalLineageElementFields.effectFieldsHtml(config, readonly, { effectId: component.id })}
           ${programExecutionExplanationHtml(component.id)}
           ${programEffectRuntimeHtml(component.id)}
           <div class="programInspectorActions" data-portal-inbox-avoid>
@@ -426,7 +423,7 @@
             <button type="submit" data-program-save${readonly ? " disabled" : ""}>保存动作</button>
           </div>
         </form>`;
-        window.PortalLineageElementFields.bindEffectFields(panel, {
+        PortalLineageElementFields.bindEffectFields(panel, {
           notify: message => toast(message, "warning", 6200),
         });
         panel.querySelector("[data-effect-recipients-edit]")?.addEventListener("click", () => openEffectRecipientsEditor([component.id]));
@@ -454,7 +451,7 @@
           ${programResourceAddressHtml("component", component.id)}
           <label><span>名称</span><input name="title" maxlength="120" value="${esc(component.title || "")}" required${readonly ? " disabled" : ""}></label>
           <dl class="programInspectorLifecycle programOperatorIdentity"><div><dt>图身份</dt><dd><code>${esc(component.id)}</code></dd></div><div><dt>执行器</dt><dd>${implementation === "rules" ? window.PortalI18n.t("确定性规则（无 Chat）") : executor ? window.PortalI18n.text`${esc(executor.title || executorId)} · 可对话` : window.PortalI18n.t("保存后创建 Resident 执行器")}</dd></div></dl>
-          ${window.PortalLineageElementFields.operatorFieldsHtml(component, readonly)}
+          ${PortalLineageElementFields.operatorFieldsHtml(component, readonly)}
           ${programExecutionExplanationHtml(component.id)}
           <div class="programInspectorActions" data-portal-inbox-avoid>
             <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除 ${esc(component.kind)}</button>
@@ -462,7 +459,7 @@
           </div>
         </form>`;
         const operatorForm = panel.querySelector("[data-program-operator-form]");
-        window.PortalLineageElementFields.bindOperatorFields(operatorForm, readonly, {
+        PortalLineageElementFields.bindOperatorFields(operatorForm, readonly, {
           busy: () => state.programMutationInFlight,
         });
         operatorForm?.addEventListener("submit", event => {
@@ -577,5 +574,5 @@
     };
   }
 
-  window.PortalHatgProgramInspectorRender = Object.freeze({ createRender, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRender, dependencies: DEPENDENCIES });
 })();

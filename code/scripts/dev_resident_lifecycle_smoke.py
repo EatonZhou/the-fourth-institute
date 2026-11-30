@@ -496,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args(argv)
 
-    from management_portal import web_accounts
+    from management_portal.web import web_accounts
 
     token = web_accounts._issue_session_token(args.actor)
     client = PortalClient(args.base_url, token, timeout=args.timeout)

@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphRender) return;
-
+export const PortalHatgGraphRender = (() => {
   // Rendering: a structural render draws a new model with every part and
   // measures and routes again only when the geometry's inputs changed; a
   // runtime patch updates status and content in place while the structure
@@ -295,5 +291,5 @@
     };
   }
 
-  window.PortalHatgGraphRender = Object.freeze({ createRender, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRender, dependencies: DEPENDENCIES });
 })();

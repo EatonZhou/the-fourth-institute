@@ -1,6 +1,33 @@
-(() => {
-  "use strict";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { default as PortalLineageWorkbenchController } from "/static/lineage_workbench_controller.mjs";
+import { LineageTemplatesShelf } from "/static/lineage_templates_shelf.js";
+import { PortalHatgCanvasSelection } from "/static/hatg_canvas_selection.js";
+import { PortalHatgFamilyBlocks } from "/static/hatg_family_blocks.js";
+import { PortalHatgFunctionBlockMenu } from "/static/hatg_function_block_menu.js";
+import { PortalHatgGraphModel } from "/static/hatg_graph_model.js";
+import { PortalHatgGraphProjection } from "/static/hatg_graph_projection.js";
+import { PortalHatgGraphSearch } from "/static/hatg_graph_search.js";
+import { PortalHatgGraphView } from "/static/hatg_graph_view.js";
+import { PortalHatgLayout } from "/static/hatg_layout.js";
+import { PortalHatgLeader } from "/static/hatg_leader.js";
+import { PortalHatgLineageDialogs } from "/static/hatg_lineage_dialogs.js";
+import { PortalHatgLineageState } from "/static/hatg_lineage_state.js";
+import { PortalHatgNodeStatus } from "/static/hatg_node_status.js";
+import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
+import { PortalHatgPanelLineageLoading } from "/static/hatg_panel_lineage_loading.js";
+import { PortalHatgPanelMount } from "/static/hatg_panel_mount.js";
+import { PortalHatgPanelState } from "/static/hatg_panel_state.js";
+import { PortalHatgPanelTemplateShelf } from "/static/hatg_panel_template_shelf.js";
+import { PortalHatgProgramEdits } from "/static/hatg_program_edits.js";
+import { PortalHatgProgramInspector } from "/static/hatg_program_inspector.js";
+import { PortalHatgRelations } from "/static/hatg_relations.js";
+import { PortalHatgResidentDialogs } from "/static/hatg_resident_dialogs.js";
+import { PortalHatgResidentRuntime } from "/static/hatg_resident_runtime.js";
+import { PortalHatgSeeds } from "/static/hatg_seeds.js";
+import { PortalHatgToolbar } from "/static/hatg_toolbar.js";
+import { PortalHatgWorkspaceResults } from "/static/hatg_workspace_results.js";
 
+export const PortalHatgPanel = (() => {
   function createHatgRuntime() {
 
   // What mounting attaches to the runtime, read by the runtime and its parts
@@ -62,31 +89,21 @@
     },
   });
   function removeDeletedResidents(ids) {
-    window.PortalResidentMenu?.removeDeletedResidents(ids);
+    window.PortalNav?.removeDeletedResidents?.(ids);
     return panelHost.hatgComponentOptions.onResidentsDeleted?.(ids);
   }
   const residentDiscovery = window.PortalResidentDiscoveryService.createClient({ post: apiPost });
   const clone = value => JSON.parse(JSON.stringify(value));
   const normalizeOptionalLimit = (value, maximum = Number.MAX_SAFE_INTEGER) => (
-    window.PortalLineageProgram?.normalizeOptionalLimit?.(value, maximum)
+    PortalLineageProgram?.normalizeOptionalLimit?.(value, maximum)
     ?? null
   );
   const definitionRevisions = new WeakMap();
   const FIT_ALL_VIEW = Object.freeze({ duration: 280, maxScale: 1 });
   const DEFAULT_TEMPLATE_TIMEOUT_MS = 360_000;
 
-  const stateFactory = window.PortalHatgPanelState;
-  if (!stateFactory) throw new Error("PortalHatgPanelState is not loaded.");
-  const controllerFactory = window.PortalLineageWorkbenchController;
-  if (!controllerFactory) throw new Error("PortalLineageWorkbenchController is not loaded.");
-  // The panel's parts are separate scripts. Each one registers a factory that
-  // receives, by name, every runtime value it uses.
-  function hatgModule(name) {
-    const module = window[name];
-    if (!module) throw new Error(`${name} is not loaded.`);
-    return module;
-  }
-  const state = stateFactory.createState();
+  const controllerFactory = PortalLineageWorkbenchController;
+  const state = PortalHatgPanelState.createState();
 
   const {
     RELATION_LABEL, currentNode, displayedProgram, currentProgram, displayProgramComponentById,
@@ -99,14 +116,14 @@
     programEffectRuntime, programExecutionExplanation, relationFamily, relationVisibleInView,
     fillWorkspaceSelect, selectedBoundWorkspace, effectiveNodeStatus, setNodeRuntimeStatus,
     nodeResidentId, nodeIsDerived, runningLineageNodes,
-  } = hatgModule("PortalHatgGraphModel").createGraphModel({
+  } = PortalHatgGraphModel.createGraphModel({
     esc, state,
   });
 
   const {
     clearGraphNodeSearch, bindGraphNodeSearch, refreshGraphNodeSearchResults,
     destroyGraphNodeSearch,
-  } = hatgModule("PortalHatgGraphSearch").createGraphSearch({
+  } = PortalHatgGraphSearch.createGraphSearch({
     $id, $query, activeSeeds, currentPanelActive: () => panelHost.panelActive, esc, nodeResidentId,
     residentDiscovery, state, toast,
     // The canvas projection is created after this part.
@@ -122,7 +139,7 @@
   const {
     lineageEditQueue, activateLineageEdits, flushLineageLayoutSave, saveLineageLayout, commitLineage,
     applyLineageEventProjection,
-  } = hatgModule("PortalHatgLineageState").createLineageState({
+  } = PortalHatgLineageState.createLineageState({
     activeSeeds, clone, currentTemplateController: () => panelHost.templateController, nodeResidentId,
     programFeature, renderLineageSurface, societyService, state, toast,
     // The program inspector is created after this part and commits through it.
@@ -142,7 +159,7 @@
   const {
     applyProgramMutation, executeHatgInstruction, renderProgramWireHint, cancelProgramWireDraft,
     handleProgramPortClick, createProgramComponentFromDrop, bindPrimitiveLibrary,
-  } = hatgModule("PortalHatgProgramEdits").createProgramEdits({
+  } = PortalHatgProgramEdits.createProgramEdits({
     $eventRoot, $id, $queryAll, commitLineage, currentProgram, displayGraphItemById,
     displayProgramWireById, graphSelectedId, lineageEditQueue, programComponentById,
     programFeature, renderLineageSurface, societyService, state, toast,
@@ -167,7 +184,7 @@
     selectedFamilyPigeonId, familyPigeonLinks, familyTone, familyObjectIds, familyMembership,
     focusedFamily, familySpotlight, familyForNewResident, toggleFamilyFacade, toggleFamilyView,
     showFamilyAlone, revealUnfamilizedMember, removeFamilyInstance,
-  } = hatgModule("PortalHatgFamilyBlocks").createFamilyBlocks({
+  } = PortalHatgFamilyBlocks.createFamilyBlocks({
     applyProgramMutation, currentPageStateController: () => panelHost.pageStateController, displayNodeById,
     esc, executeHatgInstruction, functionBlockInstanceById, graphSelectedId,
     isFunctionBlockInstance, lineageObjectsOf, nodeById, nodeResidentId, programComponentById,
@@ -187,7 +204,7 @@
     clearNodeSelection, selectNode, notifyResidentSelection, residentEditorOpenMenu,
     notifyResidentOpenMenu, selectProgramComponent, batchDeleteCanvasSelection,
     openFunctionalize, selectedFamilyCandidateIds, openFamilize,
-  } = hatgModule("PortalHatgCanvasSelection").createCanvasSelection({
+  } = PortalHatgCanvasSelection.createCanvasSelection({
     $id, applyProgramMutation, currentHatgComponentOptions: () => panelHost.hatgComponentOptions,
     currentProgram, currentTemplateController: () => panelHost.templateController, displayGraphItemById,
     displayNodeById, displayProgramComponentById, displayProgramWireById, displaySeedById,
@@ -220,7 +237,7 @@
     programExecutionExplanationHtml, nodeExecutionGate, nodeIntakeState, nodeWorkPresentation,
     hatgNodeControl, hatgNodeHoverActions, nodeMessageCountText, nodeContextPressure,
     nodeContextHeatBadge, applyNodeMessageCounts,
-  } = hatgModule("PortalHatgNodeStatus").createNodeStatus({
+  } = PortalHatgNodeStatus.createNodeStatus({
     applyProgramMutation, displayNodeById, effectiveNodeStatus, esc, executeHatgInstruction,
     familyRoles, functionBlockInstanceById, instanceManualSources, isFunctionBlockInstance,
     isProgramComponent, manualProgramEventKey, nodeById, nodeResidentId, normalizeOptionalLimit,
@@ -232,7 +249,7 @@
   const {
     refreshFunctionBlockMenu, openFunctionBlockMenu, functionBlockSourceTitle,
     openEffectRecipientsEditor,
-  } = hatgModule("PortalHatgFunctionBlockMenu").createFunctionBlockMenu({
+  } = PortalHatgFunctionBlockMenu.createFunctionBlockMenu({
     acknowledgeFunctionBlockFailures, applyProgramMutation,
     currentTemplateController: () => panelHost.templateController, definitionRevisions, displayNodeById,
     displayProgramComponentById, esc, executeHatgInstruction,
@@ -251,7 +268,7 @@
 
   const {
     effectiveLeaderNode, submitLeaderRequest,
-  } = hatgModule("PortalHatgLeader").createLeader({
+  } = PortalHatgLeader.createLeader({
     $id, closeModal, commitLineage, effectiveNodeStatus, nodeById, nodeResidentId, setBusy,
     societyService, state, toast,
     // The Resident running state is created after this part.
@@ -262,7 +279,7 @@
     seedTypeLabel, renderSeedInspector, positionSeedInspector, dismissSeedSelection, selectSeed,
     setSeedActionChoice, openSeedPromoteModal, submitSeedPromotion, openSeedDismissModal,
     submitSeedDismissal,
-  } = hatgModule("PortalHatgSeeds").createSeeds({
+  } = PortalHatgSeeds.createSeeds({
     $id, $queryAll, closeModal, commitLineage, displayNodeById, displaySeedById, esc,
     executeHatgInstruction, nodeById, openModal, programComponentById, programFeature,
     renderLineageSurface, seedById, selectNode, setBusy, state, toast,
@@ -283,7 +300,7 @@
     openNodeSettingsModal, residentMenuHandlers, handleFamilyUnfamilized, absorbNodeIntoTarget, keepAbsorbedSourceNode,
     deleteAbsorbedSourceNode, updateBranchAccountHint, configureBranchProvider,
     resetBranchModalState, openBranchModal, createQuickFork, submitBranch,
-  } = hatgModule("PortalHatgResidentDialogs").createResidentDialogs({
+  } = PortalHatgResidentDialogs.createResidentDialogs({
     $id, clearNodeSelection, clone, closeModal, commitLineage, compactText,
     currentHatgComponentOptions: () => panelHost.hatgComponentOptions, currentNode, displayedProgram,
     displayNodeById, esc, familyForFacade, familyForNewResident, flushLineageLayoutSave,
@@ -310,7 +327,7 @@
     renderLineageProjectOptions, subgraphMoveBusy, renewSubgraphMoveIntent, previewSubgraphMove,
     loadSubgraphMoveTargets, openSubgraphMove, submitSubgraphMove,
     openCreateLineageModal, openEditLineageModal, submitLineageForm, deleteCurrentLineage,
-  } = hatgModule("PortalHatgLineageDialogs").createLineageDialogs({
+  } = PortalHatgLineageDialogs.createLineageDialogs({
     $id, clearCanvasSelection, clone, closeModal,
     currentHatgComponentOptions: () => panelHost.hatgComponentOptions, displayNodeById, esc,
     isFunctionBlockInstance, openModal, openNodeModal, renderLineageSurface, setBusy, societyService,
@@ -329,7 +346,7 @@
     scheduleHatgViewPreferenceSave, flushHatgViewPreferenceSave, syncWorkspaceNodePosition,
     syncGraphNodePosition, separateGraphObject, separateGraphObjects, autoLayoutScope,
     renderAutoLayoutControl, readableAutoLayoutOptions, autoLayoutGraph,
-  } = hatgModule("PortalHatgLayout").createLayout({
+  } = PortalHatgLayout.createLayout({
     $id, clone, commitLineage, focusedFamily, functionBlockElements, functionBlockInstanceById,
     graphItemById, saveLineageLayout, state, toast,
     // The canvas projection is created after this part.
@@ -342,7 +359,7 @@
 
   const {
     setSyncStatus, updateLineageSummary, renderLineageHeader, renderControls,
-  } = hatgModule("PortalHatgToolbar").createToolbar({
+  } = PortalHatgToolbar.createToolbar({
     $id, activeSeeds, canvasObjectCanDelete, currentNode, displayNodeById, effectiveNodeStatus,
     familyForFacade, renderAutoLayoutControl, runningLineageNodes, selectedCanvasObjects,
     selectedFamilyCandidateIds, state, subgraphMoveBusy,
@@ -350,7 +367,7 @@
 
   const {
     workspaceGraphModel, graphVisibleModel,
-  } = hatgModule("PortalHatgGraphProjection").createGraphProjection({
+  } = PortalHatgGraphProjection.createGraphProjection({
     activeSeeds, autoLayoutScope, displayedProgram, edgesThroughFoldedFamilies,
     effectiveLeaderNode, familyExpanded, familyForFacade, familyMembership, familyObjectIds,
     familyPigeonLinks, familySpotlight, familyTone, focusedFamily, foldedFamilyObjects,
@@ -361,7 +378,7 @@
   const {
     renderProgramInspector, effectScriptLabel, setSeedCandidateFork,
     saveProgramComponentFromInspector, emitManualProgramEvent, resetProgramEventSource,
-  } = hatgModule("PortalHatgProgramInspector").createProgramInspector({
+  } = PortalHatgProgramInspector.createProgramInspector({
     $id, applyProgramMutation, AUTO_LAYOUT_VIEW, candidateForkOf, clone, commitLineage,
     definitionRevisions, displayedProgram, displayNodeById, displayProgramComponentById,
     displayProgramWireById, esc, executeHatgInstruction, formatDate, isOperatorExecutorNode,
@@ -381,7 +398,7 @@
     activateHandoffMode, cancelHandoffMode, handleHandoffNodeClick, addHandoffItem,
     removeHandoffItem, syncHandoffMaterializerFields, syncHandoffSubmitLabel, submitHandoff,
     removeEditingEdge, selectRelationEdge, closeRelationInspector, renderRelationInspector,
-  } = hatgModule("PortalHatgRelations").createRelations({
+  } = PortalHatgRelations.createRelations({
     $id, clone, closeModal, commitLineage, compactText, displayEdgeById, displayNodeById,
     edgeById, esc, fillWorkspaceSelect, formatBytes, nodeById, nodeResidentId, openModal,
     programFeature, publishLocation, RELATION_LABEL, relationFamily, renderControls,
@@ -402,7 +419,7 @@
     revealSelectedGraphNode, focusGraphNode, focusLineageLeader, toggleGraphFocusMode,
     changeGraphRelationFilter, setWorkspaceViewLoading, setGraphViewMode,
     cancelGraphInteractionMode, renderGraphModeHint,
-  } = hatgModule("PortalHatgGraphView").createGraphView({
+  } = PortalHatgGraphView.createGraphView({
     $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
     cancelProgramWireDraft, canvasNodeCanBeSelected, clearCanvasSelection, clearGraphNodeSearch,
     closeRelationInspector, createProgramComponentFromDrop, createQuickFork,
@@ -437,7 +454,7 @@
 
   const {
     loadResultFile, loadWorkspaceGraphBindings, loadResults,
-  } = hatgModule("PortalHatgWorkspaceResults").createWorkspaceResults({
+  } = PortalHatgWorkspaceResults.createWorkspaceResults({
     currentHatgComponentOptions: () => panelHost.hatgComponentOptions, currentNode, displaySeedById,
     renderGraph, renderLineageHeader, seedById, state, toast,
   });
@@ -445,7 +462,7 @@
   const {
     reconcileLineageRuntime, bindResidentStateCollection, bindLineageProjectionSubscription,
     stopLineageNode, sendPromptToNode, stopAllRunningNodes,
-  } = hatgModule("PortalHatgResidentRuntime").createResidentRuntime({
+  } = PortalHatgResidentRuntime.createResidentRuntime({
     apiGet, applyLineageEventProjection, applyNodeMessageCounts, commitLineage,
     currentHatgComponentOptions: () => panelHost.hatgComponentOptions,
     currentPanelActive: () => panelHost.panelActive, effectiveNodeStatus, nodeById, nodeExecutionGate,
@@ -464,7 +481,7 @@
   //     initialization and the controller the Workbench drives
   const {
     loadLineagePageData, loadLineages, renderNoLineage, resumeDisplayedLineage, selectLineage,
-  } = hatgModule("PortalHatgPanelLineageLoading").createLineageLoading({
+  } = PortalHatgPanelLineageLoading.createLineageLoading({
     $id, activateLineageEdits, bindLineageProjectionSubscription, bindResidentStateCollection,
     clearGraphNodeSearch, clearNodeSelection, commitLineage, displayProgramComponentById, displayProgramWireById,
     functionBlockInstanceById, lineageEditQueue, loadHatgViewPreference, loadWorkspaceGraphBindings, nodeResidentId, panelHost,
@@ -473,18 +490,18 @@
     societyService, state, toast, updateLineageSummary,
   });
 
-  const { mountTemplates } = hatgModule("PortalHatgPanelTemplateShelf").createTemplateShelf({
+  const { mountTemplates } = PortalHatgPanelTemplateShelf.createTemplateShelf({
     $id, applyProgramMutation, executeHatgInstruction, nodeById, panelHost, renderGraph, state, toast,
   });
 
   const {
     bindActions, bindModals, disconnectGraphObservers,
-  } = hatgModule("PortalHatgPanelBindings").createBindings({
+  } = PortalHatgPanelBindings.createBindings({
     $eventRoot, $id, $queryAll, activateHandoffMode, addHandoffItem, autoLayoutGraph,
     batchDeleteCanvasSelection, bindGraphNodeSearch, bindPrimitiveLibrary, cancelGraphInteractionMode,
     cancelHandoffMode, changeGraphRelationFilter, clearCanvasSelection, clone, closeModal,
     closeRelationInspector, commitLineage, configureBranchProvider, deleteAbsorbedSourceNode,
-    deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, hatgModule, keepAbsorbedSourceNode, loadLineages,
+    deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, keepAbsorbedSourceNode, loadLineages,
     loadSubgraphMoveTargets, openBranchModal, openEditLineageModal, openFamilize, openFunctionalize,
     openNodeModal, openSeedDismissModal, openSeedPromoteModal, openSubgraphMove, panelHost,
     positionSeedInspector, previewSubgraphMove, reconcileLineageRuntime, removeEditingEdge,
@@ -496,7 +513,7 @@
     updateBranchAccountHint, updateLineageSummary,
   });
 
-  const { mountRuntime } = hatgModule("PortalHatgPanelMount").createMount({
+  const { mountRuntime } = PortalHatgPanelMount.createMount({
     $id, DEFAULT_TEMPLATE_TIMEOUT_MS, activateLineageEdits, bindActions,
     bindLineageProjectionSubscription, bindModals, bindResidentStateCollection, clearGraphNodeSearch,
     commitLineage, controllerFactory, currentNode, destroyGraphNodeSearch, detachedRoots,
@@ -600,5 +617,7 @@
     return createHatgRuntime().mount(options);
   }
 
-  window.PortalHatgPanel = Object.freeze({ mountHatgPanel });
+  return Object.freeze({ mountHatgPanel });
 })();
+
+export { LineageTemplatesShelf };

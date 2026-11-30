@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceTabsDocuments ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceTabsDocuments) return;
 
   // The documents of a tab set: their sessions while they read, the token
   // that marks restoring requests, the documents in tab order and the
@@ -69,5 +68,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceTabsDocuments = Object.freeze({ createTabsDocuments, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTabsDocuments, dependencies: DEPENDENCIES });
 })();

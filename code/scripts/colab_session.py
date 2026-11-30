@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from management_portal.google_cloud_devices import change_colab_session
+from management_portal.resources.google_cloud_devices import change_colab_session
 from scripts.portal_operations import script_context
 
 

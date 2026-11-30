@@ -17,7 +17,7 @@ if str(SOURCE_ROOT) not in sys.path:
 from management_common.instance.manifest import load
 
 def run_service(root, component):
-    from management_portal.service_runtime import component_command, prepare_runtime, working_directory
+    from management_portal.execution.shared.service_runtime import component_command, prepare_runtime, working_directory
     instance = load(root)
     prepare_runtime(instance)
     command, environment = component_command(instance, component)

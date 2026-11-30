@@ -4,41 +4,41 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 62
+  number: 63
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T06:26:11Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
-    agent: "resident_542c6868f7e5"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/claude_transcript_compaction.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_provider.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_capabilities.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_options.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/claude/transcript_compaction.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_capabilities.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/options.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_continuation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native_socket_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/continuation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/native/socket_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_backend_continuation.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_provider_activity.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_worker_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_context.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_recovery.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_codex_recovery_budget.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/opencode_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/opencode_bridge.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_opencode_adapter.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_backend_continuation.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_provider_activity.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_worker_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/recovery.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_codex_recovery_budget.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/opencode_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/opencode_bridge.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_opencode_adapter.py
   related:
   - decision_25eb93d803a4
   - decision_d40f59f5508f

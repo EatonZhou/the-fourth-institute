@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSelectionInfo ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSelectionInfo) return;
 
   // What is selected in a Preview: the selection a page supplies, the one
   // in its editor or the one in the rendered document, with the text, its
@@ -146,5 +145,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSelectionInfo = Object.freeze({ createSelectionInfo, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSelectionInfo, dependencies: DEPENDENCIES });
 })();

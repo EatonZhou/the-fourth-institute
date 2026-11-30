@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesMergeNotes ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesMergeNotes) return;
+
 
   // Merges of a copy's source: where a copy came from, the source's
   // changes being merged with their choices, and the last merge or release
@@ -187,5 +188,5 @@
     };
   }
 
-  window.PortalPermissionSchemesMergeNotes = Object.freeze({ createMergeNotes, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMergeNotes, dependencies: DEPENDENCIES });
 })();

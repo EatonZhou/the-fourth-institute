@@ -337,7 +337,7 @@ class WindowsServiceControl:
                     raise RuntimeError("Wait for the component to stop: " + name)
                 log = Path(value["root"]) / "runtime" / (value["component"] + ".log")
                 with log.open("ab") as output:
-                    arguments = [value["python"], str(Path(value["code"]) / "scripts/tfi_windows_user_services.py"),
+                    arguments = [value["python"], "-m", 'management_portal.execution.shared.windows_service_entry',
                                  "--definition", str(self.directory / (name + ".json"))]
                     flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
                     # A caller inside a component's kill-on-close Job (for
@@ -345,13 +345,13 @@ class WindowsServiceControl:
                     # this supervisor die silently with that component.
                     try:
                         process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=output,
-                                                   stderr=output, close_fds=True,
+                                                   stderr=output, close_fds=True, cwd=value["code"],
                                                    creationflags=flags | CREATE_BREAKAWAY_FROM_JOB)
                     except PermissionError:
                         # An outer Job that forbids breakaway (some shells and
                         # task hosts); none of the instance's own Jobs do.
                         process = subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=output,
-                                                   stderr=output, close_fds=True, creationflags=flags)
+                                                   stderr=output, close_fds=True, cwd=value["code"], creationflags=flags)
                 deadline = time.monotonic() + 60
                 while time.monotonic() < deadline:
                     if self.status(name)["active"] == "active":
@@ -425,7 +425,7 @@ def revive_failed(definition, attempts, now=time.monotonic):
         return results
 
 
-def supervise(path):
+def supervise(path, *, prepare_runtime, component_command, working_directory):
     from management_common.backoff import next_delay
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from management_common.process.runtime import spawn_process, terminate_process_tree
@@ -433,7 +433,6 @@ def supervise(path):
 
     def launch():
         from management_common.instance.manifest import load
-        from management_portal.service_runtime import component_command, prepare_runtime, working_directory
         instance = load(value['root'])
         prepare_runtime(instance)
         command, env = component_command(instance, value['component'])

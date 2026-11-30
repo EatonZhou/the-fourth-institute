@@ -7,8 +7,8 @@ from copy import deepcopy
 
 from . import kinds, values
 from .registry import ApplyContext, TemplateError
-from .. import lineage_aggregate
-from ..effect_script_candidate import reconcile, template_items
+from ..lineage import aggregate as lineage_aggregate
+from ..graph.script_candidate import reconcile, template_items
 from .marketplace import describe as describe
 
 

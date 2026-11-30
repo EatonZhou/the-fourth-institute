@@ -214,7 +214,7 @@ class DatabaseSnapshot:
     def current_definitions(self, lineage_ids):
         """Read complete graphs on this exported snapshot, without initializing owners."""
         from management_portal.society_service.isa_migration_scope import is_deferred
-        from management_portal.society_service.lineage_data_definitions import definition_from_connection
+        from management_portal.society_service.lineage.data_definitions import definition_from_connection
 
         lineage_ids = {lid for lid in lineage_ids if not is_deferred(lid)}
         if not lineage_ids:

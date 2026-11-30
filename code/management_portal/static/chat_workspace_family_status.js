@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceFamilyStatus) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceFamilyStatus ??= (() => {
   // The Family status view, opened from the Chat and from a node's menu: each
   // member's work state, execution account and weekly quota, a session move
   // in progress, and the controls for a member's runtime.
@@ -561,7 +560,7 @@
     });
   }
 
-  window.PortalChatWorkspaceFamilyStatus = Object.freeze({
+  return Object.freeze({
     createFamilyStatus, dependencies: DEPENDENCIES,
   });
 })();

@@ -4,32 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 22
+  number: 23
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-04T11:52:01Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_dbcd3920b7cc"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resident_hatg_credentials.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_workspace_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_hatg_credentials.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/resident_hatg_instruction.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_api_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_token_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_hatg_credentials.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/manage_agent_tokens.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_token_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave4.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave6.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_api_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/agent_token_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/hatg_credentials.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/manage_agent_tokens.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/identity/test_agent_token_auth.py
   related:
   - decision_ab9880dc4c9d
   - decision_6eac174d85bf
@@ -154,3 +152,8 @@ Resident 的自动浏览器使用同一个 Bearer 和 `X-Portal-Lineage-ID`，�
 - ISA 指令的调用入口与命令行客户端：decision_898b8911a2ff。
 - 权限系统与执行者自身权限：decision_b820faf42218。
 - Resident 身份与 Lineage 成员关系：decision_0f57656a2acd。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave6.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave4.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

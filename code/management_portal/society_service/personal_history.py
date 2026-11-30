@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping
 
-from . import resident_conversation_stream
+from .resident import conversation_stream as resident_conversation_stream
 
 TOKEN_PREFIX = "personal-history:"
 
@@ -18,7 +18,7 @@ def source(facade: Mapping[str, Any]) -> dict[str, Any]:
     ama_id = family.get("personal_ama_id")
     if family.get("role") != "facade" or not ama_id or not family.get("history_before_ordinal"):
         return {}
-    from . import resident_record_domain
+    from .resident import record_domain as resident_record_domain
     member = resident_record_domain.find_resident(ama_id)
     if not member or member.get("deleted_at") or member.get("lineage_id") != facade.get("lineage_id"):
         return {}

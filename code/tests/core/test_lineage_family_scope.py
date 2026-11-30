@@ -1,0 +1,126 @@
+"""Lineage-wide Family creation, automatic membership and reversible scope.
+
+:module: lineage.service
+"""
+import pytest
+
+from tests.support.isa_test_support import ok, run
+from tests.support.lineage_lifecycle_test_support import future_creation_store, lineage, graph, resident
+from tests.support.family_familize_test_support import charters
+
+
+def scoped(lineage_id):
+    return next(block for block in graph(lineage_id)['function_blocks'] if block.get('family', {}).get('lineage_scope'))
+
+
+def test_empty_lineage_family_auto_joins_and_can_be_removed(lineage, charters):
+    """Lineage 级 Family 自动纳入后建的 Resident，重复建立返回同一 Family，可撤销"""
+    made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'}, key='scope')
+    assert made['member_resident_ids'] == []
+    assert graph(lineage)['leader_resident_id'] == made['facade_resident_id']
+    assert scoped(lineage)['id'] == made['family_id']
+    again = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'}, key='scope-again')
+    assert again['family_id'] == made['family_id']
+    assert len(graph(lineage)['nodes']) == 3
+    assert not any(c.get('config', {}).get('event_type') == 'resident.queue_pressure_exceeded'
+                   for c in graph(lineage)['program']['components'])
+    diagnostics = ok('GetLineageDiagnostics', {'lineage_id': lineage})
+    assert diagnostics['runnable'], diagnostics['diagnostics']
+    first = resident(lineage, 'First')
+    assert scoped(lineage)['family']['members'] == [first]
+    view = graph(lineage)
+    queue = next(c for c in view['program']['components']
+                 if c.get('config', {}).get('event_type') == 'resident.queue_pressure_exceeded')
+    assert {w['target'] for w in view['program']['wires']
+            if w['kind'] == 'watch' and w['source'] == queue['id']} == {first}
+    removed = ok('Unfamilize', {'lineage_id': lineage, 'family_id': made['family_id']})
+    assert removed['leader_resident_id'] == first
+    assert [n['id'] for n in graph(lineage)['nodes']] == [first]
+    second = resident(lineage, 'Second')
+    assert not graph(lineage)['function_blocks']
+    assert second != first
+
+
+def test_empty_lineage_family_unfamilizes_to_empty(lineage, charters):
+    """空 Lineage 的 Family 撤销后图回到无节点、无 Leader"""
+    made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
+    ok('Unfamilize', {'lineage_id': lineage, 'family_id': made['family_id']})
+    assert graph(lineage)['nodes'] == []
+    assert graph(lineage)['leader_resident_id'] == ''
+
+
+def test_lineage_scope_preserves_nested_families(lineage, charters):
+    """Lineage 级 Family 把已有 Family 作为成员保留，撤销后内层 Family 及其成员恢复"""
+    first, second = resident(lineage, 'First'), resident(lineage, 'Second')
+    inner = ok('Familize', {'lineage_id': lineage, 'resident_ids': [first]}, key='inner')
+    inner_blocks = {b['id'] for b in graph(lineage)['function_blocks']}
+    outer = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'}, key='outer')
+    assert set(outer['member_resident_ids']) == {inner['facade_resident_id'], second}
+    third = resident(lineage, 'Third')
+    assert third in scoped(lineage)['family']['members']
+    fourth = ok('CreateResident', {'lineage_id': lineage, 'title': 'Fourth', 'family_id': inner['family_id']})['resident_id']
+    assert fourth not in scoped(lineage)['family']['members']
+    restored = ok('Unfamilize', {'lineage_id': lineage, 'family_id': outer['family_id']})
+    assert restored['leader_resident_id'] == inner['facade_resident_id']
+    blocks = graph(lineage)['function_blocks']
+    assert {b['id'] for b in blocks} == inner_blocks
+    assert set(next(b for b in blocks if b['id'] == inner['family_id'])['family']['members']) == {first, fourth}
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_create_lineage_familize_option(lineage, charters, enabled):
+    """CreateLineage 带 familize 时一并建立以描述为目标的 Family，否则得到空图"""
+    created = ok('CreateLineage', {'project_id': 'project_test', 'title': 'New scope', 'description': '共同目标'})
+    if enabled:
+        made = ok('Familize', {'lineage_id': created['lineage_id'], 'scope': 'lineage', 'goal': '共同目标'})
+    view = graph(created['lineage_id'])
+    if enabled:
+        family = scoped(created['lineage_id'])
+        assert family['id'] == made['family_id']
+        assert family['family']['goal'] == '共同目标'
+        assert len(view['nodes']) == 3
+    else:
+        assert view['nodes'] == [] and view['function_blocks'] == []
+        assert 'family_id' not in created
+
+
+def test_selection_still_requires_members_and_scope_cannot_mix_selection(lineage):
+    """Familize 未给成员时报参数错误，scope 与 resident_ids 不能同时给出"""
+    for arguments in ({'resident_ids': []}, {}, {'scope': 'lineage', 'resident_ids': ['resident_000000000000']}):
+        result = run('Familize', {'lineage_id': lineage, **arguments})
+        assert result.error['code'] == 'instruction.invalid_arguments'
+    assert graph(lineage)['nodes'] == []
+
+
+def test_lineage_scope_preserves_ordinary_function_blocks(lineage, charters):
+    """Lineage 级 Family 保留已有的普通功能块，撤销后功能块原样恢复"""
+    member = resident(lineage, 'Grouped member')
+    component = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "create", "kind": "component", "value": {'kind': 'event_source', 'config': {'event_type': 'manual.triggered'}}}]})["created_ids"][0]
+    group = ok('Functionalize', {'lineage_id': lineage, 'element_ids': [member, component], 'title': 'Existing group'})['function_block_id']
+    made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
+    assert made['member_resident_ids'] == [member]
+    assert group in {e['id'] for e in scoped(lineage)['elements']}
+    later = resident(lineage, 'Later')
+    assert set(scoped(lineage)['family']['members']) == {member, later}
+    ok('Unfamilize', {'lineage_id': lineage, 'family_id': made['family_id']})
+    view = graph(lineage)
+    assert len(view['function_blocks']) == 1
+    assert {e['id'] for e in view['function_blocks'][0]['elements']} == {member, component}
+
+
+def test_lineage_family_cannot_be_nested(lineage, charters):
+    """Lineage 级 Family 的门面 Resident 不能再被 Familize 嵌套"""
+    made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
+    invalid = run('Familize', {'lineage_id': lineage, 'resident_ids': [made['facade_resident_id']]})
+    assert invalid.error['code'] == 'instruction.invalid_arguments'
+    assert len(graph(lineage)['nodes']) == 3
+
+
+def test_create_lineage_uses_a_separate_family_operation(lineage):
+    arguments = {'project_id': 'project_test', 'title': 'Explicit family'}
+    result = run('CreateLineage', {**arguments, 'familize': True})
+    assert result.error['code'] == 'instruction.invalid_arguments'
+    created = ok('CreateLineage', arguments)
+    assert 'family_id' not in created
+    assert graph(created['lineage_id'])['title'] == 'Explicit family'

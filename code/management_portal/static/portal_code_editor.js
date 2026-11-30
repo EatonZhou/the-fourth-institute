@@ -1,4 +1,5 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalCodeEditor ??= (function () {
   "use strict";
 
   let monacoPromise = null;
@@ -49,8 +50,13 @@
   function loadMonaco() {
     if (window.monaco?.editor) return Promise.resolve(window.monaco);
     if (monacoPromise) return monacoPromise;
-    monacoPromise = new Promise((resolve, reject) => {
-      const loader = window.require;
+    monacoPromise = (async () => {
+      if (typeof window.require?.config !== "function") {
+        await window.PortalUIPrimitives.loadAsset("/static/vendor/monaco/vs/nls/lang/zh-cn.js");
+        await window.PortalUIPrimitives.loadAsset("/static/vendor/monaco/vs/loader.js");
+      }
+      return new Promise((resolve, reject) => {
+        const loader = window.require;
       if (typeof loader !== "function" || typeof loader.config !== "function") {
         reject(new Error("Monaco loader is unavailable"));
         return;
@@ -63,7 +69,8 @@
           : reject(new Error("Monaco failed to initialize")),
         error => reject(error instanceof Error ? error : new Error("Monaco failed to load")),
       );
-    }).catch(error => {
+      });
+    })().catch(error => {
       monacoPromise = null;
       throw error;
     });
@@ -405,7 +412,7 @@
     });
   }
 
-  window.PortalCodeEditor = Object.freeze({
+  return Object.freeze({
     bindSelectionCommit,
     languageForPath,
     splitDiffFiles,

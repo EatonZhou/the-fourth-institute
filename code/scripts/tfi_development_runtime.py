@@ -70,7 +70,7 @@ def configure(root, repo, dev, dev_port, release_port):
         if component not in document['services']['components']:
             document['services']['components'].append(component)
     for deployment in document['deployments'].values():
-        if not (Path(deployment['code_root']) / 'management_portal/asgi.py').is_file():
+        if not (Path(deployment['code_root']) / 'management_portal/web/asgi.py').is_file():
             raise ValueError('Portal source is missing')
     replace_manifest(validate(instance.root, document), expected=instance.document)
     return document['deployments']

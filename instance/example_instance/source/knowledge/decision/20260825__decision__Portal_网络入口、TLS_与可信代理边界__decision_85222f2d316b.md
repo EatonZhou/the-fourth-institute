@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 24
+  number: 25
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:29Z"
+  updated_at: "2026-11-30T04:31:35Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -19,18 +19,17 @@ ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_admin.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/instance/manifest.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_network_settings.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_network_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_user.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_service_units.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_password_reset.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_registry.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/service_units.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_portal_deployment_router.py
   related:
   - decision_850e6248d680
   - decision_99bb5dc0f96b
@@ -57,7 +56,7 @@ Portal 可以从 TFI Portal 主机所在的局域网访问，也可以经受控�
 - **WireGuard**：边界网关与 TFI Portal 主机之间的私有加密隧道。
 - **反向代理**：接收客户端请求，再代表客户端请求内部服务的程序。边界网关上的 Nginx 负责 TLS 和第一段转发；主机 Nginx 接收隧道流量和局域网 HTTPS，再交给 Portal Router 选择实例。
 - **Portal 实例**：一套可以处理 Portal 请求的运行中服务。当前登记了 Dev（`dev`，开发用）和 Release（`release`，正式使用）两个实例（decision_08bb2d9141f9）。
-- **Portal Router**：运行在 TFI Portal 主机上的用户路由服务（`management_portal/portal_deployment_router.py`）。它为每个请求选择一个实例并代理过去。本站运行两个 Router 进程，规则相同、读同一份实例登记：`portal-user-router.service` 只监听 `127.0.0.1:18084`，接收主机 Nginx 转来的请求；配对 Router `<前缀>-router.service`以远程模式监听所有地址，供局域网直接访问（decision_850e6248d680）。
+- **Portal Router**：运行在 TFI Portal 主机上的用户路由服务（`management_portal/runtime/portal_deployment_router.py`）。它为每个请求选择一个实例并代理过去。本站运行两个 Router 进程，规则相同、读同一份实例登记：`portal-user-router.service` 只监听 `127.0.0.1:18084`，接收主机 Nginx 转来的请求；配对 Router `<前缀>-router.service`以远程模式监听所有地址，供局域网直接访问（decision_850e6248d680）。
 - **回环地址**：只指向本机的 IP，例如 `127.0.0.1` 或 `::1`。
 - **转发信息**：代理写给下游的请求头，说明原始客户端的 IP（`X-Forwarded-For`）和原始请求是否使用 HTTPS（`X-Forwarded-Proto`）。
 
@@ -173,3 +172,7 @@ Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，�
 前端按需读取，编辑时保留草稿，保存期间禁用编辑及重复提交；保存失败保留输入，成功后采用服务端返回的新值与 revision。重新读取或关闭未保存页面前确认丢弃修改。界面不提供修改监听范围或端口的提交字段。
 
 部署渲染器在每个服务已有 EnvironmentFile 后追加此可选文件，文件中的代理作用于随后启动的服务；运行中的服务需重启后使用新环境。Resident 新进程和 Provider 登录进程在启动时读取已保存代理，保留既有身份与凭据隔离；保存代理不会重启已运行的 AI 会话。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

@@ -42,7 +42,7 @@ from management_common.operation.identity import current_operation_identity, ope
 from management_common.principal.principal_core import OperationIdentity, Principal, actor_principal, message_origin
 from management_portal.hatg.contracts import invalid
 
-from . import family_facade, family_storage, resident_access, resident_conversation_stream, resident_lineage, resident_message_contract
+from .family import facade as family_facade, storage as family_storage; from .resident import access as resident_access, conversation_stream as resident_conversation_stream, lineage as resident_lineage, message_contract as resident_message_contract
 from .state_store import get_lineage_data_store
 
 # A message to a user is read, not executed: it carries text and references to resources.
@@ -53,7 +53,7 @@ _SPEAKING: ContextVar[tuple[str, str] | None] = ContextVar("family_speaking_for"
 
 
 def _find(resident_id: str) -> dict[str, Any]:
-    from . import resident_record_domain
+    from .resident import record_domain as resident_record_domain
 
     return resident_record_domain.find_resident(resident_id) or {}
 
@@ -168,7 +168,7 @@ def _origin(speaker: str, sender: str) -> dict[str, object]:
 def _write(resident_id: str, message: dict[str, Any]) -> dict[str, Any]:
     """Add a message the Resident (or Family) sends to its own Conversation; a retry finds it there."""
 
-    from management_portal.execution.agent_data_store import utc_now
+    from management_portal.execution.agent_data.data_store import utc_now
 
     repository = resident_conversation_stream.get_repository()
     existing = repository.message(resident_id, message["message_id"])
@@ -306,7 +306,7 @@ def message_creator(record: Mapping[str, Any], *, identity: str, text: str) -> N
     The durable notification remains the fallback when the creator cannot open
     the facade. A deterministic message identity makes repeated checks harmless.
     """
-    from . import family_owners, resident_message_contract
+    from .family import owners as family_owners; from .resident import message_contract as resident_message_contract
     family_id = (record.get("family") or {}).get("family_id")
     if not family_id:
         return
@@ -357,7 +357,7 @@ def reply_target(resident_id: str, message_id: str) -> tuple[str, str] | None:
 def _turn_messages(resident_id: str) -> list[str]:
     """The messages a Resident's running turn works on: its own, those merged into it and those sent into it."""
 
-    from . import resident_execution_work
+    from .resident import execution_work as resident_execution_work
 
     record = _find(resident_id)
     job = resident_execution_work.read(record) if record else {}
@@ -449,7 +449,7 @@ def deliver_to_resident(
     what the facade sent the sender is delivered as a reply to it.
     """
 
-    from . import resident_input_scope, resident_protocol
+    from .resident import input_scope as resident_input_scope, protocol as resident_protocol
 
     sender_id = canonical_actor_id(sender)
     recipient_id = str(payload.get("resident_id") or "").strip()

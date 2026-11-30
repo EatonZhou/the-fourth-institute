@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessageFolds) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessageFolds ??= (() => {
   // One Workspace's long-body folds (decision_f560803947c6): which bodies are
   // long, which messages start expanded, and the reader's fold toggle, which
   // keeps the reading place. It observes the list's width and the images that
@@ -132,5 +131,5 @@
     return { measureMessageFolds, updateMessageFoldDefaults, showMessageFoldDefaults, toggleMessageFold, destroyMessageFolds };
   }
 
-  window.PortalChatWorkspaceMessageFolds = Object.freeze({ createMessageFolds, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMessageFolds, dependencies: DEPENDENCIES });
 })();

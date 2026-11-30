@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-11'
 version:
-  number: 34
+  number: 35
   created_at: "2026-11-11"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-29T04:55:13Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 5
 ai_generated: true
 links:
@@ -232,14 +232,14 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 
 - `question_answer.py` 处理问题提醒引用：先完整读取用户 Mailbox 复核收件关系，再读取原生请求或消息问题组。消息问题组通过 `GetMessage`、`GetInputState` 检查正式回答位，沿网页的 `DeliverMessage` 提交 `async_question_answer`；原生问题和批准沿 `AnswerResidentRequest`。权限问题组返回 Portal 提示，不申请或签发凭证。`weixin_adapter._private_receipt` 在内存中发送答案摘要和解析错误，避免进入持久外发队列；发送异常只保留安全错误类别。`test_telepus_question_answers.py` 覆盖解析、幂等、状态竞态、读取与发送失败，以及完整回答流程经过真实 kernel 默认权限时本人通过、另一用户在读取复核被拒绝。
 
-- [`notifications.py`](https://github.com/EatonZhou/the-fourth-institute/blob/main/code/management_portal/telepus/notifications.py)：负责偏好、持久基线、监听游标、提醒键、发送复核与分批合并。验证入口为 `tests/cases/test_telepus_notifications.py`，覆盖真实 ISA kernel 与默认 `account_self` 权限，以及模拟 Mailbox/iLink 的生命周期；界面验证为 `tests/cases/javascript/telepus_weixin_binding.cjs`。
+- [`notifications.py`](https://github.com/EatonZhou/the-fourth-institute/blob/main/code/management_portal/telepus/notifications.py)：负责偏好、持久基线、监听游标、提醒键、发送复核与分批合并。验证入口为 `tests/features/telepus/test_telepus_notifications.py`，覆盖真实 ISA kernel 与默认 `account_self` 权限，以及模拟 Mailbox/iLink 的生命周期；界面验证为 `tests/features/telepus/javascript/telepus_weixin_binding.cjs`。
 - `refresh_service.NotificationScheduler` 为每位开启提醒的用户运行一个常驻长等待线程，不受固定线程池数量限制，独立于普通回复刷新。每次 WatchMailbox 最长等待 25 秒；接近 30 秒完整读取期限时缩短等待。断线沿持久游标与退避恢复，不重建基线。完整 Mailbox 网络读取在用户发送锁之外进行；取得锁后再核对绑定、开关、去重并提交扫描结果。发现待发记录后，直接使用同进程微信适配器，在既有跨进程用户锁下刷新持久队列。
 - `weixin_adapter` 负责入队与额度：额度充足且一批不超过三项时逐条发出，否则最多五项汇总；只有成功发出的那组来源记为已发，失败的余项沿原队列重试。接收引用时优先查提醒的微信服务端 ID，再查同用户的文本指纹；汇总引用只返回说明。
-- `mention_reply.py` 通过用户 ISA 客户端分页读取原消息、提取作者和摘录，并调用 `CreateChatroomMessage` 携带原消息 `quote`，幂等键来自绑定和微信输入 ID。`chatroom_reply` 仅记聊天室、结果与安全原因。回归入口 `tests/cases/test_telepus_mention_reply.py` 使用合成 Mailbox、Chatroom 和 iLink，覆盖失败、歧义、分页、重试、权限及正文不进入日志/桥接库。
+- `mention_reply.py` 通过用户 ISA 客户端分页读取原消息、提取作者和摘录，并调用 `CreateChatroomMessage` 携带原消息 `quote`，幂等键来自绑定和微信输入 ID。`chatroom_reply` 仅记聊天室、结果与安全原因。回归入口 `tests/core/hatg/test_telepus_mention_reply.py` 使用合成 Mailbox、Chatroom 和 iLink，覆盖失败、歧义、分页、重试、权限及正文不进入日志/桥接库。
 - 当前 Telepus ISA 传输没有已认证的附件字节上传通道，聊天室引用回复采用文本降级：带图片/文件只发文字并在回执说明附件未发送；纯附件不产生空发言，提示补文字或回 Portal。
 - `weixin_format.notification_text` 生成无链接提醒，保留发言人、聊天室、摘录与问题来源；源摘录中的链接也去除，其可见文本用于引用指纹。提醒不再读取公网地址配置。
 - 扫描与发送耗时属于瞬时诊断，不写入数据库，也不把每次扫描改为文件日志。`notification_scan`、`notification_latency` 不再作为审计事件生产；已有这两类记录可按明确事件类型清理。时效由隔离 Mailbox/iLink 测试直接观察事件到达、实际读取次数及发送完成边界；发送状态、引用对应、去重和业务失败回执保留。异常诊断只按已有退避节拍输出安全错误类别。
-- `question_reminder.py` 以收件 User 身份读取 Mailbox 给出的可见对话与消息，保留稳定来源 ID 用于去重；通过统一问题组解析器读取消息内问题，内容仅在发送内存中使用。`weixin_format.notification_text` 展示问题标题、选项和批准事项。验证入口 `tests/cases/test_telepus_question_reminders.py` 覆盖三类问题、读取失败保留待发、内容不落库和真实 kernel 默认权限。
+- `question_reminder.py` 以收件 User 身份读取 Mailbox 给出的可见对话与消息，保留稳定来源 ID 用于去重；通过统一问题组解析器读取消息内问题，内容仅在发送内存中使用。`weixin_format.notification_text` 展示问题标题、选项和批准事项。验证入口 `tests/features/telepus/test_telepus_question_reminders.py` 覆盖三类问题、读取失败保留待发、内容不落库和真实 kernel 默认权限。
 - `weixin_http.py` 在线程内复用有界 HTTPS 长连接，逐请求带当前账户请求头；支持 HTTP 代理隧道，HTTPS 代理沿已有传输。失败丢弃连接，由原队列重试，不在传输层自动重放 POST。Web 重启关闭监听连接时，`instruction.owner_unavailable` 短暂退避并保留游标，持续失败后报告；SocietyService 或 Web 重启时正在进行的 `GetMailbox`、`WatchMailbox` 被切断，返回 500、结果未知（`instruction.failed`、`commit_state=unknown`），这两个读取没有副作用，按同一规则静默退避，连续第 4 次失败才报告；其他指令和权限错误不静默。诊断日志只写失败的指令名、错误码、retryable、commit_state、HTTP 状态和 details 的键名，不写错误消息、参数或正文。
 - `/notify` 命令放在微信呈现层，`/help` 的“命令”分组补上这一项。平台失败通知的推送判断在 `router_core.refresh_chat`，摘要在 `notifications.prepare`。
 - 两项设置能力由 telepus/tools.py 声明并执行，是工具 `builtin:telepus` 的能力，与绑定能力共用目标 User 校验。

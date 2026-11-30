@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchSidebarSnapshot ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchSidebarSnapshot) return;
 
   // The Residents list snapshot: reading and refreshing it, applying it and
   // the shortcut Residents to the workbench state, waiting for the first
@@ -194,5 +194,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchSidebarSnapshot = Object.freeze({ createSidebarSnapshot, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSidebarSnapshot, dependencies: DEPENDENCIES });
 })();

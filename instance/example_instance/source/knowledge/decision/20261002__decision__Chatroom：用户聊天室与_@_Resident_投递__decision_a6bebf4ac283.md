@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-02'
 version:
-  number: 53
+  number: 55
   created_at: "2026-10-02T15:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_86d81a32a7eb"
-  updated_at: "2026-11-26T14:27:11Z"
+  updated_at: "2026-11-30T04:31:37Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,8 +18,8 @@ metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/chatroom_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chatroom_view.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/static/portal_chatroom_view.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
   related:
   - decision_edc470e09f5a
@@ -37,10 +37,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
-
-
-
 # Chatroom：用户聊天室与 @ Resident 投递
 
 Chatroom（聊天室）是用户之间的对话。成员只有用户；讨论中需要某个 Resident 参与时，任何成员在消息里写 `@resident_<12位十六进制码>`，这条消息就以发言者身份投递给那个 Resident，它的回复再显示回聊天室。聊天室因此可以随时召唤 Portal 上任何一个 Resident，而 Resident 自己的对话、上下文和执行方式都不变。
@@ -198,7 +194,7 @@ Chatroom 的读写属于 HATG ISA 公共讨论类（decision_3e063aac15b3），�
 - Resident 对话只接收真实投递给它的输入；聊天室的消息只有被 @ 的那一条进入 Resident 上下文。
 - 每条聊天室消息有且只有一个位置；带回的回复和 Resident 对话中的原回复是两条消息，前者引用后者。
 - 同一触发消息对同一 Resident 至多产生一条 Resident 端输入。
-- 当前成员通过聊天室成员规则对聊天室有 contributor；召唤记录不充当权限门槛。实际检查由权限系统按调用者自身的表项决定。聊天室不改变任何一方对其他资源的权限。
+- 当前成员通过聊天室成员规则对聊天室有 contributor；召唤记录不充当权限要求。实际检查由权限系统按调用者自身的表项决定。聊天室不改变任何一方对其他资源的权限。
 
 ## 演进边界
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import sys
-from management_common.distribution_targets import identify_host
+from management_common.distribution.targets import identify_host
 
 
 def _supported_platform_key() -> str | None:

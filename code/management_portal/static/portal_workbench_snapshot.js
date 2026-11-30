@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchSnapshot ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchSnapshot) return;
 
   // What the store keeps: the snapshot of the layout, the reopened editors
   // and every Panel's state, writing it, and restoring a Panel's initial or
@@ -115,5 +114,5 @@
     };
   }
 
-  global.PortalWorkbenchSnapshot = Object.freeze({ createSnapshot, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSnapshot, dependencies: DEPENDENCIES });
 })(window);

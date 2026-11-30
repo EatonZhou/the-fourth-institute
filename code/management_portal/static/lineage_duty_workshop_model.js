@@ -1,5 +1,4 @@
-(() => {
-  'use strict';
+export const LineageDutyWorkshopModel = (() => {
   const copy = value => JSON.parse(JSON.stringify(value));
   const canonical = value => JSON.stringify(value, function (_key, item) {
     return item && !Array.isArray(item) && typeof item === 'object'
@@ -90,5 +89,5 @@
     return {draft,block,revision:lineage.revision,all,owned,reference,request,fromPreview,restore,committedKey,committedDraft,
       dirty:() => {const value=request();return !!value.operations.length || !!Object.keys(value.duty_changes).length;}};
   }
-  window.LineageDutyWorkshopModel = Object.freeze({create});
+  return Object.freeze({create});
 })();

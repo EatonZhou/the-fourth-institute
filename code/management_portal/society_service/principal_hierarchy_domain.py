@@ -12,12 +12,12 @@ import hashlib
 from typing import Any
 
 from . import personal_assistant, principal_hierarchy as contract
-from . import lineage_aggregate
+from .lineage import aggregate as lineage_aggregate
 
 
 def ensure_project(project_id: str, actor: str) -> dict[str, Any]:
-    from management_portal.shared_state import exclusive_file_lock
-    from . import resident_domain_common, resident_registration_domain, resource_client
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    from .resident import domain_common as resident_domain_common, registration_domain as resident_registration_domain; from . import resource_client
 
     if not is_user_or_resident(actor):
         raise PermissionError("Project management permission is required")
@@ -54,8 +54,8 @@ def ensure_personal_ama(username: str, actor: str) -> dict[str, Any]:
     account, and an administrator's backfill does the same.
     """
     from management_common.principal.principal_core import actor_principal
-    from management_portal.shared_state import exclusive_file_lock
-    from . import resident_domain_common, resident_registration_domain, resident_catalog
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    from .resident import domain_common as resident_domain_common, registration_domain as resident_registration_domain, catalog as resident_catalog
 
     owner = actor_principal(username)
     if owner.kind != "user":
@@ -86,9 +86,9 @@ def delete_personal_ama(username: str, actor: str) -> dict[str, Any]:
     loses it; Portal deletes it in its own name, past the owner-only rule.
     """
     from management_common.principal.principal_core import actor_principal
-    from management_portal.portal_access_control import get_portal_access_store
-    from management_portal.shared_state import exclusive_file_lock
-    from . import lineage_lifecycle
+    from management_portal.permission_system.access.portal_access_control import get_portal_access_store
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    from .lineage import lifecycle as lineage_lifecycle
 
     owner = actor_principal(username)
     if owner.kind != "user":
@@ -112,7 +112,7 @@ def delete_orphaned_personal_amas() -> dict[str, Any]:
     AMA Resident still has work queued, and the account is deleted anyway.
     Run periodically, this deletes each such AMA once its work has ended.
     """
-    from management_portal.portal_access_control import get_portal_access_store
+    from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
     owners = {
         str(graph.get("created_by") or "").strip()
@@ -140,7 +140,7 @@ def _finish_personal_ama(graph: dict[str, Any], owner_id: str) -> None:
     would. A partial registration may have published descriptor metadata;
     retries use the canonical Lineage.
     """
-    from . import lineage_state, resident_catalog, resident_registration_domain
+    from .lineage import state as lineage_state; from .resident import catalog as resident_catalog, registration_domain as resident_registration_domain
 
     lineage_id = graph["lineage_id"]
     leader = str(graph.get("leader_resident_id") or "")
@@ -156,7 +156,7 @@ def _finish_personal_ama(graph: dict[str, Any], owner_id: str) -> None:
 
 def navigation(actor: str) -> dict[str, Any]:
     from . import resource_client
-    from .lineage_access_policy import changeable_ids
+    from .lineage.access_policy import changeable_ids
 
     if not is_user_or_resident(actor):
         return {"schema": contract.SCHEMA, "projects": [], "user_residents": [], "levels": list(contract.LEVELS)}
@@ -224,7 +224,7 @@ def _name_personal_entry(lineage_id: str, resident_id: str, username: str, actor
     """
 
     import logging
-    from . import lineage_resident_nodes, resident_catalog
+    from .lineage import resident_nodes as lineage_resident_nodes; from .resident import catalog as resident_catalog
 
     title = str(resident_catalog.get_catalog().get(resident_id).get("title") or "").strip()
     if title not in _DEFAULT_ENTRY_TITLES:
@@ -240,8 +240,8 @@ def _name_personal_entry(lineage_id: str, resident_id: str, username: str, actor
 def ensure_personal_assistant(username: str, ama_id: str, actor: str) -> dict[str, Any]:
     """Resume one user's Family setup without touching their AMA session or history."""
     from management_common.principal.principal_core import actor_principal
-    from management_portal.shared_state import exclusive_file_lock
-    from . import lineage_state, lineage_graph_edits, resident_catalog, lineage_graph_state
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    from .lineage import state as lineage_state, graph_edits as lineage_graph_edits, graph_state as lineage_graph_state; from .resident import catalog as resident_catalog
     from .templates import create_family
 
     owner = actor_principal(username)

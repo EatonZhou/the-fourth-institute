@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 45
+  number: 46
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:28:31Z"
+  updated_at: "2026-11-30T04:31:39Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -21,11 +21,11 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service_mutations.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/locking.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/collaboration.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_owner_unregistration.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_workspace_resource_rename.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/workspace_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_owner_unregistration.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/hatg/test_workspace_resource_rename.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/workspace/store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/workspace.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_resources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_resources.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/registration.py
@@ -33,19 +33,19 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/access.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/query.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_views.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/knowledge_item_chat_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/__init__.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_views.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/knowledge_item_chat_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/knowledge_board_lan/knowledge_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/mutation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/server.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/transport.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/rpc_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_service_process.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_portal_routes.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/project_resources/test_resource_service.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_service_process.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resource_portal_routes.py
   related:
   - decision_4648f7fa3295
   - decision_36f46b395d8e
@@ -194,7 +194,7 @@ Portal 页面、Resident 和 Portal 的其他服务都通过 ResourceService 查
 
 上传领域统一负责活跃 User/Resident 身份、完成状态、清理登记和 no-follow 文件访问。上传内容对所有活跃认证身份可读；普通资源仍走原读取授权。解析与引用只读取元数据和文件状态，返回文件名、类型、大小、修改时间、`file_reference` 和 `content_url`；`open_content` 也只返回这份元数据，不公开可绕过逐次检查的真实路径。内容读取受 `max_bytes` 限制，区间读取使用 inclusive start/end；浏览器上传 HTTP 入口和资源 HTTP 入口共用 Range 与条件响应规则，每段重新检查身份、路径、大小和修改时间，发生变化即中止。
 
-文件地址规则与活跃主体校验由 `management_portal.file_access_policy` 的 policy 层实现统一维护，归资源访问模块所有；权限系统的上传入口、上传文件 provider 与 `resources.access.require_identity` 共用这一实现。普通资源的 `ResourceAccessPolicy` 仍执行原 PAR 授权。User 的有效性只通过 `IdentityStore.user_status(username)` 按主键读取当前状态，不缓存活跃状态，也不读取完整账号集合或凭据；不存在、停用或删除的 User 均拒绝。Resident 沿正式协作描述检查存在及未删除状态，认证读取不依赖账号管理、用户删除或权限管理入口。
+文件地址规则与活跃主体校验由 `management_portal.permission_system.access.file_access_policy` 的 policy 层实现统一维护，归资源访问模块所有；权限系统的上传入口、上传文件 provider 与 `resources.access.require_identity` 共用这一实现。普通资源的 `ResourceAccessPolicy` 仍执行原 PAR 授权。User 的有效性只通过 `IdentityStore.user_status(username)` 按主键读取当前状态，不缓存活跃状态，也不读取完整账号集合或凭据；不存在、停用或删除的 User 均拒绝。Resident 沿正式协作描述检查存在及未删除状态，认证读取不依赖账号管理、用户删除或权限管理入口。
 
 策略层只识别规范上传句柄、相对上传 URL、本站正式内外 origin 及配置别名；环境覆盖按原优先级生效，外站地址、userinfo、变形路径、fragment 和非法 query 均拒绝。上传完成状态、待清理检查及 no-follow 文件读取仍由 `resources.upload_files` 负责，地址识别不直接打开文件。
 

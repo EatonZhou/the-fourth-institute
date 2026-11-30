@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 from management_common.principal.principal_core import is_user_or_resident
-from management_portal.file_access_policy import require_identity
+from management_portal.permission_system.access.file_access_policy import require_identity
 
 
 class ResourceAccessPolicy:

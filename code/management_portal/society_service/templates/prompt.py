@@ -2,7 +2,7 @@
 
 from .registry import TemplateError, result
 from .values import render
-from .. import lineage_aggregate
+from ..lineage import aggregate as lineage_aggregate
 
 
 def deliver(resident_id, message, actor, policy="queue"):

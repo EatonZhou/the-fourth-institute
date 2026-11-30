@@ -9,6 +9,8 @@ the directory's direct children.
 """
 from __future__ import annotations
 
+from ..society_ports import society
+
 import json
 import os
 import stat
@@ -19,8 +21,8 @@ from urllib.parse import urlencode
 
 from management_common import secure_paths
 from management_common.secure_paths import open_target
-from management_portal.office_preview import supports_pdf_preview
-from ..directory_pagination import directory_key, directory_scope, paginate
+from management_portal.resources.office_preview import supports_pdf_preview
+from ..directory.pagination import directory_key, directory_scope, paginate
 
 DIRECTORY_MEDIA_TYPE = "application/vnd.tfi.directory+json"
 MAX_DIRECTORY_ENTRIES = 200
@@ -40,9 +42,8 @@ def file_parts(suffix: str) -> tuple[str, ...] | None:
 
 
 def lineage_folder(lineage_id: str) -> Path:
-    from management_portal.society_service.lineage_locations import lineage_folder
 
-    return lineage_folder(lineage_id).resolve(strict=False)
+    return society().lineage_folder(lineage_id).resolve(strict=False)
 
 
 def resident_folder(resident_id: str, record: dict[str, Any]) -> Path:
@@ -55,7 +56,7 @@ def resident_folder(resident_id: str, record: dict[str, Any]) -> Path:
 
 
 def hidden(parts: tuple[str, ...]) -> bool:
-    from ..workspace_files import _hidden_workspace_path
+    from ..workspace.files import _hidden_workspace_path
 
     return bool(parts) and _hidden_workspace_path("/".join(parts))
 
@@ -92,7 +93,7 @@ def _modified_at(info: os.stat_result) -> str:
 
 
 def entry_kind(name: str, info: os.stat_result) -> str:
-    from ..workspace_files import workspace_file_kind
+    from ..workspace.files import workspace_file_kind
 
     if stat.S_ISDIR(info.st_mode):
         return "directory"

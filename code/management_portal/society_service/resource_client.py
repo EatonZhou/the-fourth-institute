@@ -8,7 +8,7 @@ from management_portal.resources import get_resource_service
 from management_common.instance.locations import current_instance
 from management_common.text_values import stripped_text, unique_texts
 
-from . import identity_contract
+from ..identity import resource_ids as identity_contract
 
 
 COLLABORATION_DESCRIPTOR_SCHEMA = "tfi.collaboration-descriptor.v2"
@@ -98,7 +98,7 @@ def visible_resident_usage_roots(*, actor: str = "") -> dict[str, dict[str, str]
 
     # Resource discovery determines readability; the current domain record owns
     # membership. Index relations can retain the source Lineage after a Move.
-    from . import resident_catalog
+    from .resident import catalog as resident_catalog
     current = {record["resident_id"]: record
                for record in resident_catalog.get_catalog().get_usage_memberships(visible)}
     roots: dict[str, dict[str, str]] = {}
@@ -220,7 +220,7 @@ def workspace_id_for_path(path: str | Path, *, preferred_id: str = "", registran
 
 def workspace_paths_many(workspace_ids: Iterable[object], *, connection: Any = None,
                          include_deleted: bool = False) -> dict[str, str]:
-    from management_portal.resources.workspace_store import get_workspace_store
+    from management_portal.resources.workspace.store import get_workspace_store
     if include_deleted:
         ids = unique_texts(workspace_ids)
         rows = get_workspace_store().rows(ids, connection=connection, include_deleted=True)
@@ -232,8 +232,8 @@ def workspace_paths_many(workspace_ids: Iterable[object], *, connection: Any = N
 
 def ensure_workspaces(record: Mapping[str, Any], *, connection: Any) -> None:
     """Commit Workspace rows with their owning Resident and usage relationships."""
-    from management_portal.resources.workspace_store import get_workspace_store, canonical_path
-    from .resident_workspace_storage import normalize_bindings
+    from management_portal.resources.workspace.store import get_workspace_store, canonical_path
+    from .resident.workspace_storage import normalize_bindings
     from .creation_intents import current_directory_creation
     store = get_workspace_store()
     own_id = record['owned_workspace_id']
@@ -416,7 +416,7 @@ def sync_families(resource_ids: Iterable[str]) -> list[dict[str, Any]]:
     """
     from .errors import ResourceProjectionConflict
     from .state_store import get_lineage_data_store
-    from . import family_storage
+    from .family import storage as family_storage
     ids = list(resource_ids)
     for attempt in range(3):
         with get_lineage_data_store().database.snapshot() as connection:
@@ -431,7 +431,7 @@ def sync_families(resource_ids: Iterable[str]) -> list[dict[str, Any]]:
 def sync_lineage(lineage: Mapping[str, Any], *, updated_by: object = "") -> dict[str, Any]:
     projection = _lineage_resource_projection(lineage, updated_by=updated_by)
     from .state_store import get_lineage_data_store
-    from . import family_storage
+    from .family import storage as family_storage
     with get_lineage_data_store().database.snapshot() as connection:
         families = family_storage.resource_records(connection, lineage_id=lineage["lineage_id"])
     projections = [projection, *(_family_resource_projection(family) for family in families)]

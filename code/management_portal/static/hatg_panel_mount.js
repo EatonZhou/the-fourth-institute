@@ -1,6 +1,6 @@
-(() => {
-  "use strict";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 
+export const PortalHatgPanelMount = (() => {
   // These styles form the native panel, including its collapsed toolbox.
   // The host's link tags may have failed or still be loading when we mount.
   const PANEL_STYLES = [
@@ -20,8 +20,6 @@
       }
     }));
   }
-
-  if (window.PortalHatgPanelMount) return;
 
   // Mounting the panel: loading the panel template (with its timeout and
   // retry), the first initialization that binds the template and reads
@@ -58,7 +56,7 @@
     async function init() {
       mountTemplates();
       try {
-        await window.PortalLineageProgram?.loadPrimitiveDefinitions?.();
+        await PortalLineageProgram?.loadPrimitiveDefinitions?.();
       } catch (error) {
         setSyncStatus("原语定义加载失败", "error");
         toast(window.PortalI18n.text`HATG 原语定义加载失败：${error.message || error}`, "error", 8000);
@@ -439,5 +437,5 @@
     };
   }
 
-  window.PortalHatgPanelMount = Object.freeze({ createMount, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMount, dependencies: DEPENDENCIES });
 })();

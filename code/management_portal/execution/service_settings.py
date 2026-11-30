@@ -6,6 +6,7 @@ into Lineage or change Provider transport lifecycles.
 from contextlib import contextmanager
 
 from management_common.portal.database import portal_database
+from management_portal.hatg.configuration_contracts import RETENTION_DAYS
 
 
 WORKFLOW_SETTING_FIELDS = {
@@ -15,12 +16,6 @@ WORKFLOW_SETTING_FIELDS = {
 SETTING_WORKFLOW_KEYS = {
     'model_request_timing_enabled': 'system:request-timing:enabled',
     'harness_recording_enabled': 'system:harness-recording:enabled',
-}
-# Retention periods in days: (minimum, maximum, default). Harness evidence must
-# cover the longest Harness evaluation window (a challenger runs up to 21 days;
-# the offline replay reads 14), so a shorter period would starve evaluations.
-RETENTION_DAYS = {
-    'harness_retention_days': (21, 365, 30),
 }
 
 

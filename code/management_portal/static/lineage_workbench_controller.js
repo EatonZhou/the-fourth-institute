@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchController ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchController) return;
 
   // The page state of its own namespace, or another controller's (HATG shares the Workbench's).
   function ownPageState(options) {
@@ -67,5 +67,5 @@
     });
   }
 
-  window.PortalLineageWorkbenchController = Object.freeze({ createController });
+  return Object.freeze({ createController });
 })();

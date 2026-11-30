@@ -1,14 +1,16 @@
-(() => {
-  'use strict';
+import { LineageTemplatesEditorActions } from "/static/lineage_templates_editor_actions.js";
+import { LineageTemplatesEditorDraft } from "/static/lineage_templates_editor_draft.js";
+import { LineageTemplatesEditorElements } from "/static/lineage_templates_editor_elements.js";
+import { LineageTemplatesEditorInspector } from "/static/lineage_templates_editor_inspector.js";
+import { LineageTemplatesEditorPages } from "/static/lineage_templates_editor_pages.js";
 
-  if (window.LineageTemplatesEditing) return;
-
+export const LineageTemplatesEditing = (() => {
   // Creating and editing templates: a new duty template, the
   // template editor, and a template saved from a selection on the canvas.
 
   const DEPENDENCIES = Object.freeze([
     'behaviorHtml', 'button', 'categories', 'clone', 'dialog', 'editorHost', 'esc', 'field', 'getContext', 'load', 'optionsHtml',
-    'readField', 'renderResidentSettings', 'request', 'residentRoles', 't', 'targetLabels', 'templatePart',
+    'readField', 'renderResidentSettings', 'request', 'residentRoles', 't', 'targetLabels',
     'templatePayload', 'templatesState', 'toast', 'onOpenWorkshop',
   ]);
   // Fields of mount's config, which a caller may leave out.
@@ -19,7 +21,7 @@
     if (missing.length) throw new Error(`LineageTemplatesEditing is missing: ${missing.join(', ')}`);
     const {
       behaviorHtml, button, categories, clone, dialog, esc, field, getContext, load, optionsHtml, readField,
-      renderResidentSettings, request, residentRoles, t, targetLabels, templatePart, templatePayload, templatesState,
+      renderResidentSettings, request, residentRoles, t, targetLabels, templatePayload, templatesState,
       toast, editorHost, onOpenWorkshop,
     } = dependencies;
 
@@ -28,7 +30,7 @@
       const metadata = templatesState.kinds.find(item => item.key === 'structure');
       return edit({kind: 'structure', category: 'structure', title: t('新职责模板'), description: '',
         targets: ['canvas'], parameters: [],
-        body: window.LineageTemplateWorkshopDraft.empty(),
+        body: editorHost.draftCodec.empty(),
         behavior: {steps: [], persistent: true}, editor: metadata?.editor || {fields: []}});
     }
 
@@ -100,26 +102,26 @@
 
       const {
         disposeCode, mountCode, readDraft, schedulePreview, snapshot, restoreInputs,
-      } = templatePart('LineageTemplatesEditorDraft').createEditorDraft({
+      } = LineageTemplatesEditorDraft.createEditorDraft({
         behaviorHtml, bodyPage, clone, draft, editorState, parametersPage, readField, request, status, t,
         templatePayload, view,
       });
       const {
         listLabels, renderBody, renderParameters, renderStructureLists, showStructure,
-      } = templatePart('LineageTemplatesEditorPages').createEditorPages({
+      } = LineageTemplatesEditorPages.createEditorPages({
         bodyPage, button, disposeCode, draft, editorState, esc, field, mountCode, optionsHtml, parametersPage,
         readDraft, renderInspector: (...args) => renderInspector(...args), schedulePreview, t,
       });
       const {
         changesHtml, elementFields, elementSettingsHtml, foundJson, graphTools, holdTokens, invokeWire, isWire,
         readElementSettings, recordUpdate,
-      } = templatePart('LineageTemplatesEditorElements').createEditorElements({ button, draft, esc, field, t });
-      const { renderInspector } = templatePart('LineageTemplatesEditorInspector').createEditorInspector({
+      } = LineageTemplatesEditorElements.createEditorElements({ button, draft, esc, field, t });
+      const { renderInspector } = LineageTemplatesEditorInspector.createEditorInspector({
         bodyPage, button, changesHtml, clone, draft, editorState, elementFields, elementSettingsHtml, esc, field,
         foundJson, graphTools, holdTokens, invokeWire, isWire, listLabels, readElementSettings, recordUpdate,
         renderResidentSettings, schedulePreview, t,
       });
-      templatePart('LineageTemplatesEditorActions').createEditorActions({
+      LineageTemplatesEditorActions.createEditorActions({
         bodyPage, draft, edit, editorState, load, readDraft, renderBody, renderInspector, renderParameters,
         renderStructureLists, request, schedulePreview, showStructure, t, toast, view,
       });
@@ -167,5 +169,5 @@
     };
   }
 
-  window.LineageTemplatesEditing = Object.freeze({ createEditing, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditing, dependencies: DEPENDENCIES });
 })();

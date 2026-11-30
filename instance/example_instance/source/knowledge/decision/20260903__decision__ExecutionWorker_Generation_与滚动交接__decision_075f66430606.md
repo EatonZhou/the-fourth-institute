@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 31
+  number: 32
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:47:45Z"
+  updated_at: "2026-11-30T04:31:27Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -20,10 +20,10 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker_manager.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/worker.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_worker_manager.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_worker_handover.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_execution_worker_manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_worker_handover.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/provider_catalog.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/catalog.py
   related:
   - decision_25eb93d803a4
   - decision_850e6248d680
@@ -65,7 +65,7 @@ Scheduler 保存队列、Worker 状态、领取资格、租约、恢复点和取
 - **每项执行单独释放。** 一项执行的跟随和相关控制调用都返回后，旧 Worker 立即释放它的资格，新 Worker 马上可以领取，不等其他执行，也不等整个旧进程退出。
 - **交接不改变业务看到的任何东西。** 交接沿用原来的 `execution_id`、请求、会话、路由、会话地址和业务消息，执行始终处于非终态。Chat 不会因为这次计划交接出现失败消息，Resident 也不会因此另外生成一条 `continue` 输入。
 - **用户停止优先于交接。** 真实故障、失去领取资格和缺少安全恢复证据，各自保留原来的错误或阻塞处理。
-- **激活中的 Worker 意外退出时，WorkerManager 重新启动一个。** 启动失败按指数退避重试：首次 5 秒，每次翻倍，最长 300 秒，带 20% 抖动（`PORTAL_EXECUTION_WORKER_RETRY_*`）；同样的错误 300 秒内只记一次。Worker 的 systemd 单元为 `Restart=on-failure`、`RestartSec=3`（单元文本由 `scripts/tfi_release_platform_linux.py` 生成）。
+- **激活中的 Worker 意外退出时，WorkerManager 重新启动一个。** 启动失败按指数退避重试：首次 5 秒，每次翻倍，最长 300 秒，带 20% 抖动（`PORTAL_EXECUTION_WORKER_RETRY_*`）；同样的错误 300 秒内只记一次。Worker 的 systemd 单元为 `Restart=on-failure`、`RestartSec=3`（单元文本由 `management_common/tfi_release_platform_linux.py` 生成）。
 - **交接保证领取权归属清楚。** Provider 的外部动作能否恰好执行一次，取决于原生协议和恢复点；交接不保证零延迟，也不保证所有 Provider 都能无损续接。
 
 ## 一次计划内滚动交接

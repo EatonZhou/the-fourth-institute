@@ -4,34 +4,33 @@ type: decision
 project: AI员工
 created_at: '2026-08-19'
 version:
-  number: 26
+  number: 27
   created_at: "2026-08-19"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-18T03:01:00Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/definition.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_portal_session.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_access_policy.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_two_factor.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_portal_session.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/access_policy.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_two_factor.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/access.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/__init__.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave5.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_portal_access_control.py
   related:
   - decision_5bc3fdfc7eec
   - decision_c953eab654cd
@@ -76,3 +75,7 @@ Portal 对象不保存所有者（owner）列表。Lineage、Resident、Workbenc
 - Chatroom 以 members、created_by、@/called 为事实，这些事实同时是模板中聊天室成员规则的输入。
 - Workspace 保留规范路径、稳定 ID、自有关系、Binding 和生命周期。
 - 个人 AMA 的所有者仍是业务事实。开启权限系统时，私有性由方案的 P/R 树放置表达，默认规则见 decision_600ae27b0538 第 2、3 节；关闭时由权限端口保留所有者边界，见 decision_b820faf42218 §3.1、§5.5。管理员分类本身不覆盖默认方案的个人空间。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave5.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgGraphNodes) return;
-
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+export const PortalHatgGraphNodes = (() => {
   // What a node is and shows: its kind, runtime status, card content and
   // context heat, its position, and its measured size, which the parts read as
   // half extents in world units.
@@ -40,7 +37,7 @@
       return String(options.statusForNode?.(node) || node?.status || "idle");
     }
 
-    const primitiveNodeKind = node => isWorkspaceNode(node) ? node.kind : window.PortalLineageProgram?.primitiveKind(node) || "agent";
+    const primitiveNodeKind = node => isWorkspaceNode(node) ? node.kind : PortalLineageProgram?.primitiveKind(node) || "agent";
     const nodeContent = node => isWorkspaceNode(node) ? workspaceNodeContent(node) : String(options.nodeContent?.(node, nodeStatus(node)) || "");
 
     function nodeHasQuickFork(node) {
@@ -132,5 +129,5 @@
     };
   }
 
-  window.PortalHatgGraphNodes = Object.freeze({ createNodes, dependencies: DEPENDENCIES });
+  return Object.freeze({ createNodes, dependencies: DEPENDENCIES });
 })();

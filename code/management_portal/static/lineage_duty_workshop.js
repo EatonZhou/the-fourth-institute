@@ -1,5 +1,15 @@
-(() => {
-  'use strict';
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+import { default as PortalLineagePrimitiveInspector } from "/static/lineage_primitive_inspector.mjs";
+import { default as PortalLineageInvocationInspector } from "/static/lineage_invocation_inspector.mjs";
+import { default as PortalTemplateStore } from "/static/template_store.mjs";
+import { LineageDutyWorkshopModel } from "/static/lineage_duty_workshop_model.js";
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
+import { LineageTemplateWorkshopDraft } from "/static/lineage_template_workshop_draft.js";
+import { LineageTemplates } from "/static/lineage_templates.js";
+import { LineageTemplatesEditorElements } from "/static/lineage_templates_editor_elements.js";
+import { TemplateWorkshopSurface } from "/static/template_workshop_surface.js";
+
+export const LineageDutyWorkshop = (() => {
   const t = value => window.PortalI18n.t(value);
   const esc = value => window.PortalUIPrimitives.escapeHtml(String(value ?? ''));
   function mount({root,lineageId,functionBlockId,execute = (name,args,options) => window.PortalInstructionClient.execute(name,args,options),onSaved = () => {},onOpenWorkshop = () => {},onSwitchTemplate = onOpenWorkshop}) {
@@ -9,9 +19,9 @@
     const sessionId = crypto.randomUUID();
     let model, graph, fields, tools, busy = false, generation = 0, selected = '', disposed = false, disposeInspector = null;
     const abort = new AbortController();
-    const surface = window.TemplateWorkshopSurface.mount({root});
+    const surface = TemplateWorkshopSurface.mount({root});
     let restoring = false;
-    const history = window.LineageTemplateWorkshopDraft.history(updateHistory);
+    const history = LineageTemplateWorkshopDraft.history(updateHistory);
     function updateHistory(state) {root.querySelectorAll('[data-workshop-history]').forEach(button=>{button.disabled=!state[button.dataset.workshopHistory] || busy;});}
     const snapshot = () => ({content:JSON.parse(JSON.stringify(model.draft)),...(editor.querySelector('[data-duty-config]:invalid') ? {invalidConfig:editor.querySelector('[data-duty-config]').value,selected} : {})});
     const dirty = () => !!model && (model.dirty() || !!editor.querySelector(':invalid'));
@@ -60,13 +70,13 @@
           error.hidden = true; graph.render(); notify();
         } catch (err) { report(err); }
       };
-      const elementFields = window.PortalLineageElementFields;
-      if (row.kind === 'event_source') window.PortalLineagePrimitiveInspector.bindInspector(settings,{onChange:applySettings,onTypeChange:() => { applySettings(); inspect(key); }});
+      const elementFields = PortalLineageElementFields;
+      if (row.kind === 'event_source') PortalLineagePrimitiveInspector.bindInspector(settings,{onChange:applySettings,onTypeChange:() => { applySettings(); inspect(key); }});
       if (row.kind === 'effect') elementFields.bindEffectFields(settings,{notify:applySettings});
       if (elementFields.isOperatorKind(row.kind)) elementFields.bindOperatorFields(settings,false,{onChange:applySettings});
       if (row.kind === 'route') {
         elementFields.syncDeliveryFields(settings);
-        const binding = window.PortalLineageInvocationInspector.bindMappingEditor(settings,{onChange:applySettings});
+        const binding = PortalLineageInvocationInspector.bindMappingEditor(settings,{onChange:applySettings});
         disposeInspector = () => binding?.destroy?.();
       }
       settings.addEventListener('change',applySettings);
@@ -98,14 +108,14 @@
           <label>${esc(t('记忆层'))}<select data-duty-meta="memory_level">${['session','turn','trigger','on_demand'].map(value => `<option ${value === meta.memory_level ? 'selected' : ''}>${value}</option>`).join('')}</select></label>` : ''}
           <p>${esc(t('此处只编辑当前职责。Resident 的其他记忆与职责保持独立。'))}</p></details>
         <div class="dutyWorkshopContent"><div data-duty-graph></div><aside class="portalHatgOverlayComponent" data-duty-inspector hidden></aside></div></main>`;
-      fields = window.LineageTemplatesEditorElements.createEditorElements({draft:model.draft,esc,t,button:() => '',field:() => ''});
-      graph = window.LineageTemplateGraph.mount({root:editor.querySelector('[data-duty-graph]'),body:() => model.draft.body,workshop:true,
+      fields = LineageTemplatesEditorElements.createEditorElements({draft:model.draft,esc,t,button:() => '',field:() => ''});
+      graph = LineageTemplateGraph.mount({root:editor.querySelector('[data-duty-graph]'),body:() => model.draft.body,workshop:true,
         isReadonly:key => model.draft.body.match.some(row => row.key === key),onBeforeChange:protect,onChange:notify,onSelect:inspect});
       editor.querySelectorAll('[data-duty-meta]').forEach(control => control.addEventListener('input',() => {model.draft.meta[control.dataset.dutyMeta] = control.value; notify(control.dataset.dutyMeta);}));
       editor.onsubmit = event => event.preventDefault();
       const palette = element('workshopTools');
-      const items = window.LineageTemplateGraph.authoringItems().filter(item => item.toolbox_group === 'primitives');
-      tools = window.LineageTemplateGraph.mountTools({root:palette,items,primitiveDrag:true,onInsert:id => graph.addComponent(items.find(item => item.template_id === id).body.components[0].kind)});
+      const items = LineageTemplateGraph.authoringItems().filter(item => item.toolbox_group === 'primitives');
+      tools = LineageTemplateGraph.mountTools({root:palette,items,primitiveDrag:true,onInsert:id => graph.addComponent(items.find(item => item.template_id === id).body.components[0].kind)});
       const reference = document.createElement('label');
       reference.className = 'workshopToolGroup';
       reference.innerHTML = `<span>${esc(t('引用已有对象'))}</span><select data-duty-reference aria-label="${esc(t('引用已有对象'))}"><option value="">${esc(t('选择对象'))}</option>${[...model.all.values()].filter(item => !model.owned.has(item.id)).map(item => `<option value="${esc(item.id)}">${esc(item.title || item.id)}</option>`).join('')}</select>`;
@@ -116,7 +126,7 @@
     async function load(keepHistory = false) {
       const {lineage} = await execute('GetLineage',{lineage_id:lineageId});
       if (disposed) return;
-      model = window.LineageDutyWorkshopModel.create(lineage,functionBlockId);
+      model = LineageDutyWorkshopModel.create(lineage,functionBlockId);
       if(keepHistory)history.saved(snapshot());else history.reset(snapshot());
       generation++; draw(); await templates.load();
     }
@@ -144,14 +154,14 @@
         Object.assign(model.draft.body,candidate.body); model.draft.meta = candidate.meta; draw(); notify();
       });
     }
-    const templates = window.LineageTemplates.mount({shelf:element('workshopShelf'),canvas:element('workshopCanvas'),
+    const templates = LineageTemplates.mount({shelf:element('workshopShelf'),canvas:element('workshopCanvas'),
       request:execute,getContext:() => ({lineage_id:lineageId}),iconOnly:true,collapsible:true,
       toast:message => report(new Error(message)),onSelectTemplate:template_id => onSwitchTemplate({lineage_id:lineageId,template_id}),
       acceptTemplate:() => false,resolveTarget:() => ({kind:'canvas'})});
     root.addEventListener('click',event => {
       const action=event.target.closest('[data-workshop-history]')?.dataset.workshopHistory;
       if(action&&!busy){const value=history[action]();if(value){restoring=true;try{model.restore(value.content);draw();if(value.invalidConfig!==undefined){inspect(value.selected);const control=editor.querySelector('[data-duty-config]');control.value=value.invalidConfig;control.setCustomValidity(t('配置必须是 JSON 对象'));}}finally{restoring=false;}notify();}}
-      if (event.target.closest('[data-workshop-store]')) void window.PortalTemplateStore.open({request:execute,onOpenWorkshop}).catch(report);
+      if (event.target.closest('[data-workshop-store]')) void PortalTemplateStore.open({request:execute,onOpenWorkshop}).catch(report);
       if (event.target.closest('[data-duty-save]')) void save().catch(() => {});
       if (event.target.closest('[data-duty-reload]')) void run(async () => {
         if (!dirty() || await window.PortalUI.confirm({title:t('重新载入职责？'),message:t('将丢弃当前草稿'),confirmLabel:t('重新载入')})) await load();
@@ -173,5 +183,5 @@
       destroy() {disposed=true;surface.destroy();abort.abort();templates.destroy();tools?.destroy();disposeInspector?.();graph?.destroy();editor.replaceChildren();},
     };
   }
-  window.LineageDutyWorkshop = Object.freeze({mount});
+  return Object.freeze({mount});
 })();

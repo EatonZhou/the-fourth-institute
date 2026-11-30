@@ -8,7 +8,7 @@ Portal role rule 是统一 `tfi-agent-rule` Skill 的按需分支，放在：
 ${code_root}/core_skills/tfi-agent-rule/portal-<role>.md
 ```
 
-当前物化器 `management_portal.agent_skill_context.PORTAL_ROLE_FILES` 注册的角色文件为：
+当前物化器 `management_portal.execution.prompt.agent_skill_context.PORTAL_ROLE_FILES` 注册的角色文件为：
 
 - `${code_root}/core_skills/tfi-agent-rule/portal-development.md`
 - `${code_root}/core_skills/tfi-agent-rule/portal-resident.md`

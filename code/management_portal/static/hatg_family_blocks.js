@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgFamilyBlocks) return;
-
+export const PortalHatgFamilyBlocks = (() => {
   // Function Blocks and Families on the HATG canvas: which objects a block or
   // Family contains, what a folded block or Family facade stands in for, each
   // viewer's open/closed preference, and the Family views and tones.
@@ -537,7 +533,7 @@
     });
   }
 
-  window.PortalHatgFamilyBlocks = Object.freeze({
+  return Object.freeze({
     createFamilyBlocks, dependencies: DEPENDENCIES, familyRoles, edgesThroughFoldedFamilies,
     familyTone,
   });

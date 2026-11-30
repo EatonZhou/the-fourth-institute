@@ -130,7 +130,7 @@ class LineageResidentSource:
 
     @staticmethod
     def _summary_writer() -> str:
-        from management_portal.application_targets import summary_resident, ApplicationUnconfigured
+        from management_portal.tools.application_targets import summary_resident, ApplicationUnconfigured
 
         try:
             return summary_resident()
@@ -139,7 +139,7 @@ class LineageResidentSource:
 
     @staticmethod
     def _business_ref(resident_id: str, message_id: str) -> str:
-        from management_portal.society_service import resident_conversation_stream
+        from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 
         return resident_conversation_stream.get_repository().message_business_ref(resident_id, message_id)
 

@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuRuntime ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuRuntime) return;
+
 
   // Resident runtime settings and separately owned reporting policy.
 
@@ -493,5 +494,5 @@
     };
   }
 
-  window.PortalResidentMenuRuntime = Object.freeze({ createRuntime, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRuntime, dependencies: DEPENDENCIES });
 })();

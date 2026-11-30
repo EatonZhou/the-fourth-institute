@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuFamily ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuFamily) return;
+
 
   // A Family facade's settings: automatic migration and its account
   // priority, the members' status, adding members, and Unfamilize or
@@ -162,5 +163,5 @@
     };
   }
 
-  window.PortalResidentMenuFamily = Object.freeze({ createFamily, dependencies: DEPENDENCIES });
+  return Object.freeze({ createFamily, dependencies: DEPENDENCIES });
 })();

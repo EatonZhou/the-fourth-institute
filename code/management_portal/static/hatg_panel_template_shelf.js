@@ -1,8 +1,6 @@
-(() => {
-  "use strict";
+import { LineageTemplates } from "/static/lineage_templates.js";
 
-  if (window.PortalHatgPanelTemplateShelf) return;
-
+export const PortalHatgPanelTemplateShelf = (() => {
   // The Lineage template shelf: mounting LineageTemplates on the canvas
   // and resolving where on the canvas a template is applied.
 
@@ -35,7 +33,7 @@
     // Templates own their shelf, editor, drag handling and application forms.
     function mountTemplates() {
       panelHost.templateController?.destroy();
-      panelHost.templateController = window.LineageTemplates.mount({
+      panelHost.templateController = LineageTemplates.mount({
         shelf: $id("templateShelf"),
         canvas: $id("hatgCanvas"),
         getContext: () => ({ lineage_id: state.lineage?.lineage_id || "", leader_resident_id: state.lineage?.leader_resident_id, residents: state.lineage?.nodes || [] }),
@@ -67,5 +65,5 @@
     };
   }
 
-  window.PortalHatgPanelTemplateShelf = Object.freeze({ createTemplateShelf, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTemplateShelf, dependencies: DEPENDENCIES });
 })();

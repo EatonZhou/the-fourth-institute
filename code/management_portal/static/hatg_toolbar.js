@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgToolbar) return;
-
+export const PortalHatgToolbar = (() => {
   // What the HATG header and toolbar show for the shown Lineage: the sync status,
   // the Lineage's entry in the Lineage list, its title and ID, and which actions
   // are available and visible in the current view and selection; and the canvas
@@ -280,7 +276,7 @@
     };
   }
 
-  window.PortalHatgToolbar = Object.freeze({
+  return Object.freeze({
     createToolbar, dependencies: DEPENDENCIES, observeNavigationHeight,
   });
 })();

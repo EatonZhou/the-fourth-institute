@@ -1,4 +1,6 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  if (window.PortalDocumentStatistics) return window.PortalDocumentStatistics;
   "use strict";
 
   function characterCount(text) {
@@ -18,4 +20,5 @@
   }
 
   window.PortalDocumentStatistics = Object.freeze({ characterCount, wordCount });
+  return window.PortalDocumentStatistics;
 })();

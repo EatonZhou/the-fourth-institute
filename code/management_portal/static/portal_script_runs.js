@@ -1,4 +1,5 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalScriptRuns ??= (function (global) {
   "use strict";
 
   const esc = global.PortalUIPrimitives.escapeHtml;
@@ -180,5 +181,5 @@
     return {destroy};
   }
 
-  global.PortalScriptRuns = Object.freeze({mount, statusText, effectCalls});
+  return Object.freeze({mount, statusText, effectCalls});
 })(window);

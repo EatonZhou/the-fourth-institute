@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgLeader) return;
-
+export const PortalHatgLeader = (() => {
   // The Lineage Leader request: which Resident leads, what changed in the graph
   // since the Leader last reviewed it, and sending the Leader its review.
   const DEPENDENCIES = Object.freeze([
@@ -123,7 +119,7 @@
     });
   }
 
-  window.PortalHatgLeader = Object.freeze({
+  return Object.freeze({
     createLeader, dependencies: DEPENDENCIES,
   });
 })();

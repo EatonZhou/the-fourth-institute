@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from .release_dependencies import STARTUP_PROFILES
 
 GENERATED_CODE_DIRECTORIES = frozenset({"node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
-DEPENDENCY_MANIFESTS = ('package.json', 'management_portal/test_framework/tau_runtime/package.json',
+DEPENDENCY_MANIFESTS = ('package.json', 'management_portal/features/test_framework/tau_runtime/package.json',
                         'management_portal/dsh_runtime/package.json')
 
 
@@ -91,7 +91,7 @@ def runtime_python(code: Path) -> Path:
 
 
 def native_directory(code: Path, package: str, host=None) -> Path:
-    from .distribution_targets import identify_host
+    from .distribution.targets import identify_host
     host = host or identify_host()
     catalog = json.loads((code / "config/release-native-dependencies.json").read_text(encoding='utf-8'))
     entry = catalog["packages"][host["platform"] + "/" + host["architecture"]][package]

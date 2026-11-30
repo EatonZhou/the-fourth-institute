@@ -12,7 +12,7 @@ from management_common.instance.locations import located_path, stored_location
 from management_common.location_records import transform
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_portal.resources.workspace_store import get_workspace_store
+from management_portal.resources.workspace.store import get_workspace_store
 
 
 def location_tables():
@@ -131,7 +131,7 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
 
 def relocate_references(connection, source, target, *, workspace_ids=()):
     """Discover affected edges under the move reservation, then lock just those edges."""
-    from management_portal.directory_move_owner import relocated
+    from management_portal.resources.directory_move_owner import relocated
     def mapped(value):
         return relocated(value, source, target)
 

@@ -1,164 +1,65 @@
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalWorkbench = window.PortalWorkbench;
+
+window.PortalHatgLoader ??= (function () {
   "use strict";
 
-  if (window.PortalHatgLoader) return;
 
-  // JSON array consumed by the HTTP document versioner from this exact loader.
-  const ASSETS = [
-    "/static/vendor/d3/d3.v7.9.0.min.js",
-    "/static/portal_resident_avatar.css",
-    "/static/lineage_program.js",
-    "/static/lineage_primitive_inspector.js",
-    "/static/lineage_invocation_inspector.js",
-    "/static/lineage_element_fields.js",
-    "/static/projection_libraries/portal-graph/1.0.0/geometry.js",
-    "/static/lineage_graph_layout.js",
-    "/static/lineage_graph_viewport.js",
-    "/static/lineage_graph_nodes.js",
-    "/static/lineage_graph_element_index.js",
-    "/static/lineage_graph_ports.js",
-    "/static/lineage_graph_hover.js",
-    "/static/lineage_graph_edge_routes.js",
-    "/static/lineage_graph_edges.js",
-    "/static/lineage_graph_minimap.js",
-    "/static/lineage_graph_function_blocks.js",
-    "/static/lineage_graph_camera.js",
-    "/static/lineage_graph_selection.js",
-    "/static/lineage_graph_wiring.js",
-    "/static/lineage_graph_quick_fork.js",
-    "/static/lineage_graph_drag.js",
-    "/static/lineage_graph_cards.js",
-    "/static/lineage_graph_canvas_events.js",
-    "/static/lineage_graph_render.js",
-    "/static/lineage_graph.js",
-    "/static/hatg_panel_features.js",
-    "/static/hatg_panel_state.js",
-    "/static/hatg_workspace_projection.js",
-    "/static/portal_resident_avatar.js",
-    "/static/portal_script_runs.js",
-    "/static/lineage_template_graph.js",
-    "/static/portal_resident_menu_memory.js",
-    "/static/portal_resident_menu.css",
-    "/static/portal_detail_surface.js",
-    "/static/lineage_template_resident_menu.js",
-    "/static/lineage_templates_dialogs.js",
-    "/static/lineage_templates_shelf.js",
-    "/static/template_store.css",
-    "/static/template_store.js",
-    "/static/lineage_templates_resident_settings.js",
-    "/static/lineage_templates_application.js",
-    "/static/lineage_templates_editing.js",
-    "/static/lineage_templates_editor_draft.js",
-    "/static/lineage_templates_editor_pages.js",
-    "/static/lineage_templates_editor_elements.js",
-    "/static/lineage_templates_editor_inspector.js",
-    "/static/lineage_templates_editor_actions.js",
-    "/static/lineage_templates.js",
-    "/static/hatg_graph_model.js",
-    "/static/hatg_lineage_state.js",
-    "/static/hatg_program_edits.js",
-    "/static/hatg_family_blocks.js",
-    "/static/hatg_node_status.js",
-    "/static/hatg_canvas_selection.js",
-    "/static/hatg_function_block_menu.js",
-    "/static/hatg_program_inspector_references.js",
-    "/static/hatg_program_inspector_primitive_fields.js",
-    "/static/hatg_program_inspector_delivery.js",
-    "/static/hatg_program_inspector_observation.js",
-    "/static/hatg_program_inspector_manual_events.js",
-    "/static/hatg_program_inspector_saving.js",
-    "/static/hatg_program_inspector_render.js",
-    "/static/hatg_program_inspector.js",
-    "/static/hatg_relations.js",
-    "/static/hatg_layout.js",
-    "/static/hatg_toolbar.js",
-    "/static/hatg_graph_projection.js",
-    "/static/hatg_graph_view.js",
-    "/static/hatg_resident_runtime.js",
-    "/static/hatg_workspace_results.js",
-    "/static/hatg_resident_dialogs.js",
-    "/static/hatg_lineage_dialogs.js",
-    "/static/hatg_seeds.js",
-    "/static/hatg_leader.js",
-    "/static/hatg_graph_search.js",
-    "/static/hatg_panel_lineage_loading.js",
-    "/static/hatg_panel_template_shelf.js",
-    "/static/hatg_panel_bindings.js",
-    "/static/hatg_panel_mount.js",
-    "/static/hatg_panel.js"
-  ];
-  const [D3_ASSET, AVATAR_STYLES] = ASSETS;
+  const preparedModules = new Map();
   let assetsPromise = null;
 
-  function d3IsReady() {
-    return !!(window.d3?.zoom && window.d3?.drag && window.d3?.select);
-  }
-
-  async function loadD3() {
-    if (d3IsReady()) return Promise.resolve();
-
-    const url = window.PortalUIPrimitives.staticAssetUrl(D3_ASSET);
-    const response = await fetch(url, { credentials: "same-origin" });
-    if (!response.ok) {
-      throw new Error(`无法加载 ${D3_ASSET}（HTTP ${response.status}）`);
-    }
-    const source = await response.text();
-    const script = document.createElement("script");
-    const sourceUrl = new URL(url, location.href).href;
-    // D3 ships as UMD. Lexically hiding AMD/CommonJS keeps Monaco's loader
-    // untouched while making this dependency deterministic for HATG.
-    script.textContent = `(function (define, module, exports) {\n${source}\n}).call(window);\n//# sourceURL=${sourceUrl}`;
-    document.head.append(script);
-    script.remove();
-    if (!d3IsReady()) throw new Error("D3 global is incomplete");
-  }
-
-  async function loadAsset(src) {
-    if (src === D3_ASSET) return loadD3();
+  async function retry(operation) {
     try {
-      return await window.PortalUIPrimitives.loadAsset(src);
+      return await operation();
     } catch {
-      // A failed download is removed by the asset owner. Retry that asset
-      // once in the same ordered pipeline, without replaying dependencies or
-      // leaving a transient network failure cached for this HATG open.
       await new Promise(resolve => window.setTimeout(resolve, 250));
-      return window.PortalUIPrimitives.loadAsset(src);
+      return operation();
     }
   }
 
-  // The assets must execute in order, but they need not download in order: a
-  // cold HATG fetched about 1.1 MB in ten serial round trips before it could
-  // mount. Preloading lets the browser fetch them all while D3 is evaluated.
-  function preloadAssets() {
-    const paths = new Set([...document.querySelectorAll("script[src], link[rel=stylesheet][href]")]
-      .map(tag => new URL(tag.src || tag.href).pathname));
-    const preloaded = new Set([...document.querySelectorAll("link[rel=preload]")].map(link => link.href));
-    for (const src of ASSETS) {
-      if (src === D3_ASSET || paths.has(src)) continue;
-      const href = new URL(window.PortalUIPrimitives.staticAssetUrl(src), location.href).href;
-      if (preloaded.has(href)) continue;
-      const link = document.createElement("link");
-      link.rel = "preload";
-      link.as = src.endsWith(".css") ? "style" : "script";
-      link.href = href;
-      document.head.append(link);
-      preloaded.add(href);
+  function loadLegacy(src) {
+    return retry(() => window.PortalUIPrimitives.loadAsset(src));
+  }
+
+  function prepareModule(path) {
+    if (!preparedModules.has(path)) {
+      const url = window.PortalUIPrimitives.staticAssetUrl(path);
+      const prepared = retry(async () => {
+        const response = await fetch(url, { credentials: "same-origin" });
+        if (!response.ok) throw new Error(`无法加载 ${path}（HTTP ${response.status}）`);
+        await response.arrayBuffer();
+      }).catch(error => {
+        preparedModules.delete(path);
+        throw new Error(`无法加载 ${path}`, { cause: error });
+      });
+      preparedModules.set(path, prepared);
     }
+    return preparedModules.get(path);
+  }
+
+  async function loadModule(entry) {
+    const declaration = document.getElementById("portalLazyModuleGraphs");
+    const files = declaration ? JSON.parse(declaration.textContent)[entry] : null;
+    // Resolve network failures before import(). Browsers retain failed module
+    // imports for the life of the document, including failures in descendants.
+    if (files) await Promise.all(files.map(prepareModule));
+    return import(entry);
   }
 
   function loadAssets() {
     if (!assetsPromise) {
-      preloadAssets();
-      void window.PortalUIPrimitives.loadAsset(AVATAR_STYLES).catch(() => {});
-      assetsPromise = ASSETS.filter(src => src !== AVATAR_STYLES).reduce(
-        (pending, src) => pending.then(() => loadAsset(src)),
-        Promise.resolve(),
-      ).then(() => {
-        if (typeof window.PortalHatgPanel?.mountHatgPanel !== "function") {
-          throw new Error("HATG 面板模块没有完成注册");
-        }
-        return window.PortalHatgPanel;
-      }).catch(error => {
+      assetsPromise = (async () => {
+        const { loadGraphVendor } = await import("/static/portal_graph_vendor.mjs");
+        await retry(() => loadGraphVendor(window.PortalUIPrimitives.staticAssetUrl));
+        await Promise.all([
+          loadLegacy("/static/portal_resident_avatar.css"),
+          loadLegacy("/static/portal_resident_menu.css"),
+          loadLegacy("/static/template_store.css"),
+        ]);
+        const { PortalHatgPanel } = await loadModule("/static/hatg_panel.js");
+        return PortalHatgPanel;
+      })().catch(error => {
         assetsPromise = null;
         throw error;
       });
@@ -487,11 +388,13 @@
     persistence: { schemaVersion: 1 },
     create,
   };
-  window.PortalHatgLoader = Object.freeze({ load: loadAssets, panelPackage });
-  if (window.PortalWorkbench) {
-    if (typeof window.PortalWorkbench.registerPanelPackage !== "function") {
+  const loader = Object.freeze({ load: loadAssets, loadModule, loadLegacy, panelPackage });
+  if (PortalWorkbench) {
+    if (typeof PortalWorkbench.registerPanelPackage !== "function") {
       throw new Error("PortalHatgLoader requires the PortalWorkbench Panel Package registry.");
     }
-    window.PortalWorkbench.registerPanelPackage(panelPackage);
+    PortalWorkbench.registerPanelPackage(panelPackage);
   }
+  return loader;
+})();
 })();

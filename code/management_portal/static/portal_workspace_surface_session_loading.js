@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSessionLoading ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSessionLoading) return;
 
   // What a document session shows: presenting a payload, showing a
   // status, and opening a request (after the discard guard) whose result
@@ -131,5 +130,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSessionLoading = Object.freeze({ createSessionLoading, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSessionLoading, dependencies: DEPENDENCIES });
 })();

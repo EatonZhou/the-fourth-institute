@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchEditorOpening ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchEditorOpening) return;
 
   // Opening resources in editor Panels through the editor open service:
   // reusing an open editor or creating one for the resource.
@@ -124,5 +123,5 @@
     };
   }
 
-  global.PortalWorkbenchEditorOpening = Object.freeze({ createEditorOpening, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorOpening, dependencies: DEPENDENCIES });
 })(window);

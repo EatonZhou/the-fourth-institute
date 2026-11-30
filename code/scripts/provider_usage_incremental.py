@@ -48,9 +48,9 @@ class IncrementalCache:
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,stamp TEXT,payload TEXT);''')
         segments.initialize(self.db)
         self.db.commit()
-        import management_portal.execution.provider_turn_usage as turn
-        import management_portal.execution.scheduler_usage as usage
-        import management_portal.codex_app_server_client as codex
+        import management_portal.execution.providers.turn_usage as turn
+        import management_portal.execution.scheduler.usage as usage
+        import management_portal.execution.providers.codex_app_server_client as codex
         # The cache codec owns storage, not parsing. Its changes must not force
         # native history to be reparsed; parser semantics alone own this stamp.
         files = [Path(__file__).with_name('provider_usage_native.py'),

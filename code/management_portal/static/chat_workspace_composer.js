@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceComposer) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceComposer ??= (() => {
   // The message input: its text with the attachment and reference tokens inside
   // it, caret and selection, IME composition, paste and drop, the attachment tray,
   // the slash command and @mention menus, and the content parts a sent input becomes.
@@ -1114,7 +1113,7 @@
     });
   }
 
-  window.PortalChatWorkspaceComposer = Object.freeze({
+  return Object.freeze({
     createComposer, dependencies: DEPENDENCIES, COMPOSER_DRAFT_ATTACHMENT_RE,
     normalizeComposerAttachment, normalizeComposerAttachments,
     createConversationSelectionReference, mediaOnlyCaption, composerPreviewReference,

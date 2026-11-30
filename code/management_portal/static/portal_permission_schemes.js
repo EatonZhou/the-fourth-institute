@@ -1,4 +1,22 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalPermissionSchemesLookups = window.PortalPermissionSchemesLookups;
+  const PortalPermissionSchemesLoading = window.PortalPermissionSchemesLoading;
+  const PortalPermissionSchemesCompile = window.PortalPermissionSchemesCompile;
+  const PortalPermissionSchemesEdits = window.PortalPermissionSchemesEdits;
+  const PortalPermissionSchemesDrag = window.PortalPermissionSchemesDrag;
+  const PortalPermissionSchemesMergeNotes = window.PortalPermissionSchemesMergeNotes;
+  const PortalPermissionSchemesReview = window.PortalPermissionSchemesReview;
+  const PortalPermissionSchemesTrees = window.PortalPermissionSchemesTrees;
+  const PortalPermissionSchemesEntries = window.PortalPermissionSchemesEntries;
+  const PortalPermissionSchemesInstructions = window.PortalPermissionSchemesInstructions;
+  const PortalPermissionSchemesInstance = window.PortalPermissionSchemesInstance;
+  const PortalPermissionSchemesCheck = window.PortalPermissionSchemesCheck;
+  const PortalPermissionSchemesRender = window.PortalPermissionSchemesRender;
+  const PortalPermissionSchemesEditorEvents = window.PortalPermissionSchemesEditorEvents;
+  const PortalPermissionSchemesActions = window.PortalPermissionSchemesActions;
+
+window.PortalPermissionSchemes ??= (() => {
   "use strict";
   // The "权限方案" page of Portal Management (decision_b820faf42218 §5,
   // decision_600ae27b0538). A permission scheme is its rules and its instance.
@@ -398,11 +416,7 @@
   // (the drag, instance and editor listeners are added in it) and returns the
   // page's controller; a part that calls a function of a part created after it
   // gets an arrow forwarding the call.
-  function schemesPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
+
 
   function mount({container, onSystemChange}) {
     const state = {
@@ -444,73 +458,73 @@
     const {
       activeLabel, dirty, editable, elementMap, elementsOf, enabled, instructionInfo, instructionNames, isFixed, may,
       principalLabel, relationTitle, setNotice, unmappedNames, unmappedText,
-    } = schemesPart("PortalPermissionSchemesLookups").createLookups({ state, t, tx, unmappedCallers });
+    } = PortalPermissionSchemesLookups.createLookups({ state, t, tx, unmappedCallers });
     const {
       busy, confirmDiscard, load, open, refreshSystem,
-    } = schemesPart("PortalPermissionSchemesLoading").createLoading({
+    } = PortalPermissionSchemesLoading.createLoading({
       clone, dirty, freshInstanceState, mountState, nodeTitles, onSystemChange, render: (...args) => render(...args),
       run, scheduleCompile: (...args) => scheduleCompile(...args), setNotice, state, t, tx,
     });
     const {
       DIFF_LIMIT, changed, checkRules, previewDiff, scheduleCompile,
-    } = schemesPart("PortalPermissionSchemesCompile").createCompile({
+    } = PortalPermissionSchemesCompile.createCompile({
       clone, dirty, may, mountState, render: (...args) => render(...args),
       renderStatus: (...args) => renderStatus(...args), run, state,
     });
     const {
       addNode, classify, fitRelation, moveNode, placeInstruction, removeNode, switchEntryKind,
-    } = schemesPart("PortalPermissionSchemesEdits").createEdits({
+    } = PortalPermissionSchemesEdits.createEdits({
       canHang, changed, elementMap, elementsOf, freeClassification, freeNode, freshNodeId, indexTree, instructionInfo,
       isFixed, isRelationRule, nodeReferences, relationApplies, render: (...args) => render(...args), setNotice,
       settlePlacement, state, t, tx, typesOf,
     });
-    const { parse } = schemesPart("PortalPermissionSchemesDrag").createDrag({
+    const { parse } = PortalPermissionSchemesDrag.createDrag({
       addNode, canHang, changed, editable, fitRelation, indexTree, isRelationRule, moveNode, placeInstruction, root,
       state, typesOf,
     });
     const {
       automatic, deletedAgainHtml, lastMergeHtml, mergeHtml, missingText, releaseNoteHtml, side, sourceNoteHtml,
       unrestoredHtml,
-    } = schemesPart("PortalPermissionSchemesMergeNotes").createMergeNotes({
+    } = PortalPermissionSchemesMergeNotes.createMergeNotes({
       TREE_TITLES, authDiffHtml, authDiffParts, esc, isTemporary, may, mergeUnits, same, state, t, tx,
     });
     const {
       entryText, instanceNodeLabel, pendingActivateHtml, pendingSaveHtml, staleMappings, validationHtml,
-    } = schemesPart("PortalPermissionSchemesReview").createReview({
+    } = PortalPermissionSchemesReview.createReview({
       authDiffHtml, deletedAgainHtml, dirty, elementMap, esc, may, missingText, nodeTitles, state, t, tx,
       unrestoredHtml,
     });
-    const { nodeOptions, treesHtml } = schemesPart("PortalPermissionSchemesTrees").createTrees({
+    const { nodeOptions, treesHtml } = PortalPermissionSchemesTrees.createTrees({
       TREES, TREE_TITLES, canHang, editable, elementMap, esc, freeNode, indexTree, nodeReferences, placementTitle,
       sharedUnders, state, t, tx, typesOf, unmappedText,
     });
-    const { entriesHtml } = schemesPart("PortalPermissionSchemesEntries").createEntries({
+    const { entriesHtml } = PortalPermissionSchemesEntries.createEntries({
       TREES, TREE_TITLES, editable, entryId, entryInvalid: (...args) => entryInvalid(...args), esc, indexTree,
       isRelationRule, nodeOptions, principalLabel, relationApplies, relationTitle, state, t, tx, typesOf,
     });
-    const { instructionsHtml } = schemesPart("PortalPermissionSchemesInstructions").createInstructions({
+    const { instructionsHtml } = PortalPermissionSchemesInstructions.createInstructions({
       declaredText, editable, elementsOf, esc, freeNode, instructionInfo, instructionNames, isFree, nodeOptions,
       staleMappings, state, t, tx, unmappedNames, unmappedText,
     });
-    const { instanceHtml } = schemesPart("PortalPermissionSchemesInstance").createInstance({
+    const { instanceHtml } = PortalPermissionSchemesInstance.createInstance({
       TREES, dirty, entryText, esc, instanceNodeLabel, isTemporary, may, mountState, nodeTitles, parse,
       render: (...args) => render(...args), root, run, state, t, tx,
     });
-    const { checkHtml, tryDecide } = schemesPart("PortalPermissionSchemesCheck").createCheck({
+    const { checkHtml, tryDecide } = PortalPermissionSchemesCheck.createCheck({
       dirty, elementsOf, enabled, esc, instructionNames, render: (...args) => render(...args), run, state, t, tx,
     });
-    const { entryInvalid, render, renderStatus } = schemesPart("PortalPermissionSchemesRender").createRender({
+    const { entryInvalid, render, renderStatus } = PortalPermissionSchemesRender.createRender({
       SCHEME_WRITES, activeLabel, checkHtml, dirty, editable, enabled, entriesHtml, esc, instanceHtml,
       instructionsHtml, lastMergeHtml, may, mergeHtml, pendingActivateHtml, pendingSaveHtml, releaseNoteHtml, root,
       sourceNoteHtml, state, t, treesHtml, tx, validationHtml,
     });
-    schemesPart("PortalPermissionSchemesEditorEvents").createEditorEvents({
+    PortalPermissionSchemesEditorEvents.createEditorEvents({
       ENTRY_ID, NODE_ID, act: (...args) => act(...args), addNode, applyChange, busy, canHang, changed, classify,
       confirmDiscard, copyScheme: (...args) => copyScheme(...args), elementMap, entryId, errorTarget, fitRelation,
       freeNode, freshId, indexTree, moveNode, open, parse, placeInstruction, removeNode, renameNode, render, root,
       setNotice, settlePlacement, side, state, switchEntryKind, t, tryDecide, tx, typesOf,
     });
-    const { act, copyScheme } = schemesPart("PortalPermissionSchemesActions").createActions({
+    const { act, copyScheme } = PortalPermissionSchemesActions.createActions({
       DIFF_LIMIT, applyChange, automatic, busy, changed, checkRules, clone, confirmDiscard, enabled,
       freshInstanceState, load, mountState, open, previewDiff, render, run, setNotice, sourceChanges, state, t, tx,
     });
@@ -540,5 +554,6 @@
     };
   }
 
-  window.PortalPermissionSchemes = {mount, indexTree, authDiffParts};
+  return {mount, indexTree, authDiffParts};
+})();
 })();

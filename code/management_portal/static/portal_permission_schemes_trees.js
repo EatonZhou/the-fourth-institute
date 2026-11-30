@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesTrees ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesTrees) return;
+
 
   // The trees view: the P, A and R trees with their nodes and A elements,
   // the object types no rule node places, node options for the selects,
@@ -194,5 +195,5 @@
     };
   }
 
-  window.PortalPermissionSchemesTrees = Object.freeze({ createTrees, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTrees, dependencies: DEPENDENCIES });
 })();

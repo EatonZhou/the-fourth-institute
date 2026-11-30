@@ -4,30 +4,30 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 10
+  number: 11
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T17:34:03Z"
+  updated_at: "2026-11-30T04:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/changes.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/index_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/file_watch.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_refresh.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/knowledge_archive_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_knowledge_archive_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/resource_index_refresh.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/knowledge_archive_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_knowledge_archive_projection.py
   related:
   - decision_ecf0f2b2de28
   - decision_96a887d83e8a

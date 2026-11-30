@@ -1,8 +1,7 @@
-(() => {
-  'use strict';
-
-  if (window.LineageTemplatesEditorInspector) return;
-
+import { default as PortalLineagePrimitiveInspector } from "/static/lineage_primitive_inspector.mjs";
+import { default as PortalLineageInvocationInspector } from "/static/lineage_invocation_inspector.mjs";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+export const LineageTemplatesEditorInspector = (() => {
   // The inspector beside a structure's graph: it draws the selected
   // element's label and fields, binds them to the draft, and moves wires
   // between the ones the template adds and the ones it finds.
@@ -58,14 +57,14 @@
       const fields = elementFields();
       if (list !== 'roles') holdTokens(root, subject.config);
       if (settingsList === 'components' && subject.kind === 'event_source') {
-        window.PortalLineagePrimitiveInspector.bindInspector(root, { onChange: apply, onTypeChange: apply });
+        PortalLineagePrimitiveInspector.bindInspector(root, { onChange: apply, onTypeChange: apply });
       } else if (settingsList === 'components' && subject.kind === 'effect') {
         fields.bindEffectFields(root, { notify: message => { status.textContent = message; } });
       } else if (settingsList === 'components' && fields.isOperatorKind(subject.kind)) {
         fields.bindOperatorFields(root, false, { onChange: apply });
       } else if (settingsList === 'wires' && invokeWire(subject)) {
         fields.syncDeliveryFields(root);
-        window.PortalLineageInvocationInspector.bindMappingEditor(root, { onChange: apply });
+        PortalLineageInvocationInspector.bindMappingEditor(root, { onChange: apply });
       } else if (list === 'roles' && ['new', 'fork'].includes(row.from)) {
         const panel = root.querySelector('[data-role-settings]');
         const values = renderResidentSettings(panel, [row], { resident_ids: [] }, draft)[row.key];
@@ -157,7 +156,7 @@
 
     function foundFieldsHtml(row) {
       const wire = isWire(row);
-      const manifest = window.PortalLineageProgram?.manifest || {};
+      const manifest = PortalLineageProgram?.manifest || {};
       const kindLabel = kind => kind === 'resident' ? 'Resident' : manifest.component_kinds?.[kind]?.title || kind;
       const ops = row.kind === 'resident' ? [{ value: 'keep', label: t('保留') }] : [{ value: 'keep', label: t('保留（可修改设置）') }, { value: 'delete', label: t('删除') }];
       return [
@@ -223,5 +222,5 @@
     };
   }
 
-  window.LineageTemplatesEditorInspector = Object.freeze({ createEditorInspector, dependencies: DEPENDENCIES });
+  return Object.freeze({ createEditorInspector, dependencies: DEPENDENCIES });
 })();

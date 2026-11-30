@@ -9,7 +9,7 @@ from management_portal.hatg.contracts import InstructionError, invalid, not_foun
 from management_portal.hatg.kernel import Invocation
 
 from .common import domain, lineage_branches, lineage_of_resident, protocol
-from .. import resident_conversation_records
+from ..resident import conversation_records as resident_conversation_records
 
 
 STREAM_POLL_SECONDS = 1.0
@@ -17,7 +17,7 @@ STREAM_HEARTBEAT_SECONDS = 15.0
 
 
 def get_deleted_resident_history(inv: Invocation) -> dict[str, Any]:
-    from ..resident_deleted_history import read_history
+    from ..resident.deleted_history import read_history
 
     return read_history(
         inv.argument("resident_id"), inv.caller,
@@ -29,7 +29,7 @@ def get_deleted_resident_history(inv: Invocation) -> dict[str, Any]:
 
 
 def _message_id(inv: Invocation, message: dict[str, Any], resident_id: str) -> str:
-    from management_portal.society_service import resident_message_contract
+    from management_portal.society_service.resident import message_contract as resident_message_contract
 
     supplied = str(message.get("message_id") or "").strip()
     if supplied:
@@ -45,9 +45,9 @@ def deliver(
     inv: Invocation, resident_id: str, message: dict[str, Any], *, business_ref: str = "", reply_to: str = "",
     prepared: bool = False,
 ) -> dict[str, Any]:
-    from management_portal.society_service import outward_messages, resident_protocol
+    from management_portal.society_service import outward_messages; from management_portal.society_service.resident import protocol as resident_protocol
 
-    from management_portal import workflow_delivery_policy
+    from management_portal.society_service.workflow import workflow_delivery_policy
     workflow_delivery_policy.require_delivery(resident_id, inv.caller, inv.context)
 
     body = dict(message)
@@ -70,7 +70,7 @@ def deliver(
     )
     constraints = inv.argument('execution_constraints')
     if constraints is not None:
-        from ..resident_prepared_input_admission import fresh_text_constraints
+        from ..resident.prepared_input_admission import fresh_text_constraints
 
         if not fresh_text_constraints(constraints) or inv.argument('context_policy') != 'fresh':
             raise invalid('execution_constraints requires the text_only fresh contract')
@@ -80,7 +80,7 @@ def deliver(
         # Encode the validated delivery profile in the current writer format.
         constraints = {**constraints, "version": 1}
     if inv.argument("context_policy") == "fresh":
-        from .. import lineage_program_resident_inputs, resident_conversation_stream
+        from ..lineage import program_resident_inputs as lineage_program_resident_inputs; from ..resident import conversation_stream as resident_conversation_stream
 
         if payload["activation_policy"] != "enqueue_and_trigger":
             raise invalid("fresh 上下文只用于独立排队的新任务")
@@ -108,7 +108,7 @@ def deliver(
 def deliver_to_user(inv: Invocation, user_id: str, message: dict[str, Any]) -> dict[str, Any]:
     """A message to a user stays in the Conversation it is sent from; it starts no work (decision_c524c775e0be)."""
 
-    from management_portal.society_service import outward_messages, resident_message_contract
+    from management_portal.society_service import outward_messages; from management_portal.society_service.resident import message_contract as resident_message_contract
 
     if str(message.get("role") or "user") != "user":
         raise invalid("message.role 只能是 user")
@@ -144,8 +144,8 @@ def deliver_user_message(inv: Invocation) -> dict[str, Any]:
 
 
 def prepare_resident_input(inv: Invocation) -> dict[str, Any]:
-    from management_portal import permission_system, workflow_delivery_policy
-    from .. import resident_prepared_inputs
+    from management_portal import permission_system; from management_portal.society_service.workflow import workflow_delivery_policy
+    from ..resident import prepared_inputs as resident_prepared_inputs
 
     resident_id = inv.argument("resident_id")
     message = _delivery_message(inv)
@@ -160,7 +160,7 @@ def prepare_resident_input(inv: Invocation) -> dict[str, Any]:
 
 
 def deliver_message(inv: Invocation) -> dict[str, Any]:
-    from .. import resident_prepared_inputs
+    from ..resident import prepared_inputs as resident_prepared_inputs
 
     message = _delivery_message(inv)
     resident_id = inv.argument("resident_id")
@@ -173,7 +173,7 @@ def deliver_message(inv: Invocation) -> dict[str, Any]:
     ) as prepared:
         result = deliver(inv, resident_id, message, business_ref=business_ref, prepared=prepared)
     if any(isinstance(part, dict) and part.get("type") == "async_question_answer" for part in message.get("content_parts") or []):
-        from management_portal.society_service import family_quota
+        from management_portal.society_service.family import quota as family_quota
         # A facade's own question about its Router/Steward account is answered here, not by any Resident.
         family_quota.answer_role_quota_question(result["resident_id"], result["message_id"], inv.caller)
     return result
@@ -256,7 +256,7 @@ def get_conversation(inv: Invocation) -> dict[str, Any]:
         include_inherited_context=inv.argument("include_inherited_context") is True,
     )
     if inv.argument("include_context_evidence"):
-        from ..resident_context_evidence import read_context_evidence
+        from ..resident.context_evidence import read_context_evidence
         result["context_evidence"] = read_context_evidence(inv.argument("resident_id"), inv.caller)
     return _paged(result)
 
@@ -271,7 +271,7 @@ def _paged(page: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_message_attempts(inv: Invocation) -> dict[str, Any]:
-    from ..resident_business_history import page
+    from ..resident.business_history import page
 
     return _paged(page(inv.argument("resident_id"), inv.caller,
                        cursor=inv.argument("cursor") or "", limit=int(inv.argument("limit") or 50),
@@ -384,7 +384,7 @@ def create_context_reset(inv: Invocation) -> dict[str, Any]:
 
 
 def _reset_context(inv: Invocation, active_execution_policy: str) -> dict[str, Any]:
-    from management_portal.society_service import resident_management_domain
+    from management_portal.society_service.resident import management_domain as resident_management_domain
 
     result = resident_management_domain.reset_resident_context(
         inv.argument("resident_id"), inv.caller,
@@ -431,7 +431,7 @@ def get_resident_request(inv: Invocation) -> dict[str, Any]:
 
 
 def answer_resident_request(inv: Invocation) -> dict[str, Any]:
-    from .. import resident_requests
+    from ..resident import requests as resident_requests
 
     return resident_requests.answer(
         inv.argument("resident_id"), inv.caller, inv.argument("message_id"),
@@ -440,7 +440,7 @@ def answer_resident_request(inv: Invocation) -> dict[str, Any]:
 
 
 def cancel_resident_request(inv: Invocation) -> dict[str, Any]:
-    from .. import resident_requests
+    from ..resident import requests as resident_requests
 
     return resident_requests.cancel(inv.argument("resident_id"), inv.caller, inv.argument("message_id"))
 
@@ -465,7 +465,7 @@ def create_notification(inv: Invocation) -> dict[str, Any]:
 
 
 def accept_user_authorization(inv: Invocation) -> dict[str, Any]:
-    from .. import resident_user_authorization
+    from ..resident import user_authorization as resident_user_authorization
 
     return resident_user_authorization.accept(
         caller=inv.caller, execution_id=inv.context.execution_id,

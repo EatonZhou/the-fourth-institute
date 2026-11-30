@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.instance.locations import current_instance
-from management_portal import project_registry
+from management_portal.resources import project_registry
 
 
 def project_root_from_registry(project_id: str) -> Path | None:

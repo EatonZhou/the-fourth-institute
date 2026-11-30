@@ -1,4 +1,8 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalLineageProgram = window.PortalLineageProgram;
+
+window.PortalLineagePrimitiveInspector ??= (function (global) {
   "use strict";
 
   const SCHEMA = "portal.lineage.primitive-inspector.v1";
@@ -29,7 +33,7 @@
   const escapeHtml = global.PortalUIPrimitives.escapeHtml;
 
   function manifest() {
-    return global.PortalLineageProgram?.manifest || {};
+    return PortalLineageProgram?.manifest || {};
   }
 
   function catalog() {
@@ -46,7 +50,7 @@
   }
 
   function fields(typeId, options = {}) {
-    return global.PortalLineageProgram.eventFields(typeId)
+    return PortalLineageProgram.eventFields(typeId)
       .filter(field => options.includeAdvanced || !field.advanced_only);
   }
 
@@ -495,7 +499,7 @@
             .split(/[\s,;]+/)
             .map(value => value.trim().toLowerCase())
             .filter(Boolean);
-        result[pathKey(field.path)] = global.PortalLineageProgram.normalizedPrimitiveFieldValue(field, values);
+        result[pathKey(field.path)] = PortalLineageProgram.normalizedPrimitiveFieldValue(field, values);
         if (field.required && !values.length) {
           errors.push(field.empty_error || `${field.label}不能为空。`);
         }
@@ -526,7 +530,7 @@
       } else {
         value = String(input.value || "").trim();
       }
-      value = global.PortalLineageProgram.normalizedPrimitiveFieldValue(field, value);
+      value = PortalLineageProgram.normalizedPrimitiveFieldValue(field, value);
       if (field.type === "relative-path" && value) {
         const error = relativePathError(value, field);
         if (error) errors.push(`${field.label}${error}`);
@@ -993,10 +997,11 @@
     bindCurrentEditor("initial");
   }
 
-  global.PortalLineagePrimitiveInspector = Object.freeze({
+  return Object.freeze({
     schema: SCHEMA,
     inspectorHtml,
     bindInspector,
     readConfig,
   });
 })(window);
+})();

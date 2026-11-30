@@ -1,8 +1,4 @@
-(() => {
-  'use strict';
-
-  if (window.LineageTemplatesDialogs) return;
-
+export const LineageTemplatesDialogs = (() => {
   // The dialogs of the template shelf: opening one with its header, form
   // and footer, showing errors, running work while its buttons are
   // disabled, and closing it with whatever it holds.
@@ -53,5 +49,5 @@
     };
   }
 
-  window.LineageTemplatesDialogs = Object.freeze({ createDialogs, dependencies: DEPENDENCIES });
+  return Object.freeze({ createDialogs, dependencies: DEPENDENCIES });
 })();

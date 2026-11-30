@@ -1,8 +1,8 @@
-(() => {
-  "use strict";
+import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+import { PortalHatgWorkspaceProjection } from "/static/hatg_workspace_projection.js";
 
-  if (window.PortalHatgGraphModel) return;
-
+export const PortalHatgGraphModel = (() => {
   // Lookups over the Lineage the HATG panel shows: its objects by ID in the stored
   // graph and in the authored program, Seeds and their candidate forks, the object
   // the canvas selection points at, relation families, a node's Workspace bindings
@@ -19,7 +19,7 @@
   });
 
   function isPacketOperatorComponent(node) {
-    return window.PortalLineageElementFields.isOperatorKind(node?.kind);
+    return PortalLineageElementFields.isOperatorKind(node?.kind);
   }
 
   function isOperatorExecutorNode(node) {
@@ -27,7 +27,7 @@
   }
 
   function packetOperatorImplementation(config, kind = "") {
-    return window.PortalLineageElementFields.operatorImplementation(config, kind);
+    return PortalLineageElementFields.operatorImplementation(config, kind);
   }
 
   function lineageEdgeReferencesResident(edge, residentId) {
@@ -109,7 +109,7 @@
       // projection instead of cloning Program once for every identity query.
       if (!displayedProgramCache || displayedProgramCache.source !== source
           || displayedProgramCache.localVersion !== localVersion) {
-        const program = window.PortalLineageProgram?.authoredProgram?.(source || {})
+        const program = PortalLineageProgram?.authoredProgram?.(source || {})
           || { components: [], wires: [] };
         displayedProgramCache = { source, localVersion, program,
           components: new Map(program.components.map(item => [item.id, item])),
@@ -124,7 +124,7 @@
     }
 
     function currentProgram() {
-      return window.PortalLineageProgram?.normalizeProgram?.(
+      return PortalLineageProgram?.normalizeProgram?.(
         state.lineage?.program || {},
       ) || { components: [], wires: [] };
     }
@@ -179,7 +179,7 @@
         !isFunctionBlockInstance(node)
         && (
           node?._program_component
-          || window.PortalLineageProgram?.componentKinds?.includes(
+          || PortalLineageProgram?.componentKinds?.includes(
             String(node?.kind || ""),
           )
         )
@@ -309,7 +309,7 @@
     }
 
     function boundWorkspacesForNode(nodeId) {
-      return window.PortalHatgWorkspaceProjection.workspaces(workspaceBindingForNode(nodeId));
+      return PortalHatgWorkspaceProjection.workspaces(workspaceBindingForNode(nodeId));
     }
 
     function fillWorkspaceSelect(select, nodeId, selectedDirectoryId = "") {
@@ -359,7 +359,7 @@
     });
   }
 
-  window.PortalHatgGraphModel = Object.freeze({
+  return Object.freeze({
     createGraphModel, dependencies: DEPENDENCIES, isPacketOperatorComponent,
     isOperatorExecutorNode, packetOperatorImplementation, lineageEdgeReferencesResident,
     relationFamily, relationVisibleInView, nodeResidentId, nodeIsDerived,

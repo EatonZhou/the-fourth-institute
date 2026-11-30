@@ -4,31 +4,31 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 26
+  number: 27
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-30T20:43:47Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 1
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/active_agent_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/index.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/index.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_activity.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_status_active_agents.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_management_portal_resilience.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_home_frontend_contract.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/javascript/home_activity_links.cjs
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_agent_status_active_agents.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_management_portal_resilience.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_home_frontend_contract.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/javascript/home_activity_links.cjs
   related:
   - decision_4dea0db1f45a
   - decision_3dd52c0692c1
@@ -104,7 +104,7 @@ Home 首页 Agent Status 区域的 **AI Activity & Accounts** 子面板最上方
 | Resident 的执行记录 | 每个 Resident 当前的工作状态、正在处理的消息和排队消息 |
 | SocietyService 的活动汇总（`active_agent_projection.py`） | 把各 Resident 的活动整理成活动条目、账号组和数量 |
 | 权限检查 | 按当前用户判断哪些活动可以公开身份和链接 |
-| 头像存储（`resident_avatar.py`） | 每个 Resident 的固定头像 |
+| 头像存储（`management_portal/society_service/resident/avatar.py`） | 每个 Resident 的固定头像 |
 | Home 活动控制器（`home_activity.js`，由 `home.js` 创建） | 画图标、合并未读入口、接收通知、重读和重试 |
 
 ```text

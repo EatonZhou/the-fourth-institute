@@ -25,7 +25,7 @@ def external_owned_directories(connection, instance):
     from management_common.portal.database import _database_schema
     from management_common.instance.locations import located_path
     from management_common.json_columns import json_value
-    from management_portal.resources.directory_registrations import COLLECTIONS, locations
+    from management_portal.resources.directory.registrations import COLLECTIONS, locations
     boundaries = [instance.root, *(instance.area(area) for area in AREAS)]
     found = {}
     def collect(owner, path):

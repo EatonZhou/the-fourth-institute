@@ -60,7 +60,7 @@ Workspace 的 HDD 登记表保存盘 ID 和盘内相对位置。磁盘上的软�
 可使用主机已安装的编码器和字体，或导入与目标平台匹配的已验证离线包：
 
 ```sh
-python3 code/management_portal/home_report_dependencies.py --code code \
+python3 code/management_portal/features/home_report/dependencies.py --code code \
   --bundle /path/to/home-report-media.tar.gz --sha256 <交付的完整摘要>
 ```
 

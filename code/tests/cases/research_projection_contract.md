@@ -1,7 +1,7 @@
 # 研究投影测试入口与证据范围
 
 责任模块：`workbench.panels`。测试目录从测试源码生成，下表的稳定 ID 登记在 `tests/cases/case_ids.json`。
-选测适配器：`tests/cases/test_research_projection.py`，runner 为 `pytest`，profile 为
+选测适配器：`tests/core/test_research_projection.py`，runner 为 `pytest`，profile 为
 `local.fixture`。适配器调用应用包原测试，不复制会话、过滤或构建算法。
 
 | 稳定 Test ID | 适配器函数 |
@@ -19,11 +19,11 @@
 在仓库根目录选择上述 Test ID，或使用精确 pytest node ID，例如：
 
 ```sh
-.venv/bin/python -m pytest -q tests/cases/test_research_projection.py::test_migration_patch_uses_workbench_fields_and_preserves_metadata
+.venv/bin/python -m pytest -q tests/core/test_research_projection.py::test_migration_patch_uses_workbench_fields_and_preserves_metadata
 ```
 
 前五项需要 Node；每项通过 `node --test --test-reporter=tap --test-name-pattern=^<精确标题>$`
-调用 `management_portal/workbench_projections/research_apps/tests/session.test.mjs`
+调用 `management_portal/workbench/research_apps/tests/session.test.mjs`
 中的一个原合同，并检查确有一个通过、没有失败。Node 名称与映射保存在适配器中。
 原整文件入口仍为在 `research_apps` 内运行 `node --test tests/session.test.mjs`。
 这是测试替身中的资源与反馈调用，不是正式业务投递。
@@ -38,7 +38,7 @@
 PORTAL_TEST_PROJECTION_TEMPLATE_CACHE=/absolute/npm-cache \
 PORTAL_RESEARCH_BUILD_REPORT=/absolute/existing-output-dir/build.json \
   .venv/bin/python -m pytest -q \
-  tests/cases/test_research_projection.py::test_research_package_isolated_build
+  tests/core/test_research_projection.py::test_research_package_isolated_build
 ```
 
 使用 `PORTAL_TEST_PROJECTION_TEMPLATE_CACHE` 指定的离线缓存，与应用模板构建共用同一测试依赖输入。

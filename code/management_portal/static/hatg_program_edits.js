@@ -1,8 +1,5 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgProgramEdits) return;
-
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
+export const PortalHatgProgramEdits = (() => {
   // Changing a Lineage's program from the canvas: running one HATG instruction or
   // another mutation through the edit queue and committing its result, drawing a
   // wire from port to port, and creating a primitive dropped from the component
@@ -36,7 +33,7 @@
       const draft = state.programWireDraft;
       const selected = displayGraphItemById(graphSelectedId());
       const selectedPorts = selected && state.graphViewMode === "context"
-        ? window.PortalLineageProgram?.portsForNode?.(selected) || []
+        ? PortalLineageProgram?.portsForNode?.(selected) || []
         : [];
       const ready = Boolean(
         !draft
@@ -60,7 +57,7 @@
       hint.dataset.wireType = draft.type;
       if (eyebrow) eyebrow.textContent = window.PortalI18n.t("正在连接");
       if (cancel) cancel.hidden = false;
-      const title = window.PortalLineageProgram?.manifest?.wire_types?.[draft.type]?.title
+      const title = PortalLineageProgram?.manifest?.wire_types?.[draft.type]?.title
         || draft.type;
       text.textContent = draft.binding === "watch"
         ? window.PortalI18n.t("观察对象：请选择高亮的卡片或关系；Esc 或点击空白处取消")
@@ -112,7 +109,7 @@
         programMutationBusyNotice();
         return;
       }
-      let normalized = window.PortalLineageProgram.normalizePort(port);
+      let normalized = PortalLineageProgram.normalizePort(port);
       if (!normalized?.node_id || (!normalized.port_id && normalized.type !== "object")) return;
       const draftSaveStatus = await saveOpenProgramComponentDraftBeforeWire();
       if (draftSaveStatus === "blocked") return;
@@ -124,7 +121,7 @@
       if (draftSaveStatus === "saved") {
         const refreshedNode = displayGraphItemById(normalized.node_id);
         const refreshedPort = (
-          window.PortalLineageProgram?.portsForNode?.(refreshedNode) || []
+          PortalLineageProgram?.portsForNode?.(refreshedNode) || []
         ).find(candidate => (
           String(candidate?.port_id || "")
             === normalized.port_id
@@ -136,7 +133,7 @@
           toast(window.PortalI18n.t("原语配置已保存，端口随配置发生变化；请从新端口重新连线。"), "warning", 4200);
           return;
         }
-        normalized = window.PortalLineageProgram.normalizePort(refreshedPort);
+        normalized = PortalLineageProgram.normalizePort(refreshedPort);
       }
       if (!state.programWireDraft) {
         if (normalized.direction !== "out") {
@@ -157,7 +154,7 @@
         return;
       }
       const program = currentProgram();
-      const validation = window.PortalLineageProgram?.validateConnection?.(
+      const validation = PortalLineageProgram?.validateConnection?.(
         state.programWireDraft,
         normalized,
         {
@@ -182,7 +179,7 @@
       const draft = state.programWireDraft;
       const request = () => {
         const current = currentProgram();
-        return window.PortalLineageProgram.buildWireSaveRequest(state.lineage, draft, normalized, {
+        return PortalLineageProgram.buildWireSaveRequest(state.lineage, draft, normalized, {
           existingWires: current.wires,
           nodes: [...(state.lineage?.nodes || []), ...current.components],
         });
@@ -205,25 +202,25 @@
       if (
         !state.lineage
 
-        || !window.PortalLineageProgram?.componentKinds?.includes(
+        || !PortalLineageProgram?.componentKinds?.includes(
           String(kind || ""),
         )
       ) return;
       const response = await applyProgramMutation(
         mutation => societyService.createProgramComponent({
-          ...window.PortalLineageProgram.buildComponentCreateRequest(
+          ...PortalLineageProgram.buildComponentCreateRequest(
             state.lineage,
             kind,
             position,
             { placement: state.graphController.getPlacementGeometry({
               kind,
               primitive_kind: kind,
-              title: window.PortalI18n.text`新 ${window.PortalLineageProgram.manifest.component_kinds[kind].title}`,
+              title: window.PortalI18n.text`新 ${PortalLineageProgram.manifest.component_kinds[kind].title}`,
               config: {},
             }) },
           ), ...mutation,
         }),
-        `${window.PortalLineageProgram?.manifest?.component_kinds?.[kind]?.title || "原语"} 已放入 HATG。`,
+        `${PortalLineageProgram?.manifest?.component_kinds?.[kind]?.title || "原语"} 已放入 HATG。`,
       );
       if (!response?.component_id) return;
       await new Promise(resolve => window.requestAnimationFrame(resolve));
@@ -244,7 +241,7 @@
             return;
           }
           event.dataTransfer.effectAllowed = "copy";
-          if (window.PortalLineageProgram?.componentKinds?.includes(kind)) {
+          if (PortalLineageProgram?.componentKinds?.includes(kind)) {
             event.dataTransfer.setData(window.PortalCompatibility.identifier("primitive_transfer"), kind);
           }
           card.classList.add("dragging");
@@ -252,7 +249,7 @@
         card.addEventListener("dragend", () => card.classList.remove("dragging"));
         card.addEventListener("click", () => {
           if (!state.lineage) return;
-          if (window.PortalLineageProgram?.componentKinds?.includes(kind)) {
+          if (PortalLineageProgram?.componentKinds?.includes(kind)) {
             createProgramComponentFromDrop(kind, nextNodePosition()).catch(() => {});
           }
         });
@@ -381,7 +378,7 @@
     });
   }
 
-  window.PortalHatgProgramEdits = Object.freeze({
+  return Object.freeze({
     createProgramEdits, dependencies: DEPENDENCIES,
   });
 })();

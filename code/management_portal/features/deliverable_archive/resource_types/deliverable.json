@@ -1,0 +1,13 @@
+{
+  "type": "deliverable",
+  "category": "resource",
+  "title": {"zh": "历史成果（只读）", "en": "Archived deliverable (read-only)"},
+  "description": "Read-only retained deliverable references. New work uses existing knowledge and workspace resources.",
+  "provider": "management_portal.features.deliverable_archive.resource_provider:install_resolver",
+  "catalog_section": "",
+  "catalog_order": 86,
+  "registerable": false,
+  "scope": "shared",
+  "unit": "core",
+  "enabled_by_default": true
+}

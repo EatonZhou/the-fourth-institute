@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 54
+  number: 55
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:30Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,20 +18,20 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_domain_storage_migration.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_database_factory.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_domain_storage_migration.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_database_factory.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/identity_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/domain_database.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/database.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/postgres/database.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data/data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/config.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/registration.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_data_store.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_service_contracts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_agent_data_store.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
   related:
   - decision_0e043d5f81be
@@ -134,7 +134,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 领域存储自己负责 schema、表结构、SQL、数据约束和业务事务的范围；它们可以封装公共访问层并指定池大小、隔离级别和行映射，但不直接创建数据库驱动连接，也不复制提交、回滚和归还逻辑。复用公共访问层不授予跨领域写表的权限。
 
-直接创建连接的例外是几类专用连接：ExecutionService 调度器和 SocietyService 对话事件转发用于 `LISTEN` 变化通知的长连接（它们必须是独立的自动提交连接，不能从连接池借用）；Effect 激活处置为持有会话级 advisory lock 打开的自动提交连接；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres.configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/cases/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
+直接创建连接的例外是几类专用连接：ExecutionService 调度器和 SocietyService 对话事件转发用于 `LISTEN` 变化通知的长连接（它们必须是独立的自动提交连接，不能从连接池借用）；Effect 激活处置为持有会话级 advisory lock 打开的自动提交连接；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres.configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/core/management_common/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
 
 ### 按业务身份存储状态
 

@@ -657,55 +657,24 @@ def _listed(entry) -> dict[str, Any]:
 def collect_portal_facts(service=None, *, read_only: bool = False,
                          resident_workspaces: Callable[[], Mapping[str, str]] | None = None,
                          index_snapshot: Callable[[], Mapping[str, Any]] | None = None) -> list[Fact]:
-    """The facts of every live object, read inside ResourceService (``service``).
-
-    Users come from the account store, Lineages, Residents and Families from
-    the collaboration descriptors, Projects from the project registry, the
-    objects features keep outside the index (Chatrooms, Notice Board posts)
-    from the features (``permission.records`` hook), and everything the
-    resource index holds (knowledge, papers, skills, Workbenches …) from the
-    index snapshot.
-
-    Preview callers select ``read_only`` without constructing ResourceService.
-    Each domain owns its cold snapshot and propagates missing/incompatible
-    storage; this adapter neither initializes domains nor substitutes partial
-    facts. Ordinary instance maintenance keeps the existing owner lifecycle.
-    """
-    from management_portal import portal_features, project_registry
-    from .categories import accounts, categories, categories_from_users
+    """Read authoritative facts through the Resource owner selected at startup."""
+    from .runtime_ports import resource_facts
 
     if read_only:
         if resident_workspaces is None:
             raise ValueError("Read-only permission facts require the Society workspace reader")
         if index_snapshot is None:
             raise ValueError("Read-only permission facts require the resource index reader")
-        from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
+        return resource_facts().readonly_facts(
+            resident_workspaces=resident_workspaces, index_snapshot=index_snapshot)
+    if service is None:
+        raise ValueError("Ordinary permission fact collection requires ResourceService")
+    return resource_facts().live_facts(service)
 
-        users = accounts().snapshot(read_only=True)["users"]
-        stored_categories = categories_from_users(users)
-        projects = project_registry.projects_readonly()
-        collaboration = CollaborationDescriptorStore().readonly_lists("lineage", "resident", "family")
-        owned = resident_workspaces()
-        read_index = index_snapshot
-    else:
-        if service is None:
-            raise ValueError("Ordinary permission fact collection requires ResourceService")
-        from management_portal.society_service.state_store import get_lineage_data_store
-        from management_portal.portal_access_control import get_portal_access_store
 
-        stored_categories = categories().all()
-        users = get_portal_access_store().snapshot().get("users") or {}
-        projects = project_registry.load().get("projects") or []
-        with get_lineage_data_store().database.read() as connection:
-            owned = {row["resident_id"]: row["owned_workspace_id"] for row in connection.execute(
-                "SELECT resident_id, owned_workspace_id FROM residents WHERE deleted_at IS NULL AND owned_workspace_id IS NOT NULL").fetchall()}
-        collaboration = {kind: service._collaboration.list(kind) for kind in ("lineage", "resident", "family")}
-        read_index = lambda: service._index().authorization_snapshot()
-        # The Workspace registry states each registrant (relation 创建者), which index copies may lag.
-        from management_portal.resources.workspace_store import get_workspace_store
-        workspace_records = list(get_workspace_store().descriptors().values())
-    if read_only:
-        workspace_records = []
+def assemble_portal_facts(*, users, stored_categories, projects, collaboration, owned,
+                         workspace_records, feature_records, index_snapshot) -> list[Fact]:
+    """Assemble policy facts from snapshots of the authoritative domain stores."""
 
     facts: dict[str, Fact] = {}
     for username, user in sorted(users.items()):
@@ -723,10 +692,9 @@ def collect_portal_facts(service=None, *, read_only: bool = False,
             if kind == "resident" and not fact.dependents and owned.get(fact.id):
                 fact = replace(fact, dependents=(Fact("workspace", owned[fact.id], {"resident": fact.id}),))
             facts[fact.id] = fact
-    for _feature, records in portal_features.contributions("permission.records"):
-        for record in records(read_only=True) if read_only else records():
-            fact = fact_from_record(record, _text(record["resource_type"]))
-            facts[fact.id] = fact
+    for record in feature_records:
+        fact = fact_from_record(record, _text(record["resource_type"]))
+        facts[fact.id] = fact
     # A Resident's own Workspace is placed with that Resident; the index record does not name its owner.
     placed = set(facts) | {dependent.id for fact in _flatten(facts.values()) for dependent in fact.dependents}
     for record in workspace_records:
@@ -736,7 +704,7 @@ def collect_portal_facts(service=None, *, read_only: bool = False,
             if fact.active:
                 facts[resource_id] = fact
                 placed.add(resource_id)
-    for record in read_index().get("records") or []:
+    for record in index_snapshot().get("records") or []:
         resource_id, kind = _text(record.get("resource_id")), _text(record.get("resource_type"))
         if resource_id and kind and resource_id not in placed and kind not in {"user", "project", "lineage", "resident", "family"}:
             fact = fact_from_record(record, kind)

@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchPanelRuntimes ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchPanelRuntimes) return;
 
   // Panel runtimes: passing context changes to the Panels that listen to
   // them, showing and hiding runtimes as the layout shows and hides their
@@ -148,5 +147,5 @@
     };
   }
 
-  global.PortalWorkbenchPanelRuntimes = Object.freeze({ createPanelRuntimes, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPanelRuntimes, dependencies: DEPENDENCIES });
 })(window);

@@ -4,24 +4,24 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 32
+  number: 34
   created_at: "2026-09-28T14:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T06:41:15Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notice_board_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_pulse_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/chatroom_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/pulse/portal_pulse_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/backend.py
   related:
   - decision_898b8911a2ff
   - decision_605810a1292b
@@ -109,7 +109,7 @@ Notice Board 的 10 个操作（`ListPosts`、`GetPost`、`CreatePost`、`Create
 - 结果：新帖子。
 - 发布后，系统可能根据正文自动调整分类；自动调整只改分类，不改其他内容，也不产生新的通知版本。
 
-帖子登记为 `notice` 资源，挂在权限 R 树的“共享”下；原作者记为创建者，按默认模板的创建者规则对它有 admin（decision_600ae27b0538）。既有 16 位 notice ID 原样保留，新帖子采用统一 12 位 ID；登记不复制帖子或改写署名。UpdatePost、DeletePost 由权限系统判定，默认模板要求对该帖子有 admin，服务端不额外叠加作者门槛。
+帖子登记为 `notice` 资源，挂在权限 R 树的“共享”下；原作者记为创建者，按默认模板的创建者规则对它有 admin（decision_600ae27b0538）。既有 16 位 notice ID 原样保留，新帖子采用统一 12 位 ID；登记不复制帖子或改写署名。UpdatePost、DeletePost 由权限系统判定，默认模板要求对该帖子有 admin，服务端不额外叠加作者要求。
 
 ### `UpdatePost`
 

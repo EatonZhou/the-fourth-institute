@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalResidentMenuGroup ??= (() => {
   "use strict";
 
-  if (window.PortalResidentMenuGroup) return;
+
 
   // A Function Block's Menu: the tabs of the block's own panel and of the
   // Residents inside it, the block panel and switching between the tabs in
@@ -64,5 +65,5 @@
     };
   }
 
-  window.PortalResidentMenuGroup = Object.freeze({ createGroup, dependencies: DEPENDENCIES });
+  return Object.freeze({ createGroup, dependencies: DEPENDENCIES });
 })();

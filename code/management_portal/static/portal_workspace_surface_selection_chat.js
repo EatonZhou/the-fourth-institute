@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSelectionChat ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSelectionChat) return;
 
   // Sending a Preview selection to a conversation: the attachment that
   // quotes it replaces an equal one in the chat workspace's draft, and the
@@ -57,5 +56,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSelectionChat = Object.freeze({ createSelectionChat, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSelectionChat, dependencies: DEPENDENCIES });
 })();

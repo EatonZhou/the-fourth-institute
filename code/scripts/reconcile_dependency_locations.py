@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_common.directory.retention import migrate_fixed_artifacts
-from management_portal.article_registry import reconcile_legacy_project_roots, reconcile_moved_article_root
+from management_portal.features.article.registry import reconcile_legacy_project_roots, reconcile_moved_article_root
 
 
 def main():

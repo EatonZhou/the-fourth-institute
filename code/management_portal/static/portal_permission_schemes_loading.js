@@ -1,7 +1,8 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalPermissionSchemesLoading ??= (() => {
   "use strict";
 
-  if (window.PortalPermissionSchemesLoading) return;
+
 
   // Reading the permission system and the scheme list, opening a scheme
   // into the editor, asking before unsaved rules are given up, and running
@@ -113,5 +114,5 @@
     };
   }
 
-  window.PortalPermissionSchemesLoading = Object.freeze({ createLoading, dependencies: DEPENDENCIES });
+  return Object.freeze({ createLoading, dependencies: DEPENDENCIES });
 })();

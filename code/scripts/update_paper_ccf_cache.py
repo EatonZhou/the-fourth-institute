@@ -15,13 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from management_portal.resident_shell_environment import portal_database_url  # noqa: E402
+from management_portal.execution.resident.shell_environment import portal_database_url  # noqa: E402
 
 # The curated venues merged into the CCF catalog are stored in PostgreSQL.
 # RunScript starts this script without Portal's service environment.
 os.environ.setdefault("PORTAL_DATABASE_URL", portal_database_url())
 
-from management_portal import paper_ccf, paper_ccf_enrichment, paper_records, paper_store  # noqa: E402
+from management_portal.features.paper import ccf as paper_ccf, ccf_enrichment as paper_ccf_enrichment, records as paper_records, store as paper_store  # noqa: E402
 from management_common.limit_contract import normalize_optional_limit  # noqa: E402
 
 

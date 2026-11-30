@@ -56,7 +56,7 @@ def check_relay_target(inv):
 
 
 def get_relay_context(inv):
-    from ..family_routing_context import read
+    from ..family.routing_context import read
     return read(inv.argument("resident_id"), inv.argument("message_id"), inv.caller,
                 section=inv.argument("section") or "members")
 
@@ -80,12 +80,12 @@ HANDLERS = {
 
 
 def get_family_chat_preferences(inv):
-    from ..family_chat_preferences import get
+    from ..family.chat_preferences import get
     return get(inv.argument('resident_id'), inv.caller)
 
 
 def update_family_chat_preferences(inv):
-    from ..family_chat_preferences import change
+    from ..family.chat_preferences import change
     try:
         return change(inv.argument('resident_id'), inv.caller, inv.argument('member_id'),
                       inv.argument('control'), inv.argument('enabled'))

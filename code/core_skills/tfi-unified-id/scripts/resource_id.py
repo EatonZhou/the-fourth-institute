@@ -68,10 +68,10 @@ def _portal_backends() -> tuple[object, object, object, object]:
     portal_root = str(DEFAULT_PORTAL_ROOT)
     if portal_root not in sys.path:
         sys.path.insert(0, portal_root)
-    from management_portal import article_registry
-    from management_portal import paper_resources
-    from management_portal import resource_identity_backend
-    from management_portal import search_identity_backend
+    from management_portal.features.article import registry as article_registry
+    from management_portal.features.paper import resources as paper_resources
+    from management_portal.resources import resource_identity_backend
+    from management_portal.resources import search_identity_backend
 
     return (
         resource_identity_backend,
@@ -87,7 +87,7 @@ def _device_backend() -> object:
     portal_root = str(DEFAULT_PORTAL_ROOT)
     if portal_root not in sys.path:
         sys.path.insert(0, portal_root)
-    from management_portal import device_identity_backend
+    from management_portal.resources import device_identity_backend
 
     return device_identity_backend
 
@@ -138,7 +138,7 @@ def hatg_caller(actor: str = "", resident_id: str | None = None):
         return lambda instruction, arguments: execute(identity, {
             "instruction": instruction, "arguments": arguments,
         })["result"]
-    from management_portal import isa_client
+    from management_portal.hatg import isa_client
     caller = str(actor or read_product_env("PORTAL_RESOURCE_ID_ACTOR") or "").strip()
     if not caller:
         raise RuntimeError("类型目录需要调用身份：Portal Resident 环境、--resident-id 或 --actor <portal-user>")
@@ -287,7 +287,7 @@ def command_list_types(args: argparse.Namespace, registry: dict) -> int:
 def command_scan_repo(args: argparse.Namespace, registry: dict) -> int:
     del registry
     repo_backend, article_backend, _paper_resources, _search_backend = _portal_backends()
-    from management_portal import article_discovery
+    from management_portal.features.article import discovery as article_discovery
 
     article_roots, skipped_articles = article_discovery.discover_article_roots(
         args.roots or None,
@@ -313,7 +313,7 @@ def command_scan_repo(args: argparse.Namespace, registry: dict) -> int:
 def command_scan_article(args: argparse.Namespace, registry: dict) -> int:
     del registry
     repo_backend = _portal_backends()[0]
-    from management_portal import article_registration
+    from management_portal.features.article import registration as article_registration
 
     report = article_registration.scan_and_sync_article_registry(args.roots or None)
     return _finish_scan(args, report, "article", "roots", lambda path, record: repo_backend.project_ids_for_path(path))
@@ -390,7 +390,7 @@ def command_scan_resident(args: argparse.Namespace, registry: dict) -> int:
     portal_root = str(DEFAULT_PORTAL_ROOT)
     if portal_root not in sys.path:
         sys.path.insert(0, portal_root)
-    from management_portal.society_service import lineage_catalog, resident_catalog
+    from management_portal.society_service.lineage import catalog as lineage_catalog; from management_portal.society_service.resident import catalog as resident_catalog
     from management_portal.resources.collaboration_registry import (
         CollaborationDescriptorStore,
     )
@@ -890,7 +890,7 @@ def _audit_portal_resource_index() -> tuple[dict[str, int], list[dict[str, str]]
     portal_root = str(DEFAULT_PORTAL_ROOT)
     if portal_root not in sys.path:
         sys.path.insert(0, portal_root)
-    from management_portal import resource_index_backend
+    from management_portal.workbench.integration import resource_index_backend
 
     store = resource_index_backend.IndexStore()
     counts: dict[str, int] = {}

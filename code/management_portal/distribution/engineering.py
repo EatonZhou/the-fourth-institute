@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from management_common.resource.identity import ResourceTypeRegistry, resource_declaration_paths
+
 from .layout import EXPORT_AREAS, split_target
 from .sanitize import knowledge_links, private_path, scrub
 from .store import digest
@@ -134,16 +136,23 @@ def source_files(root):
 
 
 def feature_slice(code, enabled):
-    """Rewrite the copy's feature registry through its syntax tree."""
-    path = code / "management_portal/portal_features.py"
-    if not path.exists():
-        return
-    tree = ast.parse(path.read_text())
-    for statement in tree.body:
-        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name) and statement.target.id == "FEATURES":
-            statement.value.elts = [item for item in statement.value.elts
-                                   if isinstance(item, ast.Call) and item.args[0].value in enabled]
-    path.write_text(ast.unparse(tree) + "\n", encoding="utf-8")
+    """Keep installed feature directories and the core contribution registry."""
+    from management_common.distribution.feature_manifest import installed_features
+
+    root = code / "management_portal/features"
+    available = {feature.key: feature for feature in installed_features(root)}
+    selected = set()
+    pending = list(available.keys() & enabled)
+    while pending:
+        key = pending.pop()
+        if key not in selected:
+            selected.add(key)
+            pending.extend(available[key].requires)
+    for key in available.keys() - selected:
+        shutil.rmtree(root / key)
+        tests = code / "tests/features" / key
+        if tests.is_dir():
+            shutil.rmtree(tests)
 
 
 def execution_feature_slice(code, enabled):
@@ -200,7 +209,7 @@ def initialize_default_adapters(code):
             continue
         index = keys.index('admission_paused')
         if isinstance(node.values[index], ast.Constant) and node.values[index].value is False:
-            node.values[index] = ast.parse("__import__('management_common.distribution_features', fromlist=['initial_admission_paused']).initial_admission_paused(application)", mode='eval').body
+            node.values[index] = ast.parse("__import__('management_common.distribution.features', fromlist=['initial_admission_paused']).initial_admission_paused(application)", mode='eval').body
     path.write_text(ast.unparse(ast.fix_missing_locations(tree)) + '\n', encoding='utf-8')
 
 
@@ -255,11 +264,10 @@ def generate(*, source_root, destination, snapshot, resolved, database_sql, sour
             'feature_resolution': resolved.get('feature_resolution', {})}))
         resource_types = code / "config/resource-types"
         if "resource_types" in resolved:
-            for declaration in resource_types.glob("*.json"):
-                if not declaration.name.startswith("_") and declaration.stem not in resolved["resource_types"]:
+            for declaration in resource_declaration_paths(resource_types):
+                if declaration.stem not in resolved["resource_types"]:
                     declaration.unlink()
         if (resource_types / '_registry.json').is_file():
-            from management_common.resource.identity import ResourceTypeRegistry
             ResourceTypeRegistry(resource_types).declarations
         from .permissions import adapt_builtin_schemes
         permission_validation = adapt_builtin_schemes(code)
@@ -357,7 +365,7 @@ def generate(*, source_root, destination, snapshot, resolved, database_sql, sour
                 'deduplication': 'Exact resolved-source/destination pairs only; overlapping bindings retain separate directory copies'},
                 mappings=mappings, anonymize=False),
         }
-        from management_common.distribution_targets import resolve_targets
+        from management_common.distribution.targets import resolve_targets
         manifest.update(resolved.get('targets') or resolve_targets(snapshot, resolved.get('features', [])))
         (destination / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return manifest

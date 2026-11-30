@@ -1,6 +1,5 @@
-(() => {
-  if (window.PortalChatWorkspaceMessageContent) return;
-
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalChatWorkspaceMessageContent ??= (() => {
   // What a chat message shows besides its text: Resident handoff cards and
   // forwarded references, the runtime status of a reply and its response sources,
   // attachment and resource references in Markdown, deferred images, and link
@@ -823,7 +822,7 @@
     });
   }
 
-  window.PortalChatWorkspaceMessageContent = Object.freeze({
+  return Object.freeze({
     readableRuntimeText,
     handoffDeliveries,
     createMessageContent, dependencies: DEPENDENCIES, residentHandoffCards, residentHandoffParts,

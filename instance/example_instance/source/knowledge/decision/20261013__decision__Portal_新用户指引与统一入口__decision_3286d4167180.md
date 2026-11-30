@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 10
+  number: 11
   created_at: "2026-10-13T03:38:20Z"
   created_by:
     user: "ET"
     agent: "resident_974313e40e72"
-  updated_at: "2026-10-27T12:48:46Z"
+  updated_at: "2026-11-30T04:31:29Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 2
 ai_generated: false
@@ -22,12 +22,12 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/docs/guide/agent.md
   - /opt/tfi/the-fourth-institute-dev/code/docs/guide/admin.md
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_setup.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_user_enrollment.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_user_guide.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_guide.html
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_user_enrollment.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_user_guide.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/user_guide.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_user.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_user_guide.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_user_guide.py
   related:
   - decision_30528aff7035
   - decision_6eac174d85bf
@@ -50,7 +50,7 @@ Portal 的 User 可能是人类，也可能是以 User 身份工作的外部 age
 
 - **正文是仓库里的三份 Markdown。** `docs/guide/human.md` 是人类指引，`docs/guide/agent.md` 是 Agent 指引，`docs/guide/admin.md` 是管理员指引。开源仓库可以直接阅读这些文件，运行中的 Portal 也只读这些文件，不另存副本。每类指引同时维护中文 `<名称>.md` 和完整英文 `<名称>.en.md`，正文、目录与 Markdown 原文链接使用同一语言。显式 `lang` 参数优先，其次复用 Portal 语言请求头、Cookie 与浏览器语言协商；没有语言信息时沿用中文。Guide 的公开语言选择器切换时重新读取对应正文，保留所选标签页。英文版缺失属于随附文档错误，不静默显示中文正文。
 - **正文只写任何 Portal 部署都成立的内容。** 部署相关的值写成占位符，例如 `<Portal 地址>`；不写某台主机的路径、内部人名或尚未发布的入口。
-- **Agent 指引里的指令名必须真实存在。** 正文用反引号写出的 HATG 指令名由 `tests/cases/test_user_guide.py` 与指令目录逐个比对；指令改名或删除时，测试失败提示同步修改指引。
+- **Agent 指引里的指令名必须真实存在。** 正文用反引号写出的 HATG 指令名由 `tests/core/web/test_user_guide.py` 与指令目录逐个比对；指令改名或删除时，测试失败提示同步修改指引。
 - **Agent 指引以 agent 读者的实际试读为验收。** 修改 Agent 指引后，请一位以 User 身份工作的 agent 按正文步骤只读走一遍，按它的反馈修订。验收者只做设计反馈和只读验证，不为验收创建账号、轮换凭据或执行写操作。
 
 ## 公开入口

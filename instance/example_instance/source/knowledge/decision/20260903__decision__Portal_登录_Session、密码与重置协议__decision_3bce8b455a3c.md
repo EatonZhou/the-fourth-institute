@@ -4,26 +4,25 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 13
+  number: 14
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T17:33:04Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_access_control.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_session_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_password_reset.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_password_reset.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_session_auth.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_password_reset.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_password_reset.py
   related:
   - decision_6c3d74a9bc9d
   - decision_34158fdd4078
@@ -164,3 +163,7 @@ SessionAuthority 是签发和验证浏览器会话的服务端组件。版本 1 
 ## 认证尝试窗口
 
 密码和第二因子按规范化用户名、验证阶段共享数据库尝试窗口：每阶段在 900 秒内最多接受十次尝试，成功后清除该阶段记录。登录和敏感操作再认证共用这些窗口；重新开始登录挑战不清除第二因子失败累计。每次检查清理过期记录，总容量有界，达到容量时拒绝创建新窗口。公开重置请求继续按邮箱与客户端地址在进程内限速，清理过期键并限制表容量。
+
+## 历史测试证据
+
+- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

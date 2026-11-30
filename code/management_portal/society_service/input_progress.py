@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import resident_conversation_records
+from .resident import conversation_records as resident_conversation_records
 
 # A queue change moves the place of every waiting input; only the first ones are reported.
 MAX_QUEUED_INPUTS = 20

@@ -1,3 +1,4 @@
+(async () => {
 const homeApi = window.PortalAPI.createClient({ cache: "no-store" });
 const ACTIVE_AGENT_STATUS_LOADING_RETRY_MS = 750;
 const ACTIVE_AGENT_STATUS_RETRY_BASE_MS = 1000;
@@ -22,11 +23,11 @@ const homeRoute = window.PortalHomeComponents.resolveRoute(window.location.searc
 
 // Home's panels are parts that the home_*.js scripts index.html loads before
 // this one register; the root creates them here, after its shared state.
-const {
-  loadDailyNews, loadPortalPulseOnce,
-} = window.PortalHomePulse.createPulse({
-  esc, formatPortalTime, homeApi,
-});
+const {createDailyNews} = await import("/static/home_daily_news.js");
+const loadDailyNews = createDailyNews({esc, formatPortalTime, homeApi});
+const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
+const pulse = await loadFeatureModule("pulse", {optional: true});
+const loadPortalPulseOnce = pulse?.createPulse({esc, formatPortalTime, homeApi}).loadPortalPulseOnce || (() => {});
 
 const {
   driveStorageHtml, gpuResourceHtml, gpuDetailsHtml, diskResourceHtml, diskDetailsHtml, renderLocalDiskWarning,
@@ -489,11 +490,11 @@ const homeComponentTree = Object.freeze({
       root: "#homeOverviewCard",
       children: groupComponents("get-me-aligned"),
     },
-    {
+    ...(pulse ? [{
       id: "my-pulse-publish",
       root: '[data-home-component="my-pulse-publish"]',
       children: groupComponents("my-pulse-publish"),
-    },
+    }] : []),
     {
       id: "agent-status",
       root: '[data-home-component="agent-status"]',
@@ -545,7 +546,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       ],
       defaultPreset: "overview",
     },
-    {
+    ...(pulse ? [{
       id: "home-my-pulse",
       root: "#myPulseWorkbench",
       staging: "#myPulseStaging",
@@ -559,7 +560,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
         { id: "tabs", name: window.PortalI18n.t("标签组"), layout: homeStack(groupPanelIds("my-pulse-publish")) },
       ],
       defaultPreset: "stacked",
-    },
+    }] : []),
     {
       id: "home-agent-status",
       root: "#agentStatusWorkbench",
@@ -587,7 +588,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       panels: [
         { id: "dialogue-display", defaultHidden: true, title: window.PortalI18n.t("对话与展示"), icon: "chat", source: '[data-home-component="dialogue-display"]', minHeight: 440 },
         { id: "get-me-aligned", title: window.PortalI18n.t("Get Me Aligned"), icon: "semantic", source: '#homeOverviewCard', minHeight: 320 },
-        { id: "my-pulse-publish", title: window.PortalI18n.t("My Pulse / Publish"), icon: "send", source: '[data-home-component="my-pulse-publish"]', minHeight: 240 },
+        ...(pulse ? [{ id: "my-pulse-publish", title: window.PortalI18n.t("My Pulse / Publish"), icon: "send", source: '[data-home-component="my-pulse-publish"]', minHeight: 240 }] : []),
         { id: "agent-status", title: window.PortalI18n.t("Agent Status"), icon: "pulse", source: '[data-home-component="agent-status"]', minHeight: 420 },
       ],
       defaultLayout: homeMainLayout,
@@ -687,3 +688,5 @@ window.addEventListener("pagehide", event => {
 window.addEventListener("pageshow", event => {
   if (event.persisted) window.PortalHome.mount();
 });
+
+})();

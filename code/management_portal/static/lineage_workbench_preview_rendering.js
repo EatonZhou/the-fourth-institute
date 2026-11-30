@@ -1,7 +1,7 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageWorkbenchPreviewRendering ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreviewRendering) return;
 
   // Showing a document in the Preview panel: its title, path and open input,
   // word wrap, opening it in a new tab, the state of the panel's actions and
@@ -168,5 +168,5 @@
     };
   }
 
-  window.PortalLineageWorkbenchPreviewRendering = Object.freeze({ createPreviewRendering, dependencies: DEPENDENCIES });
+  return Object.freeze({ createPreviewRendering, dependencies: DEPENDENCIES });
 })();

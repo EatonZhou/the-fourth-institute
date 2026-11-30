@@ -1,0 +1,16 @@
+"""Web handlers for Paper tools."""
+
+OWNER = "web"
+
+
+def export_paper_bibtex(inv):
+    from management_portal.features.paper.bibtex import export_request
+    return export_request(inv.call.arguments, actor=inv.caller)
+
+
+def get_translation_binding(inv):
+    from management_portal.features.paper.translation_binding import inspect_binding
+    return inspect_binding(inv.caller)
+
+
+HANDLERS = {"ExportPaperBibtex": export_paper_bibtex, "GetPaperTranslationBinding": get_translation_binding}

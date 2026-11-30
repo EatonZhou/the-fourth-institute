@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from management_portal.shared_state import exclusive_file_lock
+from management_portal.runtime.shared_state import exclusive_file_lock
 
 
 _MUTATIONS_GUARD = threading.Lock()

@@ -9,8 +9,8 @@ from ..tool_contracts import REGISTER_CONTRACT, UPDATE_CONTRACT
 
 
 def module_definitions():
-    from management_portal.tools import builtin_tool_definitions
-    from management_portal.tool_contracts import tool_declarations
+    from management_portal.resources.tool_gateway import builtin_tool_definitions
+    from management_portal.tools.tool_contracts import tool_declarations
 
     fields = builtin_tool_definitions()
     operations = {key: [] for key in fields}
@@ -63,7 +63,7 @@ class ToolRegistryProjection:
         return raw
 
     def project(self, item, *, adapter):
-        from management_portal.resource_index_records import resource_record
+        from management_portal.resources.resource_index_records import resource_record
         attributes = {"tool_key": item.get("tool_key", ""), "version": item["version"]}
         if item.get("name"):
             attributes["name"] = item["name"]

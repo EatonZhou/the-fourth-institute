@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceTabsView ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceTabsView) return;
 
   // Drawing a tab set: its shell, the tabs with their labels, titles and
   // dirty and pinned marks, selecting and closing tabs from them, and the
@@ -83,5 +82,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceTabsView = Object.freeze({ createTabsView, dependencies: DEPENDENCIES });
+  return Object.freeze({ createTabsView, dependencies: DEPENDENCIES });
 })();

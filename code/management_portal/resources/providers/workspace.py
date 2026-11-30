@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..society_ports import society
+
 from pathlib import Path
 from stat import S_ISDIR
 from typing import TYPE_CHECKING
@@ -25,7 +27,6 @@ def _resolve(service: "ResourceService", address, *, actor="", **_context):
     if separator:
         raise ValueError("Workspace file address requires <workspace-id>/file/<relative-path>")
     from ..collaboration_registry import descriptor_resource_record
-    from management_portal.society_service.lineage_access_policy import hidden_private_ids
 
     record = descriptor_resource_record(service._collaboration.get(root_id))
     attributes = record.get("attributes") or {}
@@ -33,7 +34,7 @@ def _resolve(service: "ResourceService", address, *, actor="", **_context):
     if not exists:
         raise KeyError(root_id)
     service._access.authorize_read(record, actor=actor)
-    if hidden_private_ids(actor, [record]):
+    if society().hidden_private_ids(actor, [record]):
         raise PermissionError(f"Workspace access denied: {root_id}")
     # The descriptor is authoritative even while discovery is stale.
     result = {
@@ -56,9 +57,8 @@ def _resolve(service: "ResourceService", address, *, actor="", **_context):
 
 
 def authorize_file(actor, root_id, root, parts):
-    from management_portal.society_service.lineage_access_policy import workspace_reaches
 
-    if not workspace_reaches(actor, root_id, write=False, path=str(root.joinpath(*parts))):
+    if not society().workspace_reaches(actor, root_id, write=False, path=str(root.joinpath(*parts))):
         raise PermissionError(f"File access denied: {root_id}")
 
 
@@ -88,9 +88,8 @@ UPDATE_CONTRACT = {
 
 def install_mutation_provider(service: "ResourceService", *, unregister_workspace) -> None:
     from management_portal import permission_system
-    from management_portal.society_service.lineage_access_policy import hidden_private_ids
     from ..collaboration_registry import descriptor_resource_record
-    from ..workspace_store import get_workspace_store
+    from ..workspace.store import get_workspace_store
 
     def update(resource_id, payload, *, actor=""):
         unknown = set(payload) - {"title", "summary", "expected_version"}
@@ -103,7 +102,7 @@ def install_mutation_provider(service: "ResourceService", *, unregister_workspac
 
         def authorize(descriptor):
             record = descriptor_resource_record(descriptor)
-            if hidden_private_ids(actor, [record]):
+            if society().hidden_private_ids(actor, [record]):
                 raise KeyError(resource_id)
             if resource_id not in permission_system.permitted_ids(actor, "UpdateResource", "resource_id", [resource_id]):
                 raise PermissionError("Workspace update is not permitted")
@@ -118,7 +117,7 @@ def install_mutation_provider(service: "ResourceService", *, unregister_workspac
 
         def authorize(descriptor):
             record = descriptor_resource_record(descriptor)
-            if hidden_private_ids(actor, [record]):
+            if society().hidden_private_ids(actor, [record]):
                 raise KeyError(resource_id)
             if resource_id not in permission_system.permitted_ids(actor, "UnregisterResource", "resource_id", [resource_id]):
                 raise PermissionError("Workspace unregistration requires @admin")

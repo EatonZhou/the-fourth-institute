@@ -4,35 +4,35 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 50
+  number: 51
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T07:40:00Z"
+  updated_at: "2026-11-30T04:31:31Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_deletion_purge.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_project_deletion_purge.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resource_registration_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/discussion_residents.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/discussion_residents.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/organization.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_projects.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/http.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_project_creation.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/project.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resource_views.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_views.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/project_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_settings.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_resource_provider.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_summary_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_project_deletion.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/static/project_settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_project_resource_provider.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_project_summary_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_project_deletion.py
   related:
   - decision_22227d0ad075
   - decision_b820faf42218
@@ -160,7 +160,7 @@ Portal 的项目页“新建项目”与 Society 项目列表标题旁的“＋�
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| 项目页 | `management_portal/projects.html` 与 `static/project.js`、`static/project_*.js` | 项目列表、项目页、研究地图、编辑信息、改名与删除，见 decision_46c37026e8ea 与 decision_9d15ae2053c4 |
+| 项目页 | `management_portal/features/projects/templates/projects.html` 与 `static/project.js`、`static/project_*.js` | 项目列表、项目页、研究地图、编辑信息、改名与删除，见 decision_46c37026e8ea 与 decision_9d15ae2053c4 |
 | 统一创建对话框 | `management_portal/static/portal_project_creation.js` | 项目页与 Society 页面共用的创建对话框 |
 | Project 登记提供者 | ResourceService 中的 `resources/providers/project.py` | 校验项目 ID、类型和状态，写入项目登记与种子目录，读写 Summary 和项目状态 |
 | Project 指令 | ResourceService 中的 `resources/isa.py` | 执行 `CreateProject`、`GetProject`、`UpdateProject`、`DeleteProject`；创建与 `RegisterResource(project)` 共用登记后主体初始化和恢复流程 |

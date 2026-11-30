@@ -1,4 +1,5 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalLineageProgram ??= (function (global) {
   "use strict";
 
   const PROGRAM_SCHEMA = "tfi.hatg-program.v2";
@@ -1167,7 +1168,7 @@
     };
   }
 
-  global.PortalLineageProgram = Object.freeze({
+  return Object.freeze({
     schema: "portal.lineage.program.v1",
     manifest: MANIFEST,
     loadPrimitiveDefinitions,

@@ -1,7 +1,6 @@
-(function (global) {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkbenchActivityRailViews ??= (function (global) {
   "use strict";
-
-  if (global.PortalWorkbenchActivityRailViews) return;
 
   // The views of an activity rail: their buttons in the user's order,
   // selecting a view, reordering views by dragging and keeping the order in
@@ -103,5 +102,5 @@
     };
   }
 
-  global.PortalWorkbenchActivityRailViews = Object.freeze({ createActivityRailViews, dependencies: DEPENDENCIES });
+  return Object.freeze({ createActivityRailViews, dependencies: DEPENDENCIES });
 })(window);

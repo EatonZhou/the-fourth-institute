@@ -7,7 +7,7 @@ on:
       - code/scripts/windows/tau_preflight.py
       - code/scripts/windows/native_tau_smoke.ps1
       - code/management_portal/test_framework/native_executor.py
-      - code/tests/cases/test_windows_tau_executor.py
+      - code/tests/features/test_framework/test_windows_tau_executor.py
       - .github/workflows/windows-tau-preflight.yml
   workflow_dispatch:
 

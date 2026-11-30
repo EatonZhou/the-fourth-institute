@@ -1,7 +1,6 @@
-(() => {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+window.PortalWorkspaceSurfaceSessionTransitions ??= (() => {
   "use strict";
-
-  if (window.PortalWorkspaceSurfaceSessionTransitions) return;
 
   // How a document session changes: its snapshots, transitions announced
   // to its listeners, the guard before discarding unsaved edits,
@@ -108,5 +107,5 @@
     };
   }
 
-  window.PortalWorkspaceSurfaceSessionTransitions = Object.freeze({ createSessionTransitions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createSessionTransitions, dependencies: DEPENDENCIES });
 })();

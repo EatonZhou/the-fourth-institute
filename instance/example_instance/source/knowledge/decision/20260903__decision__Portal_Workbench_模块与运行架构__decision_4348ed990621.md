@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 45
+  number: 46
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-23T13:39:43Z"
+  updated_at: "2026-11-30T04:31:31Z"
   updated_by:
     user: ""
-    agent: "resident_62dbdb2288fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -107,7 +107,7 @@ Portal Workbench 是 Portal 复杂页面中的可编排工作区。用户在 Age
 
 固定能力由共享 Workbench 负责。布局命令与控制器入口共同检查当前工作台及其祖先的固定状态，页面无需声明独立分支。持久化字段 `layoutLocked` 记录本工作台的用户偏好，`isLayoutLocked()` 返回包含祖先约束的有效状态，`setLayoutLocked(boolean)` 和命令 `workbench.toggle-layout-lock` 提供统一入口。切换只修改布局外观与控件状态并通知尺寸变化，不重建布局树、不重新挂载 Panel runtime；隐藏的编辑标签同时退出键盘交互。内容区始终占据布局的最后一行；常驻标题、悬浮标题、多标签组和移动端共用这一规则，标题隐藏后不保留空行。
 
-共享契约由两组 Node 用例验证，它们直接运行生产代码 `static/portal_workbench.js`：`tests/cases/test_workbench_state_lifecycle.py` 核对面板隐藏后重开时恢复方向、顺序和原分栏比例；`tests/cases/test_workbench_visibility_state.py` 在 jsdom 中运行完整控制器和渲染，核对折叠约束下的选择、聚焦和显示请求被拒绝。`tests/cases/javascript/article_favorites.browser.cjs` 在真实 Chromium 中验证 Article 独立收藏/Git 与文件树/搜索组的切换、跨零宽折叠组调宽、刷新恢复及重新展开后的调整对象；`workbench_collapse_to_rail.cjs` 核对横纵分栏连续折叠组的键盘调整与原比例保留。
+共享契约由两组 Node 用例验证，它们直接运行生产代码 `static/portal_workbench.js`：`tests/core/test_workbench_state_lifecycle.py` 核对面板隐藏后重开时恢复方向、顺序和原分栏比例；`tests/core/test_workbench_visibility_state.py` 在 jsdom 中运行完整控制器和渲染，核对折叠约束下的选择、聚焦和显示请求被拒绝。`tests/features/article/javascript/article_favorites.browser.cjs` 在真实 Chromium 中验证 Article 独立收藏/Git 与文件树/搜索组的切换、跨零宽折叠组调宽、刷新恢复及重新展开后的调整对象；`workbench_collapse_to_rail.cjs` 核对横纵分栏连续折叠组的键盘调整与原比例保留。
 
 ### 桌面、移动端与活动轨
 

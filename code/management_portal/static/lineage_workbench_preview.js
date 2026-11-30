@@ -1,7 +1,16 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalLineageWorkbenchPreviewDocuments = window.PortalLineageWorkbenchPreviewDocuments;
+  const PortalLineageWorkbenchPreviewRefresh = window.PortalLineageWorkbenchPreviewRefresh;
+  const PortalLineageWorkbenchPreviewRendering = window.PortalLineageWorkbenchPreviewRendering;
+  const PortalLineageWorkbenchPreviewEditing = window.PortalLineageWorkbenchPreviewEditing;
+  const PortalLineageWorkbenchPreviewFiles = window.PortalLineageWorkbenchPreviewFiles;
+  const PortalLineageWorkbenchPreviewLinks = window.PortalLineageWorkbenchPreviewLinks;
+  const PortalLineageWorkbenchPreviewChatLinks = window.PortalLineageWorkbenchPreviewChatLinks;
+
+window.PortalLineageWorkbenchPreview ??= (() => {
   "use strict";
 
-  if (window.PortalLineageWorkbenchPreview) return;
 
   // The Preview panel: Resident files and folders, resources and chat links opened
   // in it, its documents and tabs, the editor for text files, the refresh of a
@@ -264,11 +273,6 @@
   // createPreview holds the state the parts share, creates the parts in that
   // order and returns the panel's functions; a part that calls a function of a
   // part created after it gets an arrow forwarding the call.
-  function previewPart(name) {
-    const part = window[name];
-    if (!part) throw new Error(`${name} is not loaded.`);
-    return part;
-  }
 
   function createPreview(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
@@ -289,7 +293,7 @@
       activeAgentPreviewDocument, activePreviewPayload, activePreviewSnapshot, connectPreviewSurface,
       focusInitialPreviewLine, initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
       resetAgentPreviewToEmpty,
-    } = previewPart("PortalLineageWorkbenchPreviewDocuments").createPreviewDocuments({
+    } = PortalLineageWorkbenchPreviewDocuments.createPreviewDocuments({
       $id, apiGet, apiPost, applyPreviewWordWrap: (...args) => applyPreviewWordWrap(...args),
       currentAgentChatWorkspace, currentLineageWorkbench, emptyPreviewSnapshot, entryMtimeToken, fileBaseName,
       initialPreviewLine, loadResidentFileDocument: (...args) => loadResidentFileDocument(...args),
@@ -303,14 +307,14 @@
     const {
       previewChangeMatches, previewRefreshCoordinator, previewRefreshKey, refreshPreviewIfChanged,
       schedulePreviewRefresh, stopPreviewRefresh,
-    } = previewPart("PortalLineageWorkbenchPreviewRefresh").createPreviewRefresh({
+    } = PortalLineageWorkbenchPreviewRefresh.createPreviewRefresh({
       activePreviewPayload, activePreviewSnapshot, enterPreviewEdit: (...args) => enterPreviewEdit(...args),
       entryMtimeToken, previewState, renderPreview: (...args) => renderPreview(...args), selectedResidentId,
     });
     const {
       applyPreviewWordWrap, openPreviewInNewTab, paintPreview, renderPreview, renderPreviewActions,
       setPreviewOpenInput, setPreviewTitle, togglePreviewWordWrap,
-    } = previewPart("PortalLineageWorkbenchPreviewRendering").createPreviewRendering({
+    } = PortalLineageWorkbenchPreviewRendering.createPreviewRendering({
       $id, activePreviewPayload, activePreviewSnapshot, currentLineageWorkbench,
       destroyPreviewCodeEditor: (...args) => destroyPreviewCodeEditor(...args), focusInitialPreviewLine,
       previewDownloadUrl, previewIsEditable, previewRefreshKey, previewState, previewTitleForPayload,
@@ -318,13 +322,13 @@
     const {
       destroyPreviewCodeEditor, enterPreviewEdit, renderPreviewEditor, runPreviewEditorCommand, savePreviewEdit,
       setPreviewMode,
-    } = previewPart("PortalLineageWorkbenchPreviewEditing").createPreviewEditing({
+    } = PortalLineageWorkbenchPreviewEditing.createPreviewEditing({
       $id, activePreviewPayload, activePreviewSnapshot, applyPreviewWordWrap,
       loadFolder: (...args) => loadFolder(...args), previewIsEditable, previewState, renderPreviewActions,
     });
     const {
       loadFolder, loadResidentFile, loadResidentFileDocument,
-    } = previewPart("PortalLineageWorkbenchPreviewFiles").createPreviewFiles({
+    } = PortalLineageWorkbenchPreviewFiles.createPreviewFiles({
       $id, activeAgentPreviewDocument, activePreviewPayload, currentPersonalWorkspaces, currentResident,
       ensurePreviewVisible, fileBaseName, lineageIdForResident, openAgentPreviewDocument, previewState,
       resetAgentPreviewToEmpty, residentFileParts, residentService, selectedResidentId, setPreviewTitle, state,
@@ -333,7 +337,7 @@
     const {
       loadLocalLinkPreview, openResourceChipPreview, openResourcePreview, openWorkspaceResource,
       previewRelativeTargetFromLink, residentVirtualPathFromLink,
-    } = previewPart("PortalLineageWorkbenchPreviewLinks").createPreviewLinks({
+    } = PortalLineageWorkbenchPreviewLinks.createPreviewLinks({
       $id, activePreviewPayload, apiGet, currentLineageWorkbench, currentResident, ensurePreviewVisible, fileBaseName,
       linkLooksLikeRelativeLocalPath, normalizeJoinedPath, normalizeLinkFsPath, openAgentPreviewDocument,
       previewState, residentFileParts, setPreviewOpenInput, setPreviewTitle, setSideView, showPersonalWorkspaces,
@@ -341,7 +345,7 @@
     });
     const {
       bindChatMarkdownLinks, bindWorkspacePreviewHost, refreshLineageChatView, syncLineageChatWorkspaceProjection,
-    } = previewPart("PortalLineageWorkbenchPreviewChatLinks").createPreviewChatLinks({
+    } = PortalLineageWorkbenchPreviewChatLinks.createPreviewChatLinks({
       currentAgentChatPanel, currentLineageWorkbench, ensurePreviewVisible, fileBaseName,
       linkLooksLikeRelativeLocalPath, loadLocalLinkPreview, loadResidentFile, localFilePathFromLink,
       openAgentPreviewDocument, openResourcePreview, previewRelativeTargetFromLink, previewState,
@@ -364,7 +368,8 @@
     });
   }
 
-  window.PortalLineageWorkbenchPreview = Object.freeze({
+  return Object.freeze({
     createPreview, dependencies: DEPENDENCIES,
   });
+})();
 })();

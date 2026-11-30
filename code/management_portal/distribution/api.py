@@ -9,7 +9,7 @@ def dispatch(operation, payload, actor):
         raise ValueError("Release arguments must be an object")
     store = ReleaseStore()
     if operation == 'targets':
-        from management_common.distribution_targets import target_catalog, resolve_targets
+        from management_common.distribution.targets import target_catalog, resolve_targets
         return {**target_catalog(), 'resolution': resolve_targets(payload.get('snapshot') or {}, payload.get('features') or [])}
     if operation == "configs.list":
         return {"configs": store.list_configs()}

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 21
+  number: 22
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:26Z"
+  updated_at: "2026-11-30T04:31:30Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,25 +18,25 @@ metaness: 2
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_server.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/realtime_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/serve_management_portal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/service/shutdown.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_polling.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_program_terminal_reconciliation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_polling.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_terminal_reconciliation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/coordinator.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_service_shutdown.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_web_server.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_service_shutdown.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_asgi.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_development_runtime.py
   related:
   - decision_ab9880dc4c9d
   - decision_6e230393221c

@@ -1,8 +1,4 @@
-(() => {
-  "use strict";
-
-  if (window.PortalHatgLineageDialogs) return;
-
+export const PortalHatgLineageDialogs = (() => {
   // The open Lineage's own dialogs: creating and editing a Lineage with its
   // project and Leader, moving a subgraph into another Lineage, and
   // deleting the Lineage.
@@ -338,7 +334,7 @@
     });
   }
 
-  window.PortalHatgLineageDialogs = Object.freeze({
+  return Object.freeze({
     createLineageDialogs, dependencies: DEPENDENCIES,
   });
 })();

@@ -1,13 +1,15 @@
-(() => {
-  'use strict';
-  if (window.LineageTemplateResidentMenu) return;
+import { default as PortalDetailSurface } from "/static/portal_detail_surface.mjs";
+import { default as PortalResidentMenuMemory } from "/static/portal_resident_menu_memory.mjs";
+import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
+
+export const LineageTemplateResidentMenu = (() => {
   const t=value=>window.PortalI18n.t(value);
   const esc=value=>window.PortalUIPrimitives.escapeHtml(String(value ?? ''));
 
   // The adapter owns presentation only. All editable values are read from and
   // written to the editor's draft, through its normal history/validation path.
   function create({root,draft,editorState,projection,readDraft,onChange,onLocalGraph,onSource,onInspect}) {
-    const menu = window.PortalDetailSurface.menu;
+    const menu = PortalDetailSurface.menu;
     const host = document.createElement("div");
     const titleId = `template-resident-${window.PortalUIPrimitives.randomUUID()}`;
     const tabs = [['duties','职责'],['memory','记忆'],['settings','配置'],['bindings','绑定']]
@@ -34,7 +36,7 @@
     });
     const metadata=()=>selected==='@organization' ? projection().body.presentation?.organization : projection().body.presentation?.residents?.[selected];
     const editable=()=>!!metadata()?.editable && draft.kind==='role';
-    const duties=()=>window.LineageTemplateGraph.residentDuties(metadata(),draft);
+    const duties=()=>LineageTemplateGraph.residentDuties(metadata(),draft);
     const memories=()=>editable() ? draft.body.memories : metadata()?.memories || [];
     const field=(label,value,attributes)=>{label=label==='名称'?'一句话职责说明':label;return `<label class="templateField"><span>${esc(t(label))}</span><textarea rows="4" aria-label="${esc(t(label))}" ${attributes}>${esc(value)}</textarea></label>`;};
     function render() {
@@ -65,10 +67,10 @@
         const levels={trigger:[],turn:[],session:[],on_demand:[]};
         memories().forEach((memory,index)=>levels[memory.level]?.push({...memory,index,content:memory.prompt,source:t('角色记忆')}));
         duties().forEach(duty=>{if(duty.memory)levels[duty.memory.level]?.push({title:duty.title,content:editable()?duty.guide:duty.memory.prompt,source:t('职责指南')});if(duty.prompt)levels.trigger.push({title:duty.title,content:duty.prompt,source:t('职责触发提示词')});});
-        rows.innerHTML=sourceLink+window.PortalResidentMenuMemory.levelsHtml(levels,item=>`<li class="residentMenuMemoryItem"><details><summary><span class="residentMenuDutyText">${esc(item.title || item.key)}</span><span class="residentMenuDutyCategory">${esc(item.source)}</span></summary><div class="residentMenuDutyBody">${editable()&&item.index!==undefined ? `<label class="templateField"><span>${esc(t('记忆层级'))}</span><select data-template-memory="${item.index}" data-memory-field="level">${['turn','session','on_demand'].map(level=>`<option ${level===item.level?'selected':''}>${level}</option>`).join('')}</select></label>`+field('内容',item.content,`data-template-memory="${item.index}" data-memory-field="prompt"`) : `<pre class="residentMenuDutyPrompt">${esc(item.content)}</pre>`}</div></details></li>`,{template:true});
+        rows.innerHTML=sourceLink+PortalResidentMenuMemory.levelsHtml(levels,item=>`<li class="residentMenuMemoryItem"><details><summary><span class="residentMenuDutyText">${esc(item.title || item.key)}</span><span class="residentMenuDutyCategory">${esc(item.source)}</span></summary><div class="residentMenuDutyBody">${editable()&&item.index!==undefined ? `<label class="templateField"><span>${esc(t('记忆层级'))}</span><select data-template-memory="${item.index}" data-memory-field="level">${['turn','session','on_demand'].map(level=>`<option ${level===item.level?'selected':''}>${level}</option>`).join('')}</select></label>`+field('内容',item.content,`data-template-memory="${item.index}" data-memory-field="prompt"`) : `<pre class="residentMenuDutyPrompt">${esc(item.content)}</pre>`}</div></details></li>`,{template:true});
       } else if(tab==='settings'&&organization) rows.innerHTML=(meta.roles||[]).map(role=>`<button type="button" class="portalButton" data-organization-role="${esc(role.key)}">${esc(role.title)}</button>`).join('');
       else if(tab==='settings') rows.innerHTML=sourceLink+(editable()?field('节点配置 JSON',editorState.invalidTemplateMenu?.resident===selected?editorState.invalidTemplateMenu.text:JSON.stringify(draft.body.resident,null,2),'data-template-resident-config'):`<pre>${esc(JSON.stringify(meta.settings || {},null,2))}</pre>${meta.structure ? `<button type="button" class="portalButton" data-template-resident-inspect>${esc(t('编辑节点配置'))}</button>` : ''}`) + `<p class="paneNote">${esc(t('这里只配置模板；施加后产生的会话和运行状态不属于模板草稿。'))}</p>`;
-      else rows.innerHTML=Object.values(window.LineageTemplateGraph.bindings(projection().body)).map(binding=>`<section class="residentMenuDuty"><strong>${esc(binding.key)}</strong><p>${esc(binding.type)} · ${esc(binding.direction)} · ${esc(binding.cardinality)} · ${esc(t(binding.required?'必需':'可选'))}</p></section>`).join('');
+      else rows.innerHTML=Object.values(LineageTemplateGraph.bindings(projection().body)).map(binding=>`<section class="residentMenuDuty"><strong>${esc(binding.key)}</strong><p>${esc(binding.type)} · ${esc(binding.direction)} · ${esc(binding.cardinality)} · ${esc(t(binding.required?'必需':'可选'))}</p></section>`).join('');
 
     }
     overlay.addEventListener('click',event=>{
@@ -94,5 +96,5 @@
     });
     return {open(key,section='duties'){selected=key;tab=section;render();dialog.open();},close(){dialog.close();},destroy(){dialog.destroy();overlay.remove();}};
   }
-  window.LineageTemplateResidentMenu=Object.freeze({create});
+  return Object.freeze({create});
 })();

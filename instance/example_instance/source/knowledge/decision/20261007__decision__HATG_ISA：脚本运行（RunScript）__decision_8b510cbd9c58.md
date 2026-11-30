@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 39
+  number: 40
   created_at: "2026-10-07T03:07:05Z"
   created_by:
     user: "weihao"
     agent: "resident_dfadf5a85ef9"
-  updated_at: "2026-11-29T06:41:14Z"
+  updated_at: "2026-11-30T04:31:36Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -23,7 +23,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/runner.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/worker.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/script_run.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_script_runs.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_script_runs.py
   related:
   - decision_4adcc1ff2f2c
   - decision_5ff0cb51ed84
@@ -112,7 +112,7 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 - **每次运行交由 Portal 进程外的原生执行单元。** Linux 使用用户级 systemd 临时单元，保留 KillMode=control-group 与 15 秒停止宽限；macOS 启动独立会话的 runner，持久记录进程身份，取消时核对身份后停止进程组；Windows 使用独立 runner 和命名 Job Object 管理进程树，取消、超时与清理均核对原生所有权。Portal Web 重启不会中断已启动的脚本。三平台均支持正式运行入口；解释器、权限或原生进程能力缺失时明确拒绝。
 - **Linux 环境来自用户级 systemd 管理器；macOS 与 Windows runner 仅接收主机用户、PATH、语言、临时目录及系统启动所需环境白名单。** 启动边界显式传入所选实例的 `PORTAL_INSTANCE_ROOT`，通过实例清单解析各区域，不传递数据库 URL 或服务凭据。Linux 使用独立的 --setenv 参数。发起服务环境缺少 XDG_RUNTIME_DIR 或 DBUS_SESSION_BUS_ADDRESS 时，Linux 启动边界从当前 UID 的 /run/user/<uid> 与其中已存在的 bus 恢复这两项，供 systemd-run --user 连接用户管理器；它们只用于启动客户端，不通过 --setenv 传给脚本。不得通配转发 PORTAL_* 或补读旧环境变量。runner 再向脚本加入 PORTAL_SCRIPT_*、PORTAL_ISA_SOCKET、PATH、PYTHONPATH、NODE_PATH。Portal 不将服务进程的数据库连接或密钥环境变量加入该白名单；这不限制脚本直接访问主机。
 - **运行不设置内存、CPU 或进程数量上限。** 仅在显式提供 timeout_seconds 时设置运行时限，超过后终止并记录 timed_out；省略时持续运行到结束或取消。
-- **测试隔离由 Test Framework 自己负责。** 它的本地隔离组仍使用 bubblewrap 隔离凭证、网络和真实数据，辅助实现位于 management_portal/test_framework/isolation.py，与 RunScript 的主机执行无关。
+- **测试隔离由 Test Framework 自己负责。** 它的本地隔离组仍使用 bubblewrap 隔离凭证、网络和真实数据，辅助实现位于 management_portal/features/test_framework/isolation.py，与 RunScript 的主机执行无关。
 
 ## 运行状态与记录
 

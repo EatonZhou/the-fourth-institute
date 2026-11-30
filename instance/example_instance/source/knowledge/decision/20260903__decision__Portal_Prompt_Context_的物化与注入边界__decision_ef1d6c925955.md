@@ -4,29 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 26
+  number: 27
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-24T11:12:20Z"
+  updated_at: "2026-11-30T04:31:41Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_resident_rule_injection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_resident_rule_injection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/backend_contracts.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_prompt_context.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/agent_skill_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/prompt/agent_prompt_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/prompt/agent_skill_context.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session_manager.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_execution_context.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session/manager.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_context.py
   related:
   - decision_6c2f91a7d84e
   - decision_6b9e42f1c8a7

@@ -31,7 +31,7 @@ def unit_path(directory, name):
 def manifest_unit_text(instance, component):
     code = instance.service_code(component)
     name = instance.service_name(component) + '.service'
-    return command_unit_text(name, [str(runtime_python(code)), '-m', 'management_portal.service_runtime',
+    return command_unit_text(name, [str(runtime_python(code)), '-m', 'management_portal.execution.shared.service_runtime',
                                     '--component', component],
                              cwd=code, log_root=instance.directory('runtime'), log_name=component,
                              environment=instance.service_environment(component),
