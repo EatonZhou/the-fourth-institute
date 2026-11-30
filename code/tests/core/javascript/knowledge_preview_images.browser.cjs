@@ -6,14 +6,14 @@ const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
 const { chromium } = require('../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
 
 // Use the actual Resource reference shape: its filename is not an absolute path.
-const address = 'decision_13725a7900f6';
-const root = '/share/Projects/示例/knowledge_base/decision';
-const images = ['four_layers.png', 'primitives_and_wire_settings.png', 'apply_duty_to_resident.png'];
-const reference = {address, resource_id:address, resource_type:'decision', content_kind:'markdown',
-  filename:'四层设计.md', attributes:{content_root:root}, capabilities:{download:true}};
-const content = images.map(name => `![${name}](${address}/${name})`).join('\n\n');
-const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=', 'base64');
 const input = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) : {};
+const address = input.address || 'decision_13725a7900f6';
+const root = input.content_root || '/share/Projects/AI员工/knowledge_base/decision';
+const images = input.images || ['four_layers.png', 'primitives_and_wire_settings.png', 'apply_duty_to_resident.png'];
+const reference = input.reference || {address, resource_id:address, resource_type:address.split('_',1)[0], content_kind:'markdown',
+  filename:`${address}.md`, attributes:{content_root:root}, capabilities:{download:true}};
+const content = input.content || images.map(name => `![${name}](${address}/${name})`).join('\n\n');
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=', 'base64');
 const data = {reference, content, ...input};
 const contentRoot = data.reference.attributes.content_root;
 const reads = [], errors = [];
@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
     return res.end(data.imageFiles ? fs.readFileSync(data.imageFiles[name]) : pixel);
   }
   res.setHeader('Content-Type','text/html');
-  res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/portal_components_markdown.css"><div id="preview" style="width:800px"></div>');
+  res.end('<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;background:#f4f5f7;color:#20242b;padding:18px}.panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.panel{background:white;border:1px solid #cdd1d8;border-radius:12px;padding:14px;overflow:auto}.markdownBody img{max-width:100%}h2{font-size:16px}</style><link rel="stylesheet" href="/static/portal_components_markdown.css"><h1></h1><div class="panels"><section class="panel"><h2>Preview</h2><div id="preview" class="markdownBody"></div></section><section class="panel"><h2>Chat resource preview</h2><div id="chat-preview" class="markdownBody"></div></section><section class="panel"><h2>Resource Reader</h2><div id="reader" class="markdownBody"></div></section></div>');
 });
 (async () => {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -65,20 +65,37 @@ const server = http.createServer((req, res) => {
     for (const name of ['portal_ui_primitives.js','portal_preview_contract.js','portal_resource_chips.js','portal_file_links.js','markdown.js','portal_preview_renderers.js']) {
       await page.addScriptTag({url:'/static/'+name});
     }
-    await page.evaluate(async address => {
+    await page.evaluate(async ({address, content, root}) => {
       window.previewDocument=PortalPreviewContract.normalizeDocument(await PortalResourceChips.loadPreview(address));
       renderers.find(r=>r.id==='text').render(document.getElementById('preview'),previewDocument,{});
-    }, address);
+      const chatDocument=PortalPreviewContract.normalizeDocument(await PortalResourceChips.loadPreview(address));
+      renderers.find(r=>r.id==='text').render(document.getElementById('chat-preview'),chatDocument,{});
+      document.querySelector('h1').textContent=address;
+      document.getElementById('reader').innerHTML=window.MD.render(content,{basePath:`${root}/${address}.md`});
+    }, {address,content:data.content,root:contentRoot});
     assert.equal(await page.evaluate(()=>previewDocument.path), address, 'resource identity stays canonical');
     assert.equal(await page.evaluate(()=>previewDocument.basePath),`${contentRoot}/${data.reference.filename}`);
     const rendered=page.locator('#preview img');
-    assert.equal(await rendered.count(),3);
-    for (let i=0;i<3;i++) {
+    assert.equal(await rendered.count(),images.length);
+    for (let i=0;i<images.length;i++) {
       await rendered.nth(i).scrollIntoViewIfNeeded();
       await rendered.nth(i).evaluate(img=>img.decode());
       assert.equal(await rendered.nth(i).evaluate(img=>img.naturalWidth>0),true);
     }
     assert.deepEqual([...new Set(reads)].sort(),images.map(name=>`${contentRoot}/${address}/${name}`).sort());
+    for (const panel of ['#chat-preview','#reader']) {
+      const panelImages=page.locator(`${panel} img`);
+      assert.equal(await panelImages.count(),images.length);
+      for (const image of await panelImages.all()) {
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(img=>img.decode());
+        assert.ok(await image.evaluate(img=>img.naturalWidth>0));
+      }
+    }
+    if (process.env.PORTAL_V33_EVIDENCE_DIR) {
+      fs.mkdirSync(process.env.PORTAL_V33_EVIDENCE_DIR,{recursive:true});
+      await page.screenshot({path:require('node:path').join(process.env.PORTAL_V33_EVIDENCE_DIR,`${address}-preview-chat-reader.png`),fullPage:true});
+    }
     // Existing absolute/API images keep their own URLs; denied bytes are not bypassed.
     await page.evaluate(() => {
       const documentValue={...previewDocument, content:'![denied](./denied.png)\n\n![inline](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=)'};
@@ -89,7 +106,7 @@ const server = http.createServer((req, res) => {
     assert.equal(reads.at(-1),`${contentRoot}/denied.png`);
     assert.equal(await rendered.nth(1).evaluate(img=>img.decode().then(()=>true)),true);
     assert.deepEqual(errors,[]);
-    console.log('PASS: resource reference → preview source → Markdown renderer → three decoded relative images; canonical ID, protected reads, denied image and inline image');
+    console.log(`PASS: ${address} → Preview and Chat resource preview with ${images.length} decoded relative image(s), plus Resource Reader; canonical ID, protected reads, denied image and inline image`);
   } finally {
     await browser.close();
     server.closeAllConnections();

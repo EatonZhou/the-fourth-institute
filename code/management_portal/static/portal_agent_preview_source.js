@@ -97,6 +97,11 @@
     }
 
     function canEdit(document = {}) {
+      const previewSource = sourceType(document);
+      if (["lineage-duty-memory", "lineage-wire-task"].includes(previewSource)) {
+        return document.editable === true && Boolean(document.lineage_id)
+          && Number.isSafeInteger(Number(document.revision)) && Number(document.revision) > 0;
+      }
       if (String(document.source || "") === "resource") {
         const capabilities = document.capabilities && typeof document.capabilities === "object"
           ? document.capabilities
@@ -208,7 +213,31 @@
     async function save(document, draft) {
       let updated;
       const source = sourceType(document);
-      if (String(document.source || "") === "resource") {
+      if (source === "lineage-duty-memory" || source === "lineage-wire-task") {
+        const lineageId = String(document.lineage_id || "");
+        const revision = Number(document.revision);
+        if (!lineageId || !Number.isSafeInteger(revision) || revision < 1) throw new Error("Lineage 版本前提无效");
+        const arguments_ = source === "lineage-duty-memory"
+          ? {lineage_id:lineageId,operations:[],function_block_id:String(document.function_block_id || ""),duty_changes:{prompt:String(draft)}}
+          : (() => {
+            const config = JSON.parse(JSON.stringify(document.base_config || {}));
+            if (document.prompt_location === "config.prompt") config.prompt = String(draft);
+            else {
+              config.invoke_profiles ||= {};
+              config.invoke_profiles.agent ||= {};
+              config.invoke_profiles.agent.arguments ||= {};
+              const old = config.invoke_profiles.agent.arguments.prompt;
+              config.invoke_profiles.agent.arguments.prompt = old && typeof old === "object"
+                ? {...old,value:String(draft)} : String(draft);
+            }
+            return {lineage_id:lineageId,operations:[{op:"update",kind:"wire",id:String(document.wire_id || ""),changes:{config}}]};
+          })();
+        const result = await window.PortalInstructionClient.execute("ApplyLineageChanges", arguments_, {
+          idempotencyKey:`preview-lineage-source:${globalThis.PortalUIPrimitives.randomUUID()}`,
+          expectedVersion:revision,
+        });
+        updated = {...document,revision:result?.revision ?? revision,content:String(draft)};
+      } else if (String(document.source || "") === "resource") {
         const resourceId = String(document.resource_id || "").trim();
         if (!resourceId) throw new Error("Resource ID 无效");
         const version = versionToken(document.version);

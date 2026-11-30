@@ -25,7 +25,9 @@ function fixture(){
   if(name==='MoveDuties'){args.function_block_ids.forEach((id,i)=>{lineage.function_blocks.find(b=>b.id===id).duty.position=i;});return {function_block_ids:args.function_block_ids};}
   if(name==='DeleteFunctionBlock'){lineage={...lineage,function_blocks:lineage.function_blocks.filter(b=>b.id!==args.function_block_id)};return {};}
   if(name==='GetPromptInjectionPreview')return {parts:[
-   {id:'core_rules',label:'Portal 核心规则',timing:'session_start_and_after_compaction',content:'规则正文'},
+   {id:'core_rules',label:'Portal 核心规则',timing:'session_start_and_after_compaction',content:'<portal-materialized-skill path="core_skills/tfi-agent-rule/portal-resident.md">规则正文</portal-materialized-skill>\n代码目录（${code_root}）: /dev/code'},
+   {id:'resident_md',label:'resident.md',timing:'session_start_and_after_compaction',content:'Resident 正文'},
+   {id:'turn_skills',label:'消息要求的 Skill',timing:'every_turn',content:'<portal-materialized-skill path="skills:create-skill/SKILL.md">Skill 正文</portal-materialized-skill>'},
    {id:'runtime_identity',label:'运行身份',timing:'every_turn',content:'resident_id: resident_a'},
    {id:'duty_memory',label:'职责清单与说明',timing:'session_start_and_after_compaction',content:'# 你的职责\n1. 第一条'},
    {id:'duty_memory_turn',label:'职责约束（每轮）',timing:'every_turn',content:'职责约束：\n- x'}]};
@@ -109,6 +111,10 @@ test('the Memory tab lists what enters the context by level and opens duties',as
  const f=fixture();
  f.dom.window.document.body.insertAdjacentHTML('beforeend','<div id="nodeMemoryRows"></div>');
  f.w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_memory.js'),'utf8'));
+ f.w.__PORTAL_SITE__={paths:{skills:'/share/Skills'}};
+ f.w.PortalResidentService={file:async args=>({source:'resident',resident_id:args.residentId,directory_id:args.directoryId,
+  rel_path:args.path,path:`${args.directoryId}/${args.path}`,address:`${args.directoryId}/file/${args.path}`,kind:'markdown',
+  content:'Resident source',allows:{UpdateWorkspaceFile:true}})};
  const focused=[],tabs=[];
  const memory=f.w.PortalResidentMenuMemory.createMemory({$id:id=>f.w.document.getElementById(id),esc:String,menuState:f.state,
   focusNodeDuty:async id=>{focused.push(id);},switchNodeSettingsTab:async tab=>{tabs.push(tab);}});
@@ -124,12 +130,27 @@ test('the Memory tab lists what enters the context by level and opens duties',as
  assert.match(level('trigger').textContent,/职责“第一条”/);
  assert.match(level('trigger').textContent,/检查目标\n\n（触发事件带来的内容）/);
  assert.match(level('turn').textContent,/运行身份/);assert.doesNotMatch(level('turn').textContent,/职责约束/);
+ assert.match(level('turn').textContent,/消息要求的 Skill/);
  assert.match(level('session').textContent,/Portal 核心规则/);assert.match(level('session').textContent,/职责清单（平台生成/);
  assert.match(level('on_demand').textContent,/长流程/);
- assert.match(level('on_demand').textContent,/在职责页查看/);
+ assert.match(level('on_demand').textContent,/编辑/);
  assert.equal(f.w.document.getElementById('nodeMemoryRows').querySelector('form, input, textarea, select, [contenteditable]'),null);
- await f.click(level('on_demand').querySelector('[data-memory-duty]'));assert.deepEqual(focused,['fbi_b']);
- await f.click(level('session').querySelector('[data-memory-harness]'));assert.deepEqual(tabs,['harness']);
+ const opened=[];f.w.addEventListener('portal:open-agent-preview-document',event=>opened.push(event.detail));
+ const coreRuleButton=[...level('session').querySelectorAll('[data-memory-preview]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('Portal 核心规则'));
+ await f.click(coreRuleButton);
+ assert.equal(opened[0].sourceType,'workspace_link');assert.equal(opened[0].path,'/dev/code/core_skills/tfi-agent-rule/portal-resident.md');
+ const residentButton=[...level('session').querySelectorAll('[data-memory-preview]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('resident.md'));
+ await f.click(residentButton);
+ assert.equal(opened[1].sourceType,'resident');assert.equal(opened[1].path,'resident_a/resident.md');
+ assert.equal((await opened[1].load()).allows.UpdateWorkspaceFile,true);
+ const skillButton=[...level('turn').querySelectorAll('[data-memory-preview]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('消息要求的 Skill'));
+ await f.click(skillButton);
+ assert.equal(opened[2].sourceType,'workspace_link');assert.equal(opened[2].path,'/share/Skills/create-skill/SKILL.md');
+ await f.click(level('on_demand').querySelector('[data-memory-preview]'));
+ assert.equal(opened[3].sourceType,'lineage-duty-memory');
+ const document=await opened[3].load();assert.equal(document.function_block_id,'fbi_b');assert.equal(document.revision,lineage.revision);
+ const generatedButton=[...level('session').querySelectorAll('[data-memory-source-tab]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('职责清单'));
+ assert.match(generatedButton.textContent,/查看来源/);await f.click(generatedButton);assert.deepEqual(tabs,['duties']);
  assert.deepEqual(f.calls.map(c=>c[0]),['GetPromptInjectionPreview']);
  f.dom.window.close();
 });

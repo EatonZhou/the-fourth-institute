@@ -10,7 +10,7 @@ const dom = new JSDOM('', { url: 'https://portal.test/', runScripts: 'outside-on
 const w = dom.window;
 const load = name => w.eval(fs.readFileSync(fixtureStaticPath(name + '.js'), 'utf8'));
 w.PortalI18n = { t: String };
-w.PortalUIPrimitives = { escapeHtml: String, registerEnhancer() {} };
+w.PortalUIPrimitives = { escapeHtml: String, registerEnhancer() {}, randomUUID: () => 'preview-source-test' };
 w.PortalCompatibility = { schemaMatches: (value, expected) => value === expected };
 w.PortalResourceRoutes = { schema: 'tfi.resource-portal-routes.v1', text_resource_types: [],
   navigation_resource_types: [], identity_parameters: [], routes: [] };
@@ -19,6 +19,7 @@ load('portal_resource_chips');
 load('portal_file_links');
 load('portal_resident_service');
 load('portal_agent_preview_source');
+load('markdown');
 
 (async () => {
   const address = 'workspace_0123456789ab/file/slides.pptx';
@@ -42,6 +43,16 @@ load('portal_agent_preview_source');
     reference: { filename: 'sheet.xlsx', content_kind: 'binary' },
   });
   assert.equal(other.preview_url, '');
+
+  const knowledgeAddress='decision_13725a7900f6';
+  w.PortalAPI={raw:async()=>({ok:true,headers:{get:()=> 'text/markdown'},text:async()=> '# Knowledge'})};
+  const knowledge=await w.PortalResourceChips.loadPreview(knowledgeAddress,{reference:{resource_id:knowledgeAddress,
+    resource_type:'decision',content_kind:'markdown',file_path:'/share/Projects/AI员工/knowledge_base/README.md'}});
+  assert.equal(knowledge.basePath,'/share/Projects/AI员工/knowledge_base/README.md');
+  w.__PORTAL_SITE__={paths:{projects:'/share/Projects'}};
+  const knowledgeImage=w.MD.render('![design](decision_13725a7900f6/four_layers.png)',{basePath:knowledge.basePath});
+  assert.match(knowledgeImage,/link-file-raw\?path=/);
+  assert.match(decodeURIComponent(knowledgeImage),/knowledge_base\/decision_13725a7900f6\/four_layers\.png/);
 
   const metadata = { kind: 'binary', name: '幻灯片.pptx', binary: true,
     content_url: '/api/uploads/upload_0123456789abcdef01234567', preview_url: '/declared/converted.pdf?v=1' };
@@ -72,6 +83,21 @@ load('portal_agent_preview_source');
   };
   w.PortalAPI = { get: apiGet };
   const source = w.PortalAgentPreviewSource.create({ apiGet, apiPost() {}, residentService: resident });
+  const lineageWrites=[];
+  w.PortalInstructionClient={execute:async(name,args,options)=>{lineageWrites.push({name,args,options});return {revision:8};}};
+  const dutyMemory={source:'lineage-duty-memory',kind:'markdown',editable:true,lineage_id:'lineage_0123456789ab',
+    function_block_id:'fbi_0123456789ab',revision:7,content:'before'};
+  assert.equal(source.canEdit(dutyMemory),true);
+  await source.save(dutyMemory,'after');
+  assert.equal(lineageWrites[0].name,'ApplyLineageChanges');
+  assert.equal(lineageWrites[0].args.duty_changes.prompt,'after');
+  assert.equal(lineageWrites[0].options.expectedVersion,7);
+  const wireTask={source:'lineage-wire-task',kind:'markdown',editable:true,lineage_id:'lineage_0123456789ab',
+    wire_id:'wire_0123456789ab',revision:7,content:'old',base_config:{invoke_profiles:{agent:{arguments:{prompt:{value:'old'}}}}},
+    prompt_location:'config.invoke_profiles.agent.arguments.prompt'};
+  await source.save(wireTask,'new');
+  assert.equal(lineageWrites[1].args.operations[0].changes.config.invoke_profiles.agent.arguments.prompt.value,'new');
+  assert.equal(lineageWrites[1].options.expectedVersion,7);
   let local = await source.reload({ source: 'workspace_link', path: '/slides.pptx' });
   assert.equal(local.previewUrl, localPreviewUrl);
   assert.equal(local.rawUrl, '/local-original.pptx');

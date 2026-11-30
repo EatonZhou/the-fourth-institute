@@ -44,6 +44,20 @@ window.PortalResidentMenuMemory ??= (() => {
     const { $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab } = dependencies;
     const t = text => window.PortalI18n.t(text);
 
+    function resolveMemoryFilePath(value, context = "") {
+      const raw = String(value || "").trim();
+      if (raw.startsWith("/")) return raw;
+      const match = raw.match(/^([a-z][a-z0-9-]*):(.*)$/i);
+      const codeRoot = String(context).match(/代码目录（\$\{code_root\}）:\s*(\/[^；\n]+)/)?.[1]?.trim() || "";
+      const root = match
+        ? String(window.__PORTAL_SITE__?.paths?.[match[1]] || "").replace(/\/+$/, "")
+        : raw.startsWith("core_skills/") ? codeRoot : "";
+      const relative = match ? match[2].replace(/^\/+/, "")
+        : raw.startsWith("core_skills/") ? raw : "";
+      return root && relative && !relative.split("/").some(part => part === "." || part === "..")
+        ? `${root}/${relative}` : "";
+    }
+
     // A wire's task: literal text, joined pieces, or a value read from the event.
     function promptText(spec) {
       if (spec == null) return "";
@@ -111,18 +125,25 @@ window.PortalResidentMenuMemory ??= (() => {
         const level = part.timing === "every_turn" ? "turn"
           : String(part.timing || "").startsWith("session_start") ? "session" : "";
         if (!level) continue;
-        const materializedPath = String(part.file_path || part.source_path || part.path ||
+        const declaredPath = String(part.file_path || part.source_path || part.path ||
           (part.id === "core_rules" || part.id === "turn_skills"
             ? part.content?.match(/<portal-materialized-skill path="([^"]+)"/)?.[1] || "" : ""));
+        const materializedPath = resolveMemoryFilePath(declaredPath, part.content);
         const sourceTab = part.id === "duty_memory" || part.id === "duty_memory_turn" ? "duties"
           : part.id === "family_work_guide" ? "family"
           : ["runtime_identity", "authorization_context"].includes(part.id) ? "harness" : "";
         const fileSource = Boolean(materializedPath && materializedPath.startsWith("/"));
+        const residentFileSource = part.id === "resident_md";
         items[level].push({
           title: part.id === "duty_memory" ? t("职责清单（平台生成，含“会话开始”职责的提示词）") : part.label,
           source: DUTY_PARTS.has(part.id) ? t("职责记录") : t(PART_SOURCES[part.id] || "平台"),
           content: part.content, harness: !DUTY_PARTS.has(part.id), sourceTab,
-          previewRequest: sourceTab ? null : fileSource ? {
+          previewRequest: sourceTab ? null : residentFileSource ? {
+            key:`memory-file:${residentId}:resident.md`,path:`${residentId}/resident.md`,
+            title:`${part.label || "resident.md"} · resident.md`,sourceType:"resident",residentId,
+            directoryId:residentId,relPath:"resident.md",
+            load:async()=>window.PortalResidentService.file({residentId,directoryId:residentId,path:"resident.md"}),
+          } : fileSource ? {
             key:`memory-file:${residentId}:${materializedPath}`,path:materializedPath,
             title:`${part.label || part.id} · ${materializedPath.split("/").at(-1)}`,sourceType:"workspace_link",
             load:async()=>window.PortalFileLinks.load(materializedPath),
@@ -132,7 +153,7 @@ window.PortalResidentMenuMemory ??= (() => {
             load:async()=>({source:"memory-source",path:`memory/${residentId}/${part.id}.md`,
               title:`${part.label || part.id} · 来源`,kind:"markdown",content:String(part.content || ""),readOnly:true}),
           },
-          editableSource:fileSource,
+          editableSource:fileSource || residentFileSource,
         });
       }
       return items;
