@@ -51,6 +51,26 @@ def test_replace_is_atomic_and_rejects_cycles(team):
     assert not family_facade.is_facade({"resident_id": facade})
 
 
+def test_replace_many_moves_targets_between_facades_atomically(team):
+    facade, store = team
+    store.database.write(lambda c: facade_members.replace_many(c, {
+        facade: [MEMBER],
+        MEMBER: [SPARE],
+    }))
+    with store.database.transaction() as connection:
+        assert facade_members.replace_many(connection, {
+            facade: [SPARE],
+            MEMBER: [facade],
+        }) == {facade: [SPARE], MEMBER: [facade]}
+        assert facade_members.read_many(connection, [facade, MEMBER]) == {
+            facade: [SPARE], MEMBER: [facade],
+        }
+    with store.database.read() as connection:
+        assert facade_members.read_many(connection, [facade, MEMBER]) == {
+            facade: [SPARE], MEMBER: [facade],
+        }
+
+
 def test_legacy_family_backfill_does_not_revive_empty_registry(team):
     facade, store = team
     for resident_id, role in [(facade, "facade"), (MEMBER, "member"), (SPARE, "steward")]:

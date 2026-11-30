@@ -63,31 +63,46 @@ def normalize(resident_id: str, member_ids: list[str]) -> list[str]:
 
 def replace(connection: Any, resident_id: str, member_ids: list[str]) -> list[str]:
     """Replace the complete target set in the enclosing write transaction."""
-    members = normalize(resident_id, member_ids)
+    return replace_many(connection, {resident_id: member_ids})[resident_id]
+
+
+def replace_many(connection: Any, replacements: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Replace several facade rosters atomically with one lock and batched writes."""
+    normalized = {facade: normalize(facade, members) for facade, members in sorted(replacements.items())}
+    if not normalized:
+        return {}
     # Serialize replacements for every facade: two separately acyclic edits
     # must not introduce a cycle when they commit together.
     connection.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':facade-members', 0))"
     )
-    if members:
-        cycle = connection.execute("""
-            WITH RECURSIVE reachable(resident_id) AS (
-                SELECT unnest(%s::text[])
-                UNION
-                SELECT edge.member_id FROM facade_members edge
-                JOIN reachable path ON path.resident_id=edge.facade_id
-            )
-            SELECT 1 AS found FROM reachable WHERE resident_id=%s
-        """, (members, resident_id)).fetchone()
-        if cycle:
-            raise ValueError("门面转交成员不能形成闭环")
+    facade_ids = list(normalized)
+    pairs = [(facade, member) for facade, members in normalized.items() for member in members]
+    cycle = connection.execute("""
+        WITH RECURSIVE edges(facade_id, member_id) AS (
+            SELECT facade_id, member_id FROM facade_members
+            WHERE NOT (facade_id = ANY(%s::text[]))
+            UNION ALL
+            SELECT pair.facade_id, pair.member_id
+            FROM unnest(%s::text[], %s::text[]) AS pair(facade_id, member_id)
+        ), walk(start_id, current_id) AS (
+            SELECT facade_id, member_id FROM edges
+            UNION
+            SELECT walk.start_id, edges.member_id
+            FROM walk JOIN edges ON edges.facade_id=walk.current_id
+        )
+        SELECT 1 AS found FROM walk WHERE start_id=current_id LIMIT 1
+    """, (facade_ids, [a for a, _ in pairs], [b for _, b in pairs])).fetchone()
+    if cycle:
+        raise ValueError("门面转交成员不能形成闭环")
     connection.execute(
-        "DELETE FROM facade_members WHERE facade_id=%s AND NOT (member_id=ANY(%s))",
-        (resident_id, members),
+        "DELETE FROM facade_members WHERE facade_id=ANY(%s::text[])",
+        (facade_ids,),
     )
-    if members:
+    if pairs:
         connection.execute("""
             INSERT INTO facade_members(facade_id,member_id)
-            SELECT %s, unnest(%s::text[]) ON CONFLICT DO NOTHING
-        """, (resident_id, members))
-    return members
+            SELECT * FROM unnest(%s::text[], %s::text[])
+            ON CONFLICT DO NOTHING
+        """, ([a for a, _ in pairs], [b for _, b in pairs]))
+    return normalized

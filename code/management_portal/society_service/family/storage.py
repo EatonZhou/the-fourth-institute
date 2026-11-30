@@ -52,7 +52,10 @@ def create_schema(connection: Any) -> None:
 
 def store_program(connection: Any, lineage_id: str, definition: dict, now: str) -> None:
     """Persist Family facts alongside the enclosing graph transaction."""
-    blocks = [item for item in definition.get("function_blocks", []) if item.get("family")]
+    blocks = sorted(
+        (item for item in definition.get("function_blocks", []) if item.get("family")),
+        key=lambda item: item["id"],
+    )
     ids = [item["id"] for item in blocks]
     old_targets: dict[str, list[str]] = {}
     for row in connection.execute("""
@@ -67,7 +70,7 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
     new_targets: dict[str, list[str]] = {}
     connection.execute("DELETE FROM family_residents WHERE family_id IN (SELECT family_id FROM families WHERE lineage_id=%s AND NOT(family_id=ANY(%s)))", (lineage_id, ids))
     connection.execute("UPDATE families SET deleted_at=%s,updated_at=%s WHERE lineage_id=%s AND deleted_at IS NULL AND NOT(family_id=ANY(%s))", (now, now, lineage_id, ids))
-    changed_rosters = []
+    desired_rosters: dict[str, set[tuple[str, str]]] = {}
     for block in blocks:
         family_id = block["id"]
         family = block["family"]
@@ -101,22 +104,34 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
         resident_ids = [rid for rid, _ in roster]
         if len(set(resident_ids)) != len(resident_ids):
             raise ValueError("A Resident may hold only one Family role")
-        existing = connection.execute("SELECT resident_id,role FROM family_residents WHERE family_id=%s", (family_id,)).fetchall()
-        before = {(r["resident_id"], r["role"]) for r in existing}
-        after = set(roster)
-        for rid, role in before - after:
-            connection.execute("DELETE FROM family_residents WHERE family_id=%s AND resident_id=%s", (family_id,rid))
-        changed_rosters.append((family_id, sorted(after - before)))
-    for family_id, roster in changed_rosters:
-        for rid, role in roster:
-            connection.execute("INSERT INTO family_residents VALUES (%s,%s,%s)", (family_id,rid,role))
+        desired_rosters[family_id] = set(roster)
+    family_ids = sorted(desired_rosters)
+    existing_rosters: dict[str, set[tuple[str, str]]] = {family_id: set() for family_id in family_ids}
+    for row in connection.execute(
+        "SELECT family_id,resident_id,role FROM family_residents WHERE family_id=ANY(%s::text[]) ORDER BY family_id,resident_id",
+        (family_ids,),
+    ).fetchall():
+        existing_rosters[row["family_id"]].add((row["resident_id"], row["role"]))
+    removed = [(family_id, resident_id) for family_id in family_ids
+               for resident_id, role in sorted(existing_rosters[family_id] - desired_rosters[family_id])]
+    added = [(family_id, resident_id, role) for family_id in family_ids
+             for resident_id, role in sorted(desired_rosters[family_id] - existing_rosters[family_id])]
+    if removed:
+        connection.execute("""
+            DELETE FROM family_residents AS current
+            USING unnest(%s::text[], %s::text[]) AS old(family_id,resident_id)
+            WHERE current.family_id=old.family_id AND current.resident_id=old.resident_id
+        """, ([family_id for family_id, _ in removed], [resident_id for _, resident_id in removed]))
+    if added:
+        connection.execute("""
+            INSERT INTO family_residents(family_id,resident_id,role)
+            SELECT * FROM unnest(%s::text[], %s::text[], %s::text[])
+        """, ([family_id for family_id, _, _ in added], [resident_id for _, resident_id, _ in added],
+               [role for _, _, role in added]))
     changed = sorted(rid for rid in old_targets.keys() | new_targets.keys()
                      if old_targets.get(rid) != new_targets.get(rid))
-    for rid in changed:
-        facade_members.replace(connection, rid, [])
-    for rid in changed:
-        if new_targets.get(rid):
-            facade_members.replace(connection, rid, new_targets[rid])
+    if changed:
+        facade_members.replace_many(connection, {rid: new_targets.get(rid, []) for rid in changed})
 
 
 def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
