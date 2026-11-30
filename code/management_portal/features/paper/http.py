@@ -450,5 +450,5 @@ def routes(portal):
                         "paper-not-found", phase="dual-auth", match="prefix_fallback"),
         RouteDefinition("POST", "/paper/api/", lambda request, parsed, actor: unknown_api(request, parsed, actor, method="POST"),
                         "paper-not-found", phase="dual-auth", match="prefix_fallback"),
-        *(RouteDefinition("GET", path, page, "portal-pages-get", page=True) for path in ("/paper", "/paper/", "/paper.html")),
+        *(http_auth._principal_route("GET", path, page, "portal-pages-get", page=True) for path in ("/paper", "/paper/", "/paper.html")),
     )
