@@ -134,7 +134,6 @@ def test_portal_client_names_the_failing_instruction(monkeypatch, capsys):
     from management_portal.hatg import isa_client
     from management_portal.features.telepus import portal_client
     from management_portal.features.telepus.notifications import Notifications
-    monkeypatch.setattr(portal_client, '_prepare_portal_runtime', lambda: None)
 
     def fail(*args, **kwargs):
         raise InstructionError('instruction.failed', 'PRIVATE', http_status=500, details={'reason': 'x'}, commit_state='unknown')

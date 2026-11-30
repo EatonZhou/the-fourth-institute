@@ -486,9 +486,9 @@ class ExecutionWorkerManager:
         # prove the process or tree has exited. Failed requests are retried.
         worker.terminate_sent_at = time.time()
 
-    def _kill_worker(self, worker: WorkerProcess) -> None:
+    def _kill_worker(self, worker: WorkerProcess) -> bool:
         if worker.tree_stopped:
-            return
+            return True
         if not worker.kill_sent_at:
             worker.kill_sent_at = time.time()
         try:
@@ -497,9 +497,10 @@ class ExecutionWorkerManager:
             )
         except Exception as exc:
             worker.cleanup_error = self._compact_error(exc)
-            raise
+            return False
         worker.tree_stopped = True
         worker.cleanup_error = ""
+        return True
 
     def _handover(self, worker: WorkerProcess) -> dict[str, Any] | None:
         try:
@@ -670,12 +671,9 @@ class ExecutionWorkerManager:
                 )
                 if now >= drain_deadline:
                     worker.drain_timed_out = True
-                if now >= drain_deadline + self.kill_grace:
-                    try:
-                        self._kill_worker(worker)
-                    except Exception:
-                        remaining.append(worker)
-                        continue
+                if now >= drain_deadline + self.kill_grace and not self._kill_worker(worker):
+                    remaining.append(worker)
+                    continue
                 if worker.process.poll() is None:
                     remaining.append(worker)
                     continue
@@ -903,12 +901,7 @@ class ExecutionWorkerManager:
             for worker in self._draining:
                 if not worker.tree_stopped:
                     worker.drain_timed_out = True
-                    try:
-                        self._kill_worker(worker)
-                    except Exception:
-                        # Continue cleaning the other generations; retain this
-                        # one's failure and report unsuccessful shutdown below.
-                        pass
+                    self._kill_worker(worker)
             self._reap()
             self._write_health_safely()
             uncleared = [worker.worker_id for worker in self._draining if not worker.tree_stopped]

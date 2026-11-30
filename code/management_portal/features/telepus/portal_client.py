@@ -76,8 +76,9 @@ def _tag(exc: BaseException, instruction: str) -> None:
     """Remember which instruction failed, for diagnostics that never carry content."""
     try:
         exc.telepus_instruction = instruction
-    except Exception:  # noqa: BLE001 - some exception types refuse attributes
-        pass
+    except Exception as tag_error:
+        LOGGER.debug("Instruction metadata could not be attached to %s (%s)",
+                     type(exc).__name__, type(tag_error).__name__)
 
 class PortalClient:
     """HATG ISA calls as the contact's Portal User."""

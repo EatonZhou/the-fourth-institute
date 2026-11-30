@@ -12,6 +12,7 @@ copied into audit events or logs.
 """
 from __future__ import annotations
 
+import logging
 import time
 
 from .quote_text import quote_text
@@ -234,8 +235,9 @@ class TimedClient:
             try:
                 sent_at = quote_time({'message_item': result}) or now_ms()
                 self._record.remember(self._chat, self._store.local_id(self._chat, server_id), at_ms=sent_at)
-            except Exception:  # noqa: BLE001 - a missing time only weakens later quote lookup
-                pass
+            except Exception as exc:
+                # Sending succeeded. Keep its receipt even when quote indexing is unavailable.
+                logging.getLogger(__name__).warning("Sent message could not be indexed for quoting (%s)", type(exc).__name__)
         return result
 
     def __getattr__(self, name):

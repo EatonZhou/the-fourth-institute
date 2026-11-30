@@ -1340,10 +1340,8 @@ class ClaudeCodeDaemon:
                 self._turn_connections[key] = connection
 
                 async def discard_later() -> None:
-                    try:
-                        await asyncio.shield(task)
-                    except BaseException:
-                        pass
+                    # The request owner observes the result. Cleanup waits only for completion.
+                    await asyncio.wait((task,))
                     # Keep the result briefly for idempotent retries, but do
                     # not retain a closed Worker socket after the turn ends,
                     # unless it holds events the next Worker has not seen.
@@ -1923,8 +1921,8 @@ class WorkerRequest:
             self.writer.close()
             try:
                 await self.writer.wait_closed()
-            except Exception:
-                pass
+            except OSError as exc:
+                LOGGER.debug("Worker socket closed during disconnect (%s)", type(exc).__name__)
 
     async def send(self, payload: dict[str, Any]) -> None:
         async with self._write_lock:

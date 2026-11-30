@@ -999,9 +999,7 @@ def write(
             job.setdefault("intake_admitted_at", utc_now_iso())
     if job.get("execution_id"):
         from . import catalog as resident_catalog
-        from management_portal.execution.agent_data.data_store import get_agent_data_store
         resident_catalog.ensure_resident_agent(record, actor=request_actor(job))
-        get_agent_data_store()
     # Admission also allocates a Conversation cursor. Use the same short
     # commit scope as streaming replies so their events cannot take one cursor.
     with (invariant_locks.resident_conversation_lock(resident_lineage.resident_id(record))

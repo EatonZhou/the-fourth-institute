@@ -2,7 +2,7 @@
 :module: execution.service
 """
 from __future__ import annotations
-from tests.support.execution_worker_manager_test_support import FakeProcess, _worker
+from tests.support.execution_worker_manager_test_support import FakeProcess, _worker, process_boundaries  # noqa: F401
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 

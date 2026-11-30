@@ -623,8 +623,8 @@ class PostgresDatabase:
     def _discard_lock_connection(connection: Any) -> None:
         try:
             connection.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Failed to close discarded advisory lock connection (%s)", type(exc).__name__)
 
     def close(self) -> None:
         with self._pool_lock:
