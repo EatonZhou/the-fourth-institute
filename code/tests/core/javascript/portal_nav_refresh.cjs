@@ -13,10 +13,18 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     const errors = [], clicks = [];
+    let pageCatalogRequests = 0;
     page.on('pageerror', error => errors.push(error.message));
     await page.exposeFunction('recordClick', hit => clicks.push(hit));
     await page.route('**/*', route => {
       const name = new URL(route.request().url()).pathname;
+      if (name === '/api/navigation/pages') {
+        assert.match(route.request().headers()['x-portal-request-id'], /^[a-f0-9]{32}$/);
+        pageCatalogRequests++;
+        return pageCatalogRequests === 1
+          ? route.fulfill({status: 401, json: {error: 'Authentication required'}})
+          : route.fulfill({json: {paths: ['/development']}});
+      }
       if (name === '/static/portal_resource_routes.js') return route.fulfill({
         body: fs.readFileSync(process.env.PORTAL_TEST_RESOURCE_ROUTES), contentType: 'text/javascript'});
       if (name.startsWith('/static/')) return route.fulfill({body: fs.readFileSync(name === '/static/wall.css' ? path.join(root, '../features/wall/static/wall.css') : fixtureStaticPath(name.slice(8))),
@@ -26,11 +34,14 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const setup = async (username = "") => {
       await page.goto('http://navigation.fixture.invalid/development');
       for (const name of ['portal_design_system', 'portal_themes', ...PORTAL_COMPONENTS_STYLES]) await page.addStyleTag({url: `/static/${name}.css`});
-      for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_theme']) await page.addScriptTag({url: `/static/${name}.js`});
+      for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_api', 'portal_ui_primitives', 'portal_overlay', 'portal_theme']) await page.addScriptTag({url: `/static/${name}.js`});
       await page.evaluate(username => {
         window.catalogReplies = [];
         window.typeReplies = [];
-        window.PortalAPI = {get: () => new Promise(resolve => catalogReplies.push(resolve))};
+        const get = window.PortalAPI.get;
+        window.PortalAPI.get = (path, options) => path === '/api/navigation/pages'
+          ? get(path, options)
+          : new Promise(resolve => catalogReplies.push(resolve));
         window.PortalInstructionClient = {execute: () => new Promise(resolve => typeReplies.push(resolve))};
         window.PortalIdentity = {peek: () => ({username}), load: async () => ({username})};
         window.PortalCompatibility = {...window.PortalCompatibility,
@@ -121,6 +132,20 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     }
 
     await setup();
+    const pageTarget = await page.evaluate(async () => {
+      const handleCurrent = async target => target.pathname === '/development';
+      const failure = await PortalNav.openPage('/development', {handleCurrent}).catch(error => error.code);
+      const success = await PortalNav.openPage('/development?view=wall#graph', {handleCurrent});
+      const unknown = await PortalNav.openPage('/unregistered', {handleCurrent}).catch(error => error.code);
+      return {failure, success, unknown};
+    });
+    assert.deepEqual(pageTarget, {
+      failure: 'portal.page_unavailable',
+      success: {opened: true, mode: 'local', url: '/development?view=wall#graph'},
+      unknown: 'portal.page_url',
+    });
+    assert.equal(pageCatalogRequests, 2, 'the catalog retries after 401 and reuses the successful result');
+    assert.ok(page.url().endsWith('/development'), 'a rejected page lookup keeps the mounted page');
     const link = page.locator('[data-module-link="workbenches"]');
     const rect = await link.boundingBox();
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);

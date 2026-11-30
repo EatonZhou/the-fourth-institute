@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:35Z"
+  updated_at: "2026-11-30T05:05:36Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -180,7 +180,7 @@ Resident 是长期存在的 Agent 身份；Chat Workspace 是用户与 Resident 
 
 ### 页面插入增强与释放
 
-聊天流式输出和工作台挂载会持续插入 DOM。全页插入发现由 `PortalUIPrimitives` 唯一持有的 `MutationObserver` 负责，组件按选择器登记自己的增强操作，避免同一子树被多个组件分别遍历。尺寸监听和组件内部的属性监听仍由各实例管理。
+聊天流式输出和工作台挂载会持续插入 DOM。常驻的页面增强由 `PortalUIPrimitives.registerEnhancer` 按选择器登记，共用插入、移除、属性与文字变化的观察器。主题仍为玻璃效果的挂载与聊天输入区避让持有独立观察器，导航溢出监听自己的导航根元素。各实例释放自身的监听与尺寸观察。
 
 - `registerEnhancer({ id, selector, enhance, remove, attributes, content })` 要求唯一的登记 ID、有效选择器和 `enhance(element)`。登记后只为新登记扫描已有页面；后续通知在微任务中合批，合并嵌套的插入根节点，以组合选择器遍历一次，并对每个登记、每个元素去重。
 - 组件的增强函数接收命中的单个元素，重复调用应保持幂等。图标、表单、工具栏、详情外壳、资源标签与 Chip、图片预览、按钮提示、导航头部、“我的 Mailbox”入口对输入区的避让及 Markdown 数学和 Mermaid 都通过此入口接入。
@@ -240,10 +240,10 @@ Society 工作台和 Lineage 图面板（HATG Panel）的状态分成三层，�
 | 层 | Society 工作台 | Lineage 图面板 |
 |---|---|---|
 | 初始状态 | `PortalLineageWorkbenchState` | `PortalHatgPanelState` |
-| 页面状态保存与页面级监听的注册、清理 | `PortalLineageWorkbenchController` | `PortalHatgPanelController`（把工作台交给它的页面状态收束为读、写、延迟写和监听生命周期） |
+| 页面状态保存与页面级监听的注册、清理 | `PortalLineageWorkbenchController` | `hatg_panel_mount.js` 挂载时使用共享的 `PortalLineageWorkbenchController` 工厂，把工作台提供的 `pageState` 交给面板实例 |
 | 可复用的业务状态变化 | `PortalLineageWorkbenchFeatures`（历史请求、固定目标、转发选择） | `PortalHatgPanelFeatures`（画布选择、连线草稿、放置预留） |
 
-主视图通过这些模块改变状态，不复制状态机。两个控制器不提供通用的 `transition(任意函数)` 入口；状态变化按业务命名，放进对应的功能模块。状态模块必须先于主控制器加载，缺少依赖时直接失败。
+主视图通过这些模块执行具名的业务状态变化。HATG 面板通过 ES 模块导入状态和功能，按导入图加载。工作台提供面板挂载和状态接口。
 
 ## 全站中英文排版
 

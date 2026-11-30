@@ -18,7 +18,7 @@ class ResourceHttp:
         self, *, respond, exception, resource_error, read_json, reference_payload,
         lineage_unavailable, download_file, media_file, authorized_file, serve_bytes,
         download_disposition,
-        auth_document, knowledge_html, portal_location, portal_not_found,
+        auth_document, knowledge_html,
         status_payload, notify_index, resource_service,
     ):
         self.respond = respond
@@ -34,8 +34,6 @@ class ResourceHttp:
         self.download_disposition = download_disposition
         self.auth_document = auth_document
         self.knowledge_html = knowledge_html
-        self.portal_location = portal_location
-        self.portal_not_found = portal_not_found
         self.status_payload = status_payload
         self.notify_index = notify_index
         self.resource_service = resource_service
@@ -198,24 +196,6 @@ class ResourceHttp:
     def catalog_page(self, request, parsed, actor):
         return self.auth_document(request, 200, frontend_assets.catalog().template('resource_catalog.html').read_bytes())
 
-    def resource_page(self, request, parsed, actor):
-        address = str((parse_qs(parsed.query).get('address') or [''])[0]).strip()
-        if not address:
-            request.send_response(302)
-            location = '/resource/knowledge'
-            if parsed.query:
-                location += f'?{parsed.query}'
-            request.send_header('Location', location)
-            request.end_headers()
-            return
-        location = self.portal_location(address, actor or '')
-        if not location:
-            return self.portal_not_found(request, address)
-        request.send_response(302)
-        request.send_header('Location', location)
-        request.end_headers()
-        return
-
     def semantic_search(self, request, parsed, actor, operation):
         payload = self.read_json(request)
         actor = actor or ''
@@ -283,9 +263,6 @@ class ResourceHttp:
             RouteDefinition("GET", "/resource/device/", self.device_page, "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource/tool", self.catalog_page, "portal-pages-get", page=True),
             RouteDefinition("GET", "/resource/tool/", self.catalog_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource", self.resource_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource/", self.resource_page, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/resource.html", self.resource_page, "portal-pages-get", page=True),
             principal_route("POST", "/api/resource-semantic-search/start", (lambda request, parsed, actor: self.semantic_search(request, parsed, actor, operation="start")), "portal-terminal-post"),
             principal_route("POST", "/api/resource-semantic-search/refresh", (lambda request, parsed, actor: self.semantic_search(request, parsed, actor, operation="refresh")), "portal-terminal-post"),
             principal_route("POST", "/api/resource-semantic-search/delete", (lambda request, parsed, actor: self.semantic_search(request, parsed, actor, operation="delete")), "portal-terminal-post"),

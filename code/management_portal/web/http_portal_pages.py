@@ -5,7 +5,7 @@ from __future__ import annotations
 from management_common.feature_contributions import contributions
 
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlencode
+from urllib.parse import parse_qs, urlencode
 
 from management_common.operation.errors import OperationError
 from management_portal.web import frontend_assets
@@ -40,23 +40,20 @@ def home_page(root: Path) -> bytes:
 
 class PortalPagesHttp:
     def __init__(
-        self, *, root: Path, document, respond, exception, send_empty,
+        self, *, root: Path, document, respond, exception,
         lineage_html, hatg_html, settings_html, management_html,
-        require_admin, workspace_adapter, resource_location, resource_not_found,
+        require_admin, workspace_adapter,
     ):
         self.root = root
         self.document = document
         self.respond = respond
         self.exception = exception
-        self.send_empty = send_empty
         self.lineage_html = lineage_html
         self.hatg_html = hatg_html
         self.settings_html = settings_html
         self.management_html = management_html
         self.require_admin = require_admin
         self.workspace_adapter = workspace_adapter
-        self.resource_location = resource_location
-        self.resource_not_found = resource_not_found
 
     @staticmethod
     def _redirect(request, location):
@@ -148,15 +145,6 @@ class PortalPagesHttp:
             return self.respond(request, 403, {"error": str(exc)})
         return self.document(request, 200, self.management_html())
 
-    def resource_redirect(self, request, parsed, actor):
-        address = unquote(parsed.path[len("/r/"):]).strip("/")
-        if not address:
-            return self.send_empty(request, 404)
-        location = self.resource_location(address, actor or "")
-        if not location:
-            return self.resource_not_found(request, address)
-        return self._redirect(request, location)
-
     def routes(self, principal_route):
         """The Portal's authenticated documents and page redirects.
 
@@ -170,7 +158,6 @@ class PortalPagesHttp:
             principal_route("GET", "/workbenches/view", self.workbenches, "portal-portal-get", page=True),
             principal_route("GET", "/development", self.workbenches, "portal-portal-get", page=True),
             principal_route("GET", "/development/native-views", self.development_native_views, "portal-portal-get"),
-            principal_route("GET", "/r/", self.resource_redirect, "portal-pages-get", match="prefix"),
             RouteDefinition("GET", "/wall", self.wall, "portal-pages-get", page=True),
             RouteDefinition("GET", "/wall/", self.wall, "portal-pages-get", page=True),
             RouteDefinition("GET", "", self.home, "portal-pages-get"),

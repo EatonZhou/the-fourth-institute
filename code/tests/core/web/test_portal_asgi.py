@@ -529,8 +529,15 @@ def test_portal_pages_routes_preserve_redirects_actor_and_admin_access(monkeypat
         }
 
         monkeypatch.setattr(web_resources, "_resource_portal_location", lambda address, actor: f"/resource?address={address}&actor={actor}")
-        status, headers, _ = asyncio.run(call("/r/repo_0123456789ab"))
-        assert (status, headers["location"]) == (302, "/resource?address=repo_0123456789ab&actor=alice")
+        for path in (
+            "/r/repo_0123456789ab",
+            "/resource?address=repo_0123456789ab",
+            "/repo_0123456789ab",
+        ):
+            status, headers, _ = asyncio.run(call(path))
+            assert (status, headers["location"]) == (
+                302, "/resource?address=repo_0123456789ab&actor=alice",
+            ), path
 
         monkeypatch.setattr(web_accounts, "_require_authenticated_actor", lambda actor: (_ for _ in ()).throw(PermissionError("authentication required")))
         status, _, body = asyncio.run(call("/portal-management"))

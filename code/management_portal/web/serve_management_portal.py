@@ -15,7 +15,7 @@ from management_common.feature_contributions import contribution, contributions
 import sys
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 import knowledge_board_lan.knowledge_backend as knowledge_backend
 from management_portal.web import http_auth, http_documents, http_files, http_instance, http_overview, http_request_body, http_responses, http_sign_in, http_static_files, http_user_enrollment, http_user_guide, knowledge_item_chat_backend, local_terminal_backend, user_preferences, web_accounts, web_clients, web_inbox, web_read_caches, web_resources; from management_portal.resources import knowledge_archive_backend, resource_views; from management_portal.society_service.shared import principal_backpack; from management_portal.web.views import resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend, resident_workspace_adapter; from management_portal.identity import user_avatar
@@ -29,7 +29,7 @@ from management_portal.web.http_portal_pages import PortalPagesHttp
 from management_portal.web.http_portal_session import PortalSessionHttp
 from management_portal.web.http_principal_backpack import PrincipalBackpackHttp
 from management_portal.web.http_public_auth import PublicAuthHttp
-from management_portal.web.http_public_pages import PublicPagesHttp
+from management_portal.web import http_public_pages, http_resource_navigation
 from management_portal.web.http_resources import ResourceHttp
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition, RouteDispatcher
 from management_portal.web.http_script_runs import ScriptRunHttp
@@ -38,7 +38,6 @@ from management_portal.web.http_terminal import TerminalHttp
 from management_portal.web.http_ui_state import UiStateHttp
 from management_portal.web.views.resident_discovery_client import ResidentDiscoveryClient
 from management_portal.resources import get_resource_service
-from management_portal.resources.portal import portal_route_script
 from management_portal.society_service import SocietyServiceUnavailable, workspace_contracts
 from management_portal.watchboards import service as watchboard_applications
 
@@ -134,19 +133,6 @@ def _provision_open_session(username: str) -> None:
     provision_session(username)
 
 
-_PUBLIC_PAGES_HTTP = PublicPagesHttp(
-    root=ROOT,
-    check_session=lambda request: http_auth._check_session(request),
-    serve_bytes=lambda *args, **kwargs: http_documents._serve_bytes(*args, **kwargs),
-    prepare_login=lambda error: http_sign_in._prepare_login_html(error),
-    prepare_verify=lambda error: http_sign_in._prepare_login_verify_html(error),
-    request_cookie=lambda *args: http_auth._request_cookie(*args),
-    challenge_cookie=http_sign_in._LOGIN_CHALLENGE_COOKIE,
-    challenge_username=lambda token: http_sign_in._login_challenge_username(token),
-    clear_challenge=lambda request: http_sign_in._clear_login_challenge_cookie(request),
-    route_script=lambda: portal_route_script(),
-)
-
 _BACKPACK_HTTP = PrincipalBackpackHttp(
     respond=lambda *args: http_responses._serve_json(*args),
     read_json=lambda request, **kwargs: http_request_body._read_bounded_json_object(request, **kwargs),
@@ -175,8 +161,6 @@ _RESOURCE_HTTP = ResourceHttp(
     authorized_file=http_files._serve_authorized_resource_file, serve_bytes=http_documents._serve_bytes,
     download_disposition=http_files._download_content_disposition,
     auth_document=http_documents._serve_authenticated_document, knowledge_html=http_documents._prepare_knowledge_html,
-    portal_location=lambda *args, **kwargs: web_resources._resource_portal_location(*args, **kwargs),
-    portal_not_found=http_responses._serve_resource_portal_not_found,
     status_payload=http_overview._resource_service_status_payload,
     notify_index=lambda *args, **kwargs: web_resources._notify_resource_index(*args, **kwargs),
     resource_service=lambda: get_resource_service(),
@@ -207,15 +191,12 @@ _PORTAL_PAGES_HTTP = PortalPagesHttp(
     document=http_documents._serve_authenticated_document,
     respond=http_responses._serve_json,
     exception=http_responses._serve_exception_json,
-    send_empty=http_responses._send_empty,
     lineage_html=lambda: http_documents._prepare_lineage_html(),
     hatg_html=lambda: http_documents._prepare_hatg_panel_template(),
     settings_html=lambda: http_documents._prepare_settings_html(),
     management_html=lambda: http_documents._prepare_portal_management_html(),
     require_admin=lambda actor: web_accounts._require_authenticated_actor(actor),
     workspace_adapter=resident_workspace_adapter,
-    resource_location=lambda address, actor: web_resources._resource_portal_location(address, actor),
-    resource_not_found=http_responses._serve_resource_portal_not_found,
 )
 
 _AGENT_WORKBENCH_HTTP = AgentWorkbenchHttp(
@@ -351,7 +332,7 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
         *_LINEAGE_HTTP.routes(principal_route),
         *_KNOWLEDGE_HTTP.routes(),
         *_SKILLS_HTTP.routes(),
-        *_PUBLIC_PAGES_HTTP.routes(),
+        *http_public_pages.routes(),
         *http_user_enrollment.routes(),
         *http_user_guide.routes(),
         *http_static_files.routes(),
@@ -364,6 +345,7 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
         *_AGENT_STATUS_HTTP.routes(principal_route),
         *_BACKPACK_HTTP.routes(),
         *_RESOURCE_HTTP.routes(principal_route),
+        *http_resource_navigation.routes(principal_route),
         *_SCRIPT_RUN_HTTP.routes(),
         *_PUBLIC_AUTH_HTTP.routes(),
         *_feature_route_definitions(),
@@ -441,26 +423,9 @@ class Handler(SimpleHTTPRequestHandler):
     def _handle_get_fallback(self, parsed, route_actor):
         if http_responses._is_json_api_path(parsed.path):
             return http_responses._serve_http_error(self, 404, "API route not found")
-        resource_path_address = unquote(parsed.path.lstrip("/")).strip("/")
-        resource_root_id = resource_path_address.partition("/")[0]
-        try:
-            get_resource_service().validate_id(resource_root_id)
-        except ValueError:
-            pass
-        else:
-            location = web_resources._resource_portal_location(
-                resource_path_address,
-                http_auth._get_session_username(self) or "",
-            )
-            if not location:
-                return http_responses._serve_resource_portal_not_found(
-                    self,
-                    resource_path_address,
-                )
-            self.send_response(302)
-            self.send_header("Location", location)
-            self.end_headers()
-            return
+        routed = http_resource_navigation.legacy_address(self, parsed, route_actor)
+        if routed is not ROUTE_NOT_FOUND:
+            return routed
         return super().do_GET()
 
 

@@ -54,13 +54,17 @@
       throw pageError("page_url", "体验入口必须是当前 Portal 的已登记页面");
     }
     if (!pagePathsPromise) {
-      pagePathsPromise = fetch("/api/navigation/pages", { credentials: "same-origin", cache: "no-store", redirect: "error" })
-        .then(async response => {
-          if (!response.ok) throw pageError("page_unavailable", "页面导航目录读取失败");
-          const data = await response.json();
-          if (!Array.isArray(data.paths) || !data.paths.every(path => typeof path === "string" && path.startsWith("/"))) throw pageError("page_unavailable", "页面导航目录无效");
-          return new Set(data.paths);
-        }).catch(error => { pagePathsPromise = null; throw pageError("page_unavailable", error.message); });
+      pagePathsPromise = window.PortalAPI.get("/api/navigation/pages", {
+        credentials: "same-origin", redirect: "error", detectLoginRedirect: false,
+      }).then(data => {
+        if (!Array.isArray(data?.paths) || !data.paths.every(path => typeof path === "string" && path.startsWith("/"))) {
+          throw pageError("page_unavailable", "页面导航目录无效");
+        }
+        return new Set(data.paths);
+      }).catch(error => {
+        pagePathsPromise = null;
+        throw pageError("page_unavailable", error.status ? "页面导航目录读取失败" : error.message);
+      });
     }
     if (!(await pagePathsPromise).has(target.pathname)) throw pageError("page_url", "体验入口不是已登记的 Portal 页面");
     return target;
