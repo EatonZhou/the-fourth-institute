@@ -10,5 +10,5 @@ LAYOUT=Relocation('resource_content_changes','content_changes','content_changes'
 
 def install(db):
     LAYOUT.install(db)
-    with LAYOUT.connection(db) as (c,table):
-        c.execute(f'CREATE INDEX IF NOT EXISTS content_changes_execution ON {table}(execution_id,actor,ordinal)')
+    # Existing indexes are retained. New secondary indexes are optional explicit
+    # concurrent maintenance, not a write-blocking scan during service startup.

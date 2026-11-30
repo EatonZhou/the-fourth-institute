@@ -373,6 +373,10 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             return self.service.query(actor=actor, **params)
         if method == "resource.suggest":
             return self.service.suggest(actor=actor, **params)
+        if method == "resource.content_changes.committed":
+            return self.service.content_changes_committed(
+                self._required(params,"execution_id"),self._required(params,"resident_id"),
+                self._required(params,"message_id"),params.get("change_ids"))
         if method == "resource.execution_content_changes":
             return self.service.execution_content_changes(self._required(params, "execution_id"), actor=actor)
         if method == "resource.get":

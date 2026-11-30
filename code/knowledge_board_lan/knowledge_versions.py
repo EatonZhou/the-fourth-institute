@@ -188,7 +188,14 @@ def _knowledge_version_recovery_source(
         or len(set(change_ids)) != len(change_ids)
     ):
         raise ValueError("version_recovery_change_ids requires 1 to 8 distinct change IDs")
-    changes = ContentChangeStore().for_changes(change_ids)
+    return ContentChangeStore().protect_validated_recovery(
+        change_ids,
+        lambda changes: _validate_recovery_chain(resource_id, path, current_text, change_ids, changes),
+    )
+
+
+def _validate_recovery_chain(resource_id, path, current_text, change_ids, changes):
+    """Pure Knowledge validation; the caller holds receipt locks until pin commit."""
     if len(changes) != len(change_ids):
         raise ValueError("Knowledge version recovery evidence is missing")
     previous_after = None

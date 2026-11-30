@@ -853,15 +853,16 @@ def wait_for_resident_execution(
     if resident_restart_handoff.receipt(snapshot):
         raise resident_restart_handoff.ExecutionHandedOff()
     if persist_messages and execution_status(snapshot) in TERMINAL_STATUSES:
-        from .resource_changes import display_outputs
+        from .resource_changes import display_outputs, confirm_committed
         try:
             resource_outputs = display_outputs(
                 resident_conversation_stream.get_repository(), resident_id, execution_id,
             )
             if resource_outputs:
-                persist_execution_display_messages(
+                persisted = persist_execution_display_messages(
                     resident_id,  execution_id, resource_outputs,
                 )
+                confirm_committed(resident_conversation_stream.get_repository(), resident_id, execution_id, persisted)
         except Exception as error:
             record_projection_error(error)
     snapshot["projection_errors"] = list(projection_errors)

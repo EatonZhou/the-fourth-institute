@@ -167,3 +167,6 @@ def test_version_recovery_rejects_unproven_or_unscoped_changes_before_writing(ve
     with pytest.raises((ValueError, PermissionError)):
         service.update(KNOWLEDGE_ID, payload, actor=actor)
     assert primary.read_text() == before
+    from management_portal.resources.content_retention import tables
+    with store.database.connect() as connection:
+        assert connection.execute(f'SELECT count(*) FROM {tables()[1]}').fetchone()[0] == 0

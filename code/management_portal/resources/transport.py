@@ -195,6 +195,11 @@ class ResourceServiceClient:
         )
         return dict(result or {})
 
+    def content_changes_committed(self, execution_id, resident_id, message_id, change_ids):
+        return self._exchange("resource.content_changes.committed", {
+            "actor":"society-service", "execution_id":execution_id,
+            "resident_id":resident_id, "message_id":message_id, "change_ids":list(change_ids)})
+
     def execution_content_changes(self, execution_id: str, *, actor: str) -> list[dict[str, Any]]:
         return self._exchange("resource.execution_content_changes", {"execution_id": execution_id, "actor": actor})
 
