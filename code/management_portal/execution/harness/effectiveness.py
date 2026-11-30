@@ -131,11 +131,12 @@ class HarnessEffectivenessStore:
     _instances_lock: ClassVar[threading.Lock] = threading.Lock()
 
     def __init__(self) -> None:
-        self.database = portal_database(schema="harness_effectiveness")
+        self.database = portal_database(schema="harness_evolution")
         self._queue: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
         self._lifecycle_lock = threading.Lock()
         self._health_lock = threading.Lock()
         self._write_failure_count = 0
+        self._failed_writes: set[tuple[str, str]] = set()
         self._last_write_error_type = ""
         self._recording_settings = None
         self._closed = False
@@ -344,6 +345,47 @@ class HarnessEffectivenessStore:
         if not barrier.wait(max(0.01, float(timeout))):
             raise TimeoutError("Harness effectiveness writer did not flush")
 
+    def flush_and_verify(
+        self, *, observation_ids: tuple[str, ...] = (), quality_ids: tuple[str, ...] = (),
+        timeout: float = 15.0,
+    ) -> dict[str, object]:
+        """Queue barrier plus committed-row readback; a barrier alone is not durability."""
+        before = self.health()["write_failure_count"]
+        self.flush(timeout=timeout)
+        observation_ids = tuple(dict.fromkeys(str(item) for item in observation_ids if str(item)))
+        quality_ids = tuple(dict.fromkeys(str(item) for item in quality_ids if str(item)))
+        observations: set[str] = set()
+        qualities: set[str] = set()
+        if observation_ids or quality_ids:
+            with self._connect() as connection:
+                if observation_ids:
+                    observations = {str(row[0]) for row in connection.execute(
+                        "SELECT execution_id FROM harness_strategy_observations WHERE execution_id = ANY(%s)",
+                        (list(observation_ids),),
+                    ).fetchall()}
+                if quality_ids:
+                    qualities = {str(row[0]) for row in connection.execute(
+                        "SELECT execution_id FROM harness_quality_labels WHERE execution_id = ANY(%s)",
+                        (list(quality_ids),),
+                    ).fetchall()}
+        with self._health_lock:
+            failed_ids = sorted(execution_id for _kind, execution_id in self._failed_writes
+                                if execution_id in set(observation_ids) | set(quality_ids))
+            failures = self._write_failure_count
+        missing_observations = sorted(set(observation_ids) - observations)
+        missing_quality = sorted(set(quality_ids) - qualities)
+        return {
+            "requested_observation_ids": list(observation_ids),
+            "persisted_observation_ids": sorted(observations),
+            "missing_observation_ids": missing_observations,
+            "requested_quality_ids": list(quality_ids),
+            "persisted_quality_ids": sorted(qualities),
+            "missing_quality_ids": missing_quality,
+            "write_failure_count_before": before, "write_failure_count": failures,
+            "failed_execution_ids": failed_ids,
+            "ok": not missing_observations and not missing_quality and not failed_ids,
+        }
+
     def health(self) -> dict[str, object]:
         with self._health_lock:
             return {
@@ -388,12 +430,15 @@ class HarnessEffectivenessStore:
                     return
                 try:
                     self._write_with_retry(kind, payload)
+                    with self._health_lock:
+                        self._failed_writes.discard((kind, str(payload.get("execution_id") or "")))
                 except Exception as exc:
                     # A malformed row or transient PostgreSQL failure must not kill
                     # the only writer and deadlock all later flush barriers.
                     with self._health_lock:
                         self._write_failure_count += 1
                         self._last_write_error_type = type(exc).__name__
+                        self._failed_writes.add((kind, str(payload.get("execution_id") or "")))
             finally:
                 self._queue.task_done()
 
@@ -525,8 +570,7 @@ class HarnessEffectivenessStore:
                         scope,provider,load_family,recorded_at DESC
                     );
                         """)
-        if connection.execute("SELECT to_regclass('harness_observations')").fetchone()[0] is None:
-            create_observation_view(connection)
+        create_observation_view(connection)
 
 def classify_failure(status: str, result: object) -> str:
     from management_portal.execution.providers.failures import is_usage_limit_failure

@@ -160,7 +160,7 @@ def load_outcomes(*, since: float, until: float | None = None, provider: str = "
     if provider:
         clauses.append("o.provider = %s")
         values.append(provider)
-    database = portal_database(schema="harness_effectiveness")
+    database = portal_database(schema="harness_evolution")
     with database.read() as connection:
         rows = connection.execute(
             "SELECT o.execution_id, o.provider, o.load_family, o.status, o.failure_kind,"

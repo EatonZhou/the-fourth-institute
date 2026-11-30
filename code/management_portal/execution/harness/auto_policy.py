@@ -598,7 +598,7 @@ class HarnessAutoPolicyStateStore:
     """
 
     def __init__(self) -> None:
-        self.database = portal_database(schema="harness_auto_policy")
+        self.database = portal_database(schema="harness_evolution")
         self._lock = threading.RLock()
         self._last_cleanup_at = 0.0
         self._cache: dict[str, dict[str, Any]] = {}
@@ -606,6 +606,8 @@ class HarnessAutoPolicyStateStore:
         self._writer_event = threading.Event()
         self._writer_thread: threading.Thread | None = None
         self._writing = False
+        self._write_failure_count = 0
+        self._failed_scopes: set[str] = set()
 
     def load(self, scope: str) -> dict[str, Any]:
         if not scope:
@@ -673,6 +675,34 @@ class HarnessAutoPolicyStateStore:
             time.sleep(0.005)
         return False
 
+    def flush_and_verify(self, scopes: Iterator[str] | list[str] | tuple[str, ...], timeout: float = 6.0) -> dict[str, object]:
+        """Drain queued cache snapshots, then compare them with committed rows."""
+        requested = tuple(dict.fromkeys(str(scope) for scope in scopes if str(scope)))
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        drained = self.flush(timeout=max(0.0, deadline - time.monotonic()))
+        with self._lock:
+            expected = {scope: dict(self._cache.get(scope, {})) for scope in requested}
+            failed = sorted(self._failed_scopes.intersection(requested))
+            pending = sorted(set(requested).intersection(self._pending))
+        persisted: dict[str, dict[str, Any]] = {}
+        try:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    "SELECT scope,state_json FROM harness_auto_policy_state WHERE scope = ANY(%s)",
+                    (list(requested),),
+                ).fetchall() if requested else []
+            persisted = {str(scope): located_record(value) for scope, value in rows}
+        except (OSError, DatabaseError):
+            pass
+        missing = sorted(scope for scope, value in expected.items() if persisted.get(scope) != value)
+        return {
+            "requested_scopes": list(requested), "verified_scopes": sorted(set(requested) - set(missing)),
+            "missing_or_mismatched_scopes": missing, "failed_scopes": failed,
+            "pending_scopes": pending, "writer_drained": drained,
+            "write_failure_count": self._write_failure_count,
+            "ok": drained and not missing and not failed and not pending,
+        }
+
     def _writer_loop(self) -> None:
         while True:
             if not self._writer_event.wait(timeout=30):
@@ -693,16 +723,26 @@ class HarnessAutoPolicyStateStore:
                 with self._lock:
                     self._writing = False
                 continue
-            self._write_batch(batch, cleanup=cleanup)
+            succeeded = self._write_batch(batch, cleanup=cleanup)
             with self._lock:
                 self._writing = False
+                if not succeeded:
+                    self._write_failure_count += 1
+                    self._failed_scopes.update(batch)
+                    for scope, payload in batch.items():
+                        self._pending.setdefault(scope, payload)
                 if self._pending:
                     self._writer_event.set()
+            if not succeeded:
+                time.sleep(0.05)
 
-    def _write_batch(self, batch: Mapping[str, str], *, cleanup: bool) -> None:
+    def _write_batch(self, batch: Mapping[str, str], *, cleanup: bool) -> bool:
         try:
             with self._connect() as connection:
-                now = int(time.time())
+                # Keep sub-second ordering so a later canonical snapshot wins
+                # an interrupted rollout even against a legacy writer's
+                # second-resolution timestamp.
+                now = time.time()
                 connection.executemany(
                     'INSERT INTO harness_auto_policy_state (scope, state_json, updated_at) VALUES (%s, %s, %s) ON CONFLICT(scope) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at',
                     (
@@ -718,26 +758,26 @@ class HarnessAutoPolicyStateStore:
                 connection.commit()
                 if cleanup:
                     self._last_cleanup_at = time.monotonic()
+                with self._lock:
+                    self._failed_scopes.difference_update(batch)
+                return True
         except (OSError, DatabaseError):
-            # Feedback is advisory. The in-memory state remains authoritative
-            # for this process and a later turn will enqueue a fresh snapshot.
-            return
+            return False
 
     def install(self) -> None:
         with self.database.install_schema() as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS "
-                "harness_auto_policy_state ("
-                "scope TEXT PRIMARY KEY, "
-                "state_json JSONB NOT NULL, "
-                "updated_at TIMESTAMPTZ NOT NULL"
-                ")"
-            )
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS "
-                "idx_harness_auto_policy_updated_at "
-                "ON harness_auto_policy_state(updated_at)"
-            )
+            self.install_tables(connection)
+
+    @staticmethod
+    def install_tables(connection) -> None:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS harness_auto_policy_state ("
+            "scope TEXT PRIMARY KEY, state_json JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_harness_auto_policy_updated_at "
+            "ON harness_auto_policy_state(updated_at)"
+        )
 
     @contextmanager
     def _connect(self) -> Iterator[Any]:

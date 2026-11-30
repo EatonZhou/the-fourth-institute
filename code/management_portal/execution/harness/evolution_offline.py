@@ -243,7 +243,7 @@ def collect_turn_calls(
         retention_days = policy["harness_retention_days"]
     now = time.time() if now is None else float(now)
     store = store or HarnessEvolutionStore()
-    effectiveness = _database_schema("harness_effectiveness")
+    effectiveness = _database_schema("harness_evolution")
     agent = _database_schema("agent")
     execution = _database_schema("execution_runtime")
     evolution = _database_schema(EVOLUTION_SCHEMA_NAME)

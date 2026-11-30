@@ -38,6 +38,10 @@ def install_execution_schema() -> None:
         build_indexes(connection)
     HarnessAutoPolicyStateStore().install()
     HarnessEvolutionStore().install()
-    with portal_database(schema="harness_effectiveness").install_schema() as connection:
+    with portal_database(schema="harness_evolution").install_schema() as connection:
         HarnessEffectivenessStore.install_tables(connection)
+    # Keep both old physical schemas mirrored for rolling old/new binaries;
+    # the owner-local operation records its backup and row-count receipt.
+    from .harness.storage_rollout import apply as apply_harness_storage_rollout
+    apply_harness_storage_rollout(allow_reactivation=False)
     ExecutionStore(portal_database(schema="execution_instructions")).install()
