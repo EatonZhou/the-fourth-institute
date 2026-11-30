@@ -170,7 +170,8 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     """agent_loop 模板在目标完成后通知审阅者，消息带来源 Event 地址
 
     :module: lineage.hatg"""
-    from management_portal.society_service.lineage import domain as lineage_domain, primitives as lineage_primitives; from management_portal.society_service import templates
+    from management_portal.society_service.graph import path_observation
+    from management_portal.society_service.lineage import domain as lineage_domain, primitives as lineage_primitives, program_identity; from management_portal.society_service import templates
     from tests.support import society_service_test_support
 
     target = resident(lineage, "Target")
@@ -178,6 +179,7 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     applied = templates.apply(
         lineage, template["template_id"],
         {"kind": "resident", "resident_ids": [target]}, ACTOR,
+        parameters={"max_rounds": 1},
     )
     block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == applied["function_block_ids"][0])
     elements = {element["key"]: element["id"] for element in block["elements"]}
@@ -199,6 +201,15 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     assert "你在循环中的职责是 critic" in sent[0][1]
     assert (f"来源组件：{elements['target_done']}\n" in sent[0][1]) == include_envelope
     assert ".continue" not in sent[0][1]
+    trace = path_observation.observe(
+        lineage,
+        {"trigger_path_id": program_identity.event_path_id(lineage, event)},
+    )
+    assert trace["path"]["trigger_path_id"] == program_identity.event_path_id(lineage, event)
+    assert any(
+        step["node_id"] == elements["ask_reviewer"]
+        for step in trace["steps"]["items"]
+    ), trace["steps"]["items"]
 
 
 def test_prompt_is_delivered_without_persistent_structure(lineage, monkeypatch):
