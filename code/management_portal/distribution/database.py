@@ -27,7 +27,7 @@ from management_common.portal.database import _database_schema, portal_database_
 from management_portal.resources.config import resource_database_schema
 from .sanitize import scrub
 
-SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article")
+SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article", "portal_notice")
 STRUCTURE = {
     "lineages", "project_lineage_entries", "lineage_layout_positions", "lineage_nodes", "lineage_node_references",
     "lineage_components", "lineage_resident_nodes", "lineage_edges", "lineage_observation_targets", "function_blocks",

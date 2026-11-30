@@ -10,7 +10,11 @@ import pytest
 
 from management_portal.features.notice_board.backend import NoticeBoardBackend
 from management_portal.features.notice_board.classifier import NoticeBoardClassifier
-from tests.support.registry_support import put_registry_document
+from management_portal.features.notice_board import classification_store
+
+def put_classification(post_id, item):
+    with classification_store.writer() as writer:
+        writer.put(post_id, item)
 
 
 @pytest.fixture
@@ -29,18 +33,16 @@ def install_observer(monkeypatch, observer):
 
 
 def seed_job(status="submitted", **extra):
-    from management_portal.features.notice_board import classifier as module
     item = {"post_id": "notice_test", "status": status,
             "resident_id": "resident_test", "lineage_id": "lineage_test",
             "message_id": "msg_test", "last_error": "", "updated_at": "original",
             "created_at": "2026-01-01", **extra}
-    put_registry_document(module.STATE_COLLECTION, item["post_id"], item)
+    put_classification(item["post_id"], item)
     return item
 
 
 def snapshot():
-    from management_portal.features.notice_board import classifier as module
-    return module.get_registry_store().snapshot(module.STATE_COLLECTION)
+    return classification_store.snapshot()
 
 
 def test_waiting_input_has_no_error_or_registry_write(monkeypatch, classifier_clock):
@@ -296,7 +298,7 @@ def test_classifier_observes_same_input_and_terminates_actual_failure(tmp_path, 
             classifier.start = lambda: None
             item = {"post_id": "notice_test", "status": "submitted", "resident_id": "resident_test",
                     "lineage_id": "lineage_test", "message_id": "msg_test"}
-            put_registry_document(module.STATE_COLLECTION, item["post_id"], item)
+            put_classification(item["post_id"], item)
             def observe(**kwargs):
                 assert kwargs["message_id"] == "msg_test"
                 raise failure

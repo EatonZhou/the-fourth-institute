@@ -16,11 +16,10 @@ from ...tools import application_targets; from ...society_service.workflow impor
 from .backend import NOTICE_BOARD_CATEGORIES, NoticeBoardBackend, notice_board
 from ...society_service.resident.handoff import ResidentInputTerminated, observe_invocation
 from ...society_service.workflow.lineage_workflows import WorkflowBindings, WorkflowPending, WorkflowFailed
-from ...resources.registry_store import get_registry_store
+from . import classification_store
 
 
-# One registry document per post: its classification request and progress.
-STATE_COLLECTION = "notice_board_classification"
+# One owner record per post: its classification request and progress.
 # Classification is Portal maintenance, not a request made by a named User.
 CLASSIFIER_ACTOR = "portal"
 # The application whose configured Resident classifies posts (application_targets.py).
@@ -95,8 +94,8 @@ class NoticeBoardClassifier:
             "updated_at": _now_iso(),
             "last_error": "",
         }
-        with self._thread_lock, get_registry_store().writer(STATE_COLLECTION) as writer:
-            writer.put(STATE_COLLECTION, source["post_id"], item)
+        with self._thread_lock, classification_store.writer() as writer:
+            writer.put(source["post_id"], item)
             self._next_poll.pop(source["post_id"], None)
         self.start()
         self._wake.set()
@@ -134,10 +133,10 @@ class NoticeBoardClassifier:
 
     def _claim_or_observe_item(self) -> dict[str, Any] | None:
         now = time.time()
-        with self._thread_lock, get_registry_store().writer(STATE_COLLECTION) as writer:
+        with self._thread_lock, classification_store.writer() as writer:
             monotonic_now = time.monotonic()
             self._next_poll = {key: due for key, due in self._next_poll.items() if due > monotonic_now}
-            for item in self._ordered_items(writer.documents(STATE_COLLECTION)):
+            for item in self._ordered_items(writer.documents()):
                 if item["post_id"] in self._next_poll:
                     continue
                 status = str(item.get("status") or "pending")
@@ -151,7 +150,7 @@ class NoticeBoardClassifier:
                     item["status"] = "claiming"
                     item["lease_until"] = now + 30.0
                     item["updated_at"] = _now_iso()
-                    writer.put(STATE_COLLECTION, item["post_id"], item)
+                    writer.put(item["post_id"], item)
                     return dict(item)
         return None
 
@@ -281,8 +280,8 @@ class NoticeBoardClassifier:
         return category
 
     def _retry(self, post_id: str, exc: BaseException) -> None:
-        with self._thread_lock, get_registry_store().writer(STATE_COLLECTION) as writer:
-            item = writer.get(STATE_COLLECTION, post_id)
+        with self._thread_lock, classification_store.writer() as writer:
+            item = writer.get(post_id)
             if item is None:
                 return
             attempts = int(item.get("attempts") or 0) + 1
@@ -297,7 +296,7 @@ class NoticeBoardClassifier:
                 "updated_at": _now_iso(),
                 "last_error": str(exc)[:1000],
             })
-            writer.put(STATE_COLLECTION, post_id, item)
+            writer.put(post_id, item)
 
     def _finish(self, post_id: str, status: str, *, category: str = "") -> None:
         self._update_item(
@@ -312,8 +311,8 @@ class NoticeBoardClassifier:
         )
 
     def _update_item(self, post_id: str, **updates: Any) -> None:
-        with self._thread_lock, get_registry_store().writer(STATE_COLLECTION) as writer:
-            item = writer.get(STATE_COLLECTION, post_id)
+        with self._thread_lock, classification_store.writer() as writer:
+            item = writer.get(post_id)
             if item is None:
                 return
             updated = {**item, **updates}
@@ -321,11 +320,11 @@ class NoticeBoardClassifier:
                 return
             item = updated
             item["updated_at"] = _now_iso()
-            writer.put(STATE_COLLECTION, post_id, item)
+            writer.put(post_id, item)
 
     def items(self) -> dict[str, dict[str, Any]]:
         """Every post's classification request, keyed by post ID."""
-        return get_registry_store().documents(STATE_COLLECTION)
+        return classification_store.documents()
 
     @staticmethod
     def _ordered_items(documents: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

@@ -3028,6 +3028,7 @@ modules:
   - management_portal/features/chatroom/web_isa.py
   - management_portal/features/notice_board/backend.py
   - management_portal/features/notice_board/classifier.py
+  - management_portal/features/notice_board/classification_store.py
   - management_portal/features/notice_board/instructions.py
   - management_portal/features/notice_board/store.py
   - management_portal/features/notice_board/upload_purposes.py

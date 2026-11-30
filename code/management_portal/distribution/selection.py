@@ -510,11 +510,14 @@ class _ExportScope:
             collection, identity, document = row["collection"], row["document_id"], row["document_json"]
             if isinstance(document, str):
                 document = json.loads(document)
+            if collection == "notice_board_classification":
+                continue  # current authority is the Notice owner table, including during bridge
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
             elif identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(self._repo_registry_row(row, identity, document) if collection == 'repo' else row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
+        self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})
         tool_ids = {rid for rid in self.ids if self.index.get(rid, {}).get("resource_type") == "tool"}
         if tool_ids:
             self.rows["resource_registry", "tool_records"] = self.source.rows("resource_registry", "tool_records", predicates={"resource_id": tool_ids})
@@ -551,6 +554,8 @@ class _ExportScope:
         collections = {row["collection"] for row in self.registry}
         if self.rows.get(("resource_registry", "tool_records")):
             collections.add("tool")
+        if self.rows.get(("portal_notice", "classification_jobs")):
+            self.rows["portal_notice", "classification_revision"] = self.source.rows("portal_notice", "classification_revision")
         self.rows[("resource_registry", "registry_collections")] = self.source.rows("resource_registry", "registry_collections", predicates={"collection": collections})
         self.roles = [row for row in self.source.rows("execution_accounts", "backend_roles") if row["role"] != "default"]
         self.rows[("execution_accounts", "backend_roles")] = [{**row, "account_id": None} for row in self.roles]

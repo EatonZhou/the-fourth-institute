@@ -47,6 +47,8 @@ def database():
 def install():
     """Install current owner tables explicitly before serving requests."""
     database().install()
+    from .classification_store import install as install_classification
+    install_classification()
 
 
 def permission_posts_readonly():
