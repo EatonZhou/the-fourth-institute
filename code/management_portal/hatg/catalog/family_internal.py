@@ -48,7 +48,7 @@ DECLARATIONS = (
         R("resident_id", description="门面 Resident"),
         P("message_id", description="门面中的原请求"),
         P("member_id", description="转交或改派的成员"),
-        P("notice", "boolean", "由门面收下结果报告或告知"),
+        P("notice", "boolean", "由门面收下结果报告或告知。未转交的失败输入也可补收，原失败状态和回执保留"),
         P("continue_previous", "boolean", "附带已核定的上一轮背景"),
         P("reassign", "boolean", "把尚可改派的工作交给新成员"),
         P("reason", description="转交、收下告知或改派的理由"),

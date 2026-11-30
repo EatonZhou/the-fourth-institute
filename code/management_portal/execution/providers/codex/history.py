@@ -6,10 +6,15 @@ This adapter never reads a Provider rollout or treats media bytes as text.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 from management_common.terminal_status import canonical_status_spelling
+
+
+_CODEX_FUNCTION_NAME = re.compile(r"[a-zA-Z0-9_.-]+")
 
 
 def _json(value: Any) -> str:
@@ -193,4 +198,11 @@ def response_items_from_segments(segments: Sequence[Mapping[str, Any]]) -> list[
         if role == "assistant" and phase in {"commentary", "final_answer"}:
             item["phase"] = phase
         items.append(item)
+    for item in items:
+        name = item.get("name")
+        if item["type"] == "function_call" and isinstance(name, str) and not _CODEX_FUNCTION_NAME.fullmatch(name):
+            # Cross-provider records can carry display titles as tool names.
+            # The alias is replay-only; outputs still match by call_id.
+            digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
+            item["name"] = f"historical_tool_{digest}"
     return items
