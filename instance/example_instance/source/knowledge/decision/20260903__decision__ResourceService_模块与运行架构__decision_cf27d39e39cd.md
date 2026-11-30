@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 33
+  number: 34
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T12:37:47Z"
+  updated_at: "2026-11-30T12:59:27Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -252,6 +252,8 @@ Paper 和 Knowledge 的当前目录登记由 ResourceService 保存到 `resource
 Resident、Lineage 和 Family 的可编辑发现描述符由 ResourceService 保存到 `resource_registry.discovery_descriptors`。通用资源读取通过 `current_resource_documents` 取得描述符，继续使用原集合修订。Society 负责身份、成员关系和运行状态。迁移保留完整登记、扩展属性和原修订；旧版本写者退出后移除过渡副本。离线安装在同一事务中导入历史登记并核对重叠记录。
 
 ResourceService 将删除事件的来源记录和经过认证的 Society 回执分别保存到 `resource_registry.domain_tombstone_records`。集合名和文档 ID 共同标识一条记录，各自保留原内容及修订。来源记录用于识别重复输入，认证回执用于核验事件身份。任一记录都可以独立缺失。维护操作使用对应行的事务版本核对前像。发行选择按原资源范围导出，离线恢复逐项核对重复副本。
+
+ResourceService 将最近接受的存活事件原文及修订保存在 `resource_registry.domain_live_records`。重复投递按原事件核对。编辑发现描述或保存删除回执各自使用独立记录。发行按所选资源导出事件，离线安装对同一事件的两个副本逐项核对。
 
 资源登记和资源索引在串行事务中为空库建立基本结构；现存库不要求全表集合或描述性 schema 标签相等，也不补写未知或缺失的标签。目录归属正式升级、身份注销保护及写入事务继续由原 owner 执行。实际必要表列损坏时保留具体 SQL 错误，不伪造空查询结果。
 

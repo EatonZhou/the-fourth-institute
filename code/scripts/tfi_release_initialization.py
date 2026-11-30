@@ -99,6 +99,8 @@ def initialize_directory_dependencies(connection):
     import_discovery(wrapped,schema)
     from management_portal.resources.tombstone_store import import_restored as import_tombstones
     import_tombstones(wrapped,schema)
+    from management_portal.resources.live_source_store import import_restored as import_live
+    import_live(wrapped,schema)
     return initialize_installed_dependencies(wrapped)
 
 

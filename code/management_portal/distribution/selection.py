@@ -514,7 +514,7 @@ class _ExportScope:
                 continue  # current authority is the Notice owner table, including during bridge
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
-            elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence"} and identity in self.ids and not identity.startswith("device_"):
+            elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence", "domain_live_sources"} and identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
         self.rows['resource_registry','repo_records'] = [
