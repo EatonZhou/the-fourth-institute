@@ -60,29 +60,48 @@ def test_authoritative_absence_rejects_stale_index_but_uninstalled_feature_does_
     assert service.get('alice', actor='alice')['resource_type'] == 'user'
 
 
-def test_resource_index_imports_without_optional_project_formatter():
+def test_resource_index_imports_without_optional_project_formatter(tmp_path, monkeypatch):
     import subprocess
     import sys
+    from textwrap import dedent
 
-    # A trimmed installation can load the shared index without Projects.
-    # The formatter is required only when projecting a Project record.
-    result = subprocess.run(
-        [sys.executable, '-c', "\nimport sys\nsys.modules['management_portal.features.project_resources.project_resource_index'] = None\nfrom management_portal import resource_index_backend, resource_index_registries\nassert resource_index_backend.ResourceIndexService\nassert resource_index_registries.ProjectRegistryAdapter().watch_directories() == []\nassert resource_index_registries.CollaborationRegistryAdapter().source_paths() == []\n"], capture_output=True, text=True, check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    import management_portal
+
+    source = Path(management_portal.__file__).parent
+    package = tmp_path / 'management_portal'
+    package.mkdir()
+    for path in source.iterdir():
+        if path.name not in {'features', '__pycache__'}:
+            (package / path.name).symlink_to(path)
+    features = package / 'features'
+    features.mkdir()
+    (features / 'registry.py').symlink_to(source / 'features' / 'registry.py')
+
+    probe = dedent("""
+        import importlib.util
+        from management_portal.workbench.integration import resource_index_backend, resource_index_registries
+
+        assert importlib.util.find_spec('management_portal.features.project_resources') is None
+        assert resource_index_backend.ResourceIndexService
+        adapter = resource_index_registries.ProjectRegistryAdapter()
+        assert not adapter.resource_types
+        assert adapter.watch_directories() == []
+        assert resource_index_registries.CollaborationRegistryAdapter().source_paths() == []
+    """)
+    monkeypatch.setenv('PYTHONPATH', str(source.parent))
+    subprocess.run([sys.executable, '-c', probe], cwd=tmp_path, check=True)
 
 
 def test_project_index_formatter_requires_one_registered_owner(monkeypatch):
-    from management_portal.features import registry as portal_features
-    from management_portal.workbench.integration.resource_index_registries import ProjectRegistryAdapter
+    from management_portal.workbench.integration import resource_index_registries
 
     formatters = (
         ('projects', {'project': mock.Mock()}),
         ('conflict', {'project': mock.Mock()}),
     )
-    monkeypatch.setattr(portal_features, 'contributions', lambda hook: formatters)
+    monkeypatch.setattr(resource_index_registries, 'contributions', lambda hook: formatters)
     with pytest.raises(ValueError, match='multiple resource index formatters: project'):
-        ProjectRegistryAdapter()
+        resource_index_registries.ProjectRegistryAdapter()
     for _owner, providers in formatters:
         providers['project'].assert_not_called()
 
