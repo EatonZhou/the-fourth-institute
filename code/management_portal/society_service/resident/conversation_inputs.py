@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+import threading
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
@@ -31,6 +33,8 @@ class ConversationInputs:
         self.agent_data = agent_data
         self.events = events
         self.messages = messages
+        self._question_slots = OrderedDict()
+        self._slot_lock = threading.Lock()
 
     def completed_input_cursor(self, resident_id: str, message_id: str) -> int | None:
         """The first durable completion position of this input, independent of clocks."""
@@ -58,7 +62,39 @@ class ConversationInputs:
             raise ValueError("该 Resident 中的问题不存在或已不可用")
         return states[key]
 
-    def question_set_states(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    def _answer_slots(self, wanted):
+        """Reuse only the immutable answer ID of a still-current question occurrence."""
+        chat = self.agent_data.chat
+        versions = chat.trace_message_versions(wanted)
+        answers = {}
+        with self._slot_lock:
+            for key, version in versions.items():
+                cached = self._question_slots.get(key)
+                if cached and cached[0] == version:
+                    answers[key] = cached[1]
+                    self._question_slots.move_to_end(key)
+        missing = versions.keys() - answers.keys()
+        if not missing:
+            return answers
+        decoded = {}
+        for key, source in chat.trace_chat_messages_many(list(missing)).items():
+            questions = question_set(message_from_storage(source))
+            if questions is not None:
+                answers[key] = (key[0], questions['answer_message_id'])
+                if source.get('segment_id') == versions[key][0]:
+                    decoded[key] = answers[key]
+        # Only retain facts observed at the same revision on both sides of the read.
+        verified = chat.trace_message_versions(list(decoded))
+        with self._slot_lock:
+            for key, answer in decoded.items():
+                if verified.get(key) == versions[key]:
+                    self._question_slots[key] = (versions[key], answer)
+                    self._question_slots.move_to_end(key)
+            while len(self._question_slots) > 4096:
+                self._question_slots.popitem(last=False)
+        return answers
+
+    def question_set_states(self, requests: Sequence[tuple[str, str]], *, reuse_slots: bool = False) -> dict[tuple[str, str], str]:
         """Current question states by identity; missing/invalid questions are omitted.
 
         Read only selected sources and answer slots. Historical trace membership
@@ -67,9 +103,12 @@ class ConversationInputs:
         wanted = list(dict.fromkeys((required_resident_id(resident), message) for resident, message in requests))
         result = {}
         unanswered = {}
-        sources = self.agent_data.chat.trace_chat_messages_many(wanted)
-        questions = {key: question_set(message_from_storage(message)) for key, message in sources.items()}
-        answers = {key: (key[0], value['answer_message_id']) for key, value in questions.items() if value is not None}
+        if reuse_slots:
+            answers = self._answer_slots(wanted)
+        else:
+            answers = {key: (key[0], questions["answer_message_id"])
+                       for key, message in self.agent_data.chat.trace_chat_messages_many(wanted).items()
+                       if (questions := question_set(message_from_storage(message))) is not None}
         stored = self.messages.stored_messages_many(list(answers.values()))
         for key, answer in answers.items():
             if answer in stored:

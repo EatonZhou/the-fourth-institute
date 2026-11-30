@@ -102,3 +102,51 @@ def test_workspace_handoff_uses_same_workspace_identity_v30(future_creation_stor
     """v30 布局下 fork 出的 Resident 挂载来源 Workspace 时沿用同一 Workspace ID"""
     from tests.support.resident_creation_test_support import exercise_workspace_handoff_binding
     exercise_workspace_handoff_binding(future_creation_store)
+
+
+def test_waiting_workspace_projection_returns_snapshot_session_to_pool(future_creation_store, monkeypatch):
+    """目录解析等待期间，另一个读取者可以用同一物理 PostgreSQL 会话读取身份。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from management_common.postgres.database import PostgresDatabase
+    from management_portal.society_service.state_store import LineageDataStore
+
+    record = resident_domain.register_resident(_new_session_payload('Concurrent projection'), 'sample_admin')
+    rid = record['resident_id']
+    source = resident_catalog.get_catalog().state_store.database
+    db = PostgresDatabase(source.dsn, schema=source.schema, min_size=1, max_size=1)
+    store = LineageDataStore(db)
+    entered, release = threading.Event(), threading.Event()
+    pids = []
+    read_paths = resource_client.workspace_paths_many
+    project = resident_workspace_storage.project_records
+
+    def capture_pid(*args, connection, **kwargs):
+        pids.append(connection.execute('SELECT pg_backend_pid()').fetchone()[0])
+        return read_paths(*args, connection=connection, **kwargs)
+
+    def paused(*args):
+        entered.set()
+        assert release.wait(10)
+        return project(*args)
+
+    def read_identity():
+        with db.read() as connection:
+            return tuple(connection.execute(
+                'SELECT pg_backend_pid(), title FROM residents WHERE resident_id=%s', (rid,),
+            ).fetchone())
+
+    monkeypatch.setattr(resource_client, 'workspace_paths_many', capture_pid)
+    monkeypatch.setattr(resident_workspace_storage, 'project_records', paused)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            reading = workers.submit(store.resident_record, rid)
+            try:
+                assert entered.wait(5)
+                pid, title = workers.submit(read_identity).result(timeout=3)
+                assert pids == [pid] and title == record['title']
+                assert not reading.done()
+            finally:
+                release.set()
+            assert reading.result(timeout=5)['owned_workspace'] == record['owned_workspace']
+    finally:
+        db.close()

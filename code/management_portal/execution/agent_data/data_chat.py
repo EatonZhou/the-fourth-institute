@@ -707,17 +707,36 @@ class ChatReads:
 
     def trace_chat_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
         """Selected trace occurrences across holders, with payload projection shared by each batch."""
+        found = {}
+        for rows in self._selected_trace_batches(requests, _POSITION_ROW):
+            for row, message in zip(rows, self.messages_from_rows(rows)):
+                found[(row['requested_owner'], message['message_id'])] = message
+        return found
+
+    def trace_message_versions(self, requests: Sequence[tuple[str, str]]) -> dict:
+        """Identify the selected stored occurrence and the revisions of its body and overlay."""
+        fields = """position.message_id, position.source_id, position.xmin::text AS occurrence,
+            CASE WHEN position.source_kind='segment'
+                 THEN (SELECT xmin::text FROM segments WHERE segment_id=position.source_id)
+                 ELSE (SELECT xmin::text FROM agent_operations WHERE operation_id=position.source_id)
+            END AS body_version,
+            (SELECT xmin::text FROM agent_operations WHERE operation_id='message_artifact:' || position.source_id)
+                AS artifact_version"""
+        return {(row['requested_owner'], row['message_id']):
+                (row['source_id'], row['occurrence'], row['body_version'], row['artifact_version'])
+                for rows in self._selected_trace_batches(requests, fields) for row in rows}
+
+    def _selected_trace_batches(self, requests, fields):
         requested = list(dict.fromkeys((agent, str(message or '').strip()) for agent, message in requests if str(message or '').strip()))
         if not requested:
-            return {}
-        found: dict[tuple[str, str], dict[str, Any]] = {}
+            return
         with self.database.read() as connection:
             traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in requested)))
             pairs = [(agent, message, traces[agent]) for agent, message in requested if agent in traces]
             for chunk in in_batches(pairs):
                 # Each message's newest shown position.
-                rows = connection.execute(
-                    f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{_POSITION_ROW} "
+                yield connection.execute(
+                    f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{fields} "
                     "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
                     "JOIN chat_message_positions position ON position.sequence_id=requested.sequence_id "
                     "AND position.message_id=requested.message_id WHERE TRUE "
@@ -725,9 +744,6 @@ class ChatReads:
                     "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",
                     tuple(list(column) for column in zip(*chunk)),
                 ).fetchall()
-                for row, message in zip(rows, self.messages_from_rows(rows)):
-                    found[(str(row['requested_owner']), str(message['message_id']))] = message
-        return found
 
     def group_source_message(self, agent_id: str, message_id: str) -> dict[str, Any] | None:
         """Read a consumed member for audit/requeue, never as a current Chat entry."""

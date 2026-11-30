@@ -61,8 +61,16 @@ def test_pending_batches_queries_and_rechecks_permissions_next_call(resident_rec
     from management_common.postgres.database import PostgresConnection
     resident = resident_record['resident_id']
     repo = resident_conversation_stream.get_repository()
-    for _ in range(50):
-        _ask(repo, resident, 'CASE-A')
+    sources = [_ask(repo, resident, 'CASE-A') for _ in range(50)]
+    source_keys = {(resident, source['message_id']) for source in sources}
+    projected = []
+    read_many = repo.agent_data.chat.trace_chat_messages_many
+
+    def project(keys):
+        projected.extend(source_keys.intersection(keys))
+        return read_many(keys)
+
+    monkeypatch.setattr(repo.agent_data.chat, 'trace_chat_messages_many', project)
     queries = []
     checks = []
     execute = PostgresConnection.execute
@@ -84,6 +92,14 @@ def test_pending_batches_queries_and_rechecks_permissions_next_call(resident_rec
     monkeypatch.setattr(permission_system, 'allows', lambda *args, **kwargs: True)
     assert len(_pending('CASE-A')) == 50
     assert len(checks) == 3
+    assert len(projected) == 50 and set(projected) == source_keys
+    changed = sources[0]
+    repo.update_message(resident, changed['message_id'], message={
+        **changed, 'content_parts': [{'type': 'text', 'text': 'withdrawn'}],
+    })
+    projected.clear()
+    assert len(_pending('CASE-A')) == 49
+    assert projected == [(resident, changed['message_id'])]
 
 
 def test_pending_batches_identity_without_workspace_reads(resident_record, allowed, monkeypatch, record_property):
@@ -147,6 +163,14 @@ def test_pending_skips_finished_family_questions_before_relay_reads(marked_round
     assert sources[0]['message_id'] in relayed_ids
     assert sources[1]['message_id'] not in relayed_ids
     assert sources[2]['message_id'] not in relayed_ids
+    for related in (facade['resident_id'], MEMBER):
+        assert user_pending_questions.list_user_pending_requests(
+            'CASE-A', related_resident_id=related)['requests'] == listed
+    batches.clear()
+    assert user_pending_questions.list_user_pending_requests(
+        'CASE-A', related_resident_id='resident_000000000000')['requests'] == []
+    assert not batches
+
     record_property('before_question_set_relay_candidates', len(sources))
     record_property('after_question_set_relay_candidates', 1)
 

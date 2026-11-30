@@ -33,9 +33,10 @@ def mailbox(monkeypatch):
     current = [request()]
     calls = []
 
-    def pending(actor):
+    def pending(actor, *, related_resident_id=""):
         calls.append(actor)
-        return {"requests": current}
+        return {"requests": [r for r in current if not related_resident_id or
+                             related_resident_id in (r["source_resident_id"], r["resident_id"])]}
 
     monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(
         resident=SimpleNamespace(list_user_pending_requests=pending)))

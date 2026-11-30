@@ -146,3 +146,48 @@ def test_delivery_receipt_survives_input_moving_between_mailbox_and_chat(monkeyp
     assert receipt["message"] == accepted
     assert receipt["input_state"]["state"] == "queued"
     assert len(reads) == 1
+
+
+@pytest.mark.parametrize('instruction', ['ListResidentStates', 'GetLineage', 'DeliverMessage'])
+def test_instruction_projections_release_reader_connections(delivery_resident, monkeypatch, instruction):
+    """正式指令在归还关系快照连接后解码身份、解析目录和投影定义。"""
+    from collections import Counter
+    from functools import wraps
+    from management_portal.society_service.lineage import data_residents, state_domains
+    from management_portal.society_service.resident import workspace_storage
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    db = get_lineage_data_store().database
+    observed = Counter()
+
+    def observe(module, name):
+        original = getattr(module, name)
+
+        @wraps(original)
+        def projection(*args, **kwargs):
+            observed[name, db._current_connection() is not None] += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, projection)
+
+    observe(data_residents, 'resident_from_row')
+    observe(workspace_storage, 'canonical_path')
+    observe(state_domains, 'definition_projection')
+    rid = delivery_resident['resident_id']
+    lid = delivery_resident['lineage_id']
+    if instruction == 'ListResidentStates':
+        states = run(instruction, {'resident_ids': [rid]}).raise_for_error()['states']
+        assert [state['resident_id'] for state in states] == [rid]
+        assert observed['resident_from_row', False]
+    elif instruction == 'GetLineage':
+        lineage = run(instruction, {'lineage_id': lid}).raise_for_error()['lineage']
+        assert rid in {node['id'] for node in lineage['nodes']}
+        assert observed['definition_projection', False]
+    else:
+        arguments = {'resident_id': rid, 'message': {'role': 'user', 'content_parts': [
+            {'type': 'text', 'text': 'queued connection boundary'},
+        ]}}
+        receipt = run(instruction, arguments, key='connection-boundary').raise_for_error()
+        assert receipt['resident_id'] == rid and receipt['message_id']
+        assert observed['canonical_path', False]
+    assert not any(held for (_name, held) in observed), observed

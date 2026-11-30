@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any
 
 from ..read_snapshot import request_cached
@@ -55,33 +56,55 @@ def resident_select(where: str = "", *, include_deleted: bool = False) -> str:
             + 'LEFT JOIN lineages AS l USING(lineage_id) ' + ' '.join(joins) + ' ' + where)
 
 
+@dataclass
+class _ResidentRows:
+    rows: list[Any]
+    bindings: dict
+    paths: dict
+    roles: dict
+
+    @classmethod
+    def read(cls, connection, rows):
+        from .. import resource_client
+        from ..resident import workspace_storage
+
+        rows = list(rows)
+        if not rows:
+            return cls([], {}, {}, {})
+        ids = [row['resident_id'] for row in rows]
+        active = [row for row in rows if not row['deleted_at']]
+        bindings = workspace_storage.bindings_for_residents(connection, ids)
+        paths = resource_client.workspace_paths_many(
+            [row['owned_workspace_id'] for row in active] +
+            [binding['workspace_id'] for row in active for binding in bindings[row['resident_id']]],
+            connection=connection, include_deleted=True,
+        )
+        return cls(rows, bindings, paths, family_storage.resident_roles(connection, ids))
+
+    def project(self):
+        from . import storage as lineage_storage
+        from ..resident import workspace_storage
+
+        records = [resident_from_row(row) for row in self.rows]
+        active = [record for record in records if not record.get('deleted_at')]
+        # resident_select already joined each home's Project in this snapshot.
+        projects = {r['lineage_id']: r['lineage_project_id'] for r in active if r.get('lineage_id')}
+        folders = {lid: str(lineage_storage.lineage_folder_for_project(lid, project).resolve(strict=False))
+                   for lid, project in projects.items()}
+        projected = {r['resident_id']: r for r in
+                     workspace_storage.project_records(active, self.bindings, self.paths, folders)}
+        records = [projected.get(r['resident_id'], r) for r in records]
+        for record in records:
+            rid = record['resident_id']
+            record['family'] = self.roles.get(rid, {})
+            if record.get('deleted_at'):
+                record['workspace_bindings'] = self.bindings.get(rid, [])
+        return records
+
+
 def residents_from_rows(connection: Any, rows: Iterable[Any]) -> list[dict[str, Any]]:
-    from ..resident import workspace_storage as workspaces; from .. import resource_client; from . import storage as lineage_storage
-    records = [resident_from_row(row) for row in rows]
-    if not records:
-        return []
-    # Historical identity is valid even when its Lineage/folder no longer
-    # exists. Never project or recreate runtime Workspaces for it.
-    active = [record for record in records if not record.get('deleted_at')]
-    ids = [record['resident_id'] for record in active]
-    all_ids = [record['resident_id'] for record in records]
-    bindings = workspaces.bindings_for_residents(connection, all_ids)
-    paths = resource_client.workspace_paths_many(
-        [record['owned_workspace_id'] for record in active] +
-        [binding['workspace_id'] for rid in ids for binding in bindings.get(rid, [])], connection=connection,
-        include_deleted=True,
-    )
-    folders = {lineage_id: str(folder.resolve(strict=False)) for lineage_id, folder in lineage_storage.lineage_folders(
-        (record['lineage_id'] for record in active if record.get('lineage_id')), connection=connection).items()}
-    projected = {record['resident_id']: record for record in workspaces.project_records(active, bindings, paths, folders)}
-    records = [projected.get(record['resident_id'], record) for record in records]
-    roles = family_storage.resident_roles(connection, all_ids)
-    for record in records:
-        rid = record['resident_id']
-        record['family'] = roles.get(rid, {})
-        if record.get('deleted_at'):
-            record['workspace_bindings'] = bindings.get(rid, [])
-    return records
+    """Project inside an existing writer's transaction for its durable outbox."""
+    return _ResidentRows.read(connection, rows).project()
 
 
 class ResidentRecords:
@@ -104,7 +127,8 @@ class ResidentRecords:
                 # undergoing membership repair), without hydrating tombstones.
                 resident_select("WHERE r.deleted_at IS NULL ORDER BY r.resident_id", include_deleted=True)
             ).fetchall()
-            return residents_from_rows(connection, rows)
+            facts = _ResidentRows.read(connection, rows)
+        return facts.project()
 
     @request_cached
     def resident_record(self, resident_id: str, *, include_deleted: bool = False) -> dict[str, Any]:
@@ -114,7 +138,8 @@ class ResidentRecords:
             ).fetchone()
             if row is None:
                 raise KeyError(resident_id)
-            return residents_from_rows(connection, [row])[0]
+            facts = _ResidentRows.read(connection, [row])
+        return facts.project()[0]
 
     def resident_usage_memberships(self, resident_ids: Iterable[str]) -> list[dict[str, str]]:
         """Return only resident_id/lineage_id for the requested live subset.
@@ -149,8 +174,8 @@ class ResidentRecords:
             rows = connection.execute(
                 resident_select("WHERE r.resident_id = ANY(%s)"), (requested,),
             ).fetchall()
-            records = {row['resident_id']: resident_from_row(row) for row in rows}
-            roles = family_storage.resident_roles(connection, list(records))
+            roles = family_storage.resident_roles(connection, [row['resident_id'] for row in rows])
+        records = {row['resident_id']: resident_from_row(row) for row in rows}
         return [{**records[rid], 'family': roles.get(rid, {})} for rid in requested if rid in records]
 
     def resident_work_ids(self) -> list[str]:
@@ -173,7 +198,8 @@ class ResidentRecords:
                 resident_select(f"WHERE r.resident_id IN ({placeholders})"),
                 requested,
             ).fetchall()
-            values = {row["resident_id"]: row for row in residents_from_rows(connection, rows)}
+            facts = _ResidentRows.read(connection, rows)
+        values = {row["resident_id"]: row for row in facts.project()}
         return [values[item] for item in requested if item in values]
 
     def live_resident_ids(self, resident_ids: Iterable[str]) -> set[str]:
@@ -199,7 +225,8 @@ class ResidentRecords:
                 ),
                 (lineage_id,),
             ).fetchall()
-            return residents_from_rows(connection, rows)
+            facts = _ResidentRows.read(connection, rows)
+        return facts.project()
 
     def put_resident_record(
         self, resident_id: str, value: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False,
@@ -377,4 +404,5 @@ class ResidentRecords:
             ), (resident_id,)).fetchone()
             if row is None:
                 return None
-            return residents_from_rows(connection, [row])[0]
+            facts = _ResidentRows.read(connection, [row])
+        return facts.project()[0]

@@ -56,7 +56,7 @@ def _layout_positions(value: Mapping[str, Any]) -> dict[str, tuple[str, float, f
     return positions
 
 
-def _definitions_from_connection(connection: Any, lineage_ids: list[str] | None = None) -> list[dict[str, Any]]:
+def _read_definitions(connection: Any, lineage_ids: list[str] | None = None) -> list[dict[str, Any]]:
     headers = lineage_metadata_storage.read_many(connection, lineage_ids)
     ids = [row['lineage_id'] for row in headers]
     graphs = graph_storage.read_many(connection, ids)
@@ -74,15 +74,19 @@ def _definitions_from_connection(connection: Any, lineage_ids: list[str] | None 
                 position = positions.get((lid,item['id']))
                 if position is not None:
                     item['x'],item['y'] = position
-        result.append(lineage_state_domains.definition_projection(value))
+        result.append(value)
     return result
 
 
-def definition_from_connection(connection: Any, lineage_id: str) -> dict[str, Any]:
-    values = _definitions_from_connection(connection, [lineage_id])
+def _read_definition(connection: Any, lineage_id: str) -> dict[str, Any]:
+    values = _read_definitions(connection, [lineage_id])
     if not values:
         raise KeyError(lineage_id)
     return values[0]
+
+
+def definition_from_connection(connection: Any, lineage_id: str) -> dict[str, Any]:
+    return lineage_state_domains.definition_projection(_read_definition(connection, lineage_id))
 
 
 def write_definition(
@@ -232,11 +236,13 @@ class LineageDefinitions:
 
     def all_lineages(self) -> list[dict[str, Any]]:
         with self.database.read_transaction() as connection:
-            return _definitions_from_connection(connection)
+            values = _read_definitions(connection)
+        return [lineage_state_domains.definition_projection(value) for value in values]
 
     def lineage_definition(self, lineage_id: str) -> dict[str, Any]:
         with self.database.read() as connection:
-            return definition_from_connection(connection, lineage_id)
+            value = _read_definition(connection, lineage_id)
+        return lineage_state_domains.definition_projection(value)
 
     def lock_lineage_definition(self, lineage_id: str) -> dict[str, Any] | None:
         """The committed definition, its Lineage row held until this transaction ends.
@@ -457,7 +463,7 @@ class LineageDefinitions:
         """Read definition and runtime from one PostgreSQL snapshot."""
 
         with self.database.snapshot() as connection:
-            definition = definition_from_connection(
+            definition = _read_definition(
                 connection,
                 lineage_id,
             )
@@ -465,4 +471,4 @@ class LineageDefinitions:
                 connection,
                 lineage_id,
             )
-        return definition, runtime
+        return lineage_state_domains.definition_projection(definition), runtime

@@ -277,7 +277,7 @@ def _may_answer(record: Mapping[str, Any], kind: str, actor: str) -> bool:
             and permission_system.allows(actor, "AnswerResidentRequest", arguments))
 
 
-def list_user_pending_requests(actor: str) -> dict[str, list[dict[str, Any]]]:
+def list_user_pending_requests(actor: str, *, related_resident_id: str = "") -> dict[str, list[dict[str, Any]]]:
     """``{"requests": [...]}``: every question waiting for the calling User's answer that they may answer, oldest first.
 
     Raises ``IndexNotReady`` rather than return a list that could miss one.
@@ -294,16 +294,21 @@ def list_user_pending_requests(actor: str) -> dict[str, list[dict[str, Any]]]:
     started = time.perf_counter()
     _require_ready(store)
     repaired = time.perf_counter()
+    restriction = ""
+    parameters = [_user_key(user)]
+    if related_resident_id:
+        restriction = " AND (resident_id=%s OR source_resident_id=%s)"
+        parameters.extend((related_resident_id, related_resident_id))
     with store.database.read() as connection:
         rows = connection.execute(
-            f"SELECT {COLUMNS} FROM {TABLE} WHERE user_id=%s ORDER BY created_at, source_message_id",
-            (_user_key(user),),
+            f"SELECT {COLUMNS} FROM {TABLE} WHERE user_id=%s{restriction} ORDER BY created_at, source_message_id",
+            parameters,
         ).fetchall()
     indexed = time.perf_counter()
     question_states = repository.question_set_states([
         (str(row['source_resident_id']), str(row['source_message_id']))
         for row in rows if row['kind'] == 'question_set'
-    ])
+    ], reuse_slots=True)
     questions_read = time.perf_counter()
     # Finished question rows remain until housekeeping. Their authoritative
     # state already rules them out, so do not resolve their Residents or walk

@@ -116,6 +116,7 @@ def get_user_mailbox(inv: Invocation) -> dict[str, Any]:
     questions = _MAILBOX_QUESTION_READS.submit(
         copy_context().run, timed_call, "portal_mailbox_pending",
         get_society_service().resident.list_user_pending_requests, user_id,
+        **({"related_resident_id": related} if related else {}),
     )
     # Page one carries every notification and Chatroom; order the pages as one
     # list so the result does not depend on the page size.
@@ -138,7 +139,6 @@ def get_user_mailbox(inv: Invocation) -> dict[str, Any]:
         {**{key: request[key] for key in fields if key in request},
          "url": "/lineage?" + urlencode({"resident": request["resident_id"], "open_chat": "1", "message": request["message_id"]})}
         for request in requests
-        if not related or related in (request["resident_id"], request["source_resident_id"])
     ]
     return {"items": entries, "pending_requests": pending, **summarize_entries(entries)}
 
