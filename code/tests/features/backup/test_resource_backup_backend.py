@@ -554,3 +554,26 @@ def test_retired_workflow_preserves_history_and_refuses_new_work(tmp_path):
         with pytest.raises(ResourceBackupUnavailable):
             operation()
     assert workflow.started == []
+
+
+def test_backup_overview_instruction_matches_authenticated_page(tmp_path, monkeypatch):
+    from management_portal.features.backup import backend as owner
+    from management_portal.hatg.catalog import instruction_catalog
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+    from management_portal.web import web_isa
+
+    workflow = FakeWorkflow()
+    backend = make_backend(tmp_path, workflow)
+    monkeypatch.setattr(owner, "resource_backup_backend", backend)
+    name = "GetResourceBackupOverview"
+    declaration = instruction_catalog()[name]
+    assert declaration.owner == "web" and not declaration.mutates
+    kernel = web_isa.build_kernel()
+    kernel.store.install()
+    call = InstructionCall(name, {})
+    result = kernel.execute(call, InstructionContext(caller="viewer", entry="web"))
+    assert result.status == "committed", result.error
+    assert result.result == {"overview": owner.get_overview("viewer")}
+    denied = kernel.execute(call, InstructionContext(caller="resident_aaaaaaaaaaaa", entry="cli"))
+    assert denied.error["code"] == "instruction.forbidden"
+    assert workflow.started == []

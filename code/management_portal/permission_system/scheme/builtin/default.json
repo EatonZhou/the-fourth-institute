@@ -638,6 +638,9 @@
     "GetDeletedResidentHistory": {
       "a": "@admin"
     },
+    "GetResourceBackupOverview": {
+      "a": "@free"
+    },
     "GetExecutionSettings": {
       "a": "@admin",
       "r": "@shared"

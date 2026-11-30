@@ -2309,6 +2309,7 @@ modules:
   - management_portal/features/article/registry.py
   - management_portal/features/article/resource_index.py
   - management_portal/features/article/resource_provider.py
+  - management_portal/features/article/record_storage.py
   - management_portal/features/article/restore_readers.py
   - management_portal/features/article/sections.py
   - management_portal/features/article/semantic_index.py
@@ -2323,6 +2324,7 @@ modules:
   - management_portal/features/deliverable_archive/deliverable_index.py
   - management_portal/features/deliverable_archive/deliverables.py
   - management_portal/features/deliverable_archive/resource_provider.py
+  - management_portal/features/deliverable_archive/record_storage.py
   - management_portal/features/home_report/resource_provider.py
   - management_portal/features/notice_board/resource_provider.py
   - management_portal/features/paper/resource_provider.py
@@ -4128,6 +4130,8 @@ modules:
   - management_portal/features/backup/feature.py
   - management_portal/features/backup/backend.py
   - management_portal/features/backup/http_resource_backup.py
+  - management_portal/features/backup/instructions.py
+  - management_portal/features/backup/web_isa.py
   - management_portal/features/backup/lineage.py
   - management_portal/features/backup/policy.py
   - management_portal/features/backup/runs.py
@@ -7458,6 +7462,7 @@ modules:
   - management_portal/features/home_report/report.py
   - management_portal/features/home_report/review.py
   - management_portal/features/home_report/revision_actions.py
+  - management_portal/features/home_report/record_storage.py
   - management_portal/features/home_report/store.py
   - management_portal/features/home_report/visual.py
   - management_portal/identity/presentation_project_deletion.py
