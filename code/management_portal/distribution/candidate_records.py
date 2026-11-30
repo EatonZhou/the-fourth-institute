@@ -28,7 +28,8 @@ def current_records(source, records):
                    'resident': ('lineage', 'residents', 'resident_id'),
                    'family': ('lineage', 'families', 'resource_id'),
                    'workspace': ('workspace', 'workspaces', 'workspace_id'),
-                   'workbench': ('workbenches', 'apps', 'id')}
+                   'workbench': ('workbenches', 'apps', 'id'),
+                   'tool': ('resource_registry', 'tool_records', 'resource_id')}
     canonical = {}
     for kind, (schema, table, key) in authorities.items():
         selected = {rid for rid, record in records.items() if record.get('resource_type') == kind}

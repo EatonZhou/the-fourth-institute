@@ -18,7 +18,7 @@ from tests.support.published_tool_test_support import engineering_tool_bundle, p
 
 
 def test_startup_and_key_lookup_use_native_jsonb_storage():
-    registry = tool_store.get_registry_store()
+    registry = tool_store.get_tool_store()
     registry.install()
     first = install_portal_tools(module_definitions())
     assert first and install_portal_tools(module_definitions()) == first
@@ -41,9 +41,9 @@ def test_all_declarations_idempotent_refresh_and_retired_identity(monkeypatch):
         assert tool_store.get_tool_by_key(key) == record
         assert tool_store.builtin_tool_id(key) == record["resource_id"]
     assert set(first["builtin:pulse"]["capabilities"]) == {"GetPulse", "PublishPulseItem", "UnpublishPulseItem"}
-    audit = tool_store.get_registry_store().documents("tool_versions")
+    audit = tool_store.get_tool_store().documents("tool_versions")
     assert install_portal_tools(module_definitions()) == first
-    assert tool_store.get_registry_store().documents("tool_versions") == audit
+    assert tool_store.get_tool_store().documents("tool_versions") == audit
     key = "builtin:pulse"
     monkeypatch.setattr(tools, "builtin_tool_definitions", lambda: {**definitions, key: dict(definitions[key], description="Updated")})
     refreshed = install_portal_tools(module_definitions())
@@ -71,7 +71,7 @@ def test_separate_explicit_installers_converge():
         assert results[0] == results[1] == install_portal_tools(module_definitions())
         assert len(tool_store.list_tools()) == len(results[0])
         assert all(record['version'] == 1 for record in results[0].values())
-        assert len(tool_store.get_registry_store().documents('tool_versions')) == len(results[0])
+        assert len(tool_store.get_tool_store().documents('tool_versions')) == len(results[0])
     finally:
         for process in processes:
             if process.poll() is None:

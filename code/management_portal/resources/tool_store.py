@@ -5,23 +5,11 @@ from functools import lru_cache
 from datetime import datetime, timezone
 
 from management_common.resource.identity import get_resource_type_registry
-from .registry_store import get_registry_store
+from .tool_storage import get_tool_store, install_tool_storage
 from .errors import ResourceOperationError, ResourceVersionConflict
 
 COLLECTION = "tool"
 AUDIT_COLLECTION = "tool_versions"
-
-
-def initialize_tool_indexes():
-    store = get_registry_store()
-    with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
-        for field, index in (("tool_key", "tool_key_unique"), ("name", "tool_name_unique")):
-            document = "document_json"
-            writer.connection.execute(
-                f'CREATE UNIQUE INDEX IF NOT EXISTS {index} ON "{store.database.schema}".registry_documents '
-                f"(({document}->>'{field}')) "
-                f"WHERE collection='tool' AND {document} ? '{field}'"
-            )
 
 
 @lru_cache(maxsize=64)
@@ -30,12 +18,12 @@ def _builtin_id(store, key):
 
 
 def builtin_tool_id(key):
-    return _builtin_id(get_registry_store(), key)
+    return _builtin_id(get_tool_store().database, key)
 
 
 def get_tool(resource_id):
     get_resource_type_registry().validate(resource_id, "tool")
-    record = get_registry_store().get(COLLECTION, resource_id)
+    record = get_tool_store().get(COLLECTION, resource_id)
     if record is None:
         raise KeyError(resource_id)
     return record
@@ -47,15 +35,15 @@ def get_tools(resource_ids):
     registry = get_resource_type_registry()
     for resource_id in ids:
         registry.validate(resource_id, "tool")
-    return get_registry_store().get_many(COLLECTION, ids)
+    return get_tool_store().get_many(COLLECTION, ids)
 
 
 def get_tool_by_key(tool_key):
-    store = get_registry_store()
+    store = get_tool_store()
     with store.database.read_current() as connection:
         row = connection.execute(
-            "SELECT document_json FROM registry_documents "
-            "WHERE collection='tool' AND document_json ? 'tool_key' AND document_json->>'tool_key'=%s",
+            "SELECT document_json FROM tool_records "
+            "WHERE tool_key=%s",
             (tool_key,),
         ).fetchone()
     if row is None:
@@ -65,18 +53,18 @@ def get_tool_by_key(tool_key):
 
 def builtin_mount_identities():
     """Read only the identity fields needed by tool discovery, including user-named mounts."""
-    store = get_registry_store()
+    store = get_tool_store()
     with store.database.read_current() as connection:
         return connection.execute(
-            "SELECT document_id AS resource_id, document_json->>'tool_key' AS tool_key, "
+            "SELECT resource_id, tool_key, "
             "document_json->>'name' AS name, document_json#>>'{mount,name}' AS module "
-            "FROM registry_documents WHERE collection='tool' "
-            "AND document_json#>>'{mount,type}'='builtin' ORDER BY document_id"
+            "FROM tool_records "
+            "WHERE document_json#>>'{mount,type}'='builtin' ORDER BY resource_id"
         ).fetchall()
 
 
 def list_tools():
-    return list(get_registry_store().documents(COLLECTION).values())
+    return list(get_tool_store().documents(COLLECTION).values())
 
 
 def normalized_definitions(declarations):
@@ -104,7 +92,7 @@ def ensure_builtin_tools(declarations):
     This is an internal code-owner operation, not a public mutation field.
     """
     content = normalized_definitions(declarations)
-    store = get_registry_store()
+    store = get_tool_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
         records = writer.documents(COLLECTION)
         by_key = {record['tool_key']: record for record in records.values() if record.get('tool_key')}
@@ -140,7 +128,7 @@ def register_tool(fields, *, resource_id, actor):
     from .tool_contracts import normalize_fields
     content = normalize_fields(fields)
     get_resource_type_registry().validate(resource_id, "tool")
-    store = get_registry_store()
+    store = get_tool_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
         existing = writer.get(COLLECTION, resource_id)
         if existing is not None:
@@ -158,7 +146,7 @@ def register_tool(fields, *, resource_id, actor):
 
 def update_tool(resource_id, changes, *, actor):
     from .tool_contracts import normalize_fields
-    store = get_registry_store()
+    store = get_tool_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
         current = writer.get(COLLECTION, resource_id)
         if current is None:
@@ -179,7 +167,7 @@ def update_tool(resource_id, changes, *, actor):
 
 
 def unregister_tool(resource_id, *, actor):
-    store = get_registry_store()
+    store = get_tool_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
         current = writer.get(COLLECTION, resource_id)
         if current is None:
@@ -195,11 +183,11 @@ def unregister_tool(resource_id, *, actor):
 def _check_name(writer, fields, identifier):
     if "name" not in fields:
         return
-    store = get_registry_store()
+    store = get_tool_store()
     row = writer.connection.execute(
-        f'SELECT 1 FROM "{store.database.schema}".registry_documents '
-        "WHERE collection='tool' AND document_json ? 'name' AND document_json->>'name'=%s "
-        "AND document_id<>%s", (fields["name"], identifier),
+        f'SELECT 1 FROM "{store.database.schema}".tool_records '
+        "WHERE name=%s "
+        "AND resource_id<>%s", (fields["name"], identifier),
     ).fetchone()
     if row:
         raise ResourceOperationError("invalid_argument", "工具名已被使用")

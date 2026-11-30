@@ -376,7 +376,8 @@ class ResourceRegistryAdapter(_PathsAdapter):
             if change is None or change[0] not in self.registry_collections:
                 continue
             collection, resource_id = change
-            raw = registry.get(collection, resource_id)
+            source = self._collections[collection]
+            raw = source.get(resource_id) if hasattr(source, "get") else registry.get(collection, resource_id)
             if raw is None:
                 deletes.append(resource_id)
                 continue
@@ -392,7 +393,7 @@ class ResourceRegistryAdapter(_PathsAdapter):
         state: dict[str, Any] = {"resource_errors": resource_errors}
         for source in self.projections.values():
             items = []
-            for resource_id, document in registry.documents(source.collection).items():
+            for resource_id, document in (source.documents() if hasattr(source, "documents") else registry.documents(source.collection)).items():
                 try:
                     items.append(source.validate(resource_id, document))
                 except Exception as exc:

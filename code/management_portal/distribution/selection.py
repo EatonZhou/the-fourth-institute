@@ -515,6 +515,9 @@ class _ExportScope:
             elif identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(self._repo_registry_row(row, identity, document) if collection == 'repo' else row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
+        tool_ids = {rid for rid in self.ids if self.index.get(rid, {}).get("resource_type") == "tool"}
+        if tool_ids:
+            self.rows["resource_registry", "tool_records"] = self.source.rows("resource_registry", "tool_records", predicates={"resource_id": tool_ids})
 
     def _project_registry_row(self, row, document):
         document = {**document, "projects": [p for p in document.get("projects", []) if p["id"] in self.projects]}
@@ -546,6 +549,8 @@ class _ExportScope:
         if ('article', 'build_settings') in self.source.tables:
             self.rows['article', 'build_settings'] = self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
         collections = {row["collection"] for row in self.registry}
+        if self.rows.get(("resource_registry", "tool_records")):
+            collections.add("tool")
         self.rows[("resource_registry", "registry_collections")] = self.source.rows("resource_registry", "registry_collections", predicates={"collection": collections})
         self.roles = [row for row in self.source.rows("execution_accounts", "backend_roles") if row["role"] != "default"]
         self.rows[("execution_accounts", "backend_roles")] = [{**row, "account_id": None} for row in self.roles]

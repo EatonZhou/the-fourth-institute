@@ -37,9 +37,9 @@ def test_committed_source_ignores_dirty_tree_and_retry_preserves_identity(engine
     first = install(commit)
     assert first['source']['commit'] == commit
     assert first['tools']['builtin:hatg_instruction'].startswith('tool_')
-    before = tool_store.get_registry_store().documents('tool_versions')
+    before = tool_store.get_tool_store().documents('tool_versions')
     assert install(commit) == first
-    assert tool_store.get_registry_store().documents('tool_versions') == before
+    assert tool_store.get_tool_store().documents('tool_versions') == before
     gateway.write_text(original + '\n_original = builtin_tool_definitions\ndef builtin_tool_definitions():\n'
                        '    values = _original()\n    values["builtin:pulse"]["description"] = "Published update"\n    return values\n')
     git(root, 'add', 'code'); git(root, 'commit', '-m', 'published update')
@@ -75,7 +75,7 @@ def test_owner_write_failure_rolls_back_and_retry(monkeypatch):
         with pytest.raises(RuntimeError, match='second tool audit'):
             install_portal_tools(definitions)
     assert tool_store.list_tools() == []
-    assert tool_store.get_registry_store().documents('tool_versions') == {}
+    assert tool_store.get_tool_store().documents('tool_versions') == {}
     installed = install_portal_tools(definitions)
     assert installed and all(row['version'] == 1 for row in installed.values())
     assert install_portal_tools(definitions) == installed
@@ -89,8 +89,8 @@ def test_publication_keeps_user_edits_and_does_not_restore_deleted_tool():
     install_portal_tools(module_definitions())
     assert tool_store.get_tool(identity) == edited
     tool_store.unregister_tool(identity, actor='alice')
-    before = tool_store.get_registry_store().documents('tool_versions')
+    before = tool_store.get_tool_store().documents('tool_versions')
     install_portal_tools(module_definitions())
     with pytest.raises(KeyError):
         tool_store.get_tool(identity)
-    assert tool_store.get_registry_store().documents('tool_versions') == before
+    assert tool_store.get_tool_store().documents('tool_versions') == before

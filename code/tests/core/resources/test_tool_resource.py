@@ -44,7 +44,7 @@ def test_service_crud_index_and_durable_audit(service):
     with pytest.raises(KeyError):
         service.resolve(identifier, actor="alice")
     assert service._index().store.type_counts().get('tool', 0) == 0
-    audit = tool_store.get_registry_store().documents(tool_store.AUDIT_COLLECTION)
+    audit = tool_store.get_tool_store().documents(tool_store.AUDIT_COLLECTION)
     assert [v['operation'] for v in audit.values()] == ['register', 'update', 'unregister']
     assert [v['actor'] for v in audit.values()] == ['alice', 'bob', 'bob']
 
@@ -71,7 +71,7 @@ def test_mount_update_removal_and_builtin_protection(service):
     assert first['mount']['connection'] == MCP
     second = service.update(first['resource_id'], {'mount': None}, actor='bob')
     assert 'mount' not in second
-    store = tool_store.get_registry_store()
+    store = tool_store.get_tool_store()
     builtin = {**second, 'tool_key': 'builtin:retired', 'mount': {'type': 'builtin', 'name': 'RetiredFunction'}}
     with store.writer('tool') as writer:
         writer.put('tool', first['resource_id'], builtin)
@@ -87,25 +87,25 @@ def test_mount_update_removal_and_builtin_protection(service):
 
 def test_index_initialization_does_not_migrate_documents_or_audit(service):
     first = service.register('tool', FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': MCP}}, actor='alice')
-    store = tool_store.get_registry_store()
+    store = tool_store.get_tool_store()
     retained = dict(first)
     retained.pop('name')
     with store.writer('tool') as writer:
         writer.put('tool', first['resource_id'], retained)
     before = store.documents('tool')
     audit = store.documents(tool_store.AUDIT_COLLECTION)
-    tool_store.initialize_tool_indexes()
-    tool_store.initialize_tool_indexes()
+    tool_store.install_tool_storage()
+    tool_store.install_tool_storage()
     assert store.documents('tool') == before
     assert store.documents(tool_store.AUDIT_COLLECTION) == audit
 
 
 def test_database_enforces_unique_builtin_key(service):
     import psycopg
-    tool_store.initialize_tool_indexes()
+    tool_store.install_tool_storage()
     first = service.register('tool', FIELDS, actor='alice')
     other = service.register('tool', FIELDS, actor='bob')
-    store = tool_store.get_registry_store()
+    store = tool_store.get_tool_store()
     with store.writer('tool') as writer:
         writer.put('tool', first['resource_id'], first | {'tool_key': 'builtin:x'})
     with pytest.raises(psycopg.errors.UniqueViolation):
@@ -264,7 +264,7 @@ def test_tool_unregister_version_precheck_and_builtin_json_at_real_entry(service
     routing.execute(InstructionCall('UnregisterResource', {'resource_id':identifier}, expected_version='1'), context).raise_for_error()
     builtin = service.register('tool', FIELDS, actor='alice')
     builtin['tool_key'] = 'builtin:retired'
-    with tool_store.get_registry_store().writer('tool') as writer:
+    with tool_store.get_tool_store().writer('tool') as writer:
         writer.put('tool', builtin['resource_id'], builtin)
     body = routing.execute(InstructionCall('ReadResource', {'address':builtin['resource_id']}), context).raise_for_error()
     assert json.loads(body['text'])['tool_key'] == 'builtin:retired'
@@ -295,7 +295,7 @@ def test_mcp_schema_label_is_optional_description_without_rewriting(service, lab
     assert registered['mount']['connection'] == expected
     assert service.register('tool', fields, actor='alice', operation_id='label-registration') == registered
     assert service.get(registered['resource_id'], actor='alice') == registered
-    audit = tool_store.get_registry_store().documents(tool_store.AUDIT_COLLECTION)
+    audit = tool_store.get_tool_store().documents(tool_store.AUDIT_COLLECTION)
     records = [v for v in audit.values() if v['resource_id'] == registered['resource_id']]
     assert len(records) == 1 and records[0]['actor'] == 'alice' and records[0]['operation'] == 'register'
     assert registered['version'] == 1  # Reading the label never creates a migration/version.

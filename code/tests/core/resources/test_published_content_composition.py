@@ -32,12 +32,12 @@ def test_all_owners_partial_failure_and_same_source_retry(engineering_tool_bundl
     assert order == ['permission', 'tools', 'templates']
     assert report['status'] == 'failed' and report['failed_owner'] == 'templates'
     assert set(report['owners']) == {'permission', 'tools'}
-    before_tools = tool_store.get_registry_store().documents('tool_versions')
+    before_tools = tool_store.get_tool_store().documents('tool_versions')
     result = content.install_engineering_content(engineering_tool_bundle, os.environ['PORTAL_INSTANCE_ROOT'])
     assert result['status'] == 'installed'
     assert set(result['owners']) == {'permission', 'tools', 'templates'}
     assert result['source'] == report['source']
-    assert tool_store.get_registry_store().documents('tool_versions') == before_tools
+    assert tool_store.get_tool_store().documents('tool_versions') == before_tools
     template_id = next(iter(result['owners']['templates']['templates'].values()))
     published = store.get(template_id)
     # Runtime source is no longer the restore authority.

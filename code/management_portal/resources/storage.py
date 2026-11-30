@@ -21,6 +21,8 @@ def install_resource_storage(*, install_permissions=True):
     startup.install_feature_storage()
     install_directory_storage()
     get_registry_store().install()
+    from .tool_storage import install_tool_storage
+    install_tool_storage()
     get_workspace_store().install()
     ResourceRegistrationStore().install()
     ResourceTypeStateStore().install()

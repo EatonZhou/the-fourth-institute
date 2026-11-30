@@ -22,7 +22,7 @@ def module_definitions():
 
 def install_portal_tools(declarations):
     """Explicit owner installation of declarations supplied by the publisher/installer."""
-    tool_store.initialize_tool_indexes()
+    tool_store.install_tool_storage()
     return tool_store.ensure_builtin_tools(declarations)
 
 
@@ -53,6 +53,12 @@ def install_mutation_provider(service):
 class ToolRegistryProjection:
     resource_type = "tool"
     collection = tool_store.COLLECTION
+
+    def documents(self):
+        return tool_store.get_tool_store().documents(tool_store.COLLECTION)
+
+    def get(self, resource_id):
+        return tool_store.get_tool_store().get(tool_store.COLLECTION, resource_id)
 
     def validate(self, resource_id, raw):
         from management_common.resource.identity import get_resource_type_registry

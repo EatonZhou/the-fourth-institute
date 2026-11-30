@@ -103,7 +103,7 @@ def distribution(request):
 
 
 def test_distribution_defaults(distribution, lineage):
-    from management_portal.resources.tool_store import get_registry_store
+    from management_portal.resources.tool_store import get_tool_store
     from management_portal.society_service.resident.tool_defaults import initial_settings
 
     installed = install_portal_tools(module_definitions())
@@ -121,7 +121,7 @@ def test_distribution_defaults(distribution, lineage):
 
     assert selected() == expected
     store().write_resident_execution_settings(rid, {"capability_config": {"tools": []}})
-    registry = get_registry_store()
+    registry = get_tool_store()
     for key in sorted(distribution):
         with registry.writer("tool") as writer:
             writer.delete("tool", installed[key]["resource_id"])
