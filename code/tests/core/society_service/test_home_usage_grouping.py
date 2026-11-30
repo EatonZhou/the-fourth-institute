@@ -7,7 +7,8 @@ from unittest import mock
 
 import pytest
 
-from management_portal.web.views import agent_status_backend as status; from management_portal.execution.usage import usage_read_model
+from management_portal.web.views import agent_status_backend as status, token_usage_charts
+from management_portal.execution.usage import usage_read_model
 from management_portal.society_service.resident import usage_projection as projection
 from management_portal.society_service import resource_client; from management_portal.society_service.resident import catalog as resident_catalog
 from tests.support.resource_tombstone_query_consistency_test_support import query_owner  # noqa: F401
@@ -74,7 +75,7 @@ def test_usage_move_uses_current_resident_lineage_instead_of_old_index_relation(
         projected = projection._build_variant(rows, roots, include_cached_input=False, now=now)
         assert projected["resident_lineages"][resident] == expected
         assert projected["daily_by_resident"]["2026-10-08"][resident] == 20892
-        payload = status._token_usage_payload(projected, include_cached_input=False, today=now.date())
+        payload = token_usage_charts.build_payload(projected, include_cached_input=False, today=now.date())
         assert payload["windows"]["today"]["total_tokens"] == 20892
         assert [(item["lineage_id"], item["periods"]["today"]) for item in payload["lineages"]] == [(expected, 20892)]
 
@@ -325,7 +326,7 @@ def test_lineage_groups_all_residents_before_ranking_and_preserves_totals(includ
         {"provider": "codex", "bucket_hour": now.isoformat(), "resident_id": "others", "usage": {"total_tokens": 5}},
     ])
     projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
-    payload = status._token_usage_payload(projected, include_cached_input=include_cache, today=now.date())
+    payload = token_usage_charts.build_payload(projected, include_cached_input=include_cache, today=now.date())
     assert "resident_ffffffffffff" not in str(payload)
     team_tokens = 250 if include_cache else 200
     for period in ("today", "week", "month", "year"):
@@ -383,7 +384,7 @@ def test_lineage_privacy_preserves_totals_and_anonymous_categories(include_cache
             mock.patch.object(resident_catalog, "get_catalog", return_value=catalog):
         visible = resource_client.visible_resident_usage_roots(actor="viewer")
     projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
-    payload = status._token_usage_payload(projected, include_cached_input=include_cache, today=now.date())
+    payload = token_usage_charts.build_payload(projected, include_cached_input=include_cache, today=now.date())
     for secret in (private_id, "Private member", secret_id, "Secret team"):
         assert secret not in str(payload)
     delta = 0 if include_cache else 2
@@ -440,7 +441,7 @@ def test_project_grouping_follows_each_readable_lineage_into_its_readable_projec
              "usage": {"total_tokens": tokens, "cached_input_tokens": 2}}
             for rid, tokens in [(first, 40), (second, 30), (other, 20), (shared, 10), (plain, 8), ("others", 5)]]
     projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
-    payload = status._token_usage_payload(projected, include_cached_input=include_cache, today=now.date())
+    payload = token_usage_charts.build_payload(projected, include_cached_input=include_cache, today=now.date())
     for secret in ("Secret project", "Hidden team", secret_team):
         assert secret not in str(payload)
     delta = 0 if include_cache else 2
@@ -467,8 +468,8 @@ def test_lineage_grouping_preserves_historical_resident_usage():
         "daily_assigned": {"2026-09-01": 90},
         "daily_by_resident": {"2026-09-01": {"r1": 30, "r2": 30, "r3": 30}},
     }
-    individual = status._build_chart_series(resident, today=date(2026, 9, 22))["month"][0]
-    grouped = status._build_chart_series(resident, group_by="lineage", today=date(2026, 9, 22))["month"][0]
+    individual = token_usage_charts._build_chart_series(resident, today=date(2026, 9, 22))["month"][0]
+    grouped = token_usage_charts._build_chart_series(resident, group_by="lineage", today=date(2026, 9, 22))["month"][0]
     assert grouped["tokens"] == 90
     assert sum(segment["tokens"] for segment in grouped["segments"]) == 90
     assert grouped["segments"][0]["tokens"] == sum(segment["tokens"] for segment in individual["segments"] if segment["key"] in {"r1", "r2"})
@@ -518,7 +519,7 @@ def test_all_providers_share_attribution_without_codex_cap_or_double_count(inclu
         projected = projection.collect(actor="usage-viewer", now=now)
         assert projected["status"] == "ok"
         variant = projected if include_cache else projected["excluding_cached_input"]
-        payload = status._token_usage_payload(variant, include_cached_input=include_cache, today=now.date())
+        payload = token_usage_charts.build_payload(variant, include_cached_input=include_cache, today=now.date())
 
     assert set(payload["providers"]) == {"codex", "kimi", "deepseek", "openrouter"}
     expected = {"today": 150, "week": 580, "month": 690, "year": 690} if include_cache else {
@@ -553,7 +554,7 @@ def test_historical_private_resident_share_stays_anonymous():
     now = datetime(2026, 9, 23, 12, tzinfo=timezone.utc)
     visible = {public_id: {"resident_id": public_id, "title": "Public"}}
     variant = projection._build_variant(rows, visible, include_cached_input=True, now=now)
-    result = status._token_usage_payload(variant, include_cached_input=True, today=now.date())
+    result = token_usage_charts.build_payload(variant, include_cached_input=True, today=now.date())
     day = result["chart_series"]["month"][19]
     assert {segment["key"]: segment["tokens"] for segment in day["segments"]} == {
         public_id: 100, "other_residents": 100,
@@ -587,7 +588,7 @@ def test_new_year_keeps_previous_year_week(include_cache):
     ):
         projected = projection.collect(actor="usage-viewer", now=now)
         variant = projected if include_cache else projected["excluding_cached_input"]
-        result = status._token_usage_payload(variant, include_cached_input=include_cache, today=now.date())
+        result = token_usage_charts.build_payload(variant, include_cached_input=include_cache, today=now.date())
     tokens = 100 if include_cache else 80
     assert result["windows"]["week"]["total_tokens"] == tokens * 2
     for period in ("today", "month", "year"):

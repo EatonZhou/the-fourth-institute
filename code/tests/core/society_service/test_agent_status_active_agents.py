@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from management_portal.web.views import agent_status_backend as status_backend
+from management_portal.web.views import agent_status_backend as status_backend, token_usage_charts
 from management_portal.society_service.resident import avatar as resident_avatar
 from management_portal.society_service import active_agent_projection; from management_portal.society_service.resident import directory_domain as resident_directory_domain, intake_domain as resident_intake_domain, protocol as resident_protocol, usage_projection as resident_usage_projection
 
@@ -1080,7 +1080,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         without_cache = payload["excluding_cached_input"]
         self.assertEqual(without_cache["periods"]["today"], 115)
         self.assertEqual(without_cache["period_others"]["today"], 5)
-        today_series = status_backend._build_chart_series(payload, today=date(2026, 7, 22))["today"]
+        today_series = token_usage_charts._build_chart_series(payload, today=date(2026, 7, 22))["today"]
         self.assertEqual(
             today_series[16]["segments"],
             [
@@ -1129,7 +1129,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 "2026-03-15": {resident_id: 30},
             },
         }
-        series = status_backend._build_chart_series(resident, today=datetime(2026, 3, 15).date())["year"]
+        series = token_usage_charts._build_chart_series(resident, today=datetime(2026, 3, 15).date())["year"]
 
         self.assertEqual([point["date"] for point in series], [
             "2026-01",
@@ -1166,8 +1166,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
             "periods": {"month": 150},
             "period_others": {"month": 10},
         }
-        window = status_backend._make_token_windows(resident, today=datetime(2026, 9, 4).date())["month"]
-        chart = status_backend._build_chart_series(resident, today=datetime(2026, 9, 4).date())["month"]
+        window = token_usage_charts._make_token_windows(resident, today=datetime(2026, 9, 4).date())["month"]
+        chart = token_usage_charts._build_chart_series(resident, today=datetime(2026, 9, 4).date())["month"]
 
         self.assertEqual(window, {
             "total_tokens": 160,
@@ -1180,7 +1180,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         self.assertEqual(chart[3]["tokens"], 40)
         self.assertEqual(sum(point["tokens"] for point in chart), 160)
         self.assertEqual(window["total_tokens"], sum(point["tokens"] for point in chart))
-        payload = status_backend._token_usage_payload(
+        payload = token_usage_charts.build_payload(
             resident,
             include_cached_input=True, today=datetime(2026, 9, 4).date(),
         )
@@ -1205,8 +1205,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 "2026-09-05": {resident_id: 20},
             },
         }
-        windows = status_backend._make_token_windows(resident, today=datetime(2026, 9, 5).date())
-        month_chart = status_backend._build_chart_series(resident, today=datetime(2026, 9, 5).date())["month"]
+        windows = token_usage_charts._make_token_windows(resident, today=datetime(2026, 9, 5).date())
+        month_chart = token_usage_charts._build_chart_series(resident, today=datetime(2026, 9, 5).date())["month"]
 
         self.assertEqual(windows["today"], {
             "total_tokens": 25,
@@ -1234,10 +1234,10 @@ class ActiveAgentStatusTest(unittest.TestCase):
             "daily_others": {},
             "daily_by_resident": {},
         }
-        including_window = status_backend._make_token_windows(
+        including_window = token_usage_charts._make_token_windows(
             including_cache, today=datetime(2026, 9, 5).date(),
         )["month"]
-        excluding_window = status_backend._make_token_windows(
+        excluding_window = token_usage_charts._make_token_windows(
             excluding_cache, today=datetime(2026, 9, 5).date(),
         )["month"]
 
@@ -1257,12 +1257,12 @@ class ActiveAgentStatusTest(unittest.TestCase):
             "tokens": sum(by_resident.values()),
             "by_resident": by_resident,
         }]
-        top_keys = status_backend._top_resident_keys(
+        top_keys = token_usage_charts._top_resident_keys(
             points,
-            limit=status_backend.CHART_TOP_RESIDENT_LIMIT,
+            limit=token_usage_charts.CHART_TOP_RESIDENT_LIMIT,
         )
 
-        segmented = status_backend._segment_point(points[0], top_keys, {})
+        segmented = token_usage_charts._segment_point(points[0], top_keys, {})
         resident_segments = [
             segment
             for segment in segmented["segments"]

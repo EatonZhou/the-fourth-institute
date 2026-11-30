@@ -7469,6 +7469,8 @@ modules:
   - management_portal/web/portal_ui_state.py
   - management_portal/web/views/agent_conversation_index_backend.py
   - management_portal/web/views/agent_status_backend.py
+  - management_portal/web/views/agent_status_values.py
+  - management_portal/web/views/token_usage_charts.py
   - management_portal/web/views/disk_capacity_report.py
   - management_portal/web/views/conversation_completion.py
   - management_portal/web/views/conversation_index_projection.py

@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
-from management_portal.web.views import agent_status_backend as monitor
+from management_portal.web.views import token_usage_charts
 from management_portal.execution.providers import ai_socket_relay as relay
 from management_portal.execution import worker_manager
 from tests.support.model_api_test_support import register_relay_resources
@@ -218,7 +218,7 @@ def test_usage_current_calendar_windows_ledger_boundaries():
     resident = {"daily_assigned": {"2026-08-31": 1000, "2026-09-01": 40, "2026-09-14": 10,
                 "2026-09-17": 100, "2026-09-18": 100, "2026-09-19": 30, "2026-09-20": 9999},
                 "daily_others": {"2026-09-18": 5, "2026-09-19": 7}}
-    windows = monitor._make_token_windows(resident, today=date(2026, 9, 19))
+    windows = token_usage_charts._make_token_windows(resident, today=date(2026, 9, 19))
     assert {key: value["total_tokens"] for key, value in windows.items()} == {
         "today": 37, "week": 252, "month": 292, "year": 1292}
     assert windows["today"] == {"total_tokens": 37, "assigned_tokens": 30, "other_tokens": 7}
