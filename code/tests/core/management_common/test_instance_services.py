@@ -207,9 +207,12 @@ def test_definitions_are_refreshed_only_for_the_same_instance(instance, monkeypa
     selected, directory, states, calls = instance
     worker = directory / 'tfi-fixture-worker.service'
     worker.write_text(worker.read_text().replace('RestartSec=3', 'RestartSec=7'))
-    services.install_definitions(selected)
+    services.refresh_installed_definitions(selected)
     assert services.verify_definitions(selected) == directory
-    assert calls[-1][0] == 'register'
+    assert ('register', (worker.name,)) in calls
+    previous = list(calls)
+    services.refresh_installed_definitions(selected)
+    assert calls == previous
     worker.write_text(worker.read_text().replace(str(selected.root), '/another-instance'))
     with pytest.raises(ValueError, match='another instance'):
         services.install_definitions(selected)

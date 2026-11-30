@@ -24,7 +24,9 @@ from scripts import tfi_development_runtime as paired
 
 @contextmanager
 def control_fixture(*, active='active', enabled=True, stop_effect=None):
-    with patch.object(paired, 'control') as factory:
+    with tempfile.TemporaryDirectory() as directory, patch.object(
+            paired.instance_services, 'definition_directory', return_value=Path(directory)), patch.object(
+            paired, 'control') as factory:
         control = factory.return_value
         control.status.return_value = {'active': active}
         control.is_enabled.return_value = enabled
@@ -292,10 +294,11 @@ class ExplicitCutoverTest(unittest.TestCase):
     def test_initial_activation_starts_all_installed_owners_without_migration(self):
         with tempfile.TemporaryDirectory() as directory:
             root = write_pair(Path(directory))
-            with control_fixture() as control, \
+            with patch.object(paired.instance_services, 'refresh_installed_definitions') as refresh, control_fixture() as control, \
                  patch.object(paired.subprocess, 'run', side_effect=AssertionError('activation must not launch migration CLI')), \
                  patch.object(paired, 'health', return_value={'ok': True}):
                 result = paired.activate(root, [], 'installed', initial=True)
+            refresh.assert_called_once()
             self.assertEqual(result['components'], [*paired.SHARED, 'web', 'dev-web', 'gateway'])
             self.assertEqual(result['quiesced'], [])
             control.signal.assert_not_called()

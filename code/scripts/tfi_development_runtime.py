@@ -254,6 +254,7 @@ def activate(root, paths, commit, *, initial=False):
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
     # Code activation never stops PostgreSQL, NATS or provider account services.
     if components:
+        instance_services.refresh_installed_definitions(manifest)
         manifest.deployment_runtime('release').mkdir(parents=True, exist_ok=True)
         (manifest.deployment_runtime("release") / "generation.env").write_text("PORTAL_BUILD_ID=portal-" + commit[:12] + "\n")
     services = control(manifest)

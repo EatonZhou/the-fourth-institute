@@ -130,6 +130,21 @@ def install_definitions(instance, selected_components=None):
     return native.register_services(directory, units)
 
 
+def refresh_installed_definitions(instance):
+    """Refresh existing launch commands before a code activation restarts services."""
+    native = adapter()
+    directory = definition_directory(instance)
+    changed = []
+    for component in components(instance):
+        path = native.unit_path(directory, unit_name(instance, component))
+        if path.is_symlink():
+            raise ValueError('Instance service definition is redirected: ' + path.name)
+        if path.is_file() and path.read_text(encoding='utf-8') != native.manifest_unit_text(instance, component):
+            changed.append(component)
+    if changed:
+        install_definitions(instance, changed)
+
+
 def remove_definitions(instance, selected_components=None):
     """Delete this instance's stopped definitions; foreign ones are refused."""
     platform = platform_name()
