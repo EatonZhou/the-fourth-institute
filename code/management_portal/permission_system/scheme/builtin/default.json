@@ -676,6 +676,9 @@
     "GetProject": {
       "a": "@viewer"
     },
+    "GetProjectDiscussions": {
+      "a": "@viewer"
+    },
     "GetResearchMap": {
       "a": "@viewer"
     },

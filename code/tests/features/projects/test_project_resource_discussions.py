@@ -153,6 +153,37 @@ def test_project_route_uses_authenticated_actor_and_returns_permission_failure(m
     assert calls == [(service, "alice", "A", 50)]
 
 
+def test_formal_project_discussions_uses_current_actor_and_reader(monkeypatch, permissions):
+    from management_portal import resources
+    from management_portal.hatg.catalog import instruction_catalog
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+    from management_portal.web import web_isa
+
+    service = Resources(monkeypatch)
+    monkeypatch.setattr(resources, "get_resource_service", lambda: service)
+    permissions.users("alice")
+    permissions.place(Fact("project", "A"))
+    permissions.grant("alice", "A", "@viewer")
+    name = "GetProjectDiscussions"
+    assert instruction_catalog()[name].target == "project_id"
+    kernel = web_isa.build_kernel()
+    kernel.store.install()
+    caller = InstructionContext(caller="alice", entry="web")
+
+    def read(**args):
+        return kernel.execute(InstructionCall(name, {"project_id": "A", **args}), caller)
+
+    result = read(offset=50)
+    assert result.status == "committed", result.error
+    assert result.result == {"items": [], "total": 0, "offset": 50, "limit": 50}
+    assert read(offset=-1).error["code"] == "instruction.invalid_arguments"
+    service.denied.add("A")
+    assert read().error["code"] == "instruction.forbidden"
+    service.denied.clear()
+    del service.records["A"]
+    assert read().error["code"] == "instruction.not_found"
+
+
 def test_real_resource_authorization_retains_revocation_and_uses_live_provider_links(monkeypatch, permissions):
     from management_portal.features import registry as portal_features
     from management_portal.resources import ResourceService

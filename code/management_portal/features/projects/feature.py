@@ -4,6 +4,8 @@ FEATURE = {
     'order': 1,
     'frontend': {'page_modules': {'projects': ('projects_page.mjs',)}},
     'contributions': {
+        'isa.instructions': 'management_portal.features.projects.discussion_instructions',
+        'web.instructions': 'management_portal.features.projects.discussion_isa',
         'web.routes': 'management_portal.features.projects.http:routes',
         'web.navigation': 'management_portal.features.projects.http:NAVIGATION',
         'resource.portal_routes': 'management_portal.features.projects.http:RESOURCE_ROUTES',

@@ -3046,6 +3046,8 @@ modules:
   - management_portal/features/project_resources/project_resource_index.py
   - management_portal/features/projects/http.py
   - management_portal/features/projects/map_automation.py
+  - management_portal/features/projects/discussion_instructions.py
+  - management_portal/features/projects/discussion_isa.py
   - management_portal/features/projects/map_instructions.py
   - management_portal/features/projects/map_store.py
   - management_portal/features/projects/map_web_isa.py
