@@ -17,5 +17,5 @@ def test_dynamic_chat_waits_for_shared_file_links_and_preview_requests_match():
     :design: decision_61e50306cc79
     """
     script = Path(__file__).with_name("javascript") / "chat_file_link_loader.cjs"
-    result = subprocess.run(["node", "--test", str(script)], capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["node", "--experimental-vm-modules", "--test", str(script)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr

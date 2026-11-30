@@ -23,7 +23,7 @@ def test_large_generation_context_uses_versioned_authorized_references(tmp_path)
     assert '"revision": 7' in prompt and '"revision": 9' in prompt
     assert '"read_required": true' in prompt
     assert app["html"] not in prompt and graph["nodes"][0]["last_run"]["summary"] not in prompt
-    assert "先完整读取 SDK 文档：" in prompt and "/workbench_projections/sdk.md" in prompt
+    assert "先完整读取 SDK 文档：" in prompt and "/workbench/sdk.md" in prompt
 
 
 def test_prompt_budget_never_silently_truncates_user_requirements_contracts(subtests, isolated_portal_case):

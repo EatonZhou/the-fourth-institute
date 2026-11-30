@@ -1630,7 +1630,7 @@
     {
       "id": "scheduler-lifecycle",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/execution/scheduler/service.py",
+      "path": "management_portal/execution/scheduler.py",
       "git_blob": "6517c28a81a6cfd41f57d38d6451a2a224b46d6e",
       "sha256": "48ecd9885d360e9c7beb4fd6756c3060748a9fd2c54bba78eab2a1e8806a3ea7",
       "size": 181834,
@@ -1739,7 +1739,7 @@
       "size": 902,
       "line_start": 1,
       "line_end": 21,
-      "excerpt": "from __future__ import annotations\n\nfrom collections.abc import Mapping\nfrom typing import Any\nfrom management_common.principal.principal_core import is_user_or_resident\n\n\nclass ResourceAccessPolicy:\n    \"\"\"Every authenticated User or Resident reads resources.\n\n    No store supplies resource authorization: the dynamic ISA policy decides\n    resource credentials (decision_707d2910d389), the facade authenticates\n    actors and domain resolvers enforce their own business rules.\n    \"\"\"\n\n    def can_read(self, value: Mapping[str, Any], *, actor: str = \"\") -> bool:\n        # ``value`` is the record callers ask about; no read rule depends on it.\n        return is_user_or_resident(actor)\n\n    def authorize_read(self, value: Mapping[str, Any], *, actor: str = \"\") -> None:\n        if not self.can_read(value, actor=actor):\n",
+      "excerpt": "from __future__ import annotations\n\nfrom collections.abc import Mapping\nfrom typing import Any\nfrom management_common.principal import is_user_or_resident\n\n\nclass ResourceAccessPolicy:\n    \"\"\"Every authenticated User or Resident reads resources.\n\n    No store supplies resource authorization: the dynamic ISA policy decides\n    resource credentials (decision_707d2910d389), the facade authenticates\n    actors and domain resolvers enforce their own business rules.\n    \"\"\"\n\n    def can_read(self, value: Mapping[str, Any], *, actor: str = \"\") -> bool:\n        # ``value`` is the record callers ask about; no read rule depends on it.\n        return is_user_or_resident(actor)\n\n    def authorize_read(self, value: Mapping[str, Any], *, actor: str = \"\") -> None:\n        if not self.can_read(value, actor=actor):\n",
       "excerpt_sha256": "6473d380f9538f4ad339f596d8bc76f5f124ce262699c2a57b9f837dc4390d48",
       "content_address": null,
       "excerpt_normalization": "splitlines; LF joined; one trailing LF"
@@ -1775,7 +1775,7 @@
     {
       "id": "resource-index-resolve",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/resources/resource_identity_backend.py",
+      "path": "management_portal/resource_identity_backend.py",
       "git_blob": "335957aed7231938521e782c51c9640b4224e4df",
       "sha256": "ca80a8d790d00c817497c7347614a9fb5b52cdf057b2640ec81583c341907006",
       "size": 34514,
@@ -1803,7 +1803,7 @@
     {
       "id": "packet-delivery",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/society_service/lineage/program_execution.py",
+      "path": "management_portal/society_service/lineage_program_execution.py",
       "git_blob": "2ff583e089a0d6563054a0b1bcb3d7ea11021a39",
       "sha256": "3444b7171c8d637960c0e44d79265c1e87b69226ecee55cc5e80fac65b1e8547",
       "size": 33740,
@@ -1817,7 +1817,7 @@
     {
       "id": "packet-isa-bridge",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/society_service/lineage/domain.py",
+      "path": "management_portal/society_service/lineage_domain.py",
       "git_blob": "1292a718e291c1a685dde0e76710f5bca36a41bd",
       "sha256": "8efe7585846570a812bb1e7d3114ecd2858c6c6cdae089457e5c44d6058b74e9",
       "size": 236018,
@@ -1845,7 +1845,7 @@
     {
       "id": "resident-submit",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/society_service/resident/execution_domain.py",
+      "path": "management_portal/society_service/resident_execution_domain.py",
       "git_blob": "00e925869967fa87e0d4a051568515a1b0f9615e",
       "sha256": "bd6807f4fa413f3b508251bf4f1b7130f92ac5bd42d6a104c05762534a6924a9",
       "size": 127909,
@@ -1873,7 +1873,7 @@
     {
       "id": "codex-handshake",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/execution/providers/codex_app_server_client.py",
+      "path": "management_portal/codex_app_server_client.py",
       "git_blob": "99e837f3cdd06c62be72de6b9a2e451ca09e6b17",
       "sha256": "12d85ee84a67a2896cefcf7c6d300bbcb9eeea5d641108be9fd2bf41e53303eb",
       "size": 126419,

@@ -36,6 +36,10 @@ def test_search_still_finds_terms_beyond_preview(isolated_portal_case, monkeypat
     paper = {'id': 'paper_000000000001', 'title': 'Fixture', 'abstract': text}
     with isolated_portal_case():
         monkeypatch.setattr(library, 'resource_index_papers', lambda **kw: [paper])
+        def keyword_rows(*, actor, options, offset, limit):
+            assert actor == 'sample_admin' and offset == 0
+            return [paper] if options['keyword'] in paper['abstract'] else []
+        monkeypatch.setattr('management_portal.features.paper.search.resource_index_paper_rows', keyword_rows)
         result = library.list_library({'q': 'unique_tail_term', 'compact': '1'}, actor='sample_admin')
     assert [row['id'] for row in result['papers']] == [paper['id']]
     assert 'unique_tail_term' not in result['papers'][0]['abstract']

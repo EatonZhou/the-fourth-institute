@@ -1,7 +1,6 @@
 """Authenticated report/media presentation routes for the optional Home widget."""
 from __future__ import annotations
 
-from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_request_body, http_responses
@@ -222,9 +221,10 @@ def _page(request, parsed, actor):
 
 
 def _catalog_page(request, parsed, actor):
+    from management_portal.web import frontend_assets
     from management_portal.web.http_documents import _serve_bytes
-    return _serve_bytes(request, 200, Path(__file__).with_name("resource_catalog.html").read_bytes(),
-                        "text/html; charset=utf-8")
+    template = frontend_assets.catalog().template("resource_catalog.html")
+    return _serve_bytes(request, 200, template.read_bytes(), "text/html; charset=utf-8")
 
 
 def routes(_shell=None):

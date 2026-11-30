@@ -28,27 +28,47 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
     } },
     PortalUIPrimitives: {
       registerEnhancer() {},
-      async loadAsset(url) {
-        loaded.push(url);
-        if (url === '/static/portal_file_links.js') {
-          await new Promise(resolve => { releaseFileLinks = resolve; });
-        }
-        if (['/static/portal_file_links.js', '/static/portal_preview_contract.js'].includes(url)) {
-          vm.runInContext(fs.readFileSync(fixtureStaticPath(path.basename(url)), 'utf8'), context);
-        }
-      },
+      async loadAsset() {},
     },
   };
   const context = vm.createContext({ window, document, Element: class {}, CustomEvent: class {}, URL, console });
+  // Link the actual Chat entry and preview/file-link sources. Other UI modules
+  // are leaves here so the fixture can hold the file-link import in flight.
+  const modules = new Map();
+  async function resolveModule(specifier) {
+    const name = path.posix.basename(specifier);
+    if (!modules.has(name)) {
+      modules.set(name, (async () => {
+        if (name === 'portal_file_links.js') {
+          loaded.push(name);
+          await new Promise(resolve => { releaseFileLinks = resolve; });
+        }
+        if (['portal_chat_navigation.mjs', 'portal_file_links.js', 'portal_preview_contract.js'].includes(name)) {
+          return new vm.SourceTextModule(fs.readFileSync(fixtureStaticPath(name), 'utf8'), { context, identifier: name });
+        }
+        return new vm.SyntheticModule(['default'], function () {
+          this.setExport('default', name === 'portal_resident_menu_host.mjs' ? window.PortalResidentMenu : {});
+        }, { context, identifier: name });
+      })());
+    }
+    return modules.get(name);
+  }
+  async function importModule(specifier) {
+    const module = await resolveModule(specifier);
+    await module.link(resolveModule);
+    await module.evaluate();
+    return module;
+  }
   vm.runInContext(fs.readFileSync(path.join(root, 'portal_theme.js'), 'utf8'), context);
-  vm.runInContext(fs.readFileSync(path.join(root, 'portal_nav.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'portal_nav.js'), 'utf8'), context, { importModuleDynamically: importModule });
   const opening = window.PortalNav.openResidentMenu({ residentId: 'resident_0123456789ab' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(typeof releaseFileLinks, 'function', 'the dynamic Chat entry must request file links');
   assert.equal(opened, false, 'the component must wait for its shared dependencies');
   releaseFileLinks();
   assert.equal(await opening, '/api/uploads/upload_0123456789ab');
-  assert.equal(loaded.filter(url => url === '/static/portal_file_links.js').length, 1);
+  await window.PortalNav.openResidentMenu({ residentId: 'resident_0123456789ab' });
+  assert.deepEqual(loaded, ['portal_file_links.js']);
 });
 
 test('file links and Workspace preview share encoded local-file metadata and content requests', async () => {

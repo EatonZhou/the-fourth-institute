@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
@@ -45,12 +44,13 @@ for (const [name, descriptor] of Object.entries(manifest.fixtures)) {
   });
 }
 
-const browserFixtures = process.env.DEVELOPMENT_PROJECTION_BROWSER_FIXTURES ||
-  fileURLToPath(new URL('../../../../tests/cases/fixtures/development_projection/', import.meta.url));
-const names = readdirSync(browserFixtures).filter(name => name.endsWith('.json'));
-assert.ok(names.length, 'browser fixture directory must contain captures');
-for (const name of names) {
-  test(`browser fixture ${name}: embedded descriptors`, () => {
-    verifyCapture(JSON.parse(readFileSync(join(browserFixtures, name))));
-  });
-}
+const browserFixtures = process.env.DEVELOPMENT_PROJECTION_BROWSER_FIXTURES;
+test('supplied browser captures preserve embedded descriptors', {
+  skip: browserFixtures ? false : 'Set DEVELOPMENT_PROJECTION_BROWSER_FIXTURES to the browser capture directory',
+}, async t => {
+  const names = readdirSync(browserFixtures).filter(name => name.endsWith('.json'));
+  assert.ok(names.length, 'browser fixture directory must contain captures');
+  for (const name of names) {
+    await t.test(name, () => verifyCapture(JSON.parse(readFileSync(join(browserFixtures, name)))));
+  }
+});

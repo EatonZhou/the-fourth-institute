@@ -578,8 +578,8 @@ def test_report_catalog_routes_open_the_authenticated_collection_shell() -> None
                     assert response.status == 200
                     assert response.geturl() == base + path
                     assert 'id="resourceResults"' in html
-                    assert "resource_catalog.js" in html
-                    assert "portal_resource_routes.js" in html
+                    assert "/static/resource_catalog_page.mjs" in html
+                    assert response.headers["Cache-Control"] == "no-store"
     finally:
         server.shutdown()
         thread.join(timeout=5)

@@ -16,7 +16,7 @@ ROOT = Path(__file__).parent
 def definitions(commit):
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('A full source commit is required')
-    repo_id, directory = portal_source('management_portal/workbench_projections/research_apps')
+    repo_id, directory = portal_source('management_portal/workbench/research_apps')
     original = json.loads((ROOT / 'data/legacy-definitions.json').read_text())['applications']
     result = []
     for entry, old in original.items():

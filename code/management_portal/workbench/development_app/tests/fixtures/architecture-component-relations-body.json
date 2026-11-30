@@ -771,7 +771,7 @@
     {
       "id": "scheduler-lifecycle",
       "commit": "d4f9b6202c631c8f11027ee8c2eeecd499278fa1",
-      "path": "management_portal/execution/scheduler/service.py",
+      "path": "management_portal/execution/scheduler.py",
       "git_blob": "6517c28a81a6cfd41f57d38d6451a2a224b46d6e",
       "sha256": "48ecd9885d360e9c7beb4fd6756c3060748a9fd2c54bba78eab2a1e8806a3ea7",
       "size": 181834,

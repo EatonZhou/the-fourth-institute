@@ -12,15 +12,15 @@ from management_portal.workbench import application_build as builder
 from management_portal.workbench.page import validate_application, validate_page
 from tests.support.instance_test_support import select_instance
 
-ROOT=(Path(__file__).resolve().parents[4] / 'management_portal/workbench_projections/research_apps')
+ROOT=Path(__file__).resolve().parents[1]
 
 def test_research_package_isolated_build(tmp_path,monkeypatch):
-    repo=tmp_path/'repo';source=repo/'app'
+    repo=tmp_path/'repo';source=repo/'code/management_portal/workbench/research_apps'
     shutil.copytree(ROOT,source,ignore=shutil.ignore_patterns('node_modules','dist','__pycache__','.pytest_cache'))
     def git(*args):
         return subprocess.run(['git',*args],cwd=repo,check=True,capture_output=True,text=True).stdout.strip()
     git('init','-q');git('config','user.name','Research package fixture');git('config','user.email','fixture@example.invalid')
-    git('add','app');git('commit','-qm','research fixture');commit=git('rev-parse','HEAD')
+    git('add','code');git('commit','-qm','research fixture');commit=git('rev-parse','HEAD')
     actor='resident_00238f249f5e';calls=[]
     def resolve(address,*,actor):
         calls.append((address,actor));return {'root_id':address,'resource_type':'repo','exists':True,'checkout_path':str(repo)}
@@ -66,7 +66,7 @@ const cacache = require('/usr/lib/node_modules/npm/node_modules/cacache');
         fields=item['fields'];validate_application(fields['application']);validate_page(fields['manifest'],{},fields['bindings'],fields['application'])
         assert fields['bindings']['main']['residents']['coordinator']==fields['bindings']['main']['residents']['facade']=='resident_5549c42d1317'
         assert fields['html']=='' and fields['panels']=={}
-    application={**definitions[0]['fields']['application'],'directory':'app','entries':{'semantic':'semantic.html','matrix':'matrix.html'}}
+    application={**definitions[0]['fields']['application'],'entries':{'semantic':'semantic.html','matrix':'matrix.html'}}
     result=builder.build_application(application,actor)
     assert any('--package-lock-only' in command for command in network_requests)
     assert any('ci' in command for command in network_requests)

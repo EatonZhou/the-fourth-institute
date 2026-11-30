@@ -19,7 +19,7 @@ def test_migration_patch_uses_workbench_fields_and_preserves_metadata(tmp_path, 
         'workbench_d82dedd31208': 7, 'workbench_0d598218b194': 22}
     for row in definitions:
         assert row['fields']['application']['repo_id'] == 'repo_123456789abc'
-        assert row['fields']['application']['directory'] == 'code/management_portal/workbench_projections/research_apps'
+        assert row['fields']['application']['directory'] == 'code/management_portal/workbench/research_apps'
         assert set(row['fields']) <= DEFINITION_FIELDS | {'expected_revision'}
         assert not set(row['fields']) & {'title', 'description', 'owner_ids', 'project_ids', 'navigation'}
         roles = row['fields']['bindings']['main']['residents']
