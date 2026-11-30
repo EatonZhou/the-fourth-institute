@@ -8,6 +8,16 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
+class Frontend:
+    """The frontend section of a feature.py; every value is a relative name."""
+
+    public_static: tuple[str, ...] = ()
+    home_panels: tuple[str, ...] = ()
+    named_modules: dict[str, str] = field(default_factory=dict)
+    page_modules: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class PortalFeature:
     key: str
     title: str
@@ -17,6 +27,7 @@ class PortalFeature:
     presentation_feature: str = ''
     order: int = 0
     services: dict[str, dict] = field(default_factory=dict)
+    frontend: Frontend = field(default_factory=Frontend)
 
 
 def installed_features(root: Path) -> tuple[PortalFeature, ...]:
@@ -28,7 +39,9 @@ def installed_features(root: Path) -> tuple[PortalFeature, ...]:
                 or len(statements[0].targets) != 1 or not isinstance(statements[0].targets[0], ast.Name)
                 or statements[0].targets[0].id != 'FEATURE'):
             raise ValueError(f'{path}: expected one literal FEATURE declaration')
-        feature = PortalFeature(**ast.literal_eval(statements[0].value))
+        declaration = ast.literal_eval(statements[0].value)
+        frontend = Frontend(**declaration.pop("frontend", {}))
+        feature = PortalFeature(**declaration, frontend=frontend)
         if feature.key != path.parent.name:
             raise ValueError(f'{path}: feature key {feature.key!r} differs from directory name')
         prefix = f'management_portal.features.{feature.key}.'

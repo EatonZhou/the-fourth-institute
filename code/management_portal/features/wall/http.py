@@ -8,7 +8,6 @@ from urllib.parse import parse_qs
 
 from management_common.operation.errors import OperationError
 from management_portal.web import http_auth, http_request_body, http_responses, page_api_auth; from management_portal.features.wall import backend as wall_backend
-from management_portal.web.http_static_files import public_static_route
 from management_portal.web.http_routes import RouteDefinition
 
 # WALL's view in the development projection page (web.native_view).
@@ -67,6 +66,4 @@ def routes(_portal):
     return (
         RouteDefinition("GET", "/api/wall/", get, "wall", match="prefix", phase="public"),
         RouteDefinition("POST", "/api/wall/", post, "wall", match="prefix", phase="public"),
-        *(public_static_route(path)
-          for path in ("/static/wall.css", "/static/wall.js")),
     )

@@ -95,6 +95,7 @@ def test_public_static_routes_keep_asset_location_and_media_type(monkeypatch):
         ("/static/portal_ui_primitives.js", http_static_files.ROOT / "static", "text/javascript; charset=utf-8"),
         ("/static/article_workspace.css", http_static_files.ROOT / "features" / "article" / "static", "text/css; charset=utf-8"),
         ("/static/wall.css", http_static_files.ROOT / "features" / "wall" / "static", "text/css; charset=utf-8"),
+        ("/static/portal_demo_player.js", http_static_files.ROOT / "features" / "test_framework" / "static", "text/javascript; charset=utf-8"),
         ("/static/test_page.js", http_static_files.ROOT / "features" / "test_framework" / "page", "text/javascript; charset=utf-8"),
         ("/static/portal_projections.js", http_static_files.ROOT / "static", "application/javascript; charset=utf-8"),
         ("/static/portal_mailbox_todos.js", http_static_files.ROOT / "static", "text/javascript; charset=utf-8"),

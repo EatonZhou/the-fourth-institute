@@ -2,6 +2,7 @@ FEATURE = {
     'key': 'wall',
     'title': 'WALL',
     'order': 5,
+    'frontend': {'public_static': ('wall.css', 'wall.js')},
     'contributions': {
         'semantic_search.wall_catalog': 'management_portal.features.wall.search_catalog:search_catalog',
         'semantic_search.wall_project': 'management_portal.features.wall.backend:project',

@@ -1,12 +1,12 @@
 """Frontend contributions owned by installed features and core URL resolution."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from functools import cache
 from html import escape
-from importlib import import_module
 from pathlib import Path
 from urllib.parse import unquote
+
+from management_common.distribution.feature_manifest import Frontend
 
 
 ROOT = Path(__file__).resolve().parents[2] / "management_portal"
@@ -33,16 +33,6 @@ def _existing(root: Path, name: str) -> Path | None:
     if path.is_relative_to(root) and path.is_file():
         return path
     return None
-
-
-@dataclass(frozen=True)
-class Frontend:
-    """The frontend section of a feature.py; every value is a relative name."""
-
-    public_static: tuple[str, ...] = ()
-    home_panels: tuple[str, ...] = ()
-    named_modules: dict[str, str] = field(default_factory=dict)
-    page_modules: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 class Catalog:
@@ -145,15 +135,6 @@ def catalog(root: Path = ROOT) -> Catalog:
     if root.resolve() == ROOT.resolve():
         from management_common.feature_contributions import contributions
 
-        for key, _ in contributions("features.manifest"):
-            folder = root / "features" / key
-            if not folder.is_dir():
-                continue
-            part = Frontend()
-            if (folder / "feature.py").is_file():
-                module = import_module(f"management_portal.features.{key}.feature")
-                part = getattr(module, "FRONTEND", part)
-            if not isinstance(part, Frontend):
-                raise TypeError(f"Invalid FRONTEND declaration in {key}")
-            installed[key] = part
+        installed = {key: feature.frontend for key, feature in contributions("features.manifest")
+                     if (root / "features" / key).is_dir()}
     return Catalog(root, installed)

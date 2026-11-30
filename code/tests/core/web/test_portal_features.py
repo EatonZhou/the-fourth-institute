@@ -148,7 +148,10 @@ def test_web_starts_without_any_feature(tmp_path):
     assert "notice-board" not in web["home"] and "notice_board_home" not in web["home"]
     # Pages list no feature in the navigation and only the core built-in workbenches.
     from management_common.distribution.features import included_features
-    assert web["frontend"] == {"navigation": [], "modules": {}, "distribution_features": included_features(), "workbenches": {
+    assert web["frontend"] == {"navigation": [], "modules": {
+        "chat-workspace": "/static/portal_chat_workspace.mjs",
+        "password-recovery": "/static/portal_password_recovery.mjs",
+    }, "distribution_features": included_features(), "workbenches": {
         "development": {"title": "Portal 开发投影", "path": "/development", "initialize": False},
         "studio": {"title": "投影工坊", "path": "/workbenches?panel=studio", "initialize": False}}}
     # The Web kernel builds: no feature instruction is declared, so none lacks a handler.
@@ -158,7 +161,7 @@ def test_web_starts_without_any_feature(tmp_path):
     # The actual Web ISA entry refuses the absent Chatroom feature.
     assert web["chatroom_search"] == "instruction.unknown"
     feature_paths = ("/paper", "/projects", "/api/articles", "/resource/article", "/api/repos", "/resource/repo",
-                     "/api/resource-backup", "/resource/backup", "/api/wall/", "/static/wall.", "/static/test_",
+                     "/api/resource-backup", "/resource/backup", "/api/wall/", "/static/wall.", "/static/test_", "/static/portal_demo_player.js",
                      "/test/api/", "/api/notice-board/", "/home-report", "/api/home-report")
     assert not [path for path in web["paths"] if path.startswith(feature_paths)]
     assert {"/", "/api/health", "/lineage", "/settings"} <= set(web["paths"])
