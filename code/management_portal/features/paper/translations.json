@@ -1,4 +1,13 @@
 {
+  "文献仓库": {"en": "Repository", "zh-CN": "文献仓库"},
+  "新建仓库": {"en": "New repository", "zh-CN": "新建仓库"},
+  "仓库名称": {"en": "Repository name", "zh-CN": "仓库名称"},
+  "新建子目录": {"en": "New subfolder", "zh-CN": "新建子目录"},
+  "目录名称": {"en": "Folder name", "zh-CN": "目录名称"},
+  "移入或移出仓库": {"en": "Move into or out of repositories", "zh-CN": "移入或移出仓库"},
+  "选择目录": {"en": "Choose folder", "zh-CN": "选择目录"},
+  "目标目录": {"en": "Destination folder", "zh-CN": "目标目录"},
+  "移入此目录": {"en": "Move here", "zh-CN": "移入此目录"},
   "个人档案": {"en": "Archives", "zh-CN": "个人档案"},
   "新建档案": {"en": "New archive", "zh-CN": "新建档案"},
   "排布方式": {"en": "Group by", "zh-CN": "排布方式"},

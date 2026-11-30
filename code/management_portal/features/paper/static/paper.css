@@ -961,3 +961,12 @@ body:has(#paperPageFrame) #portalButtonTooltip { display:none!important; }
 
 .workspaceResourceIdSlot .workspaceListCount { font-size:11px; font-weight:400; line-height:16px; color:var(--muted); white-space:nowrap; }
 .workspaceListCount + * { margin-inline-start:6px; }
+
+.paperPersonalDirectories { grid-column: 1 / -1; display: grid; gap: 8px; }
+.paperPersonalDirectories[hidden], .paperPersonalFilters [data-new-archive][hidden] { display: none; }
+.paperPersonalFolder { display: flex; align-items: center; min-width: 0; }
+.paperPersonalFolder [data-directory-toggle] { flex: 0 0 24px; width: 24px; padding-inline: 2px; }
+.paperPersonalFolder [data-directory-open] { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.paperPersonal [data-paper-favorite] { flex-shrink: 0; }
+
+.paperArchiveMenu select { min-width: 0; max-width: 100%; }

@@ -1,6 +1,6 @@
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 const assert=require('node:assert/strict'), fs=require('node:fs'),path=require('node:path');
-const {chromium,firefox}=require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const {chromium,firefox}=require("../../../../management_portal/test_framework/tau_runtime/node_modules/playwright");
 (async()=>{for(const [name,type] of [['chromium',chromium],['firefox',firefox]]){
  const browser=await type.launch({headless:true});try{
  const page=await browser.newPage({viewport:{width:900,height:720}});
@@ -18,6 +18,7 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
    if(state.principalId==='B')throw Error('synthetic denied');
    const params=new URL(url,'http://localhost').searchParams;
    if(url.startsWith('/paper/api/archive-tree?'))return {folders:[],placements:{}};
+   if(url.startsWith('/paper/api/archive-tree'))return {folders:[],placements:{}};
    if(url.startsWith('/paper/api/archives')){
      if(opts){archives.set(opts.body.name,new Set());return {name:opts.body.name};}
      return {archives:[...archives].map(([name,ids])=>({name,saved:ids.has(params.get('paper_id'))}))};

@@ -15,8 +15,12 @@
       <p data-status role="status" aria-live="polite"></p>
       <div data-personal hidden role="region" aria-label="近期阅读"><span data-heading hidden></span>
       <div class="paperPersonalFilters">
-        <label data-archive-field><span data-portal-i18n-text="个人档案">个人档案</span><select class="portalControl" data-archive></select></label>
-        <button class="portalButton is-compact" type="button" data-new-archive data-portal-i18n-text="新建档案">新建档案</button>
+        <label data-archive-field><span data-portal-i18n-text="文献仓库">文献仓库</span><select class="portalControl" data-archive></select></label>
+        <button class="portalButton is-compact" type="button" data-new-archive data-portal-i18n-text="新建仓库">新建仓库</button>
+        <div class="paperPersonalDirectories" data-directory-tools hidden>
+          <label><span data-portal-i18n-text="目录">目录</span><select class="portalControl" data-directory></select></label>
+          <button class="portalButton is-compact" type="button" data-new-folder data-portal-i18n-text="新建子目录">新建子目录</button>
+        </div>
         <label><span data-portal-i18n-text="搜索">搜索</span><input class="portalControl" data-personal-query type="search" placeholder="标题、作者、关键词、ID…" data-portal-i18n-attrs='{"placeholder":"标题、作者、关键词、ID…"}'></label>
         <label><span data-portal-i18n-text="年份">年份</span><select class="portalControl" data-personal-year><option value="">全部年份</option></select></label>
         <label><span data-portal-i18n-text="出版地点">出版地点</span><select class="portalControl" data-personal-venue><option value="">全部出版地点</option></select></label>
@@ -42,17 +46,24 @@
     const tr = key => window.PortalI18n.t(key);
     const archiveName = name => name || tr('默认收藏');
     state.paperArchive = '';
+    let directory = '', archiveTree = {folders: [], placements: {}}, archiveRequest = 0;
     let picker = null;
     async function refreshArchives() {
-      const owner = account;
-      const result = await paperApi.request('/paper/api/archives');
-      if (owner !== account) return;
-      archiveSelect.replaceChildren(...result.archives.map(({name}) => new Option(archiveName(name), name)));
-      archiveSelect.value = state.paperArchive;
+      const owner = account, request = ++archiveRequest;
+      try {
+        const result = await paperApi.request('/paper/api/archives');
+        if (owner !== String(state.principalId || '') || request !== archiveRequest) return;
+        archiveSelect.replaceChildren(...result.archives.map(({name}) => new Option(archiveName(name), name)));
+        archiveSelect.value = state.paperArchive;
+      } catch (error) {
+        if (owner === String(state.principalId || '') && request === archiveRequest) throw error;
+      }
     }
     async function selectArchive(name) {
       state.paperArchive = name;
+      directory = ''; archiveTree = {folders: [], placements: {}}; expansions.delete('favorites');
       views.delete('favorites'); loadedViews.delete('favorites'); scopeData.delete('favorites');
+      state.paperPersonalLists = {...state.paperPersonalLists, favorites: []};
       archiveSelect.value = name;
       if (window.PortalPaperNavigation?.current) await window.PortalPaperNavigation.current.goList('favorites');
       else show('favorites', false);
@@ -70,8 +81,10 @@
     function accountChanged() {
       const next = String(state.principalId || '');
       if (next === account) return;
-      account = next; ++sequence; loading = false; views.clear(); loadedViews.clear(); scopeData.clear(); expansions.clear();
+      account = next; ++sequence; ++archiveRequest; loading = false; views.clear(); loadedViews.clear(); scopeData.clear(); expansions.clear();
+      directory = ''; archiveTree = {folders: [], placements: {}};
       state.paperArchive = ''; archiveSelect.replaceChildren(); picker?.remove(); picker = null;
+      state.paperPersonalLists = {};
       filters.clear(); rows.replaceChildren(); cursor = ''; offset = 0; status.textContent = '';
       state.favoriteIds.clear(); pending.clear(); acknowledged.clear(); personalView = 'recent';
       show('recent', false);
@@ -101,6 +114,8 @@
       host.querySelector('[data-heading]').textContent = window.PortalI18n.t(view === 'recent' ? '近期阅读' : '我的收藏');
       panel.setAttribute('aria-label', host.querySelector('[data-heading]').textContent);
       host.querySelector('[data-archive-field]').hidden = view !== 'favorites';
+      host.querySelector('[data-new-archive]').hidden = view !== 'favorites';
+      host.querySelector('[data-directory-tools]').hidden = view !== 'favorites' || !state.paperArchive;
       if (view === 'favorites' && account) refreshArchives().catch(message);
       if (personal) syncFilters();
       rows.replaceChildren();
@@ -119,6 +134,74 @@
     function sync() {
       syncFavoriteButtons();
     }
+    function publishPersonalList(papers) {
+      (state.paperPersonalLists ||= {})[view] = papers;
+      if (state.mode === 'library' && state.paperListScope === view) renderLibraryMode?.();
+    }
+    function directoryOptions(treeData = archiveTree) {
+      const result = [{id: '', label: tr('仓库根目录')}], seen = new Set();
+      function visit(parent, path) {
+        for (const folder of treeData.folders.filter(f => (f.parent_id || '') === parent)) {
+          if (seen.has(folder.id)) continue;
+          seen.add(folder.id);
+          const label = [...path, folder.name].join(' / ');
+          result.push({id: folder.id, label});
+          visit(folder.id, [...path, folder.name]);
+        }
+      }
+      visit('', []);
+      return result;
+    }
+    function renderDirectories(papers) {
+      const options = directoryOptions(), ids = new Set(options.map(f => f.id));
+      if (!ids.has(directory)) directory = '';
+      const select = host.querySelector('[data-directory]');
+      select.replaceChildren(...options.map(f => new Option(f.label, f.id)));
+      select.value = directory;
+      const placement = new Map(Object.entries(archiveTree.placements));
+      const children = parent => archiveTree.folders.filter(f => (f.parent_id || '') === parent);
+      const descendants = new Set([directory]);
+      function collect(parent) {
+        for (const f of children(parent)) if (!descendants.has(f.id)) { descendants.add(f.id); collect(f.id); }
+      }
+      collect(directory);
+      publishPersonalList(papers.filter(p => !directory || descendants.has(placement.get(p.id) || '')));
+      const expansion = expansions.get(view) || {};
+      expansions.set(view, expansion);
+      rows.replaceChildren();
+      function button(text, data, value, title = text) {
+        const el = document.createElement('button'); el.type = 'button'; el.className = 'folderLine';
+        el.textContent = text; el.dataset[data] = value; el.title = title;
+        return el;
+      }
+      const visited = new Set();
+      function appendFolder(id, name, depth) {
+        if (visited.has(id)) return;
+        visited.add(id);
+        const line = document.createElement('div'); line.className = 'paperPersonalFolder';
+        line.style.paddingInlineStart = `${depth * 12}px`;
+        const expanded = expansion[id] !== false;
+        const toggle = button(expanded ? '▾' : '▸', 'directoryToggle', id, name);
+        toggle.setAttribute('aria-expanded', String(expanded)); toggle.setAttribute('aria-label', name);
+        const open = button(name, 'directoryOpen', id);
+        open.classList.toggle('selected', directory === id); open.setAttribute('aria-pressed', String(directory === id));
+        line.append(toggle, open); rows.append(line);
+        if (!expanded) return;
+        for (const folder of children(id)) appendFolder(folder.id, folder.name, depth + 1);
+        for (const paper of papers.filter(p => {
+          const target = placement.get(p.id) || '';
+          return (ids.has(target) ? target : '') === id;
+        })) {
+          const leaf = document.createElement('div'); leaf.className = 'paperLeaf'; leaf.dataset.row = paper.id;
+          leaf.style.paddingInlineStart = `${(depth + 1) * 12}px`;
+          const openPaper = button(paper.title || paper.id, 'paperId', paper.id);
+          const move = button('⋯', 'paperFavorite', paper.id, tr('移入或移出仓库'));
+          move.setAttribute('aria-label', tr('移入或移出仓库'));
+          leaf.append(openPaper, move); rows.append(leaf);
+        }
+      }
+      appendFolder('', tr('仓库根目录'), 0);
+    }
     function renderPersonalTree() {
       if (view === 'repository') return;
       syncFilters();
@@ -132,6 +215,8 @@
       });
       const active = tokens.length || filter.year || filter.venue;
       status.textContent = !all.length ? window.PortalI18n.t('暂无记录') : !papers.length ? window.PortalI18n.t('没有符合筛选条件的论文') : active ? window.PortalPaperLibraryView.paperCountLabel(papers.length) : '';
+      if (view === 'favorites' && state.paperArchive) { renderDirectories(papers); return; }
+      publishPersonalList(papers);
       const folders = [];
       for (const paper of papers) {
         const venue = paper.venue || 'Unsorted', year = String(paper.year || 'Unknown');
@@ -149,6 +234,9 @@
       rows.querySelectorAll('[data-paper-id]').forEach(el => el.closest('.paperLeaf').dataset.row = el.dataset.paperId);
       if (!papers.length) rows.replaceChildren();
     }
+    host.querySelector('[data-directory]').addEventListener('change', event => {
+      directory = event.target.value; renderPersonalTree();
+    });
     function syncFilters() {
       const filter = filterState(), papers = scopeData.get(view) || [];
       controls.query.value = filter.query;
@@ -169,11 +257,20 @@
     });
     async function page(reset = false) {
       if (loading && !reset) return;
-      const current = ++sequence, requestedView = view;
+      const current = ++sequence, requestedView = view, requestedArchive = state.paperArchive;
       const principal = account;
       loading = true; more.disabled = true;
-      if (reset) { cursor = ""; offset = 0; rows.replaceChildren(); }
+      if (reset) {
+        cursor = ""; offset = 0; rows.replaceChildren();
+        views.delete(view); loadedViews.delete(view); scopeData.delete(view); publishPersonalList([]);
+      }
       try {
+        let nextTree = {folders: [], placements: {}};
+        if (requestedView === 'favorites' && requestedArchive) {
+          nextTree = await paperApi.request('/paper/api/archive-tree?archive=' + encodeURIComponent(requestedArchive));
+          accountChanged();
+          if (current !== sequence || principal !== account) return;
+        }
         const url = requestedView === "recent"
           ? `/paper/api/recent-reading?limit=50&cursor=${encodeURIComponent(cursor)}`
           : `/paper/api/library?compact=1&rows_only=1&favorite=1&archive=${encodeURIComponent(state.paperArchive)}&limit=50&offset=${offset}`;
@@ -198,8 +295,7 @@
           else state.favoriteIds.delete(paper.id);
         }
         scopeData.set(view, [...new Map(papers.map(p => [p.id, p])).values()]);
-        (state.paperPersonalLists ||= {})[view] = scopeData.get(view);
-        if (state.mode === 'library' && state.paperListScope === view && !state.libraryLoading) renderLibraryMode?.();
+        if (requestedView === 'favorites') archiveTree = nextTree;
         cursor = ''; offset = papers.length;
         renderPersonalTree();
         loadedViews.add(view);
@@ -211,14 +307,33 @@
     host.addEventListener("click", async event => {
       const button = event.target.closest("button"); if (!button) return;
       accountChanged();
+      if (button.hasAttribute('data-directory-open')) {
+        directory = button.dataset.directoryOpen; renderPersonalTree(); return;
+      }
+      if (button.hasAttribute('data-directory-toggle')) {
+        expansions.get(view)[button.dataset.directoryToggle] = button.getAttribute('aria-expanded') !== 'true';
+        renderPersonalTree(); return;
+      }
+      if (button.hasAttribute('data-new-folder')) {
+        const name = window.prompt(tr('目录名称'))?.trim();
+        if (!name) return;
+        const owner = account, archive = state.paperArchive;
+        button.disabled = true;
+        try {
+          await paperApi.request('/paper/api/archive-folder', {method:'POST', body:{archive, parent_id:directory, name}});
+          if (owner === String(state.principalId || '') && archive === state.paperArchive && view === 'favorites') await page(true);
+        } catch (error) { if (owner === String(state.principalId || '')) message(error); }
+        finally { button.disabled = false; }
+        return;
+      }
       if (button.hasAttribute('data-new-archive')) {
-        const name = window.prompt(tr('档案名称'))?.trim();
+        const name = window.prompt(tr('仓库名称'))?.trim();
         if (!name) return;
         const owner = account;
         try {
           await paperApi.request('/paper/api/archives', {method:'POST', body:{name}});
           if (owner === state.principalId) await selectArchive(name);
-        } catch (error) { message(error); }
+        } catch (error) { if (owner === String(state.principalId || '')) message(error); }
         return;
       }
       if (button.hasAttribute('data-personal-clear')) {
@@ -246,7 +361,7 @@
       menu.popover = 'auto';
       menu.className = 'paperArchiveMenu';
       menu.setAttribute('role','dialog');
-      menu.setAttribute('aria-label',tr('添加到档案'));
+      menu.setAttribute('aria-label',tr('移入或移出仓库'));
       menu.textContent = tr('加载中…');
       document.body.append(menu);
       picker = menu;
@@ -271,6 +386,35 @@
           check.type = 'checkbox'; check.checked = archive.saved;
           row.append(check, document.createTextNode(window.PortalI18n.text`添加到 ${archiveName(archive.name)} 档案`));
           menu.append(row);
+          if (archive.name) {
+            const choose = document.createElement('button'); choose.type = 'button';
+            choose.className = 'portalButton is-compact'; choose.textContent = tr('选择目录'); menu.append(choose);
+            choose.addEventListener('click', async () => {
+              choose.disabled = true;
+              try {
+                const treeData = await paperApi.request('/paper/api/archive-tree?archive=' + encodeURIComponent(archive.name));
+                if (menu !== picker || owner !== state.principalId) return;
+                const field = document.createElement('label'), destination = document.createElement('select');
+                destination.className = 'portalControl'; destination.setAttribute('aria-label', tr('目标目录'));
+                destination.replaceChildren(...directoryOptions(treeData).map(f => new Option(f.label, f.id)));
+                destination.value = treeData.placements[id] || '';
+                const move = document.createElement('button'); move.type = 'button';
+                move.className = 'portalButton is-compact'; move.textContent = tr('移入此目录');
+                field.append(destination, move); choose.replaceWith(field);
+                move.addEventListener('click', async () => {
+                  move.disabled = true; check.disabled = true;
+                  try {
+                    await paperApi.request('/paper/api/archive-placement', {method:'POST', body:{archive:archive.name, paper_id:id, folder_id:destination.value}});
+                    if (menu !== picker || owner !== state.principalId) return;
+                    check.checked = true;
+                    window.dispatchEvent(new CustomEvent('portal:paper-favorite-changed'));
+                  } catch (error) { if (menu === picker && owner === state.principalId) message(error); }
+                  finally { move.disabled = false; check.disabled = false; }
+                });
+              } catch (error) { if (menu === picker && owner === state.principalId) message(error); }
+              finally { choose.disabled = false; }
+            });
+          }
           check.addEventListener('change', async () => {
             const favorite = check.checked;
             check.disabled = true;
@@ -282,12 +426,12 @@
                 if (favorite) state.favoriteIds.add(id); else state.favoriteIds.delete(id);
               }
               window.dispatchEvent(new CustomEvent('portal:paper-favorite-changed'));
-            } catch (error) { check.checked = !favorite; menu.append(document.createTextNode(error.message)); }
+            } catch (error) { if (menu === picker && owner === state.principalId) { check.checked = !favorite; menu.append(document.createTextNode(error.message)); } }
             finally { check.disabled = false; }
           });
         }
         menu.querySelector('input')?.focus({preventScroll:true});
-      } catch (error) { menu.textContent = error.message; }
+      } catch (error) { if (menu === picker && owner === state.principalId) menu.textContent = error.message; }
     }
     window.PortalPaperPersonal.openArchivePicker = openPicker;
     show('recent', false);
@@ -296,6 +440,8 @@
     window.addEventListener("portal:paper-favorite-changed", event => {
       if (event.detail?.personalHost === host && view === 'favorites') return;
       views.delete('favorites'); loadedViews.delete('favorites');
+      scopeData.delete('favorites');
+      if (state.paperPersonalLists) delete state.paperPersonalLists.favorites;
       if (view === 'favorites') page(true);
       sync();
     });
@@ -318,6 +464,8 @@
       });
     });
     window.addEventListener('portal:language-changed', () => {
+      for (const option of archiveSelect.options) option.textContent = archiveName(option.value);
+      picker?.remove(); picker = null;
       host.querySelector('[data-heading]').textContent = window.PortalI18n.t(view === 'recent' ? '近期阅读' : '我的收藏');
       panel.setAttribute('aria-label', host.querySelector('[data-heading]').textContent);
       if (view !== 'repository') renderPersonalTree();
