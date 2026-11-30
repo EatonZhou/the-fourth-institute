@@ -171,14 +171,20 @@ class Leases:
                 raise RuntimeError(
                     f"cannot heartbeat execution in state {row['status']}"
                 )
-            now = execution_timestamp()
+            reported_at = time.time()
+            expiry = instant(reported_at + duration)
+            heartbeat = instant(reported_at)
             connection.execute(
-                '\n                UPDATE executions\n                SET lease_expires_at = %s\n                WHERE execution_id = %s\n                ',
-                (instant(time.time() + duration), execution_id),
-            )
-            connection.execute(
-                '\n                UPDATE execution_workers\n                SET heartbeat_at = %s, updated_at = %s\n                WHERE worker_id = %s\n                ',
-                (instant(time.time()), now, worker_id),
+                """
+                WITH renewed AS (
+                    UPDATE executions SET lease_expires_at = %s
+                    WHERE execution_id = %s AND lease_expires_at IS DISTINCT FROM %s
+                )
+                UPDATE execution_workers
+                SET heartbeat_at = %s, updated_at = GREATEST(updated_at, %s)
+                WHERE worker_id = %s AND heartbeat_at < %s
+                """,
+                (expiry, execution_id, expiry, heartbeat, execution_timestamp(), worker_id, heartbeat),
             )
             connection.commit()
         return {"cancel_requested": bool(row["cancel_requested"])}
