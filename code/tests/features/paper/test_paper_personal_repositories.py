@@ -1,8 +1,13 @@
 """Personal repository UI against cookie-authenticated HTTP and isolated PG."""
 import os
+import socket
+import time
 import subprocess
 import threading
-from http.server import ThreadingHTTPServer
+import uvicorn
+from starlette.applications import Starlette
+from starlette.responses import HTMLResponse
+from starlette.routing import Route
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,7 +17,7 @@ from management_portal.identity.portal_session_auth import PortalSessionAuthorit
 from management_portal.resources.resource_index_records import ChangeSet, resource_record
 from management_portal.society_service.shared.resource_index_store import IndexStore
 from management_portal.web import web_accounts
-from tests.support.resource_portal_routes_test_support import _QuietHandler
+from management_portal.web import asgi
 
 
 def test_personal_repository_browser_http_roundtrip(tmp_path, monkeypatch):
@@ -46,16 +51,24 @@ def test_personal_repository_browser_http_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(web_accounts, '_session_authority', lambda: auth)
     monkeypatch.setattr(web_accounts, '_portal_user_allowed', lambda a: a in ('alice', 'bob'))
     fixture = Path(__file__).with_name('javascript') / 'paper_personal_repositories.html'
-    class Handler(_QuietHandler):
-        def do_GET(self):
-            if self.path == '/personal-fixture':
-                self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.end_headers()
-                self.wfile.write(fixture.read_bytes()); return
-            super().do_GET()
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    async def fixture_page(request):
+        return HTMLResponse(fixture.read_bytes())
+
+    app = Starlette(routes=[Route('/personal-fixture', fixture_page), *asgi.app.routes])
+    app.state.resolve_browser_session = auth.verify
+    sock = socket.socket()
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, lifespan='off', access_log=False, log_level='error'))
+    thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
+    thread.start()
     try:
-        result = subprocess.run(['node', str(fixture.with_suffix('.cjs')), f'http://127.0.0.1:{server.server_port}',
+        for _ in range(300):
+            if server.started:
+                break
+            time.sleep(.01)
+        assert server.started
+        result = subprocess.run(['node', str(fixture.with_suffix('.cjs')), f'http://127.0.0.1:{port}',
             auth.cookie_name, auth.issue('alice', max_age=600), auth.issue('bob', max_age=600)],
             capture_output=True, text=True, timeout=90, env={**os.environ, 'TMPDIR': str(tmp_path)})
         assert result.returncode == 0, result.stdout + result.stderr
@@ -70,4 +83,6 @@ def test_personal_repository_browser_http_roundtrip(tmp_path, monkeypatch):
         with index._connect() as db:
             assert db.execute('SELECT resource_id, record_json::text FROM resource_index_records ORDER BY resource_id').fetchall() == before
     finally:
-        server.shutdown(); server.server_close(); thread.join(timeout=3)
+        server.should_exit = True
+        thread.join(timeout=5)
+        sock.close()

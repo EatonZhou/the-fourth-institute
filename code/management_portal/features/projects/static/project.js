@@ -37,10 +37,26 @@
 
   const unsaved = () => views.home?.hasUnsavedChanges();
 
-  function navigate(url, { replace = false } = {}) {
-    if (unsaved() && !window.confirm(common().t("概况还有未保存的修改，确定离开？"))) return;
-    window.history[replace ? "replaceState" : "pushState"]({}, "", url);
-    void route();
+  let navigationIntent = 0;
+  let discardPrompt = null;
+
+  async function navigate(url, { replace = false, fromHistory = false } = {}) {
+    const intent = ++navigationIntent;
+    if (unsaved()) {
+      const revision = routing;
+      discardPrompt ||= window.PortalUI.confirm(common().t("概况还有未保存的修改，确定离开？"))
+        .finally(() => { discardPrompt = null; });
+      const discard = await discardPrompt;
+      if (intent !== navigationIntent || routing !== revision) return;
+      if (!discard) {
+        if (currentUrl !== window.location.pathname + window.location.search) {
+          window.history.pushState({}, "", currentUrl);
+        }
+        return;
+      }
+    }
+    if (!fromHistory) window.history[replace ? "replaceState" : "pushState"]({}, "", url);
+    return route();
   }
 
   function container(kind) {
@@ -216,12 +232,7 @@
       setChatCollapsed(collapsed);
     });
     window.addEventListener("popstate", () => {
-      // Staying keeps the address on what the page still shows.
-      if (unsaved() && !window.confirm(common().t("概况还有未保存的修改，确定离开？"))) {
-        window.history.pushState({}, "", currentUrl);
-        return;
-      }
-      void route();
+      void navigate(window.location.href, { fromHistory: true });
     });
     window.addEventListener("beforeunload", event => {
       if (unsaved()) { event.preventDefault(); event.returnValue = ""; }

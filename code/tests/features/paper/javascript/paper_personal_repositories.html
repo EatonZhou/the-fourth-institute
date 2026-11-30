@@ -1,8 +1,15 @@
 <!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/paper.css">
 <div class="leftBody" style="width:360px"><div id="folderTree">Global tree</div></div><main id="workspaceMain"></main>
 <script>
-window.PortalI18n={t:s=>s,html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),''),text:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};
-</script><script src="/static/paper_library_view.js"></script><script src="/static/paper_personal.js"></script>
+window.PortalI18n={t:s=>s,message:String,requestLanguage:()=> 'original',html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),''),text:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};
+</script>
+<script src="/static/portal_state.js"></script>
+<script src="/static/portal_ui_primitives.js"></script>
+<script src="/static/portal_ui.js"></script>
+<script src="/static/portal_overlay.js"></script>
+<script src="/static/portal_api.js"></script>
+<script src="/static/portal_instruction_client.js"></script>
+<script src="/static/paper_library_view.js"></script><script src="/static/paper_personal.js"></script>
 <script>
 window.state={principalId:'alice',favoriteIds:new Set(),favoritePending:new Set(),favoriteRevision:0,
  mode:'library',paperNavigationRoute:{kind:'list'},paperTreeExpansion:{},paperTreeRenderLimit:200,libraryRenderLimit:200};

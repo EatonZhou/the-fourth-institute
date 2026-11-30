@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {chromium} = require('../../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
+const {chromium} = require('../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 (async () => {
   const [origin, cookieName, alice, bob] = process.argv.slice(2);
   const browser = await chromium.launch({headless:true});
@@ -25,7 +25,12 @@ const {chromium} = require('../../../../management_portal/test_framework/tau_run
     page.once('dialog',d=>d.accept('Research'));
     await page.locator('[data-new-archive]').click();
     await page.waitForFunction(()=>document.querySelector('[data-archive]').value==='Research');
-    async function folder(name){page.once('dialog',d=>d.accept(name));await page.locator('[data-new-folder]').click();await page.locator('[data-directory-open]').filter({hasText:name}).waitFor();}
+    async function folder(name) {
+      await page.locator('[data-new-folder]').click();
+      await page.locator('[data-portal-prompt-input]').fill(name);
+      await page.locator('[data-portal-prompt-accept]').click();
+      await page.locator('[data-directory-open]').filter({hasText:name}).waitFor();
+    }
     await folder('Robotics');
     await page.locator('[data-directory-open]').filter({hasText:'Robotics'}).click();
     await folder('Planning');
@@ -57,13 +62,17 @@ const {chromium} = require('../../../../management_portal/test_framework/tau_run
     await page.waitForFunction(()=>document.querySelector('#workspaceMain').textContent.includes('Paper 2'));
     if(process.env.PAPER_REPO_SCREENSHOT) await page.screenshot({path:process.env.PAPER_REPO_SCREENSHOT,fullPage:true});
     // A failed mutation preserves the pointer and remains retryable.
-    await page.route('**/paper/api/favorites',route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":"synthetic write failure"}'}));
+    const endpoint='**/api/instructions/execute';
+    await page.route(endpoint,route=>route.request().postDataJSON().instruction==='SetPaperFavorite'
+      ? route.fulfill({status:503,json:{status:'failed',error:{code:'instruction.owner_unavailable',message:'synthetic write failure'}}})
+      : route.continue());
     await page.locator(`[data-rows] [data-row="${p2}"] [data-paper-favorite]`).click();
     const saved=page.locator('.paperArchiveMenu label').filter({hasText:'Research'}).locator('input');
     await saved.uncheck();
-    await page.waitForFunction(()=>document.querySelector('.paperArchiveMenu').textContent.includes('synthetic write failure'));
+    // The shared client exhausts its bounded same-key retries before the manual retry.
+    await page.waitForFunction(()=>document.querySelector('.paperArchiveMenu').textContent.includes('synthetic write failure'), null, {timeout:45000});
     assert(await saved.isChecked());
-    await page.unroute('**/paper/api/favorites');
+    await page.unroute(endpoint);
     await saved.uncheck();
     await page.waitForFunction(()=>state.paperPersonalLists?.favorites?.length===0);
     await page.keyboard.press('Escape');
@@ -80,13 +89,17 @@ const {chromium} = require('../../../../management_portal/test_framework/tau_run
     await page.locator(`[data-row="${p1}"]`).waitFor();
     // Delayed old-account archive responses must not repopulate B's controls or list.
     let release, finish; const held=new Promise(r=>release=r), finished=new Promise(r=>finish=r), pending=[];
-    await page.route('**/paper/api/archives', async route=>{pending.push(true);await held;await route.fulfill({json:{archives:[{name:'SECRET_ALICE'}]}});finish();});
+    await page.route(endpoint,async route=>{
+      if(route.request().postDataJSON().instruction!=='ListPaperArchives')return route.continue();
+      pending.push(true);await held;
+      await route.fulfill({json:{status:'committed',result:{archives:[{name:'SECRET_ALICE'}]}}});finish();
+    });
     await page.locator('[data-view=recent]').click();await page.locator('[data-view=favorites]').click();
     await page.waitForFunction(()=>state.paperPersonalLists?.favorites?.length===1);
     assert(pending.length);
     await context.addCookies([{name:cookieName,value:bob,url:origin}]);
     await page.evaluate(()=>{state.principalId='bob';window.dispatchEvent(new CustomEvent('portal:paper-principal-changed'));});
-    release(); await finished; await page.unroute('**/paper/api/archives');
+    release(); await finished; await page.unroute(endpoint);
     await page.waitForFunction(()=>state.paperPersonalLists?.recent?.length===0);
     assert.equal(await page.locator('[data-archive]').textContent(),'');
     assert.equal(await page.locator('[data-rows] [data-row]').count(),0);

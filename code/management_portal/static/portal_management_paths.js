@@ -27,10 +27,9 @@ window.PortalManagementPaths ??= (function () {
 
   function formatBytes(value) {
     if (typeof value !== "number") return "";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    let size = value, unit = 0;
-    while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
-    return `${size >= 10 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
+    if (value === Infinity) return "Infinity TB";
+    if (!(value >= 1)) return `${Math.round(value)} B`;
+    return window.PortalUI.formatBytes(value, { maximumUnit: "TB", precision: "compact" });
   }
 
   function createPaths(dependencies) {

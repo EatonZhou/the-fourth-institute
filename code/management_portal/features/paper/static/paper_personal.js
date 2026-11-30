@@ -315,12 +315,13 @@
         renderPersonalTree(); return;
       }
       if (button.hasAttribute('data-new-folder')) {
-        const name = window.prompt(tr('目录名称'))?.trim();
-        if (!name) return;
-        const owner = account, archive = state.paperArchive;
+        const owner = account, archive = state.paperArchive, parent = directory;
         button.disabled = true;
         try {
-          await window.PortalInstructionClient.execute('CreatePaperArchiveFolder', {archive, parent_id:directory, name}, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
+          const name = (await window.PortalUI.prompt(tr('目录名称')))?.trim();
+          if (!name || owner !== String(state.principalId || '') || archive !== state.paperArchive
+              || parent !== directory || view !== 'favorites') return;
+          await window.PortalInstructionClient.execute('CreatePaperArchiveFolder', {archive, parent_id:parent, name}, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
           if (owner === String(state.principalId || '') && archive === state.paperArchive && view === 'favorites') await page(true);
         } catch (error) { if (owner === String(state.principalId || '')) message(error); }
         finally { button.disabled = false; }

@@ -51,7 +51,7 @@ const {chromium} = require(process.env.PORTAL_PLAYWRIGHT_MODULE || '../../../../
       window.PortalI18n={t:String,message:String,text:tag,html:tag,requestLanguage:()=> 'original',locale:()=> 'en'};
       window.PortalCompatibility={identifier:String};
     });
-    for(const f of ['portal_ui_primitives.js','portal_api.js','portal_instruction_client.js','paper_library_view.js','paper_personal.js'])await page.addScriptTag({path:staticPath(f)});
+    for(const f of ['portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_api.js','portal_instruction_client.js','paper_library_view.js','paper_personal.js'])await page.addScriptTag({path:staticPath(f)});
     await page.addStyleTag({path:staticPath('paper.css')});
     await page.evaluate(()=>{
       window.state={principalId:'alice',favoriteIds:new Set(),favoritePending:new Set(),favoriteRevision:0,mode:'library',paperNavigationRoute:{kind:'list'},paperTreeExpansion:{},paperTreeRenderLimit:200,libraryRenderLimit:200};
@@ -71,7 +71,13 @@ const {chromium} = require(process.env.PORTAL_PLAYWRIGHT_MODULE || '../../../../
     await page.waitForFunction(()=>document.querySelector('[data-archive]').value==='新库 & A');
     const creation=calls.filter(c=>c.instruction==='CreatePaperArchive');
     assert.equal(creation.length,2);assert.equal(creation[0].idempotency_key,creation[1].idempotency_key);assert.deepEqual(creation[0].arguments,{archive:'新库 & A'});
-    page.once('dialog',d=>d.accept('目录 & 一'));await page.locator('[data-new-folder]').click();
+    await page.locator('[data-new-folder]').click();
+    await page.locator('[data-portal-prompt-input]').fill('取消');
+    await page.keyboard.press('Escape');
+    assert.equal(calls.filter(c=>c.instruction==='CreatePaperArchiveFolder').length,0);
+    await page.locator('[data-new-folder]').click();
+    await page.locator('[data-portal-prompt-input]').fill('  目录 & 一  ');
+    await page.locator('[data-portal-prompt-accept]').click();
     await page.locator('[data-directory-open=folder1]').waitFor();
     assert.deepEqual(calls.find(c=>c.instruction==='CreatePaperArchiveFolder').arguments,{archive:'新库 & A',parent_id:'',name:'目录 & 一'});
     await page.locator('#picker').click();
