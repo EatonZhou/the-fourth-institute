@@ -28,8 +28,8 @@ def create_archive(actor: str, name: str):
     if not actor:
         raise PermissionError("authenticated actor required")
     with presentation_store.database().transaction("paper-archives:" + actor) as connection:
-        connection.execute("""INSERT INTO associations(actor,namespace,association_key,value_json)
-            VALUES (%s,'paper-archives',%s,'{}') ON CONFLICT DO NOTHING""", (actor, name))
+        connection.execute("""INSERT INTO associations(actor,namespace,association_key,value_json,updated_at)
+            VALUES (%s,'paper-archives',%s,'{}',now()) ON CONFLICT DO NOTHING""", (actor, name))
     return {"name": name}
 
 
