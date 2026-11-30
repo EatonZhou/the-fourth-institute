@@ -147,7 +147,7 @@ def definitions():
             "kind": "structure",
             "category": "structure",
             "title": "固定提醒",
-            "description": "目标每完成一轮就发送同一条提示词，由循环组件限制次数。",
+            "description": "目标每完成一轮就发送同一条提示词；触发线次数上限限制轮数。",
             "targets": ["resident"],
             "parameters": [
                 {
