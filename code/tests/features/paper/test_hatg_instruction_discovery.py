@@ -10,7 +10,7 @@ from management_portal.hatg import routing
 from management_portal.hatg.catalog import instruction_catalog
 from management_portal.hatg.contracts import InstructionContext
 from management_portal.hatg.declarations import DISCOVERY_GROUPS
-from management_portal.execution.harness.isa_tool import _description
+from management_common.isa_tool_metadata import instruction_tool_description
 
 CONTEXT = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="harness")
 
@@ -172,7 +172,7 @@ def test_d066_catalog_discovery_and_retired_calls():
 
 def test_tool_description_supports_discovery_without_catalog_expansion():
     """工具引导按需发现；应用安装和指令增加不扩写工具说明"""
-    text = _description()
+    text = instruction_tool_description()
     assert "ListInstructions" in text and "group=all" in text
     assert "internal" in text and "operations" in text
     assert len(text) < 1400

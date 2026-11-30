@@ -20,7 +20,7 @@ import hashlib
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
 from types import SimpleNamespace
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO / "code"))
 sys.path.insert(0, str(REPO))
 from management_common.instance.manifest import load
