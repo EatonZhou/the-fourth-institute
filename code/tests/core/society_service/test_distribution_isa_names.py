@@ -6,6 +6,10 @@
 :risk: no-external-side-effects
 """
 from copy import deepcopy
+from uuid import uuid4
+
+import psycopg
+from psycopg import sql
 import pytest
 
 from management_portal.distribution.database import DatabaseSnapshot, Table, read_snapshot
@@ -13,11 +17,11 @@ from tests.support.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B,
 
 
 def test_deferred_snapshot_never_reads_graph_or_structure(monkeypatch):
-    from management_portal.society_service.lineage import data_definitions as lineage_data_definitions
+    from management_portal.society_service.lineage import release_snapshot
 
     source = object.__new__(DatabaseSnapshot)
     # No connection or table inventory: deferral must precede both reads.
-    monkeypatch.setattr(lineage_data_definitions, 'definition_from_connection',
+    monkeypatch.setattr(release_snapshot, 'read_definitions',
                         lambda *_: pytest.fail('deferred graph read'))
     source.rows = lambda *_a, **_k: pytest.fail('deferred structure read')
     assert source.current_definitions({'lineage_7983b047d221'}) == {}
@@ -146,6 +150,94 @@ def test_graph_snapshot_is_read_only_restores_search_path_and_keeps_facade_membe
         assert result['lineage', 'facade_members'] == [{'facade_id': WORK_A, 'member_id': WORK_B}]
         assert source.current_definitions({identity})[identity] == before
         assert connection.execute('SHOW search_path').fetchone()['search_path'] == path
+
+
+def test_distribution_candidate_and_export_use_the_same_source_snapshot(primitive_store, monkeypatch):
+    from management_common.portal.database import portal_database
+    from management_portal.distribution import api
+    from management_portal.resources.config import resource_database_schema
+    from psycopg.types.json import Jsonb
+    from management_portal.society_service.lineage import aggregate, lifecycle
+
+    first = lifecycle.create_lineage({
+        'title': 'Before', 'nodes': [], 'edges': [],
+        'program': {'components': [{'id': 'effect_012345abcdef', 'kind': 'effect',
+                                  'config': {'script': 'output status="before"', 'endpoints': []}}], 'wires': []},
+    }, ACTOR)['lineage_id']
+    other = lifecycle.create_lineage({'title': 'Unselected', 'nodes': [], 'edges': []}, ACTOR)['lineage_id']
+    database = aggregate.lineage_catalog_store().state_store.database
+    baseline = aggregate.lineage_catalog_store().state_store.lineage_definition(first)
+    # The primitive graph fixture intercepts Resource publication. Seed its
+    # persisted index separately so the candidate uses the real index and lifecycle queries.
+    with portal_database(schema=resource_database_schema()).transaction() as index:
+        for identity in (first, other):
+            index.execute("INSERT INTO resource_index_records VALUES (%s, 'lineage', %s)",
+                          (identity, Jsonb({'resource_id': identity, 'resource_type': 'lineage'})))
+    read_index = DatabaseSnapshot.read_index
+    payload = {'operation': 'GetLineage', 'arguments': {'lineage_id': first}}
+
+    with pytest.raises(PermissionError, match='Login required'):
+        api.dispatch('candidates', payload, '')
+
+    def change_after_candidate_selection(self, **filters):
+        found = read_index(self, **filters)
+        if filters.get('resource_ids') == [first]:
+            with database.transaction() as writer:
+                writer.execute("UPDATE lineages SET title='After' WHERE lineage_id=%s", (first,))
+                writer.execute("""UPDATE lineage_components
+                    SET config_json = jsonb_set(config_json, '{script}', to_jsonb('output status="after"'::text))
+                    WHERE node_id='effect_012345abcdef'""")
+            frozen = self.current_definitions({first, 'lineage_7983b047d221'})
+            assert set(frozen) == {first}
+            assert frozen[first]['title'] == 'Before'
+            assert self.definition_rows({first})['lineage', 'lineage_components'][0]['config_json']['script'] == (
+                'output status="before"')
+        return found
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DatabaseSnapshot, 'read_index', change_after_candidate_selection)
+        first_result = api.dispatch('candidates', payload, ACTOR)['lineage']
+    assert first_result == baseline
+    assert first_result['lineage_id'] != other
+    with read_snapshot() as source:
+        current = source.current_definitions({first})
+        assert set(current) == {first}
+        assert current[first]['title'] == 'After'
+        assert current[first]['program']['components'][0]['config']['script'] == 'output status="after"'
+        with pytest.raises(KeyError, match='lineage_missing'):
+            source.current_definitions({first, 'lineage_missing'})
+
+
+def test_release_graph_view_uses_invoker_permissions_and_rejects_write_transactions():
+    from management_common.portal.database import portal_database
+    from management_portal.society_service.lineage import release_snapshot
+
+    db = portal_database(schema='lineage')
+    view = release_snapshot._view_schema(db.schema)
+    role = sql.Identifier('release_reader_' + uuid4().hex)
+    header = sql.Identifier(view, 'lineages')
+    with read_snapshot() as source:
+        # All setup is rolled back with the private connection below.
+        dsn = source.connection.info.dsn
+    with psycopg.connect(dsn) as setup:
+        try:
+            setup.execute(sql.SQL("CREATE ROLE {}").format(role))
+            setup.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(view), role))
+            setup.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(header, role))
+            setup.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+            with pytest.raises(psycopg.errors.InsufficientPrivilege, match='lineages'):
+                setup.execute(sql.SQL("SELECT lineage_id FROM {}").format(header)).fetchall()
+        finally:
+            setup.rollback()
+    with (
+        psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as connection,
+        pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match='cannot update view'),
+    ):
+        connection.execute(sql.SQL("UPDATE {} SET title='forbidden' WHERE false").format(header))
+    with psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as connection:
+        with pytest.raises(RuntimeError, match='read-only source snapshot'):
+            release_snapshot.read_definitions(connection, db.schema, ['lineage_missing'])
+
 
 
 def test_only_explicit_identity_is_deferred_and_evidence_cannot_be_mutated():

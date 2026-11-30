@@ -92,12 +92,11 @@ def _candidate(operation, arguments):
 
             return {"types": list(get_resource_type_registry().declarations.values())}
         if operation == "GetLineage":
-            from management_portal.society_service.state_store import get_lineage_data_store
             from .features import SYSTEM
             identity = arguments.get("lineage_id") or SYSTEM
             if identity not in source.read_index(resource_ids=[identity]):
                 raise KeyError('Release Lineage candidate not found')
-            return {"lineage": get_lineage_data_store().lineage_definition(identity)}
+            return {"lineage": source.lineage_candidate(identity)}
         if operation in {"ListTemplates", "GetTemplate"}:
             values = source.rows("templates", "templates", predicates=None if operation == "ListTemplates" else {"template_id": [arguments["template_id"]]})
             if operation == "GetTemplate":

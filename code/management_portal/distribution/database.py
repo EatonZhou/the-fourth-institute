@@ -213,27 +213,25 @@ class DatabaseSnapshot:
         from .native_switches import minimal_site_config
         return minimal_site_config(read_site_config())
 
+    def lineage_candidate(self, identity):
+        """Read the graph for a candidate already selected by the caller."""
+        from management_portal.society_service.lineage.release_snapshot import read_definitions
+
+        return read_definitions(self.connection, self.schemas["lineage"], [identity])[identity]
+
     def current_definitions(self, lineage_ids):
         """Read complete graphs on this exported snapshot, without initializing owners."""
         from management_portal.society_service.isa_migration_scope import is_deferred
-        from management_portal.society_service.lineage.data_definitions import definition_from_connection
+        from management_portal.society_service.lineage.release_snapshot import read_definitions
 
-        lineage_ids = {lid for lid in lineage_ids if not is_deferred(lid)}
-        if not lineage_ids:
+        ids = {lid for lid in lineage_ids if not is_deferred(lid)}
+        if not ids:
             return {}
-        previous = self.connection.execute("SHOW search_path").fetchone()["search_path"]
-        # A savepoint restores the original path even when a graph read fails.
-        # The enclosing snapshot keeps its READ ONLY isolation and transaction.
-        with self.connection.transaction():
-            self.connection.execute(sql.SQL("SET LOCAL search_path TO {}").format(
-                sql.Identifier(self.schemas["lineage"])))
-            result = {lid: definition_from_connection(self.connection, lid) for lid in sorted(lineage_ids)}
-            # The domain reader hydrates every block before its public
-            # projection omits empty optional collections. Restore that known
-            # empty shape here, never for caller-supplied graph fragments.
-            for definition in result.values():
-                definition.setdefault('function_blocks', [])
-            self.connection.execute("SELECT set_config('search_path', %s, true)", (previous,))
+        result = read_definitions(self.connection, self.schemas["lineage"], ids)
+        # The owner projection omits empty optional collections. Export expects
+        # the known-empty shape for hydrated definitions only.
+        for definition in result.values():
+            definition.setdefault('function_blocks', [])
         return result
 
     def definition_rows(self, lineage_ids):

@@ -13,6 +13,7 @@ from .resident import delivery_storage as resident_delivery_storage, prepared_in
 from . import blackboard_storage, workspace_dependencies
 from .graph import graph_storage, duty_storage; from . import definition_collections; from .lineage import metadata_storage as lineage_metadata_storage
 from .graph import delivery_storage as wire_delivery_storage
+from .lineage import release_snapshot as lineage_release_snapshot
 from .lineage import data_definitions as lineage_data_definitions, data_effect_cleanup as lineage_data_effect_cleanup, data_executions as lineage_data_executions, data_mailbox as lineage_data_mailbox, data_notifications as lineage_data_notifications, data_project_graphs as lineage_data_project_graphs, data_projection_outbox as lineage_data_projection_outbox, data_residents as lineage_data_residents, data_runtime as lineage_data_runtime
 from management_portal.tools import application_targets
 from .runtime_read_models import create_runtime_read_models
@@ -334,6 +335,7 @@ class LineageDataStore:
     def install(self) -> None:
         with self.database.install_schema() as connection:
             self._initialize(connection)
+            lineage_release_snapshot.install(connection, self.database.schema)
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
         return self.database.write(lambda _connection: operation())

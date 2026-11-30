@@ -2416,6 +2416,7 @@ modules:
   - management_portal/society_service/lineage/catalog.py
   - management_portal/society_service/lineage/data_columns.py
   - management_portal/society_service/lineage/data_definitions.py
+  - management_portal/society_service/lineage/release_snapshot.py
   - management_portal/society_service/lineage/data_effect_cleanup.py
   - management_portal/society_service/lineage/data_executions.py
   - management_portal/society_service/lineage/data_mailbox.py
