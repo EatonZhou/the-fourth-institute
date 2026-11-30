@@ -238,15 +238,35 @@
     return new URL(url, location.href).pathname;
   }
 
+  // Deferred scripts in the page markup run just before DOMContentLoaded, so a
+  // lazy loader asking earlier may find their tags present but not yet run.
+  // The load event covers a page that was already past DOMContentLoaded.
+  let declaredScriptsSettled = document.readyState === "complete";
+  const declaredScriptsRan = declaredScriptsSettled ? Promise.resolve() : new Promise(resolve => {
+    const settle = () => { declaredScriptsSettled = true; resolve(); };
+    document.addEventListener("DOMContentLoaded", settle, { once: true });
+    window.addEventListener("load", settle, { once: true });
+  });
+
   // Loads a script or stylesheet once, revalidating its URL. A script
   // whose ready() holds counts as loaded. Without ready(), so does a file the
-  // page's own markup declares: those tags ran before any lazy loader asks.
-  // With ready() failing, the declared copy did not arrive and is loaded again.
+  // page's own markup declares. A declared script whose ready() fails is
+  // awaited until the page's deferred scripts have run; if ready() still
+  // fails then, the declared copy did not arrive and is loaded again.
   function loadAsset(path, { ready } = {}) {
     if (ready?.()) return Promise.resolve();
     const key = assetPath(path);
     if (assetLoads.has(key)) return assetLoads.get(key);
     const css = key.endsWith(".css");
+    if (!css && ready && !declaredScriptsSettled
+      && [...document.scripts].some(script => script.src && assetPath(script.src) === key)) {
+      const pending = declaredScriptsRan.then(() => {
+        assetLoads.delete(key);
+        return loadAsset(path, { ready });
+      });
+      assetLoads.set(key, pending);
+      return pending;
+    }
     const styles = css ? [...document.querySelectorAll('link[rel="stylesheet"][href]')]
       .filter(link => assetPath(link.href) === key) : [];
     // A link can exist after a failed request, or while it is still loading.
