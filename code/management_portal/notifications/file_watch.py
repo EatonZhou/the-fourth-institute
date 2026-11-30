@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Iterable
 from management_common.clock import utc_now_iso
+from management_common.scan_cancellation import ScanCancelled, cancellable_scan
 
 
 class RecursiveFileChangeWatcher:
@@ -36,7 +37,7 @@ class RecursiveFileChangeWatcher:
 
     def __init__(
         self,
-        directories: Iterable[Path],
+        directories: Iterable[Path] | Callable[[], Iterable[Path]],
         on_change: Callable[[str], None],
         on_overflow: Callable[[], None],
         *,
@@ -44,9 +45,10 @@ class RecursiveFileChangeWatcher:
         recursive: bool = True,
         track_new_directories: bool | None = None,
     ) -> None:
+        self._discover_directories = directories if callable(directories) else None
         self._configured_directories = {
             Path(path).expanduser().resolve(strict=False)
-            for path in directories
+            for path in (() if callable(directories) else directories)
             if Path(path).expanduser().is_dir()
         }
         self.on_change = on_change
@@ -159,6 +161,9 @@ class RecursiveFileChangeWatcher:
 
     def _run(self) -> None:
         try:
+            if self._discover_directories is not None:
+                with cancellable_scan(self._stopped):
+                    self.add_directories(self._discover_directories())
             libc = ctypes.CDLL(None, use_errno=True)
             init = libc.inotify_init1
             init.argtypes = [ctypes.c_int]
@@ -240,6 +245,8 @@ class RecursiveFileChangeWatcher:
                     with self._lock:
                         self._last_event_at = utc_now_iso()
                     self.on_change(str(path))
+        except ScanCancelled:
+            return
         except Exception as exc:
             if not self._stopped.is_set():
                 self._set_error(exc)

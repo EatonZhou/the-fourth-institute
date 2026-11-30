@@ -273,6 +273,38 @@ class FakeAdapter:
         return path.suffix == ".fake"
 
 
+def test_index_reads_persisted_snapshot_during_watch_discovery(tmp_path):
+    """资源目录扫描期间，已提交的索引快照仍可读取。"""
+    entered = threading.Event()
+    release = threading.Event()
+    caller = threading.get_ident()
+
+    class SlowWatchAdapter(FakeAdapter):
+        def watch_directories(self):
+            assert threading.get_ident() != caller
+            entered.set()
+            assert release.wait(10)
+            return [tmp_path]
+
+    store = backend.IndexStore()
+    record = _record("paper_0123456789ab", "paper", adapter="paper")
+    store.publish_snapshot("paper", [record], {})
+    with configured_runtime(watch_filesystem=True):
+        index = backend.ResourceIndexService(store=store, adapters=[SlowWatchAdapter("paper", [record])])
+        try:
+            assert entered.wait(5)
+            assert index.store.get(record["resource_id"], actor="test-actor")["title"] == record["title"]
+            assert not index.adapter_layer.status()["file_detector"]["ready"]
+            release.set()
+            deadline = time.monotonic() + 5
+            while not index.adapter_layer.status()["file_detector"]["ready"] and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert index.adapter_layer.status()["file_detector"]["watch_count"] >= 1
+        finally:
+            release.set()
+            index.adapter_layer.stop()
+
+
 def test_unrelated_domain_projections_preserve_readonly_bodies_and_detach_query_results():
     """无关领域投影保留只读正文且查询结果可独立修改"""
     from management_portal.society_service.business_fact_views import project_resources as lineage

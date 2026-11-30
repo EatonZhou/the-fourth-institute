@@ -132,17 +132,8 @@ class AdapterLayer:
         self._source_resolutions: dict[str, dict[str, Path]] = {}
         if start_worker:
             if configuration().watch_filesystem:
-                directories = _watch_directories({
-                    path
-                    for adapter in self.adapters.values()
-                    for path in (
-                        adapter.watch_directories()
-                        if callable(getattr(adapter, "watch_directories", None))
-                        else []
-                    )
-                })
                 self._file_detector = RecursiveFileChangeWatcher(
-                    directories,
+                    self._watch_roots,
                     self._handle_file_change,
                     self._handle_file_overflow,
                     thread_name="portal-resource-index-files",
@@ -188,11 +179,8 @@ class AdapterLayer:
                 )
         return result
 
-    def _sync_file_watches(self) -> None:
-        detector = self._file_detector
-        if detector is None:
-            return
-        directories = _watch_directories({
+    def _watch_roots(self) -> list[Path]:
+        return _watch_directories({
             path
             for adapter in self.adapters.values()
             for path in (
@@ -201,7 +189,10 @@ class AdapterLayer:
                 else []
             )
         })
-        detector.add_directories(directories)
+
+    def _sync_file_watches(self) -> None:
+        if self._file_detector is not None:
+            self._file_detector.add_directories(self._watch_roots())
 
     def stop(self, *, timeout: float = 180.0) -> None:
         with self._condition:
