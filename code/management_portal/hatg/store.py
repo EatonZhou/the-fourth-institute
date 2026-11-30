@@ -28,9 +28,8 @@ RETENTION_DAYS = 7
 PRUNE_BATCH_SIZE = 128
 PRUNE_MAX_BATCHES = 8
 # A finished record still held by an Effect that never acknowledged it is freed
-# after this long; replay fences (digest only) outlive the recovery window by a year.
+# after this long. Digest-only fences last one recovery window after expiry.
 RECOVERY_HOLD_DAYS = 30
-RETRY_GUARD_DAYS = 365
 LONG_LIVED_SWEEP_SECONDS = 3600
 RETRY_GUARDS = "instruction_retry_guards"
 PROJECTION_PENDING_CODE = "instruction.projection_pending"
@@ -88,6 +87,7 @@ def create_schema(connection: Any) -> None:
     # not an instruction history: no identity, arguments or result are kept.
     connection.execute(f"CREATE TABLE IF NOT EXISTS {RETRY_GUARDS} ("
                        "request_digest TEXT PRIMARY KEY, expired_at TIMESTAMPTZ NOT NULL)")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS {RETRY_GUARDS}_expiry_idx ON {RETRY_GUARDS}(expired_at)")
 
 
 def _request_identity(caller: str, instruction: str, key: str) -> str:
@@ -395,9 +395,9 @@ class ExecutionStore:
         self._next_long_lived = time.monotonic() + LONG_LIVED_SWEEP_SECONDS
         moment = datetime.fromisoformat(now.replace("Z", "+00:00")).astimezone(timezone.utc)
         hold_cutoff = (moment - timedelta(days=RECOVERY_HOLD_DAYS)).isoformat()
-        guard_cutoff = (moment - timedelta(days=RETRY_GUARD_DAYS)).isoformat()
+        guard_cutoff = (moment - timedelta(days=RETENTION_DAYS)).isoformat()
 
-        def sweep(connection: Any) -> None:
+        def sweep(connection: Any) -> int:
             # A finished record whose Effect never acknowledged it (the activation
             # died) must not stay forever; the ordinary sweep then expires it.
             connection.execute(
@@ -406,13 +406,16 @@ class ExecutionStore:
                 "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'",
                 (hold_cutoff,),
             )
-            connection.execute(
+            return connection.execute(
                 f"DELETE FROM {RETRY_GUARDS} WHERE ctid IN ("
-                f"SELECT ctid FROM {RETRY_GUARDS} WHERE expired_at < %s::timestamptz LIMIT %s)",
-                (guard_cutoff, PRUNE_BATCH_SIZE * 8),
-            )
+                f"SELECT ctid FROM {RETRY_GUARDS} WHERE expired_at < %s::timestamptz "
+                "ORDER BY expired_at LIMIT %s FOR UPDATE SKIP LOCKED)",
+                (guard_cutoff, PRUNE_BATCH_SIZE * PRUNE_MAX_BATCHES),
+            ).rowcount
 
-        self.database.write(sweep)
+        if self.database.write(sweep) == PRUNE_BATCH_SIZE * PRUNE_MAX_BATCHES:
+            # Drain an existing backlog in bounded passes at the maintenance cadence.
+            self._next_long_lived = time.monotonic() + 60
 
     def discard(self, instruction_id: str) -> None:
         """Release an unfinished reservation whose failure committed nothing and may be retried."""

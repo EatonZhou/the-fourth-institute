@@ -88,6 +88,35 @@ def test_expired_request_is_fenced_without_retaining_identity_or_response(store)
     assert begin(store, "one-side-effect", now=AFTER, caller="bob")[1] is False
 
 
+def test_retry_guard_expiry_is_bounded_and_preserves_the_window_boundary(store, monkeypatch):
+    """到期摘要分批退役，恰满七天的摘要仍保护原请求。"""
+    from management_portal.hatg import store as store_module
+
+    monkeypatch.setattr(store_module, "PRUNE_BATCH_SIZE", 1)
+    monkeypatch.setattr(store_module, "PRUNE_MAX_BATCHES", 2)
+    completed(store, "guard-boundary")
+    assert store.prune(now=AFTER) == 1
+    with store.database.transaction() as connection:
+        for key in ("old-a", "old-b", "old-c"):
+            connection.execute("INSERT INTO instruction_retry_guards VALUES (%s, %s)", (key, START))
+    now = "2026-10-15T00:00:00.001Z"
+    clock = 10_000.0
+    monkeypatch.setattr(store_module.time, "monotonic", lambda: clock)
+    # Reopen the owner to run maintenance against the existing rows.
+    owner = ExecutionStore(store.database)
+    owner.prune(now=now)
+    with owner.database.read() as connection:
+        assert connection.execute("SELECT count(*) FROM instruction_retry_guards").fetchone()[0] == 2
+    clock += 61
+    owner.prune(now=now)
+    with pytest.raises(InstructionError, match="恢复窗口"):
+        begin(owner, "guard-boundary", now=now)
+    clock += store_module.LONG_LIVED_SWEEP_SECONDS + 1
+    after_boundary = "2026-10-15T00:00:00.002Z"
+    owner.prune(now=after_boundary)
+    assert begin(owner, "guard-boundary", now=after_boundary)[1] is False
+
+
 def test_equivalent_timestamp_notation_cannot_shorten_seven_day_window(store):
     """执行记录的时间戳换用等价写法不会提前结束 7 天恢复窗口
 
