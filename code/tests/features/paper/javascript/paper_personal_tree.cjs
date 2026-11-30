@@ -68,8 +68,8 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
  await page.locator('[data-scope=repository]').click();assert.equal(await page.locator('#folderTree').textContent(),'UNCHANGED GLOBAL TREE');
  await page.locator('[data-scope=personal]').click();
  assert(await page.evaluate(()=>reader===document.querySelector('#reader')&&opens.length===0&&document.querySelector('#chat').textContent==='UNCHANGED CHAT'));
- await page.locator('[data-layout]').selectOption('year');
- assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'2026');
+ assert.equal(await page.locator('[data-layout]').count(),0);
+ assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'CoRL');
  page.once('dialog',dialog=>dialog.accept('Robotics'));
  await page.locator('[data-new-archive]').click();
  await page.waitForFunction(()=>document.querySelector('[data-archive]').value==='Robotics');

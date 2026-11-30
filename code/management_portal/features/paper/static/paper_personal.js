@@ -17,11 +17,6 @@
       <div class="paperPersonalFilters">
         <label data-archive-field><span data-portal-i18n-text="个人档案">个人档案</span><select class="portalControl" data-archive></select></label>
         <button class="portalButton is-compact" type="button" data-new-archive data-portal-i18n-text="新建档案">新建档案</button>
-        <label class="paperArchiveLayout"><span data-portal-i18n-text="排布方式">排布方式</span><select class="portalControl" data-layout>
-          <option value="venue" data-portal-i18n-text="出版地点 → 年份">出版地点 → 年份</option>
-          <option value="year" data-portal-i18n-text="年份 → 出版地点">年份 → 出版地点</option>
-          <option value="tags" data-portal-i18n-text="标签 → 年份">标签 → 年份</option>
-        </select></label>
         <label><span data-portal-i18n-text="搜索">搜索</span><input class="portalControl" data-personal-query type="search" placeholder="标题、作者、关键词、ID…" data-portal-i18n-attrs='{"placeholder":"标题、作者、关键词、ID…"}'></label>
         <label><span data-portal-i18n-text="年份">年份</span><select class="portalControl" data-personal-year><option value="">全部年份</option></select></label>
         <label><span data-portal-i18n-text="出版地点">出版地点</span><select class="portalControl" data-personal-venue><option value="">全部出版地点</option></select></label>
@@ -44,7 +39,6 @@
     let view = "repository", cursor = "", offset = 0, sequence = 0, loading = false;
     let account = String(state.principalId || ''), personalView = 'recent';
     const archiveSelect = host.querySelector('[data-archive]');
-    const layout = host.querySelector('[data-layout]');
     const tr = key => window.PortalI18n.t(key);
     const archiveName = name => name || tr('默认收藏');
     state.paperArchive = '';
@@ -64,7 +58,6 @@
       else show('favorites', false);
     }
     archiveSelect.addEventListener('change', () => selectArchive(archiveSelect.value).catch(message));
-    layout.addEventListener('change', renderPersonalTree);
     const views = new Map();
     const scopeData = new Map(), expansions = new Map();
     const loadedViews = new Set();
@@ -142,17 +135,13 @@
       const folders = [];
       for (const paper of papers) {
         const venue = paper.venue || 'Unsorted', year = String(paper.year || 'Unknown');
-        const groups = layout.value === 'tags' ? [...new Set(paper.tags?.length ? paper.tags : ['Unsorted'])] :
-          [layout.value === 'year' ? year : venue];
-        for (const group of groups) {
-          let children = folders, node;
-          for (const name of [group, layout.value === 'year' ? venue : year, paper.session || 'General']) {
-            node = children.find(item => item.name === name);
-            if (!node) { node = {name, count: 0, children: []}; children.push(node); }
-            node.count++; children = node.children;
-          }
-          (node.papers ||= []).push(paper);
+        let children = folders, node;
+        for (const name of [venue, year, paper.session || 'General']) {
+          node = children.find(item => item.name === name);
+          if (!node) { node = {name, count: 0, children: []}; children.push(node); }
+          node.count++; children = node.children;
         }
+        (node.papers ||= []).push(paper);
       }
       if (!expansions.has(view)) expansions.set(view, {});
       renderTree({target: rows, folders, papers, expansion: expansions.get(view),
