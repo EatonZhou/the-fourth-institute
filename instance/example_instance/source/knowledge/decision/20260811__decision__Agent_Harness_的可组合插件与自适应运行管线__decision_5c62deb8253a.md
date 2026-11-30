@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 45
+  number: 46
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-11-30T08:29:16Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: true
@@ -366,7 +366,7 @@ Provider 错误续跑由插件配置、Adapter 执行。用户可以关闭 `prov
 - token 使用本轮增量。最新上下文和会话累计不能当成本轮消耗；明确为零不回退到累计值，缺失值需标明缺失。记录带计量版本，比较时须采用相同口径。
 - 账本按执行 ID 保留最近一次观察。重试同时更新计划、任务类别、信号、状态、成本和动作；它不表示一次执行全部尝试的总成本。终态与排队指标需结合执行记录解释。
 - 信号保存能力列表和因缺少能力未运行的插件；自动策略的跨轮状态首次写入及随后按时间清理，保留 30 天。
-- 测试使用 `PORTAL_DATABASE_NAMESPACE` 隔离数据库，不能写生产账本。观察表和 artifact 的保留期是管理员设置的 Harness 保留天数（默认 30 天，decision_25eb93d803a4）；artifact 超过保留期且没有任何对话或 operation 引用才清理，被引用的继续保留。put、grant、read、search 刷新访问时间。清理由系统演化 Lineage 的产物保留 Event 触发，分批执行（decision_fd760e898f9a）。
+- 测试使用 `PORTAL_DATABASE_NAMESPACE` 隔离数据库，不能写生产账本。观察表和 artifact 的保留期是管理员设置的 Harness 保留天数（默认 30 天，decision_25eb93d803a4）；artifact 超过保留期且没有任何对话或 operation 引用才清理，被引用的继续保留。PostgreSQL 索引记录对话载荷和 operation 中的 artifact 引用。每批最多复核 32 个过期候选，复核与文件删除期间阻止引用并发写入。索引尚未就绪、写入繁忙或查询超时时保留文件，等待下次清理。put、grant、read、search 刷新访问时间。清理由系统演化 Lineage 的产物保留 Event 触发，分批执行（decision_fd760e898f9a）。
 
 ## 历史测试证据
 

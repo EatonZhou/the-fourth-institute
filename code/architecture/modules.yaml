@@ -1721,6 +1721,7 @@ modules:
   - management_portal/resources/tombstone_maintenance.py
   - management_portal/resources/tool_contracts.py
   - management_portal/resources/tool_store.py
+  - management_portal/resources/tool_storage.py
   - management_portal/resources/transport.py
   - management_portal/resources/upload_consumption.py
   - management_portal/resources/upload_files.py
@@ -5581,6 +5582,7 @@ modules:
   - tests/core/resources/test_parent_workspace_retirement.py
   - tests/core/resources/test_platform_workspace_privacy.py
   - tests/core/resources/test_portal_builtin_tools.py
+  - tests/core/resources/test_tool_owner_projection.py
   - tests/core/resources/test_published_tool_content.py
   - tests/core/resources/test_portal_navigation_refresh.py
   - tests/core/resources/test_project_deletion.py
@@ -7375,6 +7377,7 @@ modules:
   - management_portal/execution/harness/provider_error_continue.py
   - management_portal/execution/harness/read_dedup.py
   - management_portal/execution/harness/retention.py
+  - management_portal/execution/harness/reference_index.py
   - management_portal/execution/harness/settings.py
   - management_portal/execution/harness/tool_batches.py
   - management_portal/execution/harness/tool_granularity.py

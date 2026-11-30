@@ -57,8 +57,6 @@ def _insert_payload(
     content_type: str,
     created_at: str,
 ) -> tuple[str, str]:
-    from ..harness.retention import protect_artifact_references
-    protect_artifact_references(connection, raw)
     sha256 = hashlib.sha256(raw).hexdigest()
     payload_ref = f"payload_{sha256}"
     connection.execute(

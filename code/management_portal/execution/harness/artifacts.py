@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 import hashlib
 from management_common.file.lock import lock_stream
 import hmac
@@ -11,7 +12,7 @@ import threading
 from dataclasses import dataclass
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, ContextManager
 
 from .content_recall import search_text, read_text_slice
 from .history import canonical_json
@@ -211,18 +212,34 @@ class HarnessArtifactStore:
             os.utime(path, None)
             return envelope
 
-    def prune(self, *, before: float, referenced: set[str], limit: int = 256) -> int:
-        removed = set()
+    @staticmethod
+    def _expired(path: Path, before: float) -> bool:
+        try:
+            return path.stat().st_mtime < before
+        except FileNotFoundError:
+            return False
+
+    def expired_handles(self, *, before: float) -> Iterator[str]:
+        for path in (self.root / "artifacts").glob("*/*.json"):
+            handle = path.stem
+            if ARTIFACT_HANDLE_RE.fullmatch(handle) and path == self._artifact_path(handle):
+                if self._expired(path, before):
+                    yield handle
+
+    def prune_checked(
+        self, candidates: list[str], *, before: float,
+        check: Callable[[list[str]], ContextManager[set[str] | None]],
+    ) -> int | None:
+        removed = []
         with self._lock, self._retention_lock():
-            for path in (self.root / "artifacts").glob("*/*.json"):
-                if not ARTIFACT_HANDLE_RE.fullmatch(path.stem) or path.stem in referenced:
-                    continue
-                if path.stat().st_mtime >= before:
-                    continue
-                path.unlink()
-                removed.add(path.stem)
-                if len(removed) >= max(1, limit):
-                    break
+            with check(candidates) as referenced:
+                if referenced is None:
+                    return None
+                for handle in candidates:
+                    path = self._artifact_path(handle)
+                    if handle not in referenced and self._expired(path, before):
+                        path.unlink(missing_ok=True)
+                        removed.append(handle)
             if removed:
                 for directory in (self.root / "scopes").iterdir():
                     if directory.is_dir():

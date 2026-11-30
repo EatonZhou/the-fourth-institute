@@ -41,8 +41,6 @@ CREATE INDEX operation_positions_operation_idx ON operation_positions(operation_
 def put_operation(connection: Any, *, operation_id: str, kind: str, agent_id: str,
                   created_at: str, data: dict, session_ref: str = "") -> str:
     encoded = json_text(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    from ..harness.retention import protect_artifact_references
-    protect_artifact_references(connection, encoded.encode())
     existing = connection.execute("SELECT kind, agent_id, session_ref, data_json FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone()
     if existing:
         if existing["kind"] != kind or existing["agent_id"] != agent_id or existing["session_ref"] != session_ref or located_record(existing["data_json"]) != json_value(encoded):

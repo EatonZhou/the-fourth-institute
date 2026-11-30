@@ -1,13 +1,13 @@
 """Retention of Harness evidence and unreferenced recall artifacts."""
 from __future__ import annotations
 
-import re
 import time
+from functools import partial
+from itertools import islice
 from pathlib import Path
 
-REFERENCE_LOCK = "harness-artifact-references"
-_HANDLES = re.compile(rb"ha1_[0-9a-f]{64}")
-
+from .artifacts import HarnessArtifactStore
+from .reference_index import check_references, indexes_valid, reference_session
 
 def retention_seconds() -> float:
     """The administrator's Harness retention period (Portal Management → 执行设置)."""
@@ -15,47 +15,26 @@ def retention_seconds() -> float:
     return ExecutionSettings().get()["harness_retention_days"] * 86400.0
 
 
-def protect_artifact_references(connection, content: bytes) -> None:
-    """Serialize new recall references with the retention snapshot."""
-    if _HANDLES.search(content):
-        connection.execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(%s,0))", (REFERENCE_LOCK,))
-
-
 def prune_artifacts(agent_data, root: Path, *, retention: float, now: float | None = None, limit: int = 256) -> int:
-    """Keep all handles present in retained conversation content or records.
-
-    Content is immutable. A shared transaction lock on reference writers closes
-    the gap between the reference snapshot and unlinking old files.
-    """
-    from .artifacts import ARTIFACT_HANDLE_RE, HarnessArtifactStore
-    if not (root / "artifacts").exists():
-        return 0
+    """Remove bounded batches of expired artifacts absent from retained records."""
     before = (time.time() if now is None else now) - retention
-    # Most runs have nothing old enough to delete. Avoid scanning every
-    # database payload and holding the reference lock in that case.
-    if not any(
-        ARTIFACT_HANDLE_RE.fullmatch(path.stem) and path.stat().st_mtime < before
-        for path in (root / "artifacts").glob("*/*.json")
-    ):
+    store = HarnessArtifactStore(root)
+    candidates = store.expired_handles(before=before)
+    batch = list(islice(candidates, min(32, max(1, limit))))
+    if not batch:
         return 0
-    with agent_data.database.read() as connection:
-        acquired = connection.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS acquired", (REFERENCE_LOCK,)).fetchone()
-        if not acquired["acquired"]:
+    removed = 0
+    with reference_session(agent_data.database) as connection:
+        if not indexes_valid(connection):
             return 0
-        referenced: set[str] = set()
-        # Check canonical content, including archived traces. Binary payloads
-        # are searched as bytes, so an attachment need not be valid UTF-8.
-        for row in connection.execute(
-            "SELECT body FROM payloads WHERE position(%s::bytea in body)>0 "
-            "AND payload_ref IN (SELECT content_ref FROM segments)", (b"ha1_",),
-        ):
-            referenced.update(item.decode("ascii") for item in _HANDLES.findall(bytes(row["body"])))
-        for row in connection.execute("SELECT data_json::text AS data_json FROM agent_operations WHERE data_json::text LIKE %s", ("%ha1_%",)):
-            referenced.update(item.decode("ascii") for item in _HANDLES.findall(row["data_json"].encode()))
-        return HarnessArtifactStore(root).prune(
-            before=before,
-            referenced=referenced, limit=limit,
-        )
+        check = partial(check_references, connection)
+        while batch:
+            count = store.prune_checked(batch, before=before, check=check)
+            if count is None:
+                break
+            removed += count
+            batch = list(islice(candidates, min(32, max(1, limit) - removed)))
+    return removed
 
 
 def maintain(agent_data) -> None:

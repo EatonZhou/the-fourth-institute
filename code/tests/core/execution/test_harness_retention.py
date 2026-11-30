@@ -5,8 +5,21 @@ from __future__ import annotations
 
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
-from management_portal.execution import config; from management_portal.execution.harness import retention as harness_retention
+import psycopg
+from psycopg import sql
+from psycopg.types.json import Jsonb
+import pytest
+
+from management_common.postgres.database import PostgresDatabase
+from management_portal.execution import config
+from management_portal.execution.agent_data.data_tables import initialize_agent_data
+from management_portal.execution.harness import retention as harness_retention
+from management_portal.execution.harness import reference_index
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.operations import put_operation
 from management_portal.execution.harness.artifacts import HarnessArtifactStore
@@ -59,7 +72,160 @@ def test_artifact_reuse_renews_retention(tmp_path):
     old = time.time() - KEEP - 10
     os.utime(store._artifact_path(handle), (old, old))
     assert store.put(scope="session", value="same output").handle == handle
-    assert store.prune(before=time.time() - KEEP, referenced=set()) == 0
+    assert prune_artifacts(object(), tmp_path, retention=KEEP) == 0
+
+
+@pytest.fixture
+def cold_agent_database():
+    database = PostgresDatabase(AgentDataStore().database.dsn, schema=f"f4_{uuid4().hex}")
+    try:
+        with database.install_schema() as connection:
+            initialize_agent_data(connection)
+            reference_index.install_reference_functions(connection)
+        yield database
+    finally:
+        database.close()
+        with reference_index.reference_session(database) as connection:
+            connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(database.schema)))
+
+
+def _old_artifacts(root, *names):
+    store = HarnessArtifactStore(root)
+    now = time.time()
+    handles = {name: store.put(scope="session", value=name).handle for name in names}
+    for handle in handles.values():
+        old = now - KEEP - 10
+        os.utime(store._artifact_path(handle), (old, old))
+    return store, now, handles
+
+
+def _wait_for_index_writer(connection):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        row = connection.execute(
+            """SELECT pid FROM pg_stat_progress_create_index
+            WHERE relid = 'payloads'::regclass AND command = 'CREATE INDEX CONCURRENTLY'
+              AND phase = 'waiting for writers before build'"""
+        ).fetchone()
+        if row:
+            return row["pid"]
+        time.sleep(0.02)
+    pytest.fail("CREATE INDEX CONCURRENTLY did not reach the writer wait phase")
+
+
+def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_database, tmp_path):
+    database = cold_agent_database
+    data = SimpleNamespace(database=database)
+    store, now, handles = _old_artifacts(tmp_path, "orphan", "old_payload", "old_operation")
+    assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
+
+    def build():
+        with reference_index.reference_session(database) as builder:
+            reference_index.build_indexes(builder)
+
+    with (
+        ThreadPoolExecutor(max_workers=1) as jobs,
+        reference_index.reference_session(database) as history,
+        reference_index.reference_session(database) as observer,
+    ):
+        # Existing rows precede the interrupted and retried builders.
+        history.execute("INSERT INTO payloads VALUES (%s,%s,100,'raw',%s,now())",
+                        ("old", "old", b"\xff\x00:" + handles["old_payload"].encode() + b"\xff"))
+        history.execute(
+            """INSERT INTO segments VALUES ('before-build','tool',NULL,NULL,'completed',
+            'actor','actor','old','old','raw','{}','agent','')"""
+        )
+        history.execute("INSERT INTO agent_operations VALUES ('old','artifact','agent','',now(),%s)",
+                        (Jsonb({"nested": ["multiline\n" + handles["old_operation"]]}),))
+        with history.transaction():
+            history.execute("INSERT INTO payloads VALUES ('pending','pending',0,'raw','','now')")
+            first = jobs.submit(build)
+            assert observer.execute("SELECT pg_cancel_backend(%s) AS canceled",
+                                    (_wait_for_index_writer(observer),)).fetchone()["canceled"]
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                first.result(timeout=8)
+        assert reference_index.index_states(observer) == {("payloads_harness_handles_v1_gin", "payloads"): False}
+        assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
+
+        jobs.submit(build).result(timeout=8)
+        observer.execute("DROP INDEX CONCURRENTLY payloads_harness_handles_v1_gin")
+        with history.transaction():
+            history.execute("INSERT INTO payloads VALUES ('hold','hold',0,'raw','','now')")
+            active = jobs.submit(build)
+            builder = _wait_for_index_writer(observer)
+            lock_modes = {
+                row["mode"] for row in observer.execute(
+                    "SELECT mode FROM pg_locks WHERE pid=%s AND relation='payloads'::regclass AND granted",
+                    (builder,),
+                )
+            }
+            assert lock_modes == {"ShareUpdateExclusiveLock"}
+            print("Concurrent index builder table locks:", sorted(lock_modes))
+            observer.execute("SET statement_timeout = '2s'")
+            observer.execute("INSERT INTO payloads VALUES ('online','online',0,'raw','','now')")
+            assert not active.done()
+        active.result(timeout=8)
+        assert reference_index.indexes_valid(observer)
+        observer.execute("SET enable_seqscan = off")
+        plan = observer.execute(
+            "EXPLAIN (ANALYZE, COSTS OFF) " + reference_index.REFERENCE_QUERY,
+            (list(handles.values()),),
+        ).fetchall()
+        plan_text = "\n".join(row["QUERY PLAN"] for row in plan)
+        print(plan_text)
+        assert all(name in plan_text for name, _, _ in reference_index.INDEXES)
+    assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 1
+    assert not store._artifact_path(handles["orphan"]).exists()
+    assert all(store._artifact_path(handles[name]).is_file() for name in ("old_payload", "old_operation"))
+
+
+def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_path, monkeypatch):
+    data = AgentDataStore()
+    store, now, handles = _old_artifacts(
+        tmp_path, "operation", "payload", "embedded_operation", "binary_prefix", "binary_suffix", "renewed", "orphan",
+    )
+    with reference_index.reference_session(data.database) as writer:
+        with writer.transaction():
+            writer.execute("INSERT INTO payloads VALUES (%s,%s,100,'raw',%s,now())",
+                           ("binary", "binary", b"\xff\x00(" + handles["payload"].encode() + b") "
+                            + b"x" + handles["binary_prefix"].encode() + b" "
+                            + handles["binary_suffix"].encode() + b"0"))
+        with writer.transaction():
+            writer.execute(
+                """INSERT INTO segments VALUES ('new-existing','tool',NULL,NULL,'completed',
+                'actor','actor','binary','binary','raw','{}','agent','')"""
+            )
+            writer.execute(
+                "INSERT INTO agent_operations VALUES ('recent','artifact','agent','',now(),%s)",
+                (Jsonb({"outputs": [handles["operation"], handles["embedded_operation"] + "0"]}),),
+            )
+            assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
+        writer.execute("SET lock_timeout = '100ms'")
+        unlink = Path.unlink
+        attempted = []
+
+        def inspect_unlink(path, *args, **kwargs):
+            if path == store._artifact_path(handles["orphan"]):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    writer.execute("UPDATE agent_operations SET data_json=%s WHERE operation_id='recent'",
+                                   (Jsonb(handles["orphan"]),))
+                attempted.append(path)
+            return unlink(path, *args, **kwargs)
+
+        discover = HarnessArtifactStore.expired_handles
+
+        def renew_after_discovery(self, *, before):
+            for handle in discover(self, before=before):
+                if handle == handles["renewed"]:
+                    store.put(scope="session", value="renewed")
+                yield handle
+
+        monkeypatch.setattr(Path, "unlink", inspect_unlink)
+        monkeypatch.setattr(HarnessArtifactStore, "expired_handles", renew_after_discovery)
+        assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 1
+        assert attempted == [store._artifact_path(handles["orphan"])]
+    # Historical references may be embedded in prose, binary values, or longer tokens.
+    assert {name for name, handle in handles.items() if store._artifact_path(handle).exists()} == (handles.keys() - {"orphan"})
 
 
 def test_observations_are_pruned_in_bounded_batches():

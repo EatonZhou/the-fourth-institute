@@ -12,6 +12,7 @@ from .agent_data.data_tables import initialize_agent_data, install_harness_execu
 from .harness.auto_policy import HarnessAutoPolicyStateStore
 from .harness.effectiveness import HarnessEffectivenessStore
 from .harness.evolution import HarnessEvolutionStore
+from .harness.reference_index import build_indexes, install_reference_functions, reference_session
 from .scheduler.schema import initialize_execution_store, install_harness_call_facts
 from .service_settings import ExecutionSettings
 
@@ -26,9 +27,13 @@ def install_execution_schema() -> None:
         initialize_execution_store(connection)
         install_harness_call_facts(connection)
         ExecutionSettings.install_tables(connection)
-    with portal_database(schema="agent").install_schema() as connection:
+    agent_database = portal_database(schema="agent")
+    with agent_database.install_schema() as connection:
         initialize_agent_data(connection)
         install_harness_execution_facts(connection)
+        install_reference_functions(connection)
+    with reference_session(agent_database) as connection:
+        build_indexes(connection)
     HarnessAutoPolicyStateStore().install()
     HarnessEvolutionStore().install()
     with portal_database(schema="harness_effectiveness").install_schema() as connection:

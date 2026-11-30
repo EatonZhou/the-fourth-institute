@@ -1,0 +1,125 @@
+"""Online PostgreSQL indexes for references to Harness artifacts."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
+
+
+# These immutable functions are part of the index definition. An extraction
+# change needs new function/index names so a running query cannot use old keys.
+# SQL-standard RETURN bodies bind the overloads at install time. Index updates
+# also run from sessions with a different search_path (for example TRUNCATE).
+FUNCTIONS = (
+    """CREATE OR REPLACE FUNCTION harness_artifact_handles_v1(value text) RETURNS text[]
+       LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+       RETURN CASE WHEN strpos(value, 'ha1_') > 0 THEN ARRAY(
+           SELECT match[1] FROM regexp_matches(
+               value COLLATE "C", '(ha1_[0-9a-f]{64})', 'g'
+           ) AS match
+       ) ELSE ARRAY[]::text[] END""",
+    r"""CREATE OR REPLACE FUNCTION harness_artifact_handles_v1(value bytea) RETURNS text[]
+        LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+        RETURN CASE WHEN position('ha1_'::bytea in value) > 0 THEN
+            harness_artifact_handles_v1(encode(value, 'escape'))
+        ELSE ARRAY[]::text[] END""",
+    """CREATE OR REPLACE FUNCTION harness_artifact_handles_v1(value jsonb) RETURNS text[]
+        LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+        RETURN harness_artifact_handles_v1(value::text)""",
+)
+
+INDEXES = (
+    ("payloads_harness_handles_v1_gin", "payloads", "gin (harness_artifact_handles_v1(body))"),
+    ("operations_harness_handles_v1_gin", "agent_operations", "gin (harness_artifact_handles_v1(data_json))"),
+    ("segments_harness_content_ref_idx", "segments", "btree (content_ref)"),
+)
+
+REFERENCE_QUERY = """
+    SELECT candidate.handle
+    FROM unnest(%s::text[]) AS candidate(handle)
+    WHERE EXISTS (
+        SELECT FROM agent_operations
+        WHERE harness_artifact_handles_v1(data_json) @> ARRAY[candidate.handle]
+    ) OR EXISTS (
+        SELECT FROM payloads p
+        WHERE harness_artifact_handles_v1(p.body) @> ARRAY[candidate.handle]
+          AND EXISTS (SELECT FROM segments WHERE content_ref = p.payload_ref)
+    )
+"""
+
+
+@contextmanager
+def reference_session(database):
+    """Use an independent session for concurrent DDL or a short cleanup transaction."""
+    with psycopg.connect(database.dsn, autocommit=True, row_factory=dict_row) as connection:
+        connection.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(database.schema)))
+        yield connection
+
+
+def install_reference_functions(connection) -> None:
+    for statement in FUNCTIONS:
+        connection.execute(statement)
+
+
+def index_states(connection) -> dict[tuple[str, str], bool]:
+    return {
+        (row["name"], row["table"]): row["valid"]
+        for row in connection.execute("""
+            SELECT c.relname AS name, t.relname AS "table", (i.indisvalid AND i.indisready AND i.indislive) AS valid
+            FROM pg_catalog.pg_index i
+            JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+            JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = current_schema() AND c.relname = ANY(%s)
+              AND t.relnamespace = c.relnamespace AND t.relname = ANY(%s)
+        """, ([name for name, _, _ in INDEXES], [table for _, table, _ in INDEXES]))
+    }
+
+
+def build_indexes(connection) -> None:
+    """Build online; an interrupted concurrent build is removed and rebuilt."""
+    if not connection.autocommit:
+        raise RuntimeError("Harness reference indexes require an autocommit connection")
+    connection.execute("SELECT pg_advisory_lock(hashtextextended(current_schema() || ':harness-index-install', 0))")
+    try:
+        existing = index_states(connection)
+        for name, table, expression in INDEXES:
+            if existing.get((name, table)):
+                continue
+            if (name, table) in existing:
+                connection.execute(sql.SQL("DROP INDEX CONCURRENTLY {}").format(sql.Identifier(name)))
+            connection.execute(sql.SQL("CREATE INDEX CONCURRENTLY {} ON {} USING {}").format(
+                sql.Identifier(name), sql.Identifier(table), sql.SQL(expression),
+            ))
+        if not indexes_valid(connection):
+            raise RuntimeError("Harness reference indexes did not become valid")
+    finally:
+        connection.execute("SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':harness-index-install', 0))")
+
+
+def indexes_valid(connection) -> bool:
+    states = index_states(connection)
+    return all(states.get((name, table), False) for name, table, _ in INDEXES)
+
+
+@contextmanager
+def check_references(connection, handles: list[str]):
+    """Keep writes out from the committed reference check through the caller's unlink."""
+    with connection.transaction():
+        connection.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        try:
+            # A failed NOWAIT or lookup rolls back the savepoint. The outer
+            # transaction otherwise keeps the table locks through unlink.
+            with connection.transaction():
+                connection.execute("SET LOCAL statement_timeout = '2s'")
+                connection.execute("SET LOCAL enable_seqscan = off")
+                # Covers direct SQL writes and new Segments with existing payloads.
+                connection.execute("LOCK TABLE payloads, agent_operations, segments IN SHARE MODE NOWAIT")
+                referenced = None
+                if indexes_valid(connection):
+                    referenced = {row["handle"] for row in connection.execute(REFERENCE_QUERY, (handles,))}
+        except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled):
+            referenced = None
+        yield referenced
