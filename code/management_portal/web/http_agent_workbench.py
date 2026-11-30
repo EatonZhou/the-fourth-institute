@@ -13,6 +13,12 @@ from management_portal.web.http_routes import RouteDefinition
 
 LOGGER = logging.getLogger(__name__)
 
+# These JSON endpoints predate the structured error envelope.
+_RESIDENT_MISSING = (KeyError, 404, "resident not found")
+_FORBIDDEN = (PermissionError, 403, None)
+_INVALID = (ValueError, 400, None)
+_MISSING = (KeyError, 404, None)
+
 
 class AgentWorkbenchHttp:
     def __init__(
@@ -74,24 +80,27 @@ class AgentWorkbenchHttp:
             return operation(request, payload, actor)
         return route
 
-    def _discovery_result(self, request, operation):
+    def _json_result(self, request, operation, errors=()):
         try:
             result = operation()
         except Exception as exc:
+            for error_type, status, message in errors:
+                if isinstance(exc, error_type):
+                    return self.respond(request, status, {"error": message or str(exc)})
             return self.error(request, exc)
         return self.respond(request, 200, result)
 
     def discovery_contexts(self, request, payload, actor):
         resident_ids = payload.get("resident_ids") if isinstance(payload.get("resident_ids"), list) else []
-        return self._discovery_result(request, lambda: self.discovery_client().contexts(actor=actor, resident_ids=resident_ids))
+        return self._json_result(request, lambda: self.discovery_client().contexts(actor=actor, resident_ids=resident_ids))
 
     def discovery_routing_residents_search(self, request, payload, actor):
-        return self._discovery_result(request, lambda: self.discovery_client().search_directory(
+        return self._json_result(request, lambda: self.discovery_client().search_directory(
             actor=actor, query=str(payload.get("query") or ""), limit=int(payload.get("limit") or 30),
         ))
 
     def discovery_routing_submit(self, request, payload, actor):
-        return self._discovery_result(request, lambda: self.discovery_client().submit_routing_eval_correction(
+        return self._json_result(request, lambda: self.discovery_client().submit_routing_eval_correction(
             actor=actor,
             query=str(payload.get("query") or ""),
             predicted=payload.get("predicted") if isinstance(payload.get("predicted"), list) else [],
@@ -101,10 +110,10 @@ class AgentWorkbenchHttp:
         ))
 
     def discovery_recommend_latest(self, request, payload, actor):
-        return self._discovery_result(request, lambda: self.recommendation_backend().latest_recommendation(actor=actor))
+        return self._json_result(request, lambda: self.recommendation_backend().latest_recommendation(actor=actor))
 
     def discovery_recommend_result(self, request, payload, actor):
-        return self._discovery_result(request, lambda: self.recommendation_backend().recommendation_result(
+        return self._json_result(request, lambda: self.recommendation_backend().recommendation_result(
             actor=actor,
             resident_id=str(payload.get("resident_id") or ""),
             message_id=str(payload.get("message_id") or ""),
@@ -112,14 +121,14 @@ class AgentWorkbenchHttp:
 
     def discovery_recommend(self, request, payload, actor):
         resident_ids = payload.get("resident_ids") if isinstance(payload.get("resident_ids"), list) else None
-        return self._discovery_result(request, lambda: self.recommendation_backend().start_recommendation(
+        return self._json_result(request, lambda: self.recommendation_backend().start_recommendation(
             actor=actor, query=str(payload.get("query") or ""), limit=int(payload.get("limit") or 5),
             resident_ids=resident_ids, client=self.discovery_client(),
         ))
 
     def discovery_search(self, request, payload, actor):
         resident_ids = payload.get("resident_ids") if isinstance(payload.get("resident_ids"), list) else None
-        return self._discovery_result(request, lambda: self.discovery_client().search(
+        return self._json_result(request, lambda: self.discovery_client().search(
             actor=actor, query=str(payload.get("query") or ""), limit=int(payload.get("limit") or 8),
             resident_ids=resident_ids,
         ))
@@ -156,105 +165,61 @@ class AgentWorkbenchHttp:
         except Exception as exc:
             return self.error(request, exc)
 
-    def get_residents(self, request, parsed, actor):
+    def _sidebar_result(self, request, label, read):
         try:
-            return self.respond(request, 200, self.resident_sidebar_snapshot(actor))
+            return self.respond(request, 200, read())
         except SocietyServiceUnavailable as exc:
             return self.lineage_unavailable(request, exc)
         except (ResourceServiceUnavailable, TimeoutError) as exc:
-            # The sidebar waits on the services a publication restarts; the
-            # page retries quietly on the Lineage codes instead of showing a
-            # failure in the Chat (10-12 "加载失败：HTTP 504").
+            # The page quietly retries these codes during a service restart.
             unavailable = SocietyServiceBusy if isinstance(exc, TimeoutError) else SocietyServiceUnavailable
-            return self.lineage_unavailable(request, unavailable(f"Resident sidebar 暂时读取不到：{exc}"))
+            return self.lineage_unavailable(request, unavailable(f"{label} 暂时读取不到：{exc}"))
         except Exception as exc:
             return self.error(request, exc)
+
+    def get_residents(self, request, parsed, actor):
+        return self._sidebar_result(request, "Resident sidebar", lambda: self.resident_sidebar_snapshot(actor))
 
     def get_resident_shortcuts(self, request, parsed, actor):
-        try:
-            return self.respond(request, 200, self.resident_sidebar_backend().shortcuts(actor))
-        except SocietyServiceUnavailable as exc:
-            return self.lineage_unavailable(request, exc)
-        except (ResourceServiceUnavailable, TimeoutError) as exc:
-            unavailable = SocietyServiceBusy if isinstance(exc, TimeoutError) else SocietyServiceUnavailable
-            return self.lineage_unavailable(request, unavailable(f"Resident shortcuts 暂时读取不到：{exc}"))
-        except Exception as exc:
-            return self.error(request, exc)
+        return self._sidebar_result(request, "Resident shortcuts", lambda: self.resident_sidebar_backend().shortcuts(actor))
 
+    def _read_resident(self, request, parsed, read, errors):
+        resident_id = parse_qs(parsed.query).get("id", [""])[0].strip()
+        if not resident_id:
+            return self.respond(request, 400, {"error": "resident id required"})
+        return self._json_result(request, lambda: read(resident_id), errors)
 
     def get_residents_navigation_target(self, request, parsed, actor):
-        qs = parse_qs(parsed.query)
-        resident_id = str((qs.get('id') or [''])[0]).strip()
-        if not resident_id:
-            return self.respond(request, 400, {'error': 'resident id required'})
-        try:
-            result = self.resident_api().resolve_resident_identity(resident_id, actor)
-        except KeyError:
-            return self.respond(request, 404, {'error': 'resident not found'})
-        except PermissionError as exc:
-            return self.respond(request, 403, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._read_resident(request, parsed, lambda rid: self.resident_api().resolve_resident_identity(rid, actor),
+                                   (_RESIDENT_MISSING, _FORBIDDEN))
 
     def get_residents_projection(self, request, parsed, actor):
-        qs = parse_qs(parsed.query)
-        resident_id = str((qs.get('id') or [''])[0]).strip()
-        if not resident_id:
-            return self.respond(request, 400, {'error': 'resident id required'})
-        try:
-            result = self.resident_chat_projection().project_session(self.resident_api().get_resident_session_projection(resident_id, actor), actor)
-        except KeyError:
-            return self.respond(request, 404, {'error': 'resident not found'})
-        except PermissionError as exc:
-            return self.respond(request, 403, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        def read(resident_id):
+            return self.resident_chat_projection().project_session(
+                self.resident_api().get_resident_session_projection(resident_id, actor), actor,
+            )
+
+        return self._read_resident(request, parsed, read, (_RESIDENT_MISSING, _FORBIDDEN))
 
     def get_residents_watchboard(self, request, parsed, actor):
-        qs = parse_qs(parsed.query)
-        resident_id = str((qs.get('id') or [''])[0]).strip()
-        if not resident_id:
-            return self.respond(request, 400, {'error': 'resident id required'})
-        try:
-            result = self.watchboard_applications().project(self.resident_api().get_resident_watchboard(resident_id, actor), actor)
-        except KeyError:
-            return self.respond(request, 404, {'error': 'resident not found'})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        def read(resident_id):
+            return self.watchboard_applications().project(self.resident_api().get_resident_watchboard(resident_id, actor), actor)
+
+        return self._read_resident(request, parsed, read, (_RESIDENT_MISSING,))
 
     def get_residents_session_restart_options(self, request, parsed, actor):
-        qs = parse_qs(parsed.query)
-        resident_id = str((qs.get('id') or [''])[0]).strip()
-        if not resident_id:
-            return self.respond(request, 400, {'error': 'resident id required'})
-        try:
-            result = self.resident_api().get_resident_restart_options(resident_id, actor)
-        except KeyError:
-            return self.respond(request, 404, {'error': 'resident not found'})
-        except PermissionError as exc:
-            return self.respond(request, 403, {'error': str(exc)})
-        except ValueError as exc:
-            return self.respond(request, 400, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._read_resident(request, parsed, lambda rid: self.resident_api().get_resident_restart_options(rid, actor),
+                                   (_RESIDENT_MISSING, _FORBIDDEN, _INVALID))
 
     def get_residents_forward_targets(self, request, parsed, actor):
         qs = parse_qs(parsed.query)
-        try:
-            result = self.resident_api().list_resident_forward_targets(actor, scope_id=str((qs.get('scope_id') or [''])[0]).strip(), lineage_id=str((qs.get('lineage_id') or [''])[0]).strip(), resident_id=str((qs.get('resident_id') or [''])[0]).strip(), preferred_lineage_id=str((qs.get('preferred_lineage_id') or [''])[0]).strip())
-        except KeyError:
-            return self.respond(request, 404, {'error': 'resident not found'})
-        except PermissionError as exc:
-            return self.respond(request, 403, {'error': str(exc)})
-        except ValueError as exc:
-            return self.respond(request, 400, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._json_result(request, lambda: self.resident_api().list_resident_forward_targets(
+            actor,
+            scope_id=qs.get("scope_id", [""])[0].strip(),
+            lineage_id=qs.get("lineage_id", [""])[0].strip(),
+            resident_id=qs.get("resident_id", [""])[0].strip(),
+            preferred_lineage_id=qs.get("preferred_lineage_id", [""])[0].strip(),
+        ), (_RESIDENT_MISSING, _FORBIDDEN, _INVALID))
 
     def get_chat_attachments_image(self, request, parsed, actor):
         qs = parse_qs(parsed.query)
@@ -262,8 +227,6 @@ class AgentWorkbenchHttp:
         try:
             path, content_type = self.workspace_api().resolve_workspace_pasted_image(file_id, actor)
             return self.media_file(request, Path(path), content_type)
-        except FileNotFoundError as exc:
-            return self.error(request, exc)
         except PermissionError as exc:
             return self.respond(request, 403, {'error': str(exc)})
         except ValueError as exc:
@@ -275,13 +238,9 @@ class AgentWorkbenchHttp:
         qs = parse_qs(parsed.query)
         session_id = str((qs.get('session_id') or [''])[0]).strip()
         cursor = str((qs.get('cursor') or ['0'])[0]).strip()
-        try:
-            result = self.local_terminal_backend().read_terminal(actor, session_id, cursor)
-        except KeyError as exc:
-            return self.respond(request, 404, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._json_result(request, lambda: self.local_terminal_backend().read_terminal(
+            actor, session_id, cursor,
+        ), (_MISSING,))
 
     def get_link_file(self, request, parsed, actor):
         qs = parse_qs(parsed.query)
@@ -335,37 +294,25 @@ class AgentWorkbenchHttp:
             return self.media_file(request, media_path, content_type)
         except PermissionError:
             return self.link_permission_denied(request)
-        except (FileNotFoundError, ValueError) as exc:
-            return self.error(request, exc)
         except Exception as exc:
             return self.error(request, exc)
 
     def post_local_terminal_start(self, request, payload, actor):
-        try:
-            result = self.local_terminal_backend().open_terminal(actor, session_id=str(payload.get('session_id') or ''), cols=payload.get('cols'), rows=payload.get('rows'), cwd=payload.get('cwd'))
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._json_result(request, lambda: self.local_terminal_backend().open_terminal(
+            actor, session_id=str(payload.get("session_id") or ""), cols=payload.get("cols"),
+            rows=payload.get("rows"), cwd=payload.get("cwd"),
+        ))
 
     def post_local_terminal_input(self, request, payload, actor):
-        try:
-            result = self.local_terminal_backend().write_terminal(actor, str(payload.get('session_id') or ''), str(payload.get('input') or ''))
-        except KeyError as exc:
-            return self.respond(request, 404, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._json_result(request, lambda: self.local_terminal_backend().write_terminal(
+            actor, str(payload.get("session_id") or ""), str(payload.get("input") or ""),
+        ), (_MISSING,))
 
     def post_local_terminal_control(self, request, payload, actor):
-        try:
-            result = self.local_terminal_backend().control_terminal(actor, str(payload.get('session_id') or ''), str(payload.get('action') or ''), payload.get('cols'), payload.get('rows'), payload.get('cursor'), payload.get('cwd'))
-        except KeyError as exc:
-            return self.respond(request, 404, {'error': str(exc)})
-        except ValueError as exc:
-            return self.respond(request, 400, {'error': str(exc)})
-        except Exception as exc:
-            return self.error(request, exc)
-        return self.respond(request, 200, result)
+        return self._json_result(request, lambda: self.local_terminal_backend().control_terminal(
+            actor, str(payload.get("session_id") or ""), str(payload.get("action") or ""),
+            payload.get("cols"), payload.get("rows"), payload.get("cursor"), payload.get("cwd"),
+        ), (_MISSING, _INVALID))
 
     def post_residents_watchboard_application(self, request, payload, actor):
         from management_common.operation.errors import OperationError
