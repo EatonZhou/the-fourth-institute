@@ -9,22 +9,12 @@ from __future__ import annotations
 
 import mimetypes
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
 from management_common.text_values import stripped_text
 from management_common.filesystem_paths import filesystem_path
-
-
-def _safe_repo_relative_path(raw_path: str) -> str:
-    decoded = unquote(raw_path)
-    if not decoded or "\x00" in decoded or "\n" in decoded or "\r" in decoded:
-        raise ValueError("invalid repo-relative path")
-    pure = PurePosixPath(decoded)
-    if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
-        raise ValueError("repo-relative path must not escape the checkout")
-    return pure.as_posix()
+from .address import contained_file_path
 
 
 def resolve_indexed_resource_address(
@@ -67,12 +57,7 @@ def resolve_indexed_resource_address(
     if not raw_root:
         raise ValueError(f"resource does not expose nested files: {root_id}")
     content_root = Path(raw_root).expanduser().resolve(strict=False)
-    relative_path = _safe_repo_relative_path("/".join(parts[1:]))
-    target = (content_root / relative_path).resolve(strict=False)
-    try:
-        target.relative_to(content_root)
-    except ValueError as exc:
-        raise ValueError("resource-relative path escapes the content root") from exc
+    relative_path, target = contained_file_path(content_root, parts[1:])
     result.update(
         {
             "target_kind": "file",

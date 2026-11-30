@@ -67,7 +67,7 @@ def install_resolver(service: "ResourceService") -> None:
     service.register_resolver(
         "repo",
         lambda address, **context: canonical_resolution(
-            resource_identity_backend.resolve_repo_address(address)
+            resource_identity_backend.resolve_repo_address(address, decoded=True)
         ),
         read_content=resource_identity_backend.read_resolved_resource_content,
     )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from management_portal.resources.address import parse_typed_address, contained_file_path
+
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import unquote
@@ -115,11 +117,10 @@ def resolve_paper_address(
     address: str,
     *,
     paper_root: str | Path | None = None,
+    decoded: bool = False,
 ) -> dict[str, Any]:
-    clean_address = unquote(str(address or "").strip()).strip("/")
-    root_id, separator, suffix = clean_address.partition("/")
-    if not get_resource_service().is_valid_id(root_id, "paper"):
-        raise ValueError(f"invalid Paper address: {address}")
+    parsed = parse_typed_address(address, "paper", decoded=decoded)
+    clean_address, root_id, parts = parsed.value, parsed.root_id, parsed.suffix
     store = _paper_store_for_root(paper_root)
     paper = store.paper_by_id(root_id)
     if not paper:
@@ -141,16 +142,10 @@ def resolve_paper_address(
         "portal_url": portal_url_for_address(paper_id, "paper"),
         "exists": paper_root_path.is_dir(),
     }
-    if not separator:
+    if not parts:
         return result
-    parts = suffix.split("/")
     if len(parts) >= 2 and parts[0] == "file":
-        relative_path = _safe_paper_relative_path("/".join(parts[1:]))
-        target = (paper_root_path / relative_path).resolve(strict=False)
-        try:
-            target.relative_to(paper_root_path)
-        except ValueError as exc:
-            raise ValueError("paper-relative path escapes the Paper package") from exc
+        relative_path, target = contained_file_path(paper_root_path, parts[1:])
         result.update(
             {
                 "target_kind": "file",

@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from management_portal.resources.address import parse_typed_address, contained_file_path, file_relative_path
 from pathlib import Path
 from management_common.portal.paths import path as portal_path
 PORTAL_ROOT = Path(__file__).resolve().parents[2]
@@ -15,14 +17,12 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator
-from urllib.parse import unquote
 
 
 from management_portal.resources import get_resource_service
 from management_portal.resources.registry_store import announce_registry_changes, get_registry_store
 from management_portal.resources.errors import GitCheckoutRequired
 from management_portal.resources import indexed_content
-from management_portal.resources.indexed_content import _safe_repo_relative_path
 
 from . import registry_sync
 
@@ -870,10 +870,9 @@ def _select_checkout(record: dict[str, Any]) -> dict[str, Any]:
     raise FileNotFoundError(f"repo has no checkout: {record.get('id')}")
 
 
-def resolve_repo_address(address: str) -> dict[str, Any]:
-    clean_address = unquote(stripped_text(address)).strip("/")
-    root_id, separator, suffix = clean_address.partition("/")
-    _RESOURCE_SERVICE.validate_id(root_id, "repo")
+def resolve_repo_address(address: str, *, decoded: bool = False) -> dict[str, Any]:
+    parsed = parse_typed_address(address, "repo", decoded=decoded)
+    clean_address, root_id, parts = parsed.value, parsed.root_id, parsed.suffix
     record = get_repo_record(root_id)
     checkout = _select_checkout(record)
     checkout_root = Path(stripped_text(checkout.get("path"))).resolve(strict=False)
@@ -887,17 +886,11 @@ def resolve_repo_address(address: str) -> dict[str, Any]:
         "checkout_path": str(checkout_root),
         "exists": checkout_root.is_dir(),
     }
-    if not separator:
+    if not parts:
         return result
 
-    parts = suffix.split("/")
     if len(parts) >= 2 and parts[0] == "file":
-        relative_path = _safe_repo_relative_path("/".join(parts[1:]))
-        target = (checkout_root / relative_path).resolve(strict=False)
-        try:
-            target.relative_to(checkout_root)
-        except ValueError as exc:
-            raise ValueError("repo-relative path escapes the checkout") from exc
+        relative_path, target = contained_file_path(checkout_root, parts[1:])
         result.update(
             {
                 "target_kind": "file",
@@ -913,7 +906,7 @@ def resolve_repo_address(address: str) -> dict[str, Any]:
         commit = parts[1]
         if not FULL_COMMIT_RE.fullmatch(commit):
             raise ValueError("commit address requires a full 40-character lowercase SHA")
-        relative_path = _safe_repo_relative_path("/".join(parts[3:]))
+        relative_path = file_relative_path(parts[3:])
         resolved_commit = _run_git(
             checkout_root, "rev-parse", "--verify", f"{commit}^{{commit}}", check=False
         )

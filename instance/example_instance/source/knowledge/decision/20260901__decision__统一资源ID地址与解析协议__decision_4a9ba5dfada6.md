@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 28
+  number: 29
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:32Z"
+  updated_at: "2026-11-30T04:57:57Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -82,6 +82,8 @@ Portal 管理很多种业务对象：知识条目、论文、代码仓库、文�
 - **地址规范化的步骤：** 先做一次百分号解码，再去除首尾空白和首尾的 `/`。
 - **以下地址被判为语法错误：** 空地址；包含空字符、换行或回车的地址；包含空路径段的地址；根部不是合法统一 ID 的地址。
 - **语法正确只说明地址形状成立。** 对象是否存在、内部路径是否有意义、访问者能否读取，都在领域解析阶段判断。
+
+Repo、Article、Paper 和索引文件共用资源地址解析器。解析器对协议地址做一次百分号解码，领域解析器接收已解码的路径段。文件路径以登记的根目录为界，空段、当前目录段、上级目录段以及解析到根外的符号链接均被拒绝。Repo 的提交文件、Article 的章节和 Paper 的主 PDF 由各自功能解释。
 
 ### 上传文件地址
 

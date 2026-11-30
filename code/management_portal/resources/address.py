@@ -4,10 +4,11 @@ import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 from urllib.parse import unquote
 
-from management_common.resource.identity import ParsedResourceId, ResourceTypeRegistry
+from management_common.resource.identity import ParsedResourceId, ResourceTypeRegistry, get_resource_type_registry
 
 
 ResolveHandler = Callable[..., dict[str, Any]]
@@ -33,7 +34,7 @@ class AddressParser:
     def __init__(self, identity: ResourceTypeRegistry) -> None:
         self.identity = identity
 
-    def parse(self, address: str | Mapping) -> ResourceAddress:
+    def parse(self, address: str | Mapping, *, decoded: bool = False) -> ResourceAddress:
         if isinstance(address, Mapping):
             from .file_references import file_reference_parts, portable_parts
 
@@ -42,7 +43,7 @@ class AddressParser:
             return ResourceAddress(value, self.identity.parse(identifier), ("file", *portable_parts(relative)))
         if not isinstance(address, str):
             raise ValueError("Resource address must be a string or file reference")
-        clean_address = unquote(address)
+        clean_address = address if decoded else unquote(address)
         if (
             not clean_address
             or "\x00" in clean_address
@@ -62,6 +63,33 @@ class AddressParser:
         if any(not part for part in suffix):
             raise ValueError("resource address contains an empty segment")
         return ResourceAddress(clean_address, identity, suffix)
+
+
+def parse_typed_address(address: str, resource_type: str, *, decoded: bool = False) -> ResourceAddress:
+    """Domain entry point; resolver callbacks already receive a decoded value."""
+    parsed = AddressParser(get_resource_type_registry()).parse(address, decoded=decoded)
+    if parsed.resource_type != resource_type:
+        raise ValueError(f"Expected {resource_type} address")
+    return parsed
+
+
+def file_relative_path(parts: tuple[str, ...] | list[str]) -> str:
+    """Validate decoded slash segments without decoding literal percent names."""
+    from management_common.secure_paths import relative_parts
+    try:
+        return "/".join(relative_parts("/".join(parts)))
+    except ValueError as exc:
+        raise ValueError("Resource-relative path must not escape its root or contain empty/dot segments") from exc
+
+
+def contained_file_path(root: Path, parts: tuple[str, ...] | list[str]) -> tuple[str, Path]:
+    """Resolve a file under its registered root; domain owners supply the root."""
+    relative = file_relative_path(parts)
+    root = root.resolve(strict=False)
+    target = (root / relative).resolve(strict=False)
+    if not target.is_relative_to(root):
+        raise ValueError("Resource-relative path escapes its registered root")
+    return relative, target
 
 
 @dataclass(frozen=True)

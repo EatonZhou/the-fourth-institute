@@ -29,7 +29,7 @@ def install_resolver(service: "ResourceService") -> None:
     service.register_resolver(
         "article",
         lambda address, **context: canonical_resolution(
-            article_sections.resolve_article_address(address)
+            article_sections.resolve_article_address(address, decoded=True)
         ),
         read_content=article_sections.read_resolved_resource_content,
     )

@@ -1,11 +1,12 @@
 """Article sections as resources: section addresses and their text."""
 from __future__ import annotations
 
+from management_portal.resources.address import parse_typed_address, contained_file_path
+
 import mimetypes
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
 from management_common.text_values import stripped_text, unique_texts
 from management_portal.features.article import registry as article_registry, tex as article_tex
@@ -61,23 +62,17 @@ def _article_sections(path: Path) -> list[dict[str, Any]]:
 
 
 def resolve_article_address(
-    address: str,
+    address: str, *, decoded: bool = False,
 ) -> dict[str, Any]:
-    clean_address = unquote(stripped_text(address)).strip("/")
-    root_id, separator, suffix = clean_address.partition("/")
-    if not get_resource_service().is_valid_id(root_id, "article"):
-        raise ValueError(f"invalid article address: {address}")
+    parsed = parse_typed_address(address, "article", decoded=decoded)
+    clean_address, root_id, parts = parsed.value, parsed.root_id, parsed.suffix
     record = article_registry.get_article_record(root_id)
     root_item = article_registry._select_root(
         [item for item in record.get("roots") or [] if isinstance(item, dict)]
     )
     article_root = Path(stripped_text(root_item.get("path"))).resolve(strict=False)
     primary_file = article_tex._safe_relative_path(stripped_text(root_item.get("primary_file")))
-    primary_path = (article_root / primary_file).resolve(strict=False)
-    try:
-        primary_path.relative_to(article_root)
-    except ValueError as exc:
-        raise ValueError("article primary file escapes the article root") from exc
+    _, primary_path = contained_file_path(article_root, primary_file.split("/"))
     result: dict[str, Any] = {
         "schema": "tfi.resource_resolution.v2",
         "address": clean_address,
@@ -91,16 +86,10 @@ def resolve_article_address(
         "resolved_path": str(primary_path),
         "exists": article_root.is_dir(),
     }
-    if not separator:
+    if not parts:
         return result
-    parts = suffix.split("/")
     if len(parts) >= 2 and parts[0] == "file":
-        relative_path = article_tex._safe_relative_path("/".join(parts[1:]))
-        target = (article_root / relative_path).resolve(strict=False)
-        try:
-            target.relative_to(article_root)
-        except ValueError as exc:
-            raise ValueError("article-relative path escapes the article root") from exc
+        relative_path, target = contained_file_path(article_root, parts[1:])
         result.update(
             {
                 "target_kind": "file",
