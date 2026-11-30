@@ -1,13 +1,22 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalProjectionHost = window.PortalProjectionHost;
+  const PortalProjections = window.PortalProjections;
+  const PortalWorkbenchCatalog = window.PortalWorkbenchCatalog;
+  const PortalDevelopmentWorkspace = window.PortalDevelopmentWorkspace;
+  const PortalResidentService = window.PortalResidentService;
+
 (() => {
   "use strict";
-  const request = window.PortalProjections.request;
+  const content = document.getElementById("projectionContent");
+  if (!content || content.hasAttribute("data-portal-studio-mounted")) return;
+  const request = PortalProjections.request;
   // The built-in workbenches this Portal installs come with the page (frontend_manifest.py).
   const builtinPaths = Object.freeze(Object.fromEntries(Object.entries(window.__PORTAL_FRONTEND__?.workbenches || {})
     .map(([name, workbench]) => [name, String(workbench?.path || "")])));
   const builtinView = location.pathname === builtinPaths.development ? "development" : "";
   const isView = location.pathname.endsWith("/view") || !!builtinView;
   const societyService = window.PortalSocietyService.createClient();
-  const content = document.getElementById("projectionContent");
   const errorBox = document.getElementById("projectionError");
   const params = new URLSearchParams(location.search);
   const element = id => document.getElementById(id);
@@ -49,7 +58,7 @@
   // Team name, size and current activity for each bound Lineage: one Lineage
   // list read plus the Leaders' states and avatars, after the cards are shown.
   async function catalogTeams(workbenches) {
-    const lineageIds = new Set(workbenches.flatMap(window.PortalWorkbenchCatalog.boundLineages));
+    const lineageIds = new Set(workbenches.flatMap(PortalWorkbenchCatalog.boundLineages));
     if (!lineageIds.size) return new Map();
     let lineages;
     try {
@@ -60,7 +69,7 @@
     const leaders = [...new Set(lineages.map(item => item.leader_resident_id).filter(Boolean))];
     const [states, avatars] = await Promise.all([
       leaders.length
-        ? window.PortalResidentService.loadStates(leaders, { includeViewerState: false }).then(result => result.states || []).catch(() => [])
+        ? PortalResidentService.loadStates(leaders, { includeViewerState: false }).then(result => result.states || []).catch(() => [])
         : [],
       Promise.all(leaders.map(id => window.PortalAPI.get(`/api/account/avatar?principal=${encodeURIComponent(id)}`)
         .then(result => [id, result.avatar || null]).catch(() => [id, null]))),
@@ -97,7 +106,7 @@
       content.replaceChildren();
       // 投影工坊 is the designer behind "创建工作台"; its settings open from the create page.
       const workbenches = result.workbenches.filter(item => !item.builtin || (item.native && item.builtin !== "studio"));
-      const mountedDirectory = directory = window.PortalWorkbenchCatalog.mount(content, {
+      const mountedDirectory = directory = PortalWorkbenchCatalog.mount(content, {
         workbenches, favorites: result.favorites, initialState: previous, onRefresh: state => catalog(state),
         onFavorite: async (id, favorite) => (await request("favorite", { id, favorite })).favorites,
       });
@@ -156,7 +165,7 @@
       root.innerHTML = window.PortalI18n.markup('<div class="projectionEmpty"><h2>工作台预览</h2><p>选择团队 → 描述需求 → AI 生成 → 预览与发布</p></div>');
     } else {
       try {
-        const mounted = await window.PortalProjectionHost.mount(root, app, { preview: true, signal: controller.signal });
+        const mounted = await PortalProjectionHost.mount(root, app, { preview: true, signal: controller.signal });
         if (disposed || controller.signal.aborted) mounted.destroy();
         else frame = mounted;
       } catch (error) {
@@ -545,7 +554,7 @@
     content.innerHTML = window.PortalI18n.markup('<div id="viewRoot"></div>');
     if (builtinView === "development") {
       window.PortalSite.setTitle(() => window.PortalI18n.t("Portal 开发投影"), " · ");
-      frame = window.PortalDevelopmentWorkspace.mount(element("viewRoot"), {
+      frame = PortalDevelopmentWorkspace.mount(element("viewRoot"), {
         signal: viewAbort.signal,
         async openDevelopment(root, options) {
           const entry = await request("native?name=development" + (options.region === "packaging" ? "&panel=packaging" : ""));
@@ -554,20 +563,22 @@
             return mount(root, {...entry.installation_view, signal:viewAbort.signal});
           }
           if (!entry.workbench) throw new Error("Portal 开发投影的内置入口尚未启用");
-          return window.PortalProjectionHost.open(root, entry.workbench.workbench_id, { ...options, signal: viewAbort.signal });
+          return PortalProjectionHost.open(root, entry.workbench.workbench_id, { ...options, signal: viewAbort.signal });
         },
       });
       return;
     }
     const id = params.get("id") || "";
-    frame = await window.PortalProjectionHost.open(element("viewRoot"), id, { signal: viewAbort.signal });
+    frame = await PortalProjectionHost.open(element("viewRoot"), id, { signal: viewAbort.signal });
     app = frame.app;
     if (builtinPaths[app.builtin] && !app.manifest && !app.html) { location.replace(builtinPaths[app.builtin]); return; }
     window.PortalSite.setTitle(() => app.title, " · ");
   }
+  content.setAttribute("data-portal-studio-mounted", "");
   addEventListener("pagehide", event => {
     if (event.persisted) return;
     disposed = true;
+    content.removeAttribute("data-portal-studio-mounted");
     viewAbort.abort();
     previewAbort?.abort();
     clearTimeout(polling);
@@ -579,4 +590,5 @@
     if (isView) content.replaceChildren();
     showError(error);
   });
+})();
 })();

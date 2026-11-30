@@ -1,5 +1,10 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalWorkbench = window.PortalWorkbench;
+
 (() => {
   "use strict";
+  if (window.PortalDevelopmentWorkspace) return window.PortalDevelopmentWorkspace;
   // This owner composes the development projection with the native views of the
   // installed features (web.native_view: WALL, Test). Each view retains its domain
   // APIs, resource identities, Workbench stores and authorization.
@@ -41,7 +46,7 @@
         running: state.working === true, queued: state.queued === true,
         unread: detail?.snapshot?.viewer_state?.unread === true }]);
     }
-    const rail = window.PortalWorkbench.createActivityRail({
+    const rail = PortalWorkbench.createActivityRail({
       id: "development-workspace", root: railRoot, label: window.PortalI18n.t("Portal 开发投影"), activeView: requestedView(),
       views: [DEVELOPMENT, PACKAGING],
       onViewSelect: view => void selectView(view, true),
@@ -193,4 +198,6 @@
     return { destroy, selectView, get view() { return selected; }, get development() { return development; } };
   }
   window.PortalDevelopmentWorkspace = Object.freeze({ mount });
+  return window.PortalDevelopmentWorkspace;
+})();
 })();

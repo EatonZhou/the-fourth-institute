@@ -108,7 +108,7 @@
     const response = await global.fetch("/development?view=wall", { signal });
     assert(response.ok && !response.redirected, "无法读取原生产开发投影页面");
     const html = new DOMParser().parseFromString(await response.text(), "text/html");
-    assert(html.querySelector('script[src^="/static/development_workspace.js"]'), "开发投影页面未包含 WALL 视图宿主");
+    assert(html.querySelector('script[data-portal-native-views]'), "开发投影页面未包含 WALL 视图宿主");
     const base = html.createElement("base");
     base.href = `${location.origin}/`;
     const boundary = html.createElement("script");

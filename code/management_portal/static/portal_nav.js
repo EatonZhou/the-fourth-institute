@@ -1334,7 +1334,6 @@
     hydrateItemOrder().catch(console.error);
     hydrateWorkbenches();
     hydrateResourceTypes();
-    window.PortalUIPrimitives.loadAsset("/static/portal_projections.js").catch(console.error);
     loadResourceFavorites().catch(console.error);
     mountAgentInbox();
     document.querySelectorAll("[data-portal-site-header]").forEach(root => window.PortalPageBoot?.ready(root));

@@ -485,6 +485,7 @@ modules:
   - management_portal/static/design_tour_wall_probe.js
   - management_portal/static/design_tour_wall_probe_host.html
   - management_portal/static/development_workspace.js
+  - management_portal/static/development_workspace.mjs
   - management_portal/static/hatg_canvas_selection.js
   - management_portal/static/hatg_family_blocks.js
   - management_portal/static/hatg_function_block_menu.js
@@ -3476,6 +3477,7 @@ modules:
   - management_portal/static/portal_editor_open_commands.js
   - management_portal/static/portal_editor_open_service.js
   - management_portal/static/portal_projections.js
+  - management_portal/static/portal_projections.mjs
   - management_portal/static/portal_resource_registration_service.js
   - management_portal/static/portal_workbench.css
   - management_portal/static/portal_workbench.js
@@ -3486,6 +3488,7 @@ modules:
   - management_portal/static/portal_workbench_activity_rail_views.mjs
   - management_portal/static/portal_workbench_catalog.css
   - management_portal/static/portal_workbench_catalog.js
+  - management_portal/static/portal_workbench_catalog.mjs
   - management_portal/static/portal_workbench_chrome.js
   - management_portal/static/portal_workbench_chrome.mjs
   - management_portal/static/portal_workbench_context.js
@@ -3519,6 +3522,7 @@ modules:
   - management_portal/static/portal_workbench_viewport.mjs
   - management_portal/static/projection_host.css
   - management_portal/static/projection_host.js
+  - management_portal/static/projection_host.mjs
   - management_portal/static/projection_libraries/README.md
   - management_portal/static/projection_libraries/cytoscape/3.33.1/LICENSE
   - management_portal/static/projection_libraries/cytoscape/3.33.1/cytoscape.esm.mjs
@@ -3560,6 +3564,7 @@ modules:
   - management_portal/static/watchboard_applications/registry.js
   - management_portal/static/workbench_studio.css
   - management_portal/static/workbench_studio.js
+  - management_portal/static/workbench_studio.mjs
   - management_portal/static/workbenches_entry.mjs
   - management_portal/web/templates/frontier.html
   - management_portal/web/templates/hatg-panel.html

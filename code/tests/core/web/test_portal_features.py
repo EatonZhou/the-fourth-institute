@@ -232,6 +232,12 @@ def test_pages_carry_the_installed_features_navigation_and_workbenches():
         "paper": ("/paper", True), "wall": ("/development?view=wall", True), "test": ("/development?view=test", True)}
 
     page = b'<html><head>\n<script src="/static/portal_nav.js"></script></head></html>'
+    entry = b'src="/static/portal_projections.mjs"'
+    for path in ("/paper/", "/development?view=wall"):
+        declared = frontend_manifest.declare_workbench_entry(page, path)
+        assert declared.count(entry) == 1
+        assert frontend_manifest.declare_workbench_entry(declared, path) == declared
+    assert frontend_manifest.declare_workbench_entry(page, "/settings?next=/paper") == page
     injected = frontend_manifest.inject(page)
     script = injected[len(b"<html><head>"):injected.index(b"</script>") + len(b"</script>")]
     assert script.startswith(b"<script>window.__PORTAL_FRONTEND__=Object.freeze(")

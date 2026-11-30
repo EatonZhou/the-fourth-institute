@@ -17,6 +17,7 @@ from management_common.feature_contributions import contributions
 import json
 import re
 from functools import cache
+from urllib.parse import urlsplit
 
 from management_portal.web import frontend_assets
 
@@ -55,6 +56,17 @@ def manifest() -> dict:
 def _script() -> bytes:
     payload = json.dumps(manifest(), ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
     return b"<script>window.__PORTAL_FRONTEND__=Object.freeze(" + payload.encode("ascii") + b");</script>"
+
+
+def declare_workbench_entry(data: bytes, request_path: str) -> bytes:
+    """Install the projection entry only on pages declared by installed workbenches."""
+    path = urlsplit(request_path).path.rstrip("/")
+    if (not any(source in data for source in _NAVIGATION_SCRIPTS)
+            or not any(item["initialize"] and urlsplit(item["path"]).path.rstrip("/") == path
+                       for item in manifest()["workbenches"].values())):
+        return data
+    entry = b'<script type="module" src="/static/portal_projections.mjs"></script>'
+    return data if entry in data else data.replace(b"</head>", entry + b"</head>", 1)
 
 
 def inject(data: bytes) -> bytes:

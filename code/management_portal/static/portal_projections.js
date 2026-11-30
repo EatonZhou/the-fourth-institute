@@ -1,6 +1,7 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
   "use strict";
-  if (window.PortalProjections) return;
+  if (window.PortalProjections) return window.PortalProjections;
   const apps = new Map();
   const packages = new Set();
   const connections = new Map();
@@ -124,4 +125,5 @@
   if (entryViews.size) {
     window.addEventListener("portal:wall-view-changed", event => initializeEntry(entryViews.get(event.detail.view)));
   }
+  return window.PortalProjections;
 })();

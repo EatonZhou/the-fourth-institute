@@ -1,5 +1,11 @@
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalWorkbench = window.PortalWorkbench;
+  const PortalProjections = window.PortalProjections;
+
 (() => {
   "use strict";
+  if (window.PortalProjectionHost) return window.PortalProjectionHost;
   const active = new Map();
   // The registry owns global bindings. Frames receive only the current key
   // declarations; execution is rechecked against the registry in this host.
@@ -31,7 +37,7 @@
     }
     return sharedSources.get(name);
   }
-  const request = (...args) => window.PortalProjections.request(...args);
+  const request = (...args) => PortalProjections.request(...args);
   function failure(error) {
     const value = { error: error.message, code: error.code || "projection.request_failed" };
     for (const key of ["status", "http_status", "retryable", "commit_state", "details", "data"]) {
@@ -440,14 +446,14 @@
     ready.catch(() => {});
     return { root, ready, isVisible: () => visible, show() { visible = true; content?.setVisible?.(true); }, hide() { visible = false; content?.setVisible?.(false); }, destroy() { if (disposed) return; disposed = true; mountAbort.abort(); content?.destroy(); } };
   }
-  window.PortalWorkbench.registerPanelPackage({
+  PortalWorkbench.registerPanelPackage({
     type: "projection-content", version: 1, component: "PortalProjectionContent",
     presentation: { title: window.PortalI18n.t("工作台"), icon: "window" }, sizing: { minWidth: 220, minHeight: 180 },
     instances: "single", capabilities: [], behavior: { canHide: false, canCollapse: false, canMove: false, closable: false },
     context: { channels: [] }, persistence: { schemaVersion: 1 },
     create: createContentPanel,
   });
-  window.PortalWorkbench.registerPanelPackage({
+  PortalWorkbench.registerPanelPackage({
     type: "projection-region", version: 2, component: "PortalProjectionRegion",
     presentation: { title: window.PortalI18n.t("功能区"), icon: "window" }, sizing: { minWidth: 220, minHeight: 180 },
     instances: "multiple", capabilities: [], behavior: { canHide: true, canCollapse: true, canMove: typeof Element.prototype.moveBefore === "function", closable: false },
@@ -677,7 +683,7 @@
     editors.push(...regionChats.filter(Boolean));
     const chatIds = editors.filter(item => item.type === "chat").map(item => item.id);
     const selectedChat = chatIds.includes(`chat-${selected}`) ? `chat-${selected}` : chatIds[0];
-    const contentLayout = window.PortalWorkbench.model.stack(regions.map(item => item.id), selected);
+    const contentLayout = PortalWorkbench.model.stack(regions.map(item => item.id), selected);
     const workspaces = new Map(), panelOwners = new Map();
     const sharedContext = pagesMode ? window.PortalWorkbenchContext.create({ workbenchId: `${id}-pages` }) : null;
     let activeRegion = requested === "facade" && chatIds.includes("facade") ? "facade" : selected;
@@ -693,7 +699,7 @@
         workspaceRoot.dataset.projectionPage = group.id;
         workspaceRoot.hidden = group.id !== activeRegion;
         panelRoot.append(workspaceRoot);
-        const workspace = window.PortalWorkbench.create({
+        const workspace = PortalWorkbench.create({
           // Page stores cannot consume an older multi-region split. Stable IDs
           // preserve each page's own workspace across application revisions.
           id: `${id}-pages-${group.id}`, root: workspaceRoot, label: app.title,
@@ -701,21 +707,21 @@
           visible: hostVisible && group.id === activeRegion,
           initialEditors: group.editors.map(editor => editor.type === "projection-region"
             ? { ...editor, required: true, canMove: false, canHide: false, canCollapse: false, locked: true } : editor),
-          defaultLayout: group.editors.length === 1 ? window.PortalWorkbench.model.stack([group.id], group.id)
-            : window.PortalWorkbench.model.split("horizontal", group.editors.map(editor => window.PortalWorkbench.model.stack([editor.id], editor.id)), [2, 1]),
+          defaultLayout: group.editors.length === 1 ? PortalWorkbench.model.stack([group.id], group.id)
+            : PortalWorkbench.model.split("horizontal", group.editors.map(editor => PortalWorkbench.model.stack([editor.id], editor.id)), [2, 1]),
         });
         workspaces.set(group.id, workspace);
         for (const editor of group.editors) panelOwners.set(editor.id, workspace);
       }
       workbench = workspaces.get(activeRegion);
     } else {
-      workbench = window.PortalWorkbench.create({
+      workbench = PortalWorkbench.create({
         id, root: panelRoot, label: app.title, insets: { top: 0, right: 0, bottom: 0, left: 0 },
         initialEditors: editors,
         // An independent Panel uses its host's slot. Keep every region and Chat
         // available as tabs instead of nesting a second rail and split workspace.
-        defaultLayout: options.embedded ? window.PortalWorkbench.model.stack(editors.map(item => item.id), selected)
-          : chatIds.length ? window.PortalWorkbench.model.split("horizontal", [contentLayout, window.PortalWorkbench.model.stack(chatIds, selectedChat)], [2, 1]) : contentLayout,
+        defaultLayout: options.embedded ? PortalWorkbench.model.stack(editors.map(item => item.id), selected)
+          : chatIds.length ? PortalWorkbench.model.split("horizontal", [contentLayout, PortalWorkbench.model.stack(chatIds, selectedChat)], [2, 1]) : contentLayout,
       });
       workspaces.set("workspace", workbench);
       for (const editor of editors) panelOwners.set(editor.id, workbench);
@@ -740,7 +746,7 @@
     };
     page?.attach(workbench, openRegion, pagesMode ? panelId => panelOwners.get(panelId) : null);
     if (facadeError) { const alert = document.createElement("p"); alert.setAttribute("role", "alert"); alert.textContent = `${facadeError.code || "projection.resident_unbound"}：${facadeError.message}`; root.prepend(alert); }
-    if (showRail) rail = window.PortalWorkbench.createActivityRail({ id, root: railRoot, label: app.title, activeView: activeRegion, itemsLabel: window.PortalI18n.t("门面对话"), onItemSelect: () => pagesMode ? openRegion("facade") : workbench.showPanel("facade"), views: regions.map(item => ({ id: item.id, icon: item.icon || "window", label: item.title })), onViewSelect: view => {
+    if (showRail) rail = PortalWorkbench.createActivityRail({ id, root: railRoot, label: app.title, activeView: activeRegion, itemsLabel: window.PortalI18n.t("门面对话"), onItemSelect: () => pagesMode ? openRegion("facade") : workbench.showPanel("facade"), views: regions.map(item => ({ id: item.id, icon: item.icon || "window", label: item.title })), onViewSelect: view => {
       openRegion(typeof view === "string" ? view : view.id);
     } });
     if (editors.some(item => item.id === "facade")) updateFacade(facadeDetail);
@@ -950,4 +956,6 @@
     if (!record.destroyed) frame.contentWindow.postMessage(reply, "*");
   });
   window.PortalProjectionHost = Object.freeze({ open, mount, createPanel: createContentPanel });
+  return window.PortalProjectionHost;
+})();
 })();

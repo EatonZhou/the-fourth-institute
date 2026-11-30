@@ -40,7 +40,7 @@ export const LineageTemplatesApplication = (() => {
         if (context.lineage_id !== getContext().lineage_id) throw new Error(t('目标 Lineage 已切换，请重新施加'));
         const result = await request('ApplyTemplate', { lineage_id: context.lineage_id, template_id: id, target,
           ...(parameters.length ? { parameters: values } : {}), ...(title ? { title } : {}), ...(roles.length ? { resident_settings: settings } : {}),
-          ...(Object.keys(choices).length ? { match_choices: choices } : {}) });
+          });
         if (!result) return;
         toast(window.PortalI18n.message(result.summary || '模板已施加'), 'success');
         return result;
@@ -129,7 +129,7 @@ export const LineageTemplatesApplication = (() => {
         const current = ++serial;
         try {
           const result = await request('GetTemplateApplyPreview', { lineage_id: context.lineage_id, template_id: id, target,
-            ...(parameters.length ? { parameters: values() } : {}), ...(Object.keys(choices).length ? { match_choices: choices } : {}) });
+            ...(parameters.length ? { parameters: values() } : {}) });
           if (current !== serial || !section.isConnected) return;
           const needsChoice = Object.keys(choices).length === 0 && (result.preview || []).some(entry => entry.ambiguous?.length);
           render(result.preview || []);

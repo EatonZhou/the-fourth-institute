@@ -56,8 +56,9 @@ def _serve_bytes(
             data,
             http_auth._get_request_actor(handler) or "",
         )
-        data = http_static_files._version_static_asset_urls(data)
         from management_portal.web import frontend_manifest
+        data = frontend_manifest.declare_workbench_entry(data, getattr(handler, "path", ""))
+        data = http_static_files._version_static_asset_urls(data)
         from management_portal.web.page_bootstrap import inject_page_bootstrap
         data = inject_page_bootstrap(frontend_manifest.inject(data))
     return http_responses._serve_payload(

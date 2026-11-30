@@ -12,10 +12,13 @@ function documentBytes(file) {
   return execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', [
     'import sys',
     'from management_portal.web.frontend_assets import catalog',
+    'from management_portal.web import frontend_manifest',
     'from management_portal.web.script_groups import expand_document',
     'from management_portal.web.http_static_files import _version_static_asset_urls',
     'from management_portal.web.page_bootstrap import inject_site_name',
-    'sys.stdout.buffer.write(inject_site_name(_version_static_asset_urls(expand_document(catalog().template(sys.argv[1]).read_text()).encode())))',
+    'data = expand_document(catalog().template(sys.argv[1]).read_text()).encode()',
+    'data = frontend_manifest.declare_workbench_entry(data, "/" + sys.argv[1].removesuffix(".html"))',
+    'sys.stdout.buffer.write(inject_site_name(frontend_manifest.inject(_version_static_asset_urls(data))))',
   ].join('\n'), file], {cwd: root});
 }
 
@@ -91,6 +94,71 @@ for (const [name, hasChat, hasSurface] of [
     assert.deepEqual(errors, []);
   });
 }
+
+test('Workbench directory keeps its filter when a classic host meets the native Studio', async ({page}) => {
+  const errors = [], requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => requests.push(new URL(request.url())));
+  await page.goto(origin + '/workbenches');
+  const search = page.locator('[data-workbench-query]');
+  await search.fill('sample project');
+  const modules = ['portal_projections', 'projection_host', 'portal_workbench_catalog', 'development_workspace', 'workbench_studio'];
+  for (const name of modules) {
+    assert(requests.some(url => url.pathname === '/static/' + name + '.mjs' && url.searchParams.has('portal_v')), name);
+    assert(!requests.some(url => url.pathname === '/static/' + name + '.js'), name);
+  }
+  const directoryReads = () => requests.filter(url => url.pathname === '/api/workbenches' && !url.search).length;
+  const count = directoryReads();
+  for (const name of modules) await page.addScriptTag({url: origin + '/static/' + name + '.js'});
+  assert.equal(await search.inputValue(), 'sample project');
+  assert.equal(directoryReads(), count);
+  assert.deepEqual(errors, []);
+});
+
+test('concurrent native and synchronous projection host entries share the panel registry', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(origin + '/settings');
+  await page.waitForFunction(() => window.PortalNav);
+  assert.equal(await page.evaluate(() => Boolean(window.PortalProjections)), false);
+  assert.equal(await page.evaluate(() => Boolean(window.PortalProjectionHost)), false);
+  await page.evaluate(() => Promise.all([import('/static/portal_workbench.mjs'), import('/static/portal_projections.mjs')]));
+  const sameHost = await page.evaluate(async () => {
+    const classic = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.onload = resolve;
+      script.onerror = reject;
+      script.src = '/static/projection_host.js';
+      document.head.append(script);
+    });
+    const [first, second, registry] = await Promise.all([
+      import('/static/projection_host.mjs'), import('/static/projection_host.mjs'),
+      import('/static/portal_projections.mjs'), classic
+    ]);
+    return first.default === second.default && first.default === window.PortalProjectionHost
+      && registry.default === window.PortalProjections;
+  });
+  assert(sameHost);
+  assert.deepEqual(await page.evaluate(() => window.PortalWorkbench.registeredPanelPackages()
+    .map(pkg => pkg.type).filter(type => ['projection-content', 'projection-region'].includes(type)).sort()),
+    ['projection-content', 'projection-region']);
+  assert.deepEqual(errors, []);
+});
+
+test('Paper initializes its declared workbench once and leaves projection panels unloaded', async ({page}) => {
+  const initialized = [], loaded = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    loaded.push(path);
+    if (path === '/api/workbenches/initialize') initialized.push(request.postDataJSON().name);
+  });
+  await page.goto(origin + '/paper');
+  await page.waitForFunction(() => window.PortalProjections);
+  await page.evaluate(() => Promise.all([import('/static/portal_projections.mjs'), import('/static/portal_projections.mjs')]));
+  assert.deepEqual(initialized, ['paper']);
+  assert.equal(loaded.filter(path => path === '/static/portal_projections.mjs').length, 1);
+  assert(!loaded.includes('/static/projection_host.mjs'));
+});
 
 test('settings lazily loads the same factories once for simultaneous callers', async ({page}) => {
   const requests = [];

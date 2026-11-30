@@ -78,7 +78,7 @@ test('Test initialization can retry after a broken template, shares concurrent o
     capabilities: {runners: []}, tau_residents: [], access: {can_operate: true},
   })});
   for (const name of ['test_page_core', 'test_page_overview', 'test_page_catalog', 'test_page_case', 'test_page_run', 'test_page_plan', 'test_page_tau']) {
-    evaluate(window, `management_portal/test_framework/page/${name}.js`);
+    evaluate(window, `management_portal/features/test_framework/page/${name}.js`);
   }
   const ownerSource = fs.readFileSync(path.join(code, 'management_portal/features/test_framework/page/test_page.js'), 'utf8');
   const mountView = window.eval('(' + ownerSource.replace(/^export /, '') + ')');

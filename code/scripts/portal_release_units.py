@@ -344,7 +344,7 @@ def release_units(root: Path) -> tuple[tuple[str, ...], ...]:
             'portal_detail_surface.mjs', 'portal_resident_avatar.mjs', 'portal_user_avatar.mjs',
             'portal_code_editor.mjs', 'portal_resident_discovery_service.mjs',
         )),
-        ('management_portal/web/templates/workbenches.html', 'management_portal/static/development_workspace.js',
+        ('management_portal/web/templates/workbenches.html',
          *native_frontend_unit(root, 'workbenches_entry.mjs')),
         ('management_portal/web/templates/portal_management.html', *native_frontend_unit(root, 'portal_management.mjs')),
         ('management_portal/web/templates/settings.html', *native_frontend_unit(root, 'settings.mjs')),

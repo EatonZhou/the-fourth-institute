@@ -1,9 +1,7 @@
-/* Workbench directory (decision_f67ae5e70793), laid out like the Project list:
-   a heading with the directory's figures, search and filters, then the
-   workbenches grouped by Project as cards. Presentation and local filtering
-   only; workbench_studio.js reads the directory and the bound teams. */
-(function () {
+// Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
   'use strict';
+  if (window.PortalWorkbenchCatalog) return window.PortalWorkbenchCatalog;
 
   const mounted = new WeakMap();
   const createUrl = '/workbenches?panel=studio';
@@ -453,4 +451,5 @@
   }
 
   window.PortalWorkbenchCatalog = Object.freeze({ mount, mainLineage, boundLineages });
+  return window.PortalWorkbenchCatalog;
 })();

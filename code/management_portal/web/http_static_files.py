@@ -115,13 +115,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
 
         lazy = set(frontend_manifest.manifest()["modules"].values()) if any(path in assets for path in ("/static/portal_nav.js", "/static/portal_shell.mjs", "/static/workbenches_entry.mjs")) else set()
         pending = set(roots | lazy)
-        installed_native = False
-
-        def read_native_views() -> None:
-            nonlocal installed_native
-            if installed_native:
-                return
-            installed_native = True
+        if any(b"data-portal-native-views" in tag[0] for tag in _SCRIPT_TAG_RE.finditer(document)):
             from management_common.feature_contributions import contributions
 
             for _, view in contributions("web.native_view"):
@@ -129,15 +123,10 @@ def _version_static_asset_urls(data: bytes) -> bytes:
                 pending.add(view["module"])
                 native_assets.update(view.get("asset_paths", {}))
 
-        if "/static/development_workspace.js" in assets:
-            read_native_views()
-
         def walk(path: str, found: set[str]) -> None:
             if path in found or (entry := asset(path)) is None:
                 return
             found.add(path)
-            if path == "/static/development_workspace.js":
-                read_native_views()
             pending.update(target.decode() for target in _DYNAMIC_MODULE_RE.findall(entry[0]))
             if path in _MODULE_LOADERS:
                 loader_modules = {target.decode() for target in _LAZY_MODULE_RE.findall(entry[0])}
@@ -353,12 +342,18 @@ def _serve_static_file(
 
 _PUBLIC_STATIC_PREFIXES = ("/static/assets/", "/static/vendor/", "/static/translations/")
 
+_PUBLIC_PROJECTION_UNITS = (
+    "portal_projections", "projection_host", "workbench_studio",
+    "development_workspace", "portal_workbench_catalog",
+)
+
 _APPLICATION_JS = {
     "portal_projections.js", "projection_host.js", "projection_sdk.js",
     "workbench_studio.js",
 }
 
 _PUBLIC_STATIC_PATHS = (
+    *(f"/static/{name}.{ext}" for name in _PUBLIC_PROJECTION_UNITS for ext in ("mjs", "js")),
     '/static/portal_translation_manifest.js',
     '/static/portal_translation_loader.js',
     '/static/hatg_mailbox_panel.js',
@@ -573,7 +568,6 @@ _PUBLIC_STATIC_PATHS = (
     '/static/portal_preview_contract.js',
     '/static/portal_preview_renderers.js',
     '/static/portal_preview_runtime.js',
-    '/static/portal_projections.js',
     '/static/portal_refresh_coordinator.js',
     '/static/portal_resident_discovery_service.js',
     '/static/portal_resource_chips.js',
@@ -592,18 +586,14 @@ _PUBLIC_STATIC_PATHS = (
     '/static/portal_workbench.css',
     *script_groups.scripts("portal-workbench"),
     *script_groups.scripts("portal-workspace-surface"),
-    '/static/projection_host.js',
     '/static/projection_sdk.js',
     '/static/resident_projection.js',
     '/static/resident_protocol.js',
     '/static/settings.css',
     '/static/settings.js',
     '/static/portal_tool_settings.js',
-    '/static/development_workspace.js',
     '/static/workbench_studio.css',
-    '/static/workbench_studio.js',
     '/static/portal_workbench_catalog.css',
-    '/static/portal_workbench_catalog.js',
     # Reviewed shared host dependency. The rest of this registry stays protected.
     "/static/projection_libraries/portal-graph/1.0.0/geometry.js",
 )
