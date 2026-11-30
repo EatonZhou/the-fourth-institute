@@ -5,6 +5,9 @@ database write, including the schema-wide advisory lock shared with the
 other Portal instance; every query, get and change routing waited for it.
 The write now runs outside the lock; changes made meanwhile are written by
 the next persist, and a failed write puts back what it did not persist.
+
+
+:module: resource.service
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from contextlib import contextmanager
 import pytest
 
 from management_portal import resource_index_backend as backend
-from tests.cases.test_resource_index_backend import _record
+from tests.cases.resource_index_backend_test_support import _record
 
 FIRST = "skill_0123456789ab"
 SECOND = "skill_fedcba987654"

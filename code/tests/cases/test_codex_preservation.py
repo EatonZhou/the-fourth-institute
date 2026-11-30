@@ -8,7 +8,7 @@ import pytest
 from management_portal.execution import context_preservation as owner
 from management_portal.execution.agent_data_store import AgentDataStore, stable_segment_id, utc_now
 from management_portal.execution.agent_operations import put_operation
-from tests.cases.test_preservation_port import source
+from tests.cases.preservation_port_test_support import source
 
 
 def legacy_receipt(store, agent, binding, refs, *, native):

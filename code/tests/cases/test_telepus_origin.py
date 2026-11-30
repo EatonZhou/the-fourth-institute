@@ -1,4 +1,7 @@
-"""Trusted channel provenance changes presentation, never the authenticated sender."""
+"""Trusted channel provenance changes presentation, never the authenticated sender.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
@@ -7,9 +10,9 @@ from management_common.principal import message_origin, validate_message_origin
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.society_service import resident_input_queue_domain, resident_message_contract, resident_prompt_domain
 from management_portal.telepus.portal_client import PortalClient
-from tests.cases.test_resident_conversation_boundaries import repository  # noqa: F401
+from tests.cases.resident_conversation_boundaries_test_support import repository  # noqa: F401
 from tests.cases.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
-from tests.cases.test_family_facade import facade, _register_test_member, MEMBER  # noqa: F401
+from tests.cases.family_facade_test_support import facade, _register_test_member, MEMBER  # noqa: F401
 
 RESIDENT = 'resident_111111111111'
 

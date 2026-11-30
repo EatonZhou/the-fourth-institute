@@ -10,9 +10,9 @@ import psycopg
 from management_common.postgres_database import _portal_row_factory
 from management_portal.society_service.resident_fork_modes import selection
 from tests.cases.postgres_test_database import _binary, _postgres_environment
-from tests.cases.test_distribution_application_flows import distribution_target_dsn
+from tests.cases.distribution_application_flows_test_support import distribution_target_dsn
 
-SEED = Path(__file__).resolve().parents[3] / "instance/example_instance/seed/database/distribution.sql"
+from tests.cases.fixtures.distribution_contract import seed as contract_seed
 
 
 def restore(dsn, path):
@@ -21,8 +21,8 @@ def restore(dsn, path):
     assert result.returncode == 0, result.stderr[-1800:]
 
 
-def test_complete_seed_has_canonical_fork_records(distribution_target_dsn):
-    restore(distribution_target_dsn, SEED)
+def test_complete_seed_has_canonical_fork_records(distribution_target_dsn, tmp_path):
+    restore(distribution_target_dsn, contract_seed(tmp_path / 'contract') / 'database/distribution.sql')
     with psycopg.connect(distribution_target_dsn, row_factory=_portal_row_factory) as connection:
         connection.execute("SET search_path TO lineage")
         rows = connection.execute("SELECT fork_mode,recent_rounds FROM resident_derivations").fetchall()

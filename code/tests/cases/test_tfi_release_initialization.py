@@ -81,7 +81,8 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
     from management_common.portal_database import portal_database_url, _database_schema
     from scripts.tfi_release_initialization import initialize_directory_dependencies
 
-    configure_runtime(database_namespace=os.environ['PORTAL_DATABASE_NAMESPACE'] + '_fresh_' + uuid.uuid4().hex[:8])
+    from management_common.runtime_configuration import configuration
+    configure_runtime(database_namespace=configuration().database_namespace + '_fresh_' + uuid.uuid4().hex[:8])
     schema = _database_schema("directory_lifecycle")
     with psycopg.connect(portal_database_url(), autocommit=True) as connection:
         assert connection.execute("SELECT to_regnamespace(%s)", (schema,)).fetchone()[0] is None

@@ -12,7 +12,7 @@ from management_portal.resources.directory_registrations import is_deleted, PROJ
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.workbench_projections import project_deletion
 from management_portal.workbench_projections.store import ProjectionError, Store
-from tests.cases.test_project_workbench_deletion import APP, setup_project
+from tests.cases.project_workbench_deletion_test_support import APP, setup_project
 
 MOVED = 'workbench_bbbbbbbbbbbb'
 

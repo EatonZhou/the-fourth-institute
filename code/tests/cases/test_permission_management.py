@@ -5,7 +5,13 @@ scheme; whether a caller may write or change entries on a resource or look at
 another principal is the answer the scheme gives for the instruction called:
 Create/Update/DeletePermissionEntry on the entry's resource, the principal_id
 requirement of GetEffectivePermissions and its siblings.
+
+
+:module: platform.core
 """
+from tests.cases.permission_management_test_support import (
+    attempt,
+)
 import pytest
 
 from management_portal import permission_system
@@ -66,10 +72,6 @@ def test_entries_name_a_nodes_and_ask_the_instruction_on_their_resource(world):
     assert call("DeletePermissionEntry", "alice", entry_ids=[entry_id])["deleted"] == [entry_id]
 
 
-def attempt(name, actor, arguments):
-    """A call as it arrives: the entry check on the arguments, then the handler."""
-    permission_system.authorize_instruction(instruction_catalog()[name], arguments, InstructionContext(caller=actor, entry="web"))
-    return permission_system.manage(name, arguments, actor=actor)
 
 
 def administrators_entry(world):

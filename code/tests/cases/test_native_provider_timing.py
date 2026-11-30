@@ -241,7 +241,7 @@ def test_installed_providers_stream_without_timing_proxy(native_upstream, tmp_pa
     from dataclasses import replace
     from management_portal.execution.agent_data_store import AgentDataStore
     from management_portal.execution.agent_data_projection import AgentDataProjector
-    from tests.cases.test_agent_data_projection import _turn_request, _runtime_session, _invocation
+    from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
     store = AgentDataStore()
     request = replace(_turn_request('resident_123456789abc'), provider=provider)
     session = _runtime_session(request, 'timing-test')

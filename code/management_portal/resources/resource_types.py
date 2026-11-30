@@ -48,27 +48,24 @@ class ResourceTypeStateStore:
         self._ready = False
         self._lock = threading.Lock()
 
-    def _prepare(self):
+    def install(self):
         if self._ready:
             return
         with self._lock:
             if self._ready:
                 return
-            with self.database.connect() as connection:
+            with self.database.install_schema() as connection:
                 connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))')
                 connection.execute('''CREATE TABLE IF NOT EXISTS state (
                     type TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL, version INTEGER NOT NULL,
                     updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL)''')
-                connection.commit()
             self._ready = True
 
     def rows(self) -> dict[str, dict[str, Any]]:
-        self._prepare()
         with self.database.connect() as connection:
             return {row['type']: dict(row) for row in connection.execute('SELECT * FROM state').fetchall()}
 
     def update(self, kind: str, enabled: bool, expected_version: int | None, actor: str) -> dict:
-        self._prepare()
         with self.database.connect() as connection:
             connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s, 0))', (kind,))
             row = connection.execute('SELECT version FROM state WHERE type = %s', (kind,)).fetchone()

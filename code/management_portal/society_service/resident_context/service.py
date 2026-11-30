@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from management_common.backoff import delay_at
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .embedder import (
     EMBEDDING_RUNTIME_LOCK, ResidentEmbedder, resident_embeddings_available,
@@ -190,7 +190,7 @@ class ResidentContext:
     @staticmethod
     def _prepared_fingerprint(job: dict[str, Any]) -> str:
         try:
-            evidence = json_value(job.get("evidence_json") or "{}")
+            evidence = located_record(job.get("evidence_json") or {})
         except ValueError:
             return ""
         return str((evidence.get("source") or {}).get("message_fingerprint") or "")

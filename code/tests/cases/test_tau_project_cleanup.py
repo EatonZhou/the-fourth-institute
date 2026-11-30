@@ -1,4 +1,7 @@
-"""TAU Project identity exceptions use the Project lifecycle owner."""
+"""TAU Project identity exceptions use the Project lifecycle owner.
+
+:module: workflow.project
+"""
 import json
 
 import pytest
@@ -7,7 +10,7 @@ from management_common.resource_lifecycle import LifecycleStore
 from management_portal import isa_client
 from management_portal.hatg.contracts import InstructionError
 from management_portal.test_framework import tau_fixtures
-from tests.cases.test_tau_fixture_cleanup import allocate
+from tests.cases.tau_fixture_cleanup_test_support import allocate
 
 
 @pytest.mark.parametrize('project_id', ['TAU-run-home', '验收项目', 'project-named', 'project_123456789abc'])
@@ -191,7 +194,7 @@ def test_named_project_cleanup_reaches_real_owner(tmp_path, monkeypatch):
     :module: operations.test-framework
     :design: decision_c953eab654cd
     """
-    from tests.cases.test_project_deletion import _configure_project
+    from tests.cases.project_deletion_test_support import _configure_project
     from management_common.directory_cleanup_store import get_directory_cleanup_store
     from management_portal import project_registry
     from management_portal.resources.project_deletion_effects import registration_release_complete

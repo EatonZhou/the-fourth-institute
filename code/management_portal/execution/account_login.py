@@ -44,24 +44,19 @@ def _public(row):
 class LoginSessionStore:
     def __init__(self, database=None):
         self.database = database or portal_database(schema="execution_accounts")
-        self._ready = False
-        self._lock = threading.Lock()
+
+    def install(self):
+        with self.database.install_schema() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS login_sessions (
+                account_id TEXT PRIMARY KEY, state TEXT NOT NULL,
+                verification_code TEXT NOT NULL DEFAULT '', verification_url TEXT NOT NULL DEFAULT '',
+                error TEXT NOT NULL DEFAULT '', started_at TIMESTAMPTZ NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS login_states (
+                account_id TEXT PRIMARY KEY, state TEXT NOT NULL, observed_at TIMESTAMPTZ NOT NULL)""")
 
     @contextmanager
     def connection(self):
-        if not self._ready:
-            with self._lock:
-                if not self._ready:
-                    with self.database.connect() as c:
-                        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':login', 0))")
-                        c.execute("""CREATE TABLE IF NOT EXISTS login_sessions (
-                            account_id TEXT PRIMARY KEY, state TEXT NOT NULL,
-                            verification_code TEXT NOT NULL DEFAULT '', verification_url TEXT NOT NULL DEFAULT '',
-                            error TEXT NOT NULL DEFAULT '', started_at TIMESTAMPTZ NOT NULL,
-                            expires_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)""")
-                        c.execute("""CREATE TABLE IF NOT EXISTS login_states (
-                            account_id TEXT PRIMARY KEY, state TEXT NOT NULL, observed_at TIMESTAMPTZ NOT NULL)""")
-                    self._ready = True
         with self.database.connect() as c:
             yield c
 

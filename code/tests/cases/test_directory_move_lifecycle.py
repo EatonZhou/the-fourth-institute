@@ -11,8 +11,8 @@ import pytest
 from management_common.directory_move_store import DirectoryMoveStore
 from management_portal.directory_move_owner import relocate_nested, repair_git_worktrees
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace, WID
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace, WID
 
 
 def test_move_commits_nested_locations_and_old_cleanup_together(workspace):

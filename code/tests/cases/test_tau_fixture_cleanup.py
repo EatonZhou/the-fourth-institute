@@ -1,3 +1,9 @@
+"""
+:module: platform.core
+"""
+from tests.cases.tau_fixture_cleanup_test_support import (
+    allocate,
+)
 import json
 from types import SimpleNamespace
 
@@ -5,17 +11,9 @@ import pytest
 from management_portal import wall_backend as wall
 from management_portal.test_framework import tau_fixtures
 from management_portal.test_framework.runner_adapters import TauAdapter
-from tests.cases.test_wall import wall_project  # noqa: F401
+from tests.cases.wall_test_support import wall_project  # noqa: F401
 
 
-def allocate(root, *ids):
-    """Test owners record actual allocations, not just a handwritten manifest."""
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, record_allocation
-    scope = LifecycleStore().open(str(root.resolve()), actor='test-actor', run_id='fixture-test', case_id='cleanup')
-    with lifecycle_scope(scope, actor='test-actor'):
-        for rid in ids:
-            record_allocation(rid)
-    return scope
 
 
 def test_workspace_cleanup_uses_unconditional_domain_deletion(monkeypatch):

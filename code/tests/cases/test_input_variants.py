@@ -1,4 +1,13 @@
-"""Direct, isolated protocol tests. No Provider, model, service or database."""
+"""Direct, isolated protocol tests. No Provider, model, service or database.
+
+:module: platform.core
+"""
+from tests.cases.input_variants_test_support import (
+    context,
+    invocation,
+    request,
+    session,
+)
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -7,41 +16,20 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from management_portal.execution.backend_contracts import BackendContext, BackendInvocation, BackendResult
+from management_portal.execution.backend_contracts import BackendContext, BackendResult
 from management_portal.execution.backend_services import AgentSessionService
 from management_portal.execution.chat_completion_service import ChatCompletionService
 from management_portal.execution.contracts import ExecutionRequest, ExecutionRecoveryDeferred, SessionOptions
 from management_portal.execution.input_variants import input_variant_result, select_input_variant, validate_input_variants
 from management_portal.execution.runtime import ExecutionRuntime, RuntimeContext
-from management_portal.execution.session_manager import RuntimeSession
 
 
-def request(provider="kimi", **kwargs):
-    values = dict(actor="sample_admin", prompt="FULL CONTENT", service_type="agent_session",
-                  provider=provider, operation="turn", cwd="/task",
-                  runtime_options={"tools": ["Read"], "permission_mode": "yolo"},
-                  metadata={"input_variants": {
-                      "version": 1, "path_prompt": "Read /authorized/paper.txt",
-                      "materials": [{"identity": "workspace_test/file/paper.txt",
-                                     "sha256": "a" * 64, "path": "/authorized/paper.txt"}],
-                  }})
-    values.update(kwargs)
-    return ExecutionRequest.new(**values)
 
 
-def session():
-    return RuntimeSession("stateless", "", "", True)
 
 
-def invocation(req=None, recovery=None):
-    req = req or request()
-    return BackendInvocation(req, session(), "PREFIX\n" + req.prompt + "\nSUFFIX",
-                             "SYSTEM", True, True, recovery_checkpoint=recovery or {})
 
 
-def context(save=None):
-    return BackendContext(emit_event=Mock(), cancellation_requested=lambda: False,
-                          set_interrupt_target=Mock(), input_variant_observer=save)
 
 
 class NoHarness:

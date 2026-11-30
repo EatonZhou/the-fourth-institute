@@ -15,16 +15,9 @@ from . import service_invocation_storage as storage
 class ServiceInvocationStore:
     def __init__(self, database=None):
         self.database = database if database is not None else portal_database(schema="service_invocations")
-        self._initialize()
 
-    def _initialize(self):
-        with self.database.connect() as connection:
-            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))")
-            if connection.execute(
-                "SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() "
-                "AND table_type='BASE TABLE' LIMIT 1"
-            ).fetchone():
-                return
+    def install(self):
+        with self.database.install_schema() as connection:
             connection.executescript(storage.DDL)
             connection.execute("CREATE TABLE IF NOT EXISTS service_search_heads (actor TEXT, surface TEXT, search_id TEXT, generation BIGINT, deleted BOOLEAN DEFAULT FALSE, PRIMARY KEY(actor,surface,search_id))")
             connection.execute("CREATE TABLE IF NOT EXISTS service_run_fences (actor TEXT, surface TEXT, search_id TEXT, generation BIGINT, reason TEXT, PRIMARY KEY(actor,surface,search_id,generation))")
@@ -268,7 +261,7 @@ _STORE_LOCK = threading.Lock()
 
 
 def get_store():
-    """One initialized store per database/schema in each service process."""
+    """One store per database/schema in each service process."""
     database = portal_database(schema="service_invocations")
     with _STORE_LOCK:
         if database.identity not in _STORES:

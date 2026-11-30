@@ -37,7 +37,7 @@ def _has_occurrence(connection: Any, message_id: str) -> bool:
         return False
     return connection.execute(f"""
         SELECT 1 FROM "{schema}".segments WHERE {CHAT_PREDICATE}
-        AND metadata_json::jsonb #>> '{{message,message_id}}'=%s LIMIT 1
+        AND metadata_json #>> '{{message,message_id}}'=%s LIMIT 1
     """, (message_id,)).fetchone() is not None
 
 
@@ -79,9 +79,9 @@ def prepare(
         if approval is not None and len(approval.route) > 1 and context_policy == "fresh":
             raise ValueError("门面问题回答需要原会话上下文")
         connection.execute("""
-            INSERT INTO resident_prepared_inputs(message_id, resident_id, issuer, intent_json, approval_json, status)
-            VALUES (%s, %s, %s, %s, %s, 'prepared')
-        """, (intent.message_id, intent.resident_id, intent.issuer, intent.canonical, approval.stored() if approval else ""))
+            INSERT INTO resident_prepared_inputs(message_id, resident_id, issuer, intent_json, intent_identity, approval_json, status)
+            VALUES (%s, %s, %s, %s, %s, %s, 'prepared')
+        """, (intent.message_id, intent.resident_id, intent.issuer, intent.canonical, intent.canonical, approval.stored() if approval else "null"))
     return _receipt(intent.resident_id, intent.message_id, "prepared", approval)
 
 

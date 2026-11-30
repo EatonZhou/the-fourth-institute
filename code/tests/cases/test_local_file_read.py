@@ -1,17 +1,20 @@
 """Run directly: python -m unittest tests.cases.test_local_file_read -v.
 
 No database, account, native service, or model call is needed.
+
+
+:module: platform.core
 """
+from tests.cases.local_file_read_test_support import (
+    invocation,
+)
 from copy import deepcopy
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from management_portal.execution.backend_contracts import BackendInvocation
-from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.local_file_read import assess_local_file_read
 from management_portal.execution.provider_catalog import AgentProvider, AGENT_PROVIDERS
-from management_portal.execution.session_manager import RuntimeSession
 from management_portal.execution.codex_backend import CodexBackend
 from management_portal.execution.kimi_backend import KimiBackend
 from management_portal.execution.claude_backend import ClaudeBackend
@@ -20,18 +23,6 @@ from management_portal.execution.native_options import KimiOptions
 from management_portal.execution.harness_capabilities import NATIVE_TOOL_EVENTS
 
 
-def invocation(provider="codex", options=None, **request_fields):
-    request = ExecutionRequest(
-        execution_id="execution-file-capability-test", actor="test-only",
-        prompt="test", service_type="agent_session", provider=provider,
-        operation="turn", runtime_options=options or {},
-    )
-    request = replace(request, **request_fields)
-    session = RuntimeSession(
-        mode="stateless", binding_id="", backend_session_id="",
-        is_new_backend_session=True,
-    )
-    return BackendInvocation(request, session, "test", "", False, True)
 
 
 class LocalFileReadTests(unittest.TestCase):

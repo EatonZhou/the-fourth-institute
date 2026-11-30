@@ -1,8 +1,11 @@
+"""
+:module: workflow.paper
+"""
 import urllib.error
 import pytest
-from tests.cases.test_paper_translation_service import owner,ask
+from tests.cases.paper_translation_service_test_support import owner,ask
 from management_portal.paper_translation_service import ReaderTranslationService
-from tests.cases.test_paper_translation_auto_chain import failure
+from tests.cases.paper_translation_auto_chain_test_support import failure
 
 @pytest.mark.parametrize('status',[402,429])
 def test_google_known_rejection_uses_deepseek(owner,status):
@@ -25,7 +28,7 @@ def test_google_connection_refused_falls_back(owner):
     assert ask(owner)['provider']=='deepseek'
 
 def test_all_stages_rejected_explains_each_in_chinese(owner):
-    from tests.cases.test_paper_translation_auto_chain import setup
+    from tests.cases.paper_translation_auto_chain_test_support import setup
     setup(owner, failure('http_error',429))
     owner.google.fail=urllib.error.HTTPError('https://example.invalid',429,'rejected',{},None)
     owner.execution.status=lambda *a,**kw:failure('http_error',429)

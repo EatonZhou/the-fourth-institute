@@ -131,10 +131,12 @@ def test_upload_use_and_object_delete(tmp_path):
     assert not (tmp_path / 'used').exists()
 
 
-@pytest.mark.parametrize('enlisted', [False, True])
 @pytest.mark.parametrize('release', ['expiry', 'owner', 'capacity'])
-def test_source_column_upgrade_preserves_rows_and_unifies_cleanup(tmp_path, enlisted, release):
+@pytest.mark.empty_execution_registrations
+def test_explicit_retention_install_preserves_rows_and_cleanup(tmp_path, release):
     from management_common.directory_retention import RetentionStore
+    from management_common.directory_cleanup_store import install_directory_storage
+    install_directory_storage()
     store = RetentionStore()
     now = datetime.now(timezone.utc)
     category = {'expiry': 'unused_upload', 'owner': 'object_data', 'capacity': 'cache'}[release]
@@ -145,16 +147,7 @@ def test_source_column_upgrade_preserves_rows_and_unifies_cleanup(tmp_path, enli
                       cache_group='sample', created_at=now-timedelta(days=8))
     with store.database.transaction() as connection:
         before = connection.execute(f'SELECT * FROM {store.table} ORDER BY location').fetchall()
-        # Restore the preceding schema with both historical values. Source
-        # classification is upgrade input only, never an API option.
-        connection.execute(f'''ALTER TABLE {store.table} ADD COLUMN origin TEXT NOT NULL
-            DEFAULT 'created' CHECK(origin IN ('created','adopted'))''')
-        connection.execute(f"UPDATE {store.table} SET origin='adopted' WHERE location=%s", (before[1]['location'],))
-    if enlisted:
-        with store.database.transaction() as connection:
-            store = RetentionStore(connection=connection)
-    else:
-        store = RetentionStore()
+    install_directory_storage()
     with store.database.read() as connection:
         assert connection.execute(f'SELECT * FROM {store.table} ORDER BY location').fetchall() == before
     for path in paths:
@@ -172,76 +165,10 @@ def test_source_column_upgrade_preserves_rows_and_unifies_cleanup(tmp_path, enli
     assert all(not path.exists() for path in paths)
 
 
-def test_retention_schema_upgrade_rolls_back_and_warm_open_has_no_ddl_lock(monkeypatch):
-    from management_common.directory_retention import RetentionStore
-    store = RetentionStore()
-    with store.database.transaction() as connection:
-        connection.execute(f"ALTER TABLE {store.table} ADD COLUMN origin TEXT NOT NULL DEFAULT 'adopted'")
-    with pytest.raises(RuntimeError, match='rollback'):
-        with store.database.transaction() as connection:
-            RetentionStore(connection=connection)
-            assert not store._needs_initialize(connection)
-            raise RuntimeError('rollback')
-    with store.database.read() as connection:
-        assert store._needs_initialize(connection)
-    RetentionStore()
-    monkeypatch.setattr(RetentionStore, '_initialize', lambda *_: pytest.fail('warm open tried schema upgrade'))
-    with store.database.transaction() as connection:
-        RetentionStore(connection=connection)
-        RetentionStore(connection=connection)
-        locks = connection.execute('''SELECT locktype,mode FROM pg_locks WHERE pid=pg_backend_pid()
-            AND relation=to_regclass(%s)''', (store.table,)).fetchall()
-        assert not any(row['mode'] == 'AccessExclusiveLock' for row in locks)
 
 
-def test_concurrent_retention_schema_upgrade():
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
-    from management_common.directory_retention import RetentionStore
-    store = RetentionStore()
-    with store.database.transaction() as connection:
-        connection.execute(f"ALTER TABLE {store.table} ADD COLUMN origin TEXT NOT NULL DEFAULT 'created'")
-    barrier = Barrier(2)
-    def initialize():
-        barrier.wait(timeout=5)
-        return RetentionStore().table
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(initialize) for _ in range(2)]
-        assert [future.result(timeout=10) for future in futures] == [store.table, store.table]
-    with store.database.read() as connection:
-        assert not store._needs_initialize(connection)
 
 
-def test_offline_retention_upgrade_and_import_without_source_classification(tmp_path, directory_owners):
-    from management_common import directory_dependencies
-    from management_common.directory_paths import DirectoryComparison
-    from management_common.directory_retention import RetentionStore
-    from scripts.directory_protocol_retention_migration import migrate, backfill_known_artifacts
-    store = RetentionStore()
-    with store.database.transaction() as connection:
-        connection.execute(f"ALTER TABLE {store.table} ADD COLUMN origin TEXT NOT NULL DEFAULT 'adopted'")
-    now = datetime.now(timezone.utc)
-    paths = [tmp_path / name for name in ['provider', 'archive']]
-    for path in paths:
-        path.write_text('ended task output')
-    def receipt(path):
-        return dict(path=str(path), owner_id='finished-task', created_at=now-timedelta(days=40),
-                    finished_at=now-timedelta(days=35))
-    with store.database.transaction() as connection:
-        migrate(connection)
-        assert not store._needs_initialize(connection)
-        report = backfill_known_artifacts(connection, provider_receipts=[receipt(paths[0])],
-                                         archive_receipts=[receipt(paths[1])])
-        assert report == {'registered': list(map(str, paths)), 'unresolved': []}
-        assert all('origin' not in row for row in connection.execute(f'SELECT * FROM {store.table}').fetchall())
-        directory_dependencies.require_ready(connection)
-        for path in paths:
-            rows = directory_dependencies.overlaps(
-                connection, path, comparison=DirectoryComparison(), kinds=['artifact'])
-            assert [row['owner_id'] for row in rows] == ['finished-task']
-    assert store.sweep(now=now)['queued'] == 2
-    store.queue.run_pending()
-    assert all(not path.exists() for path in paths)
 
 
 def test_cache_capacity_uses_last_access_not_age(tmp_path):
@@ -312,7 +239,7 @@ def test_workbench_current_previous_replaced_deadline_and_shared_protection(tmp_
     from management_portal.workbench_projections import application_build as builder
     from management_portal.workbench_projections.store import Store
     from management_common.directory_retention import RetentionStore
-    from tests.cases.test_projection_application_store import definition
+    from tests.cases.projection_application_store_test_support import definition
     import hashlib
     monkeypatch.setattr(builder, '_artifact_root', lambda: tmp_path / 'builds')
     def build(application, actor):

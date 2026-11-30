@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from management_common.database import DatabaseError
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.portal_database import portal_database
 from management_common.database_time import instant
 
@@ -620,8 +621,6 @@ class HarnessAutoPolicyStateStore:
     def __init__(self) -> None:
         self.database = portal_database(schema="harness_auto_policy")
         self._lock = threading.RLock()
-        self._initialize_lock = threading.Lock()
-        self._initialized = False
         self._last_cleanup_at = 0.0
         self._cache: dict[str, dict[str, Any]] = {}
         self._pending: dict[str, str] = {}
@@ -649,7 +648,7 @@ class HarnessAutoPolicyStateStore:
                 current = self._cache.setdefault(scope, {})
                 return dict(current)
         try:
-            value = json_value(row[0] or "{}")
+            value = located_record(row[0])
         except (TypeError, json.JSONDecodeError):
             value = {}
         value = value if isinstance(value, dict) else {}
@@ -745,27 +744,25 @@ class HarnessAutoPolicyStateStore:
             # for this process and a later turn will enqueue a fresh snapshot.
             return
 
+    def install(self) -> None:
+        with self.database.install_schema() as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS "
+                "harness_auto_policy_state ("
+                "scope TEXT PRIMARY KEY, "
+                "state_json JSONB NOT NULL, "
+                "updated_at TIMESTAMPTZ NOT NULL"
+                ")"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS "
+                "idx_harness_auto_policy_updated_at "
+                "ON harness_auto_policy_state(updated_at)"
+            )
+
     @contextmanager
     def _connect(self) -> Iterator[Any]:
         with self.database.connect() as connection:
-            if not self._initialized:
-                with self._initialize_lock:
-                    if not self._initialized:
-                        connection.execute(
-                            "CREATE TABLE IF NOT EXISTS "
-                            "harness_auto_policy_state ("
-                            "scope TEXT PRIMARY KEY, "
-                            "state_json JSONB NOT NULL, "
-                            "updated_at TIMESTAMPTZ NOT NULL"
-                            ")"
-                        )
-                        connection.execute(
-                            "CREATE INDEX IF NOT EXISTS "
-                            "idx_harness_auto_policy_updated_at "
-                            "ON harness_auto_policy_state(updated_at)"
-                        )
-                        connection.commit()
-                        self._initialized = True
             yield connection
 
 

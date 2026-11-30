@@ -76,7 +76,7 @@ def recover_registration(step):
                 raise ValueError('Registration instruction identity mismatch')
             from management_portal.hatg.store import ExecutionStore
             from .state_store import get_lineage_data_store
-            store = ExecutionStore(get_lineage_data_store().database, create=False)
+            store = ExecutionStore(get_lineage_data_store().database)
             with store.active_execution(instruction_id) as acquired:
                 if not acquired:
                     raise LifecycleStepPending('Registration instruction is still active')

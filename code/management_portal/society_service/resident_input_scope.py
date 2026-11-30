@@ -5,8 +5,11 @@ Message, Input, Queue and Event remain owned by Resident Conversation.
 """
 from __future__ import annotations
 
+import json
+
 import copy
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_portal.portal_access_control import get_portal_access_store
 from .state_store import get_lineage_data_store
 
@@ -21,7 +24,7 @@ def register(*, resident_id: str, message_id: str, actor: str, profile: dict) ->
     def commit(connection):
         row = connection.execute('SELECT actor,descriptor FROM input_scopes WHERE resident_id=%s AND message_id=%s',
                                  (resident_id, message_id)).fetchone()
-        if row and (row["actor"] != actor or json_value(row["descriptor"]) != json_value(descriptor)):
+        if row and (row["actor"] != actor or located_record(row["descriptor"]) != located_record(json.loads(descriptor))):
             raise ValueError("Resident input scope is immutable")
         connection.execute('INSERT INTO input_scopes VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING',
                            (resident_id, message_id, actor, descriptor))
@@ -32,7 +35,7 @@ def get(resident_id: str, message_id: str) -> dict:
     with _database().read() as connection:
         row = connection.execute('SELECT actor,descriptor FROM input_scopes WHERE resident_id=%s AND message_id=%s',
                                  (resident_id, message_id)).fetchone()
-    return {"actor": row["actor"], "profile": json_value(row["descriptor"])} if row else {}
+    return {"actor": row["actor"], "profile": located_record(row["descriptor"])} if row else {}
 
 
 def scoped_message_ids(resident_id: str, message_ids: list[str]) -> set[str]:

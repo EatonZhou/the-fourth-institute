@@ -1,4 +1,7 @@
-"""Account changes preserve the queued input's principal and audit the operator."""
+"""Account changes preserve the queued input's principal and audit the operator.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
@@ -8,7 +11,7 @@ from management_portal.execution.contracts import ExecutionRequest, SessionOptio
 from management_portal.execution.scheduler import Scheduler
 from management_portal.society_service import resident_backend, resident_domain, resident_execution_work
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_session_restart import ExecutionStub, _restart_domain
+from tests.cases.session_restart_test_support import ExecutionStub, _restart_domain
 
 
 class Accounts:

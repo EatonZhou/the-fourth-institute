@@ -10,7 +10,7 @@ import pytest
 from management_portal import http_auth, http_paper, paper_bibtex, tools
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionContext, InstructionError
-from tests.cases.test_resource_portal_routes import _server
+from tests.cases.resource_portal_routes_test_support import _server
 
 ONE = "paper_000000000001"
 TWO = "paper_000000000002"

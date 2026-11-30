@@ -14,9 +14,9 @@ from management_portal.hatg.kernel import Invocation
 from management_portal.society_service import lineage_graph_edits, resident_conversation_stream
 from management_portal.society_service.isa import authorization_arguments, definition, residents
 from management_portal.society_service.lineage_program_effect_execution import _family_note_context
-from tests.cases.test_family_familize import charters, lineage  # noqa: F401
-from tests.cases.test_family_tasks import configured_family  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters, lineage  # noqa: F401
+from tests.cases.family_tasks_test_support import configured_family  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 LINEAGE = "lineage_aaaaaaaaaaaa"
@@ -370,7 +370,7 @@ def test_family_routing_recovers_legacy_receipt_after_dispatch_table_retirement(
     from management_portal.society_service import family_task_receipts
     from management_portal.society_service.state_store import get_lineage_data_store
     from management_portal.society_service import resident_domain
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
 
     record = resident_domain.register_resident(_new_session_payload("Family receipts fixture"), "sample_admin")
     lineage_id = record["lineage_id"]
@@ -388,107 +388,11 @@ def test_family_routing_recovers_legacy_receipt_after_dispatch_table_retirement(
     assert family_task_receipts.route_source(lineage_id, MEMBER, ROUTER_INPUT) is None
 
 
-def test_legacy_family_dispatch_retirement_refuses_unproven_work(future_creation_store, monkeypatch):
-    from management_portal.society_service import family_strategy_state, family_task_dispatch_storage, resident_domain
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
-
-    lineage_id = resident_domain.register_resident(
-        _new_session_payload("Legacy task retirement"), "sample_admin",
-    )["lineage_id"]
-    database = get_lineage_data_store().database
-    with database.transaction() as connection:
-        family_task_dispatch_storage.create_schema(connection)
-        connection.execute("INSERT INTO family_task_dispatches VALUES(%s,%s,'{}')", (lineage_id, ROUTER_INPUT))
-
-    rows = [{"message_id": ROUTER_INPUT, "state": "blocked", "reason": "unaccepted_frozen_intent"}]
-    monkeypatch.setattr(family_strategy_state.family_task_dispatches, "plan_legacy_dispatches", lambda *_: rows)
-    with pytest.raises(ValueError, match="unaccepted_frozen_intent"):
-        family_strategy_state.retire_legacy_dispatches()
-    with database.read() as connection:
-        assert connection.execute("SELECT message_id FROM family_task_dispatches").fetchone()["message_id"] == ROUTER_INPUT
-
-    rows[0] = {"message_id": ROUTER_INPUT, "state": "expired"}
-    family_strategy_state.retire_legacy_dispatches()
-    family_strategy_state.retire_legacy_dispatches()
-    with database.read() as connection:
-        assert connection.execute("SELECT to_regclass('family_task_dispatches') AS table_name").fetchone()["table_name"] is None
-
-
-def test_legacy_family_dispatch_retirement_copies_a_real_accepted_active_input(configured_family, monkeypatch):
-    from management_common.json_columns import json_text
-    from management_portal.society_service import (
-        family_strategy_state, family_task_dispatch_storage, family_task_receipts, resident_input_queue_domain,
-        resident_intake_domain,
-    )
-    from management_portal.society_service.resident_protocol import ResidentDeliveryContext
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from tests.cases.test_resident_delivery_receipts import REAL_DELIVER_RESIDENT_INPUT
-    from tests.cases.test_family_tasks import deliver_resident_message_content
-
-    graph, block = configured_family
-    lineage_id = graph["lineage_id"]
-    facade, router = block["family"]["facade"], block["family"]["router"]
-    repository = resident_conversation_stream.get_repository()
-    root = resident_input_queue_domain.build_message("user", "Original", "sample_admin", message_id=REQUEST)
-    repository.accept_user_message(facade, root)
-    repository.set_input_state(facade, REQUEST, "queued")
-    business_ref = f"family-route/{facade}/message/{REQUEST}"
-    text = "Original router input"
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
-    REAL_DELIVER_RESIDENT_INPUT({
-        "resident_id": router,
-        "message": {"message_id": ROUTER_INPUT, "content_parts": [{"type": "text", "text": text}]},
-    }, facade, delivery_context=ResidentDeliveryContext(business_ref=business_ref))
-    assert repository.message_business_ref(router, ROUTER_INPUT) == business_ref
-    legacy = {"request": {"facade": facade, "target": router, "trigger": "route", "business_ref": business_ref,
-                          "facts": {"message_id": REQUEST}}, "text": text}
-    database = get_lineage_data_store().database
-    with database.transaction() as connection:
-        family_task_dispatch_storage.create_schema(connection)
-        connection.execute("INSERT INTO family_task_dispatches VALUES(%s,%s,%s)",
-                           (lineage_id, ROUTER_INPUT, json_text(legacy)))
-    original_router_message = repository.message(router, ROUTER_INPUT)
-    with database.readonly_snapshot() as connection:
-        assert family_strategy_state.check_legacy_dispatches(connection) == []
-        assert connection.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on"
-        assert connection.execute("SELECT current_schema() AS name").fetchone()["name"] == database.schema
-
-    mismatched = {**legacy, "text": "Input with different immutable content"}
-    with database.transaction() as connection:
-        connection.execute("UPDATE family_task_dispatches SET intent_json=%s WHERE message_id=%s",
-                           (json_text(mismatched), ROUTER_INPUT))
-    with database.readonly_snapshot() as connection:
-        assert family_strategy_state.check_legacy_dispatches(connection) == [{
-            "kind": "legacy_family_dispatch", "lineage_id": lineage_id, "message_id": ROUTER_INPUT,
-            "reason": "invalid_frozen_intent",
-        }]
-
-    with database.transaction() as connection:
-        connection.execute("UPDATE family_task_dispatches SET intent_json=%s WHERE message_id=%s",
-                           (json_text(legacy), ROUTER_INPUT))
-        family_id = connection.execute(
-            "DELETE FROM family_residents WHERE resident_id=%s AND role='facade' RETURNING family_id", (facade,),
-        ).fetchone()["family_id"]
-    with database.readonly_snapshot() as connection:
-        assert family_strategy_state.check_legacy_dispatches(connection) == [{
-            "kind": "legacy_family_dispatch", "lineage_id": lineage_id, "message_id": ROUTER_INPUT,
-            "reason": "missing_live_facade",
-        }]
-    with database.transaction() as connection:
-        connection.execute("INSERT INTO family_residents(family_id,resident_id,role) VALUES(%s,%s,'facade')",
-                           (family_id, facade))
-
-    family_strategy_state.retire_legacy_dispatches()
-    assert family_task_receipts.route_source(lineage_id, router, ROUTER_INPUT) == (facade, REQUEST)
-    assert repository.message(router, ROUTER_INPUT) == original_router_message
-
-
 def test_workflow_binding_installs_with_exact_graph_operations_and_reuses_ids(future_creation_store, monkeypatch):
     from management_portal import isa_client, lineage_workflows
     from management_portal.society_service import resident_domain
     from tests.cases.isa_test_support import ok
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
 
     actor = "sample_admin"
     resident = resident_domain.register_resident(_new_session_payload("Workflow holder"), actor)

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .agent_data_messages import chat_role
 from .agent_data_segments import existing_segment_ids, read_segments
@@ -39,8 +39,8 @@ SHOWN_POSITION = (
 # A projected message's metadata, read from its Segment or its notice.
 POSITION_METADATA = (
     "CASE WHEN position.source_kind='segment' "
-    "THEN (SELECT metadata_json::jsonb FROM segments WHERE segment_id=position.source_id) "
-    "ELSE (SELECT data_json::jsonb->'metadata' FROM agent_operations WHERE operation_id=position.source_id) END"
+    "THEN (SELECT metadata_json FROM segments WHERE segment_id=position.source_id) "
+    "ELSE (SELECT data_json->'metadata' FROM agent_operations WHERE operation_id=position.source_id) END"
 )
 # The row Chat reads build a message from (``ChatReads.messages_from_rows``).
 _POSITION_ROW = (
@@ -59,7 +59,7 @@ CHAT_COUNT_SQL = (
 def chat_payload(segment_id: object, metadata_json: object, content: Any = "") -> dict[str, Any]:
     """The message a Chat Segment carries, with that Segment's identity."""
 
-    metadata = json_value(metadata_json or "{}")
+    metadata = located_record(metadata_json or {})
     return project_message(segment_id, metadata.get("message") or {}, content)
 
 
@@ -162,7 +162,7 @@ def message_contents(connection: Any, identities: Sequence[str]) -> dict[str, An
     remaining = [item for item in identities if item not in real_ids]
     if remaining:
         for row in connection.execute("SELECT operation_id, data_json FROM agent_operations WHERE operation_id=ANY(%s)", (remaining,)).fetchall():
-            contents[str(row["operation_id"])] = json_value(row["data_json"]).get("content", "")
+            contents[str(row["operation_id"])] = located_record(row["data_json"]).get("content", "")
     return contents
 
 
@@ -237,10 +237,10 @@ def group_source_members_for_traces(connection: Any, requests: Sequence[tuple[st
     message_ids = list(dict.fromkeys(message for _, message in requests))
     return list(connection.execute(
             "SELECT source.segment_id,source.metadata_json,member.ordinal AS group_ordinal,member.sequence_id AS trace_sequence_id, "
-            "source.metadata_json::jsonb#>>'{message,message_id}' AS member_id, "
-            "target.metadata_json::jsonb#>>'{message,message_id}' AS group_id "
+            "source.metadata_json#>>'{message,message_id}' AS member_id, "
+            "target.metadata_json#>>'{message,message_id}' AS group_id "
             "FROM (SELECT segment_id,metadata_json FROM segments "
-            f"WHERE {CHAT_PREDICATE} AND metadata_json::jsonb#>>'{{message,message_id}}'=ANY(%s) OFFSET 0) source "
+            f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=ANY(%s) OFFSET 0) source "
             "JOIN LATERAL (SELECT target_segment_id,created_at FROM segment_relations relation "
             "WHERE relation.source_segment_id=source.segment_id AND relation.operation_type='message.group' OFFSET 0) relation ON TRUE "
             "JOIN LATERAL (SELECT metadata_json FROM segments WHERE segment_id=relation.target_segment_id OFFSET 0) target ON TRUE "
@@ -252,8 +252,8 @@ def group_source_members_for_traces(connection: Any, requests: Sequence[tuple[st
             "JOIN segments current USING(segment_id) WHERE member.sequence_id=ANY(%s) "
             "AND EXISTS (SELECT 1 FROM unnest(%s::text[],%s::text[]) requested(sequence_id,message_id) "
             "WHERE requested.sequence_id=member.sequence_id "
-            "AND requested.message_id=source.metadata_json::jsonb#>>'{message,message_id}') "
-            "AND current.metadata_json::jsonb#>>'{message,message_id}'=target.metadata_json::jsonb#>>'{message,message_id}') member ON TRUE "
+            "AND requested.message_id=source.metadata_json#>>'{message,message_id}') "
+            "AND current.metadata_json#>>'{message,message_id}'=target.metadata_json#>>'{message,message_id}') member ON TRUE "
             "ORDER BY relation.created_at,member.ordinal,source.segment_id",
             (message_ids, sequence_ids, [sequence for sequence, _ in requests], [message for _, message in requests]),
         ).fetchall())
@@ -265,12 +265,12 @@ def _before_retraction(connection: Any, rows: Sequence[Any]) -> list[dict[str, A
     rows = [dict(row) for row in rows]
     retracted = [
         str(row["segment_id"]) for row in rows
-        if (json_value(row["metadata_json"] or "{}").get("message") or {}).get("retracted_at")
+        if (located_record(row["metadata_json"] or {}).get("message") or {}).get("retracted_at")
     ]
     if not retracted:
         return rows
     previous = {str(row["target_segment_id"]): row for row in connection.execute(
-        "SELECT relation.target_segment_id, segment.segment_id, segment.metadata_json::jsonb AS metadata_json "
+        "SELECT relation.target_segment_id, segment.segment_id, segment.metadata_json AS metadata_json "
         "FROM segment_relations relation JOIN segments segment ON segment.segment_id=relation.source_segment_id "
         "WHERE relation.relation_type='transformed_from' AND relation.target_segment_id=ANY(%s)",
         (retracted,),
@@ -358,7 +358,7 @@ class ChatReads:
     def messages_from_rows(self, rows: Sequence[Any]) -> list[dict[str, Any]]:
         if not rows:
             return []
-        metadata = {str(row["segment_id"]): json_value(row["metadata_json"]) for row in rows}
+        metadata = {str(row["segment_id"]): located_record(row["metadata_json"]) for row in rows}
         with self.database.read() as connection:
             contents = message_contents(connection, [row["segment_id"] for row in rows])
             contents = _chat_input_contents(connection, metadata, contents)
@@ -375,7 +375,7 @@ class ChatReads:
         contexts = message_contexts(connection, identities, [m.get("message_id", "") for m in messages])
         reply_segments = [m["segment_id"] for m in messages if m.get("role") == "agent" and m.get("execution_id")]
         placement = reply_placements(connection, reply_segments) if reply_segments else {}
-        extras = {str(row["operation_id"]).removeprefix("message_artifact:"): json_value(row["data_json"]) for row in connection.execute(
+        extras = {str(row["operation_id"]).removeprefix("message_artifact:"): located_record(row["data_json"]) for row in connection.execute(
             "SELECT operation_id,data_json FROM agent_operations WHERE operation_id=ANY(%s)",
             (["message_artifact:" + str(identity) for identity in identities],),
         ).fetchall()}
@@ -650,7 +650,7 @@ class ChatReads:
                     JOIN ancestors ON relation.target_segment_id=ancestors.segment_id
                 )
                 SELECT segment.segment_id FROM ancestors JOIN segments segment USING(segment_id)
-                WHERE segment.metadata_json::jsonb#>>'{message,message_id}'=%s
+                WHERE segment.metadata_json#>>'{message,message_id}'=%s
             """, (segment_id, message_id)).fetchall()]
             return [chat_payload(row["segment_id"], canonical_json(row["metadata"]), row["content"])
                     for row in read_segments(connection, ids)]

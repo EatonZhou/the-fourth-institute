@@ -15,7 +15,7 @@ from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.codex_backend import CodexBackend
 from management_portal.execution.contracts import ExecutionRecoveryDeferred, InputMedia
 from management_portal.execution.codex_rollout_history import read_codex_turn_input_recorded
-from tests.cases.test_codex_recovery_budget import _invocation
+from tests.cases.codex_recovery_budget_test_support import _invocation
 
 
 def _event(kind, turn="original"):

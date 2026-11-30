@@ -1,10 +1,11 @@
-"""Workflow bindings survive edits and use the same authoring contract over ISA."""
-import pytest
+"""Workflow bindings survive edits and use the same authoring contract over ISA.
 
+:module: platform.core
+"""
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service.isa import build_kernel
-from tests.cases.test_isa_audit_g4 import make_lineage, registered_members
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR
+from tests.cases.isa_audit_g4_test_support import make_lineage, registered_members
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR
 
 
 def call(name, arguments):
@@ -13,8 +14,7 @@ def call(name, arguments):
     }), InstructionContext(caller=ACTOR, entry="web"))
 
 
-@pytest.mark.parametrize("via_batch", [False, True])
-def test_existing_objects_can_acquire_but_not_replace_binding_keys(primitive_store, via_batch):
+def test_existing_objects_can_acquire_but_not_replace_binding_keys(primitive_store):
     """已有组件和连线可补充绑定键且不能替换原键"""
     lid = make_lineage()["lineage_id"]
     created = call("ApplyLineageChanges", {"lineage_id": lid, "operations": [
@@ -28,12 +28,8 @@ def test_existing_objects_can_acquire_but_not_replace_binding_keys(primitive_sto
     ]}).raise_for_error()["refs"]
 
     def update(kind, identifier, changes):
-        if via_batch:
-            return call("ApplyLineageChanges", {"lineage_id": lid, "operations": [
-                {"op": "update", "kind": kind, "id": identifier, "changes": changes}]})
-        return call("UpdateComponent" if kind == "component" else "UpdateWire", {
-            "lineage_id": lid, "component_id" if kind == "component" else "wire_id": identifier,
-            "changes": changes})
+        return call("ApplyLineageChanges", {"lineage_id": lid, "operations": [
+            {"op": "update", "kind": kind, "id": identifier, "changes": changes}]})
 
     update("component", created["event"], {"client_key": "system:test:manual"}).raise_for_error()
     update("component", created["event"], {"title": "Renamed"}).raise_for_error()

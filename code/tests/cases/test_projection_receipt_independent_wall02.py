@@ -1,3 +1,6 @@
+"""
+:module: workflow.wall
+"""
 from __future__ import annotations
 
 import copy
@@ -8,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from management_portal.society_service import changes, invariant_locks, lineage_state
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_hatg_projection_receipts import execution_record, projection_fixture, submit  # noqa: F401
+from tests.cases.hatg_projection_receipts_test_support import execution_record, projection_fixture, submit  # noqa: F401
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401 - fixture
 
 

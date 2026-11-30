@@ -1,11 +1,14 @@
-"""Directory continuation through real Repo/Article owners and their HTTP adapters."""
+"""Directory continuation through real Repo/Article owners and their HTTP adapters.
+
+:module: platform.core
+"""
 from urllib.parse import urlencode, urlparse
 
 import pytest
 
 from management_portal import article_files, article_registration, http_articles, http_repo, repo_workspace_files
 from knowledge_board_lan import knowledge_details
-from tests.cases.test_repo_workspace_backend import _git, _repo
+from tests.cases.repo_workspace_backend_test_support import _git, _repo
 
 
 def collect(read, **kwargs):

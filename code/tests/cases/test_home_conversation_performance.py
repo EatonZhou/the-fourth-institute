@@ -1,6 +1,9 @@
 """Bound Home index assembly; all identities and receipts use isolated PostgreSQL.
 
 :importance: P1
+
+
+:module: platform.core
 """
 from __future__ import annotations
 
@@ -17,8 +20,8 @@ from tests.cases.society_service_test_support import (
     _install_isolated_portal_access,
     publish_registered_lineage_members,
 )
-from tests.cases.test_agent_conversation_index_backend import _lineage_definition
-from tests.cases.test_agent_data_store import _chat
+from tests.cases.agent_conversation_index_backend_test_support import _lineage_definition
+from tests.cases.agent_data_store_test_support import _chat
 
 
 @pytest.mark.parametrize("count", [4, 50])

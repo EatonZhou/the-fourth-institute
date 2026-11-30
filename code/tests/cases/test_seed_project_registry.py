@@ -1,4 +1,7 @@
-"""Desktop case selection preserves the project roots used by permission facts."""
+"""Desktop case selection preserves the project roots used by permission facts.
+
+:module: workflow.project
+"""
 import json
 from pathlib import Path
 
@@ -7,24 +10,23 @@ import pytest
 from scripts import tfi_seed_selection as selection
 
 
-SEED = (Path(__file__).resolve().parents[3] / 'instance/example_instance/seed').resolve()
+@pytest.fixture(autouse=True)
+def generated_seed():
+    from tests.cases.fixtures.published_seed import published_seed
+    global SEED
+    with published_seed(Path(__file__).resolve().parents[3]) as SEED:
+        yield
 
 
 @pytest.mark.parametrize('include_examples', [False, True])
 def test_real_seed_keeps_every_selected_project_registered(include_examples):
     manifest = json.loads((SEED / 'manifest.json').read_text())['engineering']
     _, selected_sql, _ = selection.plan(SEED, manifest, include_examples=include_examples)
-    sql = selected_sql if selected_sql is not None else (SEED / manifest['database']['path']).read_text()
-    rows = list(selection.inserts(sql))
-    registry, = [row['document_json'] for _, _, table, row in rows
-                 if table == ('resource_registry', 'registry_documents')
-                 and row['collection'] == 'project_registry' and row['document_id'] == 'projects']
-    project_ids = {project['id'] for project in registry['projects']}
+    selected, _, _ = selection.plan(SEED, manifest, include_examples=include_examples)
+    project_ids = {p['id'] for p in selected['minimal_seed']['projects']}
     assert 'AI员工' in project_ids
     assert (selection.LENIA_PROJECT in project_ids) == include_examples
-    for _, _, table, row in rows:
-        if table == ('lineage', 'lineages'):
-            assert row['project_id'] in project_ids
+
 
 
 def test_case_filter_preserves_other_project_metadata_and_unrelated_sql():
@@ -53,10 +55,10 @@ def test_base_seed_index_and_permission_completion_keep_retained_knowledge(monke
     from tests.cases.registry_support import put_registry_document
 
     manifest = json.loads((SEED / 'manifest.json').read_text())['engineering']
-    _, sql, _ = selection.plan(SEED, manifest, include_examples=False)
-    document, = [row['document_json'] for _, _, table, row in selection.inserts(sql)
-                 if table == ('resource_registry', 'registry_documents')
-                 and row['collection'] == 'project_registry' and row['document_id'] == 'projects']
+    selected, _, _ = selection.plan(SEED, manifest, include_examples=False)
+    document = {'schema_version': 1, 'status_vocab': [], 'tag_vocab': [], 'projects': [
+        {'id': p['id'], 'path': 'projects:' + p['id'], 'directory': {'owner_id': p['id']}}
+        for p in selected['minimal_seed']['projects']]}
     # Map the exported project root to this test's immutable seed fixture.
     document = {**document, 'projects': [
         {**project, 'path': str(SEED / 'data/projects' / project['id'])}

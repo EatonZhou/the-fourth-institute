@@ -631,8 +631,8 @@ def account_busy_counts(row):
             (provider, row["route_id"])).fetchone()[0]
     with portal_database(schema="execution_runtime").read_current() as c:
         executions = c.execute("""SELECT COUNT(*) FROM executions WHERE status IN ('queued','claimed','running')
-            AND request_json::jsonb->>'provider'=%s
-            AND COALESCE(request_json::jsonb->'session'->>'backend_route_id','')=%s""",
+            AND request_json->>'provider'=%s
+            AND COALESCE(request_json->'session'->>'backend_route_id','')=%s""",
             (provider, row["route_id"])).fetchone()[0]
     return {"session_count": sessions, "execution_count": executions}
 

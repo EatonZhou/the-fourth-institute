@@ -1,12 +1,16 @@
-"""Exact reply lookup retains durable Family provenance without scanning history."""
+"""Exact reply lookup retains durable Family provenance without scanning history.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.society_service import family_facade, resident_conversation_stream, resident_record_domain
 from management_portal.society_service.resident_input_queue_domain import build_message
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.family_test_support import set_role
-from tests.cases.test_family_facade import facade, _register_test_member, MEMBER  # noqa: F401
+from tests.cases.family_facade_test_support import facade, _register_test_member, MEMBER  # noqa: F401
 from tests.cases.resident_execution_test_support import input_delivery, resident_record  # noqa: F401
+from tests.cases.isa_test_support import ok
 
 
 @pytest.mark.parametrize('history', [0, 10000])
@@ -112,6 +116,7 @@ def test_exact_reply_is_bounded_by_relay_depth(facade, monkeypatch, nested, hist
         store = get_lineage_data_store()
         lineage = store.lineage_definition(facade["lineage_id"])
         publish_registered_lineage_members({**lineage, "nodes": [{"id": worker, "title": "nested worker"}]}, actor="CASE-A")
+        ok('UpdateFacadeMembers', {'resident_id': MEMBER, 'member_ids': [worker]}, actor='CASE-A')
         source = (MEMBER, inner["message_id"])
     else:
         source = (facade["resident_id"], outer["message_id"])
@@ -172,6 +177,7 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
         store = get_lineage_data_store()
         lineage = store.lineage_definition(facade['lineage_id'])
         publish_registered_lineage_members({**lineage, 'nodes': [{'id': worker, 'title': 'legacy worker'}]}, actor='CASE-A')
+        ok('UpdateFacadeMembers', {'resident_id': MEMBER, 'member_ids': [worker]}, actor='CASE-A')
         inner = build_message('user', 'inner', 'CASE-A')
         repo.append_message(MEMBER, inner)
         via = [MEMBER]

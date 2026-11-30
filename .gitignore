@@ -8,3 +8,6 @@
 .env.*
 /dependencies/
 /.build/
+
+# Public seed is generated from reviewed source fixtures.
+/instance/example_instance/seed/

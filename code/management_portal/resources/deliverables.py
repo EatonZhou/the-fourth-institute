@@ -79,7 +79,6 @@ class DeliverableStore:
 
     def get(self, resource_id, actor, revision=None):
         self._validate_id(resource_id)
-        self.registry._ensure()
         with self.registry.database.snapshot():
             record = self.registry.get(COLLECTION, resource_id)
             if not record or not self._readable(record, actor):

@@ -22,7 +22,7 @@ from management_portal.execution import harness_effectiveness as effectiveness
 from management_portal.execution import harness_evolution_evaluation as evaluation
 from management_portal.execution import harness_evolution_offline as offline
 from management_portal.execution import harness_evolution_runner as runner
-from tests.cases.test_lineage_generic_primitives import primitive_store
+from tests.cases.lineage_primitives_test_support import primitive_store
 
 BATCH = "script_run_" + "a" * 24
 
@@ -31,8 +31,8 @@ def test_switch_drafts_compile_with_real_isa_without_starting_a_proxy(primitive_
     """Harness 开关草稿经真实 ISA 编译为手动事件接 Effect，状态脚本不调用 RunScript
 
     :design-point:"""
-    from tests.cases.test_backup_lineage import call
-    from tests.cases.test_isa_audit_g4 import make_lineage
+    from tests.cases.backup_lineage_test_support import call
+    from tests.cases.isa_audit_g4_test_support import make_lineage
     from tests.cases import society_service_test_support as support
     support.install_registered_lineage_members(monkeypatch)
     lid = make_lineage()["lineage_id"]

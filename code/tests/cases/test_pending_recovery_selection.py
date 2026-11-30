@@ -12,7 +12,7 @@ from management_portal.society_service import (
     program_work_storage, resident_catalog, resident_execution_work, resident_storage,
 )
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_conversation_projection_authority import RESIDENT, _repository
+from tests.cases.conversation_projection_authority_test_support import RESIDENT, _repository
 
 LINEAGE = "lineage_aaaaaaaaaaaa"
 OTHER = "lineage_bbbbbbbbbbbb"

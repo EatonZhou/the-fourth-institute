@@ -4,6 +4,12 @@
 """
 from __future__ import annotations
 
+from tests.cases.cross_owner_storage_test_support import owners  # noqa: F401 - fixture dependencies
+
+from tests.cases.conversation_input_work_test_support import (
+    _message,
+    delivered_work,
+)
 import pytest
 from types import SimpleNamespace
 
@@ -12,40 +18,13 @@ from management_portal.execution.appended_input_projection import materialize_de
 from management_portal.execution.contracts import ExecutionInputControl
 from management_portal.society_service import resident_conversation_stream, resident_mailbox
 from management_portal.society_service.resident_conversation_records import INPUT_STATE_CHANGED
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import instruction, team  # noqa: F401
-from tests.cases.test_resident_mailbox import _queue
+from tests.cases.cross_owner_storage_test_support import ACTOR
+from tests.cases.team_workflow_test_support import instruction, team  # noqa: F401
+from tests.cases.resident_mailbox_test_support import _queue
 
 
-def _message(identity):
-    return {"message_id": identity, "role": "user", "author_id": ACTOR,
-            "content_parts": [{"type": "text", "text": identity}]}
 
 
-@pytest.fixture
-def delivered_work(team):
-    rid = team.target["resident_id"]
-    repo = resident_conversation_stream.get_repository()
-    store = repo.agent_data
-    main, appended = "msg_work_head", "msg_work_append"
-    eid, turn = "execution-" + "a" * 24, "provider-work-old"
-    for mid in (main, appended):
-        repo.append_message(rid, _message(mid))
-        repo.set_input_state(rid, mid, "queued")
-    store.begin_execution(execution_id=eid, agent_id=rid, actor_ref=ACTOR,
-                          provider="codex", started_at="2026-10-01T00:00:00Z")
-    execution_inputs.attach(store, eid, [{"message_id": main, "role": "primary"}])
-    session = store.ensure_provider_session(provider="codex", backend_route_id="zero",
-        backend_session_id="work-context", agent_id=rid, actor_ref=ACTOR)
-    store.bind_execution_provider_session(eid, provider_session_ref=session["provider_session_ref"])
-    store.record_input_acceptance(eid, agent_id=rid, provider_turn_id=turn)
-    source = store.chat_message_provenance(rid, appended)["segment_id"]
-    control = ExecutionInputControl.new(execution_id=eid, actor=ACTOR,
-        expected_turn_id=turn, source_segment_id=source, input=[{"type": "text", "text": "append"}])
-    materialize_delivered_input(store, {**control.to_payload(), "status": "delivered",
-                                       "updated_at": "2026-10-01T00:00:01Z"})
-    repo.set_input_state(rid, appended, "completed", updated_at="2026-10-01T00:00:02Z")
-    return rid, repo, store, main, appended, eid, turn
 
 
 def _public_reads(team, rid, mid):

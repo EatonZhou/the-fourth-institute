@@ -1,6 +1,9 @@
 """
 :importance: P1
 :aspects: functional, behavior
+
+
+:module: resident.identity
 """
 from __future__ import annotations
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
@@ -14,9 +17,9 @@ import pytest
 from management_common.projection_receipts import CommittedProjectionError
 from management_portal.society_service import changes, resident_domain, resource_client
 from management_portal.society_service.resident_resource_projection import ResidentResourceProjectionWorker
-from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+from tests.cases.resident_creation_test_support import _new_session_payload
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401 - fixture
-from tests.cases.test_resident_registration_resource_ack import mark_deleted, registration
+from tests.cases.resident_registration_resource_ack_test_support import mark_deleted, registration
 
 
 def test_pending_registration_is_hidden_and_notification_follows_resource_ack(registration, monkeypatch):

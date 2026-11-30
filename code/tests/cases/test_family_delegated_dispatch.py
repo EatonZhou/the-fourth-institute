@@ -6,7 +6,7 @@
 import pytest
 
 from management_portal.society_service import family_task_dispatches, family_facade, resident_record_domain
-from tests.cases.test_personal_ama_delegation import AMA, LINEAGE, CALLER
+from tests.cases.personal_ama_delegation_test_support import AMA, LINEAGE, CALLER
 
 STEWARD = 'resident_111111111111'
 ROUTER = 'resident_222222222222'

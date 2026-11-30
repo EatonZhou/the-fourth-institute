@@ -1,10 +1,13 @@
-"""Authored program wires accept only the current binding kinds and ports."""
+"""Authored program wires accept only the current binding kinds and ports.
+
+:module: lineage.service
+"""
 import pytest
 
 from management_portal.society_service import (
     blackboard_storage, graph_storage, lineage_program, lineage_program_vocabulary,
 )
-from tests.cases.test_family_familize import lineage, future_creation_store, resident  # noqa: F401
+from tests.cases.family_familize_test_support import lineage, future_creation_store, resident  # noqa: F401
 
 
 def test_binding_contract_rejects_deleted_edges_and_reference_ports(lineage):

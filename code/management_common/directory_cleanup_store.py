@@ -25,23 +25,15 @@ class DirectoryPendingCleanup(FileExistsError):
 def initialize_directory_schema(connection, schema):
     table = f'"{schema}".cleanup'
     reservations = f'"{schema}".path_reservations'
-    # Installed stores can be opened inside an owner transaction which already
-    # holds cleanup:paths. Taking :init here would invert the installer->paths
-    # order used by a concurrent cleanup enqueue. Only installation needs that
-    # lock; use current catalog facts (not a process cache) for ordinary opens.
-    # Do not resolve absent relation names before a concurrent installer
-    # commits: a cached negative namespace lookup can survive the lock wait.
-    installed = connection.execute('''SELECT count(*)=2 FROM pg_class c
-        JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname=%s AND c.relname IN ('cleanup','path_reservations')''',
-        (schema,)).fetchone()[0]
-    if installed:
-        return
+    # Installation has its own transaction. Ordinary opens never acquire this
+    # lock, including callers already holding the path decision lock.
     connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (table + ':init',))
-    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is not None:
-        if connection.execute('SELECT to_regclass(%s)', (reservations,)).fetchone()[0] is None:
-            raise RuntimeError('Directory reservations require the offline maintenance window')
+    present = [connection.execute('SELECT to_regclass(%s)', (name,)).fetchone()[0]
+               is not None for name in (table, reservations)]
+    if all(present):
         return
+    if any(present):
+        raise RuntimeError('Directory reservations require the offline maintenance window')
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
     connection.execute(f'''CREATE TABLE {table} (
         cleanup_id TEXT PRIMARY KEY,
@@ -71,20 +63,41 @@ def initialize_reservations_schema(connection, schema):
     )''')
 
 
+def install_directory_storage():
+    """Install directory owners before ResourceService accepts work.
+
+    Only current structures and guards are installed. Dependency rows, dirty
+    evidence and readiness belong to the explicit full-owner bootstrap and
+    are never rebuilt or certified by ordinary service startup.
+    """
+    from . import directory_dependencies as deps
+    from .directory_move_store import initialize_move_schema
+    from .directory_retention import RetentionStore
+    from .owned_path_deletion import OwnedPathDeletionStore
+    from .resource_lifecycle import LifecycleStore
+
+    queue = DirectoryCleanupStore()
+    with queue.database.install_schema() as connection:
+        initialize_directory_schema(connection, queue.database.schema)
+        initialize_move_schema(connection, queue.database.schema)
+        deps.initialize(connection)
+        deps.install_claim_guard(connection, table=queue.table, kind='cleanup', key='cleanup_id')
+        deps.install_claim_guard(connection, table=queue.reservations, kind='reservation', key='operation_id')
+    RetentionStore().install()
+    LifecycleStore().install()
+    OwnedPathDeletionStore().install()
+
+
 class DirectoryCleanupStore:
-    def __init__(self, *, connection=None, create=True):
+    def __init__(self):
         self.database = portal_database(schema='directory_lifecycle')
         self.table = f'"{self.database.schema}".cleanup'
         self.reservations = f'"{self.database.schema}".path_reservations'
-        if not create:
-            return
-        if connection is None:
-            self.database.write(self._initialize)
-        else:
-            self._initialize(connection)
 
-    def _initialize(self, connection):
-        initialize_directory_schema(connection, self.database.schema)
+    def install(self):
+        """Explicit owner startup; commit schema and queue tables together."""
+        with self.database.install_schema() as connection:
+            initialize_directory_schema(connection, self.database.schema)
 
     def inspect_restore(self, *, owner_id, path, limit=256):
         """Bounded point-in-time observation, without initialization or reservations.

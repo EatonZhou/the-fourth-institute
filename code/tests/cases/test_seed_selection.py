@@ -76,22 +76,15 @@ INSERT INTO "s"."t" ("a") VALUES ('body\nINSERT INTO "x"."y" ("z") VALUES (1);')
             list(selection.inserts('INSERT INTO other VALUES (1);'))
 
     def test_real_seed_excludes_owned_graph_and_retains_platform(self):
-        """不选案例时保留平台团队，排除案例记录、文件及清单引用。"""
-        seed = REPO / 'instance/example_instance/seed'
-        manifest = json.loads((seed / 'manifest.json').read_text())['engineering']
-        planned, sql, paths = selection.plan(seed, manifest, include_examples=False)
-        rows = list(selection.inserts(sql))
-        lineages = [row for _, _, table, row in rows if table == ('lineage', 'lineages')]
-        self.assertTrue(lineages)
-        self.assertFalse(any(row['project_id'] == selection.LENIA_PROJECT for row in lineages))
-        self.assertTrue(any(row['project_id'] == 'AI员工' for row in lineages))
-        # The optional case is one project folder (with its Lineages, repo and articles) plus its built application.
-        self.assertIn('data/projects/' + selection.LENIA_PROJECT, paths)
-        self.assertTrue(any(p.startswith('data/features/projection_applications/') for p in paths))
-        self.assertTrue(all(p.split('/')[1] in {'projects', 'features'} for p in paths if p.startswith('data/')))
-        self.assertNotIn(selection.LENIA_PROJECT, list(selection.strings(planned['selection_snapshot'])))
-        self.assertIn('article', [r['type'] for r in planned['selection_snapshot']['resource_types']])
-        self.assertEqual(selection.plan(seed, manifest, include_examples=True), (manifest, None, set()))
+        """Optional project selection retains knowledge without copied runtime graphs."""
+        from tests.cases.fixtures.published_seed import published_seed
+        with published_seed(REPO) as seed:
+            manifest = json.loads((seed / 'manifest.json').read_text())['engineering']
+            planned, sql, paths = selection.plan(seed, manifest, include_examples=False)
+            self.assertIsNone(sql)
+            self.assertEqual(paths, {'data/projects/' + selection.LENIA_PROJECT})
+            self.assertEqual([p['id'] for p in planned['minimal_seed']['projects']], ['AI员工'])
+            self.assertEqual(selection.plan(seed, manifest, include_examples=True), (manifest, None, set()))
 
     def test_desktop_creates_from_the_engineering_selected_at_installation(self):
         """桌面创建实例时读取安装时的案例选择，使用对应的已准备工程。"""
@@ -116,28 +109,24 @@ INSERT INTO "s"."t" ("a") VALUES ('body\nINSERT INTO "x"."y" ("z") VALUES (1);')
 
 class SeedDatabase(unittest.TestCase):
     def test_selected_seed_imports_with_all_constraints_and_no_dangling_nodes(self):
-        """真实 PostgreSQL 导入无案例种子并检查关联完整性。"""
-        import psycopg
-        from tests.cases.postgres_test_database import start_disposable_cluster
-        from scripts.tfi_release_install import map_directories
-
-        seed = REPO / 'instance/example_instance/seed'
-        manifest = json.loads((seed / 'manifest.json').read_text())['engineering']
-        _, sql, _ = selection.plan(seed, manifest, include_examples=False)
-        sql = map_directories(sql, {
-            entry['placeholder']: '/isolated-seed/' + entry['root']
-            for entry in manifest['directory_mappings']
-        })
-        # Always exercise the real PostgreSQL import using the shared disposable
-        # test-cluster helper. No native-root environment opt-in or service access.
-        with psycopg.connect(start_disposable_cluster()) as connection:
-            connection.execute(sql, prepare=False)
-            checks = """SELECT count(*) FROM lineage.lineages WHERE project_id='元胞自动机研究';
-SELECT count(*) FROM lineage.lineage_nodes n LEFT JOIN lineage.lineages l USING(lineage_id) WHERE l.lineage_id IS NULL;
-SELECT count(*) FROM lineage.lineage_resident_nodes n LEFT JOIN lineage.residents r ON r.resident_id=n.node_id WHERE r.resident_id IS NULL;
-SELECT count(*) FROM lineage.residents r LEFT JOIN workspace.workspaces w ON r.owned_workspace_id=w.workspace_id WHERE r.owned_workspace_id IS NOT NULL AND w.workspace_id IS NULL;"""
-            for check in checks.split(';'):
-                if check.strip():
-                    with self.subTest(query=check.strip()):
-                        self.assertEqual(connection.execute(check).fetchone()[0], 0)
-            connection.rollback()
+        """Real packaged code initializes an empty disposable PostgreSQL instance."""
+        import os
+        import subprocess
+        from prepare_install import prepare
+        bundle = prepare(REPO, target_platforms=['linux'], include_examples=False)
+        with tempfile.TemporaryDirectory(prefix='minimal-install-') as temporary:
+            root = Path(temporary) / 'instance'
+            environment = {k: v for k, v in os.environ.items()
+                           if not k.startswith(('PORTAL_', 'TFI_', 'PYTHONPATH'))}
+            environment.update({k: v for k, v in os.environ.items()
+                                if k.startswith('PORTAL_TEST_POSTGRES_')})
+            environment.update(PYTHONPATH=str(bundle / 'code'), PYTHONDONTWRITEBYTECODE='1')
+            result = subprocess.run([sys.executable, '-m', 'tests.cases.fixtures.minimal_seed_install',
+                                     str(root), str(bundle / 'manifest.json')],
+                                    cwd=bundle / 'code', env=environment, text=True, capture_output=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+            self.assertNotIn('resource index refresh failed', result.stderr)
+            receipt = json.loads(result.stdout.splitlines()[-1])
+            self.assertTrue(receipt['current_schema'])
+            self.assertTrue(receipt['retry_preserves_local_data'])
+            self.assertFalse(receipt['extra_user_data'])

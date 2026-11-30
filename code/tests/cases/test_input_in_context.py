@@ -13,9 +13,9 @@ from management_portal.society_service import (
     resident_conversation_stream,
     resident_record_domain,
 )
-from tests.cases.test_cross_owner_storage_integration import owners  # noqa: F401 - fixture
-from tests.cases.test_resident_mailbox import _queue
-from tests.cases.test_wall04_residual_20260919 import instruction, team  # noqa: F401 - fixture
+from tests.cases.cross_owner_storage_test_support import owners  # noqa: F401 - fixture
+from tests.cases.resident_mailbox_test_support import _queue
+from tests.cases.team_workflow_test_support import instruction, team  # noqa: F401 - fixture
 
 
 def _state(team, resident_id: str, message_id: str, **options) -> dict:

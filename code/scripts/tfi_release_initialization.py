@@ -22,9 +22,14 @@ def verify_frozen():
 def initialize(engineering):
     import psycopg
     from management_common.instance_manifest import load
+    from management_common.portal_release_events import install as install_publication_storage
     from management_portal.distribution.initialization import initialize as apply_defaults
     instance = load()
     manifest = json.loads(Path(engineering).read_text(encoding='utf-8'))
+    # A new instance may start Society before its first local publication.
+    # The installer prepares the publisher's schema while services are stopped;
+    # an event reader never creates it as a side effect of a request.
+    install_publication_storage()
     with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
         with connection.transaction():
             result = apply_defaults(manifest, connection, instance, site_config_path=instance.root / 'site.json')
@@ -75,9 +80,9 @@ def initialize_imported_lineages():
 def initialize_directory_dependencies(connection):
     """Installer's imported or empty database, before application services start."""
     from management_common.postgres_database import PostgresConnection, _portal_row_factory
-    from scripts.directory_dependency_migration import migrate_all_dependencies
+    from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
     connection.row_factory = _portal_row_factory
-    return migrate_all_dependencies(PostgresConnection(connection))
+    return initialize_installed_dependencies(PostgresConnection(connection))
 
 
 def restore_lineage_events(engineering):
@@ -103,6 +108,10 @@ if __name__ == '__main__':
     command = sys.argv[1:2]
     if command == ['verify-frozen'] and len(sys.argv) == 2:
         result = verify_frozen()
+    elif command == ['initialize-seed'] and len(sys.argv) == 3:
+        from management_common.instance_manifest import load
+        from management_portal.distribution.seed_initialization import initialize as initialize_seed
+        result = initialize_seed(json.loads(Path(sys.argv[2]).read_text(encoding='utf-8')), load())
     elif command == ['initialize'] and len(sys.argv) == 3:
         result = initialize(sys.argv[2])
     elif command == ['restore-lineage-events'] and len(sys.argv) == 3:

@@ -21,8 +21,8 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.isa import build_kernel
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_isa_audit_g4 import make_lineage, source
-from tests.cases.test_lineage_generic_primitives import ACTOR, WORK_A, primitive_store  # noqa: F401
+from tests.cases.isa_audit_g4_test_support import make_lineage, source
+from tests.cases.lineage_primitives_test_support import ACTOR, WORK_A, primitive_store  # noqa: F401
 
 EFFECT = "effect_aaaaaaaaaaaa"
 SOURCE = "event_source_start"

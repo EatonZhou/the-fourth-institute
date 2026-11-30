@@ -3,6 +3,9 @@
 :module: execution.service
 :importance: P1
 """
+from tests.cases.preservation_port_test_support import (
+    source,
+)
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import copy
@@ -13,18 +16,9 @@ from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.context_preservation import prepare_context_preservation, validate_context_preservation, commit_context_preservation
 from management_portal.society_service import resident_restart_domain
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.session_restart_test_support import _restart_domain
 
 
-def source(store):
-    agent = "resident_aaaaaaaaaaaa"
-    store.ensure_agent(agent, actor_ref="alice")
-    sid = store.put_segment(segment_type="input", content="keep original")
-    store.append_agent_segments(agent, [sid], actor_ref="alice")
-    session = store.ensure_provider_session(provider="codex", backend_route_id="zero",
-        backend_session_id="thread", agent_id=agent, actor_ref="alice")
-    binding = store.bind_provider_session("resident:" + agent, session["provider_session_ref"])
-    return agent, binding
 
 
 def test_preparation_preserves_the_full_trace_across_a_bound_session():

@@ -1,6 +1,9 @@
 """
 :importance: P3
 :design: decision_3ece26686464
+
+
+:module: workflow.knowledge
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.resources.providers import knowledge
 from management_portal.resources.service import ResourceService
 from management_portal.resources.index import ResourceIndex
-from tests.cases.test_knowledge_versioning import KNOWLEDGE_ID, _frontmatter, _markdown
+from tests.cases.knowledge_versioning_test_support import KNOWLEDGE_ID, _frontmatter, _markdown
 
 
 ACTOR = "resident_300dead2872a"

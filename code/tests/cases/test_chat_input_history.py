@@ -27,7 +27,7 @@ def test_control_queue_projection_delete_then_arrow_restores_complete_long_input
     """真实控制态投影经过队列删除后，上箭头恢复完整长正文及原有附件。"""
     from management_portal.society_service.runtime_read_models import execution_control_state
     from management_portal.society_service.resident_execution_work import _conversation_queue_item
-    from tests.cases.test_conversation_projection_authority import RESIDENT, _message, _repository
+    from tests.cases.conversation_projection_authority_test_support import RESIDENT, _message, _repository
 
     repository = _repository(tmp_path)
     text = '中文长消息🙂\n逐行检查0123456789\n' * 20_000 + '[完整末尾END]'

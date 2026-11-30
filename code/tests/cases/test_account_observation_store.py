@@ -1,4 +1,11 @@
-"""Every actual refresh has durable, content-free evidence without extra IO to providers."""
+"""Every actual refresh has durable, content-free evidence without extra IO to providers.
+
+:module: platform.core
+"""
+from tests.cases.account_observation_store_test_support import (
+    make_monitor,
+    sample,
+)
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -10,10 +17,6 @@ from management_portal.execution.account_observation_store import AccountObserva
 from management_portal.execution.account_monitor import AccountMonitor
 
 
-def sample(remaining=80, reset=2000):
-    return {'status': 'ok', 'checked_at': 1000,
-            'rate_limits': [{'id': 'weekly', 'remaining_percent': remaining, 'resets_at': reset,
-                             'window_duration_mins': 10080, 'observed_at': 900, 'stale': False}]}
 
 
 def test_equal_refreshes_are_preserved_across_restarts_and_pages():
@@ -124,21 +127,6 @@ def test_invalid_pages_rejected(kwargs):
         AccountObservationStore().read('codex', 'one', since=1000, until=1002, **kwargs)
 
 
-def make_monitor(history=None):
-    account = SimpleNamespace(account_id='one', provider='test', kind='service',
-                              billing_account_id='', quota_policy='none', quota_enabled=False)
-    accounts = Mock(adapters={'test': SimpleNamespace()})
-    accounts.accounts.return_value = [account]
-    accounts.observe.return_value = sample()
-    accounts.runtime_catalog.return_value = {'models': []}
-    history = history if history is not None else Mock()
-    durable = AccountObservationStore()
-    history.claim.side_effect = durable.claim
-    history.state.side_effect = durable.state
-    history.save_success.side_effect = durable.save_success
-    history.release_unsent.side_effect = durable.release_unsent
-    return AccountMonitor(accounts, Mock(), usage_store=Mock(), login_state_store=Mock(),
-                          observation_store=history), account, accounts, history
 
 
 def test_monitor_records_each_refresh_without_extra_provider_calls(monkeypatch):

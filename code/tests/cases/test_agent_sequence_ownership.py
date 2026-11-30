@@ -1,10 +1,13 @@
 """Sequences are ordered references; Agent records own purpose and ancestry.
 
 :design: decision_b1ab45c4b3ec
+
+
+:module: execution.scheduled-triggered
 """
 import pytest
 from management_portal.execution.agent_data_store import AgentDataStore
-from tests.cases.test_subagent_trace import _turn
+from tests.cases.subagent_trace_test_support import _turn
 
 
 def test_a_sequence_holds_references_and_its_agent_holds_purpose():
@@ -91,7 +94,7 @@ def test_kimi_reports_direct_parent_for_nested_child():
 
     :design-point:"""
     from management_portal.kimi_live_events import KimiLiveItems
-    from tests.cases.test_live_provider_ingress import frame
+    from tests.cases.live_provider_ingress_test_support import frame
     events=[]; live=KimiLiveItems('s', events.append)
     for ev in [frame('subagent.spawned',subagentId='B',parentToolCallId='spawn-B',parentAgentId='main'),
                frame('subagent.spawned',agent='B',subagentId='C',parentToolCallId='spawn-C',parentAgentId='B'),
@@ -134,7 +137,7 @@ def test_kimi_does_not_invent_ancestry_when_spawn_was_not_observed():
 
     :design-point:"""
     from management_portal.kimi_live_events import KimiLiveItems
-    from tests.cases.test_live_provider_ingress import frame
+    from tests.cases.live_provider_ingress_test_support import frame
     events=[]; live=KimiLiveItems('s', events.append)
     live.observe(frame('turn.started',agent='C',prompt='input'))
     assert events == []  # it waits for its spawn

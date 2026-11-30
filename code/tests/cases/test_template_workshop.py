@@ -11,8 +11,8 @@ import pytest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tests.cases.isa_test_support import ok
-from tests.cases.test_isa_lineage_lifecycle import lineage as lineage  # noqa: F401
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store as future_creation_store  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage as lineage  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store as future_creation_store  # noqa: F401
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,8 +41,8 @@ def test_workshop_browser_with_real_instructions(lineage, script):
     family_before = next(block['family'] for block in before['function_blocks'] if block.get('family',{}).get('personal_ama_id'))
     previous_family = ''
     if script == 'workshop_family_current.browser.cjs':
-        from tests.cases.test_template_consolidation import earlier_definitions
-        _, previous_family = earlier_definitions()
+        from management_portal.society_service.templates.registry import template_id
+        previous_family = template_id('family_roles')
 
     html = expand_document((ROOT / "management_portal/template_workshop.html").read_text())
     fragment = (ROOT / 'management_portal/static/template_workshop_panel.html').read_text().replace('<div class="templateWorkshop">','<div class="templateWorkshop" id="templateWorkshop">',1)

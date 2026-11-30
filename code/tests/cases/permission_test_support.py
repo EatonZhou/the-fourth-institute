@@ -101,6 +101,7 @@ def enable(monkeypatch) -> Permissions:
     Built-in schemes are read-only, so the active scheme is a copy, as on the Portal (§5.11).
     """
     implementation = PARPermissions()
+    implementation.store.install()
     monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.PAR)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", implementation)
     implementation.regenerate([], "default")
@@ -119,3 +120,10 @@ def permissions(monkeypatch):
 
 
 __all__ = ["ACTIVE_COPY", "DENY", "Fact", "PERMIT", "Permissions", "permissions", "user_fact"]
+
+
+@pytest.fixture(autouse=True)
+def installed_permission_store(isolate_portal_databases):
+    """Permission owner startup in isolated cases; constructors stay read-only."""
+    from management_portal.permission_system.engine.store import Store
+    Store().install()

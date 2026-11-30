@@ -47,7 +47,7 @@ class ConversationInputs:
         with self.state_store.database.read() as connection:
             row = connection.execute(
                 "SELECT cursor FROM conversation_events WHERE resident_id=%s AND subject_id=%s "
-                "AND event_type=%s AND payload_json::jsonb->'input_state'->>'state'='completed' "
+                "AND event_type=%s AND payload_json->'input_state'->>'state'='completed' "
                 "ORDER BY cursor LIMIT 1", (resident_id, message_id, INPUT_STATE_CHANGED),
             ).fetchone()
         return int(row["cursor"]) if row else None
@@ -96,9 +96,9 @@ class ConversationInputs:
                     'USING(resident_id,message_id)',
                     ([resident for resident, _ in unanswered.values()], [message for _, message in unanswered.values()]),
                 ).fetchall()
-            from management_common.json_columns import json_value
+            from management_common.location_records import located_record
             closed = {(row['resident_id'], row['message_id']) for row in rows
-                      if json_value(row['error_json']).get('code') == QUESTION_SET_CLOSED}
+                      if located_record(row['error_json']).get('code') == QUESTION_SET_CLOSED}
             for key, slot in unanswered.items():
                 result[key] = 'closed' if slot in closed else 'open'
         return result
@@ -320,9 +320,9 @@ class ConversationInputs:
                     "ORDER BY subject_id,cursor DESC",
                     (resident_id, INPUT_STATE_CHANGED, list(work)),
                 ).fetchall()
-                from management_common.json_columns import json_value
+                from management_common.location_records import located_record
                 old = {str(row["subject_id"]):
-                       (json_value(row["payload_json"]).get("input_state") or {}).get("work")
+                       (located_record(row["payload_json"]).get("input_state") or {}).get("work")
                        for row in previous}
                 for row in rows:
                     identity = str(row["message_id"])
@@ -427,9 +427,9 @@ class ConversationInputs:
         """Use the reopened input receipt clock shared by retry arrivals."""
         with self.state_store.database.read() as connection:
             row = connection.execute(
-                "SELECT payload_json::jsonb->'input_state'->>'updated_at' AS reopened_at FROM conversation_events "
+                "SELECT payload_json->'input_state'->>'updated_at' AS reopened_at FROM conversation_events "
                 "WHERE resident_id=%s AND event_type=%s AND subject_id=%s "
-                "AND payload_json::jsonb->>'routing_retry'='true' ORDER BY cursor DESC LIMIT 1",
+                "AND payload_json->>'routing_retry'='true' ORDER BY cursor DESC LIMIT 1",
                 (resident_id, INPUT_STATE_CHANGED, message_id),
             ).fetchone()
         return (row["reopened_at"] or "") if row else ""

@@ -1,4 +1,7 @@
-"""Recover historical input facts without inventing new failures or execution dates."""
+"""Recover historical input facts without inventing new failures or execution dates.
+
+:module: platform.core
+"""
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -9,7 +12,7 @@ from management_portal.society_service import (
     lineage_program_occurrences, lineage_program_runtime, resident_conversation_stream,
     trigger_path_storage as storage, trigger_paths,
 )
-from tests.cases.test_lineage_b3_regressions import complete_input
+from tests.cases.lineage_b3_regressions_test_support import complete_input
 from tests.cases.canonical_domain_fixture import canonical_projection
 
 LINEAGE = "lineage_111111111111"

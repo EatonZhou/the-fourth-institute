@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, resident_domain, _new_session_payload
+from tests.cases.resident_creation_test_support import future_creation_store, resident_domain, _new_session_payload
 from tests.cases.registry_support import write_projects
 from management_portal.society_service import project_domain, project_folders, resident_workspace_domain
 from management_portal.society_service.state_store import get_lineage_data_store

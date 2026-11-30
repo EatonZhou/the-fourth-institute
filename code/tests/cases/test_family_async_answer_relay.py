@@ -14,8 +14,8 @@ from management_portal.society_service.resident_questions import prepare_questio
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from tests.cases.family_test_support import set_role
 from tests.cases.isa_test_support import run
-from tests.cases.test_cross_owner_storage_integration import ACTOR
-from tests.cases.test_family_quota import quota_family, owners, team  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import ACTOR
+from tests.cases.family_quota_test_support import quota_family, owners, team  # noqa: F401
 
 
 @pytest.fixture

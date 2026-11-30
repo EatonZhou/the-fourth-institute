@@ -2,6 +2,9 @@
 
 :module: execution.harness
 """
+from tests.cases.harness_effectiveness_test_support import (
+    _decision,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -10,7 +13,6 @@ from management_common.json_columns import json_value
 from tests.cases.database_test_support import connect
 from psycopg.errors import LockNotAvailable, UndefinedTable
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
 
 import pytest
 
@@ -28,25 +30,6 @@ def _observation(store):
         return dict(zip((column.name for column in cursor.description), cursor.fetchone()))
 
 
-def _decision(execution_id: str) -> SimpleNamespace:
-    features = {
-        "inline_media_history": {"enabled": True},
-        "native_tool_loop_governor": {"enabled": False},
-    }
-    return SimpleNamespace(
-        execution_id=execution_id,
-        scope="v1:dev:codex:binding",
-        provider="codex",
-        signals={
-            "policy_variant": "champion",
-            "current_media_count": 1,
-            "current_media_large_image_count": 1,
-        },
-        features=features,
-        report=lambda: {
-            "enabled_feature_ids": ["inline_media_history"],
-        },
-    )
 
 
 def test_effectiveness_uses_turn_consumption_not_context_or_session_total(tmp_path, subtests, isolated_portal_case):

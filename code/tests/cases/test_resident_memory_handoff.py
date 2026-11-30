@@ -9,8 +9,8 @@ from management_portal.society_service import (
     resident_pending_session_context as pending, resident_restart_domain as restart,
 )
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_session_restart import _restart_domain
-from tests.cases.test_resident_account_switch_protocol import _fresh_bound_domain
+from tests.cases.session_restart_test_support import _restart_domain
+from tests.cases.resident_account_switch_protocol_test_support import _fresh_bound_domain
 
 
 @pytest.mark.parametrize('strategy', ['', 'preserve'])
@@ -57,7 +57,7 @@ def test_switch_reuses_complete_fork_seed_until_accepted(monkeypatch, strategy):
 
 
 def test_initialized_compacted_fork_reseeds_after_switch(monkeypatch):
-    from tests.cases.test_resident_account_switch_protocol import _effective_history
+    from tests.cases.resident_account_switch_protocol_test_support import _effective_history
     record, operations, saved, store, resets = _fresh_bound_domain(monkeypatch)
     record.update(context_compaction_policy='initial', context_compaction_state='completed', context_compacted_at='2026-11-24T00:00:00Z')
     _effective_history(record['resident_id'])
@@ -65,7 +65,7 @@ def test_initialized_compacted_fork_reseeds_after_switch(monkeypatch):
     current = saved[-1]
     assert not any(k in current for k in ('context_compaction_policy', 'context_compaction_state', 'context_compacted_at'))
     monkeypatch.setattr(execution, '_prepare_resident_prompt', lambda r, j: {**j, 'actual_sent_prompt': j['raw_message']})
-    from tests.cases.test_resident_fork_context_delivery import _delivered_window
+    from tests.cases.resident_fork_context_delivery_test_support import _delivered_window
     prompt = _delivered_window(execution._portable_context_execution(current, {'raw_message': 'continue'}))
     assert 'kept summary' in prompt and 'original-call' in prompt
     assert 'pre-compaction secret' not in prompt

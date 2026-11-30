@@ -18,7 +18,7 @@ from management_portal.society_service import (
 from management_portal.society_service.resident_input_queue_domain import build_message as _message
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from tests.cases.isa_test_support import run
-from tests.cases.test_family_reassign import family, delivery_resident, future_creation_store  # noqa: F401
+from tests.cases.family_reassign_test_support import family, delivery_resident, future_creation_store  # noqa: F401
 
 
 def prepared(family, *, legacy=False, state="failed", source_state="completed", wrong_root=False, author=None):

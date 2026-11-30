@@ -1,5 +1,12 @@
+"""
+:module: operations.runtime
+"""
 from __future__ import annotations
 
+from tests.cases.lineage_program_runtime_claims_test_support import (
+    _event,
+    lineage_id,
+)
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
@@ -13,37 +20,10 @@ from management_portal.society_service import (
 )
 
 
-LINEAGE_ID = "lineage_aaaaaaaaaaaa"
 
 
-@pytest.fixture()
-def lineage_id() -> str:
-    state_store.get_lineage_data_store().put_lineage_definition(
-        LINEAGE_ID,
-        {
-            "schema": "tfi.lineage.v1",
-            "schema_version": 1,
-            "lineage_id": LINEAGE_ID,
-            "title": "Program runtime unit test",
-            "nodes": [],
-            "edges": [],
-            "program": {},
-        },
-        {
-            "schema": "tfi.lineage-runtime.v1",
-            "lineage_id": LINEAGE_ID,
-        },
-    )
-    return LINEAGE_ID
 
 
-def _event(index: int) -> dict:
-    from management_portal.society_service import trigger_paths
-    event = {"id": f"event_{index}", "type": "manual.triggered",
-             "occurred_at": "2026-10-14T00:00:00Z", "payload": {"index": index}}
-    event["payload"]["trigger_path_id"] = trigger_paths.begin_event(
-        LINEAGE_ID, "event_source_pending", event, cause_kind="input", cause_id=f"message_{index}")
-    return event
 
 
 def _queue_invocation(lineage_id: str, index: int, **options) -> dict:

@@ -10,6 +10,7 @@ from typing import Any
 from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
 from management_common.database_time import instant, iso_time
 from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .agent_data_store import json_document, utc_now
 from .agent_operations import put_operation
@@ -41,7 +42,7 @@ def _execution_record(row: Any) -> dict[str, Any]:
         "started_at": (iso_time(row["started_at"]) or ""),
         "finished_at": (iso_time(row["finished_at"]) or ""),
         "status": str(row["status"]),
-        "usage": json_value(row["usage_json"] or "{}"),
+        "usage": located_record(row["usage_json"] or {}),
     }
 
 
@@ -73,7 +74,7 @@ def session_input_acceptance(
         "SELECT data_json FROM agent_operations WHERE kind='input_accepted' AND session_ref=%s AND agent_id=%s ORDER BY created_at LIMIT 1",
         (session_ref, agent_id),
     ).fetchone()
-    return json_value(row["data_json"]) if row else None
+    return located_record(row["data_json"]) if row else None
 
 
 def record_session_input_acceptance(
@@ -120,27 +121,27 @@ def _final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
             f"JOIN agents USING(agent_id) WHERE execution_id=ANY(%s) AND status IN {TERMINAL_STATUS_SQL}), "
             "replies AS ("
             "SELECT execution.*,segment.metadata_json,member.ordinal FROM selected_executions execution "
-            "JOIN LATERAL (SELECT segment_id,metadata_json::jsonb AS metadata_json FROM segments segment "
+            "JOIN LATERAL (SELECT segment_id,metadata_json AS metadata_json FROM segments segment "
             f"WHERE segment.execution_id=execution.execution_id AND segment.execution_id<>'' AND {CHAT_SEGMENT} OFFSET 0) segment ON TRUE "
             "JOIN LATERAL (SELECT ordinal FROM sequence_segments member "
             "WHERE member.sequence_id=execution.trace_sequence_id AND member.segment_id=segment.segment_id OFFSET 0) member ON TRUE "
             "WHERE segment.metadata_json->>'kind' IS DISTINCT FROM 'final_answer' OR NOT EXISTS ("
             "SELECT 1 FROM LATERAL (SELECT segment_id FROM segments candidate "
-            f"WHERE {CHAT_PREDICATE} AND metadata_json::jsonb#>>'{{message,message_id}}'=segment.metadata_json#>>'{{message,message_id}}' "
+            f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=segment.metadata_json#>>'{{message,message_id}}' "
             "OFFSET 0) previous JOIN sequence_segments earlier ON earlier.segment_id=previous.segment_id "
             "AND earlier.sequence_id=execution.trace_sequence_id AND earlier.ordinal<member.ordinal) "
-            "UNION ALL SELECT execution.*, operation.data_json::jsonb->'metadata',position.ordinal "
+            "UNION ALL SELECT execution.*, operation.data_json->'metadata',position.ordinal "
             "FROM selected_executions execution JOIN operation_positions position "
             "ON position.sequence_id=execution.trace_sequence_id "
             "JOIN agent_operations operation USING(operation_id) "
-            "WHERE operation.kind='notice' AND operation.data_json::jsonb->>'execution_id'=execution.execution_id) "
+            "WHERE operation.kind='notice' AND operation.data_json->>'execution_id'=execution.execution_id) "
             "SELECT DISTINCT ON (execution_id) execution_id,usage_json, "
-            "segment.metadata_json::jsonb#>>'{message,message_id}' AS message_id FROM replies segment "
+            "segment.metadata_json#>>'{message,message_id}' AS message_id FROM replies segment "
             f"WHERE {REPLY_SEGMENT} "
-            "AND (segment.metadata_json::jsonb#>>'{message,role}'='agent' OR "
-            "segment.metadata_json::jsonb->>'kind'='portal_notice') "
+            "AND (segment.metadata_json#>>'{message,role}'='agent' OR "
+            "segment.metadata_json->>'kind'='portal_notice') "
             "ORDER BY execution_id, CASE WHEN status='completed' AND "
-            "segment.metadata_json::jsonb#>>'{message,role}'='agent' THEN 0 "
+            "segment.metadata_json#>>'{message,role}'='agent' THEN 0 "
             "WHEN status='completed' THEN 1 ELSE 0 END, ordinal DESC",
             (list(executions),),
         ).fetchall()
@@ -211,7 +212,7 @@ class ExecutionRecords:
             previous = connection.execute(
                 "SELECT data_json FROM agent_operations WHERE operation_id=%s", (operation_id,),
             ).fetchone()
-            old = json_value(previous["data_json"]) if previous else {}
+            old = located_record(previous["data_json"]) if previous else {}
             turns = list(old.get("native_turn_ids") or ([old["native_turn_id"]] if old.get("native_turn_id") else []))
             conflicts = {field for field in ("provider", "account_id", "backend_route_id", "native_session_id")
                          if old.get(field) and data[field] and old[field] != data[field]}
@@ -460,7 +461,7 @@ class ExecutionRecords:
             # A Worker may have finalized this row in that interval.
             if only_if_running:
                 return False
-            reported = json_value(row["usage_json"] or "{}")
+            reported = located_record(row["usage_json"] or {})
             # The Scheduler's count is added after the Worker's terminal fact.
             reported.pop("accounted", None)
             current = (
@@ -531,7 +532,7 @@ class ExecutionRecords:
             ).fetchone()
             if row is None or str(row["status"]) == "running":
                 return False
-            usage_payload = json_value(row["usage_json"] or "{}")
+            usage_payload = located_record(row["usage_json"] or {})
             if usage_payload.get("accounted") == counted:
                 return False
             usage_payload["accounted"] = counted
@@ -587,7 +588,7 @@ class ExecutionRecords:
                 "NULLIF(e.provider_session_ref,'') IS NOT NULL AS session_ref_recorded,"
                 "NULLIF(e.provider_turn_id,'') IS NOT NULL AS turn_id_recorded,"
                 "o.operation_id IS NOT NULL AS submission_recorded,o.created_at AS submitted_at,"
-                "o.data_json::jsonb->>'service_type' AS service_type,o.data_json::jsonb->>'operation' AS operation "
+                "o.data_json->>'service_type' AS service_type,o.data_json->>'operation' AS operation "
                 "FROM executions e LEFT JOIN agent_operations o "
                 "ON o.operation_id=%s AND o.kind='execution_submission' AND o.agent_id=e.agent_id "
                 "WHERE e.execution_id=%s AND e.agent_id=%s AND EXISTS "
@@ -624,7 +625,7 @@ class ExecutionRecords:
                 "AND kind='execution_submission' AND agent_id=%s",
                 ("execution_submission:" + str(execution_id), row["agent_id"]),
             ).fetchone()
-            facts = json_value(submission["data_json"]) if submission is not None else {}
+            facts = located_record(submission["data_json"]) if submission is not None else {}
             return {**_execution_record(row),
                     "service_type": facts.get("service_type"), "operation": facts.get("operation"),
                     "submitted_at": iso_time(submission["created_at"]) if submission is not None else None,

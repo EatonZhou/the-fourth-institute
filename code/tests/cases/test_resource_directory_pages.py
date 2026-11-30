@@ -8,10 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 import pytest
 
-from tests.cases.test_folder_file_addresses import folders, read, RESIDENT
+from tests.cases.folder_file_addresses_test_support import folders, read, RESIDENT
 from management_portal.resources import isa
 from management_portal.hatg.contracts import InstructionError
-from tests.cases.test_workspace_resource_content import workspace, WORKSPACE
+from tests.cases.workspace_resource_content_test_support import workspace, WORKSPACE
 
 
 def listing(address, **args):
@@ -135,7 +135,7 @@ def test_signed_rpc_forwards_actual_actor_and_directory_arguments(folders, tmp_p
     from management_portal.resources.transport import ResourceServiceClient
     from management_portal.resources.config import resource_rpc_signing_key_file
     from management_portal.resources.rpc_auth import load_rpc_signing_key, sign_rpc_auth
-    from tests.cases.test_resource_service_process import FakePublisher
+    from tests.cases.resource_service_process_test_support import FakePublisher
 
     socket_path = tmp_path / 'pages.sock'
     key = load_rpc_signing_key(required=True, create=True,
@@ -201,7 +201,7 @@ def test_resident_current_lifecycle_and_privacy(folders, monkeypatch, change):
 def test_real_par_viewer_grant_explicit_read_deny_and_revoke(folders, monkeypatch):
     from tests.cases.permission_test_support import enable
     from management_portal.permission_system.facts import Fact
-    from tests.cases.test_folder_file_addresses import LINEAGE
+    from tests.cases.folder_file_addresses_test_support import LINEAGE
 
     p = enable(monkeypatch)
     actor = 'resident_bbbbbbbbbbbb'

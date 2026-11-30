@@ -7,7 +7,8 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
 from management_common.database_time import iso_time
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from . import lineage_data_mailbox, resident_delivery_storage, resident_execution_storage
 from .lineage_data_columns import now_iso_millis
 
@@ -57,24 +58,24 @@ class ResidentExecutions:
         with self.database.read_current() as connection:
             row = connection.execute(
                 "SELECT jsonb_build_object("
-                "'submitted_at',progress_json::jsonb->>'submitted_at',"
-                "'dispatched_at',progress_json::jsonb->>'dispatched_at',"
-                "'started_at',progress_json::jsonb->>'started_at',"
-                "'finished_at',progress_json::jsonb->>'finished_at',"
-                "'updated_at',progress_json::jsonb->>'updated_at',"
-                "'completion_applied_at',progress_json::jsonb->>'completion_applied_at') AS times,"
-                "progress_json::jsonb->>'outcome' AS outcome,"
-                "progress_json::jsonb->>'execution_terminal_status' AS terminal_status,"
-                "progress_json::jsonb->'execution_acknowledged' AS acknowledged,"
-                "length(progress_json::jsonb->>'stop_requested_at')>0 AS stop_requested,"
-                "jsonb_typeof(preparation_json::jsonb->'execution_request')='object' AS request_persisted,"
-                "preparation_json::jsonb#>>'{execution_request,execution_id}'=execution_id AS request_matches_execution,"
-                "progress_json::jsonb->>'activation_policy' AS activation_policy,"
-                "length(progress_json::jsonb->>'intake_admitted_at')>0 AS intake_admitted,"
+                "'submitted_at',progress_json->>'submitted_at',"
+                "'dispatched_at',progress_json->>'dispatched_at',"
+                "'started_at',progress_json->>'started_at',"
+                "'finished_at',progress_json->>'finished_at',"
+                "'updated_at',progress_json->>'updated_at',"
+                "'completion_applied_at',progress_json->>'completion_applied_at') AS times,"
+                "progress_json->>'outcome' AS outcome,"
+                "progress_json->>'execution_terminal_status' AS terminal_status,"
+                "progress_json->'execution_acknowledged' AS acknowledged,"
+                "length(progress_json->>'stop_requested_at')>0 AS stop_requested,"
+                "jsonb_typeof(preparation_json->'execution_request')='object' AS request_persisted,"
+                "preparation_json#>>'{execution_request,execution_id}'=execution_id AS request_matches_execution,"
+                "progress_json->>'activation_policy' AS activation_policy,"
+                "length(progress_json->>'intake_admitted_at')>0 AS intake_admitted,"
                 "(SELECT r.registration_state='ready' FROM residents r WHERE r.resident_id=w.resident_id) AS registration_ready,"
                 "(SELECT r.intake_open FROM residents r WHERE r.resident_id=w.resident_id) AS intake_open,"
                 "EXISTS(SELECT 1 FROM resident_lifecycle_operations l WHERE l.resident_id=w.resident_id) AS lifecycle_pending,"
-                "(SELECT l.payload_json::jsonb->'steps'->((l.payload_json::jsonb->>'next_step')::int)->>'kind' "
+                "(SELECT l.payload_json->'steps'->((l.payload_json->>'next_step')::int)->>'kind' "
                 "FROM resident_lifecycle_operations l WHERE l.resident_id=w.resident_id) AS lifecycle_step "
                 "FROM resident_execution_work w WHERE resident_id=%s AND input_message_id=%s AND execution_id=%s",
                 (resident_id, message_id, execution_id),
@@ -122,7 +123,7 @@ class ResidentExecutions:
             ).fetchone()
             if row is None or row['execution_id'] != execution_id or row['input_message_id'] != message_id:
                 raise ValueError("message is not the active Resident input")
-            progress = json_value(row['progress_json'])
+            progress = located_record(row['progress_json'])
             if progress.get('outcome') in resident_execution_storage.TERMINAL or progress.get('finished_at'):
                 return False
             progress.setdefault('stop_requested_at', now)

@@ -2,6 +2,9 @@
 :module: platform.core
 """
 from __future__ import annotations
+from tests.cases.portal_response_delivery_test_support import (
+    _ResponseHarness,
+)
 from management_common.runtime_configuration import configuration
 from tests.cases.runtime_configuration_support import configure_runtime, configure_option
 
@@ -246,20 +249,3 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
             thread.join(timeout=2)
 
 
-class _ResponseHarness:
-    def __init__(self) -> None:
-        from io import BytesIO
-
-        self.headers = {"Accept-Encoding": "gzip"}
-        self.wfile = BytesIO()
-        self.status = 0
-        self.response_headers: dict[str, str] = {}
-
-    def send_response(self, status: int) -> None:
-        self.status = status
-
-    def send_header(self, name: str, value: str) -> None:
-        self.response_headers[name] = value
-
-    def end_headers(self) -> None:
-        return

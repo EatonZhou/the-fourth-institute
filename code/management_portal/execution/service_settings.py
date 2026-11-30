@@ -27,36 +27,20 @@ RETENTION_DAYS = {
 class ExecutionSettings:
     def __init__(self, database=None, *, initialize=True):
         self.database = database or portal_database(schema='execution_runtime')
-        if not initialize:
-            return
-        with self.database.transaction() as connection:
-            connection.execute('''CREATE TABLE IF NOT EXISTS service_settings (
-                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                provider_timing_proxy_enabled BOOLEAN NOT NULL
-            )''')
-            # Retain the physical column through rolling upgrades: older
-            # draining generations still read it. The public contract names
-            # the observation policy, not the deleted transport mechanism.
-            connection.execute('''INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)
-                VALUES (1, TRUE) ON CONFLICT (singleton) DO NOTHING''')
-            columns = {row['attname'] for row in connection.execute('''
-                SELECT attname FROM pg_attribute
-                WHERE attrelid = 'service_settings'::regclass
-                    AND attnum > 0 AND NOT attisdropped''').fetchall()}
-            # Even a no-op ALTER takes ACCESS EXCLUSIVE and conflicts with
-            # pg_dump's read locks. Existing stores need no schema mutation.
-            additions = {
-                'harness_recording_enabled': 'BOOLEAN NOT NULL DEFAULT TRUE',
-                'harness_recording_started_at': "TIMESTAMPTZ NOT NULL DEFAULT 'epoch'",
-                'managed_workflow_keys': 'TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]',
-                'permission_system_enabled': 'BOOLEAN NOT NULL DEFAULT TRUE',
-                **{name: f'INTEGER NOT NULL DEFAULT {default}'
-                   for name, (_minimum, _maximum, default) in RETENTION_DAYS.items()},
-            }
-            missing = [f'ADD COLUMN IF NOT EXISTS {name} {definition}'
-                       for name, definition in additions.items() if name not in columns]
-            if missing:
-                connection.execute('ALTER TABLE service_settings ' + ', '.join(missing))
+
+    @staticmethod
+    def install_tables(connection):
+        connection.execute('''CREATE TABLE IF NOT EXISTS service_settings (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            provider_timing_proxy_enabled BOOLEAN NOT NULL,
+            harness_recording_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            harness_recording_started_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch',
+            managed_workflow_keys TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+            permission_system_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            harness_retention_days INTEGER NOT NULL DEFAULT 30
+        )''')
+        connection.execute('''INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)
+            VALUES (1, TRUE) ON CONFLICT (singleton) DO NOTHING''')
 
     def get(self):
         with self.database.transaction() as connection:

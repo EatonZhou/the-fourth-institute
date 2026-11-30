@@ -14,9 +14,9 @@ from management_portal.society_service import (
     resident_input_queue_domain, resident_protocol, user_pending_questions,
 )
 from management_portal.society_service.resident_questions import prepare_question_answer
-from tests.cases.test_family_facade import facade, MEMBER, _register_test_member  # noqa: F401
+from tests.cases.family_facade_test_support import facade, MEMBER, _register_test_member  # noqa: F401
 from tests.cases.resident_execution_test_support import input_delivery, resident_record  # noqa: F401
-from tests.cases.test_family_question_projection import question_round  # noqa: F401
+from tests.cases.family_question_projection_test_support import question_round  # noqa: F401
 
 
 CARD = '检查继续。\n```portal-question\n{"title":"选择测试范围？","options":["定向","全部"]}\n```'

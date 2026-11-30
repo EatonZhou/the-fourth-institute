@@ -5,7 +5,7 @@
 from copy import deepcopy
 
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_family_familize import charters, future_creation_store, lineage, graph, resident
+from tests.cases.family_familize_test_support import charters, future_creation_store, lineage, graph, resident
 from management_portal.society_service import family_roles, family_tasks
 from management_portal.society_service.templates import familize
 

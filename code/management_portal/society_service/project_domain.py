@@ -244,7 +244,6 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
     try:
         from management_portal.resources.registry_store import get_registry_store
         registry = get_registry_store()
-        registry._ensure()
         from management_portal.portal_features import contributions
         project_deletion_owners = [prepare() for _feature, prepare in contributions("project.deletion_transaction")]
         with ExitStack() as preparation:

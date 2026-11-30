@@ -21,8 +21,8 @@ from management_portal.society_service import (
 )
 from management_portal.society_service import resident_protocol, resident_workspace_domain
 from management_portal.workbench_projections import service
-from tests.cases.test_resident_folder_creation_contract import _new_session_payload, future_creation_store
-from tests.cases.test_workbench_projections import APP, resources, store
+from tests.cases.resident_creation_test_support import _new_session_payload, future_creation_store
+from tests.cases.workbench_projections_test_support import APP, resources, store
 
 
 @pytest.mark.parametrize('lost_reply', ['none', 'before_unbind', 'after_unbind', 'after_delete', 'ancestor_binding'])

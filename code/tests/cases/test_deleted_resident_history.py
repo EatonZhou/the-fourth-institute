@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.society_service import resident_deleted_history as history
-from tests.cases.test_resident_deleted_workspace_v31_integration import RID, sparse_history
+from tests.cases.deleted_workspace_history_readback_test_support import RID, sparse_history
 
 
 OTHER = "resident_444444444444"

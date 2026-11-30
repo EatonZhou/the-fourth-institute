@@ -33,6 +33,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def preferences(actor):
     with database().read() as connection:
         row = connection.execute('SELECT preferences_json FROM user_preferences WHERE actor=%s', (actor,)).fetchone()

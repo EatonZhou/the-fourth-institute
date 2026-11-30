@@ -11,7 +11,8 @@ from contextlib import contextmanager
 from copy import deepcopy
 from functools import cached_property
 
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 
 TABLES = {
@@ -40,7 +41,7 @@ def list_work(connection, table, lineage_id):
         f"SELECT {key},{payload} FROM {table} WHERE lineage_id=%s ORDER BY {key}",
         (lineage_id,),
     ).fetchall()
-    return {row[key]: json_value(row[payload]) for row in rows}
+    return {row[key]: located_record(row[payload]) for row in rows}
 
 
 def create_schema(connection):
@@ -74,7 +75,7 @@ class WorkRepository:
         with self.database.read() as connection:
             row = connection.execute(f"SELECT {self.payload} FROM {self.table} WHERE {self._where}",
                                      self._identity(lineage_id, key)).fetchone()
-        return json_value(row[self.payload]) if row else {}
+        return located_record(row[self.payload]) if row else {}
 
     def list(self, lineage_id):
         with self.database.read() as connection:
@@ -85,7 +86,7 @@ class WorkRepository:
             raise ValueError("Singleton repository has no keyed collection")
         with self.database.read() as connection:
             rows = connection.execute(f"SELECT {self.key},{self.payload} FROM {self.table} WHERE {self.key}=ANY(%s)", (list(set(keys)),)).fetchall()
-        return {row[self.key]: json_value(row[self.payload]) for row in rows}
+        return {row[self.key]: located_record(row[self.payload]) for row in rows}
 
     def lineage_id(self, key):
         if not self.key:
@@ -107,7 +108,7 @@ class WorkRepository:
             connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s,0))",
                                (":" + self.table + ":" + json.dumps(identity),))
             row = connection.execute(f"SELECT {self.payload} FROM {self.table} WHERE {self._where}", identity).fetchone()
-            original = json_value(row[self.payload]) if row else {}
+            original = located_record(row[self.payload]) if row else {}
             state = deepcopy(original)
             yield state
             if state == original:

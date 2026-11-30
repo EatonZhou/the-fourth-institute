@@ -105,7 +105,7 @@ def test_missing_session_first_delivery_uses_original_seed_only_when_rebindable(
     from management_portal.execution.session_manager import SessionManager
     from management_portal.kimi_live_events import KimiSessionNotFound, UnsupportedKimiProtocol
     from management_portal.kimi_code_client import KimiCodeTurnResult
-    from tests.cases.test_dsh_backend import invocation
+    from tests.cases.dsh_backend_test_support import invocation
 
     turn = invocation("kimi", {})
     manager = SessionManager()

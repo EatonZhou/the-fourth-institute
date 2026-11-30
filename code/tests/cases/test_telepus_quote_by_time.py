@@ -2,6 +2,9 @@
 
 The quote has ``message_item`` with ``msg_id="0"``, ``type=0`` and the quoted
 message's ``create_time_ms``/``update_time_ms``; no ``svr_id``, title or text.
+
+
+:module: platform.core
 """
 import pytest
 
@@ -9,7 +12,7 @@ from management_portal.telepus import weixin_quote
 from management_portal.telepus.router_core import RouterCore
 from management_portal.telepus.weixin_adapter import WeixinAdapter
 from management_portal.telepus.weixin_quote import UNREADABLE, quote_id
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, FACADE, telepus_schema  # noqa: F401
 
 T0 = 1_795_000_000_000

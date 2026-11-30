@@ -20,7 +20,7 @@ from management_common.paired_services import (
     configured_root, status, restart_components, request_restart,
 )
 
-from management_common.service_components import SHARED, migration_names
+from management_common.service_components import SHARED
 from management_common import instance_services
 
 
@@ -148,6 +148,7 @@ def apply_request(root, request):
                 return saved
         try:
             manifest = load(root)
+            install_release_storage(root)
             current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=manifest.code_root("release"), text=True).strip()
             try:
                 previous = read(root / "runtime/development-activation.json").get("commit")
@@ -168,6 +169,15 @@ def apply_request(root, request):
                 request.unlink()
             publication_receipts.rotate(receipt.parent, receipt)
         return result
+
+
+def install_release_storage(root):
+    """Prepare the publisher's schema before activation or event consumers."""
+    from dataclasses import replace
+    from management_common.runtime_configuration import configuration, using_configuration
+    from management_common.portal_release_events import install
+    with using_configuration(replace(configuration(), instance=load(root))):
+        install()
 
 
 def record_release(root, payload, commit):
@@ -235,49 +245,13 @@ def restart(root, deployment, components=None, *, force_worker_restart=True):
     return result
 
 
-def _run_isa_maintenance(manifest, option):
-    code = manifest.service_code('society')
-    env = {**management_env(), **manifest.service_environment('society')}
-    env['PYTHONPATH'] = str(code)
-    subprocess.run([str(runtime_python(code)), '-m',
-                    'management_portal.society_service.server', option],
-                   cwd=code, env=env, check=True)
-
-
-def check_isa_name_migration(manifest):
-    _run_isa_maintenance(manifest, '--check-isa-name-migration')
-
-
-def apply_isa_name_migration(manifest):
-    """Explicit owner maintenance, only after the activation stop barrier."""
-    _run_isa_maintenance(manifest, '--apply-isa-name-migration')
-
-
-
-
-def run_tool_migration(manifest, mode):
-    code = manifest.service_code("resource")
-    env = {**management_env(), **manifest.service_environment("resource"), "PYTHONPATH": str(code)}
-    for module in ("scripts.migrate_builtin_tools", "scripts.migrate_resident_tool_defaults"):
-        subprocess.run([str(runtime_python(code)), "-m", module, mode], cwd=code, env=env, check=True)
-
-
 def activate(root, paths, commit, *, initial=False):
     from management_common import loaded_modules
     from management_common.service_components import FUNCTIONAL_MODULES
     manifest = load(root)
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
-    migrations = migration_names(paths, manifest.document["services"]["components"], initial=initial)
-    isa_cutover = "isa_names" in migrations
-    tool_cutover = "tools" in migrations
-    cutover = isa_cutover or tool_cutover
-    components = (list((*managed, "web", "dev-web", "gateway")) if cutover
+    components = (list((*managed, "web", "dev-web", "gateway")) if initial
                   else affected(paths, loaded_modules.loaded(loaded_modules.directory(root)), managed=managed))
-    # Each incoming migration plans against live data before any service is stopped.
-    if isa_cutover:
-        check_isa_name_migration(manifest)
-    if tool_cutover:
-        run_tool_migration(manifest, "--preflight")
     # Code activation never stops PostgreSQL, NATS or provider account services.
     if components:
         manifest.deployment_runtime('release').mkdir(parents=True, exist_ok=True)
@@ -291,33 +265,10 @@ def activate(root, paths, commit, *, initial=False):
             if state['active'] in {'inactive', 'failed'} and not services.is_enabled(unit):
                 continue
         selected.append(component)
-    quiesced = []
-    if cutover:
-        # Validate process-tree shutdown before stopping any writer. A HUP
-        # handoff retains old Workers and is unsafe for a persistent cutover.
-        for component in selected:
-            unit = instance_services.unit_name(manifest, component)
-            services.require_stop_barrier(unit)
-        for component in reversed(selected):
-            unit = instance_services.unit_name(manifest, component)
-            services.stop(unit)
-            services.require_stopped(unit)
-            quiesced.append(component)
-        # New Resource serves signed owner reads/projections during cutover.
-        # Ingress and all old business writers have already stopped.
-        if tool_cutover:
-            run_tool_migration(manifest, "--apply")
-        services.restart(instance_services.unit_name(manifest, 'resource'))
-        if isa_cutover:
-            apply_isa_name_migration(manifest)
     completed = []
     for component in selected:
         unit = instance_services.unit_name(manifest, component)
-        if component == "resource" and cutover:
-            # Retain the exact Resource process used by the maintenance step.
-            completed.append(component)
-            continue
-        if component == "worker" and not cutover:
+        if component == "worker" and not initial and services.status(unit)["active"] not in {"inactive", "failed"}:
             # Preserve claimed executions through the manager's handoff protocol.
             services.signal(unit, "HUP")
         else:
@@ -328,7 +279,7 @@ def activate(root, paths, commit, *, initial=False):
         services.set_enabled(instance_services.unit_name(manifest, component), True, converge=False)
     checks = {name: health(entry["web_port"], name) for name, entry in manifest.deployments.items()}
     checks["public"] = health(manifest.document["network"]["entry_port"])
-    result = {"ok": True, "commit": commit, "components": completed, "quiesced": quiesced, "health": checks}
+    result = {"ok": True, "commit": commit, "components": completed, "quiesced": [], "health": checks}
     write(root / "runtime/development-activation.json", result)
     return result
 

@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +20,7 @@ def test_resident_deletion_binding_index_new_and_existing_store(existing):
     if existing:
         with store.database.transaction() as connection:
             connection.execute('DROP INDEX IF EXISTS workflow_bindings_resident_idx')
-        store = workflow_bindings_store.WorkflowBindingStore()
+        store.install()
     with store.database.transaction() as connection:
         index = connection.execute(
             "SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() "

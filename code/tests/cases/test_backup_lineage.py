@@ -1,4 +1,10 @@
-"""Backup schedule ownership and the actual ISA Event -> Effect admission path."""
+"""Backup schedule ownership and the actual ISA Event -> Effect admission path.
+
+:module: lineage.service
+"""
+from tests.cases.backup_lineage_test_support import (
+    call,
+)
 import json
 from types import SimpleNamespace
 
@@ -6,18 +12,11 @@ import pytest
 
 from management_portal import backup_lineage
 from management_portal.resource_backup_backend import ResourceBackupBackend, ResourceBackupUnavailable
-from management_portal.hatg.contracts import InstructionCall, InstructionContext
-from management_portal.society_service.isa import build_kernel
 from management_portal.society_service.script_runs import service
-from tests.cases.test_isa_audit_g4 import make_lineage, registered_members
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR
+from tests.cases.isa_audit_g4_test_support import make_lineage, registered_members
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR
 
 
-def call(name, arguments):
-    result = build_kernel().execute(InstructionCall.from_payload({
-        "instruction": name, "arguments": arguments,
-    }), InstructionContext(caller=ACTOR, entry="web"))
-    return result.raise_for_error()
 
 
 def _workflow_operations():

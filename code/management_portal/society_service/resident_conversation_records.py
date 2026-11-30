@@ -9,7 +9,8 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_INPUT_STATES
 from management_common.database_time import iso_time, instant
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.principal import message_attribution, message_quote, message_recipients
 from management_common.site_config import read_site_config
 
@@ -456,7 +457,7 @@ def input_state_value(row: Mapping[str, Any]) -> dict[str, Any]:
         "state": str(row["state"]),
         "updated_at": iso_time(row["updated_at"]),
     }
-    error = json_value(row["error_json"])
+    error = located_record(row["error_json"])
     if error:
         value["error"] = error
     return value

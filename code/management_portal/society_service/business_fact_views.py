@@ -129,7 +129,6 @@ def projection_transaction(prepared, registry):
     state = get_lineage_data_store()
     if state.database.dsn != registry.database.dsn:
         raise ValueError('Domain projection requires the same physical Portal database')
-    registry._ensure()
     with _projection_conflicts(), state.database.transaction() as connection:
         resident_ids = sorted({item['resource_id'] for item in active
                                if item['resource_id'].startswith('resident_')})

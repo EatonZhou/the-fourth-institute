@@ -207,7 +207,7 @@ def preview(*, arguments, actor, service, receipt_store):
     source = _source(service, actor, arguments)
     target = _target(service, actor, arguments)
     identity = get_registry_store().inspect_article_identity('article', arguments['article_id'])
-    cleanup = DirectoryCleanupStore(create=False).inspect_restore(owner_id=arguments['article_id'], path=target['path'])
+    cleanup = DirectoryCleanupStore().inspect_restore(owner_id=arguments['article_id'], path=target['path'])
     sharing = _inheritance(actor, arguments['project_id'])
     conflicts = []
     if tool and tool['record']['project_ids'] != [arguments['project_id']]:

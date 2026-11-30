@@ -173,7 +173,7 @@ def test_isa_to_execution_reauthorizes_and_only_returns_associated_facts(boundar
 
 
 def test_submission_receipts_are_exact_read_only_and_redacted(tmp_path, monkeypatch):
-    from tests.cases.test_conversation_projection_authority import RESIDENT, _repository
+    from tests.cases.conversation_projection_authority_test_support import RESIDENT, _repository
     from management_portal.society_service import resident_execution_storage
 
     store = _repository(tmp_path).state_store
@@ -205,7 +205,7 @@ def test_submission_receipts_are_exact_read_only_and_redacted(tmp_path, monkeypa
 
 
 def test_submission_missing_request_is_unknown_not_proof_of_no_provider_send(tmp_path):
-    from tests.cases.test_conversation_projection_authority import RESIDENT, _repository
+    from tests.cases.conversation_projection_authority_test_support import RESIDENT, _repository
 
     store = _repository(tmp_path).state_store
     store.put_resident_execution_record(RESIDENT, {
@@ -217,7 +217,7 @@ def test_submission_missing_request_is_unknown_not_proof_of_no_provider_send(tmp
 
 
 def test_submission_exposes_only_recovery_gates_not_lifecycle_payload(tmp_path):
-    from tests.cases.test_conversation_projection_authority import RESIDENT, _repository
+    from tests.cases.conversation_projection_authority_test_support import RESIDENT, _repository
     from management_portal.society_service.resident_lifecycle import ResidentLifecycleOperations
 
     store = _repository(tmp_path).state_store

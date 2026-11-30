@@ -1,5 +1,12 @@
+"""
+:module: execution.service
+"""
 from __future__ import annotations
 
+from tests.cases.execution_token_usage_test_support import (
+    WORKER_ID,
+    _scheduler,
+)
 from pathlib import Path
 
 from tests.cases.database_test_support import connect
@@ -14,7 +21,6 @@ from management_portal.execution.scheduler import Scheduler
 from management_portal.execution.scheduler_usage import normalize_token_usage, remaining_normalized_usage
 
 
-WORKER_ID = "dev:usage-worker"
 
 
 def test_anthropic_cache_usage_is_complete_and_normalization_is_idempotent():
@@ -34,17 +40,6 @@ def test_anthropic_cache_usage_is_complete_and_normalization_is_idempotent():
     }) == {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
 
 
-def _scheduler() -> Scheduler:
-    scheduler = Scheduler(
-        dispatch_interval_min_seconds=0,
-        dispatch_interval_max_seconds=0,
-    )
-    scheduler.register_worker(
-        worker_id=WORKER_ID,
-        build_id="test",
-        capabilities=["agent_session:codex", "chat_completion"],
-    )
-    return scheduler
 
 
 def _complete(

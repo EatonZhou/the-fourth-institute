@@ -4,13 +4,16 @@ Authorization and recovery are functional contracts of the provenance path.
 
 :importance: P1
 :aspects: functional
+
+
+:module: workflow.paper
 """
 from copy import deepcopy
 import hashlib
 import yaml
 import pytest
 
-from tests.cases.test_paper_deep_read_artifact_recovery import recovery
+from tests.cases.paper_deep_read_artifact_recovery_test_support import recovery
 from management_portal import isa_client, paper_reading_jobs as jobs, permission_system
 
 

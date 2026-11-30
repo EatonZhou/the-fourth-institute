@@ -10,6 +10,11 @@ never runs two executions.
 :design: decision_8ac0b5a6c0e5
 """
 
+from tests.cases.scheduler_lock_free_admission_test_support import (
+    CAPABILITIES,
+    PausedClaim,
+    claim_within,
+)
 import threading
 import time
 
@@ -18,7 +23,6 @@ import pytest
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler import Scheduler
 
-CAPABILITIES = ["agent_session:codex", "chat_completion"]
 
 
 def new_scheduler():
@@ -54,50 +58,8 @@ def submit(scheduler, *, binding_id="", service_type="agent_session"):
     return request.execution_id
 
 
-class PausedClaim:
-    """Run worker-a's claim in a thread and hold it inside ``component.method`` until released."""
-
-    def __init__(self, scheduler, monkeypatch, component, method):
-        self.entered = threading.Event()
-        self.release = threading.Event()
-        self.result = {}
-        owner = getattr(scheduler, component)
-        original = getattr(owner, method)
-
-        def pause(*args, **kwargs):
-            value = original(*args, **kwargs)
-            if threading.current_thread() is self.thread:
-                self.entered.set()
-                assert self.release.wait(10)
-            return value
-
-        monkeypatch.setattr(owner, method, pause)
-        self.thread = threading.Thread(
-            target=lambda: self.result.update(scheduler.claim(worker_id="worker-a", capabilities=CAPABILITIES)),
-            daemon=True,
-        )
-
-    def __enter__(self):
-        self.thread.start()
-        assert self.entered.wait(10), "worker-a must reach the paused step"
-        return self
-
-    def __exit__(self, *exc):
-        self.release.set()
-        self.thread.join(10)
 
 
-def claim_within(scheduler, seconds, worker_id="worker-b"):
-    result = {}
-    thread = threading.Thread(
-        target=lambda: result.update(scheduler.claim(worker_id=worker_id, capabilities=CAPABILITIES)),
-        daemon=True,
-    )
-    started = time.monotonic()
-    thread.start()
-    thread.join(seconds)
-    assert not thread.is_alive(), "the claim waited for another Worker's claim"
-    return result, time.monotonic() - started
 
 
 @pytest.mark.parametrize("pause_in", [("admission", "fair_queue_order"), ("capacity", "reserve_capacity_dispatch")],

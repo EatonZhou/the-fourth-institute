@@ -12,7 +12,7 @@ from management_portal.society_service import (
 )
 from tests.cases.isa_test_support import ACTOR, ok, run
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401
-from tests.cases.test_lineage_invocation_prompt_budget import _graph, trigger
+from tests.cases.lineage_invocation_prompt_budget_test_support import _graph, trigger
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
 
 
@@ -56,7 +56,7 @@ def test_fresh_effect_persists_real_input_before_delivery_and_replays_once(isola
 @pytest.mark.parametrize("policy", ["inject_active_turn", "attach_to_next"])
 def test_fresh_cannot_join_an_existing_turn(isolated_instruction_store, monkeypatch, policy):
     """独立任务不能注入当前任务或附到下一轮"""
-    from tests.cases.test_lineage_invocation_prompt_budget import WORK_A
+    from tests.cases.lineage_invocation_prompt_budget_test_support import WORK_A
     _graph()
     monkeypatch.setattr(resident_protocol, "deliver_resident_input", lambda *a, **k: pytest.fail("must not deliver"))
     result = run("DeliverMessage", {"resident_id": WORK_A, "message": {"content_parts": [{"type": "text", "text": "new"}]},
@@ -78,7 +78,7 @@ def test_profile_read_failure_never_falls_back_to_shared_history(monkeypatch):
 def test_fresh_does_not_change_an_existing_session_input(isolated_instruction_store, monkeypatch):
     """不能通过新的 ISA 调用改变已受理输入的上下文方式"""
     from management_portal.society_service import resident_conversation_stream
-    from tests.cases.test_lineage_invocation_prompt_budget import WORK_A
+    from tests.cases.lineage_invocation_prompt_budget_test_support import WORK_A
     lid = _graph()
     mid = "msg_existing_session"
     repo = resident_conversation_stream.get_repository()

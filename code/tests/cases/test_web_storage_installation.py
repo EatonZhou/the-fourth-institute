@@ -1,0 +1,152 @@
+"""Explicit feature installation against a disposable PostgreSQL server.
+
+:module: platform.data
+"""
+import importlib
+import re
+from unittest.mock import patch
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+from management_common.domain_database import DomainDatabase
+from tests.cases.feature_storage_installation_support import configured, runtime  # noqa: F401 - fixtures
+
+OWNERS = [
+    'identity_store', 'access_audit_store', 'avatar_database', 'mailbox_todos',
+    'presentation_store', 'conversation_receipt_store', 'chatroom_store', 'wall_store',
+    'notice_store', 'model_api_store', 'article_build_store', 'article_comments',
+    'paper_state_store', 'pulse_publication_store', 'research_map_store',
+    'semantic_search_store', 'distribution.store', 'telepus.contacts_store',
+    'paper_reader_annotations', 'paper_reader_attachments', 'paper_reader_service',
+    'paper_translation_cache', 'paper_translation_service',
+]
+PAPER_OWNERS = {
+    'paper_reader_annotations': 'reader_annotations', 'paper_reader_attachments': 'reader_attachments',
+    'paper_reader_service': 'reader_service', 'paper_translation_cache': 'reader_translation',
+    'paper_translation_service': 'reader_translation_delivery',
+}
+
+def domain(name, module):
+    if name in PAPER_OWNERS:
+        return DomainDatabase('paper', PAPER_OWNERS[name], module.DDL)
+    return module.database()
+
+
+def schemas(config):
+    with psycopg.connect(config.database_url) as conn:
+        return {r[0] for r in conn.execute('SELECT nspname FROM pg_namespace')}
+
+
+@pytest.mark.parametrize('name', OWNERS)
+def test_owner_cold_install_reads_and_reinstall(configured, name):
+    module = importlib.import_module('management_portal.' + name)
+    db = domain(name, module)
+    assert db.database.schema not in schemas(configured)
+    first_table = re.search(r'CREATE TABLE IF NOT EXISTS\s+(\w+)', module.DDL).group(1)
+    with pytest.raises(psycopg.errors.UndefinedTable):
+        with db.read() as conn:
+            conn.execute('SELECT * FROM ' + first_table)
+    assert db.database.schema not in schemas(configured)
+    module.install()
+    with db.database.transaction() as conn:
+        # Native JSON and nullable facts survive another explicit owner install.
+        conn.execute('CREATE TABLE b7_preservation_probe (value JSONB, optional TEXT)')
+        conn.execute('INSERT INTO b7_preservation_probe VALUES (%s,NULL)', (Jsonb({'nested': [None, True, 3]}),))
+    module.install()
+    execute = psycopg.Connection.execute
+    statements = []
+    def observed(connection, query, *args, **kwargs):
+        statements.append(str(query))
+        return execute(connection, query, *args, **kwargs)
+    with patch.object(psycopg.Connection, 'execute', observed):
+        with db.read() as conn:
+            conn.execute('SELECT * FROM ' + first_table).fetchall()
+            row = conn.execute('SELECT value,optional FROM b7_preservation_probe').fetchone()
+        with db.transaction('business') as conn:
+            conn.execute('UPDATE b7_preservation_probe SET optional=%s', ('normal-write',))
+    assert row[0] == {'nested': [None, True, 3]} and row[1] is None
+    assert not any(re.search(r'\b(CREATE|ALTER|DROP)\b', q, re.I) for q in statements)
+
+
+@pytest.mark.parametrize('name', OWNERS)
+def test_owner_failed_install_rolls_back_new_schema(configured, name, monkeypatch):
+    module = importlib.import_module('management_portal.' + name)
+    db = domain(name, module)
+    if name in PAPER_OWNERS:
+        monkeypatch.setattr(module, 'DDL', module.DDL + '\nSELECT 1/0;')
+    else:
+        monkeypatch.setattr(db, 'ddl', db.ddl + '\nSELECT 1/0;')
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        module.install()
+    assert db.database.schema not in schemas(configured)
+
+
+def test_web_install_owner_coverage_and_idempotent_existing_data(configured):
+    from management_portal.feature_storage import install_feature_storage
+    install_feature_storage()
+    for name in OWNERS:
+        module = importlib.import_module('management_portal.' + name)
+        db = domain(name, module)
+        with db.read() as conn:
+            for table in re.findall(r'CREATE TABLE IF NOT EXISTS\s+(\w+)', module.DDL):
+                conn.execute('SELECT * FROM ' + table + ' LIMIT 0')
+    from management_portal import mailbox_todos, model_api_store
+    with mailbox_todos.database().transaction() as conn:
+        conn.execute("INSERT INTO mailbox_todos(todo_id,user_id,text,date,position,created_by,created_at,updated_at) VALUES ('todo_a','alice','keep','2026-11-30',1,'alice',now(),now())")
+    with model_api_store.database().transaction() as conn:
+        conn.execute("INSERT INTO apis(api_id,position,models,version,updated_at,updated_by) VALUES ('api_a',1,%s,1,now(),'alice')", (Jsonb([{'x': None}]),))
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            with conn.raw.transaction():
+                conn.execute("INSERT INTO routes VALUES ('backend','route','missing')")
+    install_feature_storage()
+    with mailbox_todos.database().read() as conn:
+        assert conn.execute('SELECT text,version,indent,completed FROM mailbox_todos').fetchone()[0] == 'keep'
+    with model_api_store.database().read() as conn:
+        assert conn.execute('SELECT models FROM apis').fetchone()[0] == [{'x': None}]
+
+
+def test_identity_issuer_lock_no_install_and_rolls_back(configured):
+    from management_portal import identity_store
+    identity_store.install()
+    db = identity_store.database()
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO user_accounts(username,display_name,email,status,session_version,created_at,updated_at,updated_by) VALUES ('alice','Alice','','active',1,now(),now(),'alice')")
+    with patch.object(DomainDatabase, 'install', side_effect=AssertionError('business called installer')):
+        with pytest.raises(RuntimeError, match='rollback'):
+            with db.transaction() as conn:
+                identity_store.lock_active_user(conn, 'alice')
+                conn.execute("UPDATE user_accounts SET status='disabled' WHERE username='alice'")
+                raise RuntimeError('rollback')
+        assert identity_store.user_status('alice') == 'active'
+        with db.transaction() as conn:
+            with pytest.raises(PermissionError): identity_store.lock_active_user(conn, 'missing')
+        with db.transaction() as conn:
+            conn.execute("UPDATE user_accounts SET status='disabled' WHERE username='alice'")
+        with db.transaction() as conn:
+            with pytest.raises(PermissionError): identity_store.lock_active_user(conn, 'alice')
+
+
+def test_reader_delete_uses_installed_tables_atomically(configured, monkeypatch):
+    from management_portal import paper_reader_service as service, paper_reader_attachments as attachments, paper_reader_annotations as annotations
+    for owner in (service, attachments, annotations): owner.install()
+    reader = service.ReaderService(locate=lambda p: None, authorize=lambda a,p: None, deleted=lambda p: True)
+    with reader.database.transaction() as conn:
+        conn.execute("INSERT INTO reader_deletion_intents(paper_id,state) VALUES ('paper_a','prepared')")
+        conn.execute("INSERT INTO reader_attachment_heads(paper_id,attachment_id,storage_key) VALUES ('paper_a','attachment_a','key')")
+    original = attachments.purge_paper_records
+    def fail_after_purge(conn, paper):
+        original(conn, paper)
+        raise RuntimeError('failure during purge')
+    with patch.object(DomainDatabase, 'install', side_effect=AssertionError('delete called installer')):
+        with monkeypatch.context() as m:
+            m.setattr(attachments, 'purge_paper_records', fail_after_purge)
+            with pytest.raises(RuntimeError, match='during purge'): reader.finish_delete('paper_a')
+        with reader.database.read() as conn:
+            assert conn.execute('SELECT count(*) FROM reader_attachment_heads').fetchone()[0] == 1
+            assert conn.execute('SELECT state FROM reader_deletion_intents').fetchone()[0] == 'prepared'
+        reader.finish_delete('paper_a')
+        with reader.database.read() as conn:
+            assert conn.execute('SELECT count(*) FROM reader_attachment_heads').fetchone()[0] == 0
+            assert conn.execute('SELECT state FROM reader_deletion_intents').fetchone()[0] == 'done'

@@ -2,6 +2,10 @@
 :module: operations.test-framework
 """
 from __future__ import annotations
+from tests.cases.support_test_framework_test_support import (
+    _tau_config,
+    _verified_dev_target,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -27,7 +31,7 @@ from management_portal.test_framework.catalog_source import build_catalog
 from management_portal.test_framework.planner import RunPlanner
 from management_portal.test_framework.records import RunCoordinator, RunRecords, TERMINAL, now_iso
 from management_portal.test_framework.registry import RunnerRegistry
-from management_portal.test_framework.tau import TauConfig, build_prompt, parse_result
+from management_portal.test_framework.tau import build_prompt, parse_result
 from management_portal.test_framework.dev_target import DevBuildMismatch, DevTargetError, DevTargetVerifier, VerifiedDevTarget
 from management_portal.test_framework.runner_adapters import AdapterResult, TauAdapter, _terminate_artifact_helpers
 from management_portal.test_framework import slots, web
@@ -52,9 +56,6 @@ def available_tau_runtime(monkeypatch):
     monkeypatch.setattr(tau, "browser_runtime_issue", lambda: "")
 
 
-def _tau_config(storage: Path) -> TauConfig:
-    instance = write_instance(storage.parent / "tau-instance", dev=True, dev_port=18086)
-    return TauConfig(storage, deployment_registry=instance / "instance.json")
 
 
 class RecordingContext:
@@ -1827,15 +1828,6 @@ def test_agent_use_profile_requires_a_private_storage_state_contracts(tmp_path, 
         assert 'TAU Resident 执行失败' in ''.join(output)
 
 
-def _verified_dev_target() -> VerifiedDevTarget:
-    return VerifiedDevTarget(
-        deployment_id="dev",
-        origin="http://127.0.0.1:18086",
-        expected_build_id="dev-current",
-        actual_build_id="dev-current",
-        page_fingerprint="component-v2",
-        actor="test-actor",
-    )
 
 
 def test_tau_prompt_identity_does_not_change_with_normal_dev_build_restart(tmp_path: Path) -> None:

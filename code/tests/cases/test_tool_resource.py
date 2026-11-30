@@ -2,34 +2,27 @@
 
 :module: resource.service
 """
+from tests.cases.tool_resource_test_support import (
+    FIELDS,
+    service,
+)
 import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from management_portal.resources.service import ResourceService
-from management_portal.resources.providers import install_resolvers, install_mutation_providers
 from management_portal.resources import tool_store
 from management_portal.resources.errors import ResourceOperationError, ResourceVersionConflict
 from management_portal.resources.mutation_contracts import ResourceMutationValidationError
-from management_portal.resource_index_backend import ResourceIndexService
 from management_portal.resource_index_registries import ResourceRegistryAdapter
 from management_portal.tool_mounts import validate_mount, validate_mcp_connection
 from tests.cases.permission_test_support import permissions, Fact
 
-FIELDS = {"title": "EDA", "description": "Logic simulation", "usage": "Run /usr/bin/eda"}
 MCP = {"schema": "tfi.mcp-connection.v1", 
        "transport": {"type": "stdio", "command": "/usr/bin/eda"}}
 
 
-@pytest.fixture
-def service():
-    index = ResourceIndexService(adapters=[ResourceRegistryAdapter()], start_worker=False)
-    service = ResourceService(index_provider=index, resolver_loader=install_resolvers,
-                              mutation_provider_loader=install_mutation_providers)
-    yield service
-    index.adapter_layer.stop()
 
 
 def test_service_crud_index_and_durable_audit(service):

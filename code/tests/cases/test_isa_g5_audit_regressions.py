@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_isa_lineage_lifecycle import (
+from tests.cases.lineage_lifecycle_test_support import (
     future_creation_store, graph, lineage, resident,
 )
 

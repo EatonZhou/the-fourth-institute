@@ -11,9 +11,11 @@ python3 code/scripts/tfi_release_install.py create \
 python3 code/scripts/tfi_release_install.py first-admin --instance my_portal --username yourname
 ```
 
-- 应用源码位于 `code/`；示例实例的发布内容位于 `instance/example_instance/seed/`，代码目录中不放任何实例的数据。
+- 应用源码位于 `code/`；最小种子源位于 `instance/example_instance/source/`；构建和发布生成 `instance/example_instance/seed/`（不提交 Git），代码目录中不放任何实例的数据。
 - `prepare_install.py` 校验发布内容并从当前代码组装安装工程，不导入数据库。
 - 实例根目录默认在代码目录之外的用户数据目录（Linux `~/.local/share/tfi/instances/<名称>`），登记在 `~/.config/tfi/instances.json`。
 - 运行环境与 PostgreSQL、NATS 等程序准备在代码旁的 `dependencies/`，由使用这份代码的实例共用。
 
 启动、停止、修改端口、代码更新和退役等完整说明见 [安装器说明](code/INSTALL.md)。
+
+最小种子包含 Portal 正式知识正文与项目目录。可选案例创建元胞自动机研究项目，并提供可离线运行的连续元胞自动机脚本与说明；研究历史、帧、PDF、源站团队、账号、授权与投影构建包均不导入。安装通过当前领域 owner 初始化空库，默认启用权限系统；用户首次注册、配置执行账号后创建自己的团队。`prepare_install.py` 验证并生成安装文件，源正文缺失、变更或夹带未声明文件时停止构建。

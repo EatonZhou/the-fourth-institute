@@ -17,8 +17,8 @@ from management_portal.resources.collaboration_registry import descriptor_resour
 from management_portal.resources.directory_isa import create_workspace
 from management_portal.resources.service import ResourceService
 from management_portal.resources.workspace_store import get_workspace_store
-from tests.cases.test_resource_registration_visibility import knowledge_service, _register
-from tests.cases.test_domain_tombstone_and_restore import projection, live_lineage_projection, L
+from tests.cases.resource_registration_visibility_test_support import knowledge_service, _register
+from tests.cases.domain_tombstone_and_restore_test_support import projection, live_lineage_projection, L
 
 
 def test_workspace_creation_projects_current_row_without_scan(tmp_path):

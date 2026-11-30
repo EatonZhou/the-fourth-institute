@@ -69,7 +69,7 @@ def outer(scope, host_namespaces):
 
 def inner(scope, host_namespaces):
     from scripts.tfi_instance_manager import supervisor_environment
-    from tests.cases.test_tfi_shutdown import _check_ordered_shutdown
+    from tests.cases.tfi_shutdown_test_support import _check_ordered_shutdown
 
     isolated = _namespaces("self")
     if os.getuid() != 0 or any(isolated[k] == v for k, v in json.loads(host_namespaces).items()):

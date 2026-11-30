@@ -1,3 +1,6 @@
+"""
+:module: lineage.hatg
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -152,7 +155,7 @@ def test_countdown_timer_keeps_one_runtime_anchor(lineage_id: str) -> None:
 def test_expired_event_delivery_becomes_a_durable_runtime_fact_contracts(subtests, isolated_portal_case):
     """过期未投递的事件从连线移除并记为失败的触发路径，事件源之间的监听不能成环"""
     with subtests.test(contract='test_expired_event_delivery_becomes_a_durable_runtime_fact'), isolated_portal_case() as case_path:
-        from tests.cases.test_hatg_run_observation import occurrence, AT
+        from tests.cases.hatg_run_observation_test_support import occurrence, AT
         lid = "lineage_expiring_delivery"
         identity, event = occurrence(lid)
         pending = {"event_source_id": "source", "cursor": "cursor", "event": event,

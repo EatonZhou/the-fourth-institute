@@ -11,7 +11,18 @@ are replaced.
 """
 from __future__ import annotations
 
-import math
+from tests.cases.resident_context_test_support import (
+    A,
+    B,
+    C,
+    FakeEmbedder,
+    FakeSource,
+    WRITER,
+    _record,
+    _summarize,
+    _turn,
+    context,
+)
 import threading
 import uuid
 from types import SimpleNamespace
@@ -33,90 +44,18 @@ from management_portal.society_service.resident_context.source import LineageRes
 from management_portal.society_service.resident_context.store import ResidentContextStore
 from management_portal.society_service.resident_context.worker import ResidentContextWorker
 
-A, B, C = "resident_aaaaaaaaaaaa", "resident_bbbbbbbbbbbb", "resident_cccccccccccc"
-WRITER = "resident_fbaf22f40dc6"
 
 
-def _record(resident_id: str, title: str, description: str = "") -> dict:
-    return {"resident_id": resident_id, "title": title, "lineage_id": "lineage_aaaaaaaaaaaa",
-            "lineage_title": "Portal", "lineage_description": description, "status": "active"}
 
 
-def _turn(index: int, request: str, reply: str, state: str = "completed") -> list[dict]:
-    turn = f"msg_in_{index}"
-    return [
-        {"id": turn, "role": "user", "kind": "user_request", "turn_id": turn, "runtime_status": state,
-         "content": request, "created_at": f"2026-10-05T00:0{index}:00Z"},
-        *([{"id": f"msg_out_{index}", "role": "assistant", "kind": "final_answer", "turn_id": turn,
-            "runtime_status": state, "content": reply, "created_at": f"2026-10-05T00:0{index}:30Z"}]
-          if state == "completed" else []),
-    ]
 
 
-class FakeSource:
-    def __init__(self) -> None:
-        self.records = [_record(A, "Lineage 页面 Preview", "PDF 预览"), _record(B, "Chat composer", "对话框输入")]
-        self.conversations: dict[str, dict] = {}
-        self.visible: set[str] | None = None
-        self.removed: set[str] = set()
-
-    def removed_resident_ids(self, resident_ids: list[str]) -> set[str]:
-        return self.removed.intersection(resident_ids)
-
-    def converse(self, resident_id: str, messages: list[dict], cursor: int) -> None:
-        self.conversations[resident_id] = {
-            "resident_id": resident_id, "cursor": cursor, "messages": messages, "fingerprint": f"fp{cursor}",
-        }
-
-    def discover(self) -> list[dict]:
-        return list(self.records)
-
-    def conversation_snapshot(self, resident_id: str) -> dict:
-        return self.conversations.get(resident_id) or {
-            "resident_id": resident_id, "cursor": 0, "messages": [], "fingerprint": "empty",
-        }
-
-    def authorized_resident_ids(self, actor: str, resident_ids: list[str]) -> set[str]:
-        return {rid for rid in resident_ids if self.visible is None or rid in self.visible}
 
 
-class FakeEmbedder:
-    """Bag-of-characters vectors: deterministic, normalized, topic-sensitive."""
-
-    model_version = "test-embedder"
-
-    def embed_query(self, text: str) -> list[float]:
-        return self.embed_document(text)
-
-    def embed_document(self, text: str) -> list[float]:
-        vector = [0.0] * 64
-        for character in str(text or "").casefold():
-            vector[ord(character) % 64] += 1.0
-        norm = math.sqrt(sum(value * value for value in vector)) or 1.0
-        return [value / norm for value in vector]
 
 
-@pytest.fixture
-def context() -> ResidentContext:
-    return ResidentContext(
-        store=ResidentContextStore(), source=FakeSource(), embedder=FakeEmbedder(),
-        settings=Settings(debounce_seconds=0, max_job_attempts=2, evidence_budget_chars=10_000),
-    )
 
 
-def _summarize(context: ResidentContext, resident_id: str, focus: str) -> dict:
-    """Write a summary for ``resident_id`` the way the duty holder does."""
-
-    context.prepare_due(limit=10)
-    claimed = context.claim_summary_jobs(WRITER, limit=10)["jobs"]
-    claim = next(job for job in claimed if job["resident_id"] == resident_id)
-    for other in claimed:
-        if other is not claim:
-            context.release_summary_job(WRITER, other["claim_id"], "not in this test")
-    return context.submit_summary(
-        WRITER, claim["claim_id"], {"current_focus": focus, "primary_ownership": [focus]},
-        model_version=f"{WRITER}:codex:gpt-test:medium", account_id="zero",
-    )
 
 
 def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: ResidentContext) -> None:
@@ -627,11 +566,11 @@ def test_searches_run_in_the_service_process_and_the_rest_in_the_read_pool(monke
 def test_a_starting_process_does_not_lock_tables_of_an_existing_schema() -> None:
     """Resident 上下文存储在已有 schema 上启动时不加表锁，不被进行中的写入阻塞"""
     database = portal_database(schema=f"context_start_{uuid.uuid4().hex[:8]}")
-    ResidentContextStore(database=database).ensure_schema()
+    ResidentContextStore(database=database).install()
     with psycopg.connect(portal_database_url()) as writer:
         writer.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(database.schema)))
         writer.execute("LOCK TABLE summary_jobs IN ROW EXCLUSIVE MODE")
-        starting = threading.Thread(target=ResidentContextStore(database=database).ensure_schema)
+        starting = threading.Thread(target=ResidentContextStore(database=database).install)
         starting.start()
         starting.join(5)
         blocked = starting.is_alive()

@@ -6,14 +6,17 @@
 :module: resident.identity
 """
 from __future__ import annotations
-from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+
+from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401 - fixture dependencies
+from tests.cases.resident_registration_resource_ack_test_support import (
+    mark_deleted,
+    registration,
+)
+from tests.cases.runtime_configuration_support import configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
-from pathlib import Path
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import resident_catalog
 
-import socket
-import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -32,47 +35,10 @@ from management_portal.society_service import (
     resource_client,
 )
 from management_portal.society_service.resident_resource_projection import ResidentResourceProjectionWorker
-from management_portal.society_service import project_folders
 from management_portal.resources.workspace_store import get_workspace_store
-from tests.cases.society_service_test_support import install_resource_boundary
-from tests.cases.isa_test_support import isolated_instruction_store, run  # noqa: F401 - fixture
-from tests.cases.test_resident_folder_creation_contract import _new_session_payload
-from management_portal.execution import codex_runtime_settings
+from tests.cases.isa_test_support import run
+from tests.cases.resident_creation_test_support import _new_session_payload
 
-@pytest.fixture
-def registration(isolated_instruction_store, monkeypatch, tmp_path):
-    from tests.cases.directory_fixture_support import install_directory_owners
-    install_directory_owners()
-    isolated_instruction_store.mkdir(parents=True, exist_ok=True)
-    configure_runtime(component='society' if str('0') == '1' else '')
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
-    monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: isolated_instruction_store)
-    monkeypatch.setattr(resident_registration_domain, "safe_absolute_path", lambda raw: Path(raw).resolve(strict=False))
-    monkeypatch.setattr(
-        codex_runtime_settings,
-        "codex_runtime_catalog",
-        lambda **_kwargs: {
-            "models": ["test-model"],
-            "default_model": "test-model",
-            "efforts_by_model": {"test-model": ["high"]},
-            "default_efforts_by_model": {"test-model": "high"},
-            "service_tiers_by_model": {"test-model": []},
-        },
-    )
-
-    def reject(*args, **kwargs):
-        raise AssertionError("Registration ACK tests prohibit external effects")
-
-    monkeypatch.setattr(socket.socket, "connect", reject)
-    monkeypatch.setattr(subprocess, "Popen", reject)
-    # Lineage reads also project quota state; this fixture owns that service
-    # boundary while preserving the ban on sockets and subprocesses.
-    from management_portal.execution.service import ExecutionService
-    monkeypatch.setattr(ExecutionService, "binding_quota_states",
-                        lambda _self, bindings: {key: {"state": "open", "reason": ""} for key in bindings})
-    resources = install_resource_boundary(monkeypatch, synthetic_residents=False)
-    parent = resident_domain.register_resident(_new_session_payload("ACK parent"), "sample_admin")
-    return parent, resources
 
 
 def _create_request(parent):
@@ -91,12 +57,6 @@ def execution_record(instruction_id):
     return routing.kernel_for("lineage", required=True).store.get(instruction_id)
 
 
-def mark_deleted(store, resident_id):
-    store.remove_residents([{
-        "resident_id": resident_id,
-        "deleted_at": "2026-10-08T00:00:00Z",
-        "deleted_by": "sample_admin",
-    }])
 
 
 def test_replay_repairs_a_missing_outbox_only_after_a_real_ack(registration, monkeypatch):

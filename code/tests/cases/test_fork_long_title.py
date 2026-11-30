@@ -1,8 +1,11 @@
-"""The default branch suffix survives the Resident title length limit."""
+"""The default branch suffix survives the Resident title length limit.
+
+:module: platform.core
+"""
 import pytest
 from management_portal.society_service import lineage_branches, lineage_reads, lineage_resident_nodes, lineage_state
-from tests.cases.test_principal_hierarchy import family
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.principal_hierarchy_test_support import family
+from tests.cases.resident_creation_test_support import (
     future_creation_store, _new_session_payload, _append_conversation_turn, CANONICAL_RESIDENT_TARGETS,
 )
 

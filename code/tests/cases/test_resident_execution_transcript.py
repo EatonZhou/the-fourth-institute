@@ -502,7 +502,7 @@ def test_execution_waiter_uses_incremental_durable_projection(resident_record, m
     :design: decision_c524c775e0be
     :design-point:
     """
-    from tests.cases.test_execution_activity_incremental import _record
+    from tests.cases.execution_activity_incremental_test_support import _record
 
     resident_id = str(resident_record["resident_id"])
     job_id, execution_id = "incremental-waiter", "execution-" + "a" * 24

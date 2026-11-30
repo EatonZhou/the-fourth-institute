@@ -15,7 +15,7 @@ from management_portal.execution.contracts import ExecutionRequest, SessionOptio
 from management_portal.society_service import resident_domain
 from management_portal.society_service import resident_restart_domain
 from management_portal.society_service import resident_session_backend_domain
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.session_restart_test_support import _restart_domain
 from management_portal.society_service import resident_runtime_domain
 
 
@@ -365,7 +365,7 @@ def test_native_restart_options_do_not_borrow_source_credentials(native_routes, 
         "claude", "alice", target_route="claude_one", runtime_settings={"model": "sonnet"},
     )
     assert "config_dir" not in options  # Account credentials are chosen by the adapter.
-    from tests.cases.test_dsh_backend import invocation
+    from tests.cases.dsh_backend_test_support import invocation
     from management_portal.execution.native_options import prepare_invocation
     translated = prepare_invocation(invocation("claude", options, "claude_one")).request.runtime_options
     assert translated["config_dir"] == native_routes["claude_one"]["config_dir"]

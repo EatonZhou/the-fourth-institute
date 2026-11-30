@@ -14,7 +14,7 @@ import pytest
 from management_portal import antigravity_accounts as accounts, antigravity_runtime as runtime
 from management_portal.execution.harness import HarnessTool
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
-from tests.cases.test_antigravity import context, invocation
+from tests.cases.antigravity_test_support import context, invocation
 
 
 @pytest.fixture

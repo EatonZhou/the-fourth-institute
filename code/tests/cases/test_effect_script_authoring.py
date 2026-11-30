@@ -1,8 +1,11 @@
-"""Effect candidates are inert, reviewed by identity and bound to exact content."""
+"""Effect candidates are inert, reviewed by identity and bound to exact content.
+
+:module: platform.core
+"""
 from copy import deepcopy
 import pytest
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, graph, lineage, resident  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, graph, lineage, resident  # noqa: F401
 
 
 def component(lid, eid):

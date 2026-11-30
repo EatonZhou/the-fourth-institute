@@ -1,4 +1,7 @@
-"""Knowledge moves publish one live batch and fence older source observations."""
+"""Knowledge moves publish one live batch and fence older source observations.
+
+:module: workflow.knowledge
+"""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
@@ -10,7 +13,7 @@ from management_portal import resource_index_knowledge as knowledge_index
 from management_portal.resource_index_refresh import AdapterLayer
 from management_portal.resource_index_store import IndexStore
 from management_portal.resources.locking import mutation_projection_scope
-from tests.cases.test_resource_index_backend import _record
+from tests.cases.resource_index_backend_test_support import _record
 
 
 def test_move_batch_is_live_durable_and_fences_an_older_scan(isolated_portal_case, monkeypatch):

@@ -1,6 +1,9 @@
 """Identity deletion claims preserve foreign entries and survive interrupted owners.
 
 :design: decision_4aa13bc21e8e
+
+
+:module: platform.core
 """
 import os
 
@@ -11,7 +14,14 @@ from management_common.directory_paths import remove_path
 from management_common.owned_path_deletion import OwnedPathDeletionStore, initialize_owned_deletion_schema
 from management_common.resource_lifecycle import lifecycle_scope
 from management_portal.test_framework.run_cleanup import finish_run
-from tests.cases.test_creation_run_cleanup import open_scope, attempt
+from tests.cases.creation_run_cleanup_test_support import open_scope, attempt
+
+
+@pytest.fixture(autouse=True)
+def installed_deletion_owner():
+    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    DirectoryCleanupStore().install()
+    OwnedPathDeletionStore().install()
 
 
 def identity(path):
@@ -30,6 +40,7 @@ def make(path, kind, foreign):
 
 
 @pytest.mark.parametrize('kind', ['file', 'symlink', 'directory'])
+@pytest.mark.empty_execution_registrations
 def test_replacement_at_atomic_claim_is_restored_with_same_inode(tmp_path, monkeypatch, kind):
     target, outside = tmp_path / 'artifact', tmp_path / 'outside'
     outside.write_text('link target must survive')
@@ -144,6 +155,7 @@ def test_unknown_claim_restore_conflict_is_retained_and_recoverable(tmp_path, mo
     assert not stage.exists()
 
 
+@pytest.mark.empty_execution_registrations
 def test_claim_journal_survives_callers_transaction_rollback(tmp_path, monkeypatch):
     from management_common.portal_database import portal_database
     target = tmp_path / 'artifact'
@@ -279,6 +291,7 @@ def test_unqualified_tree_deletion_has_no_claim_journal(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('kind', ['file', 'symlink', 'directory'])
+@pytest.mark.empty_execution_registrations
 def test_abrupt_child_exit_after_native_claim_is_recovered(tmp_path, kind):
     import subprocess
     import sys

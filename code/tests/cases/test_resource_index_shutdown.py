@@ -20,7 +20,7 @@ from management_common.scan_cancellation import ScanCancelled, cancellable_scan
 from management_portal import paper_store, resource_index_backend as backend
 from management_portal import resource_index_adapters, resource_index_refresh
 from skill_board_lan import skill_backend
-from tests.cases.test_resource_index_backend import _record
+from tests.cases.resource_index_backend_test_support import _record
 
 
 def _slow_tree(tmp_path, monkeypatch):

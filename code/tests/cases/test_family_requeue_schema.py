@@ -9,9 +9,9 @@ import pytest
 
 from management_portal.society_service import family_recovery, trigger_paths
 from tests.cases.family_test_support import set_role
-from tests.cases.test_family_reassign import delivery_resident, family, future_creation_store  # noqa: F401
-from tests.cases.test_family_recovery import _record
-from tests.cases.test_family_route_restore import _requeue, failed_route  # noqa: F401
+from tests.cases.family_reassign_test_support import delivery_resident, family, future_creation_store  # noqa: F401
+from tests.cases.family_recovery_test_support import _record
+from tests.cases.family_route_restore_test_support import _requeue, failed_route  # noqa: F401
 
 
 @pytest.mark.parametrize("payload_type", ["text", "jsonb"])

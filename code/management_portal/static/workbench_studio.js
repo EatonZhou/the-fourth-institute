@@ -549,6 +549,10 @@
         signal: viewAbort.signal,
         async openDevelopment(root, options) {
           const entry = await request("native?name=development" + (options.region === "packaging" ? "&panel=packaging" : ""));
+          if (entry.installation_view) {
+            const {mount} = await import('/static/minimal_installation.js');
+            return mount(root, {...entry.installation_view, signal:viewAbort.signal});
+          }
           if (!entry.workbench) throw new Error("Portal 开发投影的内置入口尚未启用");
           return window.PortalProjectionHost.open(root, entry.workbench.workbench_id, { ...options, signal: viewAbort.signal });
         },

@@ -1,4 +1,7 @@
-"""Moving a Lineage's last member (allow_empty_source) and creating Residents across Lineages."""
+"""Moving a Lineage's last member (allow_empty_source) and creating Residents across Lineages.
+
+:module: lineage.hatg
+"""
 
 from __future__ import annotations
 
@@ -18,10 +21,10 @@ from management_portal.society_service import (
 from management_portal.society_service import resident_record_domain
 from management_portal.society_service import lineage_aggregate
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_hatg_move_resident import (  # noqa: F401 - teams is a fixture
+from tests.cases.hatg_move_resident_test_support import (  # noqa: F401 - teams is a fixture
     ACTOR, execute, failure, graph, request, teams, unchanged,
 )
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401 - fixture
+from tests.cases.resident_creation_test_support import (  # noqa: F401 - fixture
     _append_conversation_turn, future_creation_store,
 )
 
@@ -98,8 +101,24 @@ def test_move_empty_source_requires_a_singleton_without_flow_or_work(teams, monk
     singleton, call = empty_source_request(teams)
     source = singleton[0]
     if blocker == "flow":
-        ok("CreateComponent", {"lineage_id": source["lineage_id"], "kind": "event_source",
-                               "title": "Disconnected flow", "config": {"event_type": "manual.triggered"}}, key="flow")
+        ok(
+            "ApplyLineageChanges",
+            {
+                "lineage_id": source["lineage_id"],
+                "operations": [
+                    {
+                        "op": "create",
+                        "kind": "component",
+                        "value": {
+                            "kind": "event_source",
+                            "title": "Disconnected flow",
+                            "config": {"event_type": "manual.triggered"},
+                        },
+                    }
+                ],
+            },
+            key="flow",
+        )
     elif blocker == "pending_delivery":
         from management_portal.society_service import lineage_program_resident_inputs
         runtime = lineage_program_resident_inputs.pending_resident_handoffs

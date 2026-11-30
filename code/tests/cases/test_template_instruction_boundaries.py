@@ -8,7 +8,7 @@ import pytest
 from management_portal.society_service import lineage_lifecycle, project_folders, templates
 from management_portal.society_service.templates import marketplace, store
 from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     future_creation_store as future_creation_store,  # noqa: PLC0414 - pytest fixture
 )
 
@@ -173,5 +173,4 @@ def test_template_fork_migration_preserves_store_versions_and_installation(linea
     assert active["body"]["roles"][1]["recent_rounds"] == 10
     assert active["content_hash"] == copy["installed_store_hash"]
     assert not active["locally_modified"]
-    store.migrate_instruction_names()
     assert store.get_persisted(source["template_id"])["version"] == saved["version"]

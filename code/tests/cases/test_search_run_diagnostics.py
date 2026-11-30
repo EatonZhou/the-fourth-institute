@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 
 import copy
@@ -12,8 +15,8 @@ import pytest
 from management_portal import semantic_search_store, shared_search_adapter as adapter, shared_search_diagnostics as diagnostics
 from management_portal.service_invocation_contract import batch_manifest
 from tests.cases.registry_support import put_registry_document, registry_document, remove_registry_document
-from tests.cases.test_resource_portal_routes import _server
-from tests.cases.test_shared_search_invocation import job, runtime
+from tests.cases.resource_portal_routes_test_support import _server
+from tests.cases.shared_search_invocation_test_support import job, runtime
 
 SEARCH = "search_0123456789ab"
 SECRET = "PRIVATE-CANDIDATE-AND-KEY-MUST-NOT-LEAK"

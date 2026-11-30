@@ -23,10 +23,9 @@ def current_lifecycle():
 class LifecycleStore:
     def __init__(self):
         self.db = portal_database(schema="resource_lifecycle")
-        with self.db.read() as db:
-            ready = db.execute("SELECT to_regclass('scopes') IS NOT NULL AND to_regclass('allocation_corrections') IS NOT NULL AND to_regclass('retired_allocations') IS NOT NULL").fetchone()[0]
-        if ready:
-            return
+
+    def install(self):
+        """Explicit owner startup; schema and lifecycle tables commit together."""
         def initialize(db):
             db.execute("SELECT pg_advisory_xact_lock(hashtextextended('resource_lifecycle:init',0))")
             db.execute("CREATE TABLE IF NOT EXISTS scopes (id TEXT PRIMARY KEY, actor TEXT NOT NULL, "
@@ -41,7 +40,8 @@ class LifecycleStore:
                        "original_ordinal BIGINT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL, "
                        "evidence JSONB NOT NULL, corrected_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), "
                        "PRIMARY KEY(scope_id,resource_id))")
-        self.db.write(initialize)
+        with self.db.install_schema() as db:
+            initialize(db)
 
     def open(self, key, *, actor, run_id, case_id):
         scope_id = hashlib.sha256(key.encode()).hexdigest()

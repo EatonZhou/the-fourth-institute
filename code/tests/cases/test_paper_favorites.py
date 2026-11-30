@@ -10,7 +10,7 @@ import pytest
 
 from management_portal import http_paper, paper_favorites, paper_library, presentation_store, serve_management_portal as portal
 from management_portal import http_auth, web_accounts, web_resources
-from tests.cases.test_resource_portal_routes import _server
+from tests.cases.resource_portal_routes_test_support import _server
 
 
 PAPER = "paper_0123456789ab"

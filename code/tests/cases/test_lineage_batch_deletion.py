@@ -3,43 +3,22 @@
 """
 from __future__ import annotations
 
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
+
+from tests.cases.lineage_batch_deletion_test_support import (
+    deletion_set,
+)
 import uuid
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-from management_portal.society_service import (
-    lineage_graph_edits,
-    lineage_program_edits,
-    lineage_resident_nodes,
-    lineage_state,
-    resident_catalog,
-    resident_conversation_stream,
-    resident_domain,
-    resident_held_infos,
-    resident_input_queue_domain,
-    resident_lifecycle_domain,
-    resident_record_domain,
-)
-from tests.cases.isa_test_support import reset_kernels, run
-from tests.cases.test_lineage_member_projection import _family
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, _new_session_payload  # noqa: F401
+from management_portal.society_service import lineage_graph_edits, lineage_state, resident_catalog, resident_conversation_stream, resident_domain, resident_held_infos, resident_input_queue_domain, resident_lifecycle_domain, resident_record_domain
+from tests.cases.isa_test_support import run
+from tests.cases.lineage_member_projection_test_support import _family
 
 
-@pytest.fixture
-def deletion_set(future_creation_store):
-    lineage_id, leader_id, first_id = _family()
-    second_id = lineage_resident_nodes.create_lineage_resident(
-        lineage_id, _new_session_payload("Second member"), "sample_admin",
-    )["resident"]["resident_id"]
-    component = lineage_program_edits.create_lineage_program_component(
-        lineage_id, {"kind": "event_source", "title": "Batch event"}, "sample_admin",
-    )["component"]
-    store = resident_catalog.get_catalog().state_store
-    reset_kernels()
-    yield lineage_id, leader_id, [first_id, second_id], component["id"], store
-    reset_kernels()
 
 
 def _execute(lineage_id, args, key="batch-delete", actor="sample_admin"):

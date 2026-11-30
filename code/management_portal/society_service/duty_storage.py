@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 TABLE = "function_block_duties"
 COLUMNS = {TABLE: ("function_block_id", "holder_id", "description", "category", "position", "parameters",
@@ -82,7 +83,7 @@ def _duty(row: Any) -> dict:
     duty = {
         "holder_id": row["holder_id"], "description": row["description"],
         "category": row["category"], "position": row["position"],
-        "parameters": json_value(row["parameters"]) or {},
+        "parameters": located_record(row["parameters"]) or {},
     }
     if row["memory_prompt"]:
         duty["memory"] = {"level": row["memory_level"] or "trigger", "prompt": row["memory_prompt"]}

@@ -14,15 +14,12 @@ from management_portal.hatg.contracts import InstructionError
 
 @pytest.mark.parametrize("updating", [False, True])
 def test_secret_write_failure_is_safe_and_rolls_back(monkeypatch, tmp_path, updating):
-    from management_common.portal_database import portal_database
-    from management_portal.execution.agent_data_store import get_agent_data_store
-    from management_portal.execution.scheduler_schema import initialize_execution_store
+    from management_portal.execution.schema import install_execution_schema
     from management_portal.execution.account_registrations import registrations
     from tests.cases.instance_test_support import select_instance
 
     secrets = select_instance(monkeypatch, tmp_path / "instance").directory("secrets")
-    get_agent_data_store()
-    portal_database(schema="execution_runtime").write(initialize_execution_store)
+    install_execution_schema()
     monkeypatch.setattr("management_portal.execution.provider_updates.runtime_available", lambda provider: False)
     api_id = "storage_failure_fixture"
     if updating:

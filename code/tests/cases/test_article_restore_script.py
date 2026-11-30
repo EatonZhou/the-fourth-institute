@@ -16,9 +16,9 @@ import pytest
 from scripts import article_restore as script
 from management_portal.resources import article_restore_commit as restore
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_article_restore_commit import world, USER  # noqa: F401
-from tests.cases.test_article_restore_preview import world as preview_world  # noqa: F401
-from tests.cases.test_article_restore_evidence import ARTICLE, RESIDENT, ACTOR
+from tests.cases.article_restore_commit_test_support import world, USER  # noqa: F401
+from tests.cases.article_restore_preview_test_support import world as preview_world  # noqa: F401
+from tests.cases.article_restore_evidence_test_support import ARTICLE, RESIDENT, ACTOR
 
 RUN = 'script_run_111111111111111111111111'
 

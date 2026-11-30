@@ -1,11 +1,14 @@
-"""Authored template geometry binds to an existing Resident without moving it."""
+"""Authored template geometry binds to an existing Resident without moving it.
+
+:module: platform.core
+"""
 import json
 from pathlib import Path
 import subprocess
 
 import pytest
 
-from tests.cases.test_isa_lineage_lifecycle import lineage as lineage, future_creation_store as future_creation_store, graph, resident
+from tests.cases.lineage_lifecycle_test_support import lineage as lineage, future_creation_store as future_creation_store, graph, resident
 from tests.cases.isa_test_support import ok
 
 

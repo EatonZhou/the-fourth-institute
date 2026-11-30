@@ -51,6 +51,80 @@ class ReferenceClosureError(ValueError):
         super().__init__('Export has missing foreign-key references: ' + json.dumps(missing, ensure_ascii=False))
 
 
+def _validate_definition_input(definition):
+    """Validate the portable graph boundary without resolving or inventing facts."""
+    def require(condition, path, reason="incomplete_definition_graph"):
+        if not condition:
+            raise ValueError(f"{reason} at {path}")
+
+    def text(value):
+        return isinstance(value, str) and bool(value)
+
+    require(isinstance(definition, dict), ())
+    require(text(definition.get("lineage_id")), ("lineage_id",))
+    program = definition.get("program")
+    require(isinstance(program, dict), ("program",))
+    indexes = {}
+    for name, rows, path in (
+        ("component", program.get("components"), ("program", "components")),
+        ("wire", program.get("wires"), ("program", "wires")),
+        ("function_block", definition.get("function_blocks"), ("function_blocks",)),
+    ):
+        require(isinstance(rows, list), path)
+        index = {}
+        for position, row in enumerate(rows):
+            location = (*path, position)
+            require(isinstance(row, dict) and text(row.get("id")), location)
+            require(row["id"] not in index, (*location, "id"), "duplicate_definition_identity")
+            index[row["id"]] = row
+            if name != "function_block":
+                require(text(row.get("kind")), (*location, "kind"))
+                require("config" not in row or isinstance(row["config"], dict), (*location, "config"))
+            if name == "wire":
+                for key in ("source", "target"):
+                    require(text(row.get(key)), (*location, key))
+        indexes[name] = index
+    for position, block in enumerate(definition["function_blocks"]):
+        path = ("function_blocks", position)
+        require(isinstance(block.get("elements"), list), (*path, "elements"))
+        for offset, element in enumerate(block["elements"]):
+            location = (*path, "elements", offset)
+            require(isinstance(element, dict) and text(element.get("id")) and text(element.get("kind")), location)
+            kind = element["kind"]
+            if kind in indexes:
+                require(element["id"] in indexes[kind], (*location, "id"), "missing_definition_membership_target")
+        if block.get("family"):
+            family = block["family"]
+            require(isinstance(family, dict), (*path, "family"))
+            for key in ("facade", "router", "steward"):
+                require(text(family.get(key)), (*path, "family", key))
+            require(isinstance(family.get("members"), list) and all(text(item) for item in family["members"]),
+                    (*path, "family", "members"))
+            bindings = family.get("role_bindings", {})
+            require(isinstance(bindings, dict), (*path, "family", "role_bindings"))
+            for key, identity in bindings.items():
+                location = (*path, "family", "role_bindings", key)
+                require(text(identity) and identity in indexes["function_block"], location,
+                        "missing_definition_role_binding")
+                role = indexes["function_block"][identity].get("role")
+                require(isinstance(role, dict) and role.get("key") == key and role.get("family_id") == block["id"], location,
+                        "mismatched_definition_role_binding")
+        if block.get("role"):
+            role = block["role"]
+            require(isinstance(role, dict) and text(role.get("key")), (*path, "role"))
+            require(isinstance(role.get("duties"), dict), (*path, "role", "duties"))
+            for key, identity in role["duties"].items():
+                location = (*path, "role", "duties", key)
+                require(text(identity) and identity in indexes["function_block"], location,
+                        "missing_definition_duty_binding")
+                duty = indexes["function_block"][identity].get("duty")
+                require(isinstance(duty, dict), location)
+                parameters = duty.get("parameters", {})
+                require(isinstance(parameters, dict), (*location, "parameters"))
+                if parameters.get("family_task"):
+                    require(isinstance(parameters.get("prompt"), str), (*location, "parameters", "prompt"))
+
+
 class DatabaseSnapshot:
     def __init__(self, connection):
         self.connection = connection
@@ -103,16 +177,16 @@ class DatabaseSnapshot:
             clauses.append(sql.SQL('resource_id = ANY(%s)'))
             values.append(identities)
         if resource_type:
-            clauses.append(sql.SQL("record_json::jsonb->>'resource_type' = %s"))
+            clauses.append(sql.SQL("record_json->>'resource_type' = %s"))
             values.append(resource_type)
         if query:
-            clauses.append(sql.SQL("strpos(lower(resource_id || ' ' || coalesce(record_json::jsonb->>'title','')), lower(%s)) > 0"))
+            clauses.append(sql.SQL("strpos(lower(resource_id || ' ' || coalesce(record_json->>'title','')), lower(%s)) > 0"))
             values.append(query)
         statement = sql.SQL("SELECT resource_id,record_json FROM {}.resource_index_records").format(sql.Identifier(schema))
         if clauses:
             statement += sql.SQL(' WHERE ') + sql.SQL(' AND ').join(clauses)
         rows = self.connection.execute(statement, values)
-        records = {row["resource_id"]: json.loads(row["record_json"]) if isinstance(row["record_json"], str) else row["record_json"] for row in rows}
+        records = {row["resource_id"]: row["record_json"] for row in rows}
         from .candidate_records import current_records
         return current_records(self, records)
 
@@ -160,7 +234,7 @@ class DatabaseSnapshot:
             self.connection.execute("SELECT set_config('search_path', %s, true)", (previous,))
         return result
 
-    def definition_rows(self, lineage_ids, *, script_path=None):
+    def definition_rows(self, lineage_ids):
         from management_portal.society_service.isa_migration_scope import is_deferred
 
         lineage_ids = {lid for lid in lineage_ids if not is_deferred(lid)}
@@ -208,22 +282,20 @@ class DatabaseSnapshot:
             key = ('lineage', name)
             if key in output:
                 output[key] = [row for row in output[key] if row['node_id'] in owned_nodes]
-        # Portable definitions use the installed ISA vocabulary; historical
-        # rows are exported separately and retain their original evidence.
-        from management_portal.society_service.isa_definition_normalization import normalize_definition
+        # Export the graph owner’s current definitions from this snapshot.
         configs = {'lineage_components': {}, 'lineage_edges': {}}
         duty_prompts = {}
         has_config = any('config_json' in row for name in configs for row in output.get(('lineage', name), []))
         definitions = self.current_definitions(lineage_ids) if has_config or output.get(('lineage', 'function_block_duties')) else {}
         for definition in definitions.values():
-            normalized = normalize_definition(definition, script_path=script_path)
+            _validate_definition_input(definition)
             for table, collection in (('lineage_components', 'components'), ('lineage_edges', 'wires')):
-                for item in normalized['program'][collection]:
+                for item in definition['program'][collection]:
                     config = item.get('config')
                     if item['id'] in configs[table] and configs[table][item['id']] != config:
-                        raise ValueError('Conflicting normalized definition for shared graph object: ' + item['id'])
+                        raise ValueError('Conflicting definition for shared graph object: ' + item['id'])
                     configs[table][item['id']] = config
-            for block in normalized.get('function_blocks', ()):
+            for block in definition.get('function_blocks', ()):
                 if block.get('duty'):
                     duty_prompts[block['id']] = (block['duty'].get('memory') or {}).get('prompt', '')
         for name, identity in (('lineage_components', 'node_id'), ('lineage_edges', 'edge_id')):
@@ -232,10 +304,7 @@ class DatabaseSnapshot:
                     # Non-wire relations are not executable configurations.
                     if name == 'lineage_edges' and row.get('edge_type') not in (None, 'route', 'target', 'watch'):
                         continue
-                    config = row['config_json']
-                    was_text = isinstance(config, str)
-                    value = configs[name][row[identity]]
-                    row['config_json'] = json.dumps(value, ensure_ascii=False) if was_text else value
+                    row['config_json'] = configs[name][row[identity]]
         for row in output.get(('lineage', 'function_block_duties'), []):
             row['memory_prompt'] = duty_prompts[row['function_block_id']]
         return output
@@ -405,7 +474,7 @@ class DatabaseSnapshot:
             for row in rows:
                 values = []
                 for column, value in row.items():
-                    if column.endswith('_json') and isinstance(value, str):
+                    if column.endswith('_json') and table.columns[column] in {'text', 'character varying'} and value is not None:
                         value = json.loads(value)
                     clean = scrub(value, mappings=mappings, field=column.removesuffix("_json"), source_usernames=source_usernames)
                     if isinstance(clean, (dict, list)) and table.columns[column] in {'text', 'character varying'}:

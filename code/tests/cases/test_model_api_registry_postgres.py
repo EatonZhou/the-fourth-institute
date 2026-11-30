@@ -8,6 +8,11 @@ routes, the AI relay) reads the same rows. No registry file is involved.
 """
 from __future__ import annotations
 
+from tests.cases.isa_test_support import installed_instruction_store
+
+from tests.cases.model_api_registry_postgres_test_support import (
+    _call,
+)
 import uuid
 from types import SimpleNamespace
 
@@ -20,7 +25,6 @@ from management_portal.ai_provider_registry import AIProviderRegistry
 from management_portal.execution import isa as execution_isa
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.kernel import InstructionKernel
-from management_portal.hatg.store import ExecutionStore
 from tests.cases.model_api_test_support import register_relay_resources
 
 
@@ -34,16 +38,11 @@ DEEPSEEK = {"api_id": "deepseek_test", "base_url": "https://deepseek.invalid", "
 def account_usage_stores(monkeypatch):
     # Compatible Codex accounts now also exist for Chat-only registrations;
     # editing them checks the ordinary provider/session and scheduler stores.
-    from management_portal.execution.agent_data_store import get_agent_data_store
-    from management_portal.execution.scheduler_schema import initialize_execution_store
-    get_agent_data_store()
-    portal_database(schema="execution_runtime").write(initialize_execution_store)
+    from management_portal.execution.schema import install_execution_schema
+    install_execution_schema()
     monkeypatch.setattr("management_portal.execution.provider_updates.runtime_available", lambda provider: False)
 
 
-def _call(handler, caller="alice", **arguments):
-    invocation = SimpleNamespace(caller=caller, argument=lambda name, default=None: arguments.get(name, default))
-    return handler(invocation)
 
 
 def _failure(handler, **arguments) -> str:
@@ -107,7 +106,7 @@ def test_model_api_update_checks_the_stored_version():
     """
     kernel = InstructionKernel(
         execution_isa.binding(),
-        store=ExecutionStore(portal_database(schema=f"isa_model_api_{uuid.uuid4().hex[:8]}")),
+        store=installed_instruction_store(portal_database(schema=f"isa_model_api_{uuid.uuid4().hex[:8]}")),
         authorize=lambda *args: None,
     )
     context = InstructionContext(caller="alice", entry="web")
@@ -276,27 +275,12 @@ def test_a_model_api_in_use_by_an_execution_account_is_not_deleted():
     assert _call(execution_isa.delete_model_api, api_id="moonshot_test") == {"api_id": "moonshot_test"}
 
 
-@pytest.mark.parametrize("column", ["protocols"])
-def test_an_older_model_api_table_gains_the_protocols_column_once(column):
-    """已有实例的模型接口表在首次使用时补上 protocols 列，之后的检查不锁表
-
-    旧实例的 apis 表没有 protocols 列，而读取会解码全部字段；DDL 先查 pg_attribute，缺列时才 ALTER TABLE，列已存在时不对 apis 加任何锁。
-    """
+def test_model_api_install_preserves_existing_protocols_contract():
+    """新库显式安装协议字段，已有字段数据保持不变。"""
     database = model_api_store.database()
-    database.ensure()
-    table = database.database.schema + ".apis"
-
-    def columns(connection):
-        return {row["attname"] for row in connection.execute(
-            "SELECT attname FROM pg_attribute WHERE attrelid=to_regclass(%s) AND NOT attisdropped", (table,))}
-
-    with database.database.transaction() as connection:
-        connection.execute(f"ALTER TABLE apis DROP COLUMN {column}")
-    with database.database.transaction() as connection:
-        assert column not in columns(connection)
-        connection.executescript(model_api_store.DDL)
-        assert column in columns(connection)
-    with database.database.transaction() as connection:
-        connection.executescript(model_api_store.DDL)
-        assert [row["mode"] for row in connection.execute(
-            "SELECT mode FROM pg_locks WHERE pid=pg_backend_pid() AND relation=to_regclass(%s)", (table,))] == []
+    database.install()
+    with database.read() as connection:
+        assert connection.execute(
+            "SELECT atttypid::regtype::text FROM pg_attribute "
+            "WHERE attrelid='apis'::regclass AND attname='protocols' AND NOT attisdropped"
+        ).fetchone()[0] == "jsonb"

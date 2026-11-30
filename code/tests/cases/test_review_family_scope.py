@@ -2,6 +2,9 @@
 
 Only the injected Society boundary is synthetic here. No global directory search
 or live/private Family changes are performed by these caller tests.
+
+
+:module: platform.core
 """
 import copy
 import hashlib
@@ -17,8 +20,8 @@ from urllib.parse import urlparse
 import pytest
 
 from management_portal.home_explanation_review import ReviewService, AuthoringService
-from tests.cases.test_home_explanation_quality import rig, AUTHOR, CHECKER
-from tests.cases.test_family_familize import lineage, charters, future_creation_store, resident
+from tests.cases.home_explanation_quality_test_support import rig, AUTHOR, CHECKER
+from tests.cases.family_familize_test_support import lineage, charters, future_creation_store, resident
 from tests.cases.isa_test_support import ACTOR
 
 SECOND = 'resident_333333333333'
@@ -172,7 +175,7 @@ def test_high_authoring_through_real_society_service_creates_both_roles(lineage,
     from management_portal import society_service
     from management_portal.society_service.server import LocalSocietyService
     from management_portal.society_service.resident_record_domain import find_resident
-    from tests.cases.test_isa_lineage_lifecycle import graph
+    from tests.cases.lineage_lifecycle_test_support import graph
     responsible = resident(lineage, 'Verified author for high Web request')
     monkeypatch.setattr(society_service, 'get_society_service', LocalSocietyService)
     data = b'fixed request scope'
@@ -206,7 +209,7 @@ def test_prepare_http_before_any_artifact_uses_only_authenticated_self(lineage, 
     from management_portal import society_service, home_explanation_http as http, http_auth
     from management_portal.society_service.server import LocalSocietyService
     from management_portal.society_service import family_quality_reviewers as family
-    from tests.cases.test_isa_lineage_lifecycle import graph
+    from tests.cases.lineage_lifecycle_test_support import graph
     actor = resident(lineage, 'Page author before writing any file')
     denied_actor = resident(lineage, 'Author without create permission')
     monkeypatch.setattr(society_service, 'get_society_service', LocalSocietyService)

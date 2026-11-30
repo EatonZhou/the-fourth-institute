@@ -142,7 +142,7 @@ def test_session_scope_validation_remains_strict(scheduler, scope):
             'revision': 1, 'enabled': True, 'credits_scope': scope}])
 
 
-from tests.cases.test_family_quota import quota_family, ACTOR, owners, team  # noqa: E402,F401
+from tests.cases.family_quota_test_support import quota_family, ACTOR, owners, team  # noqa: E402,F401
 
 
 @pytest.mark.parametrize('already_waiting', [False, True])

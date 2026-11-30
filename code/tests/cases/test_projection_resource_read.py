@@ -1,4 +1,7 @@
-"""Projection reads use bounded, authorized ResourceService workspace bytes."""
+"""Projection reads use bounded, authorized ResourceService workspace bytes.
+
+:module: resource.service
+"""
 
 import hashlib
 import json
@@ -10,7 +13,7 @@ import pytest
 
 from management_portal import resources
 from management_portal.workbench_projections import http, resource_access
-from tests.cases.test_workspace_resource_content import (
+from tests.cases.workspace_resource_content_test_support import (
     RESIDENT, WORKSPACE, resource_http, workspace,
 )
 

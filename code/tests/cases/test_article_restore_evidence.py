@@ -3,6 +3,15 @@
 :module: workflow.article
 :importance: P1
 """
+from tests.cases.article_restore_evidence_test_support import (
+    ACTOR,
+    ARTICLE,
+    FIELDS,
+    OPERATION,
+    RESIDENT,
+    SELECTOR,
+    history_page,
+)
 from copy import deepcopy
 import json
 
@@ -11,33 +20,8 @@ import pytest
 from management_portal.resources.registration import ResourceRegistrationStore
 
 
-ARTICLE = 'article_111111111111'
-RESIDENT = 'resident_222222222222'
-ACTOR = 'resident_333333333333'
-FIELDS = {'path': '/project/old/paper', 'project_ids': ['Project'],
-          'primary_file': 'main.tex', 'title': 'Original'}
-OPERATION = 'original-registration'
-HASH = 'a' * 64
-SELECTOR = {'resident_id': RESIDENT, 'ordinal': 224, 'tool_item_id': 'tool_original',
-            'expected_hash': HASH, 'tool_index': 0}
 
 
-def history_page():
-    receipt = {'schema': 'tfi.hatg-instruction-result.v2', 'instruction': 'RegisterResource',
-               'instruction_id': 'inst_res_original', 'status': 'committed', 'result': {
-                   'resource_id': ARTICLE, 'resource': {'resource_id': ARTICLE, 'type': 'article',
-                       'schema': 'tfi.article.v1', 'title': 'Original', 'project_ids': ['Project'],
-                       'canonical_root': FIELDS['path'], 'primary_file': 'main.tex',
-                       'created_at': '2026-11-09T19:50:30Z'}}}
-    return {'resident_id': RESIDENT, 'identity': {'resident_id': RESIDENT, 'deleted_at': '2026-11-18T02:20:29Z'},
-            'section': 'tool_evidence', 'items': [{
-                'ordinal': 224, 'tool_index': 0, 'tool_item_id': 'tool_original',
-                'content_sha256': HASH, 'format': 'canonical_tool', 'segment_type': 'tool',
-                'status': 'completed', 'tool_name': 'mcp__portal__hatg_instruction',
-                'input_text': json.dumps({'arguments': {'instruction': 'RegisterResource',
-                    'arguments': {'resource_type': 'article', 'fields': FIELDS}, 'idempotency_key': OPERATION}}),
-                'output_text': json.dumps({'output': [{'type': 'text', 'text': json.dumps(receipt)}]}),
-                'input_omitted': False, 'output_omitted': False}]}
 
 
 @pytest.fixture

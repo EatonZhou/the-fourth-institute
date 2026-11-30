@@ -1,6 +1,15 @@
-"""Studio stock scripts on the real interpreter and isolated prepared admission."""
+"""Studio stock scripts on the real interpreter and isolated prepared admission.
+
+:module: workflow.project
+"""
 from __future__ import annotations
 
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401 - fixture dependencies
+
+from tests.cases.projection_studio_credentials_d066_test_support import (
+    WORKBENCH,
+    prepared_runtime,
+)
 import copy
 from types import SimpleNamespace
 
@@ -13,12 +22,10 @@ from management_portal.society_service import lineage_primitives as values
 from management_portal.society_service.lineage_program_effect_rules import (
     effect_script_inputs, prepare_call_arguments, validate_effect_argument,
 )
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 RESIDENT = "resident_111111111111"
-WORKBENCH = "workbench_111111111111"
 
 
 def job(recipient=RESIDENT):
@@ -143,37 +150,6 @@ def test_bad_binding_fails_before_any_instruction(changes):
     assert outcome.status == "failed"
 
 
-@pytest.fixture
-def prepared_runtime(delivery_resident, monkeypatch):
-    from management_portal import society_service
-    from management_portal.permission_system.facts import Fact
-    from management_portal.society_service import contracts, server, resident_conversation_stream
-    from management_portal.society_service.transport import SocietyServiceClient
-    from tests.cases.permission_test_support import enable
-    recipient = delivery_resident["resident_id"]
-    permissions = enable(monkeypatch)
-    owner = "studio-owner"
-    permissions.users(owner, category="intern")
-    scope = {"project": "StudioPrivate", "lineage": "lineage_222222222222"}
-    permissions.place(Fact("project", "StudioPrivate"),
-                       Fact("lineage", "lineage_222222222222", {"project": "StudioPrivate"}),
-                       Fact("resident", recipient), Fact("workbench", WORKBENCH, scope),
-                       Fact("workbench", "workbench_222222222222", scope))
-    permissions.grant(owner, recipient, "@message")
-    permissions.grant(owner, WORKBENCH, "@contributor")
-    assert not permissions.holds(recipient, "@contributor", WORKBENCH)
-    assert not permissions.holds(owner, "@contributor", "workbench_222222222222")
-    def dispatch(_client, method, params=None, **kwargs):
-        assert method == "domain.call"
-        operation = contracts.operation_contract(params["domain"], params["name"])
-        handler, bound = server._bind_domain_call(params["domain"], params["name"], params["args"], params["kwargs"])
-        return server._invoke_domain(operation, handler, bound)
-    client = SocietyServiceClient()
-    monkeypatch.setattr(SocietyServiceClient, "_request", dispatch)
-    monkeypatch.setattr(society_service, "get_society_service", lambda: client)
-    return SimpleNamespace(recipient=recipient, owner=owner, permissions=permissions,
-                           lineage_id=delivery_resident["lineage_id"],
-                           repository=resident_conversation_stream.get_repository())
 
 
 def execute(runtime, flow, *, captured, invocation_value=None, interrupted=""):
@@ -298,7 +274,7 @@ def test_studio_installs_owned_scripts_in_real_graph_and_preserves_custom(future
     from management_portal import isa_client, lineage_workflows
     from management_portal.society_service import resident_domain
     from tests.cases.isa_test_support import ok
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
     actor = "sample_admin"
     recipient = resident_domain.register_resident(_new_session_payload("Studio install"), actor)
     lineage_id, resident_id = recipient["lineage_id"], recipient["resident_id"]
@@ -370,7 +346,7 @@ def test_studio_installs_owned_scripts_in_real_graph_and_preserves_custom(future
 
 def test_resident_issuer_uses_own_authority_and_cannot_take_payload_actor(prepared_runtime):
     from management_portal.society_service import resident_domain
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
     runtime = prepared_runtime
     issuer = resident_domain.register_resident(_new_session_payload("Studio issuer"), "sample_admin")["resident_id"]
     runtime.permissions.grant(issuer, runtime.recipient, "@message")

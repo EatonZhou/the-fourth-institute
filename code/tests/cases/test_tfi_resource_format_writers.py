@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from tests.cases.test_domain_tombstone_and_restore import (
+from tests.cases.domain_tombstone_and_restore_test_support import (
     projection, descriptor, live_lineage_projection, R, L, T1, T2,
 )
 from management_portal.resources import domain_projection_evidence as evidence
@@ -243,7 +243,7 @@ def isolated_writer_index(monkeypatch):
 
 
 def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tmp_path, isolated_writer_index):
-    from tests.cases.test_resource_identity_backend import _make_repo
+    from tests.cases.resource_identity_backend_test_support import _make_repo
     from management_portal import resource_identity_backend as repos
     from management_portal import article_registration, article_sections
     from management_portal import device_identity_backend as devices, resource_auto_registration as auto

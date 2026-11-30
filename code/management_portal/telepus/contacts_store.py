@@ -36,6 +36,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def contacts(connection) -> dict[str, dict[str, str]]:
     rows = connection.execute('SELECT telegram_user_id, name, portal_actor FROM telegram_contacts ORDER BY telegram_user_id')
     return {row['telegram_user_id']: dict(row) for row in rows}

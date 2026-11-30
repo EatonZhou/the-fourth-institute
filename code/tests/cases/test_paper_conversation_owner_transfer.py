@@ -1,6 +1,9 @@
-"""Real isolated owner calls: association transfer preserves session and cwd."""
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR
-from tests.cases.test_reader_ai_owner_chain import bind_paper, seed_legacy
+"""Real isolated owner calls: association transfer preserves session and cwd.
+
+:module: workflow.paper
+"""
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR
+from tests.cases.reader_ai_owner_chain_test_support import bind_paper, seed_legacy
 
 
 def test_existing_resident_transfer_keeps_history_and_workspace(owners, monkeypatch):

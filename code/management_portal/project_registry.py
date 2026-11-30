@@ -9,7 +9,6 @@ from management_common.canonical_json import canonical_json_digest
 from management_common.portal_paths import path as portal_path
 
 import copy
-import json
 import re
 import threading
 from collections.abc import Callable, Iterator
@@ -62,11 +61,11 @@ def _normalized(document: Any) -> dict[str, Any]:
 
 def _only_known_fields(payload: dict[str, Any]) -> dict[str, Any]:
     for item in payload['projects']:
-        if not isinstance(item, dict) or 'directory' not in item:
-            continue
-        directory = item['directory']
-        if (not isinstance(directory, dict) or set(directory) != {'owner_id'}
-                or directory['owner_id'] != item.get('id')):
+        identifier = item.get('id')
+        directory = item.get('directory')
+        if (not isinstance(identifier, str) or not PROJECT_ID.fullmatch(identifier)
+                or not isinstance(directory, dict) or set(directory) != {'owner_id'}
+                or directory['owner_id'] != identifier):
             raise ValueError('Project directory requires its Project owner ID')
     extra = [
         f"{item.get('id') or '?'}.{key}"
@@ -81,43 +80,6 @@ def _only_known_fields(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def upgrade_directory_ownership(connection) -> int:
-    """Retire directory classification through the registry's writer transaction.
-
-    The installer supplies the transaction, before new clients start. Decode
-    stored JSON without expanding location references; repair area paths written
-    by older Windows serializers and preserve every other fact.
-    """
-    from management_common.portal_database import _database_schema
-    from psycopg import sql
-    from .resources.registry_store import RegistryWriter
-    from management_common.location_records import stored_record
-    schema = _database_schema('resource_registry')
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                       (schema + ':registry:' + COLLECTION,))
-    row = connection.execute(sql.SQL(
-        'SELECT document_json FROM {} WHERE collection=%s AND document_id=%s FOR UPDATE'
-    ).format(sql.Identifier(schema, 'registry_documents')), (COLLECTION, DOCUMENT_ID)).fetchone()
-    if row is None:
-        return 0
-    document = row['document_json']
-    if isinstance(document, str):
-        document = json.loads(document)
-    changed = 0
-    for item in document.get('projects', []):
-        before = copy.deepcopy(item)
-        directory = item.get('directory')
-        if isinstance(directory, dict) and 'origin' in directory:
-            del directory['origin']
-        normalized = stored_record(item)
-        item.update(normalized)
-        if item != before:
-            changed += 1
-    if changed:
-        RegistryWriter(connection, (COLLECTION,), schema).put(COLLECTION, DOCUMENT_ID, document)
-    return changed
-
-
 def load() -> dict[str, Any]:
     """The current registry; an empty registry when none was ever written."""
     global _cache
@@ -126,11 +88,7 @@ def load() -> dict[str, Any]:
     with _cache_lock:
         if _cache is not None and _cache[0] == revision:
             return copy.deepcopy(_cache[1])
-    # The Project document owner upgrades stored metadata before exposing it.
-    # Cache hits above stay read-only; a new revision is checked under the same
-    # registry lock used by writers, and conversion commits before this read.
     with store.writer(COLLECTION) as writer:
-        upgrade_directory_ownership(writer.connection)
         document, configuration = _migrate_tags(writer)
         payload = _normalized({**document, "tag_vocab": configuration["tags"]})
         revision = store.revision(COLLECTION)
@@ -214,7 +172,7 @@ def _migrate_tags(writer) -> tuple[dict[str, Any], dict[str, Any]]:
     from .resources.errors import ResourceOperationError
 
     raw = writer.get(COLLECTION, DOCUMENT_ID)
-    document = empty_registry() if raw is None else _normalized(raw)
+    document = empty_registry() if raw is None else _only_known_fields(_normalized(raw))
     configuration = writer.get(COLLECTION, KNOWLEDGE_TAGS_ID)
     legacy = document.get("tag_vocab", [])
     has_legacy = raw is not None and "tag_vocab" in raw
@@ -344,7 +302,6 @@ def mutate(*, before_commit: Callable[[dict[str, Any], Any], None] | None = None
     store = get_registry_store()
     changed = False
     with store.writer(COLLECTION) as writer:
-        upgrade_directory_ownership(writer.connection)
         document, configuration = _migrate_tags(writer)
         before = _normalized({**document, "tag_vocab": configuration["tags"]})
         payload = copy.deepcopy(before)

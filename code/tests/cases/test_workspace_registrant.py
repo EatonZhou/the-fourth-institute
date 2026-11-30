@@ -1,6 +1,6 @@
 """The registrant of a Workspace holds its @admin (default scheme relation rule "Workspace 登记人").
 
-:module: platform.permissions
+:module: security.identity-access
 :design: decision_600ae27b0538
 """
 from types import SimpleNamespace
@@ -41,8 +41,8 @@ def test_bind_registration_records_the_caller_and_portal_registrations_record_no
     assert registrant_fields("portal") == ("", "") and registrant_fields("lineage_0123456789ab") == ("", "")
 
 
-def test_register_workspace_records_its_caller_and_the_backfill_restores_it(tmp_path):
-    """RegisterWorkspace 记下调用者为登记人；存量按已完成的创建记录回填，取不到的留空"""
+def test_register_workspace_records_its_caller_without_startup_rewriting_it(tmp_path):
+    """RegisterWorkspace 记录真实调用者；重复安装不重写历史登记人"""
     from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 
     target = tmp_path / "registered"
@@ -52,10 +52,7 @@ def test_register_workspace_records_its_caller_and_the_backfill_restores_it(tmp_
     store = get_workspace_store()
     wid = row["workspace_id"]
     assert store.descriptors([wid])[wid]["attributes"]["created_by"] == "bob"
-    store.database.write(lambda connection: connection.execute(
-        f"DELETE FROM {store.registrants} WHERE workspace_id=%s", (wid,)))
-    assert "created_by" not in store.descriptors([wid])[wid]["attributes"]
-    store.database.write(store._backfill_registrants)
+    store.install()
     assert store.descriptors([wid])[wid]["attributes"]["created_by"] == "bob"
 
 

@@ -1,10 +1,13 @@
-"""Terminal handling reads canonical Lineage state, never ResourceService."""
+"""Terminal handling reads canonical Lineage state, never ResourceService.
+
+:module: lineage.service
+"""
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 from management_portal.society_service import invariant_locks, lineage_domain, resource_client
-from tests.cases.test_isa_lineage_lifecycle import lineage, future_creation_store, resident  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage, future_creation_store, resident  # noqa: F401
 from tests.cases.isa_test_support import ACTOR
 
 

@@ -13,8 +13,8 @@ from management_portal import resource_index_backend
 from management_portal.society_service import business_fact_views
 from management_portal.resources.collaboration_registry import descriptor_resource_record
 from management_portal.resources.service import ResourceService
-from tests.cases.test_canonical_resource_facts import canonical, payload, R
-from tests.cases.test_domain_tombstone_and_restore import projection
+from tests.cases.canonical_resource_facts_test_support import canonical, payload, R
+from tests.cases.domain_tombstone_and_restore_test_support import projection
 
 
 def discovery(canonical, projection):

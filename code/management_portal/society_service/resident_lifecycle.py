@@ -4,7 +4,8 @@ from __future__ import annotations
 import secrets
 import time
 from management_common.database_time import instant, epoch_seconds
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from contextlib import contextmanager
 from typing import Any, Callable
 
@@ -51,7 +52,7 @@ class ResidentLifecycleOperations:
             ).fetchone()
             if row is None:
                 return self.enqueue(resident_id, steps)
-            payload = json_value(row['payload_json'])
+            payload = located_record(row['payload_json'])
             for step in steps:
                 if step not in payload['steps']:
                     payload['steps'].append(step)
@@ -96,7 +97,7 @@ class ResidentLifecycleOperations:
                                      'WHERE operation_id=%s FOR UPDATE', (operation_id,)).fetchone()
             if row is None:
                 raise RuntimeError('Registration preparation no longer exists')
-            payload = json_value(row['payload_json'])
+            payload = located_record(row['payload_json'])
             if payload['next_step'] != 0 or payload['steps'][0]['kind'] != 'registration_abort':
                 raise ValueError('Registration preparation already consumed')
             payload['steps'][0].update(creation_operation_id=operation_id,
@@ -115,7 +116,7 @@ class ResidentLifecycleOperations:
             ).fetchone()
             if row is None:
                 raise RuntimeError("Registration preparation no longer exists")
-            payload = json_value(row["payload_json"])
+            payload = located_record(row["payload_json"])
             step = payload["steps"][0]
             if step["kind"] != "registration_abort":
                 raise RuntimeError("Registration preparation already committed")
@@ -142,7 +143,7 @@ class ResidentLifecycleOperations:
             ).fetchone()
             if row is None:
                 raise RuntimeError("Registration preparation no longer exists")
-            payload = json_value(row["payload_json"])
+            payload = located_record(row["payload_json"])
             payload["steps"] = [step for step in payload["steps"] if step["kind"] == "execution_ack"]
             if not payload["steps"]:
                 self.complete(operation_id)
@@ -171,7 +172,7 @@ class ResidentLifecycleOperations:
             rows = connection.execute('SELECT operation_id,payload_json FROM resident_lifecycle_operations '
                                       'WHERE resident_id=ANY(%s) FOR UPDATE', (sorted(resident_ids),)).fetchall()
             for row in rows:
-                payload = json_value(row['payload_json'])
+                payload = located_record(row['payload_json'])
                 remaining = payload['steps'][int(payload['next_step']):]
                 payload.update(steps=[step for step in remaining if step['kind'] not in {
                     'directory_dependencies', 'workspace_finish', 'resident_detach', 'workspace_document',
@@ -222,7 +223,7 @@ class ResidentLifecycleOperations:
         }
         if row is None:
             return result
-        payload = json_value(row["payload_json"])
+        payload = located_record(row["payload_json"])
         steps = payload["steps"]
         if row["resident_id"] != resident_id or not any(step.get("kind") == "directory_dependencies" for step in steps):
             raise ValueError("Resident operation does not match its workspace transfer")
@@ -243,7 +244,7 @@ class ResidentLifecycleOperations:
         with self.store.database.read() as connection:
             rows = connection.execute(
                 "SELECT operation_id FROM resident_lifecycle_operations WHERE available_at<=%s "
-                "AND COALESCE(payload_json::jsonb ->> 'status','') != 'failed' ORDER BY available_at,operation_id",
+                "AND COALESCE(payload_json ->> 'status','') != 'failed' ORDER BY available_at,operation_id",
                 (instant(time.time()),),
             ).fetchall()
         ready = []
@@ -267,12 +268,12 @@ class ResidentLifecycleOperations:
             with self.store.database.read() as connection:
                 row = connection.execute(
                     "SELECT resident_id,payload_json FROM resident_lifecycle_operations WHERE operation_id=%s AND available_at<=%s "
-                    "AND COALESCE(payload_json::jsonb ->> 'status','') != 'failed'",
+                    "AND COALESCE(payload_json ->> 'status','') != 'failed'",
                     (operation_id, instant(time.time())),
                 ).fetchone()
             if row is None:
                 return ""
-            payload = json_value(row["payload_json"])
+            payload = located_record(row["payload_json"])
             try:
                 for index in range(int(payload["next_step"]), len(payload["steps"])):
                     attempt = int(payload.get("step_attempt", 0))
@@ -303,9 +304,9 @@ class ResidentLifecycleOperations:
     def health(self) -> dict[str, Any]:
         with self.store.database.read() as connection:
             row = connection.execute(
-                "SELECT count(*) FILTER (WHERE COALESCE(payload_json::jsonb ->> 'status','') != 'failed') AS pending,"
-                "count(*) FILTER (WHERE payload_json::jsonb ->> 'status' = 'failed') AS failed,"
-                "coalesce(max(last_error) FILTER (WHERE COALESCE(payload_json::jsonb ->> 'status','') != 'failed'),'') AS last_error "
+                "SELECT count(*) FILTER (WHERE COALESCE(payload_json ->> 'status','') != 'failed') AS pending,"
+                "count(*) FILTER (WHERE payload_json ->> 'status' = 'failed') AS failed,"
+                "coalesce(max(last_error) FILTER (WHERE COALESCE(payload_json ->> 'status','') != 'failed'),'') AS last_error "
                 "FROM resident_lifecycle_operations",
             ).fetchone()
         return dict(row)

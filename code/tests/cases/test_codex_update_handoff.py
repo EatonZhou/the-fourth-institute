@@ -12,7 +12,7 @@ from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.codex_backend import CodexBackend
 from management_portal.execution.contracts import ExecutionRecoveryDeferred
 from management_portal.codex_app_server_protocol import CodexTurnResult, CodexTurnSafetyBlocked
-from tests.cases.test_codex_recovery_budget import _invocation
+from tests.cases.codex_recovery_budget_test_support import _invocation
 
 
 def test_codex_selects_new_binary_without_touching_live_or_stopped_accounts(monkeypatch, tmp_path):

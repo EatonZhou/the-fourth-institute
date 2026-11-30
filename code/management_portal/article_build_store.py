@@ -36,6 +36,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def settings(article_id):
     with database().read() as connection:
         row = connection.execute('SELECT * FROM build_settings WHERE article_id=%s', (article_id,)).fetchone()

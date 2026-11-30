@@ -7,6 +7,8 @@ conversion are exercised the same way.
 
 :module: platform.core
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -21,7 +23,6 @@ from management_portal.execution import (
     scheduler as scheduler_module,
 )
 from management_portal.execution.agent_data_store import AgentDataStore
-from management_portal.execution.agent_data_tables import CHAT_READ_INDEX_SQL, CHAT_STATISTICS_SQL
 from management_portal.execution.agent_operations import put_operation
 from management_portal.execution.contracts import (
     ExecutionInputControl, ExecutionRequest, ExecutionResult, SessionOptions,
@@ -31,7 +32,6 @@ from management_portal.execution.harness_evolution_offline import TurnCalls, tur
 from management_portal.execution.scheduler_rows import row_payload
 from management_portal.hatg.contracts import InstructionCall
 from management_portal.hatg import store as instruction_store
-from management_portal.hatg.store import ExecutionStore
 from management_portal.society_service import (
     program_work_storage, relation_work_storage, resident_input_scope, trigger_path_storage,
 )
@@ -43,9 +43,9 @@ from management_portal.resource_index_backend import IndexStore
 from management_portal.resources.registry_store import RegistryStore
 from management_portal.service_invocation_contract import ServiceInvocationConflict
 from tests.cases.database_test_support import register_owned_workspace
-from tests.cases.test_agent_data_store import _chat
-from tests.cases.test_harness_effectiveness import _decision
-from tests.cases.test_shared_search_invocation import job
+from tests.cases.agent_data_store_test_support import _chat
+from tests.cases.harness_effectiveness_test_support import _decision
+from tests.cases.shared_search_invocation_test_support import job
 
 COLUMN_TYPES = pytest.mark.parametrize("legacy", [False, True], ids=["jsonb", "json-text"])
 RESIDENT = "resident_aaaaaaaaaaaa"
@@ -77,11 +77,6 @@ def as_json_text(connection, table, columns):
         connection.execute(f"CREATE INDEX {name} {definition}")
 
 
-def as_jsonb(connection, table, columns):
-    for column in columns:
-        connection.execute(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE JSONB USING {column}::jsonb")
-
-
 def schema(prefix):
     return portal_database(schema=f"{prefix}_{uuid.uuid4().hex[:8]}")
 
@@ -98,10 +93,10 @@ def guarded_lineage_database():
     """Use the installed directory guards, regardless of prior shard cases."""
     from psycopg.errors import RaiseException
     from management_common import directory_dependencies as deps
-    from scripts.migrate_identity_directory_dependencies import coordinated_upgrade
+    from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
 
     database = lineage_schema()
-    database.write(coordinated_upgrade)
+    database.write(initialize_installed_dependencies)
 
     def assert_legacy_writes_refused():
         for table, key, value in (("lineages", "lineage_id", "lineage_000000000099"),
@@ -127,7 +122,7 @@ def _prepare_lineage_identity(connection):
     from management_common import directory_dependencies as deps
     from management_portal.society_service.directory_owner import record_lineage_directory
 
-    DirectoryCleanupStore(create=False).lock(connection)
+    DirectoryCleanupStore().lock(connection)
     deps.prepare_write(connection)
     connection.execute("INSERT INTO lineages(lineage_id) VALUES (%s)", (LINEAGE,))
     record_lineage_directory(connection, LINEAGE, "")
@@ -137,7 +132,7 @@ def _prepare_retired_identity(connection):
     from management_common.directory_cleanup_store import DirectoryCleanupStore
     from management_common import directory_dependencies as deps
 
-    DirectoryCleanupStore(create=False).lock(connection)
+    DirectoryCleanupStore().lock(connection)
     deps.prepare_write(connection)
     connection.execute("INSERT INTO residents(resident_id, deleted_at) VALUES (%s, now())", (RESIDENT,))
     # Retained grant history belongs to a tombstone, not a live directory.
@@ -175,19 +170,12 @@ def test_json_text_stores_a_nul_character_as_the_replacement_character():
     assert json_value(None) is None
 
 
-@COLUMN_TYPES
-def test_instruction_records_read_and_write_both_column_types(legacy):
-    """指令记录兼容 text 与 jsonb 列的读写"""
+@pytest.mark.parametrize("column_type", ["jsonb"])
+def test_instruction_records_read_and_write_both_column_types(column_type):
+    """指令记录保留 JSONB 写入、回读与待恢复查询。"""
     columns = ("references_json", "error_json")
     database = schema("json_hatg")
-    store = ExecutionStore(database)
-    if legacy:
-        def create_legacy_schema(connection):
-            connection.execute(f"DROP INDEX {instruction_store.TABLE}_pending_idx")
-            as_json_text(connection, instruction_store.TABLE, columns)
-            instruction_store.create_schema(connection)
-
-        database.write(create_legacy_schema)
+    store = installed_instruction_store(database)
     for instruction_id, code in (("inst_a", "instruction.projection_pending"), ("inst_b", "instruction.failed")):
         store.begin(
             instruction_id=instruction_id,
@@ -206,9 +194,7 @@ def test_instruction_records_read_and_write_both_column_types(legacy):
     assert record["error"]["message"] == "bad�byte"
     assert [item["instruction_id"] for item in store.pending_projections()] == ["inst_a"]
     with database.read() as connection:
-        assert set(column_types(connection, "instruction_executions", columns).values()) == {
-            "text" if legacy else "jsonb"
-        }
+        assert set(column_types(connection, "instruction_executions", columns).values()) == {column_type}
 
 
 RESIDENT_CONTEXT_COLUMNS = {
@@ -222,17 +208,9 @@ RESIDENT_CONTEXT_COLUMNS = {
 }
 
 
-@COLUMN_TYPES
-def test_resident_context_documents_read_and_write_both_column_types(legacy):
-    """Resident 上下文文档兼容 text 与 jsonb 列"""
+def test_resident_context_documents_read_and_write_native_json():
     store = ResidentContextStore(database=schema("json_context"))
-    store.ensure_schema()
-    if legacy:
-        with store.transaction() as connection:
-            for table, columns in RESIDENT_CONTEXT_COLUMNS.items():
-                as_json_text(connection, table, columns)
-            # Live summary jobs still mark missing evidence with an empty string.
-            connection.execute("ALTER TABLE summary_jobs ALTER COLUMN evidence_json SET DEFAULT ''")
+    store.install()
     store.upsert_catalog([{"resident_id": RESIDENT, "lineage_id": "lineage_aaaaaaaaaaaa", "title": "A"}])
 
     assert store.write_work_summary(RESIDENT, RESIDENT, {"current_focus": "a\x00b"}, [], {"m": "1"})["revision"] == 1
@@ -244,13 +222,13 @@ def test_resident_context_documents_read_and_write_both_column_types(legacy):
                         "branch_delta": "", "route_when": [], "avoid_when": []}
     assert (summary["revision"], summary["summary"], summary["source_versions"]) == (1, expected_summary, {"m": "3"})
     with store.read() as connection:
-        layers = json_value(connection.execute("SELECT layers FROM work_summary_layers WHERE resident_id=%s", (RESIDENT,)).fetchone()[0])
+        layers = connection.execute("SELECT layers FROM work_summary_layers WHERE resident_id=%s", (RESIDENT,)).fetchone()[0]
         assert layers["recent"]["current_focus"] == "a�b"
         assert "summary_json" not in column_types(connection, "work_summaries", ("summary_json",))
 
     store.enqueue(RESIDENT, mode="full", reason="test")
     [job] = store.take_jobs_to_prepare(5, lease_seconds=60)
-    assert json_value(job["evidence_json"] or "{}") == {}
+    assert job["evidence_json"] == {}
     assert store.mark_ready(RESIDENT, {"source": {"message_ids": ["m1"], "cursor": 3}})
     [claim] = store.claim_ready_jobs("writer", limit=None, lease_seconds=60, evidence_budget=1)
     assert claim["evidence_chars"] > 0
@@ -266,7 +244,7 @@ def test_resident_context_documents_read_and_write_both_column_types(legacy):
     store.take_jobs_to_prepare(5, lease_seconds=60)
     store.mark_ready(RESIDENT, {"source": {"cursor": 4}})
     store.fail_job(RESIDENT, "failed", retry_at="2026-10-16T00:00:00Z")
-    assert json_value(store.summary_job(RESIDENT)["evidence_json"] or "{}") == {}
+    assert store.summary_job(RESIDENT)["evidence_json"] == {}
 
     case = {"case_id": "case_a", "query": "q", "ground_truth": {"resident_id": RESIDENT}, "tags": ["t"]}
     assert store.add_routing_eval_case(case)["added"] is True
@@ -287,7 +265,7 @@ def test_resident_context_documents_read_and_write_both_column_types(legacy):
             for table, columns in RESIDENT_CONTEXT_COLUMNS.items()
             for column_type in column_types(connection, table, columns).values()
         }
-    assert types == {"text" if legacy else "jsonb"}
+    assert types == {"jsonb"}
 
 
 @COLUMN_TYPES
@@ -330,30 +308,17 @@ def test_resource_index_records_reload_from_both_column_types(legacy, monkeypatc
     assert reloaded.status()["adapters"]["paper_review"]["source_state"]["review_count"] == 1
 
 
-# The live conversion changes one table at a time.  Until it ends, a read that
-# unites several tables gets JSON text from some and JSONB from others.
-MIXED_PROGRAM_COLUMNS = {
-    "text": {"event_source_progress": ("checkpoint_json",), "pending_event_deliveries": ("delivery_json",),
-             "workspace_handoff_work": ("progress_json",)},
-    "jsonb": {"operator_work": ("checkpoint_json",), "pending_expiry_notices": ("notice_json",),
-              "resident_delivery_profiles": ("checkpoint_json",), "context_absorption_work": ("progress_json",)},
+PROGRAM_COLUMNS = {
+    "event_source_progress": ("checkpoint_json",), "pending_event_deliveries": ("delivery_json",),
+    "workspace_handoff_work": ("progress_json",), "operator_work": ("checkpoint_json",),
+    "pending_expiry_notices": ("notice_json",), "resident_delivery_profiles": ("checkpoint_json",),
+    "context_absorption_work": ("progress_json",),
 }
 
 
-@COLUMN_TYPES
-def test_program_and_relation_work_read_tables_of_both_column_types_together(legacy, guarded_lineage_database):
-    """Lineage 程序与关系运行数据在 text、jsonb 列混用的表中读写一致，未改动时不写回"""
+def test_program_and_relation_work_read_native_json(guarded_lineage_database):
     database = guarded_lineage_database
-
-    def prepare(connection):
-        _prepare_lineage_identity(connection)
-        if legacy:
-            for table, columns in MIXED_PROGRAM_COLUMNS["text"].items():
-                as_json_text(connection, table, columns)
-            for table, columns in MIXED_PROGRAM_COLUMNS["jsonb"].items():
-                as_jsonb(connection, table, columns)
-
-    database.write(prepare)
+    database.write(_prepare_lineage_identity)
     with program_work_storage.transaction(database, LINEAGE) as work:
         work["event_sources"]["source_a"] = {"cursor": "a\x00b"}
         work["event_wires"]["wire_a"] = {"pending_events": [{"claim_token": "c1", "event": {"id": "e1"}}]}
@@ -378,24 +343,13 @@ def test_program_and_relation_work_read_tables_of_both_column_types_together(leg
         assert relation_work_storage.read(connection, LINEAGE) == relations
         types = {
             table: column_types(connection, table, columns)
-            for group in MIXED_PROGRAM_COLUMNS.values() for table, columns in group.items()
+            for table, columns in PROGRAM_COLUMNS.items()
         }
-    expected = {
-        table: {column: ("text" if legacy and kind == "text" else "jsonb") for column in columns}
-        for kind, group in MIXED_PROGRAM_COLUMNS.items() for table, columns in group.items()
-    }
-    assert types == expected
+    assert types == {table: dict.fromkeys(columns, "jsonb") for table, columns in PROGRAM_COLUMNS.items()}
 
 
-@COLUMN_TYPES
-def test_trigger_path_accepts_a_retried_occurrence_on_both_column_types(legacy):
-    """Trigger Path 在 text 与 jsonb 列上接受重试的同一事件，输入不同则拒绝"""
+def test_trigger_path_accepts_retried_native_occurrence():
     database = lineage_schema()
-    if legacy:
-        database.write(lambda connection: (
-            as_json_text(connection, "trigger_paths", ("input_json",)),
-            as_json_text(connection, "trigger_path_steps", ("checkpoint_json", "result_json")),
-        ))
     occurrence = {
         "lineage_id": LINEAGE, "root_kind": "event", "occurrence_id": "event_a", "root_node_id": "source_a",
         "cause_kind": "input", "cause_id": "message_a", "occurred_at": "2026-10-16T00:00:00Z",
@@ -423,20 +377,12 @@ def test_trigger_path_accepts_a_retried_occurrence_on_both_column_types(legacy):
         path = trigger_path_storage.read(connection, identity)
         assert path["input"] == {"id": "event_a", "payload": {"b": 1, "a": "x�"}}
         assert [(step["checkpoint"], step["result"]) for step in path["steps"]] == [({"attempt": 2}, {"outputs": {"n": 1}})]
-        assert column_types(connection, "trigger_paths", ("input_json",)) == {"input_json": "text" if legacy else "jsonb"}
+        assert column_types(connection, "trigger_paths", ("input_json",)) == {"input_json": "jsonb"}
 
 
-@COLUMN_TYPES
-def test_input_scope_accepts_the_same_grant_again_on_both_column_types(legacy, monkeypatch, guarded_lineage_database):
-    """输入范围在 text 与 jsonb 列上接受重复的相同授权，内容不同则拒绝"""
+def test_input_scope_accepts_same_native_grant(monkeypatch, guarded_lineage_database):
     database = guarded_lineage_database
-
-    def prepare(connection):
-        _prepare_retired_identity(connection)
-        if legacy:
-            as_json_text(connection, "input_scopes", ("descriptor",))
-
-    database.write(prepare)
+    database.write(_prepare_retired_identity)
     monkeypatch.setattr(resident_input_scope, "_database", lambda: database)
     grant = {"resident_id": RESIDENT, "message_id": "message_a", "actor": "user_a"}
     resident_input_scope.register(**grant, profile={"b": [1], "a": "x"})
@@ -445,7 +391,7 @@ def test_input_scope_accepts_the_same_grant_again_on_both_column_types(legacy, m
         resident_input_scope.register(**grant, profile={"a": "y", "b": [1]})
     assert resident_input_scope.get(RESIDENT, "message_a") == {"actor": "user_a", "profile": {"a": "x", "b": [1]}}
     with database.read() as connection:
-        assert column_types(connection, "input_scopes", ("descriptor",)) == {"descriptor": "text" if legacy else "jsonb"}
+        assert column_types(connection, "input_scopes", ("descriptor",)) == {"descriptor": "jsonb"}
 
 
 def test_conversation_state_written_again_unchanged_records_no_event():
@@ -477,23 +423,13 @@ AGENT_COLUMNS = {
 SENDER, NOTIFIER = "resident_bbbbbbbbbbbb", "resident_cccccccccccc"
 
 
-def agent_store(monkeypatch, legacy):
+def agent_store(monkeypatch):
     database = schema("json_agent")
     monkeypatch.setattr(agent_data_store, "portal_database", lambda schema: database)
-    store = AgentDataStore()
-    if legacy:
-        def prepare(connection):
-            # The indexes are built again over the text, as the live store has them.
-            for name in CHAT_READ_INDEX_SQL:
-                connection.execute(f"DROP INDEX {name}")
-            for name in CHAT_STATISTICS_SQL:
-                connection.execute(f"DROP STATISTICS {name}")
-            for table, columns in AGENT_COLUMNS.items():
-                as_json_text(connection, table, columns)
-            for sql in (*CHAT_READ_INDEX_SQL.values(), *CHAT_STATISTICS_SQL.values()):
-                connection.execute(sql)
-        database.write(prepare)
-    return store
+    from management_portal.execution.agent_data_tables import initialize_agent_data
+    with database.install_schema() as connection:
+        initialize_agent_data(connection)
+    return AgentDataStore()
 
 
 def plan(connection, query, parameters=()):
@@ -501,10 +437,9 @@ def plan(connection, query, parameters=()):
     return "\n".join(str(row[0]) for row in connection.execute("EXPLAIN (COSTS OFF) " + query, parameters))
 
 
-@COLUMN_TYPES
-def test_agent_records_read_and_write_both_column_types(legacy, monkeypatch):
-    """Agent 的 Segment、操作、会话绑定与执行用量兼容 text 与 jsonb 列的读写"""
-    store = agent_store(monkeypatch, legacy)
+def test_agent_records_read_and_write_jsonb(monkeypatch):
+    """Agent 的 Segment、操作、会话绑定与执行用量使用 jsonb 列读写"""
+    store = agent_store(monkeypatch)
     to_et = [{"kind": "user", "id": "CASE-A"}]
     store.display_chat_message(SENDER, {**_chat("msg_0000000000000b01", "agent", "周报已写好",
                                                 created_at="2026-10-06T01:00:00Z"), "recipients": to_et})
@@ -540,16 +475,15 @@ def test_agent_records_read_and_write_both_column_types(legacy, monkeypatch):
     assert [message["message_id"] for message in store.read_chat_messages(NOTIFIER)] == ["msg_0000000000000b02"]
     with store.database.read() as connection:
         assert {table: column_types(connection, table, columns) for table, columns in AGENT_COLUMNS.items()} == {
-            table: {column: "text" if legacy else "jsonb" for column in columns} for table, columns in AGENT_COLUMNS.items()
+            table: {column: "jsonb" for column in columns} for table, columns in AGENT_COLUMNS.items()
         }
 
 
-@COLUMN_TYPES
-def test_agent_chat_reads_use_their_indexes_on_both_column_types(legacy, monkeypatch):
-    """Chat 按消息 ID 读取时在 text 与 jsonb 列上都使用索引"""
-    store = agent_store(monkeypatch, legacy)
+def test_agent_chat_reads_use_jsonb_indexes(monkeypatch):
+    """Chat 按消息 ID 读取时使用 JSONB 索引"""
+    store = agent_store(monkeypatch)
     by_message = ("SELECT segment.segment_id FROM segments segment "
-                  f"WHERE {CHAT_SEGMENT} AND segment.metadata_json::jsonb #>> '{{message,message_id}}' = %s")
+                  f"WHERE {CHAT_SEGMENT} AND segment.metadata_json #>> '{{message,message_id}}' = %s")
     # Chat finds a message, Segment or notice, in the projection.
     by_identity = ("SELECT position.source_id FROM chat_message_positions position "
                    "WHERE position.message_id = %s AND position.sequence_id = %s AND position.source_kind <> 'sync'")
@@ -581,23 +515,19 @@ def as_integer_flags(connection, table, columns):
 def runtime_scheduler(monkeypatch, legacy):
     database = schema("json_runtime")
     monkeypatch.setattr(scheduler_module, "portal_database", lambda schema: database)
-    scheduler = scheduler_module.Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
-    if legacy:
-        def prepare(connection):
-            for table, columns in RUNTIME_COLUMNS.items():
-                as_json_text(connection, table, columns)
-            # Live stores leave a checkpoint or result that was never written empty.
-            connection.execute("ALTER TABLE executions ALTER COLUMN checkpoint_json SET DEFAULT '', "
-                               "ALTER COLUMN result_json SET DEFAULT ''")
+    from management_portal.execution.scheduler_schema import initialize_execution_store
+    with database.install_schema() as connection:
+        initialize_execution_store(connection)
+        if legacy:
             as_integer_flags(connection, "executions", RUNTIME_FLAGS)
-        database.write(prepare)
+    scheduler = scheduler_module.Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     scheduler.register_worker(worker_id=WORKER, build_id="test", capabilities=["agent_session:codex"])
     return scheduler
 
 
-@COLUMN_TYPES
+@pytest.mark.parametrize("legacy", [False, True], ids=["boolean", "integer"])
 def test_execution_runtime_reads_and_writes_both_column_types(legacy, monkeypatch):
-    """执行记录的请求、检查点、结果与用量兼容 text、jsonb 列和 0/1 整数标志"""
+    """执行记录的请求、检查点、结果与用量使用 JSONB 并兼容整数标志"""
     scheduler = runtime_scheduler(monkeypatch, legacy)
     request = ExecutionRequest.new(
         actor="sample_admin", prompt="a\x00b", service_type="agent_session", provider="codex", operation="turn",
@@ -664,7 +594,7 @@ def test_execution_runtime_reads_and_writes_both_column_types(legacy, monkeypatc
         assert scheduler.active_requests.scheduling_requests(connection, uncancelled=True) == []
     with scheduler.database.read() as connection:
         assert {table: column_types(connection, table, columns) for table, columns in RUNTIME_COLUMNS.items()} == {
-            table: {column: "text" if legacy else "jsonb" for column in columns} for table, columns in RUNTIME_COLUMNS.items()
+            table: {column: "jsonb" for column in columns} for table, columns in RUNTIME_COLUMNS.items()
         }
         assert column_types(connection, "executions", RUNTIME_FLAGS) == {
             column: "bigint" if legacy else "boolean" for column in RUNTIME_FLAGS}
@@ -692,35 +622,21 @@ def harness_stores(monkeypatch, legacy):
     evolution = harness_evolution.HarnessEvolutionStore()
     policy = harness_auto_policy.HarnessAutoPolicyStateStore()
     effectiveness = harness_effectiveness.HarnessEffectivenessStore()
-    evolution.ensure_schema()
-    with policy._connect(), effectiveness._connect():
-        pass
-    if legacy:
-        def prepare_evolution(connection):
-            for table, columns in HARNESS_COLUMNS.items():
-                as_json_text(connection, table, columns)
-            # A cell without a challenger, as live stores still have it.
-            connection.execute("INSERT INTO harness_policy_cells VALUES "
-                               "('claude','repository_work',1,'stable','{}','',0,NULL,'{}',now())")
-
-        def prepare_effectiveness(connection):
+    evolution.install()
+    policy.install()
+    with effectiveness_database.install_schema() as connection:
+        effectiveness.install_tables(connection)
+        if legacy:
             connection.execute("DROP VIEW harness_observations")
-            as_json_text(connection, "harness_strategy_observations", OBSERVATION_COLUMNS)
             as_integer_flags(connection, "harness_strategy_observations", OBSERVATION_FLAGS)
             harness_effectiveness.create_observation_view(connection)
-
-        evolution_database.write(prepare_evolution)
-        policy_database.write(lambda connection: as_json_text(connection, "harness_auto_policy_state", ("state_json",)))
-        effectiveness_database.write(prepare_effectiveness)
     return evolution, policy, effectiveness
 
 
-@COLUMN_TYPES
+@pytest.mark.parametrize("legacy", [False, True], ids=["boolean", "integer"])
 def test_harness_records_read_and_write_both_column_types(legacy, monkeypatch):
-    """Harness 策略、轮次调用与效果观察记录兼容 text、jsonb 列和 0/1 整数标志"""
+    """Harness 策略、轮次调用与效果观察记录使用 JSONB 并兼容整数标志"""
     evolution, policy, effectiveness = harness_stores(monkeypatch, legacy)
-    if legacy:
-        assert evolution.cell("claude", "repository_work").challenger is None
     started = evolution.start_challenger("claude", "repository_work", {"compaction_max_context_tokens": 300_000},
                                          actor="t")
     assert evolution.delete("claude", "repository_work", "rolled_back", actor="t",
@@ -755,7 +671,7 @@ def test_harness_records_read_and_write_both_column_types(legacy, monkeypatch):
         ).fetchone())
         flags = connection.execute(f"SELECT {','.join(OBSERVATION_FLAGS)} FROM harness_observations").fetchone()
         assert set(column_types(connection, "harness_strategy_observations", OBSERVATION_COLUMNS).values()) == {
-            "text" if legacy else "jsonb"
+            "jsonb"
         }
         assert set(column_types(connection, "harness_strategy_observations", OBSERVATION_FLAGS).values()) == {
             "bigint" if legacy else "boolean"
@@ -763,13 +679,13 @@ def test_harness_records_read_and_write_both_column_types(legacy, monkeypatch):
     assert [bool(flags[name]) for name in OBSERVATION_FLAGS] == [True, False]
     usage = {"input_tokens": 10, "cached_input_tokens": 4}
     called = turn_calls_from_rows(
-        {**observation, "agent_id": SENDER, "recorded_at": 1.0, "checkpoint_json": "" if legacy else {}},
-        [{"occurred_at": "2026-10-16T00:00:00Z", "usage_json": json_text(usage) if legacy else usage}], [],
+        {**observation, "agent_id": SENDER, "recorded_at": 1.0, "checkpoint_json": {}},
+        [{"occurred_at": "2026-10-16T00:00:00Z", "usage_json": usage}], [],
     )
     assert called.calls == ((1792108800.0, 10, 4),)
     with evolution.database.read() as connection:
         assert {table: column_types(connection, table, columns) for table, columns in HARNESS_COLUMNS.items()} == {
-            table: {column: "text" if legacy else "jsonb" for column in columns} for table, columns in HARNESS_COLUMNS.items()
+            table: {column: "jsonb" for column in columns} for table, columns in HARNESS_COLUMNS.items()
         }
 
 
@@ -778,6 +694,7 @@ def test_a_deleted_search_stays_deleted_on_both_column_types(legacy):
     """已删除的检索在整数与布尔标志列上都保持删除并拒绝再次预留"""
     database = schema("flag_search")
     store = ServiceInvocationStore(database)
+    store.install()
     if legacy:
         database.write(lambda connection: as_integer_flags(connection, "service_search_heads", ("deleted",)))
     assert store.cancel(job(), "knowledge", deleted=True)["fence_reason"] == "deleted"

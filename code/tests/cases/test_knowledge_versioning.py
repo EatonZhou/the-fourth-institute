@@ -1,4 +1,12 @@
-""":importance: P3"""
+""":importance: P3
+
+:module: workflow.knowledge
+"""
+from tests.cases.knowledge_versioning_test_support import (
+    KNOWLEDGE_ID,
+    _frontmatter,
+    _markdown,
+)
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
@@ -11,37 +19,10 @@ from knowledge_board_lan import knowledge_backend, knowledge_source
 from management_portal.resource_index_knowledge import ProjectKnowledgeAdapter
 
 
-KNOWLEDGE_ID = "thinking_0123456789ab"
 
 
-def _markdown(*, number: int = 3) -> str:
-    return f"""---
-kb_id: {KNOWLEDGE_ID}
-type: thinking
-project: AlignMe
-created_at: 2026-07-22
-version:
-  number: {number}
-  created_at: "2026-07-22T08:00:00Z"
-  created_by:
-    user: "sample_admin"
-    agent: "resident_0123456789ab"
-  updated_at: "2026-07-23T09:30:00Z"
-  updated_by:
-    user: "sample_admin"
-    agent: "resident_0123456789ab"
-importance: 7
-metaness: 3
-ai_generated: false
-links: {{}}
----
-
-# Versioned Knowledge
-"""
 
 
-def _frontmatter(text: str) -> dict:
-    return yaml.safe_load(text.split("---", 2)[1])
 
 
 def test_version_record_exposes_user_and_agent_attribution_contracts(subtests, isolated_portal_case):

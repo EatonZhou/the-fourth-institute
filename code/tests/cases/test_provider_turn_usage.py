@@ -300,7 +300,7 @@ def test_a_request_read_after_the_turn_is_recorded_in_the_hour_it_was_made(monke
     """轮次结束后才读到的请求用量计入请求发出的小时，重复上报只计一次"""
     from management_portal.execution.contracts import ExecutionRequest, SessionOptions
     from management_portal.execution.service import ExecutionServiceServer
-    from tests.cases.test_execution_token_usage import WORKER_ID, _scheduler
+    from tests.cases.execution_token_usage_test_support import WORKER_ID, _scheduler
 
     patch_scheduler_clock(monkeypatch, lambda: "2026-10-01T12:30:00.000Z")
     scheduler = _scheduler()

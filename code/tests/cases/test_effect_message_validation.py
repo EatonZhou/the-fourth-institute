@@ -14,8 +14,8 @@ from management_portal.society_service import (
     lineage_primitives, lineage_program_diagnostics, resident_protocol,
 )
 from management_portal.society_service.lineage_program_effect_rules import DEFAULT_CONTINUE_PROMPT, prepare_call_arguments
-from tests.cases.test_effect_script import _lineage, _plan, _Host
-from tests.cases.test_generic_effect import invocation, TARGET
+from tests.cases.effect_script_test_support import _lineage, _plan, _Host
+from tests.cases.generic_effect_test_support import invocation, TARGET
 
 
 INVALID = [

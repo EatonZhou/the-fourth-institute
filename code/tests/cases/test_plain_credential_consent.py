@@ -34,7 +34,7 @@ def delivery(resident_record, permissions, monkeypatch):
         permissions.place(Fact("decision", item["resource_id"]))
         permissions.grant("lender", item["resource_id"])
     repository = resident_conversation_stream.get_repository()
-    from tests.cases.test_resident_question_credentials import fence
+    from tests.cases.resident_question_credentials_test_support import fence
     repository.append_message(resident, {"message_id": "msg_permission_question", "role": "agent", "author_id": resident,
         "content_parts": [{"type": "text", "text": fence({"title": "Allow?", "credentials": requests})}]})
     message_id = question_answer_id(resident, "msg_permission_question")

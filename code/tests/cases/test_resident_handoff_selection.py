@@ -1,4 +1,7 @@
-"""Recommendation choices preserve source, sender and one delivery, without expanding consent."""
+"""Recommendation choices preserve source, sender and one delivery, without expanding consent.
+
+:module: resident.identity
+"""
 import json
 from copy import deepcopy
 from types import SimpleNamespace
@@ -14,7 +17,7 @@ from management_portal.society_service import (
     resident_intake_domain, resident_input_queue_domain, family_facade, family_quota,
     lineage_message_events, resident_prompt_domain, family_chat_preferences,
 )
-from tests.cases.test_family_chat_preferences import family_chat, lineage, charters, future_creation_store  # noqa: F401
+from tests.cases.family_chat_preferences_test_support import family_chat, lineage, charters, future_creation_store  # noqa: F401
 from tests.cases.isa_test_support import ACTOR
 
 REAL_DELIVER = resident_protocol.deliver_resident_input

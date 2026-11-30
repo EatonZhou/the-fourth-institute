@@ -1,8 +1,11 @@
-"""Reply placement reads only the execution, not every older trace output."""
+"""Reply placement reads only the execution, not every older trace output.
+
+:module: platform.core
+"""
 import json
 
 from management_portal.execution import chat_reply_placement
-from tests.cases.test_conversation_input_work import delivered_work, team, owners  # noqa: F401
+from tests.cases.conversation_input_work_test_support import delivered_work, team, owners  # noqa: F401
 
 
 def test_reply_placement_uses_execution_index_and_skips_unneeded_context(delivered_work):

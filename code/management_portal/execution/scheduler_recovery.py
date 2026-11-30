@@ -104,7 +104,7 @@ class LeaseRecovery:
             FROM executions
             WHERE status IN ('queued', 'claimed', 'running') AND cancel_requested = '0'
               AND {ACCOUNT_CHECK_DEADLINE_SQL}
-              AND (NULLIF(checkpoint_json::text, '')::jsonb #>> '{{abandoned,status}}') IS DISTINCT FROM 'cancelled'
+              AND (checkpoint_json #>> '{{abandoned,status}}') IS DISTINCT FROM 'cancelled'
             ORDER BY created_at
             LIMIT 100
             FOR UPDATE SKIP LOCKED
@@ -130,8 +130,8 @@ class LeaseRecovery:
                 SELECT execution_id, actor, checkpoint_json, usage_accounted_json
                 FROM executions
                 WHERE status = 'queued' AND attempts = 0 AND owner_worker_id = ''
-                  AND btrim(checkpoint_json::text) IN ('', '{}')
-                  AND request_json::jsonb #>> '{metadata,provider_account_check,account_id}' = %s
+                  AND checkpoint_json = '{}'::jsonb
+                  AND request_json #>> '{metadata,provider_account_check,account_id}' = %s
                 ORDER BY execution_id
                 FOR UPDATE SKIP LOCKED
                 """,

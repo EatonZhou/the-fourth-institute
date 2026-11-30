@@ -12,14 +12,18 @@ CREATE TABLE IF NOT EXISTS reader_translation_keys (
  cache_key TEXT PRIMARY KEY, successful_task TEXT, active_task TEXT);
 CREATE TABLE IF NOT EXISTS reader_translation_tasks (
  task_id TEXT PRIMARY KEY, cache_key TEXT NOT NULL, payload JSONB NOT NULL, requested_actor TEXT NOT NULL,
- status TEXT NOT NULL, result TEXT, error TEXT, lease_token TEXT, lease_until TIMESTAMPTZ);
+ status TEXT NOT NULL, result TEXT, error TEXT, lease_token TEXT, lease_until TIMESTAMPTZ,
+ publication_mode TEXT NOT NULL DEFAULT 'legacy', outcome JSONB);
 CREATE TABLE IF NOT EXISTS reader_translation_operations (
  actor TEXT NOT NULL, operation_id TEXT NOT NULL, digest TEXT NOT NULL,
  task_id TEXT NOT NULL, PRIMARY KEY(actor,operation_id));
-ALTER TABLE reader_translation_tasks ADD COLUMN IF NOT EXISTS publication_mode TEXT NOT NULL DEFAULT 'legacy';
-ALTER TABLE reader_translation_tasks ADD COLUMN IF NOT EXISTS outcome JSONB;
 '''
 FIELDS = {'text', 'source_language', 'target_language', 'model', 'prompt', 'terminology', 'context', 'access'}
+
+
+def install():
+    """Install this owner before any Reader request or recovery work."""
+    DomainDatabase('paper', 'reader_translation', DDL).install()
 
 
 class TranslationCache:

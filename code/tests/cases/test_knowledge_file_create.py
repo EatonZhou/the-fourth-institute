@@ -3,18 +3,20 @@
 :module: workflow.knowledge
 :design: decision_3ece26686464
 """
+
+from tests.cases.knowledge_move_action_test_support import move_service  # noqa: F401 - fixture dependencies
+from tests.cases.knowledge_file_create_test_support import (
+    file_service,
+)
 from pathlib import Path
 
 import pytest
 
 from management_portal.resources.errors import ResourceVersionConflict
-from tests.cases.test_knowledge_move_action import move_service, ACTOR  # noqa: F401
+from tests.cases.knowledge_move_action_test_support import ACTOR
 from tests.cases.permission_test_support import permissions  # noqa: F401
 
 
-@pytest.fixture
-def file_service(move_service):
-    return move_service
 
 
 def invoke(service, rid, **changes):

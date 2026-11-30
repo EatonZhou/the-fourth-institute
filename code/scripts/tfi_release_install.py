@@ -411,6 +411,8 @@ def import_database(instance, sql):
 
 def initialize_features(instance, manifest_path, manifest, freeze_evidence=None):
     """Prove the imported history is frozen, then apply the bundle's feature defaults."""
+    if manifest.get("minimal_seed"):
+        code_child(instance, "tfi_release_initialization.py", "initialize-seed", str(manifest_path))
     if freeze_evidence is not None:
         evidence = json.loads(Path(freeze_evidence).read_text(encoding="utf-8"))
     elif manifest.get("supervisor_resident_id"):

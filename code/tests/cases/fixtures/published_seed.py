@@ -19,12 +19,21 @@ def published_seed(repository):
     relative = 'instance/example_instance/seed'
     override = os.environ.get('TFI_EXAMPLE_SEED')
     if override or not (repository / '.git').exists():
-        seed = Path(override) if override else repository / relative
+        if override:
+            seed = Path(override)
+        else:
+            from management_common.instance_seed import prepare
+            seed = prepare(repository)
         print(json.dumps({'seed_source': str(seed), 'kind': 'explicit' if override else 'distribution'}))
         yield seed
         return
     commit = subprocess.check_output(
         ['git', '-C', str(repository), 'rev-parse', '--verify', 'HEAD'], text=True).strip()
+    from scripts.portal_seed_build import has_source, prepared_seed
+    if has_source(repository, commit):
+        with prepared_seed(repository, commit) as seed:
+            yield seed
+        return
     with tempfile.TemporaryDirectory(prefix='published-seed-') as temporary:
         root = Path(temporary)
         with tempfile.TemporaryFile() as archive:

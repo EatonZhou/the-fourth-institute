@@ -19,7 +19,6 @@ import pytest
 
 from management_portal.execution import chat_position_index
 from management_portal.execution.agent_data_store import AgentDataStore
-from management_portal.execution.agent_data_tables import agent_data_schema_matches
 from management_portal.society_service import (
     outward_messages,
     resident_access,
@@ -30,11 +29,11 @@ from management_portal.society_service import (
 from management_portal.society_service import family_facade
 from tests.cases.isa_test_support import run
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
-from tests.cases.test_agent_data_store import _chat
-from tests.cases.test_family_facade import _upload
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
+from tests.cases.agent_data_store_test_support import _chat
+from tests.cases.family_facade_test_support import _upload
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
 from tests.cases.resident_execution_test_support import VALID_PNG_BYTES as PNG
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401
+from tests.cases.resident_creation_test_support import (  # noqa: F401
     _new_session_payload,
     future_creation_store,
 )
@@ -92,13 +91,13 @@ def test_the_kept_activity_and_its_index_are_part_of_the_schema():
         reopened = AgentDataStore()
         assert reopened.chat_actor_activity("CASE-A") == {}
         with reopened.database.read() as connection:
-            assert not agent_data_schema_matches(connection)
+            assert connection.execute("SELECT to_regclass(%s)", ('chat_actor_activity_actor_idx',)).fetchone()[0] is None
     finally:
         store.database.write(lambda connection: connection.execute(
             "CREATE INDEX chat_actor_activity_actor_idx "
             + chat_position_index.INDEX_SQL["chat_actor_activity_actor_idx"]))
     with AgentDataStore().database.read() as connection:
-        assert agent_data_schema_matches(connection)
+        assert connection.execute("SELECT to_regclass(%s)", ('chat_actor_activity_actor_idx',)).fetchone()[0] is not None
 
 
 LINEAGE = "lineage_00000000000a"

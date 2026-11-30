@@ -10,8 +10,8 @@ from management_portal.society_service import (
     lineage_program_wire_queue as queues,
     lineage_domain, lineage_program_backlog,
 )
-from tests.cases.test_lineage_program_runtime_claims import lineage_id, _event
-from tests.cases.test_lineage_program_runtime_integration import (
+from tests.cases.lineage_program_runtime_claims_test_support import lineage_id, _event
+from tests.cases.lineage_program_runtime_integration_test_support import (
     runtime_store, ACTOR, WORK_A, _worker, _component, _wire,
 )
 from tests.cases import society_service_test_support as support

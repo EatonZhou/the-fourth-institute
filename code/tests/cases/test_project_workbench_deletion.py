@@ -1,23 +1,23 @@
 """Project deletion includes pathless Workbench owners and their revisions.
 
 :design: decision_4648f7fa3295, decision_4348ed990621
+
+
+:module: workflow.project
 """
+from tests.cases.project_workbench_deletion_test_support import (
+    APP,
+    setup_project,
+)
 import pytest
 
 from management_portal.society_service import project_domain
-from management_portal.workbench_projections.store import Store, ProjectionError
+from management_portal.workbench_projections.store import ProjectionError
 from management_portal.resources.directory_registrations import is_deleted, PROJECTION_RELEASES
 from management_portal.resources.registry_store import get_registry_store
-from tests.cases.test_project_deletion import _configure_project
-
-APP = 'workbench_aaaaaaaaaaaa'
 
 
-def setup_project(monkeypatch, tmp_path):
-    root, *_ = _configure_project(monkeypatch, tmp_path)
-    store = Store()
-    store.create(APP, {'title': 'Music', 'html': '<p>music</p>', 'project_ids': ['Example']}, 'alice')
-    return root, store
+
 
 
 def test_pathless_workbench_and_all_versions_commit_with_project(monkeypatch, tmp_path):

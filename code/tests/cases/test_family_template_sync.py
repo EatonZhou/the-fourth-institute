@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import pytest
+from tests.cases.family_test_support import create_graph_object
 
 from management_portal.society_service import lineage_domain, resident_intake_domain
 from management_portal.society_service.coordinator import LineageCoordinator
 from management_portal.society_service.templates import familize
 from management_portal.society_service import lineage_aggregate
 from tests.cases.isa_test_support import ok
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - lineage is a fixture
+from tests.cases.lineage_lifecycle_test_support import (  # noqa: F401 - lineage is a fixture
     future_creation_store,
     graph,
     lineage,
@@ -40,7 +41,7 @@ def test_a_family_built_by_an_older_template_is_regenerated_once(lineage, charte
     relay = _relay(lineage, family["family_id"])
     config_before = {key: value for key, value in relay["config"].items() if key != "parallel"}
     # The Router relay was an ordered wire before the template made it parallel.
-    ok("UpdateWire", {"lineage_id": lineage, "wire_id": relay["id"], "changes": {"config": config_before}})
+    ok('ApplyLineageChanges', {'lineage_id': lineage, 'operations': [{'op': 'update', 'kind': 'wire', 'id': relay['id'], 'changes': {'config': config_before}}]})
     assert not _relay(lineage, family["family_id"])["config"].get("parallel")
 
     synced = familize.sync_generated_structure(lineage)

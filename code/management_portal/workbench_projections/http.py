@@ -14,6 +14,11 @@ LOGGER = logging.getLogger(__name__)
 
 def get(path: str, query: dict, actor: str):
     field = lambda name: str((query.get(name) or [""])[0])
+    if path == '/api/workbenches/native' and field('name') == 'development':
+        from management_portal.distribution.seed_site import entry
+        installation_view = entry(actor, packaging=field('panel') == 'packaging')
+        if installation_view is not None:
+            return {'workbench': None, 'installation_view': installation_view}
     if field('panel') == 'packaging':
         from management_portal.distribution.page import context, state
         if path == '/api/workbenches/native' and field('name') == 'development':

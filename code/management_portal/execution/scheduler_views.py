@@ -89,8 +89,8 @@ class SchedulerViews:
         from .mcp_observations import observation
         with self.changes.connect() as connection:
             row = connection.execute(
-                "SELECT checkpoint_json::jsonb #> '{capability_assembly,observations}' AS observations "
-                "FROM executions WHERE execution_id=%s AND request_json::jsonb->>'agent_id'=%s",
+                "SELECT checkpoint_json #> '{capability_assembly,observations}' AS observations "
+                "FROM executions WHERE execution_id=%s AND request_json->>'agent_id'=%s",
                 (execution_id, resident_id),
             ).fetchone()
         observations = row["observations"] if row is not None else None
@@ -102,15 +102,15 @@ class SchedulerViews:
             row = connection.execute(
                 "SELECT e.status,e.owner_worker_id,e.lease_expires_at,e.updated_at,e.cancel_requested,e.attempts,"
                 "w.state AS owner_worker_state,w.heartbeat_at AS owner_worker_heartbeat_at,"
-                "NULLIF(request_json::text,'')::jsonb->>'agent_id' AS request_agent_id,"
+                "request_json->>'agent_id' AS request_agent_id,"
                 "jsonb_build_object("
-                "'provider_started',NULLIF(checkpoint_json::text,'')::jsonb->'provider_started',"
-                "'provider_completed',NULLIF(checkpoint_json::text,'')::jsonb->'provider_completed',"
-                "'resumable',NULLIF(checkpoint_json::text,'')::jsonb->'resumable',"
-                "'turn_id_recorded',length(NULLIF(checkpoint_json::text,'')::jsonb->>'turn_id')>0,"
-                "'provider_phase',NULLIF(checkpoint_json::text,'')::jsonb#>'{provider_recovery_state,phase}',"
-                "'abandoned',jsonb_typeof(NULLIF(checkpoint_json::text,'')::jsonb->'abandoned')='object',"
-                "'abandoned_status',NULLIF(checkpoint_json::text,'')::jsonb#>'{abandoned,status}') AS recovery "
+                "'provider_started',checkpoint_json->'provider_started',"
+                "'provider_completed',checkpoint_json->'provider_completed',"
+                "'resumable',checkpoint_json->'resumable',"
+                "'turn_id_recorded',length(checkpoint_json->>'turn_id')>0,"
+                "'provider_phase',checkpoint_json#>'{provider_recovery_state,phase}',"
+                "'abandoned',jsonb_typeof(checkpoint_json->'abandoned')='object',"
+                "'abandoned_status',checkpoint_json#>'{abandoned,status}') AS recovery "
                 "FROM executions e LEFT JOIN execution_workers w ON w.worker_id=e.owner_worker_id "
                 "WHERE e.execution_id=%s", (execution_id,),
             ).fetchone()
@@ -148,15 +148,15 @@ class SchedulerViews:
         with self.changes.connect() as connection:
             rows = connection.execute(
                 "SELECT execution_id,actor,status,cancel_requested,available_at,"
-                "NULLIF(checkpoint_json::text,'')::jsonb #>> '{abandoned,status}' AS abandoned_status,"
+                "checkpoint_json #>> '{abandoned,status}' AS abandoned_status,"
                 "CASE WHEN status='queued' THEN checkpoint_json END AS scheduling_checkpoint,"
                 "CASE WHEN status='queued' THEN jsonb_build_object("
                 "'execution_id',execution_id,"
-                "'service_type',request_json::jsonb->'service_type',"
-                "'operation',request_json::jsonb->'operation',"
-                "'provider',request_json::jsonb->'provider',"
-                "'runtime_options',request_json::jsonb->'runtime_options',"
-                "'session',request_json::jsonb->'session') END AS scheduling_request "
+                "'service_type',request_json->'service_type',"
+                "'operation',request_json->'operation',"
+                "'provider',request_json->'provider',"
+                "'runtime_options',request_json->'runtime_options',"
+                "'session',request_json->'session') END AS scheduling_request "
                 "FROM executions WHERE execution_id=ANY(%s)", (list(executions),),
             ).fetchall()
             rows = [row for row in rows if row['actor'] == executions[row['execution_id']]]

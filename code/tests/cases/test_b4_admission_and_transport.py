@@ -10,7 +10,7 @@ import pytest
 from management_portal.hatg.catalog import declaration
 from management_portal.society_service import family_facade, family_quota, transport
 from management_portal.society_service.errors import SocietyServiceBusy, SocietyServiceUnavailable
-from tests.cases.test_family_quota import quota_family, owners, team, ACTOR, _account, _record  # noqa: F401
+from tests.cases.family_quota_test_support import quota_family, owners, team, ACTOR, _account, _record  # noqa: F401
 from tests.cases.rpc_test_support import socket_rpc_authenticator
 
 

@@ -1,4 +1,7 @@
-"""Production native tool capture must keep images typed across a Fork."""
+"""Production native tool capture must keep images typed across a Fork.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import copy
@@ -11,7 +14,7 @@ from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.codex_history import response_items_from_segments
 from management_portal.execution.native_tool_events import NativeToolEventTranslator, tool_completed
-from tests.cases.test_agent_data_projection import _runtime_session, _turn_request
+from tests.cases.agent_data_projection_test_support import _runtime_session, _turn_request
 
 
 def _replay(result, *, status="completed", error=None):

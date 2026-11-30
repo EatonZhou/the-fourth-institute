@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import pytest
 
 from management_portal.execution.quota_reset_time import reset_epoch_seconds, normalize_reset_windows
@@ -41,7 +44,7 @@ def test_past_reset_still_expires_scheduler_reading():
 
 
 def test_expired_response_does_not_advance_success_clock(monkeypatch):
-    from tests.cases.test_account_observation_store import make_monitor, sample
+    from tests.cases.account_observation_store_test_support import make_monitor, sample
     monkeypatch.setattr('management_portal.execution.account_monitor.time.time', lambda: 1000)
     monitor, account, accounts, history = make_monitor()
     accounts.observe.return_value = sample(reset=900)

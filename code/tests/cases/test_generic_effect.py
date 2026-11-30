@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+from tests.cases.generic_effect_test_support import (
+    TARGET,
+    invocation,
+)
 import pytest
 
 from management_portal.society_service import (
@@ -20,14 +24,8 @@ from management_portal.society_service.lineage_program_effect_rules import (
 
 
 LINEAGE = "lineage_aaaaaaaaaaaa"
-TARGET = "resident_bbbbbbbbbbbb"
 
 
-def invocation(invocation_id="invocation_1", event_id="event_1", **arguments):
-    event = lineage_primitives.LineageEvent(
-        id=event_id, type="manual.triggered", payload={"prompt": "from the event", "run_id": "run_aaaaaaaaaaaa"},
-    )
-    return lineage_primitives.EffectInvocation(id=invocation_id, activation=event, arguments=arguments)
 
 
 def test_deliver_message_combines_the_fixed_prompt_with_the_activation_input():

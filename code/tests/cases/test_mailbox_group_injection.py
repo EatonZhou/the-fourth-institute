@@ -1,13 +1,16 @@
-"""Send now follows current Mailbox membership, including Family copy IDs."""
+"""Send now follows current Mailbox membership, including Family copy IDs.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.society_service import (
     resident_conversation_stream, resident_execution_work,
     resident_record_domain,
 )
-from tests.cases.test_resident_mailbox import _queue, _waiting
-from tests.cases.test_wall04_residual_20260919 import instruction, team  # noqa: F401
-from tests.cases.test_cross_owner_storage_integration import owners  # noqa: F401
+from tests.cases.resident_mailbox_test_support import _queue, _waiting
+from tests.cases.team_workflow_test_support import instruction, team  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import owners  # noqa: F401
 
 
 @pytest.fixture
@@ -84,7 +87,7 @@ def test_facade_projected_original_copy_selects_current_group(team, grouped):
     """Use precisely the projected payload sent by the facade's Send now button."""
     from management_portal.society_service import family_facade
     from tests.cases.family_test_support import set_role
-    from tests.cases.test_cross_owner_storage_integration import ACTOR
+    from tests.cases.cross_owner_storage_test_support import ACTOR
 
     resident_id, ids, group = grouped
     facade_id = team.source["resident_id"]

@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from pathlib import Path
 
 import pytest
@@ -5,7 +8,7 @@ import pytest
 from management_common.directory_cleanup_store import get_directory_cleanup_store
 from management_portal import resource_identity_backend as repos
 from management_portal.resources.registry_store import get_registry_store
-from tests.cases.test_resource_identity_backend import _make_repo
+from tests.cases.resource_identity_backend_test_support import _make_repo
 
 
 def test_repo_scan_records_owner_and_delete_is_durable(tmp_path):

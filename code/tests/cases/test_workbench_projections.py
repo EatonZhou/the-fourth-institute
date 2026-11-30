@@ -4,6 +4,15 @@
 
 :module: workbench.panels
 """
+from tests.cases.workbench_projections_test_support import (
+    APP,
+    LINEAGE,
+    RESIDENT,
+    fake_team,
+    place_workbenches,
+    resources,
+    store,
+)
 from urllib.parse import urlsplit
 from contextlib import contextmanager
 
@@ -15,15 +24,11 @@ import pytest
 from management_portal.workbench_projections import service
 from management_portal.workbench_projections.store import ProjectionError, Store
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
-from tests.cases.test_projection_studio_credentials_d066 import prepared_runtime  # noqa: F401
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
-from tests.cases.workbench_support import bind_resource_service
+from tests.cases.projection_studio_credentials_d066_test_support import prepared_runtime  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
-@pytest.fixture
-def resources(store, tmp_path, monkeypatch):
-    return bind_resource_service(store, tmp_path, monkeypatch)
 
 
 def test_workbench_http_uses_public_operation_error_contract(monkeypatch, subtests, isolated_portal_case):
@@ -83,9 +88,6 @@ def test_workbench_http_uses_shared_builtin_errors(monkeypatch, subtests, isolat
                     assert result == resource_error_http_response(error)
 
 
-APP = "workbench_111111111111"
-LINEAGE = "lineage_111111111111"
-RESIDENT = "resident_111111111111"
 
 
 def test_workbench_http_update_separates_target_from_command(monkeypatch, subtests, isolated_portal_case):
@@ -109,40 +111,10 @@ def test_workbench_http_update_separates_target_from_command(monkeypatch, subtes
                 assert payload["id"] == APP
 
 
-@pytest.fixture
-def store():
-    result = Store()
-    result.create(APP, {"title": "试验台", "bindings": {"main": {"lineage_id": LINEAGE, "residents": {"coordinator": RESIDENT}}}, "html": "<h1>第一版</h1>"}, "alice")
-    return result
 
 
-def place_workbenches(permissions, *app_ids, creator="alice"):
-    """Turn the permission system on for workbenches of a Lineage in the Project ``creator`` made (so ``creator`` manages them).
-
-    Both Users are 实习用户: a 一般用户 would manage every Project anyway.
-    """
-    permissions.users("alice", "bob", category="intern")
-    permissions.place(Fact("project", "WorkbenchProject", creator=creator), Fact("lineage", LINEAGE, {"project": "WorkbenchProject"}),
-                      *(Fact("workbench", app_id, {"lineage": LINEAGE}, creator=creator) for app_id in app_ids or (APP,)))
 
 
-def fake_team(monkeypatch, nodes, *, create=None, reads=None):
-    """Graph reads and Resident creation the Workbench service performs."""
-    from types import SimpleNamespace
-
-    from management_portal import society_service
-
-    def graph(actor, lineage_id):
-        if reads is not None:
-            reads.append(lineage_id)
-        return {"lineage_id": lineage_id, "nodes": list(nodes), "revision": len(nodes), "program": {"components": []}}
-
-    def refuse(*args, **kwargs):
-        raise AssertionError("no Resident may be created")
-
-    monkeypatch.setattr(service, "lineage_graph", graph)
-    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(
-        lineage=SimpleNamespace(create_lineage_resident=create or refuse)))
 
 
 def test_store_connection_commits(store):

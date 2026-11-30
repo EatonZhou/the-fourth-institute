@@ -1,17 +1,19 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
+from tests.cases.chat_position_index_test_support import (
+    _message,
+)
 from typing import Any
 
 from management_portal.execution import chat_position_index
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service import family_facade
-from tests.cases.test_agent_data_store import _chat
+from tests.cases.agent_data_store_test_support import _chat
 
 
-def _message(identity: str, role: str = "user", text: str = "text") -> dict:
-    return {"message_id": identity, "role": role,
-            "content_parts": [{"type": "text", "text": text}],
-            "created_at": "2026-10-12T00:00:00Z"}
 
 
 def _page(store: AgentDataStore, resident: str) -> dict:

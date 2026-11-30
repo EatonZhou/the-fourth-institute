@@ -193,7 +193,7 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(resident_r
     """
     from management_portal.execution.agent_data_projection import AgentDataProjector
     from management_portal.execution.message_projection import unwrap_message
-    from tests.cases.test_agent_data_projection import _runtime_session, _invocation
+    from tests.cases.agent_data_projection_test_support import _runtime_session, _invocation
 
     resident_id = resident_record["resident_id"]
     message_id = "msg_" + "d" * 32

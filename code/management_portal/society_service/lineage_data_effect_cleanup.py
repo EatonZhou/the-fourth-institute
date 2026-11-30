@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from .lineage_data_columns import json_column
 
 
 def _effect_cleanup_row(row: Any) -> dict[str, Any]:
     return {"lineage_id": row["lineage_id"], "activation_key": row["activation_key"],
-            "instructions": json_value(row["instructions_json"]), "created_at": iso_time(row["created_at"])}
+            "instructions": located_record(row["instructions_json"]), "created_at": iso_time(row["created_at"])}
 
 
 class EffectCleanupQueue:
@@ -28,19 +28,19 @@ class EffectCleanupQueue:
             if not isinstance(caller, str) or not caller or not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
                 raise ValueError("Effect cleanup instructions must map callers to instruction IDs")
         def enqueue(connection: Any) -> None:
-            connection.execute("INSERT INTO effect_recovery_cleanup(lineage_id,activation_key,instructions_json,created_at) "
-                               "VALUES (%s,%s,'{}',%s) ON CONFLICT DO NOTHING",
+            connection.execute("INSERT INTO effect_recovery_cleanup(lineage_id,activation_key,instructions_json,instructions_identity,created_at) "
+                               "VALUES (%s,%s,'{}','{}',%s) ON CONFLICT DO NOTHING",
                                (lineage_id, activation_key, datetime.now(timezone.utc).isoformat()))
             row = connection.execute("SELECT instructions_json FROM effect_recovery_cleanup "
                                      "WHERE lineage_id=%s AND activation_key=%s FOR UPDATE", (lineage_id, activation_key)).fetchone()
-            stored = json_value(row["instructions_json"])
+            stored = located_record(row["instructions_json"])
             merged = deepcopy(stored)
             for caller, ids in instructions.items():
                 merged[caller] = sorted(set(merged.get(caller, [])) | set(ids))
             if merged != stored:
                 value = json_column(merged)
-                connection.execute("UPDATE effect_recovery_cleanup SET instructions_json=%s WHERE lineage_id=%s AND activation_key=%s",
-                                   (value, lineage_id, activation_key))
+                connection.execute("UPDATE effect_recovery_cleanup SET instructions_json=%s, instructions_identity=%s WHERE lineage_id=%s AND activation_key=%s",
+                                   (value, value, lineage_id, activation_key))
         self.database.write(enqueue)
 
     def effect_cleanup_task(self, lineage_id: str, activation_key: str) -> dict[str, Any] | None:
@@ -70,6 +70,6 @@ class EffectCleanupQueue:
     def complete_effect_cleanup(self, lineage_id: str, activation_key: str, *, expected_instructions: dict[str, list[str]]) -> bool:
         expected = json_column(expected_instructions)
         return bool(self.database.write(lambda connection: connection.execute(
-            "DELETE FROM effect_recovery_cleanup WHERE lineage_id=%s AND activation_key=%s AND instructions_json=%s",
+            "DELETE FROM effect_recovery_cleanup WHERE lineage_id=%s AND activation_key=%s AND instructions_identity=%s",
             (lineage_id, activation_key, expected),
         ).rowcount))

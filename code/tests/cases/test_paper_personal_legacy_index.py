@@ -1,4 +1,7 @@
-"""Populated personal APIs must read both legacy TEXT and fresh JSONB indices."""
+"""Populated personal APIs must read both legacy TEXT and fresh JSONB indices.
+
+:module: workflow.paper
+"""
 import json
 import os
 import subprocess
@@ -14,7 +17,7 @@ from management_portal import paper_recent, paper_search, presentation_store, we
 from management_portal.portal_session_auth import PortalSessionAuthority
 from management_portal.resource_index_store import IndexStore
 from management_portal.resource_index_records import ChangeSet, resource_record
-from tests.cases.test_resource_portal_routes import _QuietHandler
+from tests.cases.resource_portal_routes_test_support import _QuietHandler
 
 
 @pytest.mark.parametrize('storage', ['TEXT', 'JSONB'])

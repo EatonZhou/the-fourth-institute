@@ -1,11 +1,14 @@
-"""A delivered input executes with the Resident's own permission preset."""
+"""A delivered input executes with the Resident's own permission preset.
+
+:module: resident.identity
+"""
 import pytest
 
 from management_portal.execution import resident_runtime_settings
 from management_portal.execution.native_options import CodexOptions, KimiOptions
 from management_portal.society_service import resident_access, resident_execution_domain, resident_runtime_domain
 from tests.cases.resident_execution_test_support import resident_record
-from tests.cases.test_runtime_capability_contract import _Invocation, _Request
+from tests.cases.runtime_capability_contract_test_support import _Invocation, _Request
 
 
 @pytest.mark.parametrize('preset', ['ask', 'auto-review', 'full-access'])

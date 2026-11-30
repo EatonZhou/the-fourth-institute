@@ -1,4 +1,7 @@
-"""Real temporary account cookies/PG, production routes; no external requests."""
+"""Real temporary account cookies/PG, production routes; no external requests.
+
+:module: workflow.paper
+"""
 from copy import deepcopy
 import json
 from types import SimpleNamespace
@@ -8,9 +11,9 @@ import pytest
 from management_portal import http_paper_translation, paper_translation_service, web_accounts, http_auth
 from management_portal.portal_access_control import PortalAccessStore
 from management_portal.paper_reader_service import production_service as reader
-from tests.cases.test_paper_reader_hooks import setup_paper
-from tests.cases.test_portal_security_repair_wave1 import _configure_portal_session
-from tests.cases.test_paper_translation_service import FakeExecution, FakeGoogle
+from tests.cases.paper_reader_hooks_test_support import setup_paper
+from tests.cases.session_router_trust_boundary_test_support import _configure_portal_session
+from tests.cases.paper_translation_service_test_support import FakeExecution, FakeGoogle
 
 
 def test_formal_cookie_principal_csrf_private_cache_and_account_freeze(tmp_path, monkeypatch):

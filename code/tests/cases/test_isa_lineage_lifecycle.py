@@ -5,29 +5,16 @@
 
 from __future__ import annotations
 
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
+from tests.cases.lineage_lifecycle_test_support import (
+    graph,
+    lineage,
+    resident,
+)
 import pytest
 
 from management_portal.society_service import resident_catalog, resident_record_domain
-from management_portal.society_service import project_folders
-from tests.cases.isa_test_support import ACTOR, ok, reset_kernels, run
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401 - fixture
-
-
-@pytest.fixture
-def lineage(future_creation_store, monkeypatch):  # noqa: F811 - pytest fixture
-    monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: future_creation_store)
-    reset_kernels()
-    created = ok("CreateLineage", {"title": "Team", "project_id": "project_test"}, key="lineage")
-    yield created["lineage_id"]
-    reset_kernels()
-
-
-def resident(lineage_id: str, title: str) -> str:
-    return ok("CreateResident", {"lineage_id": lineage_id, "title": title, "provider": "codex"}, key=f"r-{title}")["resident_id"]
-
-
-def graph(lineage_id: str) -> dict:
-    return ok("GetLineage", {"lineage_id": lineage_id})["lineage"]
+from tests.cases.isa_test_support import ACTOR, ok, run
 
 
 def test_diagnostics_use_definition_without_full_lineage_view(lineage, monkeypatch):
@@ -42,20 +29,22 @@ def test_diagnostics_use_definition_without_full_lineage_view(lineage, monkeypat
 
 
 def test_effect_script_patch_keeps_existing_endpoints(lineage):
-    """UpdateComponent 只改 Effect 脚本时保留原有 endpoints
+    """ApplyLineageChanges 只改 Effect 脚本时保留原有 endpoints
 
     :module: lineage.service"""
-    created = ok("CreateComponent", {
-        "lineage_id": lineage, "kind": "effect", "title": "Send",
-        "config": {"script": "ListComponentTypes", "endpoints": ["target"]},
-    }, key="effect-patch-create")
-    updated = ok("UpdateComponent", {
-        "lineage_id": lineage, "component_id": created["component_id"],
-        "changes": {"script": "ListInstructions"},
-    }, key="effect-patch-update")
-    assert updated["component"]["config"] == {
-        **created["component"]["config"], "script": "ListInstructions",
-    }
+    created = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "create", "kind": "component", "value": {"kind": "effect", "title": "Send",
+         "config": {"script": "ListComponentTypes", "endpoints": ["target"]}}},
+    ]}, key="effect-patch-create")["created_ids"][0]
+    def config():
+        return next(c["config"] for c in graph(lineage)["program"]["components"] if c["id"] == created)
+    before = config()
+    assert before["endpoints"] == ["target"]
+    updated = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "update", "kind": "component", "id": created, "changes": {"config.script": "ListInstructions"}},
+    ]}, key="effect-patch-update")
+    assert created in updated["updated_ids"]
+    assert config() == {**before, "script": "ListInstructions"}
 
 
 def test_a_lineage_with_a_resident_always_has_a_leader(lineage):
@@ -79,17 +68,20 @@ def test_deleting_the_leader_picks_a_new_leader_from_the_remaining_residents(lin
     third = resident(lineage, "Third")
     ok("UpdateLineage", {"lineage_id": lineage, "changes": {"leader_resident_id": first}}, key="leader")
     assert graph(lineage)["leader_resident_id"] == first
-    deleted = ok("DeleteResident", {"lineage_id": lineage, "resident_id": first}, key="delete-first")
-    assert deleted["new_leader_resident_id"] in {second, third}
-    assert graph(lineage)["leader_resident_id"] == deleted["new_leader_resident_id"]
-    # Deleting a Resident that is not the Leader keeps the Leader.
-    other = ({second, third} - {deleted["new_leader_resident_id"]}).pop()
-    kept = ok("DeleteResident", {"lineage_id": lineage, "resident_id": other}, key="delete-other")
-    assert graph(lineage)["leader_resident_id"] == deleted["new_leader_resident_id"]
-    assert not kept.get("new_leader_resident_id")
-    last = ok("DeleteResident", {"lineage_id": lineage, "resident_id": deleted["new_leader_resident_id"]}, key="delete-last")
+    def delete(target):
+        result = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+            {"op": "delete", "kind": "resident", "id": target},
+        ]}, key="delete-" + target)
+        assert target in result["deleted_ids"]
+        assert target not in {node["id"] for node in graph(lineage)["nodes"]}
+
+    delete(first)
+    successor = graph(lineage)["leader_resident_id"]
+    assert successor in {second, third}
+    delete(({second, third} - {successor}).pop())
+    assert graph(lineage)["leader_resident_id"] == successor
+    delete(successor)
     assert graph(lineage)["leader_resident_id"] == ""
-    assert not last.get("new_leader_resident_id")
 
 
 def test_a_repeated_creation_key_returns_the_resident_it_already_created(lineage):
@@ -123,6 +115,9 @@ def test_get_resident_lists_every_bound_workspace(lineage, tmp_path):
 
 def test_resident_settings_read_back_in_the_shape_they_are_written(lineage):
     """GetResidentSettings 读回的设置与 UpdateResidentSettings 写入的结构一致"""
+    from management_portal.resources.providers.tool import ensure_portal_tools
+
+    ensure_portal_tools()
     worker = resident(lineage, "Settings")
     written = ok("UpdateResidentSettings", {"resident_id": worker, "changes": {"collaboration_mode": "plan"}})["settings"]
     read = ok("GetResidentSettings", {"resident_id": worker})
@@ -135,8 +130,9 @@ def test_basic_resident_reads_do_not_ensure_agent(lineage, monkeypatch):
 
     :module: lineage.service"""
     from management_portal.execution.agent_data_store import get_agent_data_store
-    from management_portal.society_service import resident_lifecycle_domain
+    from management_portal.resources.providers.tool import ensure_portal_tools
 
+    ensure_portal_tools()
     worker = resident(lineage, "Read only")
     monkeypatch.setattr(
         get_agent_data_store().database,

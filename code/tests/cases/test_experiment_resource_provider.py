@@ -1,5 +1,11 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
 
+from tests.cases.experiment_resource_provider_test_support import (
+    experiment_service,
+)
 from pathlib import Path
 from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
@@ -14,25 +20,6 @@ from management_portal.resources.providers import experiment
 from management_portal.resources.registration import ResourceRegistrationStore
 
 
-@pytest.fixture()
-def experiment_service(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[ResourceService, Path]:
-    project_root = tmp_path / "OSForAgent"
-    project_root.mkdir()
-    monkeypatch.setattr(
-        experiment,
-        "_project_roots",
-        lambda: [("OSForAgent", project_root)],
-    )
-    index = mock.Mock()
-    index.change_targets.return_value = ["project_knowledge"]
-    index.queue_change.return_value = ["project_knowledge"]
-    index.supports_type.return_value = True
-    service = ResourceService(index_provider=index)
-    experiment.install_mutation_provider(service)
-    return service, project_root
 
 
 def _assert_validation_error(error, *, operation, path, keyword, actual_type, expected):

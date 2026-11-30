@@ -1,4 +1,7 @@
-"""Logical Operator ownership comes from durable graph handoffs, not live pending state."""
+"""Logical Operator ownership comes from durable graph handoffs, not live pending state.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -14,8 +17,8 @@ from management_portal.society_service import (
     state_store, trigger_path_storage, trigger_paths,
     lineage_program_execution, lineage_program_terminal_reconciliation,
 )
-from tests.cases.test_operator_completion_claim import completion  # noqa: F401
-from tests.cases.test_lineage_operator_runtime import (
+from tests.cases.operator_completion_claim_test_support import completion  # noqa: F401
+from tests.cases.lineage_operator_runtime_test_support import (
     _invocation, OPERATOR_ID, EXECUTOR_ID, TARGET_ID,
 )
 from tests.cases.canonical_domain_fixture import canonical_projection

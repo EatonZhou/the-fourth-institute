@@ -19,7 +19,7 @@ from management_common import directory_cleanup_store as cleanup
 from management_common.directory_paths import cleanup_path
 from management_common.directory_retention import RetentionStore, utc_now
 from management_portal import paper_figures
-from tests.cases.test_paper_figures_audit_regressions import extraction  # noqa: F401
+from tests.cases.paper_figures_audit_regressions_test_support import extraction  # noqa: F401
 
 
 def declarations():

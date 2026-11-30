@@ -1,9 +1,12 @@
-"""Addressed facade sends deliver before arrival/Router automation runs."""
+"""Addressed facade sends deliver before arrival/Router automation runs.
+
+:module: platform.core
+"""
 from unittest.mock import Mock
 
 import pytest
 
-from tests.cases.test_family_chat_preferences import family_chat, lineage, charters, future_creation_store  # noqa: F401
+from tests.cases.family_chat_preferences_test_support import family_chat, lineage, charters, future_creation_store  # noqa: F401
 from tests.cases.isa_test_support import ACTOR
 from management_portal.society_service import (
     family_chat_preferences, family_facade, family_quota, lineage_message_events,

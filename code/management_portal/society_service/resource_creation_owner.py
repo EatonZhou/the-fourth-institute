@@ -56,7 +56,7 @@ def _synchronous_completion(intent, row, lineage_id, instruction_id, connection)
     if (not row['artifacts'] or any(a.get('kind') != 'directory' or a.get('git_dependency')
                                    or 'writer' in a for a in row['artifacts'])):
         raise ValueError('Legacy completion requires plain directory artifacts without writer metadata')
-    store = ExecutionStore(get_lineage_data_store().database, create=False)
+    store = ExecutionStore(get_lineage_data_store().database)
     with store.active_execution(instruction_id) as acquired:
         if not acquired:
             raise ValueError('Originating instruction is still active')

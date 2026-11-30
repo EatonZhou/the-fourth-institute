@@ -14,12 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from management_common.frontend_assets import prepare
-from tests.cases import test_local_development as workflow
+from tests.cases import publication_worktree_test_support as workflow
 
 
 @pytest.fixture
 def publication():
-    case = workflow.WorkflowTest(methodName='runTest')
+    case = workflow.WorkflowHarness(methodName='runTest')
     case.setUp()
     root = case.work / 'code'
     (case.work / '.gitignore').write_text('/dependencies/\n')

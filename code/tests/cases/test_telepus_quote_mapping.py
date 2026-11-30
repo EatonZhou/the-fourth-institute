@@ -1,4 +1,7 @@
-"""Platform quotes resolve to one Portal message without content in quote audit."""
+"""Platform quotes resolve to one Portal message without content in quote audit.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 
@@ -6,8 +9,8 @@ from management_portal.telepus.router_store import RouterStore
 from management_portal.telepus.quote_text import quote_text
 from management_portal.telepus.weixin_quote import quote_excerpt, quote_shape
 from management_portal.telepus.weixin_store import chat_key
-from tests.cases.test_telepus_weixin import bridge, incoming  # noqa: F401
-from tests.cases.test_telepus_bridge import chat  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge, incoming  # noqa: F401
+from tests.cases.telepus_bridge_test_support import chat  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, FACADE, telepus_schema  # noqa: F401
 
 

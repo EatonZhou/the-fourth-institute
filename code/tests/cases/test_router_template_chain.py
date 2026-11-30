@@ -7,17 +7,15 @@ from copy import deepcopy
 import pytest
 
 from management_portal.society_service import family_definition, family_roles
-from management_portal.society_service.isa_definition_normalization import normalize_definition
 from management_portal.society_service.templates import family_graph, builtins
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_family_familize import lineage, charters, future_creation_store  # noqa: F401
-from tests.cases.test_family_router_script import _run
+from tests.cases.family_familize_test_support import lineage, charters, future_creation_store  # noqa: F401
+from tests.cases.family_router_script_test_support import _run
 
 
 def test_actual_route_arguments_reach_steward_when_target_unavailable(lineage):
     status, state = 'unavailable', 'waiting_for_steward'
     body,parent,roles=family_graph.generate({})
-    body=normalize_definition(body)
     by_key={e['key']:e['id'] for e in parent['elements']}
     wire=next(w for w in body['program']['wires'] if w['id']==by_key['route'])
     args={key:value['value'] for key,value in wire['config']['invoke_profiles']['effect']['arguments'].items()}
@@ -41,35 +39,6 @@ def test_actual_route_arguments_reach_steward_when_target_unavailable(lineage):
     assert delivery['resident_id']==roles['steward']
     assert delivery['business_ref']==f"family-review/{roles['facade']}/message/{event['payload']['message_id']}"
     assert _run(script,{'arguments':args,'event':event},results)[1]==calls
-
-
-@pytest.mark.parametrize('composed',[False,True])
-def test_old_installed_route_is_patched_in_place_without_rebuilding_runtime(lineage,composed):
-    from management_portal.society_service.templates import role_recipes
-    recipe={'role_templates':role_recipes.references()} if composed else {}
-    if composed:
-        ok('ListTemplates')
-    body,parent,roles=family_graph.generate(recipe,resolve_roles=composed)
-    body=normalize_definition(body)
-    by_key={e['key']:e['id'] for e in family_definition.family_elements(body,parent)}
-    wire=next(w for w in body['program']['wires'] if w['id']==by_key['route'])
-    wire['config']['invoke_profiles']['effect']['arguments'].pop('steward')
-    before=deepcopy(body)
-    fixed=normalize_definition(body)
-    assert body==before
-    expected=deepcopy(before)
-    route=next(w for w in expected['program']['wires'] if w['id']==by_key['route'])
-    route['config']['invoke_profiles']['effect']['arguments']['steward']={'value':roles['steward']}
-    assert fixed==expected
-    assert normalize_definition(fixed)==fixed
-    if composed:
-        from management_portal.society_service.templates.family_reconcile import reconcile_in_body
-        installed=deepcopy(before)
-        current=next(block for block in installed['function_blocks'] if block['id']==parent['id'])
-        reconcile_in_body(installed,current,'test')
-        route=next(w for w in installed['program']['wires'] if w['id']==by_key['route'])
-        assert route['config']['invoke_profiles']['effect']['arguments']['steward']=={'value':roles['steward']}
-        assert {w['id'] for w in installed['program']['wires']}=={w['id'] for w in before['program']['wires']}
 
 
 def test_router_projection_contains_the_real_relay_without_moving_runtime_ownership(lineage):

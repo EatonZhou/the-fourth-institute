@@ -2,6 +2,10 @@
 :module: execution.scheduled-triggered
 """
 from __future__ import annotations
+from tests.cases.agent_data_store_test_support import (
+    AT,
+    _chat,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -20,7 +24,6 @@ from management_portal.execution.agent_data_store import AgentDataStore
 from tests.cases.agent_data_test_support import patch_store_clock
 
 
-AT = "2026-08-23T00:00:00Z"
 
 
 def test_ensure_agent_reads_existing_identity_before_opening_write_transaction(monkeypatch):
@@ -270,26 +273,6 @@ def test_equal_content_in_distinct_occurrences_is_not_deduplicated(isolated_port
         assert store.segment("old-input") == old_segment
 
 
-def _chat(
-    message_id: str,
-    role: str,
-    text: str,
-    *,
-    author_id: str = "",
-    created_at: str = AT,
-    reply_to_message_id: str = "",
-) -> dict[str, object]:
-    message: dict[str, object] = {
-        "message_id": message_id,
-        "role": role,
-        "content_parts": [{"type": "text", "text": text}],
-        "created_at": created_at,
-    }
-    if author_id:
-        message["author_id"] = author_id
-    if reply_to_message_id:
-        message["reply_to_message_id"] = reply_to_message_id
-    return message
 
 
 def _segment(

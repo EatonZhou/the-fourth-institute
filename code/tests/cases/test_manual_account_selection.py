@@ -6,7 +6,7 @@ import pytest
 
 from management_portal.society_service import resident_backend, resident_restart_domain
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.session_restart_test_support import _restart_domain
 
 
 @pytest.mark.parametrize('strategy', ['compact', 'visible'])

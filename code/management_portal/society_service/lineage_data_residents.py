@@ -223,9 +223,9 @@ class ResidentRecords:
             require_live_identity(connection, resident_id, parents=[record.get('lineage_id')])
             prior = connection.execute('SELECT n.lineage_id,r.backend,r.owned_workspace_id,r.deleted_at,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
             from .directory_owner import directory_metadata
-            from management_common.json_columns import json_value
+            from management_common.location_records import located_record
             record['directory'] = directory_metadata(
-                json_value(prior['directory_json']) if prior and prior['directory_json'] else None,
+                located_record(prior['directory_json']) if prior and prior['directory_json'] else None,
                 resident_id, creating=prior is None,
             )
             if prior is None:

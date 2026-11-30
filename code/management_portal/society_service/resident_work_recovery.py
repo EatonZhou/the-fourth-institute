@@ -229,7 +229,7 @@ def reconcile_failed_work(residents: list[dict[str, Any]] | None = None, *, jobs
             ids = resident_storage.failed_work_resident_ids(connection, checked_before=time.time() - RECHECK_SECONDS)
             ids = sorted(set(ids) | {row["resident_id"] for row in connection.execute(
                 "SELECT resident_id FROM resident_recovery "
-                "WHERE jsonb_path_exists(NULLIF(work_recovery_json::text,'')::jsonb, '$.*.provider_update')"
+                "WHERE jsonb_path_exists(work_recovery_json, '$.*.provider_update')"
             )})
         residents = catalog.get_many(ids)
     if not residents:

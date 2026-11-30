@@ -11,7 +11,7 @@ from scripts import portal_services
 
 @pytest.fixture(autouse=True)
 def paired_instance(monkeypatch, tmp_path):
-    from tests.cases.test_development_runtime import write_pair
+    from tests.cases.development_runtime_test_support import write_pair
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(write_pair(tmp_path)))
 
 

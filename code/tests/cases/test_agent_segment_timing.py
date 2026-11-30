@@ -1,4 +1,7 @@
-"""Dispatch timing is content provenance, independent of message/turn time."""
+"""Dispatch timing is content provenance, independent of message/turn time.
+
+:module: execution.scheduled-triggered
+"""
 from dataclasses import replace
 from datetime import datetime
 
@@ -6,7 +9,7 @@ import pytest
 
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.agent_data_store import AgentDataStore
-from tests.cases.test_agent_data_projection import _turn_request, _runtime_session, _invocation
+from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
 
 
 @pytest.fixture

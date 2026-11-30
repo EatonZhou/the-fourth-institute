@@ -19,7 +19,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service import lineage_aggregate
 from tests.cases import society_service_test_support as support
-from tests.cases.test_lineage_program_runtime_integration import (  # noqa: F401
+from tests.cases.lineage_program_runtime_integration_test_support import (  # noqa: F401
     ACTOR, WORK_A, _component, _wire, _worker, runtime_store,
 )
 

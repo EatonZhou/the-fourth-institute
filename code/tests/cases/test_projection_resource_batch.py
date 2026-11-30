@@ -1,4 +1,7 @@
-"""Projection HTTP batches keep full-address authorization and byte budgets."""
+"""Projection HTTP batches keep full-address authorization and byte budgets.
+
+:module: resource.service
+"""
 import hashlib
 import json
 from types import SimpleNamespace
@@ -10,7 +13,7 @@ import pytest
 from management_portal import resources
 from management_portal.workbench_projections import http, resource_access
 from management_portal.workbench_projections.store import ProjectionError
-from tests.cases.test_workspace_resource_content import ADDRESS, RESIDENT, WORKSPACE, resource_http, workspace
+from tests.cases.workspace_resource_content_test_support import ADDRESS, RESIDENT, WORKSPACE, resource_http, workspace
 
 
 @pytest.mark.parametrize("failure,code,status", [

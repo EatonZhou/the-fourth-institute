@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +10,7 @@ import pytest
 from management_portal import shared_search_invocation as client
 from management_portal.service_invocation_contract import batch_manifest
 from management_portal.society_service import service_invocation_domain as domain
-from tests.cases.test_shared_search_invocation import job, runtime
+from tests.cases.shared_search_invocation_test_support import job, runtime
 
 
 def prepare(selected=None, prompts=None):

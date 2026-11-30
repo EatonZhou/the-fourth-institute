@@ -95,23 +95,23 @@ class _Writer:
 
 
 def initialize_move_schema(connection, schema):
+    table = f'"{schema}".moves'
+    connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (table + ':init',))
+    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is not None:
+        # Existing journals must expose the safety evidence before startup.
+        # Missing columns are a real database error, never an online upgrade.
+        connection.execute(f'SELECT staging,file_identity,staging_identity,participants FROM {table} LIMIT 0')
+        return
     connection.execute(f'''CREATE TABLE IF NOT EXISTS "{schema}".moves (
         operation_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, actor TEXT NOT NULL,
         source TEXT NOT NULL, target TEXT NOT NULL, mode TEXT NOT NULL,
         staging TEXT NOT NULL DEFAULT '', file_identity TEXT NOT NULL DEFAULT '',
-        staging_identity TEXT NOT NULL DEFAULT '',
+        staging_identity TEXT NOT NULL DEFAULT '', participants JSONB,
         phase TEXT NOT NULL CHECK(phase IN ('prepared','files_ready','committed','completed','aborted','cancelled')),
         last_error TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
     )''')
-    columns = {row[0] for row in connection.execute(
-        'SELECT column_name FROM information_schema.columns WHERE table_schema=%s AND table_name=%s',
-        (schema, 'moves')).fetchall()}
-    if not {'staging', 'file_identity', 'staging_identity'} <= columns:
-        raise RuntimeError('Directory move safety requires the offline maintenance migration')
-    if 'participants' not in columns:
-        connection.execute(f'ALTER TABLE "{schema}".moves ADD COLUMN participants jsonb')
-    connection.execute(f'CREATE INDEX IF NOT EXISTS moves_owner_phase_idx ON "{schema}".moves(owner_id,phase)')
+    connection.execute(f'CREATE INDEX moves_owner_phase_idx ON "{schema}".moves(owner_id,phase)')
 
 
 def _directory_identity(path):
@@ -130,7 +130,7 @@ def relocate_pending_cleanup(connection, relocate):
     follow those files. Completed receipts remain historical evidence.
     """
     from .directory_cleanup_store import DirectoryCleanupStore
-    queue = DirectoryCleanupStore(connection=connection)
+    queue = DirectoryCleanupStore()
     from .directory_dependencies import prepare_write
     prepare_write(connection)
     queue.lock(connection)
@@ -154,7 +154,11 @@ class DirectoryMoveStore:
         self.cleanup = get_directory_cleanup_store()
         self.database = self.cleanup.database
         self.table = f'"{self.database.schema}".moves'
-        self.database.write(lambda c: initialize_move_schema(c, self.database.schema))
+
+    def install(self):
+        """Install the move journal after the cleanup owner has installed."""
+        with self.database.install_schema() as connection:
+            initialize_move_schema(connection, self.database.schema)
 
     def _execution_key(self, operation_id):
         return self.database.dsn, self.database.schema, operation_id

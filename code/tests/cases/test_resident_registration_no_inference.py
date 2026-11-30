@@ -26,12 +26,12 @@ from management_portal.society_service import (
     resident_session_backend_domain,
 )
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     _activate_created_resident,
     _new_session_payload,
     future_creation_store,  # noqa: F401
 )
-from tests.cases.test_resident_fork_context_delivery import _record_provider_turn
+from tests.cases.resident_fork_context_delivery_test_support import _record_provider_turn
 
 
 @pytest.fixture
@@ -230,7 +230,7 @@ def test_registration_supports_explicit_compaction_and_message_boundary(future_c
         "author_id": "sample_admin", "content_parts": [{"type": "text", "text": "selected"}],
         "created_at": "2026-09-08T00:00:00Z"})
     _, ids, _ = _record_provider_turn(store, source, 0, question="selected", answer="selected answer")
-    from tests.cases.test_resident_fork_context_delivery import _compose_fixture
+    from tests.cases.resident_fork_context_delivery_test_support import _compose_fixture
     _compose_fixture(store, source, store.chat_message(source["resident_id"], message_id), ids)
     snapshot = store.agent_context_snapshot(source["resident_id"])
     options = {"message": {"message_id": message_id}} if mode == "message" else {}

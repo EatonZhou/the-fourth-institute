@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 from management_portal.society_service import resident_conversation_stream
 
@@ -7,7 +10,7 @@ import pytest
 from management_portal import agent_conversation_index_backend as backend
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service import resident_domain
-from tests.cases.test_agent_data_store import _chat
+from tests.cases.agent_data_store_test_support import _chat
 
 
 from management_portal.society_service import resident_conversation_projection_domain, resident_directory_domain

@@ -1,4 +1,7 @@
-"""Chromium uses production UI modules with isolated, real ISA requests."""
+"""Chromium uses production UI modules with isolated, real ISA requests.
+
+:module: platform.core
+"""
 import json
 import mimetypes
 import os
@@ -9,7 +12,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tests.cases.isa_test_support import ok
-from tests.cases.test_isa_lineage_lifecycle import lineage as lineage, future_creation_store as future_creation_store  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage as lineage, future_creation_store as future_creation_store  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 

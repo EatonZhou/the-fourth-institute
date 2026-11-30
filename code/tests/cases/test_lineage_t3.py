@@ -19,8 +19,8 @@ from management_portal.society_service import lineage_program_wire_queue
 from management_portal.society_service import trigger_paths, lineage_program_effect_execution as execution
 from management_portal.society_service.isa import definition, runs
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_effect_script import _lineage, _plan, _Host, _Outcome
-from tests.cases.test_effect_recovery_artifacts import activation
+from tests.cases.effect_script_test_support import _lineage, _plan, _Host, _Outcome
+from tests.cases.effect_recovery_artifacts_test_support import activation
 
 
 @pytest.fixture

@@ -10,7 +10,7 @@ from threading import Event
 import pytest
 
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def register(creator, path, **options):
 def test_create_and_retry_preserve_identity_and_owner(creator, tmp_path):
     path = tmp_path / 'owned'
     first = create(creator, path)
-    assert path.is_dir() and not list(path.iterdir())
+    assert {entry.name for entry in path.iterdir()} == {"README.md", "HDD"}
     assert 'origin' not in first
     assert first['owner_id'] == first['workspace_id']
     assert create(WorkspaceCreationStore(), path) == first
@@ -169,7 +169,7 @@ def test_failure_after_files_before_registration_retries_same_object(creator, tm
     monkeypatch.setattr(creator.workspaces, 'ensure', original)
     row = create(WorkspaceCreationStore(), path)
     assert row['workspace_id'] == operation['resource_id']
-    assert not list(path.iterdir())
+    assert {entry.name for entry in path.iterdir()} == {"README.md", "HDD"}
 
 
 def test_concurrent_same_operation_has_one_identity(creator, tmp_path, monkeypatch):
@@ -196,7 +196,7 @@ def test_concurrent_same_operation_has_one_identity(creator, tmp_path, monkeypat
         first = active.result()
     monkeypatch.setattr(creator.workspaces, 'rows', original)
     assert create(WorkspaceCreationStore(), path) == first
-    assert not list(path.iterdir())
+    assert {entry.name for entry in path.iterdir()} == {"README.md", "HDD"}
 
 
 def test_unfinished_creation_reserves_path_for_every_registration(creator, tmp_path, monkeypatch):
@@ -215,7 +215,7 @@ def test_workspace_creation_has_no_marker_or_separate_ledger(creator, tmp_path):
     from management_common.portal_database import portal_database
     row = create(creator, tmp_path / 'owned')
     assert creator.workspaces.rows([row['workspace_id']])
-    assert not list((tmp_path / 'owned').iterdir())
+    assert {entry.name for entry in (tmp_path / "owned").iterdir()} == {"README.md", "HDD"}
     with portal_database(schema='directory_lifecycle').read() as connection:
         assert connection.execute("SELECT to_regclass('workspace_creations')").fetchone()[0] is None
         assert connection.execute('SELECT completed FROM resource_creations').fetchone()[0]

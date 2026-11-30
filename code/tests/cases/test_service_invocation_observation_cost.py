@@ -12,7 +12,7 @@ import pytest
 from management_portal.society_service import service_invocation_domain as domain
 from management_portal.society_service.service_invocation_store import ServiceInvocationStore
 from management_portal.service_invocation_contract import ServiceInvocationConflict, batch_manifest
-from tests.cases.test_shared_search_invocation import job, runtime
+from tests.cases.shared_search_invocation_test_support import job, runtime
 
 
 def seeded_plan(runtime, states, selected=None):

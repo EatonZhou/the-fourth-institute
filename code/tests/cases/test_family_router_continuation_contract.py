@@ -7,7 +7,10 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.society_service import family_tasks
-from tests.cases.test_family_router_script import MEMBERS, _call, _relay
+from tests.cases.family_router_script_test_support import MEMBERS, _call, _relay
+from tests.cases.family_tasks_test_support import charters, configured_family, future_creation_store, lineage  # noqa: F401
+from tests.cases.family_task_idempotency_test_support import real_family  # noqa: F401
+from tests.cases.isa_test_support import run
 
 
 @pytest.mark.parametrize("scope", ["in", "out"])
@@ -18,20 +21,28 @@ def test_relay_preserves_positive_continuation_in_both_admission_paths(scope, va
         packet["continue_previous"] = value
     outcome, calls = _relay(packet)
     assert outcome.status == "succeeded"
-    relayed = _call(calls, "RelayFamilyMessage")
+    if scope == 'out':
+        assert [n for n, _ in calls] == ['CheckRelayTarget', 'DeliverMessage']
+        notice = _call(calls, 'DeliverMessage')
+        import json
+        facts = json.loads(notice['message']['content_parts'][0]['text'].split('Router 输出：', 1)[1])
+        assert facts == packet
+        assert outcome.outputs['state'] == 'waiting_for_steward'
+        return
+    relayed = _call(calls, "RelayMessage")
     if value is True:
         assert relayed["continue_previous"] is True
     else:
         assert "continue_previous" not in relayed
-    assert ("scope_gap" in relayed) == (scope == "out")
+    assert "scope_gap" not in relayed
 
 
 @pytest.mark.parametrize("value", ["true", "false", 1, 0, None, [], {}])
 def test_invalid_packet_continuation_fails_before_delivery(value):
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 95, "continue_previous": value})
     assert outcome.status == "failed"
-    assert [name for name, _ in calls] == ["DispatchFamilyTask"]
-    assert "continue_previous" in calls[0][1]["facts"]["reason"]
+    assert [name for name, _ in calls] == ["DeliverMessage"]
+    assert "continue_previous" in calls[0][1]['message']['content_parts'][0]['text']
 
 
 def test_notice_cannot_opt_into_continuation():
@@ -41,30 +52,47 @@ def test_notice_cannot_opt_into_continuation():
 
 @pytest.mark.parametrize("value", [True, False, None])
 def test_isa_forwards_only_boolean_positive(monkeypatch, value):
-    from management_portal.society_service import family_quota
-    from management_portal.society_service.isa.conversation import relay_family_message
+    from management_portal.society_service import relay_domain
+    from management_portal.society_service.isa.conversation import relay_message
     received = []
-    monkeypatch.setattr(family_quota, "relay_message", lambda *args, **kwargs: received.append(kwargs) or {})
+    monkeypatch.setattr(relay_domain, "relay_message", lambda *args, **kwargs: received.append(kwargs) or {})
     arguments = {"resident_id": "facade", "message_id": "message", "member_id": "member",
                  "continue_previous": value}
-    relay_family_message(SimpleNamespace(argument=arguments.get, caller="router"))
+    relay_message(SimpleNamespace(argument=arguments.get, caller="router"))
     assert received[0]["continue_previous"] is (value is True)
 
 
 @pytest.mark.parametrize("flag", ["notice", "reassign"])
 @pytest.mark.parametrize("value", [True, False])
-def test_isa_disallows_continuation_parameter_for_notice_or_reassign(flag, value):
-    from management_portal.society_service.isa.conversation import relay_family_message
-    arguments = {flag: True, "continue_previous": value}
-    with pytest.raises(Exception, match="不能同时指定 continue_previous"):
-        relay_family_message(SimpleNamespace(argument=arguments.get, caller="router"))
+def test_isa_disallows_continuation_parameter_for_notice_or_reassign(real_family, monkeypatch, flag, value):
+    from management_portal.society_service import family_facade, family_reassign
+    _, block = real_family
+    family = block['family']
+    calls = []
+    monkeypatch.setattr(family_facade, 'keep_notice', lambda *a, **k: calls.append('notice') or {'status': 'kept'})
+    monkeypatch.setattr(family_reassign, 'reassign_request', lambda *a, **k: calls.append('reassign') or {'status': 'reassigned'})
+    arguments = {'resident_id': family['facade'], 'message_id': 'msg_0123456789abcdef',
+                 flag: True, 'continue_previous': value}
+    if flag == 'reassign':
+        arguments['member_id'] = family['members'][0]
+    result = run('RelayMessage', arguments, actor=family['router'])
+    if value:
+        assert result.status == 'failed' and 'continue_previous' in result.error['message']
+        assert calls == []
+    else:
+        result.raise_for_error()
+        assert calls == [flag]  # Explicit false does not opt into continuation.
 
 
 @pytest.mark.parametrize("value", ["", "true", 1, [], {}])
-def test_isa_rejects_non_boolean_values(value):
-    from management_portal.society_service.isa.conversation import relay_family_message
-    with pytest.raises(Exception, match="continue_previous 必须为布尔值"):
-        relay_family_message(SimpleNamespace(argument={"continue_previous": value}.get, caller="router"))
+def test_isa_rejects_non_boolean_values(real_family, monkeypatch, value):
+    from management_portal.society_service import relay_domain
+    _, block = real_family
+    family = block['family']
+    monkeypatch.setattr(relay_domain, 'relay_message', lambda *a, **k: pytest.fail('invalid boolean reached owner'))
+    result = run('RelayMessage', {'resident_id': family['facade'], 'message_id': 'msg_0123456789abcdef',
+                                'member_id': family['members'][0], 'continue_previous': value}, actor=family['router'])
+    assert result.status == 'failed' and 'continue_previous' in result.error['message']
 
 
 def test_old_default_migrates_but_custom_route_guide_and_prompt_survive():

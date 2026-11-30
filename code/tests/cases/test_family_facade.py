@@ -4,8 +4,15 @@
 """
 
 from __future__ import annotations
+
+from tests.cases.resident_execution_test_support import resident_record  # noqa: F401 - fixture dependencies
+from tests.cases.family_facade_test_support import (
+    MEMBER,
+    _register_test_member,
+    _upload,
+    facade,
+)
 from pathlib import Path
-from tests.cases.family_test_support import set_role
 
 import pytest
 
@@ -22,30 +29,13 @@ from management_portal.society_service import resident_domain as backend
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from management_portal.society_service import resident_conversation_records
 from tests.cases.resident_execution_test_support import VALID_PNG_BYTES as PNG
-from tests.cases.resident_execution_test_support import input_delivery, resident_record  # noqa: F401
+from tests.cases.resident_execution_test_support import input_delivery
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
 
-MEMBER = "resident_bbbbbbbbbbbb"
 
 
-def _register_test_member(facade, title):
-    from management_portal.society_service import resident_lineage
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from tests.cases.society_service_test_support import publish_registered_lineage_members
-
-    lineage = get_lineage_data_store().lineage_definition(resident_lineage.lineage_id(facade))
-    publish_registered_lineage_members({
-        **lineage,
-        "created_at": "2026-10-05T00:00:00Z", "updated_at": "2026-10-05T00:00:00Z",
-        "nodes": [{"id": MEMBER, "title": title}],
-    }, actor="CASE-A")
 
 
-@pytest.fixture
-def facade(input_delivery):
-    resident_id = input_delivery["resident_id"]
-    set_role(resident_id, family_id="fbi_family0001", actor="CASE-A")
-    return _find_resident(resident_id)
 
 
 def test_facade_send_receipt_does_not_read_display_controls(facade, monkeypatch):
@@ -176,20 +166,6 @@ def test_facade_rejects_injection_and_infos_carrying_more_than_text(facade):
                                                  activation_policy="attach_to_next")
 
 
-def _upload(name: str, media_type: str, data: bytes, owner: str = "CASE-A") -> str:
-    """A finished Chat attachment, uploaded the way the composer uploads it."""
-
-    from management_portal.hatg import catalog
-    from management_portal.hatg.contracts import InstructionCall, InstructionContext
-    from management_portal.hatg.kernel import Invocation
-    from management_portal.resources import isa as resource_isa
-
-    arguments = {"purpose": "conversation_attachment", "file_name": name, "media_type": media_type, "size": len(data)}
-    invocation = Invocation(catalog.declaration("CreateUpload"), InstructionCall(instruction="CreateUpload", arguments=arguments),
-                            InstructionContext(caller=owner, entry="web"), "inst_res_00000000000000000000")
-    upload_id = resource_isa.create_upload(invocation)["upload_id"]
-    resource_isa.complete_upload(upload_id, data, actor=owner)
-    return upload_id
 
 
 def test_a_facade_request_carries_its_images_and_files_to_the_member(facade, monkeypatch, tmp_path, permissions):
@@ -247,6 +223,11 @@ def test_a_facade_request_carries_its_images_and_files_to_the_member(facade, mon
     router = "resident_cccccccccccc"
     member = _find_resident(resident_id)
     from management_portal.society_service.state_store import get_lineage_data_store
+    from tests.cases.isa_test_support import ok
+    permissions.users('CASE-A')
+    permissions.place(Fact('resident', resident_id))
+    permissions.grant('CASE-A', resident_id, '@admin')
+    ok('UpdateFacadeMembers', {'resident_id': resident_id, 'member_ids': []}, actor='CASE-A')
     get_lineage_data_store().database.write(lambda c: c.execute(
         "UPDATE family_residents SET role='member' WHERE resident_id=%s", (resident_id,)))
     mark = family_facade.relay_mark(resident_id, "msg_00000000000000a1")
@@ -264,12 +245,12 @@ def test_a_facade_request_carries_its_images_and_files_to_the_member(facade, mon
     staged = job["input_media"]
     assert [item["name"] for item in staged] == ["shot.png"]
     assert open(staged[0]["source"], "rb").read() == PNG
-    assert staged[0]["original_source"].endswith("/payload")
+    assert Path(staged[0]["original_source"]) == tmp_path / 'uploads' / image / 'files' / 'shot.png'
     assert Path(staged[0]["original_source"]).read_bytes() == PNG
     from management_portal.society_service.resident_execution_domain import _prepare_resident_prompt
     job = _prepare_resident_prompt(_find_resident(resident_id), job)
     from management_portal.execution.message_projection import unwrap_message
-    assert unwrap_message(job["actual_sent_prompt"]).endswith(f"/{notes}/payload]")
+    assert unwrap_message(job["actual_sent_prompt"]).endswith(f"/{notes}/files/notes.txt]")
 
 
 def test_a_residents_state_says_whether_messages_to_it_may_carry_images_and_files(input_delivery, monkeypatch):
@@ -713,14 +694,14 @@ def test_stopping_a_facade_message_targets_the_member_work(facade, monkeypatch):
 def test_a_request_stopped_while_routed_is_withdrawn_and_reaches_no_member(facade, monkeypatch, permissions):
     """路由中的门面请求可以停止，撤回后不会交给任何成员
 
-    Router 还在选择成员时门面的停止可用；发送者或门面 owner 用 CancelInput 撤回门面上排队的请求（门面没有执行队列），之后 RelayFamilyMessage 回报 withdrawn、不投递；其他人无权撤回。
+    Router 还在选择成员时门面的停止可用；发送者或门面 owner 用 CancelInput 撤回门面上排队的请求（门面没有执行队列），之后 RelayMessage 回报 withdrawn、不投递；其他人无权撤回。
 
     CASE-A 10-09: the facade can be stopped while the Router chooses; the Router's late choice relays nothing.
 
     :module: resident.session
     """
 
-    from management_portal.society_service import family_quota, resident_protocol
+    from management_portal.society_service import resident_protocol
     from tests.cases.isa_test_support import run
 
     monkeypatch.setattr(family_facade, "family_members", lambda _: [MEMBER, "resident_ffffffffffff"])
@@ -737,7 +718,9 @@ def test_a_request_stopped_while_routed_is_withdrawn_and_reaches_no_member(facad
 
     repository = resident_conversation_stream.get_repository()
     assert repository.input_state(facade_id, "msg_00000000000000f7")["state"] == "cancelled"
-    assert family_quota.relay_message(facade_id, "msg_00000000000000f7", MEMBER, "CASE-A") == {
+    receipt = run("RelayMessage", {"resident_id": facade_id, "message_id": "msg_00000000000000f7",
+                                  "member_id": MEMBER}, actor="CASE-A")
+    assert receipt.raise_for_error() == {
         "status": "withdrawn", "member_id": MEMBER,
     }
     assert family_facade.relay_links(_find_resident(facade_id)) == {}
@@ -1150,6 +1133,7 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
     monkeypatch.setattr(family_facade.resident_mailbox, "_groups_of", lambda *_: {})
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda resident_id: {
         "resident_id": resident_id, "title": {first: "权限内核", second: "admin 页面"}.get(resident_id, "门面"),
+        "lineage_id": "lineage_000000000001",
     })
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", resident_record_domain.find_resident)
     monkeypatch.setattr(family_facade, "is_facade", lambda record: (record or {}).get("resident_id") == facade_id)
@@ -1167,7 +1151,7 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
         return {"message_id": message_id, "role": "user", "created_at": at, "author_id": "CASE-A",
                 "origin": {"sender": {"kind": "user", "id": "CASE-A"}}, "content_parts": [{"type": "text", "text": text}]}
 
-    snapshot = family_facade.project_snapshot({"resident_id": facade_id}, {
+    snapshot = family_facade.project_snapshot({"resident_id": facade_id, "lineage_id": "lineage_000000000001"}, {
         "messages": [
             request("msg_0000000000000f01", "2026-10-03T10:00:00Z", "第一项"),
             request("msg_0000000000000f02", "2026-10-03T10:00:00Z", "第二项"),
@@ -1503,7 +1487,7 @@ def test_withdrawing_or_stopping_a_relayed_request_reaches_the_member_doing_the_
     from types import SimpleNamespace
 
     from management_portal.society_service.isa import execution
-    from tests.cases.test_isa_g2_audit_fixes import invocation
+    from tests.cases.isa_g2_audit_fixes_test_support import invocation
 
     outer, inner = "resident_dddddddddddd", "resident_eeeeeeeeeeee"
     links = {outer: {"msg_00000000000000a1": {"resident_id": inner, "message_id": "msg_00000000000000b1"}},

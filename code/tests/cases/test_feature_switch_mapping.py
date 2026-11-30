@@ -1,4 +1,11 @@
-"""Installable native switch bindings: definitions only, no source-site changes."""
+"""Installable native switch bindings: definitions only, no source-site changes.
+
+:module: platform.core
+"""
+from tests.cases.feature_switch_mapping_test_support import (
+    definitions,
+    site,
+)
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 import json
@@ -10,17 +17,8 @@ from management_portal import portal_feature_switches as switches
 from management_portal.society_service import lineage_aggregate
 
 
-def site():
-    return {"site_name": "keep", "deployment": {
-        "pulse": {"lineage_id": "lineage_custom", "event_source_ids": ["event_daily", "event_manual"], "private_unrelated": "not exported"},
-        "development_projection": {"lineage_id": "lineage_custom", "architecture_audit_effect_id": "effect_custom"}}}
 
 
-def definitions():
-    components = [("event_daily", "event_source"), ("event_manual", "event_source"), ("effect_custom", "effect")]
-    return {("lineage", "lineages"): [{"lineage_id": "lineage_custom"}],
-            ("lineage", "lineage_nodes"): [{"lineage_id": "lineage_custom", "node_id": cid, "node_type": kind} for cid, kind in components],
-            ("lineage", "lineage_components"): [{"node_id": cid, "config_json": {}} for cid, _ in components]}
 
 
 def resolve(name="pulse", config=None, rows=None, selected=("lineage_custom",)):

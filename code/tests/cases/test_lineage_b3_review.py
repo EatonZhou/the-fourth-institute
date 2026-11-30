@@ -1,4 +1,7 @@
-"""Version preconditions stay in short commits; delivery profiles follow inputs."""
+"""Version preconditions stay in short commits; delivery profiles follow inputs.
+
+:module: lineage.service
+"""
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -12,8 +15,8 @@ from management_portal.society_service import resident_conversation_stream, resi
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service.isa import common
 from tests.cases.isa_test_support import ACTOR
-from tests.cases.test_principal_hierarchy import family
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.principal_hierarchy_test_support import family
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 def _inv(lineage_id, revision):

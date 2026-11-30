@@ -1,6 +1,9 @@
 """
 :module: platform.core
 """
+from tests.cases.creation_writer_ownership_test_support import (
+    _creation_key,
+)
 import hashlib
 import json
 from pathlib import Path
@@ -9,8 +12,8 @@ from management_common.portal_database import portal_database
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.society_service import lineage_handoffs, lineage_handoff_execution, lineage_handoff_preparation
-from tests.cases.test_lineage_backend import lineage_store
-from tests.cases.test_handoff_directory_creation import draft
+from tests.cases.lineage_backend_test_support import lineage_store
+from tests.cases.handoff_directory_creation_test_support import draft
 
 def sever(key):
     import psycopg
@@ -83,8 +86,6 @@ def test_creation_cannot_publish_after_lease_disconnect(tmp_path):
     assert (tmp_path/'copy/fresh').exists() and not (tmp_path/'copy/old-writer').exists()
 
 
-def _creation_key(actor, operation):
-    return 'resource-create:' + hashlib.sha256((actor + '\0workspace:' + operation).encode()).hexdigest()
 
 
 @pytest.mark.parametrize('delete_parent', [False, True])

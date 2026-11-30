@@ -10,7 +10,7 @@ from management_portal.society_service import definition_collections, graph_stor
 from management_portal.society_service.lineage_data_runtime import RuntimeCASConflict
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.isa_test_support import ok
-from tests.cases.test_family_familize import charters, lineage, resident, future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters, lineage, resident, future_creation_store  # noqa: F401
 
 
 def test_definition_labels_are_descriptive(lineage):

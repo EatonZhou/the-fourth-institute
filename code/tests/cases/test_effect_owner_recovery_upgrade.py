@@ -1,10 +1,13 @@
-"""Existing held Events get one original-identity owner recovery probe."""
+"""Existing held Events get one original-identity owner recovery probe.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
-from tests.cases.test_effect_unknown_outcome_hold import (  # noqa: F401
+from tests.cases.effect_unknown_outcome_hold_test_support import (  # noqa: F401
     primitive_store, _setup, _receipt, _pending, _drain, WIRE, SOURCE, ACTOR,
     lineage_domain, runtime, routing, _asked,
 )
-from tests.cases.test_effect_script import _Outcome
+from tests.cases.effect_script_test_support import _Outcome
 
 
 def test_pre_upgrade_owner_hold_resumes_original_event_once(primitive_store, monkeypatch):

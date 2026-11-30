@@ -13,7 +13,8 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from typing import Any
 
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.portal_database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
@@ -57,8 +58,6 @@ def initialize_directory_owner(connection):
         for statement in _DDL:
             connection.execute(statement)
         connection.execute('INSERT INTO registry_meta(key,value) VALUES (%s,%s)', ('schema', SCHEMA_VERSION))
-        from .directory_ownership_upgrade import upgrade_registry
-        upgrade_registry(connection, schema)
     finally:
         connection.execute("SELECT set_config('search_path',%s,true)", (previous,))
 
@@ -92,7 +91,7 @@ class RegistryWriter:
             f"SELECT document_json FROM {self._schema}.registry_documents WHERE collection=%s AND document_id=%s",
             (collection, document_id),
         ).fetchone()
-        return None if row is None else json_value(row["document_json"])
+        return None if row is None else located_record(row["document_json"])
 
     def get_many(self, collection: str, document_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         ids = sorted({str(value) for value in document_ids if str(value)})
@@ -103,7 +102,7 @@ class RegistryWriter:
             "WHERE collection=%s AND document_id = ANY(%s)",
             (collection, ids),
         ).fetchall()
-        return {str(row["document_id"]): json_value(row["document_json"]) for row in rows}
+        return {str(row["document_id"]): located_record(row["document_json"]) for row in rows}
 
     def documents(self, collection: str) -> dict[str, dict[str, Any]]:
         """Every document of a collection, read under this transaction's lock."""
@@ -111,7 +110,7 @@ class RegistryWriter:
             f"SELECT document_id, document_json FROM {self._schema}.registry_documents WHERE collection=%s ORDER BY document_id",
             (collection,),
         ).fetchall()
-        return {str(row["document_id"]): json_value(row["document_json"]) for row in rows}
+        return {str(row["document_id"]): located_record(row["document_json"]) for row in rows}
 
     def _next_revision(self, collection: str) -> int:
         if collection not in self._revisions:
@@ -228,7 +227,7 @@ class RegistryStore:
                 'resource_id': resource_id, 'tombstoned': deleted, 'live': live is not None,
                 'live_revision': int(live['revision']) if live else None}
 
-    def _ensure(self) -> None:
+    def install(self) -> None:
         if self._ready:
             return
         with self._lock:
@@ -261,14 +260,12 @@ class RegistryStore:
                 # unrelated table cannot establish whether a particular query
                 # works; required structures are exercised by that query.
                 # Only a newly created store receives the bootstrap label.
-                from .directory_ownership_upgrade import upgrade_registry
-                upgrade_registry(connection, self.database.schema)
 
-            self.database.write(initialize)
+            with self.database.install_schema() as connection:
+                initialize(connection)
             self._ready = True
 
     def revision(self, collection: str) -> int:
-        self._ensure()
         with self.database.read_current() as connection:
             row = connection.execute(
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
@@ -277,7 +274,6 @@ class RegistryStore:
 
     def revisions(self, collections: Iterable[str]) -> dict[str, int]:
         names = sorted({str(value) for value in collections})
-        self._ensure()
         with self.database.read_current() as connection:
             rows = connection.execute(
                 "SELECT collection, revision FROM registry_collections WHERE collection = ANY(%s)", (names,),
@@ -286,33 +282,30 @@ class RegistryStore:
         return {name: found.get(name, 0) for name in names}
 
     def get(self, collection: str, document_id: str) -> dict[str, Any] | None:
-        self._ensure()
         with self.database.read_current() as connection:
             row = connection.execute(
                 "SELECT document_json FROM registry_documents WHERE collection=%s AND document_id=%s",
                 (collection, str(document_id)),
             ).fetchone()
-        return None if row is None else json_value(row["document_json"])
+        return None if row is None else located_record(row["document_json"])
 
     def get_many(self, collection: str, document_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         ids = sorted({str(value) for value in document_ids if str(value)})
         if not ids:
             return {}
-        self._ensure()
         with self.database.read_current() as connection:
             rows = connection.execute(
                 "SELECT document_id, document_json FROM registry_documents "
                 "WHERE collection=%s AND document_id = ANY(%s)",
                 (collection, ids),
             ).fetchall()
-        return {str(row["document_id"]): json_value(row["document_json"]) for row in rows}
+        return {str(row["document_id"]): located_record(row["document_json"]) for row in rows}
 
     def document_revisions(self, collection: str, document_ids: Iterable[str]) -> dict[str, int]:
         """Read small revision keys before fetching changed document bodies."""
         ids = sorted({str(value) for value in document_ids if str(value)})
         if not ids:
             return {}
-        self._ensure()
         with self.database.read_current() as connection:
             rows = connection.execute(
                 "SELECT document_id, revision FROM registry_documents "
@@ -323,7 +316,6 @@ class RegistryStore:
 
     def snapshot(self, collection: str) -> tuple[int, dict[str, dict[str, Any]]]:
         """Every document of a collection and the revision they were read at."""
-        self._ensure()
         with self.database.snapshot() as connection:
             row = connection.execute(
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
@@ -333,7 +325,7 @@ class RegistryStore:
                 (collection,),
             ).fetchall()
         return (int(row["revision"]) if row else 0), {
-            str(item["document_id"]): json_value(item["document_json"]) for item in rows
+            str(item["document_id"]): located_record(item["document_json"]) for item in rows
         }
 
     def readonly_snapshots(self, *collections: str) -> dict[str, tuple[int, dict[str, dict[str, Any]]]]:
@@ -354,7 +346,7 @@ class RegistryStore:
                 'SELECT collection, document_id, document_json FROM registry_documents '
                 'WHERE collection = ANY(%s) ORDER BY collection, document_id', (list(names),)
             ).fetchall():
-                document = json_value(row['document_json'])
+                document = located_record(row['document_json'])
                 if not isinstance(document, dict):
                     raise RuntimeError("Registry document must be an object for readonly facts")
                 result[row['collection']][1][row['document_id']] = document
@@ -365,13 +357,11 @@ class RegistryStore:
 
     def snapshots(self, *collections: str) -> dict[str, tuple[int, dict[str, dict[str, Any]]]]:
         """Related collection revisions and contents in one committed snapshot."""
-        self._ensure()
         with self.database.snapshot():
             return {name: self.snapshot(name) for name in collections}
 
     def changes_since(self, collection: str, revision: int) -> tuple[int, dict[str, dict[str, Any]], int]:
         """Documents written after ``revision``, the current revision and document count."""
-        self._ensure()
         with self.database.snapshot() as connection:
             row = connection.execute(
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
@@ -385,7 +375,7 @@ class RegistryStore:
                 "SELECT count(*) AS n FROM registry_documents WHERE collection=%s", (collection,),
             ).fetchone()
         return (int(row["revision"]) if row else 0), {
-            str(item["document_id"]): json_value(item["document_json"]) for item in rows
+            str(item["document_id"]): located_record(item["document_json"]) for item in rows
         }, int(count["n"])
 
     def documents(self, collection: str) -> dict[str, dict[str, Any]]:
@@ -393,7 +383,6 @@ class RegistryStore:
         return self.snapshot(collection)[1]
 
     def ids(self, collection: str) -> list[str]:
-        self._ensure()
         with self.database.read_current() as connection:
             rows = connection.execute(
                 "SELECT document_id FROM registry_documents WHERE collection=%s ORDER BY document_id", (collection,),
@@ -407,7 +396,6 @@ class RegistryStore:
         names = tuple(sorted(names_set))
         if not names:
             raise ValueError("registry transaction requires a collection")
-        self._ensure()
         current = self.database._current_connection()
         outermost = connection is None and (current is None or not current.in_transaction)
         if connection is not None and not connection.in_transaction:
@@ -418,7 +406,7 @@ class RegistryStore:
                 from management_common.directory_dependencies import installed
                 if installed(connection):
                     from management_common.directory_cleanup_store import DirectoryCleanupStore
-                    DirectoryCleanupStore(connection=connection).lock(connection)
+                    DirectoryCleanupStore().lock(connection)
             for name in names:
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",

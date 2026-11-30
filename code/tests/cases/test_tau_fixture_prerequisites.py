@@ -13,9 +13,9 @@ from management_portal.test_framework.tau_execution_prerequisites import (
     prepare_execution_prerequisite, read_execution_prerequisite,
 )
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
-from tests.cases.test_permission_management import attempt
-from tests.cases.test_tau_runtime import configured  # noqa: F401
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, lineage, resident  # noqa: F401
+from tests.cases.permission_management_test_support import attempt
+from tests.cases.tau_runtime_test_support import configured  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, lineage, resident  # noqa: F401
 
 W = 'workspace_0123456789ab'
 OTHER = 'workspace_abcdefabcdef'

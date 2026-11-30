@@ -145,7 +145,7 @@ def test_latest_context_compaction_is_the_sessions_newest_compaction() -> None:
 
 @pytest.mark.parametrize('compacted', [False, True])
 def test_restart_handoff_reuses_canonical_fork_window(monkeypatch, compacted):
-    from tests.cases.test_resident_account_switch_protocol import _fresh_bound_domain, _effective_history
+    from tests.cases.resident_account_switch_protocol_test_support import _fresh_bound_domain, _effective_history
     from management_portal.society_service import resident_execution_domain
     record, _, saved, store, _ = _fresh_bound_domain(monkeypatch)
     if compacted:
@@ -191,7 +191,7 @@ def test_claude_turn_runs_in_the_requested_session(loaded, active, requested, cl
 
 def test_restart_after_a_failed_unbound_first_turn_hands_its_work_over(monkeypatch) -> None:
     """会话重启真正换到新会话，并交接未绑定首轮留下的工作"""
-    from tests.cases.test_session_restart import _restart_domain
+    from tests.cases.session_restart_test_support import _restart_domain
     from management_portal.society_service import resident_backend, resident_domain
 
     record, operations, _saved = _restart_domain(monkeypatch)
@@ -226,7 +226,7 @@ def test_restart_after_a_failed_unbound_first_turn_hands_its_work_over(monkeypat
 
 def test_restart_of_a_resident_that_never_had_a_session_only_configures(monkeypatch) -> None:
     """会话重启真正换到新会话，并交接未绑定首轮留下的工作"""
-    from tests.cases.test_session_restart import _restart_domain
+    from tests.cases.session_restart_test_support import _restart_domain
     from management_portal.society_service import resident_backend, resident_domain
 
     record, operations, _saved = _restart_domain(monkeypatch)

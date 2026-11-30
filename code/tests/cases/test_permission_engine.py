@@ -3,6 +3,9 @@
 The engine only knows trees, entries and stored element paths; the default
 scheme places Portal objects by their owners, and its instance holds the rows
 its rules give those objects.
+
+
+:module: platform.core
 """
 import copy
 import json
@@ -17,6 +20,7 @@ from management_portal.permission_system.engine.store import Store, new_entry_id
 from management_portal.permission_system.facts import Fact, Instance, fact_from_record, user_fact
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
 from management_portal.permission_system.scheme.repository import builtin_documents
+from tests.cases.permission_test_support import installed_permission_store
 
 PROJECT = "AI员工"
 OTHER_PROJECT = "RobotLab"
@@ -27,6 +31,7 @@ OTHER = "resident_222222222222"
 STEWARD = "resident_333333333333"
 FAMILY = "family_111111111111"
 DECISION = "decision_111111111111"
+
 
 
 @pytest.fixture
@@ -867,3 +872,4 @@ def test_a_via_slot_judges_the_object_its_saved_record_names():
     assert asked("GetInstructionExecution", {"instruction_id": "inst_l_2"}) == [("GetInstructionExecution:@portal", "@portal")]
     with pytest.raises(Unresolved):
         requests(scheme, "UpdatePermissionEntry", {"entry_id": "entry_aaaaaaaaaaaa"})
+

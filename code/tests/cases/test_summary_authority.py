@@ -9,7 +9,7 @@ A = 'resident_000000000001'
 @pytest.fixture
 def store():
     result = ResidentContextStore()
-    result.ensure_schema()
+    result.install()
     yield result
     with result.database.transaction() as c:
         c.execute('ALTER TABLE work_summaries DROP COLUMN IF EXISTS summary_json')
@@ -58,7 +58,7 @@ def test_runtime_old_schema_requires_maintenance_and_does_not_alter(store):
     with store.transaction() as c:
         legacy_column(c)
     with pytest.raises(ValueError, match='explicit owner maintenance'):
-        ResidentContextStore(database=store.database).ensure_schema()
+        ResidentContextStore(database=store.database).install()
     with store.database.read() as c:
         assert c.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='work_summaries' AND column_name='summary_json'").fetchone()
 
@@ -66,7 +66,8 @@ def test_runtime_old_schema_requires_maintenance_and_does_not_alter(store):
 def test_seed_tables_match_live_owner_contract(store):
     import os
     from pathlib import Path
-    seed = Path(os.environ.get('STEP6_SEED_SQL', Path(__file__).resolve().parents[3] / 'instance/example_instance/seed/database/distribution.sql')).read_text()
+    from tests.cases.fixtures.distribution_contract import sql_text
+    seed = Path(os.environ['STEP6_SEED_SQL']).read_text() if os.environ.get('STEP6_SEED_SQL') else sql_text()
     with store.transaction() as c:
         for table in ('resident_context.work_summaries', 'resident_context.snapshots', 'lineage.resident_execution_configuration'):
             start = seed.index('CREATE TABLE ' + table + ' (')

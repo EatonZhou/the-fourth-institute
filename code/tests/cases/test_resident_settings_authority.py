@@ -123,6 +123,7 @@ def configuration_store():
     from management_portal.resources.workspace_store import get_workspace_store
     workspace = get_workspace_store().ensure("workspace_aaaaaaaaaaaa", "/tmp/settings-authority")
     store = LineageDataStore(database)
+    store.install()
     with database.connect() as connection:
         connection.execute("INSERT INTO residents (resident_id,backend,owned_workspace_id) VALUES (%s,%s,%s)",
                            ("resident_aaaaaaaaaaaa", "codex", workspace))
@@ -490,7 +491,7 @@ def test_api_history_uses_trace_order_and_input_fence(resident_record):
 
     :module: resident.identity"""
     from management_portal.society_service import resident_api_context, resident_conversation_stream, resident_input_scope
-    from tests.cases.test_agent_data_store import _chat
+    from tests.cases.agent_data_store_test_support import _chat
     rid = resident_record['resident_id']
     repository = resident_conversation_stream.get_repository()
     for mid, text in [('one', 'Remember GREEN'), ('scoped', 'Private job')]:

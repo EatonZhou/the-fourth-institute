@@ -10,8 +10,8 @@ from uuid import uuid4
 
 from management_portal.society_service import lineage_handoffs, lineage_aggregate
 from tests.cases.isa_test_support import run
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import LOCAL_POPEN, team  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.cases.team_workflow_test_support import LOCAL_POPEN, team  # noqa: F401
 
 
 def test_prepare_items_match_durable_read_and_ready_replay(team, monkeypatch):

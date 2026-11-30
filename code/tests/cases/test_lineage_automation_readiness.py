@@ -1,4 +1,7 @@
-"""Automatic sources become ready when the graph has a valid Leader."""
+"""Automatic sources become ready when the graph has a valid Leader.
+
+:module: lineage.service
+"""
 from copy import deepcopy
 
 import pytest
@@ -6,7 +9,7 @@ import pytest
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service import lineage_domain, lineage_graph_edits, lineage_program_runtime
 from management_portal.society_service.isa import build_kernel
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, lineage, resident, graph  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 
 TIMER = "event_source_readiness_clock"
 MANUAL = "event_source_readiness_manual"

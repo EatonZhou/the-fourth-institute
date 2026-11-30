@@ -10,51 +10,31 @@ member receives points at its own message (decision_44cf587c1721).
 """
 
 from __future__ import annotations
+from tests.cases.quote_replies_test_support import (
+    _register,
+    _say,
+    _stored,
+    _text,
+)
 from tests.cases.family_test_support import set_role
 
 import pytest
 
-from management_portal.society_service import (
-    family_facade,
-    family_definition,
-    lineage_message_events,
-    message_quotes,
-    outward_messages,
-    resident_access,
-    resident_conversation_stream,
-    resident_domain,
-    resident_execution_work,
-    resident_protocol,
-    resident_record_domain,
-)
+from management_portal.society_service import family_facade, family_definition, lineage_message_events, message_quotes, outward_messages, resident_access, resident_conversation_stream, resident_execution_work, resident_protocol, resident_record_domain
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from tests.cases.isa_test_support import run
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401
-    _new_session_payload,
-    future_creation_store,
-)
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store
 
 script_module = pytest.importorskip("management_portal.society_service.lineage_effect_script")
 
 
-def _register(title):
-    return resident_domain.register_resident(_new_session_payload(title), "sample_admin")
 
 
-def _text(text):
-    return {"content_parts": [{"type": "text", "text": text}]}
 
 
-def _say(resident_id, message_id, text, *, role="agent", author_id="", **fields):
-    resident_conversation_stream.get_repository().append_message(resident_id, {
-        "message_id": message_id, "role": role, "author_id": author_id or resident_id,
-        "created_at": "2026-10-06T01:00:00Z", "content_parts": [{"type": "text", "text": text}], **fields,
-    }, activated_at="2026-10-06T01:00:00Z")
 
 
-def _stored(resident_id, message_id):
-    return resident_conversation_stream.get_repository().message(resident_id, message_id)
 
 
 def test_a_user_message_quotes_a_message_of_its_conversation_and_the_platform_fills_it_in(delivery_resident):
@@ -181,6 +161,7 @@ def family(delivery_resident, monkeypatch):
     member = delivery_resident["resident_id"]
     facade = _register("Family 门面")["resident_id"]
     set_role(facade, family_id="fbi_quote00001", actor="sample_admin")
+    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': [member]}, actor='sample_admin').raise_for_error()
     members = {member}
     monkeypatch.setattr(family_facade, "family_member_ids", lambda record: set(members))
     monkeypatch.setattr(family_facade, "family_members", lambda record: [
@@ -268,8 +249,15 @@ def test_a_quote_of_a_members_message_goes_straight_back_to_that_member(family, 
         patched.setattr(resident_record_domain, "find_resident_for_admission", lambda rid: None if rid == member else find(rid))
         assert routed("msg_00000000000001d1") == ""
     family["members"].clear()
-    assert routed("msg_00000000000001d1") == ""
+    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': []}, actor='sample_admin').raise_for_error()
+    # Re-evaluate the already accepted quote after membership changes. A new
+    # quote of a departed member's hidden reply must be rejected at admission.
+    assert family_facade.quoted_member(record, _stored(facade, asked)) == ''
+    refused = run('DeliverMessage', {'resident_id': facade, 'message': {
+        **_text('接着说'), 'quote': {'message_id': 'msg_00000000000001d1'}}}, actor='sample_admin')
+    assert refused.status == 'failed' and '被引用的消息不在' in refused.error['message']
     family["members"].add(member)
+    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': [member]}, actor='sample_admin').raise_for_error()
 
     image = {"type": "image", "media_type": "image", "upload_id": "upl_x", "name": "shot.png"}
     message = {**_stored(facade, ask("看图", quote="msg_00000000000001d1")), "content_parts": [image]}
@@ -346,62 +334,25 @@ def test_the_copy_a_member_receives_quotes_its_own_message_or_keeps_the_excerpt(
 
 
 def _route(payload: dict, quote: dict | None = None):
-    message = {"content_parts": [{"type": "text", "text": "接着说"}], "author_id": "CASE-A", **({"quote": quote} if quote else {})}
-    results = {
-        "GetMessage": {"message": message},
-        "ListRecentRounds": {"rounds": []},
-        "GetResidentSummaries": {"summaries": []},
-        "ListResidentStates": {"states": []},
-        "GetSharedState": {"state": {}, "value": None},
-        "DeliverMessage": {"message_id": "msg_" + "2" * 16},
-        "DispatchFamilyTask": {"message_id": "msg_" + "2" * 16},
-        "UpdateSharedState": {"changed": True},
-        "RelayFamilyMessage": {"message_id": "msg_" + "2" * 16},
-    }
-    calls = []
-
-    def execute(request):
-        calls.append((request.instruction, request.arguments))
-        return script_module.CallResult(True, results[request.instruction])
-
-    inputs = {
-        "arguments": {"members": ["resident_aaaaaaaaaaaa", "resident_bbbbbbbbbbbb"], "router": "resident_eeeeeeeeeeee",
-                      "lineage_id": "lineage_000000000001", "guide_key": "family_guide_x"},
-        "event": {"payload": {"resident_id": "resident_dddddddddddd", "message_id": "msg_" + "1" * 16,
-                              "relay_depth": 0, **payload}},
-        "proposal": {}, "endpoint": {},
-    }
-    outcome = script_module.Interpreter(script_module.parse(family_definition.FAMILY_ROUTER_SCRIPT),
-                                        inputs, execute).run()
-    return outcome, calls
+    from tests.cases.family_router_script_test_support import _ask
+    return _ask(quoted=payload.get('quoted_member_id', ''), quote=quote,
+                parts=[{'type': 'text', 'text': '接着说'}])
 
 
 def test_the_router_hands_a_quoted_members_message_back_without_its_model():
-    """Family Router 不经 Router Resident 直接把引用请求交回成员，否则照常询问并参考引用
-
-    事件带 quoted_member_id 时 Router Effect 直接 RelayFamilyMessage 给该成员并结束；不带时以 DispatchFamilyTask 绑定原请求询问 Router Resident。原引用进入真实路由任务的合同由 test_family_tasks 验证。
-
-    :module: lineage.hatg
-    :importance: P1
-    :design: decision_44cf587c1721
-    """
-    quote = {"message_id": "msg_" + "2" * 16, "author_id": "resident_dddddddddddd", "text": "已修好"}
-
-    outcome, calls = _route({"quoted_member_id": "resident_bbbbbbbbbbbb"}, quote)
-
-    assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["RelayFamilyMessage"]
-    delivered = calls[-1][1]
-    assert delivered["member_id"] == "resident_bbbbbbbbbbbb"
-    assert delivered["message_id"] == "msg_" + "1" * 16
-    assert outcome.outputs["target"] == "resident_bbbbbbbbbbbb" and outcome.outputs["confidence"] == 100
-
-    # Task dispatch owns reading the original message and preserving its quote.
-    outcome, calls = _route({"quoted_member_id": ""}, quote)
-    assert outcome.status == "succeeded"
-    assert calls == [("DispatchFamilyTask", {"resident_id": "resident_dddddddddddd",
-                     "trigger": "route", "source_message_id": "msg_" + "1" * 16})]
-    assert outcome.outputs == {"router": "resident_eeeeeeeeeeee", "request_message_id": "msg_" + "2" * 16}
+    """引用成员的请求直接经目标检查转交；其余请求保留引用交给 Router。"""
+    from tests.cases.family_router_script_test_support import _assert_router_request, FACADE, MESSAGE_ID, ROUTER
+    quote = {'message_id': 'msg_' + '2' * 16, 'author_id': FACADE, 'text': '已修好'}
+    outcome, calls = _route({'quoted_member_id': 'resident_bbbbbbbbbbbb'}, quote)
+    assert outcome.status == 'succeeded'
+    assert [name for name, _ in calls] == ['GetRelayContext', 'CheckRelayTarget', 'RelayMessage']
+    assert calls[-1][1]['member_id'] == 'resident_bbbbbbbbbbbb'
+    assert calls[-1][1]['message_id'] == MESSAGE_ID
+    assert outcome.outputs['target'] == 'resident_bbbbbbbbbbbb' and outcome.outputs['confidence'] == 100
+    outcome, calls = _route({}, quote)
+    assert outcome.status == 'succeeded'
+    _assert_router_request(calls, parts=[{'type': 'text', 'text': '接着说'}], quote=quote)
+    assert outcome.outputs['router'] == ROUTER
 
 
 ASKS = '先确认一件事。\n```portal-question\n{"title":"先修哪个页面？","options":["登录页","设置页"]}\n```'

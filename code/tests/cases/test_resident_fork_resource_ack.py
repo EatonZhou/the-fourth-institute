@@ -1,28 +1,20 @@
-"""A successful Fork must be immediately readable by the opening Chat."""
+"""A successful Fork must be immediately readable by the opening Chat.
+
+:module: resident.fork-handoff
+"""
+from tests.cases.resident_fork_resource_ack_test_support import (
+    fork_request,
+)
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
 import pytest
 
-from management_portal.society_service import (
-    invariant_locks, lineage_branches, lineage_reads, resident_catalog, resident_domain,
-    resource_client,
-)
+from management_portal.society_service import invariant_locks, lineage_branches, resident_catalog, resident_domain, resource_client
 from tests.cases.isa_test_support import isolated_instruction_store, run  # noqa: F401
-from tests.cases.test_resident_registration_resource_ack import registration  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import _append_conversation_turn
+from tests.cases.resident_registration_resource_ack_test_support import registration  # noqa: F401
 
 
-def fork_request(parent, mode="full"):
-    _append_conversation_turn(parent["resident_id"], 0)
-    arguments = {
-        "lineage_id": parent["lineage_id"], "source_resident_id": parent["resident_id"],
-        "title": "ACK fork", "fork_mode": mode,
-    }
-    if mode == "message":
-        arguments["message"] = {"message_id": f"msg_{1:032x}"}
-    revision = lineage_reads.get_lineage(parent["lineage_id"], "sample_admin")["revision"]
-    return lambda: run("ForkResident", arguments, key="fork-resource-ack", version={parent["lineage_id"]: revision})
 
 
 @pytest.mark.parametrize("mode", ["full", "recent-5", "recent-10", "message", "compacted"])

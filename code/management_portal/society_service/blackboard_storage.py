@@ -17,7 +17,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
 from management_common.database_time import decode_times, instant, iso_time
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 BOARD_KIND = "blackboard"
 ATTACH_KIND = "attach"
@@ -210,7 +211,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, li
         (lineage_ids,),
     ).fetchall():
         item: dict[str, Any] = {"id": row["board_id"], "kind": BOARD_KIND,
-                                "config": json_value(row["config_json"] or {})}
+                                "config": located_record(row["config_json"] or {})}
         for field in ("title", "client_key", "created_by_principal_id"):
             if row[field] is not None:
                 item[field] = row[field]
@@ -221,7 +222,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, li
     ).fetchall():
         item = {"id": row["wire_id"], "kind": row["wire_kind"], "source": row["source_id"],
                 "target": row["board_id"], "source_port": row["wire_kind"]}
-        config = json_value(row["config_json"] or {})
+        config = located_record(row["config_json"] or {})
         if row["wire_kind"] == ATTACH_KIND:
             item["config"] = config
         for field in ("label", "client_key"):
@@ -365,7 +366,7 @@ def _board(connection: Any, board_id: str, lineage_id: str) -> dict[str, Any]:
     if row is None or row["lineage_id"] != lineage_id:
         raise KeyError(f"黑板不存在：{board_id}")
     return {"board_id": row["board_id"], "lineage_id": row["lineage_id"], "title": row["title"] or "",
-            "retention": normalize_retention(json_value(row["config_json"] or {}).get("retention"))}
+            "retention": normalize_retention(located_record(row["config_json"] or {}).get("retention"))}
 
 
 def board_record(connection: Any, board_id: str, lineage_id: str) -> dict[str, Any]:
@@ -378,7 +379,7 @@ def attachment_access(connection: Any, board_id: str, resident_id: str) -> str:
     rows = connection.execute(
         "SELECT config_json FROM lineage_blackboard_bindings WHERE board_id=%s AND wire_kind='attach' "
         "AND source_id=%s AND deleted_at IS NULL", (board_id, resident_id)).fetchall()
-    accesses = {str(json_value(row["config_json"] or {}).get("access") or "") for row in rows}
+    accesses = {str(located_record(row["config_json"] or {}).get("access") or "") for row in rows}
     if "read_write" in accesses or {"read", "write"} <= accesses:
         return "read_write"
     return next(iter(accesses & {"read", "write"}), "")
@@ -402,8 +403,8 @@ def _entry_row(row: Mapping[str, Any], *, superseded_by: Mapping[int, int] | Non
         "entry_id": row["entry_id"], "seq": int(row["seq"]), "author_id": row["author_id"],
         "created_at": iso_time(row["created_at"]), "kind": row["kind"],
         "text": "" if retracted else row["body"],
-        "data": None if retracted else (json_value(row["data_json"]) if row["data_json"] is not None else None),
-        "refs": [] if retracted else json_value(row["refs_json"] or []),
+        "data": None if retracted else (located_record(row["data_json"]) if row["data_json"] is not None else None),
+        "refs": [] if retracted else located_record(row["refs_json"] or []),
         "retracted": retracted,
     }
     if row["supersedes"] is not None:

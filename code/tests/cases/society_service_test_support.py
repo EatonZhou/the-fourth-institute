@@ -203,7 +203,7 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True) -> dict[
     # This suite supplies synthetic Resident references through its resolver.
     # Persist their identities in the same transaction as their first graph.
     from management_portal.society_service.lineage_catalog import LineageCatalog
-    from tests.cases.test_lineage_catalogs import _record
+    from tests.cases.lineage_catalog_test_support import _record
     upsert = LineageCatalog.upsert
     def upsert_with_synthetic_residents(catalog, definition):
         with catalog.state_store.database.transaction():

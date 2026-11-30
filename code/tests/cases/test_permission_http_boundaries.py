@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlparse
@@ -7,7 +10,7 @@ import pytest
 from management_portal import http_paper, paper_registration, serve_management_portal as server
 from management_portal import http_auth, http_overview, http_request_body, http_responses, http_static_files, web_accounts
 from management_portal.resource_backup_backend import ResourceBackupBackend
-from tests.cases.test_permission_entrypoints import checkpoint_entries
+from tests.cases.permission_entrypoints_test_support import checkpoint_entries
 
 D = 'article_111111111111'
 

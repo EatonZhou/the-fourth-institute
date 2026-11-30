@@ -16,7 +16,7 @@ from management_portal.execution.service import ExecutionService, ExecutionServi
 from management_portal.execution.scheduler import Scheduler
 from management_portal.execution.transport import ExecutionServiceClient, ExecutionServiceUnavailable, ExecutionResponseUnknown
 from management_portal.society_service import resident_execution_provider, resident_access, resident_protocol, resident_backend
-from tests.cases.test_lineage_backend import lineage_store, sample_lineage_payload  # noqa: F401
+from tests.cases.lineage_backend_test_support import lineage_store, sample_lineage_payload  # noqa: F401
 
 
 @pytest.mark.parametrize("observation,expected", [

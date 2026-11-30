@@ -1,4 +1,7 @@
-"""Operation-specific authorization at the atomic Lineage edit boundary."""
+"""Operation-specific authorization at the atomic Lineage edit boundary.
+
+:module: lineage.service
+"""
 
 import pytest
 
@@ -13,7 +16,7 @@ from management_portal.society_service import (
     resident_catalog,
 )
 from tests.cases.isa_test_support import ACTOR
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 @pytest.fixture

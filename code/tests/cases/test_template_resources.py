@@ -1,9 +1,12 @@
-"""Template resources use SocietyService's recipe and the shared viewer permissions."""
+"""Template resources use SocietyService's recipe and the shared viewer permissions.
+
+:module: resource.service
+"""
 import json
 
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_isa_lineage_lifecycle import lineage as lineage  # noqa: F401
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store as future_creation_store  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage as lineage  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store as future_creation_store  # noqa: F401
 
 
 def test_template_resource_reads_and_shared_permissions(lineage, monkeypatch):

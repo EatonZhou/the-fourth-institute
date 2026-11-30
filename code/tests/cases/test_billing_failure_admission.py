@@ -11,7 +11,7 @@ import pytest
 from management_portal.execution import account_exchange_rates, provider_balance_adapters
 from management_portal.execution.account_monitor import AccountMonitor
 from management_portal.execution.account_resources import with_account_resources
-from tests.cases.test_account_close_threshold import scheduler, submit, claim, state
+from tests.cases.account_close_threshold_test_support import scheduler, submit, claim, state
 
 
 @pytest.mark.parametrize("http_status,body,reason", [

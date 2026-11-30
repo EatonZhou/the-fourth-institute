@@ -15,8 +15,8 @@ from management_portal.execution.service import ExecutionService, ExecutionServi
 from management_portal.execution import account_registrations
 from management_portal.society_service import resident_catalog, resident_input_queue_domain, resident_protocol
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_conversation_account_resolution_batch import catalog, populate, ACTOR
-from tests.cases.test_codex_quota_reserve import scheduler, sample, submit, claim
+from tests.cases.conversation_account_resolution_batch_test_support import catalog, populate, ACTOR
+from tests.cases.codex_quota_reserve_test_support import scheduler, sample, submit, claim
 from tests.cases.agent_data_test_support import register_session
 from tests.cases.execution_test_support import patch_scheduler_time
 

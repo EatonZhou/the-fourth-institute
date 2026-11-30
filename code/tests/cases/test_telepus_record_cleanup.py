@@ -1,14 +1,17 @@
 """Telepus durable records exclude polling diagnostics and expired callback payloads.
 
 :design: decision_c41e1310c463
+
+
+:module: platform.core
 """
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from tests.cases.test_telepus_notifications import reminder, mention, enable, due  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, mention, enable, due  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, telepus_schema  # noqa: F401
 
 

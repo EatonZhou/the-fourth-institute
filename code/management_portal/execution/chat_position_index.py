@@ -189,8 +189,8 @@ SEGMENT_ROWS = (
     + _recipient_users("parsed.metadata #> '{message,recipients}'") + ","
     + _reply_facts("parsed.metadata")
     + " FROM sequence_segments member JOIN segments segment USING(segment_id) "
-    "CROSS JOIN LATERAL (SELECT segment.metadata_json::jsonb AS metadata) parsed "
-    "WHERE member.sequence_id=%s AND jsonb_typeof(segment.metadata_json::jsonb -> 'message')='object'"
+    "CROSS JOIN LATERAL (SELECT segment.metadata_json AS metadata) parsed "
+    "WHERE member.sequence_id=%s AND jsonb_typeof(segment.metadata_json -> 'message')='object'"
 )
 NOTICE_ROWS = (
     "SELECT position.sequence_id,'notice',operation.operation_id,position.ordinal,"
@@ -200,9 +200,9 @@ NOTICE_ROWS = (
     + _recipient_users("parsed.data #> '{metadata,message,recipients}'") + ","
     + _reply_facts("(parsed.data -> 'metadata')")
     + " FROM operation_positions position JOIN agent_operations operation USING(operation_id) "
-    "CROSS JOIN LATERAL (SELECT operation.data_json::jsonb AS data) parsed "
+    "CROSS JOIN LATERAL (SELECT operation.data_json AS data) parsed "
     "WHERE position.sequence_id=%s AND operation.kind='notice' "
-    "AND jsonb_typeof(operation.data_json::jsonb #> '{metadata,message}')='object'"
+    "AND jsonb_typeof(operation.data_json #> '{metadata,message}')='object'"
 )
 
 

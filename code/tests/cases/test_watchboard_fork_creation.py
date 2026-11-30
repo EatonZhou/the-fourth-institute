@@ -10,8 +10,8 @@ import pytest
 
 from management_portal.society_service import resident_catalog, resident_record_domain, resident_watchboard_domain, watchboard_lineage
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401
-from tests.cases.test_resident_registration_resource_ack import registration  # noqa: F401
-from tests.cases.test_resident_fork_resource_ack import fork_request
+from tests.cases.resident_registration_resource_ack_test_support import registration  # noqa: F401
+from tests.cases.resident_fork_resource_ack_test_support import fork_request
 
 
 @pytest.mark.parametrize("mode", ["full", "recent-5", "recent-10", "message", "compacted"])

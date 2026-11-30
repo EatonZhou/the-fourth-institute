@@ -23,7 +23,7 @@ _POSITION_HAS_CONTENT = (
     "CASE WHEN position.source_kind='segment' THEN COALESCE((SELECT payload.byte_length "
     "FROM segments segment JOIN payloads payload ON payload.payload_ref=segment.content_ref "
     "WHERE segment.segment_id=position.source_id), 0) > 0 "
-    "ELSE COALESCE((SELECT octet_length(convert_to(data_json::jsonb->>'content','UTF8')) "
+    "ELSE COALESCE((SELECT octet_length(convert_to(data_json->>'content','UTF8')) "
     "FROM agent_operations WHERE operation_id=position.source_id), 0) > 0 END"
 )
 

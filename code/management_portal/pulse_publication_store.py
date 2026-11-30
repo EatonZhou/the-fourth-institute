@@ -43,6 +43,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def items(connection) -> list[dict]:
     rows = connection.execute(f'SELECT {",".join(FIELDS)} FROM publications ORDER BY published_at, publication_id')
     return [decode_times(row, ('published_at',)) for row in rows]

@@ -173,12 +173,15 @@ def test_history_control_states_cannot_replay():
     from management_portal.distribution.history import freeze
     source = {('lineage','resident_mailbox'): [{'resident_id':'r','message_id':'m'}],
               ('lineage','conversation_input_states'): [{'resident_id':'r','state':'queued'}],
-              ('lineage','conversation_states'): [{'resident_id':'r','state_json':'{"working":true}'}],
+              ('lineage','conversation_states'): [{'resident_id':'r','state_json':{'working':True}}],
               ('lineage','trigger_paths'): [{'status':'active', 'finished_at':None}],
               ('lineage','trigger_path_steps'): [{'status':'waiting', 'finished_at':None, 'checkpoint_json':{'resume':True}}],
-              ('lineage','resident_sessions'): [{'resident_id':'r','session_json':'{"account_id":"source"}'}],
+              ('lineage','resident_sessions'): [{'resident_id':'r','session_json':{'account_id':'source'}}],
               ('lineage','lineage_nodes'): [{'node_id':'timer','lineage_id':'l','node_type':'event_source'}]}
+    source['portal_ui', 'conversation_states'] = [{'actor': 'reader', 'conversation_key': 'r', 'read_position': 7}]
     frozen, archive, evidence = freeze(source)
+    assert frozen['portal_ui', 'conversation_states'] == source['portal_ui', 'conversation_states']
+    assert not any(row['source_schema'] == 'portal_ui' for row in archive)
     assert source['lineage','conversation_input_states'][0]['state'] == 'queued'
     assert not frozen['lineage','resident_mailbox'] and not frozen['lineage','resident_sessions']
     assert frozen['lineage','conversation_input_states'][0]['state'] == 'cancelled'

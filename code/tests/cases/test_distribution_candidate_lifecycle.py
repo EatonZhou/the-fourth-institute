@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from contextlib import nullcontext
 from copy import deepcopy
 import json
@@ -7,7 +10,7 @@ import pytest
 from management_portal.distribution import candidates
 from management_portal.distribution.candidate_records import current_records
 from management_portal.distribution.resource_dependencies import resolve
-from tests.cases.test_distribution_resource_dependencies import Source as DependencySource, selected, KNOWLEDGE
+from tests.cases.distribution_resource_dependencies_test_support import Source as DependencySource, selected, KNOWLEDGE
 
 
 class Source:

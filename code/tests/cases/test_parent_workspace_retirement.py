@@ -1,4 +1,7 @@
-"""Registration-only parent retirement preserves independent nested owners."""
+"""Registration-only parent retirement preserves independent nested owners.
+
+:module: platform.core
+"""
 import pytest
 
 from management_common import directory_dependencies as deps
@@ -6,9 +9,9 @@ from management_portal.resources import directory_registrations
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.society_service import resident_workspace_domain
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_workspace_redirected_retirement import workspace, resource_workspace, call, prepare
-from tests.cases.test_workspace_resource_rename import WID
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.workspace_redirected_retirement_test_support import workspace, resource_workspace, call, prepare
+from tests.cases.workspace_rename_test_support import WID
+from tests.cases.resident_creation_test_support import (
     future_creation_store, resident_domain, _new_session_payload,
 )
 

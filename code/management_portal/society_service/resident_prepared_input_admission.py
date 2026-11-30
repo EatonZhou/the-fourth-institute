@@ -126,7 +126,7 @@ def build_intent(
 
 
 def require_identical(row: Mapping[str, Any], intent: Intent) -> None:
-    if (row["resident_id"], row["issuer"], row["intent_json"]) != (
+    if (row["resident_id"], row["issuer"], row["intent_identity"]) != (
         intent.resident_id, intent.issuer, intent.canonical,
     ):
         raise MessageIdentityConflict("该消息 ID 已绑定其他准备输入")
@@ -206,7 +206,7 @@ def accepting(resident_id: str, message_id: str, issuer: str, *, activation_poli
         initial = _check(row, resident_id, message_id, issuer,
                          activation_policy=activation_policy, relay_source=relay_source)
         approval = stored_approval(row) if initial else None
-        if initial and approval_for(resident_id, json.loads(row["intent_json"])["message"], validate_answer=True) != approval:
+        if initial and approval_for(resident_id, row["intent_json"]["message"], validate_answer=True) != approval:
             raise MessageIdentityConflict("原问题的受领者或批准集合已变化，请重新加载问题")
         yield connection
         if initial:

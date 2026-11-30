@@ -14,7 +14,7 @@ import pytest
 
 from management_portal.society_service import resident_domain, resident_record_domain, resident_restart_domain
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_session_restart import ExecutionStub, _restart_domain
+from tests.cases.session_restart_test_support import ExecutionStub, _restart_domain
 
 
 def test_a_new_restart_replaces_an_unfinished_one(monkeypatch, isolated_portal_case) -> None:

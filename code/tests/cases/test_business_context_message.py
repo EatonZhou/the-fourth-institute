@@ -1,6 +1,9 @@
-"""Real disposable message owners; no execution/model or production mutation."""
+"""Real disposable message owners; no execution/model or production mutation.
+
+:module: platform.core
+"""
 import pytest
-from tests.cases.test_paper_research_deleted import owners, ACTOR, prepare
+from tests.cases.paper_research_deleted_test_support import owners, ACTOR, prepare
 from management_portal.business_context import message_metadata
 from management_portal import paper_chat_research as research
 

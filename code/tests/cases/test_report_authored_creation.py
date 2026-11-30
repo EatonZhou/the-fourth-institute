@@ -12,9 +12,9 @@ from management_portal.home_report import build_report
 from management_portal.home_report_quality import bind
 from management_portal.home_report_store import COLLECTION, ORIGINS, ReportStore
 from management_portal.resources.errors import ResourceOperationError, ResourceVersionConflict
-from tests.cases.test_home_report_persistence import reports, RID, TARGET, KEY  # noqa: F401
-from tests.cases.test_report_explanations import explanations  # noqa: F401
-from tests.cases.test_workspace_resource_rename import workspace  # noqa: F401
+from tests.cases.home_report_persistence_test_support import reports, RID, TARGET, KEY  # noqa: F401
+from tests.cases.report_explanations_test_support import explanations  # noqa: F401
+from tests.cases.workspace_rename_test_support import workspace  # noqa: F401
 
 
 def historical(store):

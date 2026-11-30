@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from tests.cases.test_tau_runtime import configured  # noqa: F401 - shared fixture
+from tests.cases.tau_runtime_test_support import configured  # noqa: F401 - shared fixture
 from management_portal.test_framework import tau_runtime
 from management_portal.test_framework.tau_residents import TAU_ACTOR
 

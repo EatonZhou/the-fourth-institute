@@ -1,3 +1,6 @@
+"""
+:module: operations.deployment
+"""
 import pytest
 
 from management_common import portal_release_events as facts
@@ -5,7 +8,7 @@ from management_portal.society_service import lineage_domain, lineage_release_ev
 from management_portal.society_service import (
     lineage_program, lineage_program_compilation, lineage_program_contracts as contracts,
 )
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR, WORK_A, _worker  # noqa: F401
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR, WORK_A, _worker  # noqa: F401
 from tests.cases import society_service_test_support as support
 
 

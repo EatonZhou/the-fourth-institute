@@ -1,4 +1,7 @@
-"""Subscription identity persists independently of stateless binding/runtime data."""
+"""Subscription identity persists independently of stateless binding/runtime data.
+
+:module: platform.core
+"""
 from dataclasses import replace
 import pytest
 
@@ -6,7 +9,7 @@ from management_common.json_columns import json_value
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.contracts import SessionOptions
-from tests.cases.test_agent_data_projection import _turn_request, _runtime_session, _invocation
+from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
 
 
 def links(store, execution_id):

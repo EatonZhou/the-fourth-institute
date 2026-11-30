@@ -21,7 +21,7 @@ def test_cancelled_instruction_wait_preserves_unknown_owner_outcome(monkeypatch,
     """Web 交接取消等待时，owner 仍可提交；回执只能声明未知，重试须有幂等保障。"""
     from management_portal.hatg import routing
     from management_portal.hatg.contracts import InstructionResult
-    from tests.cases.test_portal_asgi import _request
+    from tests.cases.portal_asgi_test_support import _request
 
     entered, finish = threading.Event(), threading.Event()
     effects = []

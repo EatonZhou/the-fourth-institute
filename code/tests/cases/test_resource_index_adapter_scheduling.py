@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from management_portal import resource_index_backend as backend
 from management_portal import resource_index_records, resource_index_refresh
-from tests.cases.test_resource_index_backend import _record
+from tests.cases.resource_index_backend_test_support import _record
 
 
 def test_wait_includes_a_direct_refresh(isolated_portal_case):

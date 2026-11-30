@@ -2,6 +2,12 @@
 
 :module: platform.core
 """
+from tests.cases.codex_quota_reserve_test_support import (
+    claim,
+    sample,
+    scheduler,
+    submit,
+)
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -9,14 +15,11 @@ from unittest import mock
 import pytest
 
 from management_portal.execution.codex_quota import quota_sample, quota_state
-from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler import Scheduler
 from management_portal.execution.account_monitor import AccountMonitor
 from management_portal.execution.service import ExecutionService, ExecutionServiceServer
 
 
-def sample(used, secondary=None):
-    return quota_sample({"rateLimits": {"primary": {"usedPercent": used, "resetsAt": 1}, "secondary": secondary}}, observed_at=time.time())
 
 
 @pytest.mark.parametrize("used,expected", [(97.9, "available"), (98, "reserved"), (99, "reserved"), (100, "reserved"), (None, "unknown"), (True, "unknown"), (float("nan"), "unknown"), (-1, "unknown")])
@@ -66,28 +69,10 @@ def test_codex_reports_a_used_up_plan_and_its_credits(payload, exhausted):
     assert credits({"rateLimits": {"credits": {"balance": "nan"}}})["balance"] is None
 
 
-@pytest.fixture
-def scheduler(tmp_path):
-    result = Scheduler(quota_reserve_enabled=True, capacity_limits={"codex:one": 8, "codex:two": 8}, dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
-    with result.changes.connect() as connection:
-        connection.execute("DELETE FROM execution_store_meta WHERE key LIKE 'quota:%%' OR key LIKE 'quota_override:%%'")
-        connection.commit()
-    result.register_worker(worker_id="quota-worker", build_id="test", capabilities=["agent_session:codex"])
-    return result
 
 
-def submit(scheduler, *, account="one", human=False, operation="turn", binding_id="", context_source_binding_id="", metadata=None):
-    session = SessionOptions(
-        mode="persistent" if binding_id else "stateless", binding_id=binding_id,
-        backend_route_id=account, context_source_binding_id=context_source_binding_id,
-    )
-    request = ExecutionRequest.new(actor="alice", prompt="test", service_type="agent_session", provider="codex", operation=operation, session=session, metadata=metadata or {"human_initiated": human})
-    scheduler.submit(request)
-    return request
 
 
-def claim(scheduler):
-    return scheduler.claim(worker_id="quota-worker", capabilities=["agent_session:codex"])
 
 
 def test_unknown_quota_does_not_block_normal_claims(scheduler):

@@ -6,7 +6,7 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import epoch_seconds, iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .scheduler_capacity import ActiveRequests, SHARED_CAPACITY_KEY, SchedulerCapacity
 from .scheduler_changes import SchedulerChanges
@@ -58,7 +58,7 @@ class SchedulerHealth:
                     "worker_id": str(row["worker_id"]),
                     "build_id": str(row["build_id"]),
                     "state": str(row["state"]),
-                    "capabilities": json_value(row["capabilities_json"]),
+                    "capabilities": located_record(row["capabilities_json"]),
                     "pid": int(row["pid"]),
                     "heartbeat_at": (epoch_seconds(row["heartbeat_at"]) or 0.0),
                 }

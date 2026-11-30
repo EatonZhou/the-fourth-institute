@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import date
-import threading
 
 from management_common.portal_database import portal_database
 from management_common.database_time import instant, epoch_seconds
@@ -12,26 +11,21 @@ from management_common.database_time import instant, epoch_seconds
 class AccountUsageStore:
     def __init__(self):
         self.database = portal_database(schema="execution_account_usage")
-        self._ready = False
-        self._lock = threading.Lock()
+
+    def install(self):
+        with self.database.install_schema() as connection:
+            connection.execute("""CREATE TABLE IF NOT EXISTS accounts (
+                provider TEXT NOT NULL, account_id TEXT NOT NULL,
+                observed_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (provider, account_id))""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS daily_usage (
+                provider TEXT NOT NULL, account_id TEXT NOT NULL,
+                day DATE NOT NULL, tokens BIGINT NOT NULL CHECK (tokens >= 0),
+                observed_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (provider, account_id, day))""")
 
     @contextmanager
     def _connection(self):
-        if not self._ready:
-            with self._lock:
-                if not self._ready:
-                    with self.database.connect() as connection:
-                        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))")
-                        connection.execute("""CREATE TABLE IF NOT EXISTS accounts (
-                            provider TEXT NOT NULL, account_id TEXT NOT NULL,
-                            observed_at TIMESTAMPTZ NOT NULL,
-                            PRIMARY KEY (provider, account_id))""")
-                        connection.execute("""CREATE TABLE IF NOT EXISTS daily_usage (
-                            provider TEXT NOT NULL, account_id TEXT NOT NULL,
-                            day DATE NOT NULL, tokens BIGINT NOT NULL CHECK (tokens >= 0),
-                            observed_at TIMESTAMPTZ NOT NULL,
-                            PRIMARY KEY (provider, account_id, day))""")
-                    self._ready = True
         with self.database.connect() as connection:
             yield connection
 

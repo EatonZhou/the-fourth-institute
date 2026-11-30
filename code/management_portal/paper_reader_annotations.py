@@ -37,6 +37,11 @@ def purge_paper_records(connection, paper_id):
     connection.execute('DELETE FROM reader_annotation_scopes WHERE paper_id=%s', (paper_id,))
 
 
+def install():
+    """Install this owner before any Reader request or recovery work."""
+    DomainDatabase('paper', 'reader_annotations', DDL).install()
+
+
 class Conflict(ValueError):
     status = 409
 

@@ -1,6 +1,9 @@
-"""Only explicitly registered owner reconciliation can settle interrupted writes."""
+"""Only explicitly registered owner reconciliation can settle interrupted writes.
+
+:module: lineage.hatg
+"""
 import pytest
-from tests.cases.test_hatg_isa_kernel import kernel, fake, scheduler_call, CONTEXT  # noqa: F401
+from tests.cases.hatg_isa_kernel_test_support import kernel, fake, scheduler_call, CONTEXT  # noqa: F401
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service.lineage_program_effect_execution import _CallAttempt
 

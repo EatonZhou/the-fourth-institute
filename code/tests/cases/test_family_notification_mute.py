@@ -17,7 +17,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.family_test_support import set_role
-from tests.cases.test_agent_conversation_index_backend import _register_protocol_resident
+from tests.cases.agent_conversation_index_backend_test_support import _register_protocol_resident
 
 
 OUTER = 'resident_f10000000001'
@@ -39,6 +39,9 @@ def chat():
     set_role(STEWARD, family_id='fbi_mute_outer', role='steward')
     set_role(INNER, family_id='fbi_mute_inner')
     set_role(LEAF, family_id='fbi_mute_inner', role='member')
+    from tests.cases.isa_test_support import ok
+    ok('UpdateFacadeMembers', {'resident_id': OUTER, 'member_ids': [INNER, SIBLING, STEWARD]}, actor=ALICE)
+    ok('UpdateFacadeMembers', {'resident_id': INNER, 'member_ids': [LEAF]}, actor=ALICE)
     for actor in (ALICE, BOB, RESIDENT_VIEWER):
         reads.delete_actor(actor)
     return resident_conversation_stream.get_repository()

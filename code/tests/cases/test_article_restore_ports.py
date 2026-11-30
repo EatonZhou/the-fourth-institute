@@ -15,8 +15,8 @@ from management_portal import portal_features
 from management_portal.article_auto_registration import SOURCE
 from management_portal.resources import article_restore_commit as restore
 from management_portal.resources import article_restore, article_restore_decision
-from tests.cases.test_article_restore_commit import apply, world  # noqa: F401
-from tests.cases.test_article_restore_evidence import ARTICLE, ACTOR, SELECTOR
+from tests.cases.article_restore_commit_test_support import apply, world  # noqa: F401
+from tests.cases.article_restore_evidence_test_support import ARTICLE, ACTOR, SELECTOR
 from tests.cases.permission_test_support import permissions  # noqa: F401
 
 

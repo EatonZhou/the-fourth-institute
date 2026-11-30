@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from management_portal import wall_backend as wall, wall_documents as documents
-from tests.cases.test_wall import wall_project  # noqa: F401
+from tests.cases.wall_test_support import wall_project  # noqa: F401
 
 
 @pytest.mark.parametrize('reference_kind', ['parent', 'absolute', 'symlink'])

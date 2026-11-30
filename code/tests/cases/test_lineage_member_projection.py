@@ -1,27 +1,21 @@
+"""
+:module: lineage.service
+"""
 from __future__ import annotations
 
+from tests.cases.lineage_member_projection_test_support import (
+    _family,
+)
 import copy
 
 import pytest
 
-from management_portal.society_service import (
-    lineage_domain,
-    lineage_graph_edits,
-    lineage_lifecycle,
-    lineage_resident_nodes,
-    resident_catalog,
-    resident_domain,
-)
+from management_portal.society_service import lineage_domain, lineage_graph_edits, resident_catalog
 from management_portal.society_service.state_store import LineageDataStore
 from management_portal.society_service.lineage_locations import lineage_folder
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, _new_session_payload
+from tests.cases.resident_creation_test_support import future_creation_store
 
 
-def _family():
-    lineage = lineage_lifecycle.create_lineage({"title": "Complete membership view"}, "sample_admin")
-    root = lineage_resident_nodes.create_lineage_resident(lineage["lineage_id"], _new_session_payload("Root"), "sample_admin")["resident"]
-    fork = resident_domain.create_resident_full_context_fork(root["resident_id"], "sample_admin", defer_backend_start=True)
-    return lineage["lineage_id"], root["resident_id"], fork["resident_id"]
 
 
 
@@ -59,11 +53,12 @@ def test_graph_delete_removes_identity_and_cannot_rematerialize(future_creation_
     before = store.lineage_definition(lineage_id)
     reset_kernels()
     try:
-        result = run("DeleteResident", {"lineage_id": lineage_id, "resident_id": fork_id}, key="baseline-lifecycle-delete",
-                     version={lineage_id: before["revision"]}).raise_for_error()
+        result = run("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+            {"op": "delete", "kind": "resident", "id": fork_id},
+        ]}, key="baseline-lifecycle-delete", version={lineage_id: before["revision"]}).raise_for_error()
     finally:
         reset_kernels()
-    assert result["resident_id"] == fork_id
+    assert fork_id in result["deleted_ids"]
     with pytest.raises(KeyError):
         resident_catalog.get_catalog().get(fork_id)
     reopened = LineageDataStore()

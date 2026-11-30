@@ -5,7 +5,7 @@
 import pytest
 
 from management_portal.test_framework import tau_runtime
-from tests.cases.test_tau_runtime import configured  # noqa: F401
+from tests.cases.tau_runtime_test_support import configured  # noqa: F401
 
 
 @pytest.mark.parametrize("gate", [

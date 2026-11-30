@@ -3,6 +3,9 @@
 """
 from __future__ import annotations
 
+from tests.cases.codex_recovery_budget_test_support import (
+    _invocation,
+)
 import copy
 import json
 import time
@@ -25,37 +28,19 @@ from management_portal.codex_app_server_protocol import (
     CodexTurnSafetyBlocked,
     CodexTurnResult,
 )
-from management_portal.execution.backend_contracts import BackendContext, BackendInvocation
+from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.codex_backend import CodexBackend
-from management_portal.execution.contracts import ExecutionRecoveryDeferred, ExecutionRequest, SessionOptions
+from management_portal.execution.contracts import ExecutionRecoveryDeferred
 from management_portal.execution.codex_recovery import CodexRecoveryBudget, CodexRecoveryExhausted
 from management_portal.execution.codex_rollout_history import read_codex_turn_error
-from management_portal.execution.harness import AgentHarness, ProviderErrorRecoveryPolicy
+from management_portal.execution.harness import AgentHarness
 from management_portal.execution.harness_provider_error_continue import ProviderErrorContinueFeature
 from management_portal.execution.runtime import ExecutionRuntime
 from management_portal.execution.scheduler import Scheduler, SchedulerClient
 from management_portal.execution.service import ExecutionServiceServer
-from management_portal.execution.session_manager import RuntimeSession
 from management_portal.execution.worker import ExecutionWorker
 
 
-def _invocation() -> BackendInvocation:
-    request = ExecutionRequest.new(
-        actor="CASE-A", prompt="isolated recovery test", service_type="agent_session",
-        provider="codex", operation="turn", cwd="/tmp",
-        session=SessionOptions(mode="persistent", binding_id="test:recovery-budget", backend_route_id="one"),
-    )
-    return BackendInvocation(
-        request=request,
-        session=RuntimeSession(
-            mode="persistent", binding_id=request.session.binding_id,
-            backend_session_id="019f0000-0000-7000-8000-000000000991",
-            backend_route_id="one", is_new_backend_session=False,
-        ),
-        user_prompt=request.prompt, system_context="", attach_system_context=False,
-        is_new_backend_session=False,
-        provider_error_recovery=ProviderErrorRecoveryPolicy(),
-    )
 
 
 @pytest.fixture

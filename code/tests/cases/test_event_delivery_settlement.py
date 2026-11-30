@@ -2,6 +2,9 @@
 
 The failed route injects an outage before downstream ISA admission. Queue
 claims, durable settlement, retry selection and the manual Event path are real.
+
+
+:module: platform.core
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from management_portal.society_service import (
     lineage_program_event_dispatch, lineage_program_runtime as runtime, lineage_program_wire_queue,
 )
 from tests.cases import society_service_test_support as support
-from tests.cases.test_lineage_program_runtime_integration import (
+from tests.cases.lineage_program_runtime_integration_test_support import (
     ACTOR, WORK_A, WORK_B, _component, _wire, _worker, runtime_store,  # noqa: F401
 )
 

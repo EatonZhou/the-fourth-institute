@@ -104,7 +104,7 @@ def test_upload_admission_capture_and_reload_use_one_ordered_document(tmp_path, 
     from management_portal.execution.agent_data_store import AgentDataStore
     from management_portal.execution.agent_data_projection import AgentDataProjector
     from management_portal.society_service.resident_conversation_records import protocol_message
-    from tests.cases.test_agent_data_projection import _turn_request, _runtime_session
+    from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session
 
     permissions.users("tester", category="intern")
     monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")

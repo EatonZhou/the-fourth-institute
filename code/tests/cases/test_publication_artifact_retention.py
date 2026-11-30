@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import publication_receipts, tfi_development_runtime as runtime
-from tests.cases.test_development_runtime import write_pair
+from tests.cases.development_runtime_test_support import write_pair
 
 
 def test_failed_request_retry_and_receipt_rotation(tmp_path, monkeypatch):

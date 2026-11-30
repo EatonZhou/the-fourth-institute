@@ -1,4 +1,7 @@
-"""定时工作模板按当地钟点触发，施加结果保持独立。"""
+"""定时工作模板按当地钟点触发，施加结果保持独立。
+
+:module: platform.core
+"""
 
 from copy import deepcopy
 from datetime import datetime
@@ -8,7 +11,7 @@ import time
 import pytest
 
 from tests.cases.isa_test_support import ACTOR
-from tests.cases.test_isa_lineage_lifecycle import (
+from tests.cases.lineage_lifecycle_test_support import (
     future_creation_store as future_creation_store,
     graph,
     lineage as lineage,

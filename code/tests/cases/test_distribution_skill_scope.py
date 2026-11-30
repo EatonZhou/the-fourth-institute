@@ -58,8 +58,8 @@ def test_nested_public_skill_cannot_override_site_only_parent_and_cache_is_per_e
 
 @pytest.mark.parametrize('via_dependency', [False, True])
 def test_selected_id_is_removed_from_registry_and_files(tmp_path, via_dependency):
-    from tests.cases.test_distribution_lineage_options import ExportSource
-    from tests.cases.test_distribution_resource_dependencies import selected
+    from tests.cases.distribution_lineage_options_test_support import ExportSource
+    from tests.cases.distribution_resource_dependencies_test_support import selected
     from management_portal.distribution.selection import resolve
     from management_portal.distribution.store import digest
     from types import SimpleNamespace

@@ -10,7 +10,7 @@ import pytest
 from management_portal import agent_status_backend as status, usage_read_model
 from management_portal.society_service import resident_usage_projection as projection
 from management_portal.society_service import resource_client, resident_catalog
-from tests.cases.test_resource_tombstone_query_consistency import query_owner  # noqa: F401
+from tests.cases.resource_tombstone_query_consistency_test_support import query_owner  # noqa: F401
 
 
 def test_canonical_resource_query_retains_resident_usage_attribution(query_owner, monkeypatch):

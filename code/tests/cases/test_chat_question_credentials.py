@@ -7,8 +7,8 @@
 from pathlib import Path
 import subprocess
 
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 def test_chat_question_credentials():

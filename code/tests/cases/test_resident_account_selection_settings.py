@@ -12,7 +12,7 @@ from management_portal.society_service import resident_backend, resident_catalog
 from management_portal.society_service.errors import LineageConflictError
 from management_portal.society_service.isa import residents
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
-from tests.cases.test_prompt_injection import _invocation
+from tests.cases.prompt_injection_test_support import _invocation
 
 
 def test_account_selection_isa_roundtrip_preserves_binding_and_quota_override(resident_record):

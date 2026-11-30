@@ -3,56 +3,23 @@
 """
 from __future__ import annotations
 
+from tests.cases.provider_context_seed_test_support import (
+    _invocation,
+)
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from management_portal.execution.backend_contracts import BackendInvocation
 from management_portal.execution.backend_services import AgentSessionService
-from management_portal.execution.context_seed import (
-    CONTEXT_SEED_SCHEMA,
-    context_seed,
-    prepare_backend_context_seed,
-)
-from management_portal.execution.requests import build_agent_turn_request
+from management_portal.execution.context_seed import context_seed, prepare_backend_context_seed
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
-from management_portal.execution.session_manager import RuntimeSession
 from management_portal.society_service import (
     resident_fork_domain,
     resident_record_domain,
     resident_session_backend_domain,
 )
 
-def _invocation(provider: str) -> BackendInvocation:
-    request = build_agent_turn_request(
-        actor="sample_admin",
-        prompt="new question",
-        provider=provider,
-        correlation_id="provider-context-seed",
-        cwd="/tmp/provider-context-seed",
-        binding_id="resident:context-seed",
-        metadata={
-            "fork_context_input": {
-                "schema": CONTEXT_SEED_SCHEMA,
-                "segments": [{"segment_id": "segment-parent-window"}],
-                "prompt": "new question",
-            },
-        },
-    )
-    return BackendInvocation(
-        request=request,
-        session=RuntimeSession(
-            mode="persistent",
-            binding_id="resident:context-seed",
-            backend_session_id="",
-            is_new_backend_session=True,
-        ),
-        user_prompt=request.prompt,
-        system_context="",
-        attach_system_context=False,
-        is_new_backend_session=True,
-    )
 
 
 @pytest.mark.parametrize("provider", tuple(AGENT_PROVIDERS))

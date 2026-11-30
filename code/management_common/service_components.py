@@ -8,12 +8,6 @@ import re
 
 
 @dataclass(frozen=True)
-class MigrationTrigger:
-    name: str
-    paths: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class ServiceComponent:
     name: str
     module: str = ''
@@ -30,7 +24,6 @@ class ServiceComponent:
     default_restart: bool = True
     ordered: bool = True
     account: bool = False
-    migrations: tuple[MigrationTrigger, ...] = ()
 
 
 COMPONENT_DECLARATIONS = (
@@ -38,15 +31,13 @@ COMPONENT_DECLARATIONS = (
     ServiceComponent('nats', dependencies=(), core=True, client_dependency=True),
     ServiceComponent('resource', 'management_portal.resources.server',
                      dependencies=('postgres', 'nats'), core=True, shared=True, client_dependency=True,
-                     build_identity=True, rpc=True, restart_label='resource', restart_order=1,
-                     migrations=(MigrationTrigger('tools', ('management_portal/resources/tool_migration.py', 'management_portal/society_service/resident_tool_default_migration.py', 'management_portal/society_service/resident_tool_defaults.py', 'management_portal/society_service/tool_selection_migration.py', 'scripts/migrate_builtin_tools.py', 'scripts/migrate_resident_tool_defaults.py')),)),
+                     build_identity=True, rpc=True, restart_label='resource', restart_order=1),
     ServiceComponent('execution', 'management_portal.execution.service',
                      dependencies=('postgres', 'nats', 'resource'), core=True, shared=True, client_dependency=True,
                      build_identity=True, rpc=True, restart_label='execution-service', restart_order=2),
     ServiceComponent('society', 'management_portal.society_service.server',
                      dependencies=('postgres', 'nats', 'resource', 'execution'), core=True, shared=True, client_dependency=True,
-                     build_identity=True, rpc=True, restart_label='lineage', restart_order=4,
-                     migrations=(MigrationTrigger('isa_names', ('management_portal/hatg/instruction_renames.py', 'management_portal/permission_system/scheme/d066_migration.py', 'management_portal/permission_system/scheme/repository.py', 'management_portal/society_service/facade_members.py', 'management_portal/society_service/instruction_name_migration.py', 'management_portal/society_service/instruction_normalization.py', 'management_portal/society_service/isa_contract_migration.py', 'management_portal/society_service/isa_definition_normalization.py', 'management_portal/society_service/server.py')),)),
+                     build_identity=True, rpc=True, restart_label='lineage', restart_order=4),
     ServiceComponent('worker', 'management_portal.execution.worker_manager', core=True, shared=True,
                      build_identity=True, restart_label='execution-worker', restart_order=3, default_restart=False),
     ServiceComponent('claude-code', 'management_portal.claude_code_daemon', aliases=('claude',)),
@@ -95,12 +86,3 @@ def is_builtin(component: str) -> bool:
 def component_dependencies(component: str) -> tuple[str, ...]:
     item = declaration(component)
     return item.dependencies if item is not None and item.dependencies is not None else _CLIENT_DEPENDENCIES
-
-
-def migration_names(paths, components, *, initial=False) -> frozenset[str]:
-    """Persistent cutovers are component contracts, separate from process imports."""
-    changed = {str(path).removeprefix("code/") for path in paths}
-    return frozenset(trigger.name for component in components
-                     if (item := declaration(component)) is not None
-                     for trigger in item.migrations
-                     if initial or changed.intersection(trigger.paths))

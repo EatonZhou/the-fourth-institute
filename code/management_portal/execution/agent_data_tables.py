@@ -1,8 +1,4 @@
-"""AgentData schema creation and explicit structure inspection.
-
-Existing storage is used as found; operations validate the data they consume.
-Structure inspection is available to maintenance, never a startup gate.
-"""
+"""Fresh AgentData schema installation."""
 from __future__ import annotations
 
 from typing import Any
@@ -12,66 +8,6 @@ from management_common.agent_data_schema import AGENT_DATA_SCHEMA
 from .agent_operations import TABLE_SQL
 from .conversation_projection import CHAT_PREDICATE
 from . import chat_position_index, execution_inputs
-
-
-AGENT_DATA_TABLES = frozenset({
-    "agent_operations", "operation_positions",
-    "agent_store_meta",
-    "payloads",
-    "segments",
-    "segment_relations",
-    "sequences",
-    "sequence_segments",
-    "agents",
-    "provider_sessions",
-    "provider_bindings",
-    "executions", "execution_inputs",
-    # The message projection every Chat read uses (chat_position_index).
-    "chat_message_positions", "chat_actor_activity",
-})
-AGENT_DATA_COLUMNS = {
-    "chat_message_positions": chat_position_index.POSITION_COLUMNS,
-    "chat_actor_activity": chat_position_index.ACTIVITY_COLUMNS,
-    "execution_inputs": execution_inputs.COLUMNS,
-    "agent_operations": ("operation_id", "kind", "agent_id", "session_ref", "created_at", "data_json"),
-    "operation_positions": ("sequence_id", "operation_id", "ordinal"),
-    "agent_store_meta": ("key", "value"),
-    "payloads": (
-        "payload_ref", "sha256", "byte_length", "content_type", "body",
-        "created_at",
-    ),
-    "segments": (
-        "segment_id", "segment_type", "started_at", "finished_at",
-        "status", "created_by_actor_ref", "performed_by_actor_ref", "content_ref",
-        "content_sha256", "content_type", "metadata_json",
-        "created_by_agent_id", "execution_id",
-    ),
-    "segment_relations": (
-        "relation_id", "relation_type", "source_segment_id", "target_segment_id",
-        "operation_id", "operation_type", "operation_version", "created_at",
-        "actor_ref", "metadata_json",
-    ),
-    "sequences": (
-        "sequence_id", "created_at", "updated_at",
-        "created_by_actor_ref", "updated_by_actor_ref",
-    ),
-    "sequence_segments": ("sequence_id", "ordinal", "segment_id"),
-    "agents": ("agent_id", "trace_sequence_id", "updated_at", "sequence_kind", "parent_agent_id"),
-    "provider_sessions": (
-        "provider_session_ref", "provider", "backend_route_id",
-        "backend_session_id", "created_at", "updated_at",
-    ),
-    "provider_bindings": (
-        "binding_id", "provider_session_ref", "context_fingerprint",
-        "context_injected_at", "context_injection_count", "harness_tool_names_json",
-        "created_at", "updated_at",
-    ),
-    "executions": (
-        "execution_id", "agent_id", "actor_ref", "provider",
-        "provider_session_ref", "provider_turn_id",
-        "started_at", "finished_at", "status", "usage_json", "final_message_id", "created_at",
-    ),
-}
 
 
 SESSION_TURN_INDEX_SQL = (
@@ -90,68 +26,22 @@ CHAT_READ_INDEX_SQL = {
     # A message by its identity: groups, transformations and repeated finals.
     "segments_message_idx": (
         "CREATE INDEX segments_message_idx ON segments("
-        f"(metadata_json::jsonb #>> '{{message,message_id}}')) WHERE {CHAT_PREDICATE}"
+        f"(metadata_json #>> '{{message,message_id}}')) WHERE {CHAT_PREDICATE}"
     ),
 }
 CHAT_STATISTICS_SQL = {
     "segments_chat_stats": (
         "CREATE STATISTICS segments_chat_stats (mcv) ON "
-        "(jsonb_typeof(metadata_json::jsonb -> 'message')), segment_type FROM segments"
+        "(jsonb_typeof(metadata_json -> 'message')), segment_type FROM segments"
     ),
     # PostgreSQL keeps no statistics for the expressions of partial indexes.
     # Without these, a lookup by message ID is estimated at thousands of rows
     # and the grouped-input recursion sizes its UNION for millions.
     "segments_message_stats": (
         "CREATE STATISTICS segments_message_stats ON "
-        "(metadata_json::jsonb #>> '{message,message_id}') FROM segments"
+        "(metadata_json #>> '{message,message_id}') FROM segments"
     ),
 }
-
-
-AGENT_DATA_INDEXES = frozenset({
-    "agent_operations_session_idx", "operations_context_reset_idx", "operation_positions_order_idx",
-    "operation_positions_operation_idx",
-    "agents_parent_idx",
-    "segments_execution_idx",
-    "segment_relations_source_idx",
-    "segment_relations_target_idx",
-    "provider_sessions_lookup_idx",
-    "executions_agent_time_idx", "executions_open_idx", "execution_inputs_message_idx",
-    "executions_session_turn_idx",
-    *CHAT_READ_INDEX_SQL,
-    *chat_position_index.INDEX_SQL,
-})
-
-
-def agent_data_schema_matches(connection: Any) -> bool:
-    tables = {
-        str(row["table_name"])
-        for row in connection.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
-        ).fetchall()
-    }
-    if tables != AGENT_DATA_TABLES:
-        return False
-    for table, expected in AGENT_DATA_COLUMNS.items():
-        actual = tuple(
-            str(row["column_name"])
-            for row in connection.execute(
-                'SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position',
-                (table,),
-            ).fetchall()
-        )
-        if actual != expected:
-            return False
-    indexes = {
-        str(row["indexname"])
-        for row in connection.execute(
-            "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()"
-        ).fetchall()
-        if not str(row["indexname"]).endswith("_pkey")
-        and not str(row["indexname"]).endswith("_key")
-    }
-    return AGENT_DATA_INDEXES <= indexes
 
 
 def initialize_agent_data(connection: Any) -> None:

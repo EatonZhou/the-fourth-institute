@@ -10,8 +10,8 @@ from management_portal.society_service import family_familize, family_review_dut
 from management_portal.society_service.templates import familize
 from management_portal.society_service.family_definition import family_elements
 from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_family_familize import charters, future_creation_store, lineage, graph, resident
-from tests.cases.test_family_activity_review import team, configured_family
+from tests.cases.family_familize_test_support import charters, future_creation_store, lineage, graph, resident
+from tests.cases.family_activity_review_test_support import team, configured_family
 
 
 def template():
@@ -24,7 +24,7 @@ def install(lid, steward, tid=None, *, preview=False, **options):
 
 
 def remove_builtin_review(lid, steward):
-    from tests.cases.test_family_tasks import _task_duty
+    from tests.cases.family_tasks_test_support import _task_duty
     body = graph(lid)
     family = next(b for b in body['function_blocks'] if b.get('family', {}).get('steward') == steward)
     duty = _task_duty(body, family, 'review')
@@ -150,64 +150,6 @@ def test_owned_review_effect_retains_scoped_facade_identity(team):
                lineage_id=body['lineage_id'], event=SimpleNamespace(type='time.reached', payload={}, subject_resident_id='')).caller == t.family['facade']
     assert _family_note_context(body, eid, 'GetSharedState', {**args, 'key': 'family.fbi_000000000000.review'}, context,
                lineage_id=body['lineage_id'], event=SimpleNamespace(type='time.reached', payload={}, subject_resident_id='')).caller == context.caller
-
-
-@pytest.mark.parametrize(("table", "column"), [
-    (None, None),
-    ("families", "role_bindings"),
-    ("function_blocks", "role_json"),
-])
-def test_duty_schema_only_locks_tables_with_missing_columns(isolate_portal_databases, table, column):
-    from management_portal.society_service import family_storage
-    from management_portal.society_service.state_store import LineageDataStore, lineage_data_schema_matches
-
-    database = LineageDataStore().database
-    if table:
-        database.write(lambda connection: connection.execute(f"ALTER TABLE {table} DROP COLUMN {column}"))
-    try:
-        # The DROP commits separately so its lock cannot satisfy the upgrade assertion.
-        with database.transaction() as connection:
-            family_storage.ensure_duty_schema(connection)
-            actual = connection.execute("""
-                SELECT c.relname FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
-                WHERE l.pid=pg_backend_pid() AND l.granted AND l.mode='AccessExclusiveLock'
-                AND l.relation IN ('families'::regclass, 'function_blocks'::regclass)
-            """).fetchall()
-            assert {row["relname"] for row in actual} == ({table} if table else set())
-            assert lineage_data_schema_matches(connection)
-    finally:
-        # The shard reuses its schema across cases. Restore the fixture even if
-        # the owner fails or an assertion rolls back its transactional DDL.
-        if table:
-            definition = "JSONB NOT NULL DEFAULT '{}'::jsonb" if column == "role_bindings" else "JSONB"
-            database.write(lambda c: c.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}"))
-
-
-def test_additive_schema_upgrade_leaves_existing_family_in_legacy_mode(lineage, charters):
-    from management_common import directory_dependencies
-    from management_portal.society_service import family_storage
-    from management_portal.society_service.state_store import get_lineage_data_store, lineage_data_schema_matches
-    f = ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, 'Legacy')]})
-    original, _ = parent(lineage, f['family_id'])
-    database = get_lineage_data_store().database
-    with database.transaction() as connection:
-        connection.execute("ALTER TABLE families DROP COLUMN independent_duties")
-        family_storage.ensure_duty_schema(connection)
-        assert lineage_data_schema_matches(connection)
-    body, block = parent(lineage, f['family_id'])
-    assert block['family']['independent_duties'] == []
-    assert body == original
-    with database.transaction() as connection:
-        assert lineage_data_schema_matches(connection)
-        connection.execute("SAVEPOINT invalid_directory_fence")
-        connection.execute("DROP TRIGGER directory_writer_fence ON lineage_nodes")
-        connection.execute(
-            "CREATE TRIGGER directory_writer_fence AFTER INSERT OR UPDATE ON lineage_nodes "
-            f"FOR EACH ROW EXECUTE FUNCTION {directory_dependencies.schema()}.fence_lineages()"
-        )
-        assert not lineage_data_schema_matches(connection)
-        connection.execute("ROLLBACK TO SAVEPOINT invalid_directory_fence")
-        assert lineage_data_schema_matches(connection)
 
 
 def test_removal_and_reinstall_resume_accepted_review_without_duplicate(team, monkeypatch):

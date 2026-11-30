@@ -6,6 +6,9 @@
 :module: workflow.wall
 """
 from __future__ import annotations
+from tests.cases.wall_test_support import (
+    wall_project,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -425,46 +428,6 @@ def test_wall_table_importance_edit_keeps_table(wall_project):
     assert "| 方法 | 行为 |" in path.read_text()
 
 
-@pytest.fixture
-def wall_project(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-    from management_portal import society_service
-    from management_portal.workbench_projections import native
-    def binding(name, options, backend, *, create_role=False):
-        assert name == "wall"
-        assert create_role is True
-        scope = options["resident_scope"]
-        assert scope.startswith(("wall-discussion:portal:", "wall-work:portal:"))
-        if scope.startswith("wall-discussion:"):
-            return {"resident_id": "resident_111111111111", "lineage_id": "lineage_111111111111"}
-        return {"resident_id": "resident_0123456789ab", "lineage_id": "lineage_0123456789ab"}
-    monkeypatch.setattr(native, "binding", binding)
-    from management_portal.lineage_workflows import WorkflowBindings
-    monkeypatch.setattr(WorkflowBindings, "install", lambda self, **kwargs: {key: kwargs[key] for key in ("lineage_id", "resident_id")})
-
-    root = tmp_path / "repo"
-    root.mkdir()
-    (root / "SPEC.md").write_text("# Spec\n[Design](design.md)\n", encoding="utf-8")
-    (root / "IMPROVE.md").write_text("# Improve\n[Plan](plan.md)\n\n[Keep](keep.md)\n", encoding="utf-8")
-    (root / "design.md").write_text("# Design\n## 设计点\n- **Existing**. The feature.\n", encoding="utf-8")
-    (root / "plan.md").write_text("# Improve\n\nMake it useful.\n\n## 完整方案\n- Keep the context with this improvement.\n", encoding="utf-8")
-    (root / "keep.md").write_text("# Keep\n\nAnother significant change.\n", encoding="utf-8")
-    monkeypatch.setattr(wall, "PORTAL_ROOT", root)
-    monkeypatch.setattr(wall, "WALL_LOCK_ROOT", tmp_path / "wall-locks")
-    wall._CACHE.clear()
-    class Access:
-        def user(self, actor):
-            return {"portal_admin": actor == "owner"}
-        def is_active(self, actor):
-            return bool(actor and actor != "outsider")
-        def project_ids(self):
-            return ["AI员工"]
-    monkeypatch.setattr(wall, "get_portal_access_store", lambda: Access())
-    monkeypatch.setattr(wall, "_start_job", lambda *_: None)
-    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(resident=SimpleNamespace(
-        get_resident_states=lambda resident_ids, actor: {"items": []},
-    )))
-    return root
 
 
 def test_wall_incremental_scan_reuses_unchanged_documents(wall_project, monkeypatch):

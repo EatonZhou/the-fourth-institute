@@ -26,8 +26,8 @@ AGENT_SEQUENCE_KINDS = frozenset({
 
 
 PROVIDER_TURN_SQL = (
-    "CASE WHEN segment.metadata_json::jsonb->>'kind'='appended_provider_input' "
-    "THEN segment.metadata_json::jsonb->>'provider_turn_id' ELSE execution.provider_turn_id END"
+    "CASE WHEN segment.metadata_json->>'kind'='appended_provider_input' "
+    "THEN segment.metadata_json->>'provider_turn_id' ELSE execution.provider_turn_id END"
 )
 
 

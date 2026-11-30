@@ -238,7 +238,7 @@ def test_cutover_proof_checks_all_old_writer_processes():
 
 def test_paired_requests_use_existing_native_control_job_adapter(tmp_path, monkeypatch):
     from scripts import tfi_development_runtime as paired
-    from tests.cases.test_development_runtime import write_pair
+    from tests.cases.development_runtime_test_support import write_pair
     root = write_pair(tmp_path)
     (root / 'runtime').mkdir()
     launched = []

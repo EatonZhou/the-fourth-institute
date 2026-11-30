@@ -11,7 +11,7 @@ from collections import Counter
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.database_time import iso_time
 
 from .agent_data_chat import SHOWN_POSITION
@@ -51,10 +51,10 @@ def execution_input_work_states(store: Any, agent_id: str, execution_id: str) ->
         rows = connection.execute(
             "SELECT i.message_id FROM execution_inputs i JOIN executions e USING(execution_id) "
             "WHERE i.execution_id=%s AND e.agent_id=%s "
-            "UNION SELECT s.metadata_json::jsonb#>>'{message,message_id}' AS message_id "
+            "UNION SELECT s.metadata_json#>>'{message,message_id}' AS message_id "
             "FROM segments s JOIN executions e USING(execution_id) "
             "WHERE s.execution_id=%s AND e.agent_id=%s AND s.created_by_agent_id=%s "
-            "AND s.metadata_json::jsonb->>'kind'='appended_provider_input'",
+            "AND s.metadata_json->>'kind'='appended_provider_input'",
             (execution_id, agent_id, execution_id, agent_id, agent_id),
         ).fetchall()
         return _read_work(store, agent_id, [row["message_id"] for row in rows], execution_id=execution_id)
@@ -84,8 +84,8 @@ def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, executi
             if execution_id:
                 segment_source = (
                     "JOIN segments segment ON segment.execution_id=%s "
-                    "AND segment.metadata_json::jsonb#>>'{message,message_id}'=requested.message_id "
-                    "AND segment.metadata_json::jsonb->>'kind'='appended_provider_input' "
+                    "AND segment.metadata_json#>>'{message,message_id}'=requested.message_id "
+                    "AND segment.metadata_json->>'kind'='appended_provider_input' "
                 )
                 source_parameters = (execution_id,)
             else:
@@ -107,9 +107,9 @@ def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, executi
                 "WHERE relation.target_segment_id=segment.segment_id "
                 "AND relation.relation_type='transformed_from' "
                 "AND relation.operation_type='provider_input.append' "
-                "AND relation.operation_id=segment.metadata_json::jsonb->>'control_id' "
+                "AND relation.operation_id=segment.metadata_json->>'control_id' "
                 "AND source.created_by_agent_id=%s AND source.segment_type='input' "
-                "AND source.metadata_json::jsonb#>>'{message,message_id}'=requested.message_id) AS sources "
+                "AND source.metadata_json#>>'{message,message_id}'=requested.message_id) AS sources "
                 "FROM unnest(%s::text[]) requested(message_id) "
                 + segment_source +
                 "LEFT JOIN executions e ON e.execution_id=segment.execution_id",
@@ -152,9 +152,9 @@ def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, executi
                 result[str(row["message_id"])] = work
 
             append_counts = Counter(str(row["message_id"]) for row in segments
-                                    if json_value(row["metadata_json"]).get("kind") == "appended_provider_input")
+                                    if located_record(row["metadata_json"]).get("kind") == "appended_provider_input")
             for row in segments:
-                metadata = json_value(row["metadata_json"])
+                metadata = located_record(row["metadata_json"])
                 if metadata.get("kind") != "appended_provider_input":
                     continue
                 message_id = str(row["message_id"])

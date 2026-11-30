@@ -3,55 +3,35 @@
 :module: spec.design-governance
 """
 from __future__ import annotations
+from tests.cases.domain_tombstone_and_restore_test_support import (
+    L,
+    R,
+    T0,
+    T1,
+    T2,
+    W,
+    descriptor,
+    live_lineage_projection,
+    projection,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 import copy
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 from tests.cases.historical_identity_test_support import _record
 from tests.cases.historical_identity_test_support import deleted_identity
 
-from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
-from management_portal.resources.registry_store import get_registry_store
-from management_portal.resources.service import ResourceService
 from management_portal.society_service import resource_client, resident_catalog
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
 
-R = 'resident_111111111111'
-L = 'lineage_222222222222'
-W = 'workspace_333333333333'
-T0 = '2026-10-07T00:00:00Z'
-T1 = '2026-10-07T00:01:00Z'
-T2 = '2026-10-07T00:02:00Z'
 
 
-def descriptor(rid, *, deleted=False, time=T1):
-    return {'schema': 'tfi.collaboration-descriptor.v2', 'resource_id': rid,
-            'title': 'old snapshot', 'attributes': {'retained': True},
-            'status': 'deleted' if deleted else 'active', 'updated_at': time,
-            'deleted_at': time if deleted else '',
-            'relations': [{'kind': 'resident', 'target_id': R}] if rid == W else []}
 
 
-@pytest.fixture
-def projection(monkeypatch):
-    from management_portal import permission_system
-    descriptors, registry = CollaborationDescriptorStore(), get_registry_store()
-    # What the permission system is told about each saved descriptor.
-    permissions = Mock(return_value=False)
-    monkeypatch.setattr(permission_system, 'sync_resource', permissions)
-    from management_portal import resource_index_backend as backend
-    from management_portal.resource_index_registries import CollaborationRegistryAdapter
-    index = backend.ResourceIndexService(store=backend.IndexStore(),
-        adapters=[CollaborationRegistryAdapter()], start_worker=False)
-    index.adapter_layer._on_projection_changed = None
-    service = ResourceService(collaboration_store=descriptors, index_provider=index)
-    return SimpleNamespace(service=service, descriptors=descriptors, registry=registry, permissions=permissions)
 
 
 def told(projection):
@@ -59,13 +39,6 @@ def told(projection):
     return [(call.args[0]['resource_id'], call.args[0]['status']) for call in projection.permissions.call_args_list]
 
 
-def live_lineage_projection(lineage_id):
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from management_portal.society_service.lineage_catalog import LineageCatalog
-    from tests.cases.test_lineage_catalogs import _lineage_definition
-    catalog = LineageCatalog(get_lineage_data_store())
-    catalog.upsert(_lineage_definition(lineage_id=lineage_id, updated_at=T1))
-    return resource_client._lineage_resource_projection(catalog.get(lineage_id))
 
 
 @pytest.mark.parametrize('rid', [R, L])
@@ -112,7 +85,7 @@ def test_mixed_bundle_keeps_live_descriptor_and_shared_workspace(projection, tmp
     """混合删除投影保留活跃描述及共享 Workspace"""
     from management_portal.society_service.state_store import get_lineage_data_store
     from management_portal.society_service.lineage_catalog import LineageCatalog
-    from tests.cases.test_lineage_catalogs import _lineage_definition
+    from tests.cases.lineage_catalog_test_support import _lineage_definition
     LineageCatalog(get_lineage_data_store()).upsert(
         _lineage_definition(lineage_id=L, title='current canonical', updated_at=T1))
     live = resource_client._lineage_resource_projection(get_lineage_data_store().lineage_definition(L))
@@ -150,7 +123,7 @@ def test_projection_rpc_requires_signed_service_identity_even_when_auth_optional
     from management_portal.resources.server import ResourceServiceServer
     from management_portal.resources.rpc_auth import load_rpc_signing_key, sign_rpc_auth
     from management_portal.resources.config import resource_rpc_signing_key_file
-    from tests.cases.test_resource_service_process import FakeResourceService
+    from tests.cases.resource_service_process_test_support import FakeResourceService
     configure_runtime(component='resource' if str('0') == '1' else '')
     socket = tmp_path / 'projection.sock'
     key = load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=socket))
@@ -310,7 +283,7 @@ def test_socket_domain_projection_uses_service_identity(tmp_path, monkeypatch, p
     from management_portal.resources.rpc_auth import load_rpc_signing_key, sign_rpc_auth
     from management_portal.resources.server import ResourceServiceServer
     from management_portal.resources.transport import ResourceServiceClient
-    from tests.cases.test_resource_service_process import FakeResourceService, FakePublisher
+    from tests.cases.resource_service_process_test_support import FakeResourceService, FakePublisher
 
     class ScopedService(FakeResourceService):
         def sync_collaboration_resource(self, descriptor, *, domain_identity=''):

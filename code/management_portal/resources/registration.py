@@ -72,7 +72,7 @@ class ResourceRegistrationStore:
     def _ensure_schema(connection) -> None:
         initialize_registration_schema(connection)
 
-    def _prepare_schema(self) -> None:
+    def install(self) -> None:
         if self._schema_ready:
             return
         with self._schema_lock:
@@ -80,19 +80,17 @@ class ResourceRegistrationStore:
                 return
             # Only the one-time DDL needs a schema-wide lock. Registrations
             # for different operations must not serialize behind it.
-            with self._database.connect() as connection:
+            with self._database.install_schema() as connection:
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))"
                 )
                 self._ensure_schema(connection)
-                connection.commit()
             self._schema_ready = True
 
     def existing(self, resource_type, payload, *, actor, operation_id):
         """Resolve an explicit creation retry before domain-level deduplication."""
         if not operation_id:
             return None
-        self._prepare_schema()
         key = hashlib.sha256((actor + '\0' + operation_id).encode()).hexdigest()
         with self._database.read() as connection:
             row = connection.execute(
@@ -151,7 +149,6 @@ class ResourceRegistrationStore:
     ) -> tuple[str, bool]:
         fingerprint = self._fingerprint(resource_type, payload, actor=actor)
         operation_id = hashlib.sha256((actor + '\0' + (operation_id or uuid4().hex)).encode()).hexdigest()
-        self._prepare_schema()
         from management_common.resource_lifecycle import current_lifecycle
         with self._database.connect() as connection:
             connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s,0))',
@@ -182,7 +179,6 @@ class ResourceRegistrationStore:
         """
         from management_common.resource_lifecycle import LifecycleStore
         lifecycle = LifecycleStore()
-        self._prepare_schema()
         table = f'"{self._database.schema}".resource_registration_operations'
         with nullcontext(connection) if connection is not None else self._database.connect() as conn:
             row = conn.execute(f'SELECT scope_id, completed, deleted FROM {table} '
@@ -202,7 +198,6 @@ class ResourceRegistrationStore:
         clean_id = str(resource_id or "").strip()
         if not clean_id:
             return
-        self._prepare_schema()
         with self._database.connect() as connection:
             connection.execute(
                 'UPDATE resource_registration_operations SET deleted=TRUE WHERE resource_id = %s',

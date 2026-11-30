@@ -1,9 +1,12 @@
+"""
+:module: lineage.service
+"""
 import json
 import subprocess
 import hashlib
 
 
-from tests.cases.test_wall07_gap_helper06 import (
+from tests.cases.lineage_component_placement_test_support import (
     ROOT, browser_owner_server, isolated_owner,
 )
 

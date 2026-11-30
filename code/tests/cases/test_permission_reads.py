@@ -1,12 +1,17 @@
-"""Reads follow the live PAR permission entries."""
+"""Reads follow the live PAR permission entries.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 
 import pytest
 
 from management_portal import permission_system
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
+from tests.cases.permission_test_support import installed_permission_store
 
 R = 'resident_111111111111'
+
 
 
 def test_event_reads_follow_current_entries(permissions):
@@ -47,3 +52,4 @@ def test_sse_hides_conversation_and_identity_after_deny(permissions):
     assert result['resident_events'] == []
     assert 'protected reply' not in str(result)
     assert permission_system.readable_ids('GetResident', 'resident_id', [R], actor='bob') == set()
+

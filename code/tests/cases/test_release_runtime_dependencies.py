@@ -1,3 +1,6 @@
+"""
+:module: operations.deployment
+"""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -136,8 +139,8 @@ def test_core_manifest_ships_code_rules_without_instance_copies(tmp_path):
 
 
 def test_selected_article_preserves_compiler_configuration_without_other_articles_or_reports(tmp_path):
-    from tests.cases.test_distribution_lineage_options import ExportSource
-    from tests.cases.test_distribution_resource_dependencies import selected
+    from tests.cases.distribution_lineage_options_test_support import ExportSource
+    from tests.cases.distribution_resource_dependencies_test_support import selected
     from management_portal.distribution.selection import resolve
     from management_portal.distribution.database import SCHEMAS
     source = ExportSource()
@@ -161,8 +164,8 @@ def test_selected_article_preserves_compiler_configuration_without_other_article
 
 
 def test_selected_core_index_relocates_to_the_naturally_exported_rules(tmp_path):
-    from tests.cases.test_distribution_lineage_options import ExportSource
-    from tests.cases.test_distribution_resource_dependencies import selected
+    from tests.cases.distribution_lineage_options_test_support import ExportSource
+    from tests.cases.distribution_resource_dependencies_test_support import selected
     from management_portal.distribution.core_skills import canonical_resources, export_core_skills
     from management_portal.distribution.selection import resolve
     from management_portal.distribution.sanitize import scrub

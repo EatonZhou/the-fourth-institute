@@ -1,4 +1,7 @@
-"""Account, administrator and Git boundaries from the scope C repair."""
+"""Account, administrator and Git boundaries from the scope C repair.
+
+:module: security.network-boundary
+"""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -14,8 +17,8 @@ from management_portal import permission_system
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal import http_auth
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_repo_workspace_backend import _git, _repo
-from tests.cases.test_wall02_residual_20260919 import account_boundary, PASSWORD
+from tests.cases.repo_workspace_backend_test_support import _git, _repo
+from tests.cases.portal_user_and_account_lifecycle_test_support import account_boundary, PASSWORD
 
 
 def test_management_flag_follows_the_administrator_rule_only(permissions):

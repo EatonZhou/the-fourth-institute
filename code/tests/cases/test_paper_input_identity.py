@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -8,8 +11,8 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal import paper_figure_jobs, paper_projection, paper_reading_jobs, resident_handoff
-from tests.cases.test_paper_figure_transactions import figure_store, run_figure
-from tests.cases.test_paper_deep_read_execution_boundary import _install_job
+from tests.cases.paper_figure_transactions_test_support import figure_store, run_figure
+from tests.cases.paper_deep_read_execution_boundary_test_support import _install_job
 
 
 HANDLE = {'resident_id': 'resident_fixture', 'lineage_id': 'lineage_fixture', 'message_id': 'msg_actual_input',

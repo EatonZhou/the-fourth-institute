@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
-import json
+from tests.cases.resident_question_credentials_test_support import (
+    fence,
+)
 from copy import deepcopy
 
 import pytest
@@ -18,14 +20,12 @@ from management_portal.permission_system import activate_approved_task_credentia
 from management_portal.permission_system.temporary import LoanRefused
 from management_portal.society_service.resident_prepared_input_admission import approval_for
 from tests.cases.isa_test_support import run
-from tests.cases.test_prepared_family_approval import approval, delivery_resident, future_creation_store  # noqa: F401
+from tests.cases.prepared_family_approval_test_support import approval, delivery_resident, future_creation_store  # noqa: F401
 
 RESIDENT = "resident_aaaaaaaaaaaa"
 LEND = {"a": "@contributor", "resource_id": "workbench_0123456789ab"}
 
 
-def fence(*questions):
-    return "需要你的确认。\n```portal-question\n" + json.dumps(list(questions), ensure_ascii=False) + "\n```\n"
 
 
 def questions_of(text):

@@ -7,7 +7,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 
 COLUMNS = ("resident_id", "revision", "execution_id", "input_message_id", "event_cursor", "preparation_json", "progress_json")
@@ -45,7 +46,7 @@ QUEUE_INPUT_FIELDS = (PREPARATION - EXECUTION_PREPARATION) | frozenset({
     "user_message_id", "actor", "activation_policy", "operation", "message", "mailbox_held",
 })
 RECOVERY_INDEXES = {
-    "resident_failed_execution_idx": "ON resident_execution_work(resident_id) WHERE progress_json::jsonb->>'outcome'='failed'",
+    "resident_failed_execution_idx": "ON resident_execution_work(resident_id) WHERE progress_json->>'outcome'='failed'",
 }
 
 
@@ -90,9 +91,9 @@ def pack(value):
 
 
 def unpack(row, *, content=True):
-    value = {key: value for key, value in json_value(row['progress_json']).items() if key in PROGRESS}
+    value = {key: value for key, value in located_record(row['progress_json']).items() if key in PROGRESS}
     if content:
-        value.update({key: value for key, value in json_value(row['preparation_json']).items() if key in PREPARATION})
+        value.update({key: value for key, value in located_record(row['preparation_json']).items() if key in PREPARATION})
         prompt = value.get('actual_sent_prompt') or (value.get('execution_request') or {}).get('prompt')
         if prompt is not None:
             value['message'] = value['actual_sent_prompt'] = prompt

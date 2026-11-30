@@ -1,9 +1,12 @@
-"""One summary survives writer handoffs and feeds work, search and routing."""
+"""One summary survives writer handoffs and feeds work, search and routing.
+
+:module: resident.identity
+"""
 import pytest
 
-from tests.cases.test_resident_context import context, A, B, C, WRITER, _summarize
-from tests.cases.test_family_work_summaries import SUMMARY, setup_work
-from tests.cases.test_family_familize import lineage, charters, future_creation_store, resident
+from tests.cases.resident_context_test_support import context, A, B, C, WRITER, _summarize
+from tests.cases.family_work_summaries_test_support import SUMMARY, setup_work
+from tests.cases.family_familize_test_support import lineage, charters, future_creation_store, resident
 from tests.cases.isa_test_support import ok
 from management_portal.society_service.resident_context import work_summary as work
 from management_portal.society_service.resident_context.source import LineageResidentSource
@@ -31,8 +34,8 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
         record.update(global_summary_managed=False, discovery_visible=record["resident_id"] == C)
     context.sync_catalog()
     work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
-    inputs = work.get_family_summary_inputs(C, C)
-    authored = work.update_resident_work_summary(roles["steward"][0], C, summary=SUMMARY,
+    inputs = work.get_facade_summary_inputs(C, C)
+    authored = work.update_facade_summary(roles["steward"][0], C, summary=SUMMARY,
                                                source_versions=inputs["source_versions"])
     context.source.conversation_snapshot = lambda rid: pytest.fail("Family must not be re-summarized")
     context.reconcile()
@@ -49,7 +52,7 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
         if context.process_one_embedding() is None:
             break
     assert C in context.store.vectors(context.embedder.model_version)
-    work.update_resident_work_summary(roles["steward"][0], C,
+    work.update_facade_summary(roles["steward"][0], C,
                                      summary={**SUMMARY, "current_focus": "紫晶导出完成"},
                                      source_versions=inputs["source_versions"])
     assert C not in context.store.vectors(context.embedder.model_version)
@@ -144,7 +147,9 @@ def test_discovery_forgets_only_recorded_removals(lineage, monkeypatch):
     monkeypatch.setattr(lineage_reads, "get_portal_access_store",
                         lambda: SimpleNamespace(is_service_actor=lambda actor: actor == "portal"))
     kept, deleted = resident(lineage, "Kept"), resident(lineage, "Deleted")
-    ok("DeleteResident", {"lineage_id": lineage, "resident_id": deleted}, key="discovery-delete-resident")
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "delete", "kind": "resident", "id": deleted},
+    ]}, key="discovery-delete-resident")
     other = ok("CreateLineage", {"title": "Other", "project_id": "project_test"}, key="discovery-other")["lineage_id"]
     with_lineage = resident(other, "Gone with its Lineage")
     ok("DeleteLineage", {"lineage_id": other}, key="discovery-delete-lineage")

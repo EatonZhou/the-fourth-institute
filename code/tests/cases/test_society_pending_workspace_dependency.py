@@ -1,4 +1,7 @@
-"""Society's transaction boundary for pending Workspace dependencies."""
+"""Society's transaction boundary for pending Workspace dependencies.
+
+:module: platform.core
+"""
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -9,7 +12,7 @@ import pytest
 from management_portal.society_service import workspace_dependencies as deps
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401
-from tests.cases.test_resident_registration_resource_ack import registration  # noqa: F401
+from tests.cases.resident_registration_resource_ack_test_support import registration  # noqa: F401
 
 
 PARENT = "workspace_1e3bf2b860ee"
@@ -283,7 +286,7 @@ def test_resident_registration_protects_reference_before_binding_exists(registra
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.society_service import resident_domain, resident_workspace_storage
     from management_portal.society_service.state_store import get_lineage_data_store
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
 
     workspaces = get_workspace_store()
     shared = tmp_path / "reference"
@@ -305,3 +308,93 @@ def test_resident_registration_protects_reference_before_binding_exists(registra
     resident = resident_domain.register_resident(payload, "sample_admin")
     assert observed == ["dependent"]
     assert PARENT in deps.binding_workspace_ids(resident["workspace_bindings"])
+
+
+@pytest.mark.parametrize("owned", [False, True])
+def test_old_sql_writer_cannot_publish_retired_target(registration, tmp_path, owned):
+    import psycopg
+    from management_common.directory_dependencies import prepare_write
+    from management_portal.resources.workspace_store import get_workspace_store, now
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    resident, _ = registration
+    store = get_workspace_store()
+    store.ensure(PARENT, str(tmp_path))
+    db = get_lineage_data_store().database
+    with db.transaction() as conn:
+        store.cleanup.lock(conn)
+        store.mark_deleted(PARENT, deleted_at=now(), deleted_by="sample_admin", connection=conn)
+    with pytest.raises(psycopg.errors.CheckViolation, match="workspace_retired.*reselect_workspace"):
+        with db.transaction() as conn:
+            prepare_write(conn)  # The previous directory protocol's v1 writer.
+            if owned:
+                conn.execute("UPDATE residents SET owned_workspace_id=%s WHERE resident_id=%s",
+                             (PARENT, resident["resident_id"]))
+            else:
+                conn.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,'')",
+                             (resident["resident_id"], PARENT))
+
+
+def test_retirement_receipt_requires_both_enabled_binding_triggers(registration):
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    with get_lineage_data_store().database.transaction() as conn:
+        assert deps.workspace_binding_fence_installed(connection=conn)
+        conn.execute("ALTER TABLE residents DISABLE TRIGGER workspace_binding_active_v2")
+        assert not deps.workspace_binding_fence_installed(connection=conn)
+        deps.install_workspace_binding_fence(conn)
+        assert deps.workspace_binding_fence_installed(connection=conn)
+
+
+def test_old_writer_cannot_wait_on_directory_after_taking_binding_locks(registration, tmp_path):
+    import psycopg
+    from management_portal.resources.workspace_store import get_workspace_store
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    resident, _ = registration
+    db = get_lineage_data_store().database
+    store = get_workspace_store()
+    store.ensure(PARENT, str(tmp_path))
+
+    def old_writer():
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,'')",
+                         (resident["resident_id"], PARENT))
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with db.transaction() as conn:
+            store.cleanup.lock(conn)
+            with pytest.raises(psycopg.errors.SerializationFailure, match="Concurrent Workspace"):
+                executor.submit(old_writer).result(timeout=5)
+
+
+@pytest.mark.parametrize("owned", [False, True])
+def test_resident_save_reports_reselection_without_changing_bindings(registration, tmp_path, owned):
+    from management_portal.resources.workspace_store import get_workspace_store, now
+    from management_portal.society_service import resident_catalog
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    resident, _ = registration
+    rid = resident["resident_id"]
+    catalog = resident_catalog.get_catalog()
+    record = catalog.get(rid)
+    original_owned = record["owned_workspace_id"]
+    store = get_workspace_store()
+    path = tmp_path / "stale"
+    store.ensure(PARENT, str(path))
+    state = get_lineage_data_store()
+    with state.database.transaction() as conn:
+        store.cleanup.lock(conn)
+        store.mark_deleted(PARENT, deleted_at=now(), deleted_by="sample_admin", connection=conn)
+    if owned:
+        record.update(owned_workspace_id=PARENT, owned_workspace={"workspace_id": PARENT, "path": str(path)})
+    else:
+        record["workspace_bindings"].append({"workspace_id": PARENT, "path": str(path), "purpose": ""})
+    with pytest.raises(deps.WorkspaceRetired) as rejected:
+        state.put_resident_record(rid, record)
+    assert rejected.value.code == "workspace_retired"
+    assert rejected.value.details == {"action": "reselect_workspace"}
+    assert rejected.value.commit_state == "not_committed"
+    stored = catalog.get(rid)
+    assert stored["owned_workspace_id"] == original_owned
+    assert PARENT not in deps.binding_workspace_ids(stored["workspace_bindings"])

@@ -3,6 +3,9 @@
 :module: resident.fork-handoff
 :design: decision_4aa13bc21e8e, decision_7ef392b5f60d
 """
+from tests.cases.handoff_location_owner_test_support import (
+    existing,
+)
 from pathlib import Path
 import pytest
 from management_common.directory_move_store import DirectoryMoveStore
@@ -12,29 +15,10 @@ from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import handoff_location_owner as owner
 from management_portal.society_service import lineage_handoffs, lineage_state, lineage_resident_workspaces
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_handoff_directory_creation import draft
-from tests.cases.test_lineage_backend import lineage_store
+from tests.cases.handoff_directory_creation_test_support import draft
+from tests.cases.lineage_backend_test_support import lineage_store
 
 
-def existing(lineage_store, tmp_path, method):
-    lid, handoff, resident, source = draft(lineage_store, tmp_path, method)
-    lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')
-    # Writer completion is persisted when the execution lease exits.
-    h = lineage_handoffs.get_handoff(lid, handoff['id'], 'sample_admin')['handoff']
-    item = h['items'][0]
-    wid = item['target']['workspace_id']
-    store = get_workspace_store()
-    row = store.rows([wid])[wid]
-    assert row['owner_id'] == lid
-    old = tmp_path / 'old-copy'
-    DirectoryMoveStore().move(Path(row['path']), old, owner_id=row['owner_id'], actor='sample_admin',
-        terminate=lambda _: None, database=get_lineage_data_store().database,
-        update=directory_relocation.relocate_nested, dependencies=directory_relocation.reconcile_dependencies)
-    DirectoryMoveStore().cleanup.run_pending()
-    row = store.rows([wid])[wid]
-    args = dict(workspace_id=wid, expected_version=row['updated_at'], expected_owner=lid,
-                expected_path=row['path'], operation_id='test-existing-move')
-    return lid, h, item, resident, source, args
 
 
 @pytest.mark.parametrize('method', ['filesystem_copy', 'git_worktree'])
@@ -81,7 +65,9 @@ def test_move_existing_identity_content_binding_nested_and_source(lineage_store,
 def test_changed_owner_rejected(lineage_store, tmp_path, method):
     lid, h, item, resident, source, args = existing(lineage_store, tmp_path, method)
     store = get_workspace_store()
-    store.database.write(lambda c: c.execute(f"UPDATE {store.table} SET owner_id='another-owner' WHERE workspace_id=%s", (args['workspace_id'],)))
+    store.database.write(lambda connection: store.restore_owner(
+        args['workspace_id'], owner_id='another-owner', expected_version=args['expected_version'],
+        expected_owner=args['expected_owner'], expected_path=args['expected_path'], connection=connection))
     from management_portal.resources.errors import ResourceVersionConflict
     with pytest.raises(ResourceVersionConflict, match='snapshot changed'):
         owner.relocate_copy(lid, h['id'], item['item_id'], 'sample_admin', **args)
@@ -117,7 +103,7 @@ def test_move_dependency_failure_recovers_same_journal(lineage_store, tmp_path, 
 
 
 def test_git_old_alias_only_repairs_proven_admin(tmp_path):
-    from tests.cases.test_lineage_handoff_backend import _git
+    from tests.cases.lineage_handoff_backend_test_support import _git
     repo = tmp_path / 'repo'; repo.mkdir()
     _git(repo, 'init', '-b', 'main'); _git(repo, 'config', 'user.name', 'Test')
     _git(repo, 'config', 'user.email', 'test@example.invalid')
@@ -288,7 +274,7 @@ def test_area_move_keeps_handoff_current_paths_and_attempts(lineage_store, tmp_p
 
 
 def test_copy_cross_device_uses_one_admission_gate(lineage_store, tmp_path, monkeypatch):
-    from tests.cases.test_directory_move_safety import cross_device
+    from tests.cases.directory_move_safety_test_support import cross_device
     lid, h, item, resident, source, args = existing(lineage_store, tmp_path, 'filesystem_copy')
     cross_device(monkeypatch, Path(args['expected_path']))
     receipt = owner.relocate_copy(lid, h['id'], item['item_id'], 'sample_admin', **args)

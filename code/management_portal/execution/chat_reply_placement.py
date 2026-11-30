@@ -32,7 +32,7 @@ def message_contexts(connection: Any, segment_ids: list[str], message_ids: list[
         "ORDER BY execution.created_at DESC LIMIT 1) reserved ON TRUE "
         # Keep eligibility inside the lateral query. An ON filter alone can
         # search the entire preceding trace even for an ordinary model reply.
-        "WHERE ((source.metadata_json::jsonb->>'kind'='appended_provider_input' "
+        "WHERE ((source.metadata_json->>'kind'='appended_provider_input' "
         f"AND NOT ({TYPED_BY_USER.format(metadata='source.metadata_json')})) "
         "OR (NULLIF(source.execution_id,'') IS NULL AND ("
         "(position.segment_type='input' AND EXISTS (SELECT 1 FROM chat_message_positions receipt "
@@ -41,7 +41,7 @@ def message_contexts(connection: Any, segment_ids: list[str], message_ids: list[
         "OR (position.segment_type='harness' AND position.reply_to IS NOT NULL)))) "
         "AND candidate.sequence_id=position.sequence_id AND candidate.source_kind='segment' "
         "AND candidate.segment_type='input' AND candidate.ordinal<position.ordinal "
-        "AND ((input.metadata_json::jsonb->>'kind'='appended_provider_input' "
+        "AND ((input.metadata_json->>'kind'='appended_provider_input' "
         f"AND {TYPED_BY_USER.format(metadata='input.metadata_json')}) OR reserved.execution_id IS NOT NULL) "
         "AND (NULLIF(source.execution_id,'') IS NULL "
         "OR source.execution_id=COALESCE(NULLIF(input.execution_id,''),reserved.execution_id)) "
@@ -64,11 +64,11 @@ def reply_placements(connection: Any, segment_ids: list[str]) -> dict[str, str]:
         "UNION ALL "
         # A subagent result is a visible output at its own trace position.
         # Other operation cards may describe an entire execution.
-        "SELECT notice.operation_id,notice.data_json::jsonb->>'execution_id',notice.agent_id,"
+        "SELECT notice.operation_id,notice.data_json->>'execution_id',notice.agent_id,"
         "occurrence.sequence_id,occurrence.ordinal "
         "FROM agent_operations notice JOIN operation_positions occurrence USING(operation_id) "
         "WHERE notice.operation_id=ANY(%s) AND notice.kind='notice' "
-        "AND (notice.data_json::jsonb#>'{metadata,message,parts}') @> '[{\"type\":\"subagent_run\"}]'::jsonb) "
+        "AND (notice.data_json#>'{metadata,message,parts}') @> '[{\"type\":\"subagent_run\"}]'::jsonb) "
         "SELECT output.segment_id, appended.message_id FROM outputs output "
         "JOIN agents trace ON trace.trace_sequence_id=output.sequence_id AND trace.agent_id=output.created_by_agent_id "
         # Find this execution's inputs before ordering their few trace
@@ -80,7 +80,7 @@ def reply_placements(connection: Any, segment_ids: list[str]) -> dict[str, str]:
         "JOIN LATERAL (SELECT message_id,ordinal FROM chat_message_positions "
         "WHERE source_id=input.segment_id AND sequence_id=output.sequence_id "
         "AND source_kind='segment' OFFSET 0) position ON TRUE "
-        "WHERE input.metadata_json::jsonb->>'kind'='appended_provider_input' "
+        "WHERE input.metadata_json->>'kind'='appended_provider_input' "
         f"AND {TYPED_BY_USER.format(metadata='input.metadata_json')} "
         "AND position.ordinal<output.ordinal "
         "ORDER BY position.ordinal DESC LIMIT 1) appended",
@@ -103,7 +103,7 @@ def reply_windows(connection: Any, windows: list[tuple]) -> list[tuple]:
         "JOIN LATERAL (SELECT ordinal FROM chat_message_positions "
         "WHERE source_id=appended.segment_id AND sequence_id=requested.sequence_id "
         "AND source_kind='segment' OFFSET 0) position ON TRUE "
-        "WHERE appended.metadata_json::jsonb->>'kind'='appended_provider_input' "
+        "WHERE appended.metadata_json->>'kind'='appended_provider_input' "
         f"AND {TYPED_BY_USER.format(metadata='appended.metadata_json')} "
         "AND position.ordinal>requested.after_ordinal) AS end_ordinal "
         "FROM unnest(%s::text[],%s::text[],%s::bigint[]) requested(sequence_id,message_id,after_ordinal) "

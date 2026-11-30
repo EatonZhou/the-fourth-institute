@@ -23,9 +23,6 @@ def ensure_builtins():
             row["builtin_key"] for row in read_rows(connection, "installed_builtins")
         }
         builtins = definitions()
-        from .duty_reference_migration import migrate, refresh_titles
-        migrate(connection, rows, installed, builtins)
-        refresh_titles(rows, builtins)
         for raw in builtins:
             template = normalize(raw)
             key = raw["builtin_key"]
@@ -55,32 +52,7 @@ def ensure_builtins():
                 "updated_at": now(),
                 "updated_by": "portal",
             }
-        from .consolidation import family_definition
-        family_definition(connection, rows, installed)
         _write(connection, rows.values())
-
-
-def migrate_instruction_names():
-    from ..isa_definition_normalization import normalize_template
-
-    with database().transaction("templates") as connection:
-        rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
-        changed = False
-        for template_id, previous in rows.items():
-            current = normalize_template(previous)
-            if current == previous:
-                continue
-            previous_hash = content_hash(previous)
-            current_hash = content_hash(current)
-            for field in ("builtin_source", "installed_store_hash"):
-                if previous[field] == previous_hash:
-                    current[field] = current_hash
-            current.update(version=previous["version"] + 1, updated_at=now(), updated_by="portal")
-            rows[template_id] = current
-            changed = True
-        if changed:
-            _write(connection, rows.values())
-
 
 
 def all_templates():

@@ -14,7 +14,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service import lineage_aggregate
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, lineage, resident, graph  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 from tests.cases.permission_test_support import permissions  # noqa: F401
 
 USER = {"kind": "user", "id": "sample_admin"}

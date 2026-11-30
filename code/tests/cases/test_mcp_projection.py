@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.cases.test_folder_file_addresses import folders  # noqa: F401
+from tests.cases.folder_file_addresses_test_support import folders  # noqa: F401
 
 from management_portal.execution import mcp_projection as projection
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
@@ -165,7 +165,7 @@ def test_settings_observations_follow_authorized_runtime_target(monkeypatch):
 
 
 def test_folder_credential_rotation_and_read_denial(folders, monkeypatch):
-    from tests.cases.test_folder_file_addresses import RESIDENT
+    from tests.cases.folder_file_addresses_test_support import RESIDENT
     address = f"{RESIDENT}/file/notes/plan.md"
     path = folders.resident / "notes" / "plan.md"
     options = {"native_mcp_refs": [REF]}

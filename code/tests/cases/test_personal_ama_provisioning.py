@@ -5,6 +5,9 @@
 """
 from __future__ import annotations
 
+from tests.cases.personal_ama_provisioning_test_support import (
+    ui_state,
+)
 import hashlib
 import secrets
 from types import SimpleNamespace
@@ -21,7 +24,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service import lineage_aggregate
 from management_portal import http_request_body, http_responses, web_accounts
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401 - fixture
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
 
 
 def test_personal_ama_waits_for_explicit_account_choice(future_creation_store, monkeypatch):
@@ -396,13 +399,6 @@ def test_asking_again_finishes_a_creation_whose_registration_failed(future_creat
     assert lineage_reads.get_lineage(healed["lineage_id"], "newcomer")["leader_resident_id"] == healed["resident_id"]
 
 
-@pytest.fixture
-def ui_state(monkeypatch, tmp_path):
-    from management_portal import portal_ui_state
-
-    store = portal_ui_state.PortalUIStateStore(lock_root=tmp_path / "locks")
-    monkeypatch.setattr(portal_ui_state, "get_portal_ui_state_store", lambda: store)
-    return store
 
 
 @pytest.fixture

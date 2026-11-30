@@ -1,5 +1,16 @@
+"""
+:module: workflow.project
+"""
 from __future__ import annotations
 
+from tests.cases.isa_test_support import installed_instruction_store
+
+from tests.cases.project_registration_ack_test_support import (
+    ACTOR,
+    _payload,
+    create,
+    project_registration,
+)
 from types import SimpleNamespace
 from unittest import mock
 
@@ -7,56 +18,15 @@ import pytest
 import yaml
 
 from management_portal.resources import isa as resource_isa
-from management_portal.resources import ResourceService
-from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
 from management_portal.resources.providers import project
-from management_portal.resources.registration import ResourceRegistrationStore
-from tests.cases.test_project_resource_provider import FakeAccessStore
-from tests.cases.registry_support import ProjectRegistryYaml, write_projects
 
 
-ACTOR = 'resident_0123456789ab'
 
 
-@pytest.fixture
-def project_registration(tmp_path, monkeypatch):
-    registry = ProjectRegistryYaml()
-    write_projects({
-        'schema_version': 1,
-        'projects': [],
-        'status_vocab': ['active'],
-    })
-    monkeypatch.setattr(project, 'PROJECTS_ROOT', tmp_path / 'Projects')
-    access = FakeAccessStore()
-    monkeypatch.setattr(project, 'get_portal_access_store', lambda: access)
-    index = mock.Mock()
-    index.change_targets.return_value = ['project_registry']
-    index.queue_change.return_value = ['project_registry']
-    index.wait_for_refresh.return_value = True
-    service = ResourceService(
-        index_provider=index,
-
-        collaboration_store=CollaborationDescriptorStore(),
-        registration_store=ResourceRegistrationStore(),
-        mutation_provider_loader=project.install_mutation_provider,
-    )
-    monkeypatch.setattr(resource_isa, '_service', lambda: service)
-    from management_portal import society_service
-    monkeypatch.setattr(society_service, 'get_society_service', lambda: SimpleNamespace(
-        lineage=SimpleNamespace(provision_project_principal=mock.Mock())))
-    return service, index, access, registry
 
 
-def _payload():
-    return {'id': 'project-ack-isolated-fixture', 'description': 'Isolated receipt boundary',
-            'project_type': 'other'}
 
 
-def create(arguments=None):
-    payload = _payload()
-    arguments = arguments or {'project_id': payload['id'], 'description': payload['description'],
-                              'project_type': payload['project_type']}
-    return resource_isa.create_project(SimpleNamespace(argument=arguments.get, caller=ACTOR))
 
 
 @pytest.mark.parametrize('index_finished', [True, False])
@@ -145,7 +115,6 @@ def test_project_creation_replays_only_principal_initialization_after_failure(pr
     from management_portal.society_service import lineage_domain
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.hatg.store import ExecutionStore
     from management_common.portal_database import portal_database
 
     service, _, _, _ = project_registration
@@ -160,7 +129,7 @@ def test_project_creation_replays_only_principal_initialization_after_failure(pr
     client = SimpleNamespace(lineage=SimpleNamespace(
         provision_project_principal=provision, retry_lineage_projections=lineage_domain.retry_lineage_projections))
     monkeypatch.setattr(society_service, 'get_society_service', lambda: client)
-    kernel = InstructionKernel(resource_isa.binding(), store=ExecutionStore(portal_database(schema='project_lifecycle_recovery')),
+    kernel = InstructionKernel(resource_isa.binding(), store=installed_instruction_store(portal_database(schema='project_lifecycle_recovery')),
                                authorize=lambda *_: None)
     args = ({'project_id': _payload()['id'], 'project_type': 'other'} if instruction == 'CreateProject'
             else {'resource_type': 'project', 'fields': _payload()})

@@ -13,7 +13,7 @@ from .contracts import BINDING_RE, execution_timestamp
 from .scheduler_capacity import SchedulerCapacity, capacity_dispatch_state
 from .scheduler_changes import SchedulerChanges
 from .scheduler_quota import SchedulerQuota
-from .scheduler_rows import compact_json, json_object
+from .scheduler_rows import compact_json, metadata_object
 from .account_session_credits import override_allows
 
 
@@ -80,7 +80,7 @@ class SchedulerSettings:
             for binding_id, policy in normalized.items():
                 key = f"quota_override:{binding_id}"
                 row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s FOR UPDATE', (key,)).fetchone()
-                previous = json_object(row["value"]) if row else {}
+                previous = metadata_object(row["value"]) if row else {}
                 previous_revision = int(previous.get("revision") or 0)
                 if previous_revision > policy["revision"]:
                     continue

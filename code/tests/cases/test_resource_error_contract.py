@@ -1,10 +1,14 @@
 """
 :module: resource.service
+
+:feature: repo
 """
 from __future__ import annotations
-from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from tests.cases.resource_error_contract_test_support import (
+    resource_connection,
+)
+from tests.cases.runtime_configuration_support import configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
-from pathlib import Path
 
 import errno
 import json
@@ -19,7 +23,7 @@ import pytest
 from management_portal import serve_management_portal
 from management_portal import http_auth, web_resources
 from management_portal.http_errors import normalize_json_error
-from management_portal.resources import ResourceOperationError, ResourceService
+from management_portal.resources import ResourceOperationError
 from management_portal.resources.errors import (
     GitCheckoutRequired,
     ResourceServiceUnavailable,
@@ -28,9 +32,6 @@ from management_portal.resources.errors import (
     resource_error_http_response,
     resource_error_payload,
 )
-from management_portal.resources.providers.repo import install_mutation_provider
-from management_portal.resources.server import ResourceServiceServer
-from management_portal.resources.transport import ResourceServiceClient
 from management_portal.workbench_projections.store import ProjectionError
 
 
@@ -39,28 +40,6 @@ class QuietHandler(serve_management_portal.Handler):
         return
 
 
-@pytest.fixture
-def resource_connection(tmp_path, monkeypatch):
-    signing_key = tmp_path / "rpc.key"
-    signing_key.write_bytes(b"resource-error-contract-test-key-32-bytes")
-    signing_key.chmod(0o600)
-    configure_runtime(component='resource' if str('1') == '1' else '')
-    configure_runtime(signing_key_path=Path(str(signing_key)))
-    service = ResourceService( index_provider=mock.Mock())
-    install_mutation_provider(service)
-    monkeypatch.setattr(service, "status", lambda: {"resource_count": 0})
-    server = ResourceServiceServer(
-        tmp_path / "resource.sock", service=service, publisher=mock.Mock(),
-    )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    assert server.started.wait(2)
-    try:
-        yield service, ResourceServiceClient(server.socket_path, timeout=2)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
 
 
 def test_git_checkout_required_matches_local_and_real_rpc(resource_connection, tmp_path):

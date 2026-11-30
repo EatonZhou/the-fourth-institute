@@ -1,5 +1,11 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
 
+from tests.cases.resource_refs_test_support import (
+    _FakeResourceService,
+)
 from management_portal.agent_prompt_context import (
     portal_system_instructions,
 )
@@ -11,29 +17,6 @@ from management_portal.resource_refs import (
 )
 
 
-class _FakeResourceService:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, str]] = []
-
-    def parse_address(self, address: str):
-        if address.startswith("unknown_"):
-            raise ValueError("unregistered resource type")
-        return type("Parsed", (), {"value": address})()
-
-    def reference(self, address: str, *, actor: str = "") -> dict:
-        self.calls.append((address, actor))
-        if address.startswith("repo_ffffffffffff"):
-            raise PermissionError("forbidden")
-        root_id = address.partition("/")[0]
-        return {
-            "address": address,
-            "resource_id": root_id,
-            "resource_type": root_id.rpartition("_")[0],
-            "title": "Resolved resource",
-            "summary": "Resolver metadata",
-            "status": "resolved",
-            "url": f"/r/{address}",
-        }
 
 
 def test_inline_resource_addresses_are_resolved_with_the_current_actor_contracts(subtests, isolated_portal_case):

@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +20,7 @@ from management_portal.society_service import lineage_aggregate
 from management_portal.society_service import resident_conversation_records
 from tests.cases.isa_test_support import isolated_instruction_store, ok, publish_test_members, run  # noqa: F401 - fixture
 from tests.cases.model_api_test_support import DEEPSEEK_PRIMARY, register_apis
-from tests.cases.test_resident_conversation_boundaries import repository
+from tests.cases.resident_conversation_boundaries_test_support import repository
 
 
 SENDER = "resident_aaaaaaaaaaaa"

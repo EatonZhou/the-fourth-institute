@@ -14,7 +14,7 @@ import pytest
 
 from management_portal.society_service import lineage_event_routing, lineage_lifecycle, lineage_primitives
 from management_portal.society_service import lineage_program_wire_queue, trigger_paths
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR, WORK_A, _worker  # noqa: F401
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR, WORK_A, _worker  # noqa: F401
 
 
 def _lineage(wire_config: dict) -> str:

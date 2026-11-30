@@ -199,7 +199,7 @@ def _lock_move_scope(connection):
 
     if not connection.in_transaction or connection.execute("SHOW transaction_isolation").fetchone()[0] != "read committed":
         raise RuntimeError("Workspace move requires the journal's read committed transaction")
-    DirectoryCleanupStore(create=False).lock(connection)
+    DirectoryCleanupStore().lock(connection)
     schema = _database_schema("lineage")
     lineage = f'"{schema}"'
     # This pins both binding tables against trigger DDL in this decision TX.
@@ -415,7 +415,7 @@ def _pending_handoff_dependency(workspace_id, *, connection, unknown_reasons):
         f"SELECT i.source_workspace_id,i.target_workspace_id FROM {work} w "
         f"JOIN {edges} e ON e.edge_id=w.edge_id AND e.lineage_id=w.lineage_id "
         f"LEFT JOIN {items} i ON i.edge_id=w.edge_id "
-        "WHERE w.progress_json::jsonb->>'status'='preparing' "
+        "WHERE w.progress_json->>'status'='preparing' "
         "AND e.edge_type='handoff' AND e.deleted_at IS NULL",
     )
     for row in rows:

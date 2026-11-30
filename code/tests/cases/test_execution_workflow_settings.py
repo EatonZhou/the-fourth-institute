@@ -1,4 +1,7 @@
-"""Workflow projections govern evidence without entering model transport."""
+"""Workflow projections govern evidence without entering model transport.
+
+:module: execution.service
+"""
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -9,7 +12,7 @@ from management_portal.execution.harness_evolution_offline import collect_turn_c
 from management_portal.execution.request_timing import observed_timing
 from management_portal.execution.service_settings import RETENTION_DAYS, ExecutionSettings
 from tests.cases.database_test_support import connect
-from tests.cases.test_harness_effectiveness import _decision
+from tests.cases.harness_effectiveness_test_support import _decision
 
 TIMING = 'system:request-timing:enabled'
 RECORDING = 'system:harness-recording:enabled'

@@ -13,7 +13,7 @@ import pytest
 
 from management_portal.ai_provider_registry import AIProviderRegistry
 from management_portal import model_api_bridge, model_api_wire as wire
-from tests.cases.test_model_api_bridge import endpoint
+from tests.cases.model_api_bridge_test_support import endpoint
 
 
 @pytest.mark.parametrize('streaming', [True, False])

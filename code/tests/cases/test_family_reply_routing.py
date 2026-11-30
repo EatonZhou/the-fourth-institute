@@ -27,9 +27,9 @@ from management_portal.society_service.resident_prompt_domain import (
 )
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from tests.cases.isa_test_support import run
-from tests.cases.test_quote_replies import _register, _say, _stored, _text
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.quote_replies_test_support import _register, _say, _stored, _text
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 @pytest.fixture
@@ -39,6 +39,7 @@ def sent_out(delivery_resident, monkeypatch):
     member = delivery_resident["resident_id"]
     facade = _register("Family 门面")["resident_id"]
     set_role(facade, family_id="fbi_reply00001", actor="sample_admin")
+    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': [member]}, actor='sample_admin').raise_for_error()
     outsider = _register("外部协作者")["resident_id"]
     monkeypatch.setattr(family_facade, "family_member_ids", lambda record: {member})
     monkeypatch.setattr(outward_messages, "speaking_identity",
@@ -52,7 +53,7 @@ def sent_out(delivery_resident, monkeypatch):
 
 
 def _answer(case, text, key, **arguments):
-    return run("DeliverMessage", {"resident_id": case["facade"], "message": _text(text), **arguments},
+    return run("RelayMessage" if 'reply_to_message_id' in arguments else "DeliverMessage", {"resident_id": case["facade"], "message": _text(text), **arguments},
                actor=case["outsider"], key=key)
 
 
@@ -143,7 +144,7 @@ def test_private_delegation_received_through_a_family_relay_can_be_answered(priv
     _say(helper, copy_id, "接口什么时候能冻结？", role="user", author_id=case["facade"])
     monkeypatch.setattr(family_facade, "relay_sources_of", lambda member_id, message_id: (
         [(case["outsider"], case["asked"])] if (member_id, message_id) == (helper, copy_id) else []))
-    result = run("DeliverMessage", {"resident_id": case["facade"], "message": _text("转交后完成。"),
+    result = run("RelayMessage", {"resident_id": case["facade"], "message": _text("转交后完成。"),
                  "reply_to_message_id": copy_id}, actor=helper).raise_for_error()
     assert _stored(case["facade"], result["message_id"])["quote"]["message_id"] == case["record"]
     assert _routed(case, result["message_id"]) == case["member"]
@@ -228,12 +229,13 @@ def test_the_resident_reads_how_to_answer_a_message_the_facade_sent(sent_out):
     arrived = next(item for item in queued if item.get("user_message_id") == asked)
     from management_portal.society_service.resident_execution_domain import _prepare_resident_prompt
     arrived = _prepare_resident_prompt(_find_resident(outsider), arrived)
-    assert f"reply_to_message_id: {asked}" in arrived["actual_sent_prompt"]
-    assert f"Family 门面 {facade}" in arrived["actual_sent_prompt"]
+    assert f"reply_to_message_id={asked}" in arrived["actual_sent_prompt"]
+    assert f"门面 {facade}" in arrived["actual_sent_prompt"]
+    assert 'RelayMessage' in arrived['actual_sent_prompt']
     # Rebuilt later, the facade's record still shows it.
     rebuilt = _build_resident_prompt(_find_resident(outsider), {"actor": facade, "user_message_id": asked,
                                                                  "message": "接口什么时候能冻结？"})
-    assert "<reply-hint>" in rebuilt and f"reply_to_message_id: {asked}" in rebuilt
+    assert "<reply-hint>" in rebuilt and f"reply_to_message_id={asked}" in rebuilt
     # Any other message carries no hint.
     other = _build_resident_prompt(_find_resident(outsider), {"actor": "sample_admin", "user_message_id": "msg_00000000000002c1",
                                                                "message": "你好"})

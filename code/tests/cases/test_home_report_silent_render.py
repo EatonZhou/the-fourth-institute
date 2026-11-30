@@ -15,7 +15,7 @@ import pytest
 
 from management_portal.home_report_persistent_media import PersistentMedia
 from management_portal.home_report_media import REQUIRED_FILES, bundle_files
-from tests.cases.test_home_report_persistence import reports, RID, TARGET, create
+from tests.cases.home_report_persistence_test_support import reports, RID, TARGET, create
 
 
 def test_production_silent_render_commits_and_remains_readable_without_audio(reports,monkeypatch):
@@ -23,7 +23,7 @@ def test_production_silent_render_commits_and_remains_readable_without_audio(rep
     from management_portal.home_report import build_report
     from management_portal.home_report_reasoning import build_reasoning
     from management_portal.media_tools import capabilities
-    from tests.cases.test_home_report_reasoning import report as graph
+    from tests.cases.home_report_reasoning_test_support import report as graph
     tools=capabilities()
     assert tools['available'],tools['missing']
     store,_=reports

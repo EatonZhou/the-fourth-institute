@@ -1,7 +1,12 @@
 """Internal system entries still check the real User or Resident against the permission scheme.
 
 :design: decision_b820faf42218
+
+
+:module: resident.identity
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -25,12 +30,11 @@ def test_system_entry_keeps_user_and_resident_policy_checks(permissions, actor):
     permissions.place(Fact('resident', RID))
     mutation = Mock(return_value={})
     from dataclasses import replace
-    from management_portal.hatg.store import ExecutionStore
     from management_common.portal_database import portal_database
     original = binding()
     owner = replace(original, handlers={**original.handlers, 'ClearContext': mutation},
                     record_scope=lambda inv: ('caller', inv.caller))
-    kernel = InstructionKernel(owner, store=ExecutionStore(portal_database(schema='p1_rpc_boundary')))
+    kernel = InstructionKernel(owner, store=installed_instruction_store(portal_database(schema='p1_rpc_boundary')))
     call = InstructionCall('ClearContext', {'resident_id': RID})
     denied = kernel.execute(call, InstructionContext(caller=actor, entry='system'))
     assert denied.error['code'] == 'instruction.forbidden'

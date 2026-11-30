@@ -11,7 +11,7 @@ LEGACY_RECEIPTS = """
            receipt.value->>'target_id' AS target_id, receipt.value->>'facade_id' AS facade_id,
            receipt.value->>'source_message_id' AS source_message_id, receipt.value->>'trigger' AS trigger
       FROM lineage_shared_state scope
-      CROSS JOIN LATERAL jsonb_each(scope.cells_json::jsonb->'cells') cell
+      CROSS JOIN LATERAL jsonb_each(scope.cells_json->'cells') cell
       CROSS JOIN LATERAL jsonb_each(CASE WHEN left(cell.key,7)='family.'
                                           AND right(cell.key,18)='.dispatch_receipts'
                                           AND jsonb_typeof(cell.value)='object'
@@ -20,7 +20,7 @@ LEGACY_RECEIPTS = """
 
 PROGRAM_RECEIPTS = """
     SELECT DISTINCT run.lineage_id, leaf.input_message_id AS message_id, leaf.node_id AS target_id,
-           facade.resident_id AS facade_id, run.input_json::jsonb#>>'{payload,message_id}' AS source_message_id,
+           facade.resident_id AS facade_id, run.input_json#>>'{payload,message_id}' AS source_message_id,
            CASE holder.role WHEN 'router' THEN 'route' ELSE 'route_review' END AS trigger
       FROM trigger_paths run
       JOIN trigger_path_steps leaf USING(trigger_path_id)
@@ -29,8 +29,8 @@ PROGRAM_RECEIPTS = """
       JOIN family_residents holder ON holder.family_id=f.family_id
           AND holder.resident_id=leaf.node_id AND holder.role IN ('router','steward')
      WHERE run.root_kind='event' AND leaf.kind='resident'
-       AND run.input_json::jsonb->>'type'='resident.message_received'
-       AND run.input_json::jsonb#>>'{payload,resident_id}'=facade.resident_id
+       AND run.input_json->>'type'='resident.message_received'
+       AND run.input_json#>>'{payload,resident_id}'=facade.resident_id
 """
 RECEIPTS = LEGACY_RECEIPTS + " UNION " + PROGRAM_RECEIPTS
 

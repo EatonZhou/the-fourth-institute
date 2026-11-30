@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: workflow.knowledge
+"""
 from types import SimpleNamespace
 from unittest import mock
 
@@ -8,7 +11,7 @@ from knowledge_board_lan import knowledge_backend, knowledge_source, knowledge_v
 from management_portal.http_knowledge import KnowledgeHttp
 from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.resources.providers import knowledge
-from tests.cases.test_knowledge_versioning import KNOWLEDGE_ID, _markdown, _frontmatter
+from tests.cases.knowledge_versioning_test_support import KNOWLEDGE_ID, _markdown, _frontmatter
 
 
 @pytest.fixture

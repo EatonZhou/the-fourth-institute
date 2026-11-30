@@ -8,7 +8,7 @@ from management_portal import conversation_read_state as reads
 from management_portal import conversation_receipt_store as receipts
 from management_portal.society_service import resident_conversation_stream as stream
 from management_portal.society_service import resident_conversation_records
-from tests.cases.test_agent_conversation_index_backend import _register_protocol_resident
+from tests.cases.agent_conversation_index_backend_test_support import _register_protocol_resident
 
 
 RESIDENT = 'resident_777777777777'

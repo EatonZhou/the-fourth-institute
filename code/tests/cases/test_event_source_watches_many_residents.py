@@ -25,7 +25,7 @@ from management_portal.society_service import (
     lineage_program_runtime,
 )
 from tests.cases import society_service_test_support as lineage_test_support
-from tests.cases.test_lineage_generic_primitives import (  # noqa: F401 - primitive_store is a fixture
+from tests.cases.lineage_primitives_test_support import (  # noqa: F401 - primitive_store is a fixture
     ACTOR,
     WORK_A,
     WORK_B,

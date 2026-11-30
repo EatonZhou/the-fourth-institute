@@ -14,9 +14,9 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.errors import LineageConflictError
 from management_portal.society_service.isa import residents
-from tests.cases.test_prompt_injection import _invocation
+from tests.cases.prompt_injection_test_support import _invocation
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
-from tests.cases.test_resident_capability_assembly import Context, Invocation, Request
+from tests.cases.resident_capability_assembly_test_support import Context, Invocation, Request
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_api_unsupported_required_tool_records_mount_failure(configured_mcp_tool
 
 
 def test_formal_switch_handler_and_query_share_actual_binding(monkeypatch, isolated_portal_case):
-    from tests.cases.test_session_restart import _restart_domain
+    from tests.cases.session_restart_test_support import _restart_domain
     from management_portal.society_service import resident_domain, resident_restart_domain
     with isolated_portal_case():
         record, operations, saved = _restart_domain(monkeypatch)

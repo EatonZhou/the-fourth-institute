@@ -1,12 +1,15 @@
 """Stopped notification watches discard process-local cadence, including remote settings changes.
 
 :design: decision_c41e1310c463
+
+
+:module: workbench.notifications
 """
 import pytest
 
 from management_portal.telepus.notifications import Notifications
-from tests.cases.test_telepus_notifications import reminder, enable  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, enable  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, telepus_schema  # noqa: F401
 
 

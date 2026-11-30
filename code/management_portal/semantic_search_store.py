@@ -37,6 +37,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 class SearchStore:
     def __init__(self, surface: str, *, limit: int | None, surfaces: tuple[str, ...] | None = None):
         self.surface, self.limit = surface, limit

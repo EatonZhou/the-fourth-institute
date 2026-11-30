@@ -13,7 +13,7 @@ from management_portal import resident_avatar
 from management_portal.avatar_database import database
 from management_portal.society_service import active_agent_projection
 from management_portal.principal_backpack import PrincipalBackpack
-from tests.cases.test_principal_backpack import Access, Resources, RESIDENT
+from tests.cases.principal_backpack_test_support import Access, Resources, RESIDENT
 
 
 def _allocate(resident_id):

@@ -1,4 +1,7 @@
-"""Recover business submissions by original ISA/path facts, never by resending."""
+"""Recover business submissions by original ISA/path facts, never by resending.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -225,7 +228,7 @@ def test_direct_submission_lost_receipt_reads_requested_input_without_redelivery
     assert len(sent) == len(reads) == 1
 
 
-from tests.cases.test_lineage_generic_primitives import primitive_store  # noqa: F401,E402
+from tests.cases.lineage_primitives_test_support import primitive_store  # noqa: F401,E402
 
 
 @pytest.mark.parametrize("process_exit", [False, True])

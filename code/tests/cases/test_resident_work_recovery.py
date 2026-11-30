@@ -6,6 +6,10 @@
 """
 from __future__ import annotations
 
+from tests.cases.resident_work_recovery_test_support import (
+    _account,
+    _failed,
+)
 from types import SimpleNamespace
 
 import pytest
@@ -22,26 +26,13 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.domain_ports import execution_port
 from management_portal.society_service.resident_mailbox import MailboxConflict
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import instruction, team  # noqa: F401
-from tests.cases.test_resident_mailbox_requeue import _record, _round
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.cases.team_workflow_test_support import instruction, team  # noqa: F401
+from tests.cases.resident_mailbox_requeue_test_support import _record, _round
+from tests.cases.session_restart_test_support import _restart_domain
 from management_portal.society_service import resident_input_queue_domain, resident_record_domain
 
 
-def _failed(team, monkeypatch, error="connection error"):
-    resident_id = team.target["resident_id"]
-    message_id, _ = _round(resident_id, state="failed")
-    repository = resident_conversation_stream.get_repository()
-    repository.set_input_state(resident_id, message_id, "failed", error={"message": error})
-    record = _record(resident_id)
-    record["last_error"] = error
-    resident_execution_work.clear(record)
-    resident_record_domain.save_resident_record(record)
-    resident_input_queue_domain.commit_resident_intake_state(record, "open")
-    monkeypatch.setattr(resident_backend, "session_record", lambda _r: {})
-    monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_args: "allowed")
-    return resident_id, message_id
 
 
 def test_network_recovery_preserves_input_and_does_not_duplicate_it(team, monkeypatch):
@@ -213,12 +204,6 @@ def test_explicit_resident_requeue_does_not_spend_automatic_budget(team, monkeyp
     assert recovery.recovery_entry(_record(resident_id), message_id).get("attempts", 0) == 0
 
 
-def _account(provider, route, remaining, **quota):
-    return {"account_id": provider + "_" + route, "provider": provider, "backend_route_id": route, "kind": "subscription_login", "login_state": "logged_in",
-            "selection_catalog": {"fresh": True, "default_model": "default", "models": ["default"]},
-            "quota_reserve": {"status": "available", "fresh": True, "remaining": remaining,
-                              "used_up": type(remaining) in (int, float) and remaining <= 0,
-                              "windows": [{"window": "seven_day", "remaining_percent": remaining}], **quota}}
 
 
 @pytest.mark.parametrize("role,enabled", [("steward", True), ("member", True), ("steward", False), ("member", False)])

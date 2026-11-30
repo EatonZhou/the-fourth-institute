@@ -3,6 +3,8 @@
 :module: resident.workspace-memory
 :importance: P2
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -11,15 +13,14 @@ from management_common.portal_database import portal_database
 from management_portal import permission_system
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import InstructionKernel
-from management_portal.hatg.store import ExecutionStore
 from management_portal.society_service import isa as lineage_isa
 from management_portal.society_service import resident_catalog, resident_domain, resident_record_domain
 from management_portal.resources import isa as resource_isa
 from management_portal.resources.providers import install_mutation_providers, install_resolvers
 from management_portal.resources.service import ResourceService
 from management_portal.resources.workspace_store import get_workspace_store
-from tests.cases.test_resident_folder_creation_contract import _new_session_payload
-from tests.cases.test_resident_workspace_binding_identity import future_creation_store, resident_creation_store
+from tests.cases.resident_creation_test_support import _new_session_payload
+from tests.cases.resident_workspace_binding_identity_test_support import future_creation_store, resident_creation_store
 
 
 def test_rename_owned_and_bound_workspaces_read_back_through_get_resident(future_creation_store, tmp_path, monkeypatch):
@@ -37,8 +38,8 @@ def test_rename_owned_and_bound_workspaces_read_back_through_get_resident(future
     service = ResourceService(index_provider=index,
                               resolver_loader=install_resolvers, mutation_provider_loader=install_mutation_providers)
     monkeypatch.setattr(resource_isa, "_service", lambda: service)
-    resource = InstructionKernel(resource_isa.binding(), store=ExecutionStore(portal_database(schema="rename_resource")))
-    lineage = InstructionKernel(lineage_isa.binding(), store=ExecutionStore(portal_database(schema="rename_lineage")))
+    resource = InstructionKernel(resource_isa.binding(), store=installed_instruction_store(portal_database(schema="rename_resource")))
+    lineage = InstructionKernel(lineage_isa.binding(), store=installed_instruction_store(portal_database(schema="rename_lineage")))
 
     def call(kernel, name, arguments):
         return kernel.execute(InstructionCall.from_payload({"instruction": name, "arguments": arguments}),

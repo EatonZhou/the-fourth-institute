@@ -101,5 +101,5 @@ def build_kernel() -> InstructionKernel:
 
     return InstructionKernel(
         binding(),
-        store=ExecutionStore(get_lineage_data_store().database, create=False),
+        store=ExecutionStore(get_lineage_data_store().database),
     )

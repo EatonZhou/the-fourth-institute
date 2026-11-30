@@ -34,7 +34,6 @@ _POOL_REGISTRY_LOCK = threading.Lock()
 # Idle advisory-lock sessions kept per database for reuse.
 _IDLE_LOCK_CONNECTIONS = 8
 _POOL_REGISTRY: dict[tuple[int, str, str, int, int, float, bool], _SharedPool] = {}
-_READY_SCHEMAS: set[tuple[int, str, str]] = set()
 
 
 def pool_diagnostics() -> dict:
@@ -337,27 +336,31 @@ class PostgresDatabase:
         )
         connection.commit()
 
-    def _ensure_schema(self) -> None:
+    @contextmanager
+    def install_schema(self) -> Iterator[PostgresConnection]:
+        """Install this schema and its owner's declarations at explicit startup.
+
+        Schema creation and the caller's DDL share one transaction and one
+        database-wide schema lock. Callers supply idempotent current DDL; no
+        process-local readiness flag, migration hook or retry hides failures.
+        Ordinary connections never invoke this installation boundary.
+        """
+        if self._current_connection() is not None:
+            raise RuntimeError("Install schemas before starting domain transactions")
         psycopg, _row_factory, _pool = _postgres_modules()
-        with psycopg.connect(self.dsn, autocommit=True) as connection:
-            try:
-                connection.execute(
-                    psycopg.sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
-                        psycopg.sql.Identifier(self.schema)
-                    )
+        with self.transaction() as connection:
+            # Derive the key from the requested name, not current_schema(),
+            # which is NULL before a fresh schema has been installed.
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("portal:schema:" + self.schema,),
+            )
+            connection.execute(
+                psycopg.sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
+                    psycopg.sql.Identifier(self.schema)
                 )
-            except (
-                psycopg.errors.DuplicateSchema,
-                psycopg.errors.UniqueViolation,
-            ):
-                # Concurrent first-use CREATE SCHEMA statements can race in
-                # PostgreSQL's namespace catalog even with IF NOT EXISTS.
-                exists = connection.execute(
-                    "SELECT 1 FROM pg_namespace WHERE nspname=%s",
-                    (self.schema,),
-                ).fetchone()
-                if exists is None:
-                    raise
+            )
+            yield connection
 
     def _connection_pool(self) -> Any:
         process_id = os.getpid()
@@ -385,10 +388,6 @@ class PostgresDatabase:
                 self._shared_schemas,
             )
             with _POOL_REGISTRY_LOCK:
-                schema_key = (process_id, self.dsn, self.schema)
-                if schema_key not in _READY_SCHEMAS:
-                    self._ensure_schema()
-                    _READY_SCHEMAS.add(schema_key)
                 shared = _POOL_REGISTRY.get(key)
                 if shared is None:
                     _psycopg, row_factory, ConnectionPool = _postgres_modules()

@@ -14,7 +14,7 @@ from management_portal import codex_app_server_threads as threads
 from management_portal.codex_app_server_client import CodexAppServerClient
 from management_portal.codex_app_server_protocol import CodexAppServerError, CodexThreadClosing
 from management_portal.society_service.resident_record_domain import runtime_failure_summary
-from tests.cases.test_codex_app_server_client import FakeAppServer
+from tests.cases.codex_app_server_client_test_support import FakeAppServer
 
 
 def closing(thread_id="same"):

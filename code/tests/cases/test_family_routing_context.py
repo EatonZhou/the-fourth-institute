@@ -13,7 +13,7 @@ from management_portal.society_service import resident_conversation_stream, resi
 from management_portal.society_service.resident_record_domain import find_resident
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.isa_test_support import ACTOR, ok
-from tests.cases.test_family_tasks import charters, configured_family, future_creation_store, lineage  # noqa: F401
+from tests.cases.family_tasks_test_support import charters, configured_family, future_creation_store, lineage  # noqa: F401
 
 
 def request(family):
@@ -39,23 +39,33 @@ def test_route_size_independent_of_roster_and_previous_text(configured_family):
 
 def test_dispatch_does_not_prefetch_summaries_and_keeps_retry_text(configured_family, monkeypatch):
     from management_portal.society_service.resident_context.store import ResidentContextStore
+    from management_portal.society_service import family_definition, resident_intake_domain, resident_protocol
+    from tests.cases.family_tasks_test_support import deliver_resident_message_content
+    from tests.cases.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
+    from tests.cases.family_tasks_test_support import _evaluate_task_effect
     monkeypatch.setattr(ResidentContextStore, "documents", lambda *a: pytest.fail("automatic summary prefetch"))
     _, block = configured_family
     family = block["family"]
     source = request(family)
-    args = {"resident_id": family["facade"], "source_message_id": source["message_id"],
-            "trigger": "route", "message_id": "msg_20000000000000000000000000000001"}
-    ok("DispatchFamilyTask", args)
-    def intent():
-        with get_lineage_data_store().database.read() as connection:
-            row = connection.execute("SELECT intent_json FROM family_task_dispatches WHERE message_id=%s", (args["message_id"],)).fetchone()
-        return json.loads(row["intent_json"]) if isinstance(row["intent_json"], str) else row["intent_json"]
-    original = intent()["text"]
+    repository = resident_conversation_stream.get_repository()
+    repository.set_input_state(family['facade'], source['message_id'], 'queued')
+    repository.commit_user_message(family['facade'], repository.stored_message(family['facade'], source['message_id']))
+    monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
+    monkeypatch.setattr(resident_intake_domain, 'deliver_resident_message_content', deliver_resident_message_content)
+    event = {'id': 'event_2000000000000001', 'payload': {**source, 'relay_depth': 0}}
+    def dispatch():
+        return _evaluate_task_effect(family_definition.FAMILY_ROUTER_SCRIPT, family, event,
+            context_reader=lambda args: ok('GetRelayContext', args, actor=family['facade']),
+            deliver_message=lambda args: ok('DeliverMessage', args, actor=family['facade']))
+    sent = dispatch()
+    repo = resident_conversation_stream.get_repository()
+    accepted = repo.stored_message(family['router'], sent['request_message_id'])
+    original = accepted['content_parts'][0]['text']
     assert "routing" not in original and "previous_round" not in original
     assert all(rid not in original for rid in [*family["members"], family["steward"]])
     monkeypatch.setattr(family_tasks, "render", lambda *a, **k: pytest.fail("replay rerendered"))
-    ok("DispatchFamilyTask", args)
-    assert intent()["text"] == original
+    assert dispatch() == sent
+    assert repo.stored_message(family['router'], sent['request_message_id']) == accepted
 
 
 def test_member_reader_honors_scope_and_is_read_only(configured_family):
@@ -64,10 +74,10 @@ def test_member_reader_honors_scope_and_is_read_only(configured_family):
     args = request(family)
     a, b = family["members"]
     family_chat_preferences.change(family["facade"], ACTOR, b, "mute", True)
-    result = ok("GetFamilyRoutingContext", args, actor=family["router"])
+    result = ok("GetRelayContext", args, actor=family["router"])
     assert [m["resident_id"] for m in result["members"]] == [a, family["steward"]]
     assert "previous_round" not in result and "summary" not in str(result)
-    result = ok("GetFamilyRoutingContext", {**args, "section": "previous_round"})
+    result = ok("GetRelayContext", {**args, "section": "previous_round"})
     assert result["previous_round"] is None
     state = get_lineage_data_store().family_relays.get(body["lineage_id"], family["facade"])
     assert args["message_id"] not in state.get("continuations", {})
@@ -79,7 +89,7 @@ def test_member_reader_honors_scope_and_is_read_only(configured_family):
     family_facade.routing_snapshot(find_resident(family["facade"]),
         resident_conversation_stream.get_repository().message(family["facade"], args["message_id"]))
     family_chat_preferences.change(family["facade"], ACTOR, b, "mute", False)
-    frozen = ok("GetFamilyRoutingContext", args, actor=family["router"])
+    frozen = ok("GetRelayContext", args, actor=family["router"])
     assert [m["resident_id"] for m in frozen["members"]] == [a, family["steward"]]
 
 
@@ -92,7 +102,7 @@ def test_previous_reader_returns_frozen_round_without_scanning_history(configure
         ledger.setdefault("continuations", {})[args["message_id"]] = {"previous_round": prior}
     repository = resident_conversation_stream.get_repository()
     monkeypatch.setattr(repository, "snapshot", lambda *a, **k: pytest.fail("reader rescanned history"))
-    assert ok("GetFamilyRoutingContext", {**args, "section": "previous_round"})["previous_round"] == prior
+    assert ok("GetRelayContext", {**args, "section": "previous_round"})["previous_round"] == prior
     monkeypatch.setattr(resident_access, "visible_resident_records", lambda *a: [])
     with pytest.raises(PermissionError):
         family_routing_context.read(family["facade"], args["message_id"], "unauthorized", section="previous_round")
@@ -108,8 +118,8 @@ def test_read_permission_is_enforced_before_accessing_messages(configured_family
     permissions.place(Fact('lineage', body['lineage_id']), Fact('resident', family['facade']))
     permissions.grant(family['router'], body['lineage_id'], '@viewer')
     permissions.grant(family['router'], family['facade'], '@viewer')
-    assert ok('GetFamilyRoutingContext', args, actor=family['router'])['members']
+    assert ok('GetRelayContext', args, actor=family['router'])['members']
     permissions.deny(family['router'], family['facade'], '@viewer')
     monkeypatch.setattr(resident_conversation_stream.get_repository(), 'message',
                         lambda *a: pytest.fail('unauthorized message read'))
-    assert run('GetFamilyRoutingContext', args, actor=family['router']).status != 'committed'
+    assert run('GetRelayContext', args, actor=family['router']).status != 'committed'

@@ -7,12 +7,14 @@ keeps the current path. All changes join the caller's database transaction.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.database_time import instant, decode_times
 
 
@@ -111,7 +113,7 @@ READ_INDEXES = {
     # paths recovery looks at. Blocked steps wait for an explicit reissue.
     "trigger_path_steps_unblocked_idx": "ON trigger_path_steps(trigger_path_id,step_id) "
                                         "WHERE status IN ('pending','running','waiting') "
-                                        "AND NOT checkpoint_json::jsonb ? 'recovery_blocked'",
+                                        "AND NOT checkpoint_json ? 'recovery_blocked'",
     # The wire that admitted a step.
     "trigger_path_step_edges_target_idx": "ON trigger_path_step_edges(target_step_id)",
     # Runs that finished within residents.all_finished's window, and cancelled
@@ -119,7 +121,7 @@ READ_INDEXES = {
     "trigger_paths_finished_idx": "ON trigger_paths(lineage_id,finished_at) WHERE status<>'active'",
     "trigger_paths_cancelled_idx": "ON trigger_paths(lineage_id) WHERE status='cancelled'",
     # Propagation attempts for one Event payload, which Family recovery looks up.
-    "trigger_paths_payload_idx": "ON trigger_paths USING gin ((input_json::jsonb->'payload') jsonb_path_ops)",
+    "trigger_paths_payload_idx": "ON trigger_paths USING gin ((input_json->'payload') jsonb_path_ops)",
 }
 
 
@@ -153,8 +155,8 @@ def begin(connection: Any, *, lineage_id: str, root_kind: str, occurrence_id: st
         "ON CONFLICT(trigger_path_id) DO NOTHING", values,
     )
     row = _lock(connection, identity)
-    stored = (*(row[name] for name in COLUMNS["trigger_paths"][:8]), json_value(row["input_json"]))
-    expected = (*values[:8], json_value(values[8]))
+    stored = (*(row[name] for name in COLUMNS["trigger_paths"][:8]), located_record(row["input_json"]))
+    expected = (*values[:8], located_record(json.loads(values[8])))
     if stored != expected:
         changed = [name for name, old, new in zip(COLUMNS["trigger_paths"][:9], stored, expected) if old != new]
         # Identify the owning occurrence without logging its potentially private payload.
@@ -270,7 +272,7 @@ def recovery_lineage_ids(connection: Any) -> set[str]:
     # when none is open and only its Executions are left to settle.
     return {row["lineage_id"] for row in connection.execute(
         "SELECT p.lineage_id FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
-        "WHERE s.status IN ('pending','running','waiting') AND NOT s.checkpoint_json::jsonb ? 'recovery_blocked' "
+        "WHERE s.status IN ('pending','running','waiting') AND NOT s.checkpoint_json ? 'recovery_blocked' "
         "AND p.status='active' UNION SELECT p.lineage_id FROM trigger_paths p WHERE p.status='active' "
         "AND NOT EXISTS (SELECT 1 FROM trigger_path_steps s WHERE s.trigger_path_id=p.trigger_path_id "
         "AND s.status IN ('pending','running','waiting'))"
@@ -369,12 +371,12 @@ def read(connection: Any, identity: str) -> dict[str, Any] | None:
     if path is None:
         return None
     result = decode_times(path, ('occurred_at', 'finished_at'))
-    result["input"] = json_value(result.pop("input_json"))
+    result["input"] = located_record(result.pop("input_json"))
     result["steps"] = []
     for row in connection.execute("SELECT * FROM trigger_path_steps WHERE trigger_path_id=%s ORDER BY created_at,step_id", (identity,)).fetchall():
         step = decode_times(row, ('created_at', 'started_at', 'finished_at'))
-        step["checkpoint"] = json_value(step.pop("checkpoint_json"))
-        step["result"] = json_value(step.pop("result_json"))
+        step["checkpoint"] = located_record(step.pop("checkpoint_json"))
+        step["result"] = located_record(step.pop("result_json"))
         result["steps"].append(step)
     result["edges"] = [dict(row) for row in connection.execute("SELECT source_step_id,target_step_id,wire_id FROM trigger_path_step_edges "
                                                               "WHERE trigger_path_id=%s", (identity,)).fetchall()]

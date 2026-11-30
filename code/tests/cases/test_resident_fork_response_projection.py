@@ -9,8 +9,8 @@ import pytest
 
 from management_portal.society_service import lineage_branches, lineage_state
 from tests.cases.isa_test_support import isolated_instruction_store, run  # noqa: F401
-from tests.cases.test_resident_registration_resource_ack import registration  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import _append_conversation_turn
+from tests.cases.resident_registration_resource_ack_test_support import registration  # noqa: F401
+from tests.cases.resident_creation_test_support import _append_conversation_turn
 
 
 def test_isa_fork_and_replay_skip_display_but_keep_identity_ack(registration, monkeypatch):

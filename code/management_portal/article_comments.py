@@ -28,6 +28,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def _text(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 6000:
         raise ValueError('评论须为 1–6000 字符')

@@ -1,4 +1,7 @@
-"""Family resource identity shares the canonical Family lifecycle and roster."""
+"""Family resource identity shares the canonical Family lifecycle and roster.
+
+:module: resource.service
+"""
 import json
 
 import pytest
@@ -7,8 +10,8 @@ from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.resources import get_resource_service
 from management_portal.society_service import lineage_state, resource_client
 from tests.cases.isa_test_support import ok
-from tests.cases.test_family_familize import charters  # noqa: F401
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, lineage, resident, graph  # noqa: F401
+from tests.cases.family_familize_test_support import charters  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 from tests.cases import permission_test_support
 
 REAL_SYNC_LINEAGE = resource_client.sync_lineage

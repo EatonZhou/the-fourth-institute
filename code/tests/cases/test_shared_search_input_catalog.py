@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -6,7 +9,7 @@ import json
 import pytest
 
 from management_portal import semantic_search_store, shared_search_adapter as adapter
-from tests.cases.test_shared_search_adapter import make_surface_jobs
+from tests.cases.shared_search_adapter_test_support import make_surface_jobs
 
 
 JOB = {'surface': 'paper', 'query': '多智能体协作与任务规划'}

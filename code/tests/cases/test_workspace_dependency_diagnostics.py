@@ -1,11 +1,14 @@
-"""An authorized refusal describes missing proof without identifying private work."""
+"""An authorized refusal describes missing proof without identifying private work.
+
+:module: platform.core
+"""
 import json
 
 import pytest
 
 from management_portal.resources.creation import Creation, pending_creation_workspace_dependency
-from tests.cases.test_workspace_redirected_retirement import workspace, resource_workspace, prepare, call
-from tests.cases.test_workspace_resource_rename import WID
+from tests.cases.workspace_redirected_retirement_test_support import workspace, resource_workspace, prepare, call
+from tests.cases.workspace_rename_test_support import WID
 
 
 def test_unknown_diagnostic_is_bounded_and_preserves_private_operations(workspace, tmp_path, monkeypatch):

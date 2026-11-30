@@ -1,10 +1,13 @@
-"""Work arriving before the configuration commit must retain its original route."""
+"""Work arriving before the configuration commit must retain its original route.
+
+:module: platform.core
+"""
 import copy
 from types import SimpleNamespace
 
 import pytest
 
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.session_restart_test_support import _restart_domain
 from management_portal.society_service import (
     resident_domain, resident_backend, resident_execution_work, resident_fork_context,
     resident_restart_domain, resident_deferred_restart,

@@ -10,11 +10,11 @@ from management_portal import home_report_explanations
 from management_portal.home_report_persistent_media import PersistentMedia
 from management_portal.home_explanation_review import ReviewService
 from management_portal.resources.errors import ResourceVersionConflict
-from tests.cases.test_home_report_persistence import reports, RID, renderer, wait_ready
-from tests.cases.test_home_report_quality import auditing, create, RESPONSIBLE
-from tests.cases.test_home_explanation_media import setup, fake_render, done
-from tests.cases.test_report_explanations import explanations
-from tests.cases.test_workspace_resource_rename import workspace
+from tests.cases.home_report_persistence_test_support import reports, RID, renderer, wait_ready
+from tests.cases.home_report_quality_test_support import auditing, create, RESPONSIBLE
+from tests.cases.home_explanation_media_test_support import setup, fake_render, done
+from tests.cases.report_explanations_test_support import explanations
+from tests.cases.workspace_rename_test_support import workspace
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +41,7 @@ def test_preparation_keeps_resident_identity_and_reviewer_role_checks(tmp_path):
 
 def test_retired_template_creation_still_requires_authored_package(reports):
     from management_portal.resources.errors import ResourceOperationError
-    from tests.cases.test_home_report_quality import TARGET, KEY, ORIGIN
+    from tests.cases.home_report_quality_test_support import TARGET, KEY, ORIGIN
     store, _ = reports
     with pytest.raises(ResourceOperationError) as failure:
         store.create(RID, {'target': TARGET, 'origin_key': KEY, 'origin_context': ORIGIN, 'quality': 'low'}, 'alice')

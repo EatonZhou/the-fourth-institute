@@ -25,7 +25,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.coordinator import LineageCoordinator
 from tests.cases import society_service_test_support as lineage_test_support
-from tests.cases.test_lineage_program_runtime_integration import (  # noqa: F401 - fixture
+from tests.cases.lineage_program_runtime_integration_test_support import (  # noqa: F401 - fixture
     ACTOR,
     WORK_A,
     _component,
@@ -40,7 +40,7 @@ def registered_runtime_store(runtime_store: Path, monkeypatch: pytest.MonkeyPatc
     from management_portal.society_service import lineage_catalog
     from management_portal.society_service.lineage_catalog import LineageCatalog
     from management_portal.society_service.state_store import get_lineage_data_store
-    from tests.cases.test_lineage_catalogs import _record
+    from tests.cases.lineage_catalog_test_support import _record
 
     # Cached catalogs can carry instance method patches restored by other cases.
     catalog = LineageCatalog(get_lineage_data_store())

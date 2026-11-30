@@ -1,30 +1,20 @@
-"""Live Conversation controls exclude deleted identities; history remains readable."""
+"""Live Conversation controls exclude deleted identities; history remains readable.
+
+:module: resident.conversation
+"""
+from tests.cases.resident_conversation_deleted_contract_test_support import (
+    active_repository,
+)
 import json
 from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
 
-from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service.resident_conversation_stream import ResidentConversationRepository
-from management_portal.society_service.state_store import LineageDataStore
-from tests.cases.database_test_support import register_owned_workspace
-from tests.cases.test_resident_deleted_workspace_v31_integration import RID, sparse_history
+from tests.cases.deleted_workspace_history_readback_test_support import RID, sparse_history
 
 
-@pytest.fixture
-def active_repository():
-    # This tests the database admission boundary, without ResourceService's
-    # independently owned publication pipeline or filesystem projections.
-    store = LineageDataStore()
-    agents = AgentDataStore()
-    for rid in ("resident_111111111111", "resident_222222222222"):
-        store.database.write(lambda connection, rid=rid: connection.execute(
-            "INSERT INTO residents(resident_id,title,owned_workspace_id) VALUES (%s,%s,%s)",
-            (rid, rid, register_owned_workspace(connection, rid)),
-        ))
-        agents.ensure_agent(rid, actor_ref="fixture")
-    return ResidentConversationRepository(store, agents)
 
 
 def test_unused_resident_event_reader_stays_empty_until_first_event(active_repository):

@@ -3,19 +3,20 @@
 :module: lineage.team
 :importance: P1
 """
+
+from tests.cases.family_familize_test_support import charters  # noqa: F401 - fixture dependencies
+from tests.cases.lineage_lifecycle_test_support import lineage  # noqa: F401 - fixture dependencies
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
+from tests.cases.family_chat_preferences_test_support import (
+    family_chat,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 import pytest
-from management_portal.society_service import family_facade, resident_record_domain
-from tests.cases.isa_test_support import ACTOR, ok
-from tests.cases.test_family_familize import lineage, charters, future_creation_store, resident  # noqa: F401
+from management_portal.society_service import family_facade
+from tests.cases.isa_test_support import ACTOR
 
-@pytest.fixture
-def family_chat(lineage, charters):
-    member = resident(lineage, 'Member')
-    result = ok('Familize', {'lineage_id':lineage, 'resident_ids':[member]})
-    return resident_record_domain.find_resident(result['facade_resident_id']), member
 
 def test_preferences_are_personal_and_controls_are_independent(family_chat):
     from management_portal.society_service import family_chat_preferences as p
@@ -186,67 +187,10 @@ def test_solo_can_switch_and_clear_after_member_leaves(family_chat, monkeypatch)
     assert p.change(f['resident_id'], ACTOR, second, 'solo', False)['solo_member_id'] == ''
 
 
-@pytest.fixture
-def legacy_family_chat(request, monkeypatch, tmp_path):
-    # A failed migration must not leave legacy DDL in the shared test schema.
-    # Truncating rows between cases cannot restore column definitions.
-    import os
-    from uuid import uuid4
-    configure_runtime(database_namespace=os.environ['PORTAL_DATABASE_NAMESPACE'][:24] + '_' + uuid4().hex[:12])
-    from tests.cases.account_registration_test_support import register_site_defaults
-    register_site_defaults(monkeypatch, tmp_path)
-    return request.getfixturevalue("family_chat")
 
 
-@pytest.mark.parametrize("label", ["tfi.lineage-data.v65", "descriptive-only", None])
-def test_explicit_schema_migration_preserves_legacy_routing_and_rolls_back_preview(legacy_family_chat, label):
-    from scripts.migrate_family_chat_controls import migrate
-    from management_portal.society_service import family_chat_preferences as p
-    from management_portal.society_service.state_store import get_lineage_data_store, LineageDataStore
-    f, m = legacy_family_chat
-    p.change(f['resident_id'], ACTOR, m, 'mute', True)
-    p.change(f['resident_id'], ACTOR, m, 'solo', True)
-    request = {'message_id':'msg_migration', 'author_id':ACTOR}
-    before = family_facade.routing_snapshot(f, request)
-    database = get_lineage_data_store().database
-    def legacy(c):
-        c.execute('UPDATE family_chat_preferences SET excluded_member_ids=muted_member_ids')
-        c.execute('ALTER TABLE family_chat_preferences DROP COLUMN muted_member_ids')
-        for table in ('family_chat_preferences', 'family_chat_inputs'):
-            c.execute(f'ALTER TABLE {table} RENAME COLUMN excluded_member_ids TO muted_member_ids')
-        if label is None:
-            c.execute("DELETE FROM lineage_meta WHERE key='schema'")
-        else:
-            c.execute("UPDATE lineage_meta SET value=%s WHERE key='schema'", (label,))
-    database.write(legacy)
-    try:
-        preview = migrate(database)
-        assert preview['changed'] and not preview['committed']
-        with database.read() as c:
-            row = c.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()
-            assert (row[0] if row else None) == label
-        assert migrate(database, apply=True)['changed']
-        database.write(LineageDataStore._initialize)
-        assert p.read(f, ACTOR) == {'muted_member_ids':[m], 'solo_member_id':m}
-        assert family_facade.routing_snapshot(f, request) == before
-        assert not migrate(database, apply=True)['changed']
-    finally:
-        # A failed assertion must not leave other isolated cases with old DDL.
-        migrate(database, apply=True)
 
 
-def test_family_migration_rejects_mixed_structure_before_changing_rows(legacy_family_chat):
-    from scripts.migrate_family_chat_controls import migrate
-    from management_portal.society_service.state_store import get_lineage_data_store
-    database = get_lineage_data_store().database
-    with database.transaction() as c:
-        c.execute('ALTER TABLE family_chat_inputs RENAME COLUMN excluded_member_ids TO muted_member_ids')
-    with pytest.raises(ValueError, match='mixed Family control structure'):
-        migrate(database, apply=True)
-    with database.read() as c:
-        columns = {r[0] for r in c.execute("SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema=current_schema() AND table_name='family_chat_inputs'").fetchall()}
-        assert 'muted_member_ids' in columns and 'excluded_member_ids' not in columns
 
 from tests.cases.permission_test_support import Fact, permissions  # noqa: E402,F401
 

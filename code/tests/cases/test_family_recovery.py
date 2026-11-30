@@ -4,6 +4,13 @@
 :importance: P1
 :design: decision_44cf587c1721
 """
+
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401 - fixture dependencies
+from tests.cases.family_recovery_test_support import (
+    _record,
+    _send,
+)
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -19,20 +26,13 @@ from management_portal.society_service import (
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from management_portal.society_service import lineage_failure_notifications
 from tests.cases.isa_test_support import run
-from tests.cases.test_family_reassign import family, delivery_resident, future_creation_store  # noqa: F401
-from tests.cases.test_resident_mailbox_requeue import _round
+from tests.cases.family_reassign_test_support import family
+from tests.cases.resident_mailbox_requeue_test_support import _round
 from tests.cases.family_test_support import set_role
 
 
-def _send(family, text, quote="", actor="sample_admin"):
-    message = {"content_parts": [{"type": "text", "text": text}]}
-    if quote:
-        message["quote"] = {"message_id": quote}
-    return run("DeliverMessage", {"resident_id": family["facade"], "message": message}, actor=actor).raise_for_error()["message_id"]
 
 
-def _record(family):
-    return _find_resident(family["facade"])
 
 
 def _view(family, message_id):

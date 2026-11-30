@@ -1,11 +1,14 @@
-"""Actual HTTP catalog + shared Chat deletion recovery; real disposable owners."""
+"""Actual HTTP catalog + shared Chat deletion recovery; real disposable owners.
+
+:module: resource.index-search
+"""
 import os
 import json
 import subprocess
 import pytest
 from pathlib import Path
 _REAL_POPEN=subprocess.Popen
-from tests.cases.test_paper_research_deleted import owners,ACTOR,prepare
+from tests.cases.paper_research_deleted_test_support import owners,ACTOR,prepare
 
 # Candidate bytes are collected before the filesystem-isolation fixture starts.
 _CANDIDATE=os.environ.get('PAPER_DELETE_CANDIDATE')
@@ -21,7 +24,7 @@ def test_deleted_current_http_ui_and_late_catalog(owners,monkeypatch,tmp_path,la
     from starlette.testclient import TestClient
     from playwright.sync_api import sync_playwright
     from management_portal import asgi,web_accounts,http_auth,paper_chat_research as research
-    from tests.cases.test_portal_security_repair_wave1 import _configure_portal_session
+    from tests.cases.session_router_trust_boundary_test_support import _configure_portal_session
     _,create=prepare(owners,monkeypatch)
     first=create('First research');second=create('Second research')
     research.select_slot(actor=ACTOR,slot_id=first['slot_id'])
@@ -50,7 +53,7 @@ def test_deleted_current_http_ui_and_late_catalog(owners,monkeypatch,tmp_path,la
     monkeypatch.setattr(subprocess,'Popen',_REAL_POPEN)
     repo=Path(__file__).resolve().parents[2]
     with TestClient(app,base_url='http://localhost') as http,sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True,executable_path=str(sorted((Path.home()/'.cache/ms-playwright').glob('chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell'))[-1]))
+        browser=pw.chromium.launch(headless=True)
         try:
             context=browser.new_context()
             context.add_cookies([{'name':http_auth._SESSION_COOKIE,'value':token,'url':'http://localhost'}])
@@ -114,7 +117,10 @@ def test_deleted_current_http_ui_and_late_catalog(owners,monkeypatch,tmp_path,la
                 page.get_by_role('menuitemradio',name='Second research',exact=True).click()
                 dead,surviving=second,first
             page.wait_for_function('!!window.releaseOld')
-            research.isa_client.call(ACTOR,'DeleteResident',{'lineage_id':dead['lineage_id'],'resident_id':dead['resident_id']},key='delete-ui-current')
+            research.isa_client.call(ACTOR, 'ApplyLineageChanges', {
+                'lineage_id': dead['lineage_id'],
+                'operations': [{'op': 'delete', 'kind': 'resident', 'id': dead['resident_id']}],
+            }, key='delete-ui-current')
             page.evaluate('refresh()')
             if late=='catalog':
                 page.wait_for_function('!researchState.researchSlot && !chat.target()?.resident_id')

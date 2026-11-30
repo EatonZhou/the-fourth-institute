@@ -8,7 +8,6 @@ this store. History is not exposed through an unauthenticated web endpoint.
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import math
-import threading
 
 from management_common.portal_database import portal_database
 from management_common.database_time import instant, iso_time
@@ -77,38 +76,31 @@ def merge_windows(sample, previous, *, now):
 class AccountObservationStore:
     def __init__(self):
         self.database = portal_database(schema='execution_account_observations')
-        self._ready = False
-        self._lock = threading.Lock()
+
+    def install(self):
+        with self.database.install_schema() as c:
+            c.execute('''CREATE TABLE IF NOT EXISTS observations (
+                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                provider TEXT NOT NULL, account_id TEXT NOT NULL,
+                started_at TIMESTAMPTZ NOT NULL, finished_at TIMESTAMPTZ NOT NULL,
+                forced BOOLEAN NOT NULL, sample JSONB NOT NULL
+            )''')
+            c.execute('''CREATE INDEX IF NOT EXISTS observations_account_time
+                ON observations(provider, account_id, finished_at, id)''')
+            c.execute('''CREATE TABLE IF NOT EXISTS read_state (
+                provider TEXT NOT NULL, account_id TEXT NOT NULL,
+                attempted_at DOUBLE PRECISION, success_at DOUBLE PRECISION,
+                sample JSONB NOT NULL DEFAULT '{}',
+                profile_attempted_at DOUBLE PRECISION,
+                profile JSONB NOT NULL DEFAULT '{}',
+                PRIMARY KEY(provider, account_id))''')
+            c.execute('''CREATE TABLE IF NOT EXISTS subscription_observations (
+                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                provider TEXT NOT NULL, account_id TEXT NOT NULL,
+                observed_at TIMESTAMPTZ NOT NULL DEFAULT now(), profile JSONB NOT NULL)''')
 
     @contextmanager
     def connection(self):
-        if not self._ready:
-            with self._lock:
-                if not self._ready:
-                    with self.database.connect() as c:
-                        c.execute("SET LOCAL lock_timeout = '1s'")
-                        c.execute("SET LOCAL statement_timeout = '2s'")
-                        c.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))')
-                        c.execute('''CREATE TABLE IF NOT EXISTS observations (
-                            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                            provider TEXT NOT NULL, account_id TEXT NOT NULL,
-                            started_at TIMESTAMPTZ NOT NULL, finished_at TIMESTAMPTZ NOT NULL,
-                            forced BOOLEAN NOT NULL, sample JSONB NOT NULL
-                        )''')
-                        c.execute('''CREATE INDEX IF NOT EXISTS observations_account_time
-                            ON observations(provider, account_id, finished_at, id)''')
-                        c.execute('''CREATE TABLE IF NOT EXISTS read_state (
-                            provider TEXT NOT NULL, account_id TEXT NOT NULL,
-                            attempted_at DOUBLE PRECISION, success_at DOUBLE PRECISION,
-                            sample JSONB NOT NULL DEFAULT '{}',
-                            profile_attempted_at DOUBLE PRECISION,
-                            profile JSONB NOT NULL DEFAULT '{}',
-                            PRIMARY KEY(provider, account_id))''')
-                        c.execute('''CREATE TABLE IF NOT EXISTS subscription_observations (
-                            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                            provider TEXT NOT NULL, account_id TEXT NOT NULL,
-                            observed_at TIMESTAMPTZ NOT NULL DEFAULT now(), profile JSONB NOT NULL)''')
-                    self._ready = True
         with self.database.connect() as c:
             c.execute("SET LOCAL lock_timeout = '1s'")
             c.execute("SET LOCAL statement_timeout = '2s'")

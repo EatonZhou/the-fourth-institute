@@ -1,6 +1,9 @@
-"""Current Reader and personal-tree composition, using the same source tree."""
+"""Current Reader and personal-tree composition, using the same source tree.
+
+:module: workflow.paper
+"""
 import pytest
-from tests.cases.test_paper_reader_fullscreen import run_host
+from tests.cases.paper_reader_fullscreen_test_support import run_host
 
 
 @pytest.mark.parametrize('browser', ['chromium', 'firefox'])

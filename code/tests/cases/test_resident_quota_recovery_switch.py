@@ -4,37 +4,25 @@
 :importance: P1
 :aspects: functional, behavior
 """
+
+from tests.cases.cross_owner_storage_test_support import owners  # noqa: F401 - fixture dependencies
+from tests.cases.team_workflow_test_support import team  # noqa: F401 - fixture dependencies
+from tests.cases.resident_quota_recovery_switch_test_support import (
+    exhausted,
+)
 from types import SimpleNamespace
 
-import pytest
 
-from management_portal.execution import account_registrations
 from management_portal.society_service import (
     family_quota, resident_record_domain as records, resident_restart_domain as restart,
     resident_work_recovery as recovery,
 )
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import team  # noqa: F401
-from tests.cases.test_resident_mailbox_requeue import _record
-from tests.cases.test_resident_work_recovery import _failed, _account
+from tests.cases.cross_owner_storage_test_support import ACTOR
+from tests.cases.resident_mailbox_requeue_test_support import _record
+from tests.cases.resident_work_recovery_test_support import _account
 
 
-@pytest.fixture
-def exhausted(team, monkeypatch):
-    rid, mid = _failed(team, monkeypatch, "You've hit your weekly limit")
-    record = _record(rid)
-    record.update(backend_route_id="one", execution_settings={
-        **record["execution_settings"], "account_selection": "auto", "auto_switch_on_quota": True})
-    records.save_resident_record(record, commit_configuration=True)
-    accounts = [_account("codex", "one", 0, used_up=True, automatic_paused=True),
-                _account("codex", "two", 80)]
-    order = ["codex:subscription_login"]
-    monkeypatch.setattr(account_registrations, "resolve_role", lambda _: ({"backend_priority": order}, False))
-    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
-    calls = []
-    monkeypatch.setattr(restart, "restart_resident_session", lambda *a, **kw: calls.append(a[2]) or {"status": "accepted"})
-    return SimpleNamespace(rid=rid, mid=mid, accounts=accounts, order=order, calls=calls)
 
 
 def test_explicit_disabled_never_migrates_even_when_legacy_selection_is_auto(exhausted):

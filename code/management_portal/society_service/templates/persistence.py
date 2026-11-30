@@ -37,13 +37,11 @@ CREATE TABLE IF NOT EXISTS templates (
  template_id TEXT PRIMARY KEY, kind TEXT NOT NULL, category TEXT NOT NULL,
  title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', targets JSONB NOT NULL,
  parameters JSONB NOT NULL, body JSONB NOT NULL, builtin_key TEXT, builtin_source TEXT,
+ installed_from_store_id TEXT, installed_store_version INTEGER, installed_store_hash TEXT,
  version INTEGER NOT NULL, created_at TIMESTAMPTZ, created_by TEXT, updated_at TIMESTAMPTZ, updated_by TEXT
 );
 CREATE TABLE IF NOT EXISTS installed_builtins (builtin_key TEXT PRIMARY KEY, installed_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS template_id_redirects (old_id TEXT PRIMARY KEY, template_id TEXT NOT NULL);
-ALTER TABLE templates ADD COLUMN IF NOT EXISTS installed_from_store_id TEXT;
-ALTER TABLE templates ADD COLUMN IF NOT EXISTS installed_store_version INTEGER;
-ALTER TABLE templates ADD COLUMN IF NOT EXISTS installed_store_hash TEXT;
 CREATE TABLE IF NOT EXISTS template_store_items (
  store_id TEXT PRIMARY KEY, source_template_id TEXT NOT NULL UNIQUE, publisher TEXT NOT NULL,
  version INTEGER NOT NULL, release_note TEXT NOT NULL DEFAULT '',

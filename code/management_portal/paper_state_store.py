@@ -78,6 +78,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def _kind(kind):
     if kind not in KINDS:
         raise ValueError(f"unknown Paper record kind: {kind}")

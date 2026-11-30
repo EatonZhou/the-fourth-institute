@@ -1,4 +1,10 @@
-"""Upload consumption is an accepted write, never validation or a read."""
+"""Upload consumption is an accepted write, never validation or a read.
+
+:module: platform.core
+"""
+from tests.cases.retention_consumers_test_support import (
+    artifact,
+)
 from datetime import datetime, timezone
 
 import pytest
@@ -6,7 +12,7 @@ import pytest
 from management_common.directory_retention import RetentionStore
 from management_common.upload_retention import created
 from management_portal.resources import isa
-from tests.cases.test_resident_conversation_deleted_contract import active_repository
+from tests.cases.resident_conversation_deleted_contract_test_support import active_repository
 from tests.cases.resident_execution_test_support import resident_record, input_delivery
 
 
@@ -20,12 +26,6 @@ def upload(tmp_path, monkeypatch):
     return identifier, directory
 
 
-def artifact(path):
-    from management_common.directory_paths import cleanup_location
-    store = RetentionStore()
-    with store.database.read() as connection:
-        return dict(connection.execute(f'SELECT * FROM {store.table} WHERE location=%s',
-                                       (cleanup_location(path),)).fetchone())
 
 
 def test_delete_user_releases_owned_upload_in_identity_transaction(upload):

@@ -1,12 +1,15 @@
-"""Telepus identity binding and automatic Lineage failure recipients."""
-from types import SimpleNamespace
+"""Telepus identity binding and automatic Lineage failure recipients.
+
+:module: workbench.notifications
+"""
+from tests.cases.telepus_binding_and_failure_notifications_test_support import (
+    contacts,
+)
 from unittest.mock import Mock
 
 import pytest
 
-from management_portal import portal_access_control
 from management_common.operation_errors import OperationError
-from management_portal.resources.service import ResourceService
 from management_portal.society_service import lineage_failure_notifications as failures, trigger_paths
 from management_portal.watchboards import telepus
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
@@ -15,22 +18,6 @@ R = 'resident_111111111111'
 P = 'project-a'
 
 
-@pytest.fixture
-def contacts(monkeypatch):
-    users = [dict(username=name, configured=True, status='active') for name in ('alice', 'bob')]
-    access = SimpleNamespace(
-        user=lambda name: next((user for user in users if user['username'].casefold() == name.casefold()),
-                               dict(username=name, configured=False, status='active')),
-        list_users=lambda: users,
-        snapshot=lambda: {'users': {user['username']: user for user in users}},
-        is_active=lambda name: any(user['username'] == name and user['status'] == 'active' for user in users),
-    )
-    monkeypatch.setattr(portal_access_control, 'get_portal_access_store', lambda: access)
-    monkeypatch.setattr(telepus, 'get_portal_access_store', lambda: access)
-    def execute(actor, **arguments):
-        return telepus.act(SimpleNamespace(actor=actor), 'save', arguments)
-    return SimpleNamespace(read=telepus._read_telepus_telegram_user_contacts, execute=execute, users=users,
-                           service=ResourceService())
 
 
 def test_binding_uses_authenticated_user_and_rejects_spoofed_username(contacts):

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .agent_data_chat import CHAT_COUNT_SQL, ChatReads, chat_floor, chat_rows
 from .agent_data_contexts import AgentContexts
@@ -84,7 +84,7 @@ class AgentForks:
                             (stable_segment_id('fork', agent_id),)).fetchone()
             if row is None:
                 raise ValueError('初始化恢复缺少原 Fork 冻结凭据')
-            facts = json_value(row['data_json'])
+            facts = located_record(row['data_json'])
             ids = [str(r['segment_id']) for r in c.execute(
                 'SELECT segment_id FROM sequence_segments WHERE sequence_id=%s ORDER BY ordinal LIMIT %s',
                 (trace_id(c, agent_id), int(facts.get('segment_count') or 0)),).fetchall()]
@@ -114,7 +114,7 @@ class AgentForks:
             ).fetchone()
             if row is None:
                 return {}
-            facts = json_value(row['data_json'])
+            facts = located_record(row['data_json'])
             try:
                 ids = self.frozen_fork_segments(agent_id)
             except ValueError:
@@ -142,7 +142,7 @@ class AgentForks:
         return {'binding': binding, 'active_execution_ids': active,
                 'compaction_segment_id': str(head['segment_id']) if head and execution and execution['status'] == 'completed'
                     and execution['agent_id'] == agent_id and execution['provider_session_ref'] == binding.get('provider_session_ref') else '',
-                'receipt': json_value(receipt['data_json']) if receipt else {}}
+                'receipt': located_record(receipt['data_json']) if receipt else {}}
 
     def promote_initialization_session(self, *, agent_id: str, candidate_agent_id: str,
                                       binding_id: str, prepared_binding_id: str,
@@ -155,7 +155,7 @@ class AgentForks:
             trace_id = locked_trace(c, agent_id, actor_ref)
             replay = c.execute('SELECT data_json FROM agent_operations WHERE operation_id=%s', (operation_id,)).fetchone()
             if replay:
-                return json_value(replay['data_json'])
+                return located_record(replay['data_json'])
             c.execute('SELECT binding_id FROM provider_bindings WHERE binding_id=ANY(%s) ORDER BY binding_id FOR UPDATE',
                       ([binding_id, prepared_binding_id],)).fetchall()
             candidate = self.sessions.provider_binding(prepared_binding_id)
@@ -199,7 +199,7 @@ class AgentForks:
             sequence_id = trace_id(connection, agent_id)
             if receipt is None or not sequence_id:
                 return {}
-            facts = json_value(receipt["data_json"])
+            facts = located_record(receipt["data_json"])
             count = int(facts.get("segment_count") or 0)
             result: dict[str, Any] = {
                 "source_agent_id": str(facts.get("source_agent_id") or ""), "segment_count": count,
@@ -228,7 +228,7 @@ class AgentForks:
             result["message_count"] = int(counted["count"])
             latest = chat_rows(connection, sequence_id, before=boundary + 1, limit=1)
             if latest:
-                message = json_value(latest[-1]["metadata_json"]).get("message") or {}
+                message = located_record(latest[-1]["metadata_json"]).get("message") or {}
                 result["last_message_id"] = str(message.get("message_id") or "")
             # The Chat shows only what follows its last context reset.
             result["context_cleared"] = chat_floor(connection, sequence_id) >= boundary

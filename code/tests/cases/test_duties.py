@@ -4,28 +4,26 @@
 
 :module: platform.core
 """
+from tests.cases.duties_test_support import (
+    apply,
+    duties,
+    edit_duty,
+    preview_parts,
+    prompt_duty,
+    template,
+)
 import pytest
 from psycopg.errors import UndefinedColumn
 
-from management_portal.society_service import function_block_domain, state_store
-from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, graph, lineage, resident  # noqa: F401
+from management_portal.society_service import state_store
+from tests.cases.isa_test_support import ok, run
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, graph, lineage, resident  # noqa: F401
 
 
-def template(builtin_key):
-    return next(item for item in ok("ListTemplates", {})["templates"] if item["builtin_key"] == builtin_key)
 
 
-def apply(lineage_id, builtin_key, resident_id, **parameters):
-    return ok("ApplyTemplate", {
-        "lineage_id": lineage_id, "template_id": template(builtin_key)["template_id"],
-        "target": {"kind": "resident", "resident_ids": [resident_id]}, "parameters": parameters,
-    })["function_block_ids"][0]
 
 
-def duties(lineage_id, holder_id):
-    blocks = [b for b in graph(lineage_id)["function_blocks"] if (b.get("duty") or {}).get("holder_id") == holder_id]
-    return sorted(blocks, key=lambda b: b["duty"]["position"])
 
 
 def stored_duty_ids():
@@ -34,17 +32,8 @@ def stored_duty_ids():
             "SELECT function_block_id FROM function_block_duties").fetchall()}
 
 
-def edit_duty(lineage_id, block_id, **changes):
-    return run("ApplyLineageChanges", {
-        "lineage_id": lineage_id, "operations": [], "function_block_id": block_id, "duty_changes": changes,
-    }, version={lineage_id: graph(lineage_id)["revision"]})
 
 
-def prompt_duty(lineage_id, holder_id, description, prompt, level="session"):
-    return function_block_domain.functionalize(lineage_id, [], ACTOR, title=description, duty={
-        "holder_id": holder_id, "description": description,
-        "memory": {"prompt": prompt, "level": level},
-    })
 
 
 def test_applied_template_is_a_duty_and_removal_leaves_the_rest(lineage):
@@ -90,8 +79,6 @@ def test_order_and_update_duties(lineage):
     assert duties(lineage, worker)[1]["duty"]["description"] == "每轮结束提醒 继续"
 
 
-def preview_parts(resident_id):
-    return {part["id"]: part for part in ok("GetPromptInjectionPreview", {"resident_id": resident_id})["parts"]}
 
 
 def test_prompt_duty_enters_memory_and_leaves_with_removal(lineage):

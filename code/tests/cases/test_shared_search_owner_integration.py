@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 
 import json
@@ -6,9 +9,9 @@ import pytest
 
 from management_portal import resident_handoff, shared_search_adapter, shared_search_invocation
 from management_portal.society_service import service_invocation_domain
-from tests.cases.test_shared_search_adapter import surface_jobs, make_surface_jobs
-from tests.cases.test_paper_search_batches import ACTOR, catalog, prompt_rows
-from tests.cases.test_shared_search_invocation import runtime
+from tests.cases.shared_search_adapter_test_support import surface_jobs, make_surface_jobs
+from tests.cases.paper_search_batches_test_support import ACTOR, catalog, prompt_rows
+from tests.cases.shared_search_invocation_test_support import runtime
 
 
 REAL_RUN = resident_handoff.run_shared_search_turn

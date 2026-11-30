@@ -11,7 +11,7 @@ from management_portal.society_service import (
     resident_record_domain,
 )
 from management_portal.society_service.state_store import LineageDataStore
-from tests.cases.test_lineage_catalogs import _lineage_definition, _record
+from tests.cases.lineage_catalog_test_support import _lineage_definition, _record
 
 
 @pytest.mark.parametrize("fail_save", [False, True])

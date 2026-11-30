@@ -1,6 +1,9 @@
 """Bounded scheduled and triggered monitor batches retain independent read authorization.
 
 :design: decision_481dc4e6292c, decision_b820faf42218
+
+
+:module: execution.scheduled-triggered
 """
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -14,7 +17,7 @@ from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionContext, InstructionError
 from management_portal.society_service import lineage_reads
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_scheduled_triggered_monitor import LINEAGE, BROKEN, Reads, lineage
+from tests.cases.scheduled_triggered_monitor_test_support import LINEAGE, BROKEN, Reads, lineage
 from tests.cases.permission_test_support import permissions  # noqa: F401
 
 

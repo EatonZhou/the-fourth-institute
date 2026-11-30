@@ -8,7 +8,7 @@ from uuid import uuid4
 from management_portal.society_service import resident_protocol
 from tests.cases.isa_test_support import ok
 from tests.cases.reader_ai_execution_support import install_execution_support
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
 
 
 def finish_turn(owners, support):
@@ -34,13 +34,19 @@ def finish_turn(owners, support):
 
 
 def test_resident_turn_commits_provider_reply(owners, monkeypatch, tmp_path):
-    """The actual admitted Resident input reaches one Worker claim and one durable reply."""
+    """The actual admitted Resident input reaches one Worker claim and one durable reply.
+
+    :module: execution.service
+    """
     support = install_execution_support(owners, monkeypatch, tmp_path)
     finish_turn(owners, support)
 
 
 def test_resident_turn_invokes_a_real_builtin_tool(owners, monkeypatch, tmp_path):
-    """The fake Codex boundary requests the tool exposed by actual Harness assembly."""
+    """The fake Codex boundary requests the tool exposed by actual Harness assembly.
+
+    :module: execution.harness
+    """
     support = install_execution_support(owners, monkeypatch, tmp_path)
     original = support.transport.run_turn
     observed = []
@@ -59,7 +65,10 @@ def test_resident_turn_invokes_a_real_builtin_tool(owners, monkeypatch, tmp_path
 
 
 def test_lineage_manual_event_runs_a_real_effect(owners):
-    """The persisted program processes a manual event through its normal Effect owner."""
+    """The persisted program processes a manual event through its normal Effect owner.
+
+    :module: lineage.hatg
+    """
     from management_portal.society_service import trigger_path_observation
 
     source = "event_source_aabbbcccdd01"
@@ -90,7 +99,10 @@ def test_lineage_manual_event_runs_a_real_effect(owners):
 
 
 def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, monkeypatch):
-    """Publish to a real local Git remote and commit the healthy publication to PostgreSQL."""
+    """Publish to a real local Git remote and commit the healthy publication to PostgreSQL.
+
+    :module: operations.deployment
+    """
     from contextlib import ExitStack
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import json
@@ -148,6 +160,7 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
         return CompletedProcess(args, 0, "", "")
     monkeypatch.setattr(tfi_development_runtime, "control",
                         lambda manifest: ServiceControl(platform="linux", runner=run_control))
+    portal_release_events.install()
     sequence = portal_release_events.latest_sequence()
     request = runtime / "publication.json"
     receipt = runtime / "publication-result.json"

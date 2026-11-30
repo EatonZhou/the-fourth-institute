@@ -6,6 +6,7 @@ registry document; this never connects to an installed database.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -181,6 +182,12 @@ def filter_manifest(value, removed):
 def plan(seed, manifest, *, include_examples):
     if include_examples:
         return manifest, None, set()
+    if manifest.get('minimal_seed'):
+        result = deepcopy(manifest)
+        projects = result['minimal_seed']['projects']
+        paths = {'data/projects/' + p['id'] for p in projects if p['optional']}
+        result['minimal_seed']['projects'] = [p for p in projects if not p['optional']]
+        return result, None, paths
     sql_path = seed / manifest['database']['path']
     sql, removed, paths = selection(sql_path.read_text(encoding='utf-8'), manifest)
     result = filter_manifest(manifest, removed)

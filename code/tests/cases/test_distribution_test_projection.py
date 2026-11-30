@@ -10,7 +10,7 @@ import pytest
 
 from management_portal.distribution import resource_dependencies as deps
 from management_portal.distribution.features import resolve_features
-from tests.cases.test_distribution_resource_dependencies import Source, OTHER
+from tests.cases.distribution_resource_dependencies_test_support import Source, OTHER
 
 TEST_APP = 'workbench_fbfebc527201'
 

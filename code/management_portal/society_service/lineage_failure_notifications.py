@@ -18,7 +18,7 @@ ResolveEffectActivation.
 import logging
 
 from management_common.database_time import instant, iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.message_identity import derived_message_identity
 from management_portal import permission_system
 
@@ -221,7 +221,7 @@ def notify_failed_path(identity: str) -> None:
             "WHERE l.step_id=s.step_id AND e.status='failed') AS execution_failed_at "
             "FROM trigger_path_steps s WHERE s.trigger_path_id=%s", (identity,),
         ).fetchall()]
-    if any((json_value(step["result_json"] or "{}").get("disposition") or {}).get("scope") == "trigger_path" for step in steps):
+    if any((located_record(step["result_json"] or {}).get("disposition") or {}).get("scope") == "trigger_path" for step in steps):
         return  # An administrator closed the whole path (ResolveTriggerPath), earlier failures included.
     if path["root_kind"] == "event":
         source = lineage_program_runtime.read_runtime(path["lineage_id"])["event_sources"].get(path["root_node_id"], {})
@@ -232,7 +232,7 @@ def notify_failed_path(identity: str) -> None:
         receipt = inputs.get(step["step_id"], {})
         if step["status"] != "failed" and not step["execution_failed_at"] and receipt.get("state") != "failed":
             continue
-        result = json_value(step["result_json"] or "{}")
+        result = located_record(step["result_json"] or {})
         if result.get("disposition"):
             # An administrator already handled this occurrence. Preserve its
             # terminal evidence without emitting another generic failure alert.

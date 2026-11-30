@@ -1,4 +1,7 @@
-"""Read the retained Paper binding without creating or publishing a role."""
+"""Read the retained Paper binding without creating or publishing a role.
+
+:module: workflow.paper
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +9,7 @@ from management_portal import paper_translation_binding as binding
 from management_portal import paper_tools
 from management_portal.workbench_projections import service
 from management_portal.workbench_projections.store import ProjectionError
-from tests.cases.test_workbench_projections import store, fake_team, APP, LINEAGE, RESIDENT  # noqa: F401
+from tests.cases.workbench_projections_test_support import store, fake_team, APP, LINEAGE, RESIDENT  # noqa: F401
 
 
 @pytest.mark.parametrize('resident_id', [None, RESIDENT])

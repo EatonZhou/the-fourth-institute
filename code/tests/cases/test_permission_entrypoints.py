@@ -1,10 +1,17 @@
+"""
+:module: platform.core
+"""
+from tests.cases.permission_entrypoints_test_support import (
+    APP,
+    R,
+    checkpoint_entries,
+)
 from management_portal.society_service import resident_lineage
 from management_portal.society_service import resident_conversation_projection_domain
 from management_portal.society_service import resident_directory_domain
 from management_portal.society_service import resident_runtime_domain
 from management_portal.society_service import resident_workspace_domain
 import hashlib
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -12,23 +19,14 @@ import pytest
 from management_portal import resources
 from management_portal.resources.service import ResourceService
 from management_portal.workbench_projections import native, service, studio
-from management_portal.workbench_projections.store import ProjectionError, Store
+from management_portal.workbench_projections.store import ProjectionError
+from tests.cases.permission_test_support import installed_permission_store
 
 
-APP = "workbench_111111111111"
-LINEAGE = "lineage_111111111111"
-R = "resident_111111111111"
 D = "article_111111111111"
 
 
-@pytest.fixture
-def checkpoint_entries(tmp_path):
-    store = Store()
-    app = store.create(APP, {
-        "title": "权限测试", "html": "<h1>权限测试</h1>",
-        "bindings": {"main": {"lineage_id": LINEAGE, "residents": {"designer": R}}},
-    }, "alice")
-    yield SimpleNamespace(store=store, app=app)
+
 
 
 @pytest.mark.parametrize("resource_type,identifier", [
@@ -69,3 +67,4 @@ def test_workbench_job_uses_persisted_resource_and_keeps_author(checkpoint_entri
     assert store.resident_job(job["id"], R)["created_by"] == "alice"
     with pytest.raises(PermissionError):
         store.resident_job(job["id"], "resident_222222222222")
+

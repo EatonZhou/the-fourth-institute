@@ -5,10 +5,12 @@ indexes alone. Public dictionaries are read models, not stored documents.
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 from management_common.database_time import instant, iso_time
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 
 FRAGMENT_FIELDS = {
@@ -38,7 +40,7 @@ def encode(value: Any, kind: str) -> Any:
 
 def decode(row: Mapping[str, Any], fields: Mapping[str, str]) -> dict[str, Any]:
     return {
-        field: json_value(row[column(field, kind)]) if kind in {"object", "array"} else iso_time(row[column(field, kind)]) if kind == "instant" else row[column(field, kind)]
+        field: located_record(row[column(field, kind)]) if kind in {"object", "array"} else iso_time(row[column(field, kind)]) if kind == "instant" else row[column(field, kind)]
         for field, kind in fields.items() if row[column(field, kind)] is not None
     }
 
@@ -81,6 +83,18 @@ def upsert_many(connection: Any, table: str, keys: tuple[str, ...], rows: list[M
 
 def typed_values(item: Mapping[str, Any], fields: Mapping[str, str]) -> dict[str, Any]:
     return {column(field, kind): encode(item.get(field), kind) for field, kind in fields.items()}
+
+
+def matches_encoded_row(current, desired):
+    """Compare a native SELECT row to the typed values prepared for an upsert."""
+    for key, expected in desired.items():
+        actual = current[key]
+        if key.endswith('_json') and expected is not None:
+            expected = located_record(json.loads(expected))
+            actual = located_record(actual)
+        if actual != expected:
+            return False
+    return True
 
 
 def validate_fields(item: Mapping[str, Any], allowed: set[str], domain: str) -> None:

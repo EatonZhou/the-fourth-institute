@@ -15,9 +15,9 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.isa import build_kernel
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_isa_audit_g4 import make_lineage, source, event_wire, registered_members
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR
-from tests.cases.test_effect_script import _lineage, _plan, _Host, _Outcome
+from tests.cases.isa_audit_g4_test_support import make_lineage, source, event_wire, registered_members
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR
+from tests.cases.effect_script_test_support import _lineage, _plan, _Host, _Outcome
 
 EFFECT = "effect_aaaaaaaaaaaa"
 

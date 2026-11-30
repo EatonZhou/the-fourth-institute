@@ -1056,6 +1056,8 @@ def main() -> int:
     loaded_modules.track()
     args = parser().parse_args()
     from .service_lifecycle import ServiceLifecycle
+    from .schema import install_execution_schema
+    install_execution_schema()
     accounts = default_execution_accounts()
     scheduler = Scheduler(
         accounts=accounts,

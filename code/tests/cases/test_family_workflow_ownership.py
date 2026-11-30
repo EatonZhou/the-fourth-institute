@@ -1,6 +1,9 @@
 """Family workflow ownership through real ISA handlers and isolated PostgreSQL.
 
 :design: decision_44cf587c1721, decision_5b5653c3eaa5
+
+
+:module: platform.core
 """
 
 import copy
@@ -8,12 +11,14 @@ import copy
 import pytest
 
 from management_portal.society_service import family_familize
+from management_portal.society_service.family_definition import family_elements
+from tests.cases.family_test_support import create_graph_object
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_family_familize import charters  # noqa: F401 - fixture
-from tests.cases.test_family_workflow_bindings import (
+from tests.cases.family_familize_test_support import charters  # noqa: F401 - fixture
+from tests.cases.family_workflow_bindings_test_support import (
     NAME, flow_objects, install, target_of, workflows,  # noqa: F401 - fixture
 )
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - fixtures
+from tests.cases.lineage_lifecycle_test_support import (  # noqa: F401 - fixtures
     future_creation_store, graph, lineage, resident,
 )
 
@@ -26,9 +31,8 @@ def test_collects_watchboard_anchor_without_collecting_unrelated_isolated_event(
     from management_portal.society_service import watchboard_lineage
     member, other = resident(lineage, "Board owner"), resident(lineage, "Other")
     def anchor(rid):
-        return ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-            "client_key": watchboard_lineage.prefix({"resident_id": rid}) + "view",
-            "config": {"event_type": "manual.triggered"}})["component_id"]
+        return create_graph_object(lineage, "component", {"kind": "event_source",
+            "client_key": watchboard_lineage.prefix({"resident_id": rid}) + "view", "config": {"event_type": "manual.triggered"}})
     owned, outside, unrelated = anchor(member), anchor(other), _event(lineage)
     family = _family(lineage, member)
     view = graph(lineage)
@@ -62,13 +66,12 @@ def _assert_owner(view, ids, family=None):
 
 
 def _event(lineage_id, event_type="manual.triggered"):
-    return ok("CreateComponent", {"lineage_id": lineage_id, "kind": "event_source",
-                                  "config": {"event_type": event_type}})["component_id"]
+    return create_graph_object(lineage_id, "component", {"kind": "event_source",
+        "config": {"event_type": event_type}})
 
 
 def _wire(lineage_id, source, target, kind="route"):
-    return ok("CreateWire", {"lineage_id": lineage_id, "kind": kind,
-                             "source": source, "target": target})["wire_id"]
+    return create_graph_object(lineage_id, "wire", {"kind": kind, "source": source, "target": target})
 
 
 def _refused_without_changes(lineage_id, family, **changes):
@@ -147,7 +150,9 @@ def test_ownership_only_update_preserves_generated_route_configuration(lineage, 
     # Existing generated configuration may differ from the normalized roster
     # order. Changing only workflow ownership must not regenerate that route.
     config["invoke_profiles"]["effect"]["arguments"]["members"]["value"] = sorted(members, reverse=True)
-    ok("UpdateWire", {"lineage_id": lineage, "wire_id": route["id"], "changes": {"config": config}})
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "update", "kind": "wire", "id": route["id"], "changes": {"config": config}},
+    ]})
     event = _event(lineage)
     before = graph(lineage)["program"]
     for changes in ({"add_element_ids": [event]}, {"remove_element_ids": [event]}):
@@ -285,12 +290,13 @@ def test_member_reconciliation_keeps_business_ids_and_deletes_only_generated_wat
     before = flow_objects(graph(lineage), state)
     family = _family(lineage, member)
     _update(lineage, family, add_member_ids=[joining], goal="Keep current work")
-    added = _block(graph(lineage), family)
-    added_keys = {e["key"]: e["id"] for e in added["elements"]}
+    added_view = graph(lineage)
+    added = _block(added_view, family)
+    added_keys = {e["key"]: e["id"] for e in family_elements(added_view, added)}
     watched = added_keys["watch_member_done:" + joining]
     _update(lineage, family, remove_member_ids=[joining], route_threshold=75)
     view = graph(lineage)
-    final_keys = {e["key"]: e["id"] for e in _block(view, family)["elements"]}
+    final_keys = {e["key"]: e["id"] for e in family_elements(view, _block(view, family))}
     assert watched not in {w["id"] for w in view["program"]["wires"]}
     assert final_keys["watch_member_done:" + member] == added_keys["watch_member_done:" + member]
     assert final_keys["router"] == added_keys["router"]
@@ -349,7 +355,7 @@ def test_adopted_effect_does_not_acquire_generated_family_identity(lineage, work
     state = bindings.store.get(lineage, member, NAME)
     family = _family(lineage, member)
     view = graph(lineage)
-    generated_router = next(e["id"] for e in _block(view, family)["elements"] if e["key"] == "router")
+    generated_router = next(e["id"] for e in family_elements(view, _block(view, family)) if e["key"] == "router")
     ordinary_effect = state["steps"]["effect"]
     _assert_owner(view, [ordinary_effect], family)
     facade, router = family["facade_resident_id"], family["router_resident_id"]

@@ -1,4 +1,7 @@
-"""Prepared input admission and permission lifetime share the canonical message ID."""
+"""Prepared input admission and permission lifetime share the canonical message ID.
+
+:module: resident.identity
+"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -15,8 +18,8 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.resident_message_contract import MessageIdentityConflict
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import _new_session_payload, future_creation_store  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import _new_session_payload, future_creation_store  # noqa: F401
 
 
 MID = "msg_66de4ea6d0a103cd5ba43bf5dc20d9ab"

@@ -1,7 +1,10 @@
-"""Temporary real owner chain; no provider or external socket access."""
+"""Temporary real owner chain; no provider or external socket access.
+
+:module: resource.index-search
+"""
 from management_portal import paper_chat_research as research, portal_ui_state, personal_ama
 from management_portal.society_service import get_society_service
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR  # noqa: F401
 
 
 def test_private_research_provisioning_real_owners(owners, monkeypatch):

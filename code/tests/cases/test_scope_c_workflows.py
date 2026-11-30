@@ -13,8 +13,8 @@ import pytest
 
 from management_portal import wall_backend as wall, wall_documents as docs
 from management_portal.society_service.errors import SocietyServiceUnavailable
-from tests.cases.test_wall import wall_project  # noqa: F401
-from tests.cases.test_wall_resident_cleanup import allocation  # noqa: F401
+from tests.cases.wall_test_support import wall_project  # noqa: F401
+from tests.cases.wall_resident_cleanup_test_support import allocation  # noqa: F401
 
 
 

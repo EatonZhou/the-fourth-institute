@@ -12,11 +12,12 @@ import pytest
 from management_portal.permission_system.engine.model import Entry
 from management_portal.permission_system.engine.store import Store, ReadOnlyStore
 from management_portal.permission_system.scheme import repository as repo
-from management_portal.permission_system.scheme import d066_migration as migration
 from management_portal.permission_system.scheme.compiler import rules_digest
 from tests.cases.permission_test_support import permissions
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
+from tests.cases.permission_test_support import installed_permission_store
+
 
 
 def document():
@@ -431,7 +432,7 @@ def prepared_admission(delivery_resident, monkeypatch):
     from management_portal.society_service import contracts, server
     from management_portal.society_service.transport import SocietyServiceClient
     from tests.cases.permission_test_support import enable
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
 
     recipient = delivery_resident["resident_id"]
     sender = resident_domain.register_resident(_new_session_payload("Credential issuer"), "sample_admin")
@@ -673,7 +674,7 @@ def _deny_cold_initializers(patch):
                           (RegistryStore, "_ensure"), (IndexStore, "__init__"),
                           (ResourceService, "__init__"), (LineageDataStore, "__init__"),
                           (portal_access_control.PortalAccessStore, "_current"),
-                          (project_registry, "load"), (Store, "ensure"), (Store, "transaction")):
+                          (project_registry, "load"), (Store, "install"), (Store, "transaction")):
         patch.setattr(target, name, forbidden)
 
 
@@ -806,28 +807,6 @@ def snapshot(store):
                               "scheme_migrations", "scheme_migration_history", "state", "user_authorizations")}
 
 
-def legacy(store, *, element="RelayFamilyMessage", temporary=False):
-    rules = document()
-    rules.update(scheme_id="custom", title="original audit title")
-    rules["instructions"].pop("RelayMessage:relay", None)
-    for target in migration.targets(element):
-        if target != element:
-            rules["instructions"].pop(target, None)
-    rules["instructions"][element] = {"a": "@contributor"}
-    with store.transaction() as con:
-        store.execute(con, "INSERT INTO {s}.schemes(scheme_id,document,version,created_by,updated_by) VALUES ('custom',%s::jsonb,3,'alice','alice')", (json.dumps(rules),))
-        store.execute(con, "INSERT INTO {s}.scheme_sources(scheme_id,source_scheme_id,rules,digest) VALUES ('copy','custom',%s::jsonb,%s)", (json.dumps(rules), repo.source_digest(rules)))
-        scope = store.scoped("custom")
-        scope.set_instance(con, rules_digest(rules), rules)
-        scope.place(con, "A", element, ["@actions", "@admin", "@contributor"])
-        scope.add(con, [Entry("allow", "permit", "alice", element, "resident_aaaaaaaaaaaa",
-                             issued_by="bob" if temporary else "", issued_at=time.time() if temporary else None,
-                             expires_at=time.time() + 300 if temporary else None,
-                             message_id="input-1" if temporary else ""),
-                        Entry("deny", "deny", "bob", element, "resident_aaaaaaaaaaaa", disabled=True)])
-        for mid in (repo.ISA_NAME_MIGRATION, repo.THREE_PLAN_MIGRATION):
-            store.execute(con, "INSERT INTO {s}.scheme_migrations(migration_id) VALUES (%s)", (mid,))
-    return rules
 
 
 def test_builtin_classifies_installed_contract_and_no_retired_aliases():
@@ -837,70 +816,17 @@ def test_builtin_classifies_installed_contract_and_no_retired_aliases():
     assert mapped["UpdateDeviceSshCredential"] == {"a": "@admin"}
     assert mapped["CheckDeviceSsh"] == {"a": "@viewer"}
     assert mapped["RelayMessage:reply"] == {"a": "@message"}
-    assert not (migration.REMOVED & {key.split(":")[0] for key in mapped})
     assert "RunResourceAction" not in mapped
 
 
-def test_normal_owner_migrates_rules_basis_sources_entries_and_temporary_once():
-    store = Store()
-    old = legacy(store, temporary=True)
-    before = snapshot(store)
-    owner = repo.Schemes(store)
-    current = owner.get("custom")["rules"]
-    assert current["title"] == old["title"]
-    assert "RelayFamilyMessage" not in current["instructions"]
-    assert current["instructions"]["RelayMessage:relay"] == {"a": "@contributor"}
-    after = snapshot(store)
-    entries = {row["entry_id"]: row for row in after["scheme_entries"]}
-    for original in before["scheme_entries"]:
-        row = entries[original["entry_id"]]
-        assert row == {**original, "a_node": "RelayMessage:relay", "version": original["version"] + 1}
-    assert store.scoped("custom").basis() == current
-    assert store.scoped("custom").instance()["rules_digest"] == rules_digest(current)
-    assert not owner.source("copy")["outdated"]
-    assert after["user_authorizations"] == before["user_authorizations"]
-    repo.Schemes(Store())
-    assert snapshot(store) == after
 
 
-@pytest.mark.parametrize("element,temporary", [("RunResourceAction", False), ("MoveResident", False),
-                                                  ("DeliverMessage:resident_id", True), ("ListMailboxTodos", False)])
-def test_unsafe_permissions_abort_every_table_without_receipt(element, temporary):
-    store = Store()
-    legacy(store, element=element, temporary=temporary)
-    before = snapshot(store)
-    with pytest.raises(repo.SchemeConflict):
-        migration.migrate(store)
-    assert snapshot(store) == before
 
 
-def test_split_lasting_permission_preserves_both_branches_and_disabled_deny():
-    store = Store()
-    legacy(store, element="DeliverMessage:resident_id")
-    migration.migrate(store)
-    rows = snapshot(store)["scheme_entries"]
-    assert len(rows) == 4
-    assert {r["a_node"] for r in rows} == {"DeliverMessage", "RelayMessage:reply"}
-    assert all(r["disabled"] for r in rows if r["effect"] == "deny")
-    assert all(r["r_node"] == "resident_aaaaaaaaaaaa" for r in rows)
 
 
-def test_concurrent_migration_serializes_and_is_idempotent():
-    store = Store()
-    legacy(store)
-    with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(lambda _: migration.migrate(Store()), range(2)))
-    assert sorted(results) == [False, True]
-    assert sum(r["migration_id"] == migration.MIGRATION for r in snapshot(store)["scheme_migrations"]) == 1
 
 
-def test_asymmetric_mailbox_merge_fails_without_rewriting_deny():
-    store = Store()
-    legacy(store, element="SetMailboxItemRead")
-    before = snapshot(store)
-    with pytest.raises(repo.SchemeConflict, match="无法等价合并"):
-        migration.migrate(store)
-    assert snapshot(store) == before
 
 
 def test_three_previews_do_not_initialize_migrate_or_write(monkeypatch):
@@ -917,12 +843,9 @@ def test_three_previews_do_not_initialize_migrate_or_write(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("preview attempted owner write or migration")
     readonly = ReadOnlyStore(store.database)
-    monkeypatch.setattr(Store, "ensure", forbidden)
+    monkeypatch.setattr(Store, "install", forbidden)
     monkeypatch.setattr(Store, "transaction", forbidden)
-    monkeypatch.setattr(repo, "migrate_instruction_names", forbidden)
-    monkeypatch.setattr(repo, "migrate_three_plan_permissions", forbidden)
-    monkeypatch.setattr(migration, "migrate", forbidden)
-    reader = repo.Schemes(readonly, migrate=False)
+    reader = repo.Schemes(readonly)
     context = schemes.Context(reader, True, lambda: [], lambda *_: True)
     assert schemes.manage(context, "GetPermissionSchemeCreatePreview", {"scheme_id": "copy", "source_scheme_id": "custom"}, actor="alice")["valid"]
     changed = copy.deepcopy(rules)
@@ -1110,7 +1033,7 @@ def test_public_preview_authorization_and_execution_are_readonly(permissions, mo
     database = permissions.store.database
     def forbidden(*args, **kwargs):
         raise AssertionError("public preview attempted persistent initialization or mutation")
-    monkeypatch.setattr(Store, "ensure", forbidden)
+    monkeypatch.setattr(Store, "install", forbidden)
     monkeypatch.setattr(Store, "transaction", forbidden)
     declaration = next(d for d in DECLARATIONS if d.name == "GetPermissionSchemeActivationPreview")
     api.authorize_instruction(declaration, {"scheme_id": "default"}, SimpleNamespace(caller="alice"))
@@ -1154,10 +1077,8 @@ def test_lineage_preview_keeps_every_operation_readonly(permissions, monkeypatch
     before = snapshot(permissions.store)
     def forbidden(*args, **kwargs):
         raise AssertionError("preview authorization initialized or mutated the permission owner")
-    monkeypatch.setattr(Store, "ensure", forbidden)
+    monkeypatch.setattr(Store, "install", forbidden)
     monkeypatch.setattr(Store, "transaction", forbidden)
-    monkeypatch.setattr(repo, "migrate_instruction_names", forbidden)
-    monkeypatch.setattr(migration, "migrate", forbidden)
     declaration = permission_catalog()["GetLineageChangesPreview"]
     assert api.allows("alice", declaration.name, payload)
     assert not api.allows("bob", declaration.name, payload)
@@ -1168,28 +1089,8 @@ def test_lineage_preview_keeps_every_operation_readonly(permissions, monkeypatch
     assert snapshot(ReadOnlyStore(database)) == before
 
 
-@pytest.mark.parametrize("element", ["UpdateUser", "UpdateExecutionSettings", "RunResourceAction"])
-def test_custom_reclassification_requires_owner_resolution(element):
-    old = document()
-    for target in migration.targets(element):
-        old["instructions"].pop(target, None)
-    old["instructions"][element] = {"a": "@custom_stricter"}
-    with pytest.raises(repo.SchemeConflict, match="owner"):
-        migration.rules(old)
 
 
-@pytest.mark.parametrize("mode", ["classification", "missing_classification", "entry"])
-def test_duty_merge_requires_equivalent_classification_and_entries(mode):
-    old = document()
-    old["instructions"].pop("ApplyLineageChanges:update_duty", None)
-    old["instructions"].pop("GetLineageChangesPreview:update_duty", None)
-    old["instructions"]["CreateDuty"] = {"a": "@contributor"}
-    if mode != "missing_classification":
-        old["instructions"]["UpdateDuty"] = {"a": "@admin" if mode == "classification" else "@contributor"}
-    if mode == "entry":
-        old["entries"].append({"effect": "deny", "p": "alice", "a": "CreateDuty", "r": "lineage_aaaaaaaaaaaa"})
-    with pytest.raises(repo.SchemeConflict):
-        migration.rules(old)
 
 
 def test_instruction_check_rejects_forged_owner_requirements(permissions):
@@ -1233,3 +1134,4 @@ def test_instruction_check_uses_owner_port_without_replacing_reader(permissions)
     assert api.manage("CheckInstructionPermission", batch, actor="reader", derive_arguments=derive)["allowed"]
     permissions.deny("subject", lineage, a="ApplyLineageChanges:create_component")
     assert not api.manage("CheckInstructionPermission", arguments, actor="reader", derive_arguments=derive)["allowed"]
+

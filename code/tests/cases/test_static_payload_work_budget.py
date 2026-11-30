@@ -13,7 +13,7 @@ import threading
 import pytest
 
 from management_portal import http_static_files as static
-from tests.cases.test_portal_response_delivery import _ResponseHarness
+from tests.cases.portal_response_delivery_test_support import _ResponseHarness
 
 
 @pytest.fixture

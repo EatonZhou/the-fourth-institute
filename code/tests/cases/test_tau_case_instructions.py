@@ -1,4 +1,7 @@
-"""Run-local caller constraints are fixed per selected case, never in the catalog."""
+"""Run-local caller constraints are fixed per selected case, never in the catalog.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +9,7 @@ import pytest
 from management_portal.test_framework import planner, tau
 from management_portal.test_framework.models import TestCase as Case, Implementation, CatalogError
 from management_portal.test_framework.registry import RunnerRegistry
-from tests.cases.test_test_framework import _verified_dev_target
+from tests.cases.support_test_framework_test_support import _verified_dev_target
 
 
 def make_planner(monkeypatch, runner='tau'):

@@ -53,7 +53,7 @@ class PARPermissions:
         if read_only:
             from .engine.store import ReadOnlyStore
             self.store = ReadOnlyStore(self.store.database, scheme_id=self.store.scheme_id)
-        self.schemes = Schemes(self.store, migrate=not read_only)
+        self.schemes = Schemes(self.store)
         self._read_only = read_only
         self._lock = threading.Lock()
         self._loaded: tuple[tuple[str, int], CompiledScheme, Engine, Instance] | None = None

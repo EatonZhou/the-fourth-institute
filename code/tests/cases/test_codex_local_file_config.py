@@ -13,7 +13,7 @@ from management_portal.execution.harness import ContextWindowObservation
 from management_portal.execution.input_variants import select_input_variant
 from management_portal.execution.local_file_read import assess_local_file_read
 from management_portal.execution.native_options import CodexOptions
-from tests.cases.test_local_file_read import invocation
+from tests.cases.local_file_read_test_support import invocation
 
 
 IDENTITY = {"PORTAL_RESIDENT_ID": "resident_012345abcdef",

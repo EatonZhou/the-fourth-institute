@@ -2,7 +2,6 @@ import os
 import secrets
 import shutil
 import tempfile
-import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -98,7 +97,7 @@ for environment_key in ("PORTAL_EXECUTION_CONTEXT_FILE", "PORTAL_AUTHORIZATION_C
 # Directories left by sessions that were killed are removed first.
 mark_owner(_PYTEST_DATABASE_ROOT)
 sweep_abandoned_roots(Path(tempfile.gettempdir()))
-from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration, configuration, using_configuration
+from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration, using_configuration
 
 _TEST_CONFIGURATION = RuntimeConfiguration(
     database_url=_PYTEST_DATABASE_URL,
@@ -113,127 +112,12 @@ bind_configuration(_TEST_CONFIGURATION)
 from management_portal.society_service.application import (
     configure_default_domain_ports,
 )
-from management_portal.execution.agent_data_store import (
-    reset_agent_data_store_for_tests,
-)
-from management_portal.society_service.state_store import (
-    reset_lineage_data_store_for_tests,
-)
-from management_portal.society_service.resident_conversation_stream import (
-    reset_repositories_for_tests,
+from tests.runtime_owner_support import (
+    drop_test_database_schemas, install_test_owner_storage, reset_port_overrides_for_tests, reset_test_database,
 )
 
 
 configure_default_domain_ports()
-
-
-def _reset_process_stores() -> None:
-    from management_portal import resource_index_backend
-    from management_portal.notifications import close_notifications
-
-    close_notifications()
-
-    with resource_index_backend._SERVICE_LOCK:
-        resource_index = resource_index_backend._SERVICE
-        resource_index_backend._SERVICE = None
-    if resource_index is not None:
-        resource_index.adapter_layer.stop()
-    reset_agent_data_store_for_tests()
-    reset_lineage_data_store_for_tests()
-    from management_portal.resources.registry_store import reset_registry_store_for_tests
-
-    reset_registry_store_for_tests()
-    reset_repositories_for_tests()
-    from management_portal.execution.harness_evolution import PolicyCellCache
-
-    PolicyCellCache.reset_for_tests()
-    # The permission system caches each principal's entries by revision; a
-    # truncated instance starts its revisions again, so the cache goes too.
-    from management_portal import permission_system
-
-    permission_system.forget_implementation()
-    permission_system._MODE = None
-    from management_common.postgres_database import close_all_database_pools
-
-    close_all_database_pools()
-
-
-def _truncate_test_schemas() -> None:
-    """Reset test data without changing the production database route."""
-
-    _reset_process_stores()
-    import psycopg
-    from psycopg import sql
-    from management_portal.society_service.workspace_dependencies import _MOVE_EPOCH
-
-    prefix = f"{_PYTEST_DATABASE_NAMESPACE}_"
-    contract_tables = {
-        "agent_store_meta",
-        "execution_store_meta",
-        "lineage_meta",
-        "projection_meta",
-        "resource_index_meta",
-        "registry_meta",
-        "state_schema",
-    }
-    for attempt in range(5):
-        try:
-            # A case may remove/change the route while checking configuration.
-            # Cleanup always targets the isolated server selected at startup.
-            with psycopg.connect(_PYTEST_DATABASE_URL, autocommit=True) as connection:
-                all_tables = list(connection.execute(
-                    "SELECT schemaname, tablename FROM pg_tables "
-                    "WHERE schemaname LIKE %s ORDER BY schemaname, tablename",
-                    (f"{prefix}%",),
-                ))
-                tables = [row for row in all_tables if str(row[1]) not in contract_tables]
-                # Keep installation metadata, including the Workspace move
-                # fence epoch. A Lineage timer lease belongs to just one case.
-                for schema, table in all_tables:
-                    if str(table) == "lineage_meta":
-                        connection.execute(
-                            sql.SQL("DELETE FROM {} WHERE NOT (key = ANY(%s))").format(
-                                sql.Identifier(str(schema), str(table))
-                            ),
-                            (["schema", "user_pending_requests", _MOVE_EPOCH],),
-                        )
-                if tables:
-                    relation_list = sql.SQL(", ").join(
-                        sql.Identifier(str(schema), str(table))
-                        for schema, table in tables
-                    )
-                    connection.execute(
-                        sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(
-                            relation_list
-                        )
-                    )
-            break
-        except psycopg.errors.DeadlockDetected:
-            if attempt == 4:
-                raise
-            time.sleep(0.05 * (attempt + 1))
-    _reset_process_stores()
-
-
-# The Lineage domain ports forward every attribute they do not hold to their
-# bound implementation.  monkeypatch.setattr on a port restores the original
-# by writing it onto the port, which then never forwards that name again: after
-# test_session_restart patched execution_port.health and friends, later tests
-# that patched execution_client were bypassed and failed only in that order.
-_DOMAIN_PORT_FIELDS = frozenset({"_name", "_implementation", "_lock", "_bound", "_handler"})
-
-
-def _unpin_domain_ports() -> None:
-    from management_portal.society_service import domain_ports
-
-    for value in list(vars(domain_ports).values()):
-        if isinstance(value, type) or type(value).__module__ != domain_ports.__name__:
-            continue
-        for port in (value, vars(value).get("_bound")):
-            if port is None:
-                continue
-            for name in [name for name in vars(port) if name not in _DOMAIN_PORT_FIELDS]:
-                del vars(port)[name]
 
 
 _CODEX_RUNTIME_CATALOG = Path(__file__).parent / "cases" / "fixtures" / "codex_runtime_catalog.json"
@@ -307,12 +191,12 @@ def monkeypatch():
     finalizer can otherwise delete a patched attribute before undo restores
     (or deletes) it. All fixtures using monkeypatch share this same lifetime.
     """
-    _unpin_domain_ports()
+    reset_port_overrides_for_tests()
     try:
         with pytest.MonkeyPatch.context() as patch:
             yield patch
     finally:
-        _unpin_domain_ports()
+        reset_port_overrides_for_tests()
 
 
 def _register_test_site(request, monkeypatch, root):
@@ -329,21 +213,31 @@ def _register_test_site(request, monkeypatch, root):
     )
 
 
+def _prepare_test_site(request, monkeypatch, root):
+    site = _register_test_site(request, monkeypatch, root)
+    # The reset removes built-in Tool records along with the case data.
+    # Registry contract cases deliberately exercise the empty registry.
+    if request.path.stem not in {"test_portal_builtin_tools", "test_tool_resource"}:
+        _install_test_portal_tools()
+    return site
+
+
+@pytest.fixture(scope="session")
+def installed_test_owner_storage():
+    with using_configuration(_TEST_CONFIGURATION):
+        install_test_owner_storage()
+
+
 @pytest.fixture(autouse=True)
-def isolate_portal_databases(request, monkeypatch, tmp_path, process_configuration_scope):
+def isolate_portal_databases(request, monkeypatch, tmp_path, process_configuration_scope,
+                             installed_test_owner_storage):
     from management_common import host_instances
     monkeypatch.setattr(host_instances, "user_home", lambda: tmp_path / "host-home")
-    _truncate_test_schemas()
+    reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
     try:
-        site = _register_test_site(request, monkeypatch, tmp_path)
-        # Normal installed sites register code-owned Tools in ResourceService
-        # startup. A database reset removes those records along with case data.
-        # Tool registry contract tests exercise the empty registry themselves.
-        if request.path.stem not in {"test_portal_builtin_tools", "test_tool_resource"}:
-            _install_test_portal_tools()
-        yield site
+        yield _prepare_test_site(request, monkeypatch, tmp_path)
     finally:
-        _truncate_test_schemas()
+        reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
 
 
 @pytest.fixture(autouse=True)
@@ -417,23 +311,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """Release process-scoped stores before removing their temporary root."""
 
     del session, exitstatus
-    _reset_process_stores()
-    import psycopg
-    from psycopg import sql
-
-    with psycopg.connect(_PYTEST_DATABASE_URL, autocommit=True) as connection:
-        schemas = [
-            str(row[0])
-            for row in connection.execute(
-                "SELECT nspname FROM pg_namespace WHERE nspname LIKE %s",
-                (f"{_PYTEST_DATABASE_NAMESPACE}_%",),
-            )
-            if str(row[0]).startswith(f"{_PYTEST_DATABASE_NAMESPACE}_")
-        ]
-        for schema in schemas:
-            connection.execute(
-                sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema))
-            )
+    drop_test_database_schemas(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
     _PYTEST_DATABASE_TEMP_DIR.cleanup()
 
 
@@ -447,13 +325,13 @@ def isolated_portal_case(tmp_path: Path, request, isolate_portal_databases):
         case_index += 1
         case_path = tmp_path / f"c{case_index}"
         case_path.mkdir()
-        _truncate_test_schemas()
+        reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
         try:
             with pytest.MonkeyPatch.context() as site_patch:
-                _register_test_site(request, site_patch, case_path)
+                _prepare_test_site(request, site_patch, case_path)
                 yield case_path
         finally:
-            _truncate_test_schemas()
+            reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
 
     return isolate
 

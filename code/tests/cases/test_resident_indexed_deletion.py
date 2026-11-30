@@ -14,10 +14,10 @@ from management_common.directory_cleanup_store import get_directory_cleanup_stor
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import resident_catalog, resident_record_domain
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     future_creation_store, resident_domain, _new_session_payload, _delete_member,
 )
-from tests.cases.test_hatg_move_resident import teams
+from tests.cases.hatg_move_resident_test_support import teams
 
 
 def _resident(title):
@@ -131,7 +131,7 @@ def test_unchanged_identity_save_does_not_refresh_directory_dependencies(
 
 
 def test_move_then_delete_uses_new_canonical_directory_plan(teams):
-    from tests.cases.test_hatg_move_resident import execute, request
+    from tests.cases.hatg_move_resident_test_support import execute, request
     from management_portal.society_service import resident_lifecycle_steps_domain
     source, target, member = teams
     rid = member['resident_id']

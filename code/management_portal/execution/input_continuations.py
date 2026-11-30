@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.portal_database import _database_schema
 
 
@@ -37,7 +37,7 @@ def _receipt(connection: Any, source: Mapping[str, Any]) -> dict[str, str]:
     ).fetchone()
     if row is None:
         return {}
-    receipt = json_value(row["data_json"]).get("receipt") or {}
+    receipt = located_record(row["data_json"]).get("receipt") or {}
     if (row["kind"] != "execution_handoff" or row["agent_id"] != source["agent_id"]
             or source["status"] != "cancelled" or source["started_at"] is not None
             or receipt.get("execution_id") != source["execution_id"]

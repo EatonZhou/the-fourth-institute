@@ -106,7 +106,7 @@ def test_second_request_of_a_recovered_turn_records_new_messages() -> None:
             event=event,
         )
         from management_portal.execution.agent_data_store import stable_segment_id
-        from tests.cases.test_agent_data_projection import _deliver_captured_message
+        from tests.cases.agent_data_projection_test_support import _deliver_captured_message
         item = event.get("params", {}).get("item", {})
         if item.get("type") == "agentMessage":
             _deliver_captured_message(store, agent_id, stable_segment_id(

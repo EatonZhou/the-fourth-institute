@@ -1,6 +1,6 @@
 """开发工作台的 Node 模型契约和 Chromium 交互场景。
 
-:module: web.projections
+:module: workbench.panels
 """
 import os
 from pathlib import Path

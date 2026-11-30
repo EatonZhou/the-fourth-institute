@@ -10,11 +10,10 @@ from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 from management_common.database_time import decode_times
-from management_common.json_columns import json_value
 
 from . import blackboard_storage, edge_storage
 from .lineage_definition_contract import EDGE_FAMILIES, PROGRAM_SCHEMA
-from .definition_collections import column, declarations, decode, typed_values, upsert_many, validate_fields
+from .definition_collections import column, declarations, decode, matches_encoded_row, typed_values, upsert_many, validate_fields
 
 
 NODE_TYPES = ("resident", "event_source", "effect", "seed", "loop", "filter", "selector", "reducer", "function_block")
@@ -51,8 +50,8 @@ def observation_lineage_ids(connection: Any, event_types: set[str]) -> set[str]:
         SELECT n.lineage_id FROM lineage_nodes n JOIN lineage_components c USING(node_id)
         LEFT JOIN event_source_progress p ON p.lineage_id=n.lineage_id AND p.source_id=n.node_id
         WHERE n.node_type='event_source' AND n.deleted_at IS NULL
-            AND c.config_json::jsonb->>'event_type'=ANY(%s)
-            AND COALESCE(p.checkpoint_json::jsonb->>'paused','false')<>'true'
+            AND c.config_json->>'event_type'=ANY(%s)
+            AND COALESCE(p.checkpoint_json->>'paused','false')<>'true'
     """, (sorted(event_types),)).fetchall()}
 
 
@@ -206,10 +205,8 @@ def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
         columns = tuple(edge_rows[0])
         old_edges = {row['edge_id']: row for row in connection.execute(
             f"SELECT {', '.join(columns)} FROM lineage_edges WHERE edge_id=ANY(%s)", (list(edge_ids),)).fetchall()}
-        def values(row):
-            return tuple(json_value(row[key]) if key.endswith('_json') else row[key] for key in columns)
         edge_rows = [row for row in edge_rows if row['edge_id'] not in old_edges
-                     or values(row) != values(old_edges[row['edge_id']])]
+                     or not matches_encoded_row(old_edges[row['edge_id']], row)]
     upsert_many(connection, "lineage_edges", ("edge_id",), edge_rows)
     edge_storage.put_many(connection, all_edges)
     current_observations = {row['edge_id']: row['target_edge_id'] for row in connection.execute(

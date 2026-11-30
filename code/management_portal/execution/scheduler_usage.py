@@ -264,8 +264,8 @@ class TokenUsage:
         """The runtime directory the latest kept request of these bindings named ('' when none)."""
         with self.changes.connect() as connection:
             row = connection.execute(
-                "SELECT request_json::jsonb #>> '{runtime_options,runtime_root}' AS runtime_root FROM executions "
-                "WHERE request_json::jsonb #>> '{session,binding_id}' = ANY(%s) ORDER BY created_at DESC LIMIT 1",
+                "SELECT request_json #>> '{runtime_options,runtime_root}' AS runtime_root FROM executions "
+                "WHERE request_json #>> '{session,binding_id}' = ANY(%s) ORDER BY created_at DESC LIMIT 1",
                 (list(binding_ids),),
             ).fetchone()
         return str(row["runtime_root"] or "") if row else ""
@@ -276,7 +276,7 @@ class TokenUsage:
             row = connection.execute(
                 "SELECT MIN(created_at) AS created_at FROM executions "
                 f"WHERE status NOT IN {TERMINAL_STATUS_SQL} "
-                "AND request_json::jsonb #>> '{metadata,resident_id}' = %s",
+                "AND request_json #>> '{metadata,resident_id}' = %s",
                 (resident_id,),
             ).fetchone()
         return (iso_time(row["created_at"]) or "") if row else ""

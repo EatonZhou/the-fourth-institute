@@ -1,5 +1,11 @@
-from dataclasses import dataclass, field
+"""
+:module: operations.runtime
+"""
 
+from tests.cases.runtime_capability_contract_test_support import (
+    _Invocation,
+    _Request,
+)
 import pytest
 
 from management_portal.execution.accounts import ExecutionAccount, ExecutionAccounts
@@ -8,22 +14,10 @@ from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 from management_portal.society_service.resident_execution_provider import capability_projection
 
 
-@dataclass(frozen=True)
-class _Request:
-    runtime_options: dict
 
 
-@dataclass(frozen=True)
-class _Session:
-    # BackendInvocation always carries its RuntimeSession; Kimi reads the
-    # session's route to validate the model against that route's catalog.
-    backend_route_id: str = ""
 
 
-@dataclass(frozen=True)
-class _Invocation:
-    request: _Request
-    session: _Session = field(default_factory=_Session)
 
 
 class _ClaudeAccount:

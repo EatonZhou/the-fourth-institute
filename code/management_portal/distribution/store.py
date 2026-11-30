@@ -61,6 +61,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 class ReleaseStore:
     def save_config(self, *, name, snapshot, actor, config_id=None, provenance=None, request_key=None):
         if not isinstance(name, str) or not name.strip() or len(name) > 120:

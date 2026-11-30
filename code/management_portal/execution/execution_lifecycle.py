@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.portal_database import _database_schema
 from management_common.postgres_database import PostgresConnection
 
@@ -43,7 +43,7 @@ def check_new_submission(connection: Any, execution_id: str, identity: Submissio
     submission = connection.execute(f"SELECT data_json FROM {prefix}agent_operations WHERE operation_id=%s",
                                     ("execution_submission:" + execution_id,)).fetchone()
     if submission is not None:
-        if not identity.matches(json_value(submission["data_json"])["request_digest"]):
+        if not identity.matches(located_record(submission["data_json"])["request_digest"]):
             raise ValueError("execution id already exists with a different request")
         raise ValueError("Execution was already submitted; scheduler receipt expired; read execution.record")
     if existing is not None and existing["status"] != "preparing":
@@ -77,7 +77,7 @@ def unstarted_handoff(connection: Any, execution_id: str, *, actor: str) -> dict
         return {}
     if row['actor_ref'] != actor:
         raise PermissionError("execution belongs to another actor")
-    return json_value(row['data_json'])['receipt']
+    return located_record(row['data_json'])['receipt']
 
 
 def retarget_preparation(connection: Any, *, execution_id: str, replacement_execution_id: str,
@@ -133,7 +133,7 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
     ).fetchone()
     if row is None:
         raise KeyError(execution_id)
-    request = json_value(row["request_json"])
+    request = located_record(row["request_json"])
     identity = (str(request["agent_id"]), str(request["actor"]), str(request["provider"]))
     connection.execute(
         f"INSERT INTO {table}(execution_id,agent_id,actor_ref,provider,provider_turn_id,created_at,"
@@ -164,9 +164,9 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         if current["status"] != event_type:
             raise ValueError("Scheduler cannot replace a terminal Execution outcome")
         return
-    result = json_value(row["result_json"] or "{}")
+    result = located_record(row["result_json"] or {})
     store = get_agent_data_store()
     with _agent_transaction(connection) as agent_connection:
         store.finish_execution_in(agent_connection, execution_id, status=event_type,
                                   finished_at=result.get("finished_at") or at,
-                                  usage=result.get("usage") or json_value(current["usage_json"] or "{}"))
+                                  usage=result.get("usage") or located_record(current["usage_json"] or {}))

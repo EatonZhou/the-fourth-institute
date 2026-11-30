@@ -1,4 +1,7 @@
-"""Real PostgreSQL regressions for the definition/layout lock inversion."""
+"""Real PostgreSQL regressions for the definition/layout lock inversion.
+
+:module: lineage.service
+"""
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 import time
@@ -6,7 +9,7 @@ import time
 import pytest
 
 from tests.cases.society_service_test_support import install_resource_boundary
-from tests.cases.test_lineage_object_state import LINEAGE_ID, _store
+from tests.cases.lineage_object_state_test_support import LINEAGE_ID, _store
 from tests.cases.instance_test_support import lineage_folders
 
 

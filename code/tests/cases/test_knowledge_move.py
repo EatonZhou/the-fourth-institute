@@ -3,6 +3,11 @@
 :module: workflow.knowledge
 :design: decision_3ece26686464
 """
+from tests.cases.knowledge_move_test_support import (
+    ACTOR,
+    invoke,
+    relocation,
+)
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -13,41 +18,14 @@ from knowledge_board_lan.knowledge_source import _yaml_front_matter
 from management_portal.resources import knowledge_move as move
 from management_portal.resources.directory_registrations import register_owned
 from management_portal.resources.registry_store import get_registry_store
-from tests.cases.test_knowledge_versioning import _markdown, KNOWLEDGE_ID
+from tests.cases.knowledge_versioning_test_support import KNOWLEDGE_ID
 
 
-ACTOR = "resident_0123456789ab"
 SECOND = "thinking_abcdef012345"
 
 
-@pytest.fixture
-def relocation(tmp_path, monkeypatch):
-    projects = {key: {"id": key, "path": str(tmp_path / key)} for key in ("AlignMe", "Destination")}
-    for p in projects.values():
-        Path(p["path"]).mkdir()
-    monkeypatch.setattr(kb, "_parse_projects_yaml", lambda: list(projects.values()))
-    monkeypatch.setattr(kb, "_get_tag_config", lambda: (["thinking"], {"thinking": "thinking"}, {}, "test"))
-    permissions = Mock(side_effect=lambda actor, instruction, parameter, ids: set(ids))
-    monkeypatch.setattr(move.permission_system, "permitted_ids", permissions)
-    sync = Mock()
-    monkeypatch.setattr(move.permission_system, "sync_resource", sync)
-    def create(rid=KNOWLEDGE_ID):
-        source = tmp_path / "AlignMe" / "knowledge_base" / "thinking" / (rid + ".md")
-        source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_text(_markdown().replace(KNOWLEDGE_ID, rid), encoding="utf-8")
-        companion = source.parent / rid
-        (companion / "history").mkdir(parents=True)
-        (companion / "history" / "v1.md").write_text("historical version")
-        (companion / "diagram.bin").write_bytes(b"\0\xffimage")
-        register_owned("knowledge", rid, [source, companion])
-        return source
-    source = create()
-    payload = {"items": [{"resource_id": KNOWLEDGE_ID, "expected_version": 3}]}
-    return source, payload, create, permissions, sync
 
 
-def invoke(payload, callback=None):
-    return move.move_knowledge("Destination", payload, actor=ACTOR, project_batch=callback or Mock())
 
 
 def current(rid=KNOWLEDGE_ID):
@@ -364,9 +342,9 @@ def test_nested_owners_require_own_migration(relocation, child):
     sync.assert_not_called()
 
 
-@pytest.mark.parametrize("column_type", ["text", "jsonb"])
+@pytest.mark.parametrize("column_type", ["jsonb"])
 @pytest.mark.parametrize("nested_owner", [False, True])
-def test_text_registry_storage_preserves_move_and_nested_owner_checks(relocation, nested_owner, column_type):
+def test_jsonb_registry_storage_preserves_move_and_nested_owner_checks(relocation, nested_owner, column_type):
     source, payload, _create, _permissions, sync = relocation
     registry = get_registry_store()
     from management_common import directory_dependencies as deps
@@ -439,9 +417,9 @@ def test_full_text_update_cannot_leave_half_migrated_project(relocation, monkeyp
     assert source.read_text() == before
 
 
-@pytest.mark.parametrize("column_type", ["text", "jsonb"])
+@pytest.mark.parametrize("column_type", ["jsonb"])
 @pytest.mark.parametrize("unrelated", [0, 128])
-def test_nested_owner_query_budget_on_retained_columns(relocation, tmp_path, record_property, column_type, unrelated):
+def test_nested_owner_query_budget_on_jsonb(relocation, tmp_path, record_property, column_type, unrelated):
     """One move preflight does not issue one query per registered sibling."""
     import time
     from tests.cases.registry_history_support import retained_registry_column

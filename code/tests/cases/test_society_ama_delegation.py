@@ -12,7 +12,7 @@ from management_portal import permission_system
 from management_portal.permission_system import personal_ama
 from management_portal.society_service import lineage_access_policy, resident_access
 from management_portal.society_service.isa import _access_scope
-from tests.cases.test_personal_ama_delegation import (  # noqa: F401
+from tests.cases.personal_ama_delegation_test_support import (  # noqa: F401
     world, permissions, lend, AMA, OTHER_AMA, LINEAGE, WORKSPACE, CALLER,
 )
 

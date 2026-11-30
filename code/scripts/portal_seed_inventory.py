@@ -81,6 +81,12 @@ def corrected_inventory(root, reference, baseline):
 
 
 def refresh_staged_inventory(root, baseline='HEAD'):
+    from scripts.portal_seed_build import has_source, prepared_seed
+    tree = git(root, 'write-tree').decode().strip()
+    if has_source(root, tree):
+        with prepared_seed(root, tree):
+            pass
+        return False
     content = corrected_inventory(root, ':', baseline)
     if content is None:
         return False
@@ -92,6 +98,11 @@ def refresh_staged_inventory(root, baseline='HEAD'):
 
 
 def verify_publication_inventory(root, source, baseline):
+    from scripts.portal_seed_build import has_source, prepared_seed
+    if has_source(root, source):
+        with prepared_seed(root, source):
+            pass
+        return
     if corrected_inventory(root, source, baseline) is not None:
         raise ValueError('Public seed inventory does not match the committed publication. '
                          'Publish the changed seed paths and manifest together to regenerate their staged inventory; '

@@ -10,7 +10,8 @@ import json
 from management_common.portal_database import _database_schema
 from management_common.instance_locations import located_path, stored_location
 from management_common.location_records import transform
-from management_common.json_columns import json_value, json_text
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_portal.resources.workspace_store import get_workspace_store
 
 
@@ -54,10 +55,7 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         (handoff_id,) if handoff_id else ()).fetchall()
     # The generic location codec traverses history too. Decode raw progress so
     # writing current paths cannot renormalize or relocate attempt snapshots.
-    def raw_progress(row):
-        value = row['progress_json']
-        return json.loads(value) if isinstance(value, str) else deepcopy(value)
-    progress = {r['edge_id']: raw_progress(r) for r in progress_rows}
+    progress = {r['edge_id']: deepcopy(r['progress_json']) for r in progress_rows}
     ids = {r[k] for r in selected for k in ('source_workspace_id', 'target_workspace_id') if r[k]}
     for value in progress.values():
         for entry in value.get('items', []):
@@ -113,14 +111,14 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
                 connection.execute(f'UPDATE {invocations} SET cwd=%s WHERE edge_id=%s', (after, row['edge_id']))
         for row in selected:
             if row['transfer_parameters_json'] is not None:
-                before = json_value(row['transfer_parameters_json'])
+                before = located_record(row['transfer_parameters_json'])
                 after = transform(before, mapped)
                 if after != before:
                     connection.execute(f'UPDATE {items} SET transfer_parameters_json=%s WHERE edge_id=%s AND item_id=%s',
                                        (json_text(after), row['edge_id'], row['item_id']))
     for row in progress_rows:
         value = progress[row['edge_id']]
-        if value != raw_progress(row):
+        if value != row['progress_json']:
             changed_lineages.add(row['lineage_id'])
             connection.execute(f'UPDATE {work} SET progress_json=%s WHERE lineage_id=%s AND edge_id=%s',
                                (json.dumps(value, ensure_ascii=False), row['lineage_id'], row['edge_id']))
@@ -146,13 +144,13 @@ def relocate_references(connection, source, target, *, workspace_ids=()):
         f'SELECT i.edge_id,i.source_workspace_id,i.target_workspace_id,i.source_path,i.target_path,'
         f'i.transfer_parameters_json FROM {items} i JOIN {edges} e USING(edge_id) WHERE e.deleted_at IS NULL'
     ):
-        parameters = json_value(row['transfer_parameters_json']) if row['transfer_parameters_json'] else {}
+        parameters = located_record(row['transfer_parameters_json']) if row['transfer_parameters_json'] else {}
         if (ids.intersection((row['source_workspace_id'], row['target_workspace_id']))
                 or any(mapped(row[k]) != row[k] for k in ('source_path', 'target_path'))
                 or transform(parameters, mapped) != parameters):
             affected.add(row['edge_id'])
     for row in connection.execute(f'SELECT edge_id,progress_json FROM {work}'):
-        for entry in json_value(row['progress_json']).get('items', []):
+        for entry in located_record(row['progress_json']).get('items', []):
             current = entry.get('target') or {}
             result = entry.get('result') or {}
             if (ids.intersection((current.get('workspace_id'), result.get('target_workspace_id')))

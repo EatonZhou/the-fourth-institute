@@ -49,6 +49,7 @@ def owner(request, monkeypatch):
     monkeypatch.setattr(lineage_domain, 'retry_lineage_projections', recover)
     binding.handlers[instruction] = handler
     store = ExecutionStore(portal_database(schema='instruction_recovery_' + uuid.uuid4().hex[:8]))
+    store.install()
     kernel = InstructionKernel(binding, store=store, authorize=lambda *_: None)
     return kernel, InstructionCall(instruction, arguments, idempotency_key='once'), effects, projections
 
@@ -296,7 +297,7 @@ def test_authorized_query_settles_fresh_owner_exit_without_repeating_business(ow
 def test_live_handler_stays_executing_during_query_retry_and_maintenance(owner, monkeypatch):
     """处理函数仍在运行时，查询、重试和维护都不把执行判为中断"""
     kernel, call, effects, _ = owner
-    other = InstructionKernel(kernel.binding, store=ExecutionStore(kernel.store.database, create=False),
+    other = InstructionKernel(kernel.binding, store=ExecutionStore(kernel.store.database),
                               authorize=lambda *_: None)
     entered, release = Event(), Event()
 
@@ -375,6 +376,7 @@ def test_windows_long_name_failure_remains_recoverable(owner, monkeypatch, trans
 def test_activity_exception_preserves_identity_and_releases_only_its_lock(monkeypatch, failure_type):
     """Aborted or contending activity propagates its exception without unlocking another owner."""
     store = ExecutionStore(portal_database(schema='instruction_lock_' + uuid.uuid4().hex[:8]))
+    store.install()
     pending = []
     monkeypatch.setattr(store.database, '_discard_lock_connection', pending.append)
     failure = failure_type('activity stopped')

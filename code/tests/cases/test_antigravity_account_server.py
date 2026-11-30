@@ -303,7 +303,7 @@ def test_account_admits_more_than_twelve_sessions(tmp_path):
 def test_resident_tools_keep_execution_identity_across_concurrent_turns(tmp_path, monkeypatch):
     from management_portal import antigravity_accounts as accounts
     from management_portal.execution import antigravity_cli_backend as backend, harness_isa_tool as isa
-    from tests.cases.test_antigravity import context, invocation
+    from tests.cases.antigravity_test_support import context, invocation
 
     monkeypatch.setattr(accounts, "account_for_route", lambda _: {"account_id": "one", "route_id": "one"})
     monkeypatch.setattr(accounts, "environment", lambda _: {"GEMINI_HOME": str(tmp_path)})

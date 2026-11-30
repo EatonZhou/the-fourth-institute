@@ -6,7 +6,7 @@
 """
 import pytest
 
-from tests.cases.test_resident_conversation_boundaries import repository, message
+from tests.cases.resident_conversation_boundaries_test_support import repository, message
 from management_portal.society_service import resident_lifecycle_steps_domain
 from management_portal.society_service.resident_conversation_records import CONTEXT_CLEARED, MESSAGE_UPDATED
 

@@ -1,11 +1,14 @@
-"""Native usage is independent of Portal coverage, for every native runtime."""
+"""Native usage is independent of Portal coverage, for every native runtime.
+
+:module: platform.core
+"""
 import json
 import sqlite3
 from pathlib import Path
 import pytest
 
 from scripts.provider_weekly_usage import build_report, moment
-from tests.cases.test_provider_weekly_usage import source, codex_records, START, END, AT, MS
+from tests.cases.provider_weekly_usage_test_support import source, codex_records, START, END, AT, MS
 
 
 def native_source(tmp_path, provider):
@@ -26,7 +29,7 @@ def native_source(tmp_path, provider):
             'usage':{'input_tokens':10,'output_tokens':5}}]}))
         return {'format':'opencode','path':str(p),'session_id':'native-session'}
     if provider=='antigravity':
-        from tests.cases.test_provider_usage_native import pb
+        from tests.cases.provider_usage_native_test_support import pb
         p=tmp_path/'native.db'
         chat=pb(4,pb(2,10)+pb(3,5))+pb(9,pb(4,pb(1,MS//1000)))+pb(19,'native-model')
         with sqlite3.connect(p) as c:

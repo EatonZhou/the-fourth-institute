@@ -740,15 +740,15 @@ def _active_executions(provider: str, route: str = "", *, account_id: str = "") 
     database = portal_database(schema="execution_runtime")
     try:
         # Older requests with no explicit route may use the account being drained.
-        route_filter = (" AND COALESCE(NULLIF(NULLIF(request_json::text,'')::jsonb "
+        route_filter = (" AND COALESCE(NULLIF(request_json "
                         "#>> '{session,backend_route_id}',''), %s) = ANY(%s)") if route else ""
         with database.transaction() as connection:
             row = connection.execute(
                 "SELECT count(*) AS total FROM executions WHERE "
                 "(status IN ('claimed', 'running') OR (status='queued' AND "
-                "(NULLIF(checkpoint_json::text,'')::jsonb->>'turn_id' IS NOT NULL "
-                "OR NULLIF(checkpoint_json::text,'')::jsonb ? 'abandoned'))) "
-                "AND NULLIF(request_json::text,'')::jsonb->>'provider' = %s" + route_filter,
+                "(checkpoint_json->>'turn_id' IS NOT NULL "
+                "OR checkpoint_json ? 'abandoned'))) "
+                "AND request_json->>'provider' = %s" + route_filter,
                 (provider, route, [route, account_id or route]) if route else (provider,),
             ).fetchone()
             return int(row["total"])

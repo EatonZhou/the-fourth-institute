@@ -5,7 +5,7 @@
 """
 import pytest
 from management_portal.society_service import family_quota, family_facade, resident_conversation_stream, resident_protocol
-from tests.cases.test_family_recovery import family, delivery_resident, future_creation_store, _send, _record  # noqa: F401
+from tests.cases.family_recovery_test_support import family, delivery_resident, future_creation_store, _send, _record  # noqa: F401
 
 
 @pytest.mark.parametrize('terminal', ['failed', 'cancelled', 'accepted', 'accepted-queue', 'committed'])

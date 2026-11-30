@@ -16,7 +16,7 @@ from management_portal.society_service.lineage_catalog import LineageCatalog
 from management_portal.society_service.resident_catalog import ResidentCatalog
 from management_portal.society_service import lineage_aggregate
 from tests.cases.society_service_test_support import install_resource_boundary
-from tests.cases.test_lineage_object_state import LINEAGE_ID, _store
+from tests.cases.lineage_object_state_test_support import LINEAGE_ID, _store
 from tests.cases.instance_test_support import lineage_folders
 
 

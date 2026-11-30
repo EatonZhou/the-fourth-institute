@@ -1,4 +1,7 @@
-"""Include the existing maintenance reminder in the public summary read."""
+"""Include the existing maintenance reminder in the public summary read.
+
+:module: platform.core
+"""
 
 from types import SimpleNamespace
 
@@ -7,7 +10,7 @@ from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import Invocation
 from management_portal.society_service.isa import residents
 from management_portal.society_service.resident_context import work_summary as work
-from tests.cases.test_family_work_summaries import A, C, context, setup_work  # noqa: F401
+from tests.cases.family_work_summaries_test_support import A, C, context, setup_work  # noqa: F401
 
 
 def test_summary_read_returns_only_the_eligible_maintenance_reminder(setup_work, monkeypatch):

@@ -1,4 +1,7 @@
-"""A conservative one-turn relation carries trusted background, never user text."""
+"""A conservative one-turn relation carries trusted background, never user text.
+
+:module: platform.core
+"""
 from types import SimpleNamespace
 import uuid
 
@@ -10,7 +13,11 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.domain_ports import execution_port
 from tests.cases.isa_test_support import run
-from tests.cases.test_family_reassign import family, delivery_resident, future_creation_store  # noqa: F401
+from tests.cases.family_reassign_test_support import family, delivery_resident, future_creation_store  # noqa: F401
+
+_REAL_RELAY_TARGET_IDS = family_facade.relay_target_ids
+
+_REAL_RELAY_TARGET_IDS = family_facade.relay_target_ids
 
 
 def _request(family, text, author='sample_admin'):
@@ -35,7 +42,7 @@ def _finish(family, source, text):
 def exchange(family, monkeypatch):
     # The imported fixture's map is intended for its custom reassign cases;
     # these cases use the real source-author validation and public relay ISA.
-    from tests.cases.test_family_reassign import _REAL_VALIDATE_RELAY
+    from tests.cases.family_reassign_test_support import _REAL_VALIDATE_RELAY
     source = family['ask']('方案1能否四路流水？')
     reply = _finish(family, source, '方案1也使用四路流水，固定token保留率。')
     monkeypatch.setattr(family_facade, 'validate_relay', _REAL_VALIDATE_RELAY)
@@ -50,7 +57,7 @@ def _candidate(family, mid):
 
 
 def _relay(family, mid, **extra):
-    return run('RelayFamilyMessage', {'resident_id': family['facade'], 'message_id': mid,
+    return run('RelayMessage', {'resident_id': family['facade'], 'message_id': mid,
         'member_id': family['right'], **extra})
 
 
@@ -154,7 +161,7 @@ def test_reassignment_carries_same_confirmed_background(exchange):
     mid = _request(family, '请这样修改')
     _candidate(family, mid)
     _relay(family, mid, continue_previous=True).raise_for_error()
-    result = run('RelayFamilyMessage', {'resident_id': family['facade'], 'message_id': mid,
+    result = run('RelayMessage', {'resident_id': family['facade'], 'message_id': mid,
         'member_id': family['wrong'], 'reassign': True, 'reason': '改交原方案成员落实'}).raise_for_error()
     record = resident_record_domain.find_resident(family['wrong'])
     job = resident_execution_work.read(record)
@@ -163,15 +170,19 @@ def test_reassignment_carries_same_confirmed_background(exchange):
     assert reply in selected['runtime_context'] and selected['raw_message'] == '请这样修改'
 
 
-def test_nested_relay_retains_one_outer_previous_round(exchange):
+def test_nested_relay_retains_one_outer_previous_round(exchange, monkeypatch):
     from tests.cases.family_test_support import set_role
     family, previous, reply = exchange
     inner = family['right']
     set_role(inner, family_id='fbi_998877665544', actor='sample_admin')
+    run('UpdateFacadeMembers', {'resident_id': family['facade'],
+        'member_ids': [family['right'], family['wrong'], family['steward']]}).raise_for_error()
+    run('UpdateFacadeMembers', {'resident_id': inner, 'member_ids': [family['wrong']]}).raise_for_error()
+    monkeypatch.setattr(family_facade, 'relay_target_ids', _REAL_RELAY_TARGET_IDS)
     mid = _request(family, '请这样修改')
     _candidate(family, mid)
     inner_mid = _relay(family, mid, continue_previous=True).raise_for_error()['message_id']
-    result = run('RelayFamilyMessage', {'resident_id': inner, 'message_id': inner_mid,
+    result = run('RelayMessage', {'resident_id': inner, 'message_id': inner_mid,
         'member_id': family['wrong']}).raise_for_error()
     record = resident_record_domain.find_resident(family['wrong'])
     job = resident_execution_work.read(record)

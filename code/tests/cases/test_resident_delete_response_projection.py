@@ -17,7 +17,7 @@ from management_portal.society_service import (
     resident_workspace_domain,
 )
 from tests.cases.isa_test_support import run
-from tests.cases.test_lineage_batch_deletion import deletion_set, future_creation_store  # noqa: F401
+from tests.cases.lineage_batch_deletion_test_support import deletion_set, future_creation_store  # noqa: F401
 
 
 @pytest.mark.parametrize('delete_leader', [False, True])

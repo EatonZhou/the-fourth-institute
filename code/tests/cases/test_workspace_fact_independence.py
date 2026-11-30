@@ -19,7 +19,7 @@ from management_portal.resources.server import ResourceServiceServer
 from management_portal.resources.config import resource_rpc_signing_key_file
 from management_portal.resources.rpc_auth import load_rpc_signing_key
 from management_portal.resource_index_backend import IndexStore
-from tests.cases.test_domain_tombstone_and_restore import projection, descriptor, live_lineage_projection, R, L, W, T0, T1, T2
+from tests.cases.domain_tombstone_and_restore_test_support import projection, descriptor, live_lineage_projection, R, L, W, T0, T1, T2
 
 
 def workspace(*, time=T1, deleted=False):
@@ -80,7 +80,7 @@ def test_workspace_projection_rejects_mixed_batch_before_live_bridge(projection,
 
 def test_real_signed_socket_reads_typed_workspace_and_rejects_projection_writes(projection, tmp_path, monkeypatch):
     """经签名 socket 可读取 Workspace 存储中的记录，投影写入和签名错误的请求被拒绝"""
-    from tests.cases.test_resource_service_process import FakePublisher
+    from tests.cases.resource_service_process_test_support import FakePublisher
     configure_runtime(component='resource' if str('0') == '1' else '')
     get_workspace_store().ensure(W, '/share/retained')
     path = tmp_path / 'workspace.sock'

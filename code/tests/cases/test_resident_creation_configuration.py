@@ -3,7 +3,7 @@
 :module: resident.identity
 """
 import pytest
-from tests.cases.test_isa_lineage_lifecycle import lineage, future_creation_store, graph
+from tests.cases.lineage_lifecycle_test_support import lineage, future_creation_store, graph
 from tests.cases.isa_test_support import ok, run
 from tests.cases.resident_execution_test_support import resident_record
 from management_portal.society_service import resident_catalog, resident_runtime_domain, resident_domain
@@ -73,7 +73,7 @@ def test_fork_inherits_reporting_but_starts_with_empty_work_summary(resident_rec
 
 @pytest.mark.parametrize("operation", ["CreateResident", "ForkResident"])
 def test_family_membership_commits_with_creation(lineage, monkeypatch, operation):
-    from tests.cases.test_isa_lineage_lifecycle import resident
+    from tests.cases.lineage_lifecycle_test_support import resident
     from tests.cases.fork_context_test_support import record_session_turn
     from management_portal.society_service import resident_intake_domain
     monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", lambda *a, **k: {})
@@ -97,7 +97,7 @@ def test_family_membership_commits_with_creation(lineage, monkeypatch, operation
 
 @pytest.mark.parametrize("operation", ["CreateResident", "ForkResident"])
 def test_family_commit_failure_rolls_back_new_membership(lineage, monkeypatch, operation):
-    from tests.cases.test_isa_lineage_lifecycle import resident
+    from tests.cases.lineage_lifecycle_test_support import resident
     from tests.cases.fork_context_test_support import record_session_turn
     from management_portal.society_service.templates import familize
     from management_portal.society_service.isa import residents

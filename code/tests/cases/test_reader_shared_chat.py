@@ -1,8 +1,11 @@
-"""Shared single-paper discussion owner, no model/Execution requests."""
+"""Shared single-paper discussion owner, no model/Execution requests.
+
+:module: platform.core
+"""
 import json
 import pytest
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR
-from tests.cases.test_reader_ai_owner_chain import bind_paper, seed_legacy
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR
+from tests.cases.reader_ai_owner_chain_test_support import bind_paper, seed_legacy
 
 
 def test_shared_paper_identity_history_and_context(owners, monkeypatch, tmp_path):

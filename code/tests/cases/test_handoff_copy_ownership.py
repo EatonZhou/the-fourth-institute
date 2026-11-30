@@ -1,17 +1,20 @@
-"""Copied Workspaces follow the explicit Handoff owner, never physical ancestry."""
+"""Copied Workspaces follow the explicit Handoff owner, never physical ancestry.
+
+:module: platform.core
+"""
 from pathlib import Path
 
 import pytest
 
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
-from tests.cases.test_lineage_backend import lineage_store  # noqa: F401
+from tests.cases.lineage_backend_test_support import lineage_store  # noqa: F401
 
 
 @pytest.mark.usefixtures('directory_owners')
 def test_handoff_copy_owner_is_frozen_and_retry_cannot_transfer(tmp_path):
     from management_portal.society_service.lineage_handoff_backend import materialize_handoff_item
     from management_portal.resources.workspace_store import get_workspace_store
-    from tests.cases.test_handoff_directory_creation import copy_item
+    from tests.cases.handoff_directory_creation_test_support import copy_item
     item = copy_item(tmp_path)
     options = dict(actor='operator', operation_id='fixed-owner-copy',
                    allowed_target_roots=[tmp_path], checked_at='now')
@@ -32,7 +35,7 @@ def test_lineage_copy_retirement_preserves_independent_nested_workspace(lineage_
     from management_common.directory_cleanup_store import get_directory_cleanup_store
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.society_service import lineage_handoffs, lineage_lifecycle, lineage_resident_workspaces
-    from tests.cases.test_handoff_directory_creation import draft
+    from tests.cases.handoff_directory_creation_test_support import draft
     lid, handoff, target, source = draft(lineage_store, tmp_path)
     result = lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')['handoff']
     copied = result['items'][0]['result']

@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import re
 import secrets
-import threading
 from array import array
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.portal_database import portal_database
 from management_common.database_time import instant, iso_time, decode_times
 
@@ -126,6 +126,7 @@ SCHEMA_SQL = (
         case_id TEXT PRIMARY KEY,
         query TEXT NOT NULL,
         ground_truth_json JSONB NOT NULL,
+        ground_truth_identity TEXT NOT NULL,
         tags_json JSONB NOT NULL DEFAULT '[]',
         rationale TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL
@@ -148,6 +149,8 @@ SCHEMA_SQL = (
         updated_at TIMESTAMPTZ NOT NULL
     )""",
 )
+
+
 SCHEMA_RELATIONS = frozenset(re.findall(r"CREATE (?:TABLE|INDEX) IF NOT EXISTS (\w+)", "\n".join(SCHEMA_SQL)))
 
 
@@ -167,7 +170,7 @@ def _decode(row: Any) -> dict[str, Any]:
         if key in item:
             raw = item.pop(key)
             try:
-                item[key.removesuffix("_json")] = json_value(raw) if raw else default
+                item[key.removesuffix("_json")] = located_record(raw) if raw else default
             except (TypeError, ValueError):
                 item[key.removesuffix("_json")] = default
     for key in ("active", "stale"):
@@ -190,7 +193,7 @@ def _layers(row: Any) -> tuple[dict, dict]:
         if row.get("revision") or row.get("summary_revision"):
             raise ValueError("Summary layers are missing; run owner maintenance")
         return summary_layers.initial({})
-    layers, state = json_value(row["layers"]), json_value(row["maintenance"])
+    layers, state = located_record(row["layers"]), located_record(row["maintenance"])
     if not isinstance(layers, dict) or set(layers) != {"recent", "phase", "long_term"} or any(not isinstance(v, dict) for v in layers.values()):
         raise ValueError("Invalid summary layers")
     summary_layers.pending_rounds(state)
@@ -200,8 +203,6 @@ def _layers(row: Any) -> tuple[dict, dict]:
 class ResidentContextStore:
     def __init__(self, *, database: Any = None) -> None:
         self._database = database
-        self._ready = False
-        self._lock = threading.Lock()
 
     @property
     def database(self) -> Any:
@@ -209,34 +210,23 @@ class ResidentContextStore:
             self._database = portal_database(schema=SCHEMA, max_size=4)
         return self._database
 
-    def ensure_schema(self) -> None:
-        if self._ready:
-            return
-        with self._lock:
-            if self._ready:
-                return
-            with self.database.transaction() as connection:
-                # Even when nothing is missing, CREATE INDEX IF NOT EXISTS
-                # locks its table against writers until the transaction ends.
-                present = {row["relname"] for row in connection.execute(
-                    "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname=ANY(%s)",
-                    (sorted(SCHEMA_RELATIONS),),
-                )}
-                if present != SCHEMA_RELATIONS:
-                    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))")
-                    for statement in SCHEMA_SQL:
-                        connection.execute(statement)
-                if connection.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
-                                      "AND table_name='work_summaries' AND column_name='summary_json'").fetchone():
-                    raise ValueError("Legacy summary storage requires explicit owner maintenance")
-            self._ready = True
+    def install(self) -> None:
+        with self.database.install_schema() as connection:
+            if connection.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                                  "AND table_name='work_summaries' AND column_name='summary_json'").fetchone():
+                raise ValueError("Legacy summary storage requires explicit owner maintenance")
+            present = {row["relname"] for row in connection.execute(
+                "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname=ANY(%s)",
+                (sorted(SCHEMA_RELATIONS),),
+            )}
+            if present != SCHEMA_RELATIONS:
+                for statement in SCHEMA_SQL:
+                    connection.execute(statement)
 
     def transaction(self):
-        self.ensure_schema()
         return self.database.transaction()
 
     def read(self):
-        self.ensure_schema()
         return self.database.read_current()
 
     # -- catalog --------------------------------------------------------------
@@ -427,7 +417,7 @@ class ResidentContextStore:
                 item.setdefault("summary", {})
                 layers, state = _layers(dict(row)) if row else summary_layers.initial({})
                 pending = summary_layers.pending_rounds(state)
-                item["source_versions"] = json_value(item.get("source_versions", "{}"))
+                item["source_versions"] = located_record(item.get("source_versions", {}))
                 item["missing_message_ids"] = missing.get(resident_id, [])
                 due = summary_layers.due(layers, state)
                 item["pending_message_ids"] = sorted(pending[due["level"]])
@@ -700,7 +690,7 @@ class ResidentContextStore:
                     "attempt": int(row["attempts"] or 0),
                     "evidence_chars": size,
                     "lease_until": lease,
-                    "input": json_value(row["evidence_json"] or "{}").get("input") or {},
+                    "input": located_record(row["evidence_json"] or {}).get("input") or {},
                 })
         return claimed
 
@@ -714,7 +704,7 @@ class ResidentContextStore:
         if row["claimed_by"] != holder:
             raise PermissionError("这个摘要认领属于另一个 Resident")
         job = dict(zip(row.keys(), row))
-        job["evidence"] = json_value(job.pop("evidence_json") or "{}")
+        job["evidence"] = located_record(job.pop("evidence_json") or {})
         return job
 
     def complete_claimed(
@@ -732,7 +722,7 @@ class ResidentContextStore:
                 raise KeyError("没有这个摘要认领，或认领已过期被收回")
             if job["claimed_by"] != holder:
                 raise PermissionError("这个摘要认领属于另一个 Resident")
-            evidence = json_value(job["evidence_json"] or "{}")
+            evidence = located_record(job["evidence_json"] or {})
             source = evidence.get("source") or {}
             result = self._write_snapshot(
                 connection, str(job["resident_id"]), mode=str(job["mode"]), summary=summary,
@@ -968,16 +958,16 @@ class ResidentContextStore:
         with self.transaction() as connection:
             connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('routing_eval_cases', 0))")
             existing = connection.execute(
-                "SELECT case_id FROM routing_eval_cases WHERE query=%s AND ground_truth_json=%s",
+                "SELECT case_id FROM routing_eval_cases WHERE query=%s AND ground_truth_identity=%s",
                 (case["query"], ground_truth),
             ).fetchone()
             if existing is not None:
                 return {"case_id": str(existing["case_id"]), "added": False}
             connection.execute("""
-                INSERT INTO routing_eval_cases(case_id, query, ground_truth_json, tags_json, rationale, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT(case_id) DO NOTHING
+                INSERT INTO routing_eval_cases(case_id, query, ground_truth_json, ground_truth_identity, tags_json, rationale, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT(case_id) DO NOTHING
             """, (
-                case["case_id"], case["query"], ground_truth, _document(list(case.get("tags") or [])),
+                case["case_id"], case["query"], ground_truth, ground_truth, _document(list(case.get("tags") or [])),
                 str(case.get("rationale") or ""), str(case.get("created_at") or utc_now()),
             ))
         return {"case_id": case["case_id"], "added": True}
@@ -1018,7 +1008,7 @@ class ResidentContextStore:
             row = connection.execute(
                 "SELECT value_json FROM service_state WHERE key='worker_lease' FOR UPDATE",
             ).fetchone()
-            current = json_value(row["value_json"] or "{}") if row else {}
+            current = located_record(row["value_json"] or {}) if row else {}
             if current.get("holder") not in {None, "", holder} and str(current.get("lease_until") or "") > now:
                 return False
             connection.execute(
@@ -1032,7 +1022,7 @@ class ResidentContextStore:
             row = connection.execute(
                 "SELECT value_json FROM service_state WHERE key='worker_lease' FOR UPDATE",
             ).fetchone()
-            if row and json_value(row["value_json"] or "{}").get("holder") == holder:
+            if row and located_record(row["value_json"] or {}).get("holder") == holder:
                 connection.execute(
                     "UPDATE service_state SET value_json='{}', updated_at=%s WHERE key='worker_lease'", (utc_now(),),
                 )
@@ -1040,7 +1030,7 @@ class ResidentContextStore:
     def worker_lease(self) -> dict[str, Any]:
         with self.read() as connection:
             row = connection.execute("SELECT value_json FROM service_state WHERE key='worker_lease'").fetchone()
-        return json_value(row["value_json"] or "{}") if row else {}
+        return located_record(row["value_json"] or {}) if row else {}
 
     def summary_queue(self) -> dict[str, int]:
         """Summary jobs of active Residents by step: ready to claim, still being read, claimed, parked."""

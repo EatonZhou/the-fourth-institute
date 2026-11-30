@@ -51,7 +51,7 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
    -- A routed reply starts a path whose Event payload names its Execution.
    AND NOT EXISTS (SELECT 1 FROM trigger_paths p
                     WHERE p.root_node_id=e.agent_id
-                      AND (p.input_json::jsonb -> 'payload') @> jsonb_build_object('execution_id', e.execution_id))
+                      AND (p.input_json -> 'payload') @> jsonb_build_object('execution_id', e.execution_id))
    -- A requeued input belongs to its newer attempt, including a failed or
    -- still-running attempt. Do not route a previous answer in its place.
    AND NOT EXISTS (SELECT 1 FROM {agent}.executions newer

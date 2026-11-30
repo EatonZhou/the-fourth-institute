@@ -2,31 +2,28 @@
 
 :module: platform.core
 """
+
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace  # noqa: F401 - fixture dependencies
+from tests.cases.workspace_redirected_retirement_test_support import (
+    call,
+    prepare,
+    workspace,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 import pytest
 
 from management_common import directory_dependencies as deps
-from management_portal.resources.directory_identity_lifecycle import migrate_dependencies
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_workspace_unregistration import resource_workspace
-from tests.cases.test_workspace_resource_rename import WID
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.workspace_rename_test_support import WID
+from tests.cases.resident_creation_test_support import (
     future_creation_store, resident_domain, _new_session_payload,
 )
 
 
-@pytest.fixture
-def workspace(resource_workspace):
-    resource_workspace.root = resource_workspace.root / 'legacy-layout' / 'registered'
-    resource_workspace.root.mkdir(parents=True)
-    resource_workspace.store.ensure(WID, str(resource_workspace.root), move=True)
-    return resource_workspace
 
 
-def call(workspace, actor='alice', **options):
-    return workspace.call('UnregisterResource', {'resource_id': WID, 'preserve_files': True, **options}, actor=actor)
 
 
 def redirect(workspace):
@@ -37,15 +34,6 @@ def redirect(workspace):
     return old, moved, moved / workspace.root.name
 
 
-def prepare(workspace):
-    # Isolated installation only, never a production repair or read fallback.
-    get_lineage_data_store()
-    from management_portal.resources.creation import Creation
-    # A normally installed Creation store is part of the retirement evidence;
-    # the readonly classifier itself must never initialize missing storage.
-    Creation('resident_eeeeeeeeeeee', actor='alice', payload={}, operation_id='install-only')
-    with workspace.store.database.transaction() as connection:
-        migrate_dependencies(connection, identities=[])
 
 
 def test_formal_retirement_preserves_link_target_and_records_no_cleanup(workspace):
@@ -227,7 +215,7 @@ def test_signed_rpc_preservation_uses_current_actor_and_confirms_index(workspace
     from management_portal.resources.transport import ResourceServiceClient
     from management_portal.resources.config import resource_rpc_signing_key_file
     from management_portal.resources.rpc_auth import load_rpc_signing_key, sign_rpc_auth
-    from tests.cases.test_resource_service_process import FakePublisher
+    from tests.cases.resource_service_process_test_support import FakePublisher
     from tests.cases.permission_test_support import enable, Fact
     prepare(workspace)
     link, _, directory = redirect(workspace)

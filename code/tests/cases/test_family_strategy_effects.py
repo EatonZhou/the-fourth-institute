@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.society_service import (
-    family_definition, family_strategy_state, family_task_dispatches, family_tasks,
+    family_definition, family_tasks,
 )
 from management_portal.society_service.lineage_effect_script import CallResult, Interpreter, parse
 
@@ -119,145 +119,6 @@ def test_open_target_continues_relay_and_closed_target_triggers_arrangement():
             assert calls[1][1]["resident_id"] == STEWARD
 
 
-def test_migration_keeps_unfinished_intents_and_historical_completed_cursors():
-    pending = {"steward": STEWARD, "activity": {MEMBER: ["old-time", COMPLETED]}, "message_id": ROLLUP}
-    relay = {
-        "activity_review": {"activity": {MEMBER: ["old-time", COMPLETED]}, "reviewed": {}, "pending": pending},
-        "progress": {"count": 40, "reported_through": 40, "batches": {
-            "20": {"status": "published"}, "40": {"status": "pending", "request_id": ROLLUP},
-        }},
-        "supervision": {"incidents": {"old": {"status": "resolved"}, "other": {"status": "resolved"},
-                                      "active": {"status": "open"}},
-                        "notice": {"message_id": REMINDER, "delivered": True, "incident_keys": ["old", "active"]}},
-        "route_restorations": {COMPLETED: ["owned by relay"]},
-    }
-    reviews = {"requests": {COMPLETED: {"status": "waiting", "steward_message_id": ROLLUP},
-                            REMINDER: {"status": "relayed"}},
-               "scope_requests": {ROLLUP: {"status": "arranged"}}}
-    before = deepcopy((relay, reviews))
-    family_id = "fbi_aaaaaaaaaaaa"
-    cells = family_strategy_state.plan_cells(
-        family_id, relay, reviews, completed_cursor=lambda rid, mid: 41,
-        root_status=lambda mid: "queued" if mid == COMPLETED else "cancelled",
-        steward_status=lambda mid: "running",
-    )
-    assert {key.rsplit(".", 1)[1] for key in cells} == {"review", "progress", "recovery", "routing"}
-    review = cells[f"family.{family_id}.review"]
-    assert review["activity"] == {MEMBER: [41, COMPLETED]}
-    assert review["pending"] == pending
-    assert list(cells[f"family.{family_id}.progress"]["batches"]) == ["40"]
-    recovery = cells[f"family.{family_id}.recovery"]
-    assert recovery["incidents"] == {
-        'active': {'status': 'open', 'previous': None},
-        'old': {'status': 'resolved', 'previous': 'active'},
-    }
-    assert recovery["notice"]["message_id"] == REMINDER
-    assert list(cells[f"family.{family_id}.routing"]["requests"]) == [COMPLETED]
-    assert (relay, reviews) == before
-
-
-def test_prior_review_cutover_adds_only_the_checkpoint_for_the_same_intent():
-    key = "family.fbi_aaaaaaaaaaaa.review"
-    pending = {"message_id": ROLLUP, "steward": STEWARD, "activity": {MEMBER: [1, COMPLETED]}}
-    original = {"activity": {MEMBER: [41, COMPLETED]}, "reviewed": {}, "pending": pending,
-                "position_format": "conversation_cursor"}
-    candidate = family_strategy_state.family_review.migrate_activity_review(original, lambda rid, mid: 41)
-    state, changed = family_strategy_state._merge_cells({"cells": {key: original}}, {key: candidate})
-    assert changed == [key] and state["cells"][key]["pending"] == pending
-    assert family_strategy_state._merge_cells(state, {key: candidate})[1] == []
-    stored = deepcopy(original)
-    stored["pending"]["steward"] = MEMBER
-    with pytest.raises(ValueError, match="conflicts with Shared State"):
-        family_strategy_state._merge_cells({"cells": {key: stored}}, {key: candidate})
-
-
-def test_migration_fails_before_creating_missing_completion_evidence():
-    relay = {"activity_review": {"activity": {MEMBER: ["old-time", COMPLETED]}, "reviewed": {}}}
-    with pytest.raises(ValueError, match="completion receipt"):
-        family_strategy_state.plan_cells(
-            "fbi_aaaaaaaaaaaa", relay, {}, completed_cursor=lambda rid, mid: None,
-            root_status=lambda mid: None, steward_status=lambda mid: None,
-        )
-
-
-def test_original_rollup_adoption_requires_the_whole_original_script():
-    from tests.cases.test_isa_d066_definition_migration import ROLLUP_BEFORE_DELIVERY_CHECK, original_rollup_script
-
-    old = original_rollup_script()
-    assert family_definition.migrate_original_script(old) == family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT
-    for source in (old + '\noutput owner="custom"', ROLLUP_BEFORE_DELIVERY_CHECK):
-        assert not family_definition.is_original_family_script(source)
-        assert family_definition.migrate_original_script(source) == source
-
-
-def test_pending_frozen_dispatches_never_receive_a_replacement_message_id(monkeypatch):
-    from management_portal.society_service.resident_message_contract import MessageIdentityConflict
-
-    original = "msg_" + "4" * 32
-    queued_root = "msg_" + "5" * 32
-    orphan = "msg_" + "6" * 32
-    invalid = "msg_" + "7" * 32
-
-    def row(mid, root):
-        return {"message_id": mid, "intent_json": {"request": {
-            "target": ROUTER, "facade": FACADE, "trigger": "route",
-            "business_ref": f"family-route/{FACADE}/message/{root}", "facts": {"message_id": root},
-        }, "text": "冻结的路由任务"}}
-
-    records = [row(ROLLUP, queued_root), row(original, COMPLETED), row(orphan, queued_root),
-               row(invalid, COMPLETED)]
-    connection = SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchall=lambda: records))
-    states = {(ROUTER, ROLLUP): {"state": "queued"}, (FACADE, COMPLETED): {"state": "completed"},
-              (FACADE, queued_root): {"state": "queued"}}
-    repository = SimpleNamespace(input_state=lambda rid, mid: states[rid, mid])
-
-    def validated(repo, target, facade, mid, text, ref, *, allow_missing_business_ref=False):
-        assert not allow_missing_business_ref
-        assert (repo, target, facade) == (repository, ROUTER, FACADE)
-        if mid == invalid:
-            raise MessageIdentityConflict("另一个逻辑输入")
-        return ({"message_id": mid} if mid == ROLLUP else None), None
-
-    monkeypatch.setattr(family_task_dispatches, "_validate_original", validated)
-    readers = family_task_dispatches.live_dispatch_readers(repository)
-    actual = family_task_dispatches.plan_legacy_dispatches(connection, "lineage_aaaaaaaaaaaa", *readers)
-    assert [(x["message_id"], x["state"]) for x in actual] == [
-        (ROLLUP, "accepted"), (original, "expired"), (orphan, "blocked"), (invalid, "blocked"),
-    ]
-    assert actual[2]["reason"] == "unaccepted_frozen_intent"
-    assert actual[3]["reason"] == "invalid_frozen_intent"
-
-
-def test_state_cutover_persists_on_the_callers_transaction_and_rejects_a_conflict():
-    from management_common.portal_database import portal_database
-    from management_common.json_columns import json_text, json_value
-
-    db = portal_database(schema="lineage")
-    lineage_id, family_id = "lineage_aaaaaaaaaaaa", "fbi_aaaaaaaaaaaa"
-    key = f"family.{family_id}.progress"
-    relay = {"progress": {"count": 20, "reported_through": 20,
-                          "batches": {"20": {"status": "pending", "request_id": ROLLUP}}}}
-    with db.transaction() as connection:
-        connection.execute("CREATE TEMP TABLE families (family_id text, lineage_id text, deleted_at timestamptz) ON COMMIT DROP")
-        connection.execute("CREATE TEMP TABLE family_residents (family_id text, resident_id text, role text) ON COMMIT DROP")
-        connection.execute("CREATE TEMP TABLE family_relays (lineage_id text, resident_id text, relay_json jsonb) ON COMMIT DROP")
-        connection.execute("CREATE TEMP TABLE family_quota_reviews (lineage_id text, resident_id text, review_json jsonb) ON COMMIT DROP")
-        connection.execute("CREATE TEMP TABLE lineage_shared_state (lineage_id text PRIMARY KEY, cells_json jsonb) ON COMMIT DROP")
-        connection.execute("INSERT INTO families VALUES (%s, %s, NULL)", (family_id, lineage_id))
-        connection.execute("INSERT INTO family_residents VALUES (%s, %s, 'facade'), (%s, %s, 'steward')",
-                           (family_id, FACADE, family_id, STEWARD))
-        connection.execute("INSERT INTO family_relays VALUES (%s, %s, %s)", (lineage_id, FACADE, json_text(relay)))
-        assert family_strategy_state.migrate_family_state(connection, lineage_id) == [key]
-        assert family_strategy_state.migrate_family_state(connection, lineage_id) == []
-        state = json_value(connection.execute("SELECT cells_json FROM lineage_shared_state").fetchone()["cells_json"])
-        assert state["revision"] == 1 and state["cells"][key] == relay["progress"]
-        state["cells"][key]["count"] = 21
-        connection.execute("UPDATE lineage_shared_state SET cells_json=%s", (json_text(state),))
-        with pytest.raises(ValueError, match="conflicts with Shared State"):
-            family_strategy_state.migrate_family_state(connection, lineage_id)
-        assert json_value(connection.execute("SELECT relay_json FROM family_relays").fetchone()["relay_json"]) == relay
-
-
 def test_only_a_complete_stock_guide_is_adopted():
     old = family_tasks.TASKS["queue"][3].replace("RelayMessage(", "RelayFamilyMessage(")
     assert family_tasks.saved_fields("queue", {"guide": old}) == {}
@@ -295,12 +156,50 @@ _OLD_SUMMARY_GUIDE_TAIL = (
 def test_historical_stock_bindings_match_only_complete_values(trigger, field, value, digest):
     import hashlib
 
-    from management_portal.society_service.instruction_name_migration import normalize_prompt
 
     assert hashlib.sha256(value.encode()).hexdigest() == digest
     assert family_tasks.saved_fields(trigger, {field: value}) == {}
-    assert family_tasks.saved_fields(trigger, {field: normalize_prompt(value)}) == {}
     edited = {field: value + "\n补充一项自定义约束。"}
     assert family_tasks.saved_fields(trigger, edited) == edited
     other_trigger = "route" if trigger == "summary" else "summary"
     assert family_tasks.saved_fields(other_trigger, {field: value}) == {field: value}
+
+
+def test_family_default_summary_uses_message_watermark_and_keeps_recent_layer():
+    for trigger, legacy, current in (
+        ("summary", family_tasks._VERSIONED_SUMMARY_GUIDE, "consolidated_message_ids"),
+        ("progress", family_tasks._VERSIONED_PROGRESS_GUIDE, "source_versions"),
+    ):
+        route = family_tasks.TASKS[trigger][0]
+        default = family_tasks.defaults(route)[trigger]["guide"]
+        assert "expected_revision" in legacy
+        assert family_tasks.saved_fields(trigger, {"guide": legacy}) == {}
+        assert current in default
+        assert "expected_revision" not in default
+    summary = family_tasks.defaults("request_summary")["summary"]["guide"]
+    assert "pending_message_ids" in summary
+    assert "近期层由成员本人维护" in summary
+
+
+def test_normal_startup_never_runs_explicit_migration(monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.society_service import server, system_workflow_switches
+
+    calls = []
+
+    monkeypatch.setattr(system_workflow_switches, "restore", lambda: calls.append("restore"))
+    monkeypatch.setattr(server.DrainingStreamServer, "serve_forever", lambda *_: calls.append("serve"))
+    monkeypatch.setattr(server, "_start_resident_context_worker", lambda: None)
+    from management_portal.society_service.script_runs import worker as script_worker
+    monkeypatch.setattr(script_worker, "start_worker", lambda: None)
+    monkeypatch.setattr(server.threading.Thread, "start", lambda _: None)
+    service = object.__new__(server.SocietyServiceServer)
+    service.projections_enabled = True
+    for name in ("instruction_maintenance", "resident_conversation_event_relay",
+                 "resident_resource_projection", "family_resource_projection",
+                 "effect_recovery_worker", "coordinator"):
+        setattr(service, name, SimpleNamespace(start=lambda name=name: calls.append(name)))
+    for _ in range(3):
+        service.serve_forever()
+    assert calls.count("restore") == 3
+    assert calls.index("effect_recovery_worker") < calls.index("coordinator") < calls.index("serve")

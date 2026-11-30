@@ -93,13 +93,3 @@ def test_gate_failure_never_falls_through_to_delivery(denied, status):
     result, calls = run_route("direct_member_id", status, denied=denied)
     assert result.status == "failed"
     assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget"]
-
-
-def test_seed_router_upgrade_requires_the_complete_previous_candidate():
-    old = (Path(__file__).parents[1] / "fixtures" / "d066_router_before_target_gate.txt").read_text()
-    upgraded = family_definition.migrate_original_script(old)
-    assert upgraded != old
-    assert upgraded == family_definition.FAMILY_ROUTER_SCRIPT
-    assert family_definition.migrate_original_script(upgraded) == upgraded
-    custom = old.replace("按发送者的直连目标转交", "自定义转交条件")
-    assert family_definition.migrate_original_script(custom) == custom

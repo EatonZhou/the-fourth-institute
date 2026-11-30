@@ -3,6 +3,9 @@
 :module: spec.design-governance
 :design: decision_8b510cbd9c58
 """
+from tests.cases.script_runs_test_support import (
+    execute,
+)
 from contextlib import contextmanager
 from copy import deepcopy
 import json
@@ -22,7 +25,7 @@ import pytest
 
 from management_portal.society_service.script_runs import runner, runtime, service, store, worker, events
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, resident_domain, _new_session_payload
+from tests.cases.resident_creation_test_support import future_creation_store, resident_domain, _new_session_payload
 
 
 @pytest.fixture
@@ -30,21 +33,6 @@ def work(tmp_path):
     return tmp_path
 
 
-def execute(work, runtime, code, *, timeout=None, arguments=None):
-    suffix = {'python': '.py', 'javascript': '.mjs', 'bash': '.sh'}[runtime]
-    script = work / ('script' + suffix)
-    script.write_text(code)
-    root = work / 'run'
-    (root / 'io/artifacts').mkdir(parents=True)
-    (root / 'io/input.json').write_text(json.dumps({'caller_id':'resident_aaaaaaaaaaaa', 'arguments': arguments or {}}))
-    config = {'runtime':runtime,'path':str(script),'cwd':str(work),
-              'timeout_seconds':timeout,'argv':['hello world']}
-    calls = []
-    def forward(request):
-        calls.append(request)
-        return {'status':'committed','result':{'caller_id':'resident_aaaaaaaaaaaa'}}
-    result = runner.run(config, root, forward=forward)
-    return result, root, calls
 
 
 @pytest.mark.parametrize('runtime,code', [

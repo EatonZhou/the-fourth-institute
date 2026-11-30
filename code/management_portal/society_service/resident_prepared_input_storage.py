@@ -28,33 +28,25 @@ class Approval:
 
 
 def ensure_schema(connection: Any) -> None:
-    exists = connection.execute(
-        "SELECT to_regclass(quote_ident(current_schema()) || '.resident_prepared_inputs') IS NOT NULL AS present"
-    ).fetchone()["present"]
-    if not exists:
-        connection.execute("""
-            CREATE TABLE resident_prepared_inputs (
-                message_id TEXT PRIMARY KEY,
-                resident_id TEXT NOT NULL,
-                issuer TEXT NOT NULL,
-                intent_json TEXT NOT NULL,
-                approval_json TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL CHECK (status IN ('prepared', 'released', 'cancelled')),
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                settled_at TIMESTAMPTZ
-            )
-        """)
-    elif not connection.execute("""
-        SELECT 1 FROM pg_attribute WHERE attrelid='resident_prepared_inputs'::regclass
-        AND attname='approval_json' AND NOT attisdropped
-    """).fetchone():
-        connection.execute("ALTER TABLE resident_prepared_inputs ADD COLUMN IF NOT EXISTS approval_json TEXT NOT NULL DEFAULT ''")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS resident_prepared_inputs (
+            message_id TEXT PRIMARY KEY,
+            resident_id TEXT NOT NULL,
+            issuer TEXT NOT NULL,
+            intent_json JSONB NOT NULL,
+            intent_identity TEXT NOT NULL,
+            approval_json JSONB NOT NULL DEFAULT 'null',
+            status TEXT NOT NULL CHECK (status IN ('prepared', 'released', 'cancelled')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            settled_at TIMESTAMPTZ
+        )
+    """)
 
 
 def read_row(connection: Any, message_id: str) -> Mapping[str, Any] | None:
     schema = _database_schema("lineage")
     return connection.execute(
-        f'SELECT resident_id, issuer, intent_json, approval_json, status FROM "{schema}".resident_prepared_inputs WHERE message_id=%s',
+        f'SELECT resident_id, issuer, intent_json, intent_identity, approval_json, status FROM "{schema}".resident_prepared_inputs WHERE message_id=%s',
         (message_id,),
     ).fetchone()
 
@@ -62,7 +54,7 @@ def read_row(connection: Any, message_id: str) -> Mapping[str, Any] | None:
 def stored_approval(row: Mapping[str, Any]) -> Approval | None:
     if not row["approval_json"]:
         return None
-    route, credentials = json.loads(row["approval_json"])
+    route, credentials = row["approval_json"]
     return Approval(tuple(route), tuple(map(tuple, credentials)))
 
 

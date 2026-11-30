@@ -15,7 +15,7 @@ from management_portal.society_service import resident_conversation_stream
 from management_portal.society_service import resident_conversation_records
 from tests.cases.directory_fixture_support import install_directory_owners
 from tests.cases.family_test_support import mock_family_rosters
-from tests.cases.test_family_facade import facade, input_delivery, resident_record  # noqa: F401
+from tests.cases.family_facade_test_support import facade, input_delivery, resident_record  # noqa: F401
 
 ROUTER = 'resident_111111111111'
 STEWARD = 'resident_222222222222'

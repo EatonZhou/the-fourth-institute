@@ -23,7 +23,7 @@ def test_mcp_schema_is_descriptive_and_retired_fields_are_rejected(tag):
 
 @pytest.mark.parametrize('tag',[None,'old-label.v999',52])
 def test_frozen_scope_uses_current_structure_and_digest(tag):
-    from tests.cases.test_distribution_resource_dependencies import selected,Source
+    from tests.cases.distribution_resource_dependencies_test_support import selected,Source
     from management_portal.distribution import resource_dependencies as module
     snapshot=selected('decision');frozen=module.resolve(snapshot,Source());frozen['schema']=tag;snapshot['resource_dependencies']=frozen
     assert module.frozen_or_resolve(snapshot,Source())==frozen

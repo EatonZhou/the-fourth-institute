@@ -1,4 +1,7 @@
-"""GetMoveOperation: reading a Resident move's workspace transfer (decision_6591e7793116)."""
+"""GetMoveOperation: reading a Resident move's workspace transfer (decision_6591e7793116).
+
+:module: lineage.hatg
+"""
 
 from __future__ import annotations
 
@@ -17,8 +20,8 @@ from management_portal.society_service import (
 )
 from management_portal.society_service import lineage_aggregate
 from tests.cases.isa_test_support import run
-from tests.cases.test_hatg_move_resident import ACTOR, execute, graph, request, teams  # noqa: F401 - teams is a fixture
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401 - fixture
+from tests.cases.hatg_move_resident_test_support import ACTOR, execute, graph, request, teams  # noqa: F401 - teams is a fixture
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
 
 
 @pytest.fixture
@@ -39,7 +42,7 @@ def observed(operation_id, **options):
 def test_operation_pending_completed_and_polling_preserve_the_original_move(teams, transfer):
     """GetMoveOperation 依次报告迁移的待处理和完成状态，轮询不改变两边 Lineage"""
     source, target, member = teams
-    operation_id = transfer.result["operation_id"]
+    operation_id = transfer.result["operations"][0]["operation_id"]
     graphs = [graph(source), graph(target)]
     first = query(operation_id)
     assert first.result == {
@@ -65,7 +68,7 @@ def test_operation_pending_completed_and_polling_preserve_the_original_move(team
 @pytest.mark.parametrize("failure_index", [0, 1, 2, 3])
 def test_operation_reports_retry_phase_and_error_without_running_work(teams, transfer, failure_index):
     """迁移步骤失败后 GetMoveOperation 报告重试阶段、已完成步数和错误，查询本身不执行步骤"""
-    operation_id = transfer.result["operation_id"]
+    operation_id = transfer.result["operations"][0]["operation_id"]
     operations = resident_record_domain.lifecycle_operations()
     calls = []
 
@@ -90,7 +93,7 @@ def test_operation_reports_retry_phase_and_error_without_running_work(teams, tra
 @pytest.mark.parametrize("completed", [False, True])
 def test_operation_rechecks_both_read_grants_on_every_poll(teams, transfer, monkeypatch, side, completed):
     """每次查询迁移操作都重新检查源和目标 Lineage 的读取权限"""
-    operation_id = transfer.result["operation_id"]
+    operation_id = transfer.result["operations"][0]["operation_id"]
     if completed:
         resident_record_domain.lifecycle_operations().run(operation_id, lambda *_: None)
     observed(operation_id)
@@ -118,7 +121,7 @@ def test_operation_is_read_with_the_calling_residents_own_grants(teams, transfer
             raise PermissionError("无权访问该 Lineage")
 
     monkeypatch.setattr(lineage_state, "_ensure_visible", check)
-    denied = query(transfer.result["operation_id"], actor=principal, entry="harness")
+    denied = query(transfer.result["operations"][0]["operation_id"], actor=principal, entry="harness")
     assert denied.status == "failed" and "无权访问该 Lineage" in denied.error["message"]
     assert seen == [principal]
 
@@ -137,14 +140,14 @@ def test_operation_needs_read_permission_not_modify_permission(teams, transfer, 
     monkeypatch.setattr(lineage_reads, "_actor_can_manage_lineage", read_only)
     monkeypatch.setattr(lineage_domain, "_actor_can_manage_lineage", read_only)
     monkeypatch.setattr(lineage_aggregate, "_actor_can_manage_lineage", read_only)
-    assert observed(transfer.result["operation_id"])["terminal"] is False
+    assert observed(transfer.result["operations"][0]["operation_id"])["terminal"] is False
     assert checked == {teams[0]["lineage_id"], teams[1]["lineage_id"]}
 
 
 def test_operation_is_queryable_after_the_source_becomes_empty(teams, transfer):
     """源 Lineage 迁空后仍能查询最后一个成员的迁移操作"""
     operations = resident_record_domain.lifecycle_operations()
-    operations.run(transfer.result["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step)
+    operations.run(transfer.result["operations"][0]["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step)
     call = request((teams[0], teams[1], teams[0]), key="move-last-member")
     call["arguments"]["allow_empty_source"] = True
     last = execute(call).raise_for_error()
@@ -185,11 +188,11 @@ def test_operation_read_does_not_wait_for_transfer_or_graph_lock(teams, transfer
         assert release.wait(5)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        worker = pool.submit(operations.run, transfer.result["operation_id"], slow_step)
+        worker = pool.submit(operations.run, transfer.result["operations"][0]["operation_id"], slow_step)
         try:
             assert entered.wait(2)
             with invariant_locks.lineage_scope(teams[0]["lineage_id"], operation="test.operation.query"):
-                result = pool.submit(observed, transfer.result["operation_id"]).result(timeout=2)
+                result = pool.submit(observed, transfer.result["operations"][0]["operation_id"]).result(timeout=2)
             assert result["terminal"] is False
             assert result["phase"] == "directory_dependencies"
         finally:
@@ -210,17 +213,17 @@ def test_operation_is_not_terminal_until_outbox_completion_commits(teams, transf
 
     monkeypatch.setattr(operations, "complete", paused_complete)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        worker = pool.submit(operations.run, transfer.result["operation_id"], lambda *_: None)
+        worker = pool.submit(operations.run, transfer.result["operations"][0]["operation_id"], lambda *_: None)
         try:
             assert entered.wait(2)
-            result = observed(transfer.result["operation_id"])
+            result = observed(transfer.result["operations"][0]["operation_id"])
             assert result["completed_steps"] == result["total_steps"]
             assert result["phase"] == "finalizing"
             assert result["terminal"] is False
         finally:
             release.set()
         assert worker.result(timeout=2) == teams[2]["resident_id"]
-    assert observed(transfer.result["operation_id"])["terminal"] is True
+    assert observed(transfer.result["operations"][0]["operation_id"])["terminal"] is True
 
 
 @pytest.mark.parametrize("entry,caller,fork_mode,named,expected", [
@@ -247,9 +250,9 @@ def test_fork_keeps_the_source_account_unless_one_is_named(monkeypatch, entry, c
     source = "resident_aaaaaaaaaaaa"
     monkeypatch.setattr(residents, "lineage_of_resident", lambda _: "lineage_aaaaaaaaaaaa")
     monkeypatch.setattr(residents, "placement", lambda *_: {})
-    monkeypatch.setattr(lineage_aggregate, "read_lineage", lambda lineage_id, actor: {"program": {}})
+    monkeypatch.setattr(lineage_aggregate, "read_lineage", lambda lineage_id, actor, *, include_runtime: {"program": {}})
     monkeypatch.setattr(residents, "lineage_branches", lambda: SimpleNamespace(
-        fork_lineage_resident=lambda lineage_id, payload, actor: payloads.append(payload) or {"created_resident": {"id": "resident_bbbbbbbbbbbb"}}))
+        fork_lineage_resident=lambda lineage_id, payload, actor, *, include_lineage: payloads.append(payload) or {"created_resident": {"id": "resident_bbbbbbbbbbbb"}}))
     # GetResident's view: the account a Resident runs under is its "account".
     records = {source: {"provider": "codex", "account": "acct_source"},
                "resident_cccccccccccc": {"provider": "codex", "account": "acct_caller"}}

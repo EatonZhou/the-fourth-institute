@@ -1,4 +1,7 @@
-"""Native workbench HTTP uses the authenticated Resident, including its shell."""
+"""Native workbench HTTP uses the authenticated Resident, including its shell.
+
+:module: resident.identity
+"""
 import asyncio
 import json
 from types import SimpleNamespace
@@ -11,7 +14,7 @@ from management_portal import asgi, permission_system, serve_management_portal a
 from management_portal import http_auth, user_preferences
 from management_portal.workbench_projections import http as workbench_http, native
 from tests.cases.security_http_support import server
-from tests.cases.test_portal_asgi import _request
+from tests.cases.portal_asgi_test_support import _request
 
 RESIDENT = "resident_0123456789ab"
 LINEAGE = "lineage_0123456789ab"

@@ -3,7 +3,7 @@
 :module: lineage.family
 :design: decision_44cf587c1721
 """
-from tests.cases.test_family_quota import quota_family, team, owners, ACTOR, _record  # noqa: F401
+from tests.cases.family_quota_test_support import quota_family, team, owners, ACTOR, _record  # noqa: F401
 from tests.cases.family_test_support import set_role
 from management_portal.society_service import family_facade, family_quota, resident_domain, resident_conversation_stream
 import pytest

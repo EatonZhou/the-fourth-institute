@@ -2,14 +2,15 @@
 :module: lineage.service
 """
 from __future__ import annotations
+from tests.cases.lineage_backend_test_support import (
+    lineage_store,
+    sample_lineage_payload,
+)
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import business_fact_views
 
 from tests.cases import society_service_test_support as lineage_test_support
-from tests.cases.society_service_test_support import (
-    install_resource_boundary,
-    write_lineage_facts,
-)
+from tests.cases.society_service_test_support import write_lineage_facts
 
 import copy
 import json
@@ -48,31 +49,7 @@ from management_portal.resource_refs import extract_resource_addresses
 
 from management_portal.society_service import resident_workspace_domain
 from management_portal.society_service import lineage_aggregate
-from tests.cases.instance_test_support import lineage_folders
 
-@pytest.fixture()
-def lineage_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = tmp_path / "lineages"
-    monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
-    lineage_folders(monkeypatch, root / "lineages")
-    install_resource_boundary(monkeypatch)
-    monkeypatch.setattr(
-        lineage_test_support,
-        "RESIDENT_TARGET_RESOLVER",
-        lambda resident_ids: {
-            resident_id: {
-                "resident_id": resident_id,
-                "lineage_id": "",
-            }
-            for resident_id in resident_ids
-        },
-    )
-    monkeypatch.setattr(
-        lineage_test_support,
-        "NODE_ACTIVE_JOB_RESOLVER",
-        lambda _node, _actor: False,
-    )
-    return root
 
 
 def test_project_root_reads_only_the_requested_project(
@@ -105,39 +82,6 @@ def test_project_root_reads_only_the_requested_project(
     assert calls == [("project_direct", "project-reader")]
 
 
-def sample_lineage_payload() -> dict:
-    return {
-        "title": "HATG 交互探索",
-        "description": "验证人类主导的多 Agent 工作流",
-        "nodes": [
-            {
-                "id": "resident_0123456789ab",
-                "title": "研究 Agent",
-                "x": 20,
-                "y": 35,
-            },
-            {
-                "id": "resident_222222222222",
-                "title": "设计 Agent",
-                "x": 70,
-                "y": 55,
-            },
-        ],
-        "edges": [
-            {
-                "id": "edge_handoff",
-                "source": "resident_0123456789ab",
-                "target": "resident_222222222222",
-                "type": "handoff",
-                "label": "研究结论交接",
-                "contract": {
-                    "artifacts": ["research/summary.md"],
-                    "acceptance": "包含证据和未决问题",
-                },
-            }
-        ],
-        "leader_resident_id": "resident_0123456789ab",
-    }
 
 
 def test_owner_can_create_more_than_forty_lineages(

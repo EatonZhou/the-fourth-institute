@@ -9,7 +9,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.portal_database import portal_database
 from management_portal.resources import timing
 from management_common.text_values import stripped_text
@@ -100,6 +101,44 @@ def _resolved_source_path(raw_path: str) -> str:
     return str(Path(raw_path).expanduser().resolve(strict=False))
 
 
+def install_index_schema() -> None:
+    database = portal_database(schema=resource_database_schema())
+    with database.install_schema() as connection:
+        # Serialize explicit current-shape installation across
+        # processes. Existing index tables need neither DDL nor a matching
+        # format label; their actual reads/writes expose missing structure.
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || '.directory_ownership', 0))")
+        existing = connection.execute(
+            "SELECT to_regclass('resource_index_meta') AS meta, "
+            "to_regclass('resource_index_records') AS records, "
+            "to_regclass('resource_index_adapters') AS adapters"
+        ).fetchone()
+        if all(existing[name] is None for name in ('meta', 'records', 'adapters')):
+            connection.executescript(
+                """
+                CREATE TABLE resource_index_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE resource_index_records (
+                    resource_id TEXT PRIMARY KEY,
+                    adapter TEXT NOT NULL,
+                    record_json JSONB NOT NULL
+                );
+                CREATE INDEX resource_index_records_adapter_idx
+                    ON resource_index_records(adapter, resource_id);
+                CREATE TABLE resource_index_adapters (
+                    adapter TEXT PRIMARY KEY,
+                    status_json JSONB NOT NULL
+                );
+                """
+            )
+            connection.execute(
+                "INSERT INTO resource_index_meta (key, value) VALUES ('schema', %s)",
+                (RESOURCE_INDEX_STORE_SCHEMA,),
+            )
+
+
 class IndexStore:
     """Thread-safe projection store with atomic per-adapter publication."""
 
@@ -126,51 +165,12 @@ class IndexStore:
         # Health observations may advance in memory between durable checks.
         # Restarting from the older cursor repeats a scan, never skips one.
         self._checkpoints: dict[str, tuple[float, dict[str, Any]]] = {}
-        self._initialize_database()
         self._load_database()
 
     @contextmanager
     def _connect(self) -> Iterator[Any]:
         with self.database.connect() as connection:
             yield connection
-
-    def _initialize_database(self) -> None:
-        with self._connect() as connection:
-            # Serialize bootstrap and the existing ownership upgrade across
-            # processes. Existing index tables need neither DDL nor a matching
-            # format label; their actual reads/writes expose missing structure.
-            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || '.directory_ownership', 0))")
-            existing = connection.execute(
-                "SELECT to_regclass('resource_index_meta') AS meta, "
-                "to_regclass('resource_index_records') AS records, "
-                "to_regclass('resource_index_adapters') AS adapters"
-            ).fetchone()
-            if all(existing[name] is None for name in ('meta', 'records', 'adapters')):
-                connection.executescript(
-                    """
-                    CREATE TABLE resource_index_meta (
-                        key TEXT PRIMARY KEY,
-                        value TEXT NOT NULL
-                    );
-                    CREATE TABLE resource_index_records (
-                        resource_id TEXT PRIMARY KEY,
-                        adapter TEXT NOT NULL,
-                        record_json JSONB NOT NULL
-                    );
-                    CREATE INDEX resource_index_records_adapter_idx
-                        ON resource_index_records(adapter, resource_id);
-                    CREATE TABLE resource_index_adapters (
-                        adapter TEXT PRIMARY KEY,
-                        status_json JSONB NOT NULL
-                    );
-                    """
-                )
-                connection.execute(
-                    "INSERT INTO resource_index_meta (key, value) VALUES ('schema', %s)",
-                    (RESOURCE_INDEX_STORE_SCHEMA,),
-                )
-            from .resources.directory_ownership_upgrade import upgrade_index
-            upgrade_index(connection)
 
     def _load_database(self) -> None:
         records: dict[str, dict[str, Any]] = {}
@@ -189,7 +189,7 @@ class IndexStore:
             ).fetchone()
         try:
             for row in record_rows:
-                raw = json_value(row["record_json"])
+                raw = located_record(row["record_json"])
                 if not isinstance(raw, dict):
                     raise ValueError("invalid persisted resource record")
                 adapter = stripped_text(row["adapter"])
@@ -200,7 +200,7 @@ class IndexStore:
                 records[resource_id] = record
                 adapter_ids.setdefault(adapter, set()).add(resource_id)
             for row in adapter_rows:
-                value = json_value(row["status_json"])
+                value = located_record(row["status_json"])
                 if not isinstance(value, dict):
                     raise ValueError("invalid resource adapter status")
                 status[str(row["adapter"])] = value
@@ -878,7 +878,7 @@ class IndexStore:
         limit, offset = max(1, min(int(limit), 500)), max(0, int(offset))
         # Existing deployments may retain the original TEXT JSON column.
         # Cast at the read boundary; do not migrate the index to serve a page.
-        document = "record_json::jsonb"
+        document = "record_json"
         clauses = [f"{document}->>'resource_type' = 'paper'"]
         parameters: list[Any] = []
         if options.get("year"):
@@ -905,7 +905,7 @@ class IndexStore:
                 rows = connection.execute(sql, (*parameters, batch_size, consumed)).fetchall()
                 if not rows:
                     break
-                records = [json_value(row["record_json"]) for row in rows]
+                records = [located_record(row["record_json"]) for row in rows]
                 for record, readable in zip(records, readable_flags(records, actor)):
                     if not readable:
                         continue
@@ -1110,7 +1110,7 @@ class IndexStore:
             for row in connection.execute(
                 'SELECT resource_id, adapter, record_json FROM resource_index_records ORDER BY resource_id'
             ).fetchall():
-                record = _validate_record(json_value(row['record_json']), str(row['adapter']))
+                record = _validate_record(located_record(row['record_json']), str(row['adapter']))
                 if record['resource_id'] != row['resource_id']:
                     raise RuntimeError('Resource index row identity does not match its record')
                 records.append(record)

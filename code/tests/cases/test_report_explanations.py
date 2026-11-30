@@ -1,4 +1,10 @@
-"""Fixed explanation registration uses real Report/Resource owners and isolated PG."""
+"""Fixed explanation registration uses real Report/Resource owners and isolated PG.
+
+:module: workflow.repository
+"""
+from tests.cases.report_explanations_test_support import (
+    explanations,
+)
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -13,39 +19,12 @@ from management_portal.home_report_store import ReportStore, COLLECTION, ORIGINS
 from management_portal.permission_system.facts import Fact, personal_space
 from management_portal.resources.errors import ResourceVersionConflict, ResourceOperationError
 from tests.cases.permission_test_support import enable
-from tests.cases.test_workspace_resource_rename import workspace, WID
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
-from tests.cases.test_family_familize import charters  # noqa: F401
-from tests.cases.test_personal_assistant import personal  # noqa: F401
+from tests.cases.workspace_rename_test_support import workspace, WID
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters  # noqa: F401
+from tests.cases.personal_assistant_test_support import personal  # noqa: F401
 
 
-@pytest.fixture
-def explanations(workspace, monkeypatch, tmp_path):
-    workspace.service._index().project_registered = lambda *args, **kw: None
-    permissions = enable(monkeypatch)
-    permissions.users('alice', 'bob')
-    permissions.place(Fact('workspace', WID))
-    for actor in ('alice', 'bob'):
-        permissions.grant(actor, WID, '@viewer')
-    store = ReportStore(root=tmp_path / 'reports')
-    from management_portal.resources.providers import report as provider
-    monkeypatch.setattr(provider, 'ReportStore', lambda: store)
-    monkeypatch.setattr(home_report_http, 'ReportStore', lambda: store)
-    monkeypatch.setattr(resources, 'get_resource_service', lambda: workspace.service)
-    monkeypatch.setattr(home_report_http.http_responses, '_serve_json', lambda request, status, body: (status, body))
-
-    def put(name, value):
-        data = json.dumps(value, ensure_ascii=False).encode() if isinstance(value, dict) else value
-        (tmp_path / name).write_bytes(data)
-        return {'address': WID + '/file/' + name, 'sha256': hashlib.sha256(data).hexdigest()}
-
-    interaction = put('page.html', b'<html><body>Fixed page</body></html>')
-    manifest = {'schema': 'portal-explanation/v1', 'title': 'Fixed explanation', 'summary': 'Fixed summary',
-                'quality': 'high', 'revision': 7, 'interaction': interaction,
-                'authoring_proof': {'id': 'existing-proof'}, 'result_target': interaction}
-    ref = put('manifest.json', manifest)
-    return SimpleNamespace(store=store, permissions=permissions, package=manifest, ref=ref,
-                           put=put, workspace=workspace, api=ExplanationReports(store))
 
 
 def test_http_registration_read_lookup_and_original_package_are_fixed(explanations, monkeypatch):

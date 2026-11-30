@@ -37,6 +37,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def append(connection, event: dict) -> None:
     connection.execute(
         'INSERT INTO access_audit(at, actor, action, target, details) VALUES (%s,%s,%s,%s,%s)',

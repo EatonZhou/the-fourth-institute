@@ -1,4 +1,7 @@
-"""One isolated real cross-device writer / session-loss / recovery probe."""
+"""One isolated real cross-device writer / session-loss / recovery probe.
+
+:module: platform.core
+"""
 from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -13,11 +16,14 @@ from uuid import uuid4
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures('directory_owners')
 
 from management_common.directory_move_store import DirectoryMoveStore, MoveWriterUnavailable
 from management_common.directory_paths import cleanup_path
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace
 
 WRITER = r'''
 """Real prepare/copytree/copyfile/sendfile writer; pause only at first partial sendfile."""
@@ -34,6 +40,7 @@ source, target, control, operation = Path(sys.argv[1]), Path(sys.argv[2]), Path(
 # Inherit the parent fixture's host registry, just as its instance and database.
 # A subprocess does not inherit conftest's in-memory monkeypatch.
 host_instances.user_home = lambda: Path(sys.argv[5])
+from management_portal import directory_move_owner  # Install Portal move participants.
 original = os.sendfile
 paused = False
 
@@ -440,6 +447,7 @@ def test_termination_callback_lease_loss_prevents_copy(workspace):
 @pytest.mark.skipif(sys.platform != 'linux', reason='real distinct /dev/shm filesystem')
 def test_cancelled_move_retains_live_dependency_writer_even_after_session_loss(workspace):
     from management_common.directory_move_store import cancel_owner_moves
+    from management_portal.directory_move_owner import relocate_nested
     mover = DirectoryMoveStore()
     operation = 'cancelled-live-owner'
     (workspace.root / 'keep').write_text('source')
@@ -460,9 +468,14 @@ def test_cancelled_move_retains_live_dependency_writer_even_after_session_loss(w
         with pytest.raises(MoveWriterUnavailable):
             mover.move(workspace.root, target, owner_id='owner', actor='actor',
                        terminate=lambda _: None, database=workspace.store.database,
-                       update=lambda *_: None, dependencies=dependencies, operation_id=operation)
+                       update=relocate_nested, dependencies=dependencies, operation_id=operation)
         with mover.database.read() as c:
             assert c.execute(f'SELECT count(*) FROM {mover.cleanup.reservations} WHERE operation_id=%s',
                              (operation,)).fetchone()[0] == 0
+        # The earlier blocked worker scheduled a retry one second later.
+        # Make it due deterministically after proving the writer ended.
+        with mover.database.transaction() as c:
+            c.execute(f'UPDATE {mover.cleanup.table} SET available_at=clock_timestamp() WHERE operation_id=%s',
+                      (operation,))
         mover.cleanup.run_pending()
-        assert not workspace.root.exists() and (target / 'keep').read_text() == 'source'
+        assert not workspace.root.exists() and (target / 'keep').read_text() == 'source', mover.cleanup.status(owner_id='owner')

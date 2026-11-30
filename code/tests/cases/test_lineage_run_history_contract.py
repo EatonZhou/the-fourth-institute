@@ -11,7 +11,7 @@ import pytest
 from management_portal.society_service import trigger_paths as paths, trigger_path_observation as observation
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_hatg_run_observation import lineage, occurrence, AT
+from tests.cases.hatg_run_observation_test_support import lineage, occurrence, AT
 
 
 def effect(lid):

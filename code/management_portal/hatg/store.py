@@ -18,7 +18,8 @@ from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from typing import Any, Mapping
 from management_common.database_time import iso_time
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 from .contracts import InstructionCall, InstructionError
 
@@ -81,11 +82,8 @@ def create_schema(connection: Any) -> None:
                        "WHERE recovery_key='' AND status IN ('committed','failed')")
     # Pending projections are a handful of rows among hundreds of thousands;
     # the partial index keeps the maintenance read off the primary-key scan.
-    # Guarded so a restart does not take a table lock when it already exists.
-    if connection.execute("SELECT to_regclass(current_schema() || '.' || %s)",
-                          (f"{TABLE}_pending_idx",)).fetchone()[0] is None:
-        connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_pending_idx ON {TABLE}(instruction_id) "
-                           f"WHERE (error_json::jsonb ->> 'code') = '{PROJECTION_PENDING_CODE}'")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_pending_idx ON {TABLE}(instruction_id) "
+                       f"WHERE (error_json ->> 'code') = '{PROJECTION_PENDING_CODE}'")
     # Only a one-way request digest survives expiry. It is a replay fence,
     # not an instruction history: no identity, arguments or result are kept.
     connection.execute(f"CREATE TABLE IF NOT EXISTS {RETRY_GUARDS} ("
@@ -158,22 +156,25 @@ def _record(row: Any) -> dict[str, Any]:
         "status": row["status"],
         "created_at": iso_time(row["created_at"]),
         "updated_at": iso_time(row["updated_at"]),
-        "references": json_value(row["references_json"]),
-        "error": json_value(row["error_json"]),
+        "references": located_record(row["references_json"]),
+        "error": located_record(row["error_json"]),
     }
 
 
 class ExecutionStore:
     """PostgreSQL execution records for one owning service."""
 
-    def __init__(self, database: Any, *, create: bool = True) -> None:
+    def __init__(self, database: Any) -> None:
         self.database = database
         self._prune_lock = threading.Lock()
         self._next_prune = 0.0
         self._next_long_lived = 0.0
         self._interrupted_cursor = ""
-        if create:
-            self.database.write(create_schema)
+
+    def install(self) -> None:
+        """Install this owner's declarations before accepting instructions."""
+        with self.database.install_schema() as connection:
+            create_schema(connection)
 
     @contextmanager
     def active_execution(self, instruction_id: str):
@@ -244,7 +245,7 @@ class ExecutionStore:
         with self.database.read() as connection:
             rows = connection.execute(
                 f"SELECT * FROM {TABLE} WHERE instruction_id > %s "
-                f"AND (error_json::jsonb ->> 'code') = '{PROJECTION_PENDING_CODE}' "
+                f"AND (error_json ->> 'code') = '{PROJECTION_PENDING_CODE}' "
                 "ORDER BY instruction_id LIMIT %s", (after, PRUNE_BATCH_SIZE),
             ).fetchall()
         return [_record(row) for row in rows]
@@ -348,7 +349,7 @@ class ExecutionStore:
         cutoff_text = cutoff.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         eligible = ("updated_at < %s AND updated_at::timestamptz < %s::timestamptz "
                     "AND status IN ('committed','failed') AND recovery_key='' "
-                    "AND coalesce(error_json::jsonb ->> 'code','') <> 'instruction.projection_pending'")
+                    "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'")
 
         def remove(connection: Any) -> tuple[int, int]:
             rows = connection.execute(
@@ -402,7 +403,7 @@ class ExecutionStore:
             connection.execute(
                 f"UPDATE {TABLE} SET recovery_key='' WHERE recovery_key<>'' "
                 "AND status IN ('committed','failed') AND updated_at < %s::timestamptz "
-                "AND coalesce(error_json::jsonb ->> 'code','') <> 'instruction.projection_pending'",
+                "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'",
                 (hold_cutoff,),
             )
             connection.execute(
@@ -479,7 +480,7 @@ class ExecutionStore:
             row = connection.execute(
                 f"SELECT * FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s "
                 "AND fingerprint=%s AND status='committed' "
-                "AND error_json::jsonb->>'code'=%s AND error_json::jsonb->>'commit_state'='committed' "
+                "AND error_json->>'code'=%s AND error_json->>'commit_state'='committed' "
                 "AND (%s='' OR recovery_key=%s)",
                 (caller, call.instruction, call.idempotency_key, fingerprint(call, declaration),
                  PROJECTION_PENDING_CODE, recovery_key, recovery_key),

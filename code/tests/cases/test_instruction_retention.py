@@ -22,7 +22,9 @@ SCOPE = ("caller", "alice")
 
 @pytest.fixture
 def store():
-    return ExecutionStore(portal_database(schema="retention_" + uuid.uuid4().hex[:8]))
+    store = ExecutionStore(portal_database(schema="retention_" + uuid.uuid4().hex[:8]))
+    store.install()
+    return store
 
 
 def call(key):
@@ -135,7 +137,7 @@ def test_live_execution_lock_protects_long_call_across_owner_instances(store):
     :module: platform.core"""
     from concurrent.futures import ThreadPoolExecutor
     active, _ = begin(store, "long-call")
-    other = ExecutionStore(store.database, create=False)
+    other = ExecutionStore(store.database)
     with store.active_execution(active["instruction_id"]) as acquired:
         assert acquired
         with store.database.read() as connection:

@@ -23,24 +23,13 @@ class ContentChangeStore:
 
     def __init__(self):
         self.database = portal_database(schema="resource_content_changes")
-        # Terminal projections read receipts even for turns without resource
-        # changes. Repeating index DDL here waits on unrelated receipt writers.
-        with self.database.read() as db:
-            existing = db.execute(
-                "SELECT to_regclass('content_changes') AS content_table, "
-                "to_regclass('content_changes_execution') AS content_index"
-            ).fetchone()
-        if existing["content_table"] is not None and existing["content_index"] is not None:
-            return
-        self.database.write(lambda db: db.execute(
-            "CREATE TABLE IF NOT EXISTS content_changes ("
-            "ordinal BIGSERIAL PRIMARY KEY, change_id TEXT UNIQUE NOT NULL, "
-            "execution_id TEXT NOT NULL, actor TEXT NOT NULL, payload TEXT NOT NULL)"
-        ))
-        self.database.write(lambda db: db.execute(
-            "CREATE INDEX IF NOT EXISTS content_changes_execution "
-            "ON content_changes(execution_id, actor, ordinal)"
-        ))
+    def install(self):
+        with self.database.install_schema() as connection:
+            connection.execute("CREATE TABLE IF NOT EXISTS content_changes ("
+                "ordinal BIGSERIAL PRIMARY KEY, change_id TEXT UNIQUE NOT NULL, "
+                "execution_id TEXT NOT NULL, actor TEXT NOT NULL, payload JSONB NOT NULL)")
+            connection.execute("CREATE INDEX IF NOT EXISTS content_changes_execution "
+                "ON content_changes(execution_id, actor, ordinal)")
 
     def append(self, execution_id, actor, change):
         self.database.write(lambda db: db.execute(
@@ -54,7 +43,7 @@ class ContentChangeStore:
                 'SELECT payload FROM content_changes WHERE execution_id=%s AND actor=%s ORDER BY ordinal',
                 (execution_id, actor),
             ).fetchall()
-        return [json.loads(row[0]) for row in rows]
+        return [row[0] for row in rows]
 
     def for_changes(self, change_ids):
         """Internal evidence lookup by immutable unique IDs; does not grant receipt access."""
@@ -65,7 +54,7 @@ class ContentChangeStore:
             ).fetchall()
         by_id = {row["change_id"]: {
             **{key: row[key] for key in ("ordinal", "change_id", "execution_id", "actor")},
-            "change": json.loads(row["payload"]),
+            "change": row["payload"],
         } for row in rows}
         return [by_id[value] for value in change_ids if value in by_id]
 

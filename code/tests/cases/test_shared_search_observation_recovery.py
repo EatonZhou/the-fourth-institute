@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 
 import copy
@@ -7,9 +10,9 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal import business_tasks, semantic_search_jobs, shared_search_adapter as adapter, shared_search_invocation as client
-from tests.cases.test_shared_search_adapter import SURFACES, surface_jobs
-from tests.cases.test_paper_search_batches import ACTOR, paper_jobs
-from tests.cases.test_shared_search_invocation import runtime
+from tests.cases.shared_search_adapter_test_support import SURFACES, surface_jobs
+from tests.cases.paper_search_batches_test_support import ACTOR, paper_jobs
+from tests.cases.shared_search_invocation_test_support import runtime
 
 
 # The fixture stubs the starter; recovery tests restore the real one.

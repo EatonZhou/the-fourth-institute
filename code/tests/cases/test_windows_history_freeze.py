@@ -40,14 +40,14 @@ class WorkspacePathNormalization(unittest.TestCase):
             workspace_store.canonical_path("/")
 
 
-@unittest.skipUnless(os.environ.get("TFI_TEST_POSTGRES_ROOT"), "Explicit disposable PostgreSQL runtime required")
 class HistoryFreezeIntegration(unittest.TestCase):
     def test_complete_public_seed_imports_with_windows_and_posix_paths(self):
         """完整公开 SQL 在 Windows 中文路径及 POSIX 路径下均可事务导入。"""
         import psycopg
         from scripts import tfi_release_install as installer
 
-        seed = Path(os.environ.get("TFI_EXAMPLE_SEED", REPO / "instance/example_instance/seed"))
+        from tests.cases.fixtures.distribution_contract import seed as contract_seed
+        seed = contract_seed(self.root / "contract")
         manifest = json.loads((seed / "manifest.json").read_text(encoding="utf-8"))["engineering"]
         original = (seed / manifest["database"]["path"]).read_text(encoding="utf-8")
         for name, prefix in (("seed_windows", "C:/Users/安装 用户/TheFourthInstitute"),
@@ -77,27 +77,12 @@ class HistoryFreezeIntegration(unittest.TestCase):
                     self.assertTrue(verify_frozen(connection)["passed"])
 
     def test_workspace_schema_requires_offline_migration_and_checks_absolute_paths(self):
-        """旧表拒绝在线迁移且保留数据；现行表支持盘符及 UNC，拒绝相对路径与根目录。"""
+        """现行表支持盘符及 UNC，拒绝相对路径与根目录。"""
         import psycopg
         from management_portal.resources.workspace_store import WorkspaceStore
 
         connection = self.connection
-        connection.execute("CREATE SCHEMA workspace_path_test")
-        connection.execute("""CREATE TABLE workspace_path_test.workspaces (
-            workspace_id text PRIMARY KEY, path text NOT NULL CHECK (left(path,1)='/' AND path<>'/'),
-            title text NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
-            deleted_at timestamptz, deleted_by text)""")
-        insert = ("INSERT INTO workspace_path_test.workspaces "
-                  "(workspace_id,path,title,created_at,updated_at) VALUES (%s,%s,'test',now(),now())")
-        connection.execute(insert, ("workspace_000000000000", "/existing/workspace"))
         store = WorkspaceStore.__new__(WorkspaceStore)
-        store.database = SimpleNamespace(schema="workspace_path_test")
-        store.table = '"workspace_path_test".workspaces'
-        with self.assertRaisesRegex(RuntimeError, 'offline maintenance window'), connection.transaction():
-            store._initialize(connection)
-        self.assertEqual(connection.execute(
-            'SELECT workspace_id,path FROM workspace_path_test.workspaces').fetchall(),
-            [("workspace_000000000000", "/existing/workspace")])
         connection.execute('CREATE SCHEMA workspace_path_current')
         store.database = SimpleNamespace(schema="workspace_path_current")
         store.table = '"workspace_path_current".workspaces'
@@ -147,22 +132,12 @@ class HistoryFreezeIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import psycopg
-        cls.temporary = tempfile.TemporaryDirectory(prefix="tfi-win-freeze-")
-        cls.root = Path(cls.temporary.name)
-        native = Path(os.environ["TFI_TEST_POSTGRES_ROOT"])
-        cls.bin = native / "bin"
-        cls.env = {**os.environ, "LD_LIBRARY_PATH": str(native / "lib")}
-        cls.data = cls.root / "pg"
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            cls.port = probe.getsockname()[1]
-        subprocess.run([str(cls.bin / "initdb"), "-D", str(cls.data), "-L", str(native / "share"),
-                        "--auth=trust", "--no-locale", "--encoding=UTF8", "--no-sync"],
-                       env=cls.env, check=True, capture_output=True)
-        subprocess.run([str(cls.bin / "pg_ctl"), "-D", str(cls.data), "-l", str(cls.root / "pg.log"),
-                        "-o", f"-F -k {cls.root} -p {cls.port} -h ''", "start", "-w"],
-                       env=cls.env, check=True, capture_output=True)
-        cls.connection = psycopg.connect(host=str(cls.root), port=cls.port, dbname="postgres", autocommit=True)
+        from tests.cases.postgres_test_database import start_disposable_cluster, _binary, _postgres_environment
+        cls.connection = psycopg.connect(start_disposable_cluster(), autocommit=True)
+        cls.root = Path(cls.connection.info.host)
+        cls.port = cls.connection.info.port
+        cls.bin = _binary('psql').parent
+        cls.env = _postgres_environment()
         cls.connection.execute("""
             CREATE SCHEMA lineage;
             CREATE TABLE lineage.resident_execution_work(id int);
@@ -179,10 +154,9 @@ class HistoryFreezeIntegration(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        from tests.cases.postgres_test_database import stop_cluster
         cls.connection.close()
-        subprocess.run([str(cls.bin / "pg_ctl"), "-D", str(cls.data), "stop", "-m", "fast", "-w"],
-                       env=cls.env, check=True, capture_output=True)
-        cls.temporary.cleanup()
+        stop_cluster(cls.root.parent)
 
     def test_gate_reads_frozen_rows_and_detects_consumable_work_without_rewriting(self):
         """安装与实例回归：gate reads frozen rows and detects consumable work without rewriting。"""

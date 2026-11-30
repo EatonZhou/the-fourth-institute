@@ -97,7 +97,7 @@ def enqueue_directory_cleanup(path, *, owner_id, operation_id, actor, connection
     owns filesystem effects; retention
     owns invalidating declarations, including those made by other owners.
     """
-    return RetentionStore(connection=connection).enqueue_cleanup(
+    return RetentionStore().enqueue_cleanup(
         path, owner_id=owner_id, operation_id=operation_id, actor=actor, connection=connection)
 
 
@@ -113,7 +113,7 @@ def relocate_artifacts(connection, relocate):
     from .directory_dependencies import prepare_write
     prepare_write(connection)
     table = f'"{portal_database(schema="directory_retention").schema}".artifacts'
-    queue = DirectoryCleanupStore(connection=connection)
+    queue = DirectoryCleanupStore()
     queue.lock(connection)
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
         return
@@ -174,42 +174,28 @@ def migrate_fixed_artifacts(*, apply=False):
     return len(rows)
 
 
+def initialize_retention_schema(connection, schema):
+    """Install current artifact declarations and their owner write guard."""
+    table = f'"{schema}".artifacts'
+    connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (table,))
+    connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+    connection.executescript(DDL.replace('CREATE TABLE IF NOT EXISTS artifacts',
+                                        f'CREATE TABLE IF NOT EXISTS {table}'))
+    from .directory_dependencies import guard_new_table
+    guard_new_table(connection, table=table, kind='artifact', key='location',
+                    watched=['location', 'owner_id', 'category'])
+
+
 class RetentionStore:
-    def __init__(self, *, connection=None):
+    def __init__(self):
         self.database = portal_database(schema='directory_retention')
         self.table = f'"{self.database.schema}".artifacts'
-        if connection is not None:
-            from .directory_cleanup_store import DirectoryCleanupStore
-            self.queue = DirectoryCleanupStore(connection=connection)
-            if self._needs_initialize(connection):
-                self._initialize(connection)
-            return
         self.queue = get_directory_cleanup_store()
-        with self.database.read() as connection:
-            needs_initialize = self._needs_initialize(connection)
-        if needs_initialize:
-            self.database.write(self._initialize)
 
-    def _needs_initialize(self, connection):
-        return connection.execute('''SELECT to_regclass(%s) IS NULL OR EXISTS (
-            SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass(%s)
-            AND attname='origin' AND NOT attisdropped)''', (self.table, self.table)).fetchone()[0]
-
-    def _initialize(self, connection):
-        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (self.table,))
-        # Recheck after serializing installers. Ordinary store construction
-        # reads the catalog only; upgraded instances do not take a DDL lock.
-        if connection.execute('SELECT to_regclass(%s)', (self.table,)).fetchone()[0] is None:
-            connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.database.schema}"')
-            connection.executescript(DDL.replace('CREATE TABLE IF NOT EXISTS artifacts',
-                                                f'CREATE TABLE IF NOT EXISTS {self.table}'))
-            from .directory_dependencies import guard_new_table
-            guard_new_table(connection, table=self.table, kind='artifact', key='location',
-                            watched=['location', 'owner_id', 'category'])
-        if self._needs_initialize(connection):
-            # One-time schema upgrade: deadlines and ownership remain intact.
-            # The column's CHECK constraint is removed with the column.
-            connection.execute(f'ALTER TABLE {self.table} DROP COLUMN origin')
+    def install(self):
+        """Explicit startup, without rewriting legacy declarations or columns."""
+        with self.database.install_schema() as connection:
+            initialize_retention_schema(connection, self.database.schema)
 
     def declare(self, path, *, category, owner_id, created_at=None,
                 finished_at=None, bytes=0, cache_group='', connection=None):

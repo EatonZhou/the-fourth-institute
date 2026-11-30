@@ -3,6 +3,8 @@
 :module: execution.harness
 :importance: P1
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 import io
 import json
 from dataclasses import replace
@@ -24,7 +26,7 @@ from management_portal.hatg.catalog import declaration, instruction_catalog
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.kernel import InstructionKernel, OwnerBinding, now_iso
 from management_portal.resources import tool_store
-from tests.cases.test_resident_capability_assembly import Context, invocation
+from tests.cases.resident_capability_assembly_test_support import Context, invocation
 
 
 MODULE = "builtin:telepus"
@@ -37,7 +39,6 @@ WEB = InstructionContext("alice", "web")
 @pytest.fixture
 def operation(monkeypatch, registered_portal_tools):
     from management_common.portal_database import portal_database
-    from management_portal.hatg.store import ExecutionStore
 
     writes, checks, recovered = [], [], []
     def handle(inv):
@@ -52,7 +53,7 @@ def operation(monkeypatch, registered_portal_tools):
     binding = OwnerBinding("web", handlers={OP: handle}, version_of=lambda inv, obj: 7,
                            recover_projections=lambda failures, inv: recovered.append((inv.name, failures)))
     kernel = InstructionKernel(binding, catalog={OP: declaration(OP, scope="tool")}, authorize=authorize,
-                               store=ExecutionStore(portal_database(schema="tool_call_test")))
+                               store=installed_instruction_store(portal_database(schema="tool_call_test")))
     def local(owner):
         assert owner == "web"
         return kernel

@@ -599,8 +599,8 @@ def rename_project(
             from management_common.directory_move_store import DirectoryMoveStore
             record = project_registry.project(project_id)
             directory = (record or {}).get('directory')
-            if not directory or directory != {'owner_id': change.old_id}:
-                raise RuntimeError('Project directory ownership requires the offline migration')
+            if record is None or record.get('id') != change.old_id or directory != {'owner_id': change.old_id}:
+                raise RuntimeError('Project directory metadata must identify the Project being renamed')
             if change.moves:
                 _operation, database = DirectoryMoveStore().move(change.old_root, change.new_root,
                     owner_id=change.new_id, actor=actor,

@@ -21,7 +21,7 @@ import pytest
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service import lineage_graph_edits
 from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - lineage is a fixture
+from tests.cases.lineage_lifecycle_test_support import (  # noqa: F401 - lineage is a fixture
     future_creation_store,
     graph,
     lineage,

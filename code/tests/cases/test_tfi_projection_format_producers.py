@@ -13,7 +13,7 @@ from management_portal.workbench_projections.development_projection import appli
 from management_portal.workbench_projections.research_apps import definition as research
 from management_portal.workbench_projections.store import ProjectionError, validate_manifest
 from tests.cases.instance_test_support import select_instance
-from tests.cases.test_tfi_projection_format_compatibility import _read_only
+from tests.cases.tfi_projection_format_compatibility_test_support import _read_only
 
 
 COMMIT = "421e133b5ab4ba64a39f1da530fd149405b3bf53"

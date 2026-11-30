@@ -1,4 +1,7 @@
-"""Quoted reminder answers; isolated iLink/Portal fixtures, no live user data."""
+"""Quoted reminder answers; isolated iLink/Portal fixtures, no live user data.
+
+:module: platform.core
+"""
 import json
 from copy import deepcopy
 from types import SimpleNamespace
@@ -6,9 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.telepus.question_answer import AnswerFormatError, parse_answers
-from tests.cases.test_telepus_notifications import reminder, enable, due, question  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
-from tests.cases.test_telepus_mention_reply import deliver, sent_text
+from tests.cases.telepus_notifications_test_support import reminder, enable, due, question  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
+from tests.cases.telepus_mention_reply_test_support import deliver, sent_text
 from tests.cases.telepus_bridge_support import ACTOR, FACADE, MEMBER, telepus_schema  # noqa: F401
 from tests.cases.permission_test_support import permissions  # noqa: F401
 

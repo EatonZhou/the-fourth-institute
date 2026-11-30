@@ -3,6 +3,8 @@
 :module: isa.instructions
 :design: decision_b820faf42218
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from types import SimpleNamespace
 
 import pytest
@@ -21,13 +23,12 @@ def test_legacy_permission_field_is_rejected_before_execution():
     from management_common.portal_database import portal_database
     from management_portal.hatg.catalog.environment import DECLARATIONS
     from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
-    from management_portal.hatg.store import ExecutionStore
 
     declaration = next(d for d in DECLARATIONS if d.name == "UpdateExecutionSettings")
     effects = []
     kernel = InstructionKernel(
         OwnerBinding(owner="lineage", handlers={declaration.name: lambda inv: effects.append(inv.arguments) or {}}),
-        store=ExecutionStore(portal_database(schema="settings_split_test")),
+        store=installed_instruction_store(portal_database(schema="settings_split_test")),
         catalog={declaration.name: declaration}, authorize=lambda *args: None,
     )
     result = kernel.execute(InstructionCall(declaration.name, {
@@ -41,7 +42,6 @@ def test_switch_permission_is_checked_before_any_state_change(monkeypatch):
     from management_common.portal_database import portal_database
     from management_portal.hatg.catalog.permission import DECLARATIONS
     from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
-    from management_portal.hatg.store import ExecutionStore
 
     declaration = next(d for d in DECLARATIONS if d.name == "SetPermissionSystemEnabled")
     observed = []
@@ -53,7 +53,7 @@ def test_switch_permission_is_checked_before_any_state_change(monkeypatch):
                         pytest.fail("unauthorized switch reached storage"))
     kernel = InstructionKernel(OwnerBinding(owner="lineage", handlers={
         declaration.name: system_workflows.set_permission_system_enabled}),
-        store=ExecutionStore(portal_database(schema="settings_switch_test")),
+        store=installed_instruction_store(portal_database(schema="settings_switch_test")),
         catalog={declaration.name: declaration})
     result = kernel.execute(InstructionCall(declaration.name, {"enabled": False}),
                             InstructionContext(caller="alice", entry="web"))

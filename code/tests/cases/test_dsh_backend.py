@@ -6,6 +6,9 @@ in the registered secret file; registration and traces use isolated test SQL.
 
 :module: platform.core
 """
+from tests.cases.dsh_backend_test_support import (
+    invocation,
+)
 from tests.cases.agent_data_test_support import session_transcript_ids
 from tests.cases.mcp_fixture_support import http_server  # noqa: F401
 import os
@@ -18,19 +21,13 @@ import uuid
 import pytest
 
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
-from management_portal.execution.backend_contracts import BackendInvocation, BackendResult
+from management_portal.execution.backend_contracts import BackendResult
 from management_portal.execution.backend_services import AgentSessionService
 from management_portal.execution.dsh_backend import DshBackend
 from management_portal.execution.native_options import prepare_invocation
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 
 
-def invocation(provider, options, route=""):
-    request = ExecutionRequest.new(service_type="agent_session", provider=provider, operation="turn", actor="test",
-        agent_id="resident:test", cwd="/workspace", prompt="hello", permission_profile="owner",
-        session=SessionOptions(mode="persistent", binding_id="resident:test", backend_route_id=route), runtime_options=options)
-    session = SimpleNamespace(backend_route_id=route, backend_session_id="", is_new_backend_session=True)
-    return BackendInvocation(request, session, "hello", "instructions", True, True)
 
 
 @pytest.mark.parametrize("provider", tuple(AGENT_PROVIDERS))

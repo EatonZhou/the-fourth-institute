@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.execution.worker_manager import ExecutionWorkerManager
-from tests.cases.test_execution_worker_manager import _worker, process_boundaries  # noqa: F401
+from tests.cases.execution_worker_manager_test_support import _worker, process_boundaries  # noqa: F401
 
 
 @pytest.mark.parametrize("mode", ["valid", "expired", "wrong_pid", "shutdown", "shutdown_deadline", "invalid_schema", "nan"])

@@ -13,8 +13,8 @@ from .conversation_projection import CHAT_PREDICATE
 # made of them, ending in a SELECT over ``transforms`` (message_id, node).
 _GROUPED_INPUTS = (
     "WITH RECURSIVE transforms(message_id,node) AS ("
-    "SELECT metadata_json::jsonb#>>'{message,message_id}',segment_id FROM segments "
-    f"WHERE {CHAT_PREDICATE} AND metadata_json::jsonb#>>'{{message,message_id}}'=ANY(%s) "
+    "SELECT metadata_json#>>'{message,message_id}',segment_id FROM segments "
+    f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=ANY(%s) "
     "UNION SELECT transforms.message_id,relation.target_segment_id FROM transforms "
     "JOIN LATERAL (SELECT target_segment_id FROM segment_relations relation "
     "WHERE relation.source_segment_id=transforms.node "

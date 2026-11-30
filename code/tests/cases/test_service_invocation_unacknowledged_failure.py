@@ -18,8 +18,8 @@ from management_portal.society_service import server, service_invocation_domain 
 from management_portal.society_service.service_invocation_store import ServiceInvocationStore
 from management_portal.society_service.transport import SocietyServiceClient
 from management_portal.service_invocation_contract import ServiceInvocationConflict
-from tests.cases.test_service_invocation_termination import prepare
-from tests.cases.test_shared_search_invocation import job, runtime
+from tests.cases.service_invocation_termination_test_support import prepare
+from tests.cases.shared_search_invocation_test_support import job, runtime
 
 
 def fail(runtime, selected=None):

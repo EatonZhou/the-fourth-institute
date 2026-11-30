@@ -1,6 +1,6 @@
 # Dev / Release 双工作树与快速发布
 
-权威设计为 SPEC 索引中的 [Portal 共享运行基础与 Dev 到 Release 的快速发布流程](../../../instance/example_instance/seed/data/projects/AI员工/knowledge_base/decision/20260924__decision__Portal_共享运行基础与_Dev_到_Release_的发布流程__decision_08bb2d9141f9.md)。旧双实例部署规范 `decision_850e6248d680` 仅作历史记录，不用于配置当前开发站。
+权威设计为 SPEC 索引中的 [Portal 共享运行基础与 Dev 到 Release 的快速发布流程](../../../instance/example_instance/source/knowledge/decision/20260924__decision__Portal_共享运行基础与_Dev_到_Release_的发布流程__decision_08bb2d9141f9.md)。旧双实例部署规范 `decision_850e6248d680` 仅作历史记录，不用于配置当前开发站。
 
 实例清单 `instance.json` 的 `deployments.dev.code_root` 与 `deployments.release.code_root` 登记同时存在的 Dev 和 Release worktree（各自是 worktree 的 `code/` 目录），Git 公共目录不保存配置。
 所有开发在 Dev 完成；Release（main）只接收发布并向远端推送。
@@ -28,22 +28,9 @@ python3 code/scripts/tfi_development_runtime.py activate --root /实际实例目
 重启数据库和 Provider 账号服务。完整发布范围无需重启时使用 `--no-activate`，随后核对 Release 的实际 HTTP 资源。
 静态 URL 的 `portal_v` 由公共 HTTP owner 按文件内容计算 SHA-256；静态发布不依赖 Web 进程换代来更新缓存身份。
 
-首次激活，或发布变更以下任一文件时，使用停稳后切换：
+首次激活启动已安装的服务；普通发布根据进程实际导入记录重启，不再按历史 ISA、Tool 或权限迁移的文件名执行预检、停写或转换。所属服务在开放业务请求前显式安装现行 schema，Web 请求与普通使用路径不做 DDL。
 
-- `code/management_portal/hatg/instruction_renames.py`
-- `code/management_portal/permission_system/scheme/repository.py`
-- `code/management_portal/permission_system/scheme/d066_migration.py`
-- `code/management_portal/society_service/instruction_name_migration.py`
-- `code/management_portal/society_service/instruction_normalization.py`
-- `code/management_portal/society_service/isa_definition_normalization.py`
-- `code/management_portal/society_service/isa_contract_migration.py`
-- `code/management_portal/society_service/facade_members.py`
-
-该路径选齐受管共享服务、Web、Dev Web、公共网关和已启用或仍在运行的功能服务。先核全部所选 unit 的 `KillMode=control-group`，再按反向顺序停止，包括 Worker；逐项核 `ActiveState` 为 inactive/failed、MainPID/ControlPID 为 0、ControlGroup 为空。不能证明旧进程树退出时阻断，不采用保留旧 turn 的 HUP。PostgreSQL、NATS 和 Provider 账号服务继续运行。
-
-所有旧提交写者停止后，先启动新 Resource，供签名 owner RPC 查询及提交后身份投影使用；Web/网关、Execution、Society、Worker 仍停止。发布器使用 Society 实际代码及实例环境执行 `python -m management_portal.society_service.server --apply-isa-name-migration`，成功后才恢复其余新服务，Resource 不再重复重启。该入口复用原迁移 owner 的只读 check、在途 Effect 阻断、冻结历史保留和明确延期 Lineage 范围；异常不产生成功回执，也不恢复业务服务；Resource 可保持运行供诊断/投影恢复。图提交后的 RPC 失败为 projection.pending/domain_committed，不是图事务回滚；必须先按原投影 owner 恢复精确 revision，不能仅因再次迁移无变更就宣称投影已完成。`--check-isa-name-migration` 仍为独立只读预检，不能代替停写后的检查与迁移。人工执行 apply 的前置条件同样是停稳全部旧写者。
-
-普通 Society 启动不枚举全库做 ISA 迁移，只恢复工作流及启动后台处理；没有跨启动版本标记或缓存。首次激活以及上列合同文件变更执行显式切换；`server.py`、`scripts/tfi_development_runtime.py` 的修改也触发该屏障，包含本次启动入口迁出的发布。普通非合同发布保留 Worker HUP 行为。停止、迁移或健康检查失败均不能报告激活完成。
+存量结构维护使用独立的一次性维护入口。先核实属主合同与只读预检，通过统一平台服务控制适配器反序停止全部业务写者，证明完整进程树退出并退役旧数据库连接。需要一起保留的身份原文、JSONB 列转换和依赖对象恢复由同一外层事务提交，后段失败全部回滚；提交结果未知则先重连核实。转换和回读完成后按依赖顺序显式安装并启动新服务，失败不报告成功。PostgreSQL、NATS 与 Provider 账号服务继续运行；完成后的维护代码不进入常规启动与发布路径。
 
 ## Resident 从哪里读取规则
 

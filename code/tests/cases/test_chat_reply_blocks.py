@@ -1,6 +1,9 @@
-"""Display ownership follows confirmed delivery; execution outcomes stay intact."""
+"""Display ownership follows confirmed delivery; execution outcomes stay intact.
+
+:module: platform.core
+"""
 from management_portal.society_service import family_facade
-from tests.cases.test_conversation_input_work import delivered_work, team, owners  # noqa: F401
+from tests.cases.conversation_input_work_test_support import delivered_work, team, owners  # noqa: F401
 
 
 def test_confirmed_injection_owns_following_output_across_reads(delivered_work):

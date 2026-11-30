@@ -43,6 +43,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 class DatabaseAvatarStore:
     """One subject kind's avatars: validation and URLs from its subjects, records here."""
 

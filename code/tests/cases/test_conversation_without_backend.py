@@ -10,7 +10,7 @@ from management_portal.execution import account_registrations
 from management_portal.society_service import resident_backend, resident_catalog, resident_conversation_stream, resident_protocol
 from management_portal.society_service.domain_ports import execution_port
 from management_portal.society_service.isa import conversation
-from tests.cases.test_conversation_account_resolution_batch import ACTOR, catalog, populate
+from tests.cases.conversation_account_resolution_batch_test_support import ACTOR, catalog, populate
 
 
 @pytest.mark.parametrize('route', ['', 'one'])

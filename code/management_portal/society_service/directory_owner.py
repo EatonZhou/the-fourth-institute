@@ -3,35 +3,19 @@
 Ownership belongs to the existing identity rows. Directory cleanup
 contains deletion snapshots only; current locations still come from each owner.
 """
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 
 def directory_metadata(value, owner_id, *, creating=False):
+    if not isinstance(owner_id, str) or not owner_id.strip():
+        raise ValueError('Object directory requires a nonempty owner_id')
     if value is None:
         if not creating:
-            raise RuntimeError('Directory ownership requires the offline migration')
+            raise RuntimeError('Missing directory metadata for existing object')
         return {'owner_id': owner_id}
-    value = dict(value)
-    if set(value) != {'owner_id'} or value.get('owner_id') != owner_id:
+    if not isinstance(value, dict) or set(value) != {'owner_id'} or value.get('owner_id') != owner_id:
         raise ValueError('Invalid object directory owner_id')
-    return value
-
-
-def upgrade_ownership(connection):
-    """Remove retired directory classification in the installer's transaction.
-
-    Preserve the owning identity and every unrelated field. No filesystem or
-    runtime identity changes; repeated application has no effect.
-    """
-    from psycopg import sql
-    from management_common.portal_database import _database_schema
-    counts = {}
-    for table in ('residents', 'lineages'):
-        counts[table] = connection.execute(sql.SQL(
-            "UPDATE {} SET directory_json=directory_json - 'origin' "
-            "WHERE directory_json ? 'origin'").format(
-                sql.Identifier(_database_schema('lineage'), table))).rowcount
-    return counts
+    return dict(value)
 
 
 def delete_folder(connection, *, table, identity, folder, actor, deleted_at=None):
@@ -43,7 +27,7 @@ def delete_folder(connection, *, table, identity, folder, actor, deleted_at=None
                              (identity,)).fetchone()
     if row is None:
         raise KeyError(identity)
-    directory_metadata(json_value(row['directory_json']), identity)
+    directory_metadata(located_record(row['directory_json']), identity)
     from management_common.directory_dependencies import prepare_write
     prepare_write(connection)
     from management_common.directory_move_store import cancel_owner_moves
@@ -116,7 +100,7 @@ def migrate_identity_directories(connection):
         f'SELECT lineage_id,project_id,directory_json FROM {schema}.lineages WHERE deleted_at IS NULL ORDER BY lineage_id',
     ).fetchall():
         lid = row['lineage_id']
-        directory_metadata(json_value(row['directory_json']), lid)
+        directory_metadata(located_record(row['directory_json']), lid)
         root = lineage_folder_for_project(lid, str(row['project_id'] or ''))
         record_identity_directory(lid, root, connection=connection)
         roots[lid] = root
@@ -127,7 +111,7 @@ def migrate_identity_directories(connection):
         'WHERE r.deleted_at IS NULL ORDER BY r.resident_id',
     ).fetchall():
         rid = row['resident_id']
-        directory_metadata(json_value(row['directory_json']), rid)
+        directory_metadata(located_record(row['directory_json']), rid)
         if row['lineage_id'] not in roots:
             raise RuntimeError('Live Resident has no live canonical Lineage: ' + rid)
         record_identity_directory(rid, roots[row['lineage_id']] / 'residents' / rid, connection=connection)

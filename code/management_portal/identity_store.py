@@ -32,15 +32,6 @@ CREATE INDEX IF NOT EXISTS access_token_username_idx ON user_access_tokens(usern
 CREATE INDEX IF NOT EXISTS reset_expiry_idx ON password_reset_tokens(expires_at);
 CREATE INDEX IF NOT EXISTS login_attempt_expiry_idx ON login_attempts(expires_at);
 CREATE INDEX IF NOT EXISTS passkey_username_idx ON passkey_credentials(username);
-DO $$ BEGIN
-    -- Upgrade existing instances without taking an exclusive table lock on
-    -- subsequent service starts. Existing expiration dates remain unchanged.
-    IF EXISTS (SELECT 1 FROM pg_attribute
-               WHERE attrelid = 'user_access_tokens'::regclass
-                 AND attname = 'expires_at' AND attnotnull) THEN
-        ALTER TABLE user_access_tokens ALTER COLUMN expires_at DROP NOT NULL;
-    END IF;
-END $$;
 """
 KINDS = {
     'access': ('user_accounts',), 'credentials': ('passwords',), 'user_directory': ('directory_users',),
@@ -59,6 +50,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def user_status(username: str) -> str | None:
     """Read current account status by primary key, without secrets or a cache."""
     with database().read() as connection:
@@ -75,7 +71,6 @@ def lock_active_user(connection, username: str) -> None:
     """
     from management_common.portal_database import _database_schema
 
-    database().ensure()
     schema = '"' + _database_schema('portal_identity') + '"'
     row = connection.execute(f"SELECT status FROM {schema}.user_accounts WHERE username=%s FOR SHARE",
                              (username,)).fetchone()

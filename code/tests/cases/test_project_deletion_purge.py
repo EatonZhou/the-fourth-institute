@@ -11,7 +11,7 @@ import pytest
 from management_portal.resources import isa, project_deletion_effects as effects
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.society_service import project_domain
-from tests.cases.test_project_deletion import _configure_project
+from tests.cases.project_deletion_test_support import _configure_project
 
 
 @pytest.fixture

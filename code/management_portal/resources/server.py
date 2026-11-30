@@ -525,6 +525,8 @@ def main() -> int:
     loaded_modules.track()
     gc.set_threshold(*COLLECTOR_THRESHOLDS)
     args = parser().parse_args()
+    from .storage import install_resource_storage
+    install_resource_storage()
     from .providers.tool import ensure_portal_tools
     ensure_portal_tools()
     server = ResourceServiceServer(args.socket)

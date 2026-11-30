@@ -19,10 +19,10 @@ from management_portal.society_service import (
 from management_portal.society_service import resident_conversation_records
 from tests.cases.family_test_support import set_role
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_family_facade import MEMBER, _register_test_member
-from tests.cases.test_chatroom_resident_delivery import chatroom_host  # noqa: F401
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.family_facade_test_support import MEMBER, _register_test_member
+from tests.cases.chatroom_resident_delivery_test_support import chatroom_host  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 @pytest.mark.parametrize("outcome", ["completed", "empty", "failed", "cancelled"])

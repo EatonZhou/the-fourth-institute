@@ -8,8 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from tests.cases.test_resident_context import context, A, B, C
-from tests.cases.test_family_work_summaries import setup_work, SUMMARY
+from tests.cases.resident_context_test_support import context, A, B, C
+from tests.cases.family_work_summaries_test_support import setup_work, SUMMARY
 from management_portal.society_service.resident_context import work_summary as work, summary_layers as layers
 from management_portal.society_service.resident_context.evidence import character_count, validate_summary
 
@@ -191,7 +191,7 @@ def test_family_summary_effect_delivers_the_same_overview_notice(setup_work, mon
     _, roles, *_ = setup_work
     steward = roles["steward"][0]
     first = work.get_facade_summary_inputs(C, C, overview_only=True)
-    from tests.cases.test_family_router_script import _run
+    from tests.cases.family_router_script_test_support import _run
     from management_portal.society_service.family_definition import FAMILY_SUMMARY_ROLLUP_SCRIPT, FAMILY_SUMMARY_CHECK_SCRIPT
     for script in (FAMILY_SUMMARY_ROLLUP_SCRIPT, FAMILY_SUMMARY_CHECK_SCRIPT):
         result, calls = _run(script, {"arguments": {"facade": C, "steward": steward},

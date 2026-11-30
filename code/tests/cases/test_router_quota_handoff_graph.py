@@ -9,8 +9,8 @@ from management_portal.society_service import (
     resident_deferred_restart, resident_execution_work,
     trigger_paths,
 )
-from tests.cases.test_lineage_catalogs import LINEAGE_ID
-from tests.cases.test_quota_wait_restart_handoff import RID, MID, execution, resident
+from tests.cases.lineage_catalog_test_support import LINEAGE_ID
+from tests.cases.quota_wait_restart_handoff_test_support import RID, MID, execution, resident
 
 pytestmark = pytest.mark.usefixtures("registered_execution_defaults")
 

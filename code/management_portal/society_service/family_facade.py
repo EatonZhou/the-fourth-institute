@@ -1102,7 +1102,7 @@ class _ReplyLookup:
                          if (source := parse_relay_mark(message.get('business_ref', ''))) is not None})
 
     def load_edges(self, sources):
-        from management_common.json_columns import json_value
+        from management_common.location_records import located_record
         missing = [source for source in sources if source not in self.edges]
         wanted = [(resident_lineage.lineage_id(record), owner, identity)
                   for owner, identity in missing
@@ -1113,14 +1113,14 @@ class _ReplyLookup:
         with get_lineage_data_store().database.read() as connection:
             rows = connection.execute(
                 "SELECT requested.resident_id,requested.message_id,"
-                "relay.relay_json::jsonb #> ARRAY['links',requested.message_id] AS link "
+                "relay.relay_json #> ARRAY['links',requested.message_id] AS link "
                 "FROM unnest(%s::text[],%s::text[],%s::text[]) "
                 "requested(lineage_id,resident_id,message_id) "
                 "JOIN family_relays relay USING(lineage_id,resident_id)",
                 tuple(list(column) for column in zip(*wanted)),
             ).fetchall()
         for row in rows:
-            link = json_value(row['link']) if row['link'] is not None else {}
+            link = located_record(row['link']) if row['link'] is not None else {}
             if isinstance(link, Mapping):
                 self.edges[(row['resident_id'], row['message_id'])] = link
 

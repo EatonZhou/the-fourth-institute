@@ -10,7 +10,7 @@ import json
 from collections.abc import Mapping
 
 from management_common.portal_database import _database_schema
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.principal import actor_principal, validate_message_origin
 from management_portal import permission_system
 from management_portal.permission_system import inline
@@ -101,12 +101,12 @@ def _delivered_inputs(connection, repository, caller: str, execution_id: str, jo
         f"JOIN {prefix}segment_relations relation ON relation.target_segment_id=delivered.segment_id "
         f"JOIN {prefix}segments source ON source.segment_id=relation.source_segment_id "
         "WHERE delivered.execution_id=%s AND delivered.created_by_agent_id=%s "
-        "AND delivered.metadata_json::jsonb->>'kind'='appended_provider_input' "
+        "AND delivered.metadata_json->>'kind'='appended_provider_input' "
         "AND relation.operation_type='provider_input.append' "
         "AND source.created_by_agent_id=%s", (execution_id, caller, caller),
     ).fetchall()
     for row in rows:
-        mid = (json_value(row["metadata_json"]).get("message") or {}).get("message_id")
+        mid = (located_record(row["metadata_json"]).get("message") or {}).get("message_id")
         if mid:
             yield mid, _original(repository, caller, mid), ""
 
@@ -135,7 +135,7 @@ def _resolve_source(connection, repository, caller: str, execution_id: str, job:
             ledger = connection.execute(
                 "SELECT relay_json FROM family_relays WHERE resident_id=%s FOR SHARE", (source_resident,),
             ).fetchone()
-            link = (json_value(ledger["relay_json"]).get("links") or {}).get(source_id) if ledger else None
+            link = (located_record(ledger["relay_json"]).get("links") or {}).get(source_id) if ledger else None
             if not link or (link.get("resident_id"), link.get("message_id")) != (holder, held_id):
                 break
             visited.add(source)

@@ -15,8 +15,8 @@ from management_portal.society_service import (
     lineage_state,
 )
 from management_portal.society_service.isa import common
-from tests.cases.test_principal_hierarchy import family
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.principal_hierarchy_test_support import family
+from tests.cases.resident_creation_test_support import (
     future_creation_store, _new_session_payload, _append_conversation_turn, CANONICAL_RESIDENT_TARGETS,
 )
 

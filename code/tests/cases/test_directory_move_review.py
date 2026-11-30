@@ -7,14 +7,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures('directory_owners')
 
 from management_common.directory_move_store import DirectoryMoveStore
 from management_common.directory_paths import cleanup_location, cleanup_path
 from management_common.directory_retention import RetentionStore
 from management_portal.directory_move_owner import relocate_nested
-from tests.cases.test_directory_move_safety import cross_device
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace, WID
+from tests.cases.directory_move_safety_test_support import cross_device
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace, WID
 
 
 def test_move_retention_must_not_delete_reused_source(workspace):
@@ -60,7 +63,7 @@ def test_move_crash_between_stage_mkdir_and_marker_recovers(workspace, monkeypat
     assert workspace.root.is_dir() and not target.exists()
 
 
-def test_unproven_stage_aborts_preserving_files_and_allows_new_move(workspace, monkeypatch):
+def test_unproven_stage_aborts_preserving_files_and_binding_scope(workspace, monkeypatch):
     from management_common import directory_move_store as module
     cross_device(monkeypatch, workspace.root)
     mover = DirectoryMoveStore()
@@ -78,18 +81,19 @@ def test_unproven_stage_aborts_preserving_files_and_allows_new_move(workspace, m
             mover.prepare(workspace.root, target, owner_id=WID,
                           actor='alice', terminate=lambda _: None, operation_id='no-proof')
     result, = DirectoryMoveStore().recover(dependencies=lambda *_: pytest.fail('uncommitted'))
-    assert result['phase'] == 'aborted' and 'ownership' in result['last_error']
+    assert result['phase'] == 'aborted' and 'ownership' in result['last_error'], result
     assert not result['staging_identity']
     stage = cleanup_path(result['staging'])
     assert (stage / 'unknown-file').read_text() == 'must keep'
     with pytest.raises(FileExistsError, match='reserved'):
         mover.database.write(lambda c: mover.cleanup.assert_available(stage, connection=c))
-    mover.move(workspace.root, target, owner_id=WID, actor='alice',
-               terminate=lambda _: None, database=workspace.store.database,
-               update=relocate_nested, dependencies=lambda *_: None, operation_id='next-move')
+    with pytest.raises(ValueError, match='reserved for another directory move'):
+        mover.move(workspace.root, target, owner_id=WID, actor='alice',
+                   terminate=lambda _: None, database=workspace.store.database,
+                   update=relocate_nested, dependencies=lambda *_: None, operation_id='next-move')
     mover.cleanup.run_pending()
     assert (stage / 'unknown-file').read_text() == 'must keep'
-    assert target.is_dir() and not workspace.root.exists()
+    assert workspace.root.is_dir() and not target.exists()
     assert DirectoryMoveStore().recover(dependencies=lambda *_: None) == []
 
 

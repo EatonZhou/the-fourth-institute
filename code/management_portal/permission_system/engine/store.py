@@ -241,12 +241,11 @@ class EntryConflict(ValueError):
 
 
 class _Shared:
-    """What every Store of one database shares: the connection pool and whether the tables exist."""
+    """What every Store of one database shares: the connection pool and owner DDL."""
 
     def __init__(self, database, extra: tuple[tuple[str, str], ...]) -> None:
         self.database = database
         self.extra = extra
-        self.ready = False
         self.lock = threading.Lock()
 
 
@@ -284,31 +283,20 @@ class Store:
     def sql(self, statement: str) -> str:
         return statement.replace("{s}", '"' + self.schema + '"')
 
-    def ensure(self) -> None:
-        """Create missing tables on first use; existing tables are not touched (no DDL locks on live tables)."""
-        shared = self._shared
-        if shared.ready:
-            return
-        database = self.database
-        with shared.lock:
-            if shared.ready:
-                return
-            tables = {**_table_ddl(_DDL), **dict(shared.extra)}
-            with database.transaction() as connection:
-                present = {row[0] for row in connection.execute(
-                    "SELECT tablename FROM pg_tables WHERE schemaname = %s AND tablename = ANY(%s)",
-                    (self.schema, list(tables)),
-                ).fetchall()}
-                if present != set(tables):
-                    # Only the missing tables: an index statement on a live table would wait for its writers.
-                    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (self.schema + ":ddl",))
-                    connection.executescript(self.sql("".join(ddl for name, ddl in tables.items() if name not in present)))
-            shared.ready = True
+    def install(self) -> None:
+        """Install current tables explicitly during owner startup, before accepting requests.
+
+        Existing rows, scheme edits and audit history are never rewritten here.
+        The database installation context serializes owners and rolls back all
+        schema/table changes on failure. Reads require an installed schema.
+        """
+        tables = {**_table_ddl(_DDL), **dict(self._shared.extra)}
+        with self.database.install_schema() as connection:
+            connection.executescript(self.sql("".join(tables.values())))
 
     @contextmanager
     def transaction(self, connection=None) -> Iterator[Any]:
         """The caller's connection when given (joining its transaction), else a new transaction."""
-        self.ensure()
         if connection is not None:
             yield connection
             return
@@ -317,7 +305,6 @@ class Store:
 
     @contextmanager
     def read(self, connection=None) -> Iterator[Any]:
-        self.ensure()
         if connection is not None:
             yield connection
             return
@@ -728,8 +715,8 @@ class ReadOnlyStore(Store):
     def scoped(self, scheme_id: str) -> "ReadOnlyStore":
         return self if scheme_id == self.scheme_id else ReadOnlyStore(self.database, scheme_id=scheme_id)
 
-    def ensure(self) -> None:
-        pass
+    def install(self) -> None:
+        raise RuntimeError("permission preview is read-only")
 
     @contextmanager
     def read(self, connection=None):

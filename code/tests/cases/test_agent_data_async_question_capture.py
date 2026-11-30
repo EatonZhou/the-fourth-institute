@@ -1,3 +1,6 @@
+"""
+:module: execution.scheduled-triggered
+"""
 from __future__ import annotations
 
 import pytest
@@ -7,7 +10,7 @@ from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.agent_data_store import AgentDataStore, stable_segment_id
 from management_portal.execution.message_projection import model_message_id, project_message
 from management_portal.society_service.resident_conversation_records import message_from_storage
-from tests.cases.test_agent_data_projection import _turn_request, _runtime_session, _invocation
+from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
 from tests.cases.resident_execution_test_support import resident_record
 
 

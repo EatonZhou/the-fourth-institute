@@ -1,27 +1,17 @@
-""":importance: P2"""
-from types import SimpleNamespace
+""":importance: P2
 
+:module: workflow.wall
+"""
+
+from tests.cases.wall_resident_cleanup_test_support import (
+    allocation,
+)
 import pytest
 
-from management_portal import wall_backend as wall, wall_residents
-from tests.cases.test_wall import wall_project
+from management_portal import wall_backend as wall
+from tests.cases.wall_test_support import wall_project
 
 
-@pytest.fixture
-def allocation(monkeypatch):
-    roles, releases = {}, []
-    def release(app, actor, selected, *, retain, preserve_paths):
-        assert preserve_paths
-        released = set(selected.values()) - retain
-        releases.append((dict(selected), set(retain)))
-        for name, rid in list(roles.items()):
-            if selected.get(name) == rid and rid in released:
-                del roles[name]
-        return released
-    app = {'bindings': {'main': {'residents': roles}}}
-    service = SimpleNamespace(store=SimpleNamespace(builtin=lambda *_: app), release_roles=release)
-    monkeypatch.setattr(wall_residents, 'get_service', lambda: service)
-    return roles, releases, service
 
 
 def test_reject_releases_execution_and_all_discussions_only(wall_project, allocation):

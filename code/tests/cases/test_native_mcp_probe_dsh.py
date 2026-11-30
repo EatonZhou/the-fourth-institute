@@ -16,7 +16,7 @@ from management_portal.execution import isa
 from tests.cases.credential_scan_support import assert_credential_absent
 from tests.cases.mcp_fixture_support import connection, http_server, native_http_server
 from tests.cases.native_mcp_probe_support import anthropic_tool_model, required_provider_entry
-from tests.cases.test_api_key_harnesses import _account, _call
+from tests.cases.api_key_harnesses_test_support import _account, _call
 
 
 @pytest.mark.empty_execution_registrations

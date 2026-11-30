@@ -17,7 +17,7 @@ from management_portal.society_service import (
     lineage_program_wire_queue, trigger_paths,
 )
 from tests.cases import society_service_test_support as support
-from tests.cases.test_lineage_program_runtime_integration import (  # noqa: F401
+from tests.cases.lineage_program_runtime_integration_test_support import (  # noqa: F401
     ACTOR, PRODUCER_A, WORK_A, WORK_B, _component, _wire, _worker, runtime_store,
 )
 

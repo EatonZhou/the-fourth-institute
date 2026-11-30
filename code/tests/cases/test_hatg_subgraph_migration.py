@@ -1,4 +1,7 @@
-"""MoveLineageObjects: atomic cross-Lineage object moves (decision_6591e7793116, decision_6fc653d55c79)."""
+"""MoveLineageObjects: atomic cross-Lineage object moves (decision_6591e7793116, decision_6fc653d55c79).
+
+:module: lineage.hatg
+"""
 
 from __future__ import annotations
 
@@ -20,23 +23,51 @@ from management_portal.society_service import resident_backend, resident_lifecyc
 from management_portal.society_service import resident_record_domain
 from management_portal.society_service import lineage_aggregate
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_hatg_move_resident import ACTOR, graph, teams  # noqa: F401 - teams is a fixture
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401 - fixture
+from tests.cases.hatg_move_resident_test_support import ACTOR, graph, teams  # noqa: F401 - teams is a fixture
+from tests.cases.resident_creation_test_support import (  # noqa: F401 - fixture
     _append_conversation_turn, _new_session_payload, future_creation_store,
 )
 from tests.cases.effect_script_support import effect_config, lower_effect_call
 
 
 def event_source(lineage_id: str, title: str = "Start") -> str:
-    return ok("CreateComponent", {"lineage_id": lineage_id, "kind": "event_source", "title": title,
-                                  "config": {"event_type": "manual.triggered"}}, key=f"source-{title}")["component_id"]
+    return ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage_id,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {
+                        "kind": "event_source",
+                        "title": title,
+                        "config": {"event_type": "manual.triggered"},
+                    },
+                }
+            ],
+        },
+        key=f"source-{title}",
+    )["created_ids"][0]
 
 
 def setup_flow(teams):
     source, _, member = teams
     event_id = event_source(source["lineage_id"])
-    ok("CreateWire", {"lineage_id": source["lineage_id"], "kind": "route", "source": event_id,
-                      "target": member["resident_id"]}, key="flow-wire")
+    ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": source["lineage_id"],
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "wire",
+                    "value": {"kind": "route", "source": event_id, "target": member["resident_id"]},
+                }
+            ],
+        },
+        key="flow-wire",
+    )
     return [member["resident_id"], event_id]
 
 
@@ -128,7 +159,14 @@ def test_moving_an_object_another_instruction_deleted_changes_nothing(teams):
     """
     ids = setup_flow(teams)
     call = move_call(teams, ids)
-    ok("DeleteComponent", {"lineage_id": teams[0]["lineage_id"], "component_id": ids[1]}, key="delete-before-move")
+    ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": teams[0]["lineage_id"],
+            "operations": [{"op": "delete", "kind": "component", "id": ids[1]}],
+        },
+        key="delete-before-move",
+    )
     before = [graph(teams[0]), graph(teams[1])]
     assert execute(call).status == "failed"
     assert [graph(teams[0]), graph(teams[1])] == before
@@ -219,11 +257,38 @@ def test_components_alone_can_move(teams):
     """只迁移组件时连线一并迁移，操作立即完成且无 Workspace 转移"""
     source, target, _ = teams
     first = event_source(source["lineage_id"], "First")
-    effect = ok("CreateComponent", {"lineage_id": source["lineage_id"], "kind": "effect", "title": "Notify",
-                                    "config": effect_config("CreateNotification", {}, [])},
-                key="effect")["component_id"]
-    ok("CreateWire", {"lineage_id": source["lineage_id"], "kind": "route", "source": first, "target": effect},
-       key="event-wire")
+    effect = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": source["lineage_id"],
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {
+                        "kind": "effect",
+                        "title": "Notify",
+                        "config": effect_config("CreateNotification", {}, []),
+                    },
+                }
+            ],
+        },
+        key="effect",
+    )["created_ids"][0]
+    ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": source["lineage_id"],
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "wire",
+                    "value": {"kind": "route", "source": first, "target": effect},
+                }
+            ],
+        },
+        key="event-wire",
+    )
     result = moved(teams, [first, effect])
     assert result["operations"] == [] and not result["workspace_pending"]
     # Nothing waits for a workspace move: the batch is already complete.

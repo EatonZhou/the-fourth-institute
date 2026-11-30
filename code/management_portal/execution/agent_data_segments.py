@@ -8,6 +8,7 @@ from typing import Any
 
 from management_common.database_time import instant, iso_time
 from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from management_common.canonical_json import canonical_json
 from .agent_data_store import in_batches, json_document, new_identifier, utc_now
@@ -80,7 +81,7 @@ def _segment_record(row: Any, content: Any) -> dict[str, Any]:
         "content_ref": str(row["content_ref"]),
         "content_sha256": str(row["content_sha256"]),
         "content_type": str(row["content_type"]),
-        "metadata": json_value(row["metadata_json"] or "{}"),
+        "metadata": located_record(row["metadata_json"] or {}),
         "created_by_agent_id": str(row["created_by_agent_id"]),
         "execution_id": str(row["execution_id"]),
     }
@@ -125,7 +126,7 @@ def insert_segment(
             str(existing["segment_type"]),
             str(existing["content_ref"]),
             str(existing["content_type"]),
-            json_value(existing["metadata_json"]),
+            located_record(existing["metadata_json"]),
         )
         if content_identity != (
             segment_type,
@@ -236,7 +237,7 @@ def read_segment_members(connection: Any, ids: list[str]) -> list[dict[str, Any]
                 "segment_type": str(row["segment_type"]),
                 "started_at": (iso_time(row["started_at"]) or ""),
                 "finished_at": (iso_time(row["finished_at"]) or ""),
-                "metadata": json_value(row["metadata_json"] or "{}"),
+                "metadata": located_record(row["metadata_json"] or {}),
                 "execution_id": str(row["execution_id"] or ""),
             }
     return [found[item] for item in ids if item in found]

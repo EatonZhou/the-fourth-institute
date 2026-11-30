@@ -1,4 +1,7 @@
-"""Family contacts belong to Family facts, independently of Resident ownership."""
+"""Family contacts belong to Family facts, independently of Resident ownership.
+
+:module: platform.core
+"""
 import pytest
 
 from management_common.operation_identity import operation_identity_scope
@@ -7,8 +10,8 @@ from management_portal.society_service import family_owners, resident_execution_
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from management_portal.society_service import outward_messages
 from tests.cases.isa_test_support import ACTOR, ok
-from tests.cases.test_family_familize import charters  # noqa: F401
-from tests.cases.test_isa_lineage_lifecycle import lineage, resident, future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage, resident, future_creation_store  # noqa: F401
 
 
 def test_familize_registers_actual_human_and_keeps_contact_after_reexpansion(lineage, charters):

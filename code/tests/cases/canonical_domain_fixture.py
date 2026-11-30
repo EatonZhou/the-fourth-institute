@@ -1,7 +1,7 @@
 """Seed actual domain facts before exercising descriptor publication."""
 from management_portal.society_service import resource_client
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_lineage_catalogs import _record, _lineage_definition
+from tests.cases.lineage_catalog_test_support import _record, _lineage_definition
 
 
 def canonical_projection(resource_id, **changes):

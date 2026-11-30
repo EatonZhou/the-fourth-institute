@@ -11,8 +11,8 @@ from management_portal.society_service import lineage_human_notifications, linea
 from management_portal.society_service.read_snapshot import read_snapshot_scope, request_cached
 from management_portal.society_service.state_store import LineageDataStore
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_agent_data_store import _chat
-from tests.cases.test_lineage_catalogs import _lineage_definition
+from tests.cases.agent_data_store_test_support import _chat
+from tests.cases.lineage_catalog_test_support import _lineage_definition
 
 
 def test_provider_binding_uses_covering_session_index_even_without_turn(tmp_path):

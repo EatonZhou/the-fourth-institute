@@ -1,8 +1,13 @@
-"""Family lifecycle through the public ISA and typed element membership."""
+"""Family lifecycle through the public ISA and typed element membership.
+
+:module: platform.core
+"""
 import pytest
+from tests.cases.family_test_support import create_graph_object
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, graph, lineage, resident
-from tests.cases.test_family_familize import charters
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, graph, lineage, resident
+from tests.cases.family_familize_test_support import charters
+from management_portal.society_service.family_definition import family_elements
 
 
 def test_delete_family_removes_nested_contents_but_keeps_outside_objects(lineage, charters):
@@ -15,13 +20,13 @@ def test_delete_family_removes_nested_contents_but_keeps_outside_objects(lineage
     ok("UpdateLineage", {"lineage_id": lineage, "changes": {"leader_resident_id": first}})
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
     outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [inner["facade_resident_id"], second]})
-    source = ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-        "config": {"event_type": "manual.triggered"}})["component_id"]
-    owned = ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-        "config": {"event_type": "manual.triggered"}})["component_id"]
+    source = create_graph_object(lineage, "component", {"kind": "event_source",
+        "config": {"event_type": "manual.triggered"}})
+    owned = create_graph_object(lineage, "component", {"kind": "event_source",
+        "config": {"event_type": "manual.triggered"}})
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": inner["family_id"], "add_element_ids": [owned]})
-    external_wire = ok("CreateWire", {"lineage_id": lineage, "kind": "route", "source": source,
-        "target": outer["facade_resident_id"]})["wire_id"]
+    external_wire = create_graph_object(lineage, "wire", {"kind": "route", "source": source,
+        "target": outer["facade_resident_id"]})
     result = ok("DeleteFamily", {"lineage_id": lineage, "family_id": outer["resource_id"]})
     view = graph(lineage)
     expected = {first, second} | {f[key] for f in (inner, outer)
@@ -41,11 +46,14 @@ def test_delete_nested_family_keeps_parent_and_siblings(lineage, charters):
     :module: lineage.hatg"""
     first, second = resident(lineage, "First"), resident(lineage, "Second")
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
+    inner_blocks = {b["id"] for b in graph(lineage)["function_blocks"]}
     outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [inner["facade_resident_id"], second]})
+    outer_blocks = {b["id"] for b in graph(lineage)["function_blocks"]} - inner_blocks
     ok("DeleteFamily", {"lineage_id": lineage, "family_id": inner["family_id"]})
     view = graph(lineage)
-    assert [b["id"] for b in view["function_blocks"]] == [outer["family_id"]]
-    assert view["function_blocks"][0]["family"]["members"] == [second]
+    remaining = {b["id"]: b for b in view["function_blocks"]}
+    assert set(remaining) == outer_blocks
+    assert remaining[outer["family_id"]]["family"]["members"] == [second]
     assert {n["id"] for n in view["nodes"]} == {second, *(outer[k] for k in
         ("facade_resident_id", "steward_resident_id", "router_resident_id"))}
 
@@ -91,7 +99,8 @@ def test_delete_family_aborts_if_contents_change_while_stopping(lineage, charter
     result = run("DeleteFamily", {"lineage_id": lineage, "family_id": family["family_id"]})
     assert result.error["code"] == "instruction.conflict"
     view = graph(lineage)
-    assert set(view["function_blocks"][0]["family"]["members"]) == {first, added}
+    block = next(b for b in view["function_blocks"] if b["id"] == family["family_id"])
+    assert set(block["family"]["members"]) == {first, added}
     assert len(view["nodes"]) == 5
 
 
@@ -99,6 +108,7 @@ def test_family_changes_roster_and_preserves_nested_block(lineage, charters):
     """Family 成员变更和解散保留嵌套功能块"""
     first, second = resident(lineage, "First"), resident(lineage, "Second")
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
+    inner_blocks = graph(lineage)["function_blocks"]
     outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [inner["facade_resident_id"], second]})
     block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == outer["family_id"])
     assert {"id": inner["family_id"], "kind": "function_block", "key": "member:" + inner["facade_resident_id"]} in block["elements"]
@@ -110,7 +120,9 @@ def test_family_changes_roster_and_preserves_nested_block(lineage, charters):
     assert second in {n["id"] for n in view["nodes"]}
     assert not any(e.get("key", "").endswith(":" + second) for e in block["elements"])
     ok("Unfamilize", {"lineage_id": lineage, "family_id": outer["family_id"]})
-    assert [b["id"] for b in graph(lineage)["function_blocks"]] == [inner["family_id"]]
+    remaining = graph(lineage)["function_blocks"]
+    assert {b['id'] for b in remaining} == {b['id'] for b in inner_blocks}
+    assert {b['id']: b['elements'] for b in remaining} == {b['id']: b['elements'] for b in inner_blocks}
 
 
 def test_tau_fixture_isolation_preserves_existing_family_policy_and_members(lineage, charters):
@@ -149,7 +161,7 @@ def test_tau_creation_records_family_wire_before_fixture_isolation(lineage, char
     fixture = resident(lineage, "New fixture")
     created = graph(lineage)
     block = next(b for b in created["function_blocks"] if b["id"] == family["family_id"])
-    owned = [e["id"] for e in block["elements"]
+    owned = [e["id"] for e in family_elements(created, block)
              if e["kind"] == "wire" and e["key"].startswith("watch_")
              and e["key"].endswith(f":{fixture}")]
     owned.sort()
@@ -219,16 +231,17 @@ def test_legacy_family_template_omits_migration_before_first_delivery(lineage, c
 def test_external_wire_in_another_block_rewires_and_new_member_joins(lineage, charters):
     """Family 重接外部连线并为新成员补齐监听连线"""
     first, second = resident(lineage, "First"), resident(lineage, "Second")
-    source = ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source", "config": {"event_type": "manual.triggered"}})["component_id"]
-    wire = ok("CreateWire", {"lineage_id": lineage, "kind": "route", "source": source, "target": first})["wire_id"]
+    source = create_graph_object(lineage, "component", {"kind": "event_source", "config": {"event_type": "manual.triggered"}})
+    wire = create_graph_object(lineage, "wire", {"kind": "route", "source": source, "target": first})
     other = ok("Functionalize", {"lineage_id": lineage, "element_ids": [source, wire]})
     family = ok("Familize", {"lineage_id": lineage, "resident_ids": [first, second]})
     assert next(w for w in graph(lineage)["program"]["wires"] if w["id"] == wire)["target"] == family["facade_resident_id"]
     added = ok("CreateResident", {"lineage_id": lineage, "family_id": family["family_id"], "title": "New member"})["resident_id"]
-    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == family["family_id"])
+    view = graph(lineage)
+    block = next(b for b in view["function_blocks"] if b["id"] == family["family_id"])
     assert added in block["family"]["members"]
     def member_listeners(resident_id):
-        return {e["key"].split(":")[0] for e in block["elements"]
+        return {e["key"].split(":")[0] for e in family_elements(view, block)
                 if e.get("key", "").endswith(":" + resident_id) and e["kind"] == "wire"}
     # New members receive the same monitoring as existing members, including
     # recovery-arrival listeners added to the current Family template.
@@ -256,11 +269,16 @@ def test_familize_template_and_update_keep_generated_identity(lineage, charters)
     applied = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": template["template_id"],
                                    "target": {"kind": "resident", "resident_ids": [first]}})
     family_id = applied["family_id"]
-    before = next(b for b in graph(lineage)["function_blocks"] if b["id"] == family_id)
+    before_view = graph(lineage)
+    before = next(b for b in before_view["function_blocks"] if b["id"] == family_id)
     updated = ok("UpdateFamily", {"lineage_id": lineage, "family_id": family_id,
                                   "add_member_ids": [second], "review_interval_seconds": 600})["function_block"]
-    keys = {e["key"]: e["id"] for e in before["elements"]}
-    assert all(e["id"] == keys[e["key"]] for e in updated["elements"] if e["key"] in keys)
+    keys = {e["key"]: e["id"] for e in family_elements(before_view, before)}
+    # Role-local keys (such as trigger/invoke) may occur in different duties.
+    identities = {(b['id'], e['key']): e['id'] for b in before_view['function_blocks'] for e in b['elements']}
+    assert all(e['id'] == identities[(b['id'], e['key'])]
+               for b in graph(lineage)['function_blocks'] for e in b['elements']
+               if (b['id'], e['key']) in identities)
     timer = next(c for c in graph(lineage)["program"]["components"] if c["id"] == keys["periodic_review"])
     assert timer["config"]["interval_seconds"] == 600
     count = len(graph(lineage)["nodes"])
@@ -274,10 +292,9 @@ def test_familize_template_accepts_mixed_selection(lineage, charters):
     """Family 模板接受成员、嵌套块和组件混合选择"""
     first, second = resident(lineage, "First"), resident(lineage, "Second")
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
-    source = ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-                                    "config": {"event_type": "manual.triggered"}})["component_id"]
-    wire = ok("CreateWire", {"lineage_id": lineage, "kind": "route", "source": source,
-                             "target": second})["wire_id"]
+    source = create_graph_object(lineage, "component", {"kind": "event_source",
+        "config": {"event_type": "manual.triggered"}})
+    wire = create_graph_object(lineage, "wire", {"kind": "route", "source": source, "target": second})
     template = next(t for t in ok("ListTemplates", {})["templates"] if t.get("builtin_key") == "family")
     applied = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": template["template_id"],
         "target": {"kind": "selection", "resident_ids": [second],
@@ -311,8 +328,8 @@ def test_unfamilize_rejects_changed_scope_without_partial_unfold(lineage, charte
     from management_portal.society_service import lineage_resident_controls
 
     first, sibling, added = [resident(lineage, title) for title in ("First", "Sibling", "Added")]
-    source = ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-        "config": {"event_type": "manual.triggered"}})["component_id"]
+    source = create_graph_object(lineage, "component", {"kind": "event_source",
+        "config": {"event_type": "manual.triggered"}})
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
     outer = ok("Familize", {"lineage_id": lineage,
         "resident_ids": [inner["facade_resident_id"], sibling]})
@@ -329,7 +346,7 @@ def test_unfamilize_rejects_changed_scope_without_partial_unfold(lineage, charte
             ok("UpdateFamily", {"lineage_id": lineage, "family_id": inner["family_id"],
                 "add_element_ids": [source]})
         elif change == "entry":
-            ok("CreateWire", {"lineage_id": lineage, "kind": "route", "source": source,
+            create_graph_object(lineage, "wire", {"kind": "route", "source": source,
                 "target": inner["facade_resident_id"]})
         else:
             ok("UpdateLineage", {"lineage_id": lineage, "changes": {"leader_resident_id": added}})
@@ -397,8 +414,8 @@ def test_unfamilize_allows_unrelated_graph_edit_while_stopping(lineage, charters
 
     def quiesce(*_args):
         if not added:
-            added.append(ok("CreateComponent", {"lineage_id": lineage, "kind": "event_source",
-                "config": {"event_type": "manual.triggered"}})["component_id"])
+            added.append(create_graph_object(lineage, "component", {"kind": "event_source",
+                "config": {"event_type": "manual.triggered"}}))
 
     monkeypatch.setattr(lineage_resident_controls, "quiesce_lineage_resident", quiesce)
     ok("Unfamilize", {"lineage_id": lineage, "family_id": family["family_id"]})

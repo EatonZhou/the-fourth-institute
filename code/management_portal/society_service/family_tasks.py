@@ -14,7 +14,6 @@ from string import Template
 
 from . import family_definition
 from .family_definition import family_elements as task_elements
-from .instruction_normalization import normalize_prompt
 
 
 ROUTER_CONTINUATION_CONTRACT = (
@@ -211,7 +210,10 @@ _SHIPPED_BINDING_DIGESTS = {
         # The Router prompt in the 96194af5 distribution seed.
         "64bfcbadd36e19f53f87bc621fd037e1ce58ef065d073595d7e59ae9d4ff95d2",
     ),
-    ("queue", "guide"): ("9a6e57751b5dc7245040db4e8eb5f4d7b9051b30c34d5b9a0017b0eeef503842",),
+    ("queue", "guide"): (
+        "9a6e57751b5dc7245040db4e8eb5f4d7b9051b30c34d5b9a0017b0eeef503842",
+        "eec11f6ef979daa4eedbf603ff9ecdbb419518b1e099e2e6c767e22ff49785de",
+    ),
     ("summary", "guide"): (
         "58c5df9f860b7eaf83729502aca5efe9926c0b8205f230885de0635e5f82e5e3",
         # ab6229dd and 5216f8b9, each in its original and normalized spelling.
@@ -219,22 +221,42 @@ _SHIPPED_BINDING_DIGESTS = {
         "7f81cbcd564c63775f96f00e14a6621883870855aa48ce36720a8ffe30ce77bd",
         "8055e241411b6a1fa20a051f304cf2014442a4253dd1df12a529073b1b3c9b23",
         "5d652ab56639e85e2efb4ca21f42b40761e7e17a01c201200fe11e1e7c1d158f",
+        "a843e8c8a963198092b7d27417cb4d68042a1b4b0875a1a9a47b842badf83c61",
+        "45e57adb43d6156ea2f5f047799be4d21eb43877ddfb23bce650ad903b724ef2",
     ),
     ("summary", "prompt"): (
         "22309eb7e42ac21fd04cc3e67c345a40bd9c4b8927a49e3126820cf92c80e2ad",
         # The summary objective and standard suffix shipped in ab6229dd.
         "cf48802dec533aac5ab7491cf3c1469a37a1173316167850583eaf330ff733c9",
     ),
-    ("progress", "guide"): ("8c18e0dfdaf37573387f32de12f42761eb5344258ab445b906097de6621ae1e4", "0318a2101d8c60013787d2bd8bfb3310a7229f4a537c1c8a257084422ca1bc1a",),
+    ("progress", "guide"): (
+        "8c18e0dfdaf37573387f32de12f42761eb5344258ab445b906097de6621ae1e4",
+        "0318a2101d8c60013787d2bd8bfb3310a7229f4a537c1c8a257084422ca1bc1a",
+        "4f7af7f5eea18616a4ec957833cbbee72d43fc0b09ff59f8bb2e22bdf5e232ad",
+    ),
     ("recruit", "guide"): ("7c99e59499a54761bd6cd712dcdd0f2ca81e7da246720f7d84146c401c9c4e54",),
     ("route_review", "guide"): (
         "9ee60c39b6cde3e49c21a86e113b92b99f45885d8c27d1151480c1ad3f7428d6",
         # The same shipped guide after the ISA owner's normalize_prompt rewrite.
         "61522a32d4ff592afff99fa7f99fad3db3d44e7dc73effb58d04770804de40bc",
+        "9cf8401f6d571382c453d2728be8adde6e38c4cfb5faaf9510fe95b2f717582c",
+        "d48a347397047e87bd45e0abd2618d61fd40c17a830e0fa8a6fc774d2f86d1f4",
     ),
-    ("recovery", "guide"): ("52d1f3221a0f86b81b434ed8323817ebe1015617c20eff7a1fda24ad44ec7bcf", "05cc7be73850370df7aa9f321832015fa167e8df6ed9f0fa3087bdd22cf0ceec",),
+    ("recovery", "guide"): (
+        "52d1f3221a0f86b81b434ed8323817ebe1015617c20eff7a1fda24ad44ec7bcf",
+        "05cc7be73850370df7aa9f321832015fa167e8df6ed9f0fa3087bdd22cf0ceec",
+        "7b5faa0977be69a3ee67b45ea3ed1aa8f7206559f304ef3697947ad837a2b2cd",
+        "c252769019ff7ef08ec7b53d4fd117274c26eb4ec66b35d149a45a7c272830e6",
+    ),
     ("quota", "prompt"): ("9f76c238fdb7dcb5665fc74d6fe0598a13c824dc5bb9008e59876168e4e75b9c",),
-    ("quota", "guide"): ("0dcbb97ccf444499da99bf295ec538e62371d5018c0cc3ffa0aa95245566dd49", "7d8d7cf91e13055267dac244e465c8912908a72e6c3cc302f3ad56e8e1501da4", "d0b8b3bd0ae7770763415cf7ae66edd49fb4693d3614b39e25159fcd5366ef1d", "bc6547380614052f7533dd16d43de048ca5ebd7787853a3bda25e323951263b1",),
+    ("quota", "guide"): (
+        "0dcbb97ccf444499da99bf295ec538e62371d5018c0cc3ffa0aa95245566dd49",
+        "7d8d7cf91e13055267dac244e465c8912908a72e6c3cc302f3ad56e8e1501da4",
+        "d0b8b3bd0ae7770763415cf7ae66edd49fb4693d3614b39e25159fcd5366ef1d",
+        "bc6547380614052f7533dd16d43de048ca5ebd7787853a3bda25e323951263b1",
+        "f1707a0de1cbe7c95a0a6dc0efaae461153c051ac0d83721c2b275469c1f2a5c",
+        "49ed5fe185d0953b01e5452340ad7ffb14be2f82dc6f9705a9bc6b702f1f7dc0",
+    ),
 }
 
 
@@ -264,10 +286,7 @@ def saved_fields(trigger: str, saved: dict) -> dict:
         shipped = old if isinstance(old, tuple) else (old,)
         if field == "guide" and trigger in TASKS:
             shipped = (*shipped, TASKS[trigger][3])
-        normalized = normalize_prompt(value)
-        if any(normalized == normalize_prompt(default) for default in shipped):
-            # Compare with the cutover's spelling so templates normalized
-            # before Family reconciliation still match their shipped defaults.
+        if value in shipped:
             fields.pop(field)
     return fields
 

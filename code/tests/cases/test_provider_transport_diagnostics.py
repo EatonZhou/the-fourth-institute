@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 from tests.cases.execution_test_support import run_worker_once
@@ -19,7 +22,7 @@ from management_portal.execution.runtime import ExecutionRuntime
 from management_portal.execution.scheduler import SchedulerClient
 from management_portal.execution.worker import ExecutionWorker
 from management_portal.provider_transport_diagnostics import sanitize_transport_observation
-from tests.cases.test_execution_observation_budget import control_plane
+from tests.cases.execution_observation_budget_test_support import control_plane
 from types import SimpleNamespace
 from management_portal import model_api_store
 from management_portal.ai_provider_registry import AIProviderRegistry

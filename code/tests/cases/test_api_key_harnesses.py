@@ -8,6 +8,12 @@ the local wire adapter; other harnesses require their own native protocol.
 """
 from __future__ import annotations
 
+from tests.cases.api_key_harnesses_test_support import (
+    KEY,
+    _account,
+    _call,
+    gateway,
+)
 import asyncio
 import datetime
 import json
@@ -30,13 +36,8 @@ from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 from management_portal.hatg.contracts import InstructionError
 from tests.cases.claude_sdk_support import load_claude_module
 
-KEY = "sk-gateway-test"
 
 
-def _call(handler, caller="alice", **arguments):
-    invocation = SimpleNamespace(caller=caller, argument=lambda name, default=None: arguments.get(name, default),
-                                 expected_version_for=lambda object_id: None)
-    return handler(invocation)
 
 
 def _failure(handler, **arguments) -> InstructionError:
@@ -45,28 +46,8 @@ def _failure(handler, **arguments) -> InstructionError:
     return error.value
 
 
-def _account(account_id: str, provider: str, api_id: str = "gateway"):
-    """Use the compatible route created by CreateModelApi, without registering it twice."""
-    from management_portal.execution.account_registrations import registration
-    row = registration(account_id)
-    assert row is not None and row["provider"] == provider
-    assert row["kind"] == "api_profile" and row["config"]["api_id"] == api_id
-    return row
 
 
-@pytest.fixture
-def gateway(tmp_path):
-    """A gateway that speaks Chat Completions, Responses and Anthropic Messages (x-api-key)."""
-    key = tmp_path / "gateway.key"
-    key.write_text(KEY + "\n")
-    key.chmod(0o600)
-    entry = {"api_id": "gateway", "base_url": "https://gateway.invalid/v1", "default_model": "gpt-test",
-             "secret_file": str(key), "provider": "example", "headers": {"X-Team": "lab"},
-             "models": [{"id": "gpt-test", "reasoning_efforts": ["low", "high", "max", "ultra"], "context_window": 200000},
-                        {"id": "gpt-mini"}],
-             "protocols": {"openai_responses": {}, "anthropic_messages": {"auth": "x-api-key"}}}
-    _call(isa.create_model_api, **entry)
-    return SimpleNamespace(entry=entry, key_file=key)
 
 
 @pytest.fixture

@@ -80,7 +80,7 @@ class _CreationWriter:
         if not artifacts:
             raise ValueError('Creation requires at least one artifact')
         artifacts[0]['writer'] = self.receipt
-        connection.execute(f'UPDATE {self.table} SET artifacts=%s::jsonb WHERE operation_id=%s',
+        connection.execute(f'UPDATE {self.table} SET artifacts=%s WHERE operation_id=%s',
                            (json.dumps(artifacts), self.key))
         self.claimed = True
 
@@ -201,7 +201,7 @@ def creation_dependency_record(operation_id, *, connection):
         raise CreationDependencyUnknown('Creation dependency schema is unavailable')
     rows = connection.execute(f'SELECT operation_id,resource_id,actor,payload,scope_id,artifacts,'
         f'completed,aborted,cleanup_complete,workspace_dependencies FROM {table} '
-        'WHERE operation_id=%s OR artifacts @> %s::jsonb',
+        'WHERE operation_id=%s OR artifacts @> %s',
         (operation_id, json.dumps([{'stage_operation': operation_id}]))).fetchall()
     if not rows:
         return None
@@ -293,18 +293,6 @@ def initialize_creation_schema(connection, schema):
     """Initialize the current resource creation schema for a fresh database."""
     table = f'"{schema}".resource_creations'
     connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (table + ':init',))
-    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is not None:
-        columns = {row[0] for row in connection.execute(
-            'SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass AND NOT attisdropped', (table,))}
-        if not {'aborted', 'cleanup_complete'} <= columns:
-            raise RuntimeError('Creation termination schema requires the offline maintenance window')
-        if 'workspace_dependencies' not in columns:
-            # Nullable additive metadata. Old operations retain unknown evidence;
-            # initialization must never invent a historical dependency closure.
-            connection.execute(f'ALTER TABLE {table} ADD COLUMN workspace_dependencies JSONB')
-        from .directory_ownership_upgrade import upgrade_creations
-        upgrade_creations(connection, schema)
-        return
     connection.execute(f'''CREATE TABLE IF NOT EXISTS {table} (
         operation_id TEXT PRIMARY KEY, resource_id TEXT NOT NULL UNIQUE,
         actor TEXT NOT NULL, payload JSONB NOT NULL, scope_id TEXT NOT NULL,
@@ -313,8 +301,6 @@ def initialize_creation_schema(connection, schema):
         cleanup_complete BOOLEAN NOT NULL DEFAULT FALSE,
         workspace_dependencies JSONB
     )''')
-    from .directory_ownership_upgrade import upgrade_creations
-    upgrade_creations(connection, schema)
 
 
 def _identity(path):
@@ -433,15 +419,8 @@ class Creation:
         self.queue = get_directory_cleanup_store()
         from .registration import ResourceRegistrationStore
         self.registrations = ResourceRegistrationStore()
-        self.registrations._prepare_schema()
-        # Identity checks use Registry inside the directory transaction. Prepare
-        # that dependency before taking cleanup:paths: a cold registry may need
-        # the same lock on its own initialization connection.
-        from .registry_store import get_registry_store
-        get_registry_store()._ensure()
         self.lifecycle = LifecycleStore() if current_lifecycle() else None
         self._active = False
-        self.db.write(lambda conn: initialize_creation_schema(conn, self.db.schema))
 
     @contextmanager
     def prepare(self, artifacts):
@@ -488,7 +467,7 @@ class Creation:
                             raise ValueError('Unknown creation artifact kind: ' + kind)
                         self.artifacts.append({**artifact, 'path': cleanup_location(path), 'kind': kind})
                     conn.execute(f'INSERT INTO {self.table} (operation_id,resource_id,actor,payload,scope_id,artifacts,workspace_dependencies) '
-                                 'VALUES (%s,%s,%s,%s::jsonb,%s,%s::jsonb,%s::jsonb)',
+                                 'VALUES (%s,%s,%s,%s,%s,%s,%s)',
                                  (self.key, self.resource_id, self.actor, json.dumps(self.payload),
                                   current_lifecycle(), json.dumps(self.artifacts),
                                   json.dumps(self.workspace_dependencies) if self.workspace_dependencies is not None else None))
@@ -515,7 +494,7 @@ class Creation:
 
     def _save(self, connection):
         self.assert_owned(connection)
-        connection.execute(f'UPDATE {self.table} SET artifacts=%s::jsonb WHERE operation_id=%s',
+        connection.execute(f'UPDATE {self.table} SET artifacts=%s WHERE operation_id=%s',
                            (json.dumps(self.artifacts), self.key))
 
     def assert_owned(self, connection=None):
@@ -837,7 +816,7 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
                                 from .creation_git import GitWorktreeCreation
                                 def save_artifacts():
                                     writer.check(conn)
-                                    conn.execute(f'UPDATE {table} SET artifacts=%s::jsonb WHERE operation_id=%s',
+                                    conn.execute(f'UPDATE {table} SET artifacts=%s WHERE operation_id=%s',
                                                  (json.dumps(row['artifacts']), key))
                                 GitWorktreeCreation(artifact, save_artifacts, key, check=lambda: writer.check(conn)).cleanup()
                             writer.check(conn)

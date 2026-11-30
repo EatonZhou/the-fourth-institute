@@ -275,6 +275,5051 @@
       ],
       "lifecycle": "obsolete",
       "implementations": []
+    },
+    {
+      "id": "test_4afa033c5ba4",
+      "key": "tests/cases/test_session_router_trust_boundary.py::test_missing_session_key_is_generated_contracts",
+      "title": "缺少会话签名密钥时自动生成，Web 与 Router 共用会话校验，外源登录被拒且登出只接受 POST",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-dca2058f1717d4a2",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_session_router_trust_boundary.py::test_missing_session_key_is_generated_contracts",
+          "source": "tests/cases/test_session_router_trust_boundary.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_46e68bc8702f",
+      "key": "tests/cases/test_session_router_trust_boundary.py::test_router_rejects_stale_session_versions_contracts",
+      "title": "会话版本被撤销或用户被停用后，Router 拒绝原会话令牌",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e8fcc554670e8a91",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_session_router_trust_boundary.py::test_router_rejects_stale_session_versions_contracts",
+          "source": "tests/cases/test_session_router_trust_boundary.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ef0861d2370e",
+      "key": "tests/cases/test_session_router_trust_boundary.py::test_router_rebuilds_forwarded_metadata_at_the_trust_boundary_contracts",
+      "title": "Router 只信任本机代理的转发头，部署来源只接受回环 IP，公开诊断只返回白名单字段",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-aa45dbaa42a80ed3",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_session_router_trust_boundary.py::test_router_rebuilds_forwarded_metadata_at_the_trust_boundary_contracts",
+          "source": "tests/cases/test_session_router_trust_boundary.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ecaabd536404",
+      "key": "tests/cases/test_portal_json_body_capacity.py::test_default_json_body_limit_accepts_payload_larger_than_64_kib",
+      "title": "JSON 请求体的默认上限可接受超过 64 KiB 的负载",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-7ac49e70d6ebae2a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_json_body_capacity.py::test_default_json_body_limit_accepts_payload_larger_than_64_kib",
+          "source": "tests/cases/test_portal_json_body_capacity.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e20b00d628cd",
+      "key": "tests/cases/test_deleted_workspace_history_readback.py::test_sparse_deleted_history_uses_explicit_id_read_and_keeps_trace",
+      "title": "已删除的 Resident 只能按 ID 显式读取历史记录，trace 保持不变",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": true,
+      "design_refs": [
+        "decision_d19b9909a674",
+        "decision_d918ebebc062"
+      ],
+      "lifecycle": "active",
+      "module": "resident.workspace-memory",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-5080e88eff5f8020",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_deleted_workspace_history_readback.py::test_sparse_deleted_history_uses_explicit_id_read_and_keeps_trace",
+          "source": "tests/cases/test_deleted_workspace_history_readback.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_dc33baecf004",
+      "key": "tests/cases/test_deleted_workspace_history_readback.py::test_sparse_deleted_resource_content_does_not_invent_backend",
+      "title": "已删除 Resident 的资源内容保留标题与消息数，后端留空",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": true,
+      "design_refs": [
+        "decision_d19b9909a674",
+        "decision_d918ebebc062"
+      ],
+      "lifecycle": "active",
+      "module": "resident.workspace-memory",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e0ebf18d3b7ed6cb",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_deleted_workspace_history_readback.py::test_sparse_deleted_resource_content_does_not_invent_backend",
+          "source": "tests/cases/test_deleted_workspace_history_readback.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ee8fb84f598d",
+      "key": "tests/cases/test_deleted_workspace_history_readback.py::test_deleted_resource_history_survives_real_read_dispatch_without_membership",
+      "title": "The real ResourceService RPC route can read history after its Lineage is gone.",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [
+        "decision_d19b9909a674",
+        "decision_d918ebebc062"
+      ],
+      "lifecycle": "active",
+      "module": "resident.workspace-memory",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-08fecaec616d4337",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_deleted_workspace_history_readback.py::test_deleted_resource_history_survives_real_read_dispatch_without_membership",
+          "source": "tests/cases/test_deleted_workspace_history_readback.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_228a661cbfe9",
+      "key": "tests/cases/test_resident_workspace_hydration_and_handoff.py::test_list_hydrates_bindings_and_descriptor_paths_in_one_batch",
+      "title": "批量读取 Resident 时 Workspace 绑定和路径各查询一次，表中不存路径列",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "resident.workspace-memory",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-d63f4d6871464281",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_workspace_hydration_and_handoff.py::test_list_hydrates_bindings_and_descriptor_paths_in_one_batch",
+          "source": "tests/cases/test_resident_workspace_hydration_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e6aff32faf35",
+      "key": "tests/cases/test_resident_workspace_hydration_and_handoff.py::test_list_keeps_resident_and_workspace_paths_in_one_snapshot",
+      "title": "读取 Resident 时身份与 Workspace 路径来自同一快照，并发提交的新值下次读取才可见",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "resident.workspace-memory",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-07c0fd847da3b8ec",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_workspace_hydration_and_handoff.py::test_list_keeps_resident_and_workspace_paths_in_one_snapshot",
+          "source": "tests/cases/test_resident_workspace_hydration_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_72be0aa176b6",
+      "key": "tests/cases/test_resident_workspace_hydration_and_handoff.py::test_workspace_handoff_uses_same_workspace_identity_v30",
+      "title": "v30 布局下 fork 出的 Resident 挂载来源 Workspace 时沿用同一 Workspace ID",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "resident.workspace-memory",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-2672dad452aa5f5d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_workspace_hydration_and_handoff.py::test_workspace_handoff_uses_same_workspace_identity_v30",
+          "source": "tests/cases/test_resident_workspace_hydration_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f11ebfedc414",
+      "key": "tests/cases/test_workspace_links_and_workflow_action_integrity.py::test_workspace_link_requires_actor_bound_workspace_contracts",
+      "title": "Workspace 文件链接按调用者对路径所属 Workspace 的 ReadResource / UpdateWorkspaceFile 判定可读或可写，符号链接按真实目标鉴权",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-d0bc493bbf050a65",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_workspace_links_and_workflow_action_integrity.py::test_workspace_link_requires_actor_bound_workspace_contracts",
+          "source": "tests/cases/test_workspace_links_and_workflow_action_integrity.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0a8a7c60deaa",
+      "key": "tests/cases/test_workspace_links_and_workflow_action_integrity.py::test_an_absolute_path_belongs_to_the_deepest_workspace_or_shared_folder_holding_it",
+      "title": "绝对路径归属于包含它的最深一层已登记 Workspace；不在任何 Workspace 内时归属共享协作目录",
+      "description": "权限按这个对象判定（decision_b820faf42218 §5.5）：Workspace 嵌套时取最深的一层，已删除的 Workspace 不算；个人 AMA 的目录本身也是一个对象，归属其所有者；既不在 Workspace、AMA 目录也不在共享协作目录里的路径没有归属。",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-2075313c58a802e8",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_workspace_links_and_workflow_action_integrity.py::test_an_absolute_path_belongs_to_the_deepest_workspace_or_shared_folder_holding_it",
+          "source": "tests/cases/test_workspace_links_and_workflow_action_integrity.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8357bf200744",
+      "key": "tests/cases/test_workspace_links_and_workflow_action_integrity.py::test_portal_workflow_actions_are_immutable_shas",
+      "title": "GitHub 工作流引用的 action 都固定到完整的提交 SHA",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-964440ab8dc88662",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_workspace_links_and_workflow_action_integrity.py::test_portal_workflow_actions_are_immutable_shas",
+          "source": "tests/cases/test_workspace_links_and_workflow_action_integrity.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_612229e9f6aa",
+      "key": "tests/cases/test_json_request_validation.py::test_legacy_json_parser_rejects_invalid_non_object_requests",
+      "title": "旧版 JSON 请求解析拒绝空体、长度不符、非对象、非法编码和错误内容类型",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-fc2873f05f90cd66",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_json_request_validation.py::test_legacy_json_parser_rejects_invalid_non_object_requests",
+          "source": "tests/cases/test_json_request_validation.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c11c95f796b2",
+      "key": "tests/cases/test_json_request_validation.py::test_malformed_json_never_reaches_business_handler",
+      "title": "格式不合法的 JSON 请求返回 400，不进入终端启动等业务处理",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-935cea8e4c9fae96",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_json_request_validation.py::test_malformed_json_never_reaches_business_handler",
+          "source": "tests/cases/test_json_request_validation.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e0c4e342790e",
+      "key": "tests/cases/test_json_request_validation.py::test_login_rejects_invalid_body_before_credential_work",
+      "title": "登录请求体过大或内容类型错误时，在校验密码前就被拒绝",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e8395ac229a77257",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_json_request_validation.py::test_login_rejects_invalid_body_before_credential_work",
+          "source": "tests/cases/test_json_request_validation.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_fbc3c05569c1",
+      "key": "tests/cases/test_session_post_origin.py::test_foreign_origin_session_post_is_rejected_before_business_logic_contracts",
+      "title": "来自外部来源的登录会话 POST 请求返回 403，不进入业务处理",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-f9b14f0ee499c76f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_session_post_origin.py::test_foreign_origin_session_post_is_rejected_before_business_logic_contracts",
+          "source": "tests/cases/test_session_post_origin.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_3b457584990f",
+      "key": "tests/cases/test_session_post_origin.py::test_session_post_accepts_same_origin_and_requests_without_origin",
+      "title": "同源或不带 Origin 头的登录会话 POST 请求正常处理",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-4e5ce09352002348",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_session_post_origin.py::test_session_post_accepts_same_origin_and_requests_without_origin",
+          "source": "tests/cases/test_session_post_origin.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_12305021627e",
+      "key": "tests/cases/test_terminal_session_isolation.py::test_terminal_routes_use_selected_policy_for_scoped_users",
+      "title": "已登录用户经两组终端路由到达终端后端的启动、读取、输入和控制；能否打开由后端按 CreateTerminal 判定",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-33bf5f8258236563",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_terminal_session_isolation.py::test_terminal_routes_use_selected_policy_for_scoped_users",
+          "source": "tests/cases/test_terminal_session_isolation.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8c5eccd01cb4",
+      "key": "tests/cases/test_terminal_session_isolation.py::test_terminal_a_does_not_share_other_users_sessions",
+      "title": "Terminal 统一授权与会话隔离",
+      "description": "验证 A 下所有已登录 User 可使用本机与设备终端，B 保留入口限制，未登录访问、错误配置及跨用户会话访问不获得新增权限。",
+      "importance": "P1",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "security.network-boundary",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-2951b77d3c295232",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_terminal_session_isolation.py::test_terminal_a_does_not_share_other_users_sessions",
+          "source": "tests/cases/test_terminal_session_isolation.py",
+          "profiles": [],
+          "risk": "unspecified"
+        },
+        {
+          "id": "impl-2ffa622d5f9a768f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_terminal_session_isolation.py::test_terminal_a_still_requires_login",
+          "source": "tests/cases/test_terminal_session_isolation.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0ddef9c419cb",
+      "key": "tests/cases/test_society_graph_publisher_contract.py::test_graph_publisher_keeps_nodes_existing_residents_and_main_agent",
+      "title": "再次发布 Lineage 成员时不改写已登记的 Resident 身份、主 agent 和节点坐标",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-414cbbb5c499b42d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_society_graph_publisher_contract.py::test_graph_publisher_keeps_nodes_existing_residents_and_main_agent",
+          "source": "tests/cases/test_society_graph_publisher_contract.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_45505ebb83b2",
+      "key": "tests/cases/test_society_graph_publisher_contract.py::test_registered_member_wrapper_uses_the_v30_publisher",
+      "title": "创建 Lineage 时的成员登记包装经 v30 发布器写入 Resident 目录并保留节点坐标",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-ce1030bb45eb22d2",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_society_graph_publisher_contract.py::test_registered_member_wrapper_uses_the_v30_publisher",
+          "source": "tests/cases/test_society_graph_publisher_contract.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0b1884218339",
+      "key": "tests/cases/test_duty_reference_binding.py::test_ordered_references_and_atomic_store_bundle",
+      "title": "Ordered references and atomic store bundle",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-ae36c3ed033cbb23",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_duty_reference_binding.py::test_ordered_references_and_atomic_store_bundle",
+          "source": "tests/cases/test_duty_reference_binding.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_1a14b0bddc5a",
+      "key": "tests/cases/test_duty_reference_binding.py::test_shared_marketplace_duties_keep_their_exact_version_across_role_installs",
+      "title": "Shared marketplace duties keep their exact version across role installs",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-25eab91c2e87a5e3",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_duty_reference_binding.py::test_shared_marketplace_duties_keep_their_exact_version_across_role_installs",
+          "source": "tests/cases/test_duty_reference_binding.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c4941dcba322",
+      "key": "tests/cases/test_duty_reference_binding.py::test_message_handoff_projection_follows_the_effect_invocation_binding",
+      "title": "Message handoff projection follows the effect invocation binding",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-dd0a9a0768688dc1",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_duty_reference_binding.py::test_message_handoff_projection_follows_the_effect_invocation_binding",
+          "source": "tests/cases/test_duty_reference_binding.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0dc491b76a21",
+      "key": "tests/cases/test_duty_reference_binding.py::test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects",
+      "title": "Apply review and reject missing handoff before creating lineage objects",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-96ce59a9cee578ee",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_duty_reference_binding.py::test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects",
+          "source": "tests/cases/test_duty_reference_binding.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_00bedadadaec",
+      "key": "tests/cases/test_duty_reference_binding.py::test_migration_keeps_existing_program_and_custom_guide",
+      "title": "Migration keeps existing program and custom guide",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-454b08f80e8b4073",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_duty_reference_binding.py::test_migration_keeps_existing_program_and_custom_guide",
+          "source": "tests/cases/test_duty_reference_binding.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_7fa127938aa2",
+      "key": "tests/cases/test_duty_reference_binding.py::test_organization_overrides_and_confirmed_dependency_removal",
+      "title": "Organization overrides and confirmed dependency removal",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-070ba8056c905cac",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_duty_reference_binding.py::test_organization_overrides_and_confirmed_dependency_removal",
+          "source": "tests/cases/test_duty_reference_binding.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_25cac722c318",
+      "key": "tests/cases/test_workshop_stock_metadata.py::test_family_template_titles_and_role_descriptions_are_distinct",
+      "title": "Family template titles and role descriptions are distinct",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-1878daa330a86c13",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_workshop_stock_metadata.py::test_family_template_titles_and_role_descriptions_are_distinct",
+          "source": "tests/cases/test_workshop_stock_metadata.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e085daa0b8d0",
+      "key": "tests/cases/test_workshop_stock_metadata.py::test_stock_title_refresh_preserves_custom_fields_and_provenance",
+      "title": "Stock title refresh preserves custom fields and provenance",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "lineage.family",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6fd98007afc3f993",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_workshop_stock_metadata.py::test_stock_title_refresh_preserves_custom_fields_and_provenance",
+          "source": "tests/cases/test_workshop_stock_metadata.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_74e00c1faf37",
+      "key": "tests/cases/test_resource_and_execution_failure_boundaries.py::test_overflow_record_reaches_full_index_and_archive_recovery",
+      "title": "文件监听溢出触发全索引刷新与归档快照恢复",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0902d2add4d335b7",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resource_and_execution_failure_boundaries.py::test_overflow_record_reaches_full_index_and_archive_recovery",
+          "source": "tests/cases/test_resource_and_execution_failure_boundaries.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_bf0534309824",
+      "key": "tests/cases/test_resource_and_execution_failure_boundaries.py::test_missing_resource_socket_returns_503_without_stale_success",
+      "title": "资源套接字缺失时返回 503 且不携带过期成功数据",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-8885709d8d8758cf",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resource_and_execution_failure_boundaries.py::test_missing_resource_socket_returns_503_without_stale_success",
+          "source": "tests/cases/test_resource_and_execution_failure_boundaries.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_65b5da6d16bb",
+      "key": "tests/cases/test_resource_and_execution_failure_boundaries.py::test_business_submit_returns_before_blocked_work_and_deduplicates",
+      "title": "业务任务提交在工作阻塞前返回且相同任务不重复启动",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-ad3011a52d4cd908",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resource_and_execution_failure_boundaries.py::test_business_submit_returns_before_blocked_work_and_deduplicates",
+          "source": "tests/cases/test_resource_and_execution_failure_boundaries.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c5c9d6089c95",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_named_accounts_follow_the_same_lifecycle",
+      "title": "具名账号遵循相同的停用启用与删除流程",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-090bcc806277500d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_named_accounts_follow_the_same_lifecycle",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_859e069d0531",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_internal_password_reset_is_targeted",
+      "title": "内部密码重置仅修改目标账号并使其旧会话失效",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [
+        "decision_30528aff7035"
+      ],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-3766a20cd4b83dc5",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_internal_password_reset_is_targeted",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8e4aa1668a7c",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_deleted_user_absent_from_admin_list",
+      "title": "已删除用户不出现在管理列表且列表不含密码",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-70d28365ac1732b3",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_deleted_user_absent_from_admin_list",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_76b04b42c031",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_login_failures_have_identical_public_response",
+      "title": "不同登录失败原因返回相同公开响应且不签发会话",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-a38437b5ff2ccbc5",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_login_failures_have_identical_public_response",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_02ba74383350",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_two_factor_sensitive_operations_require_both_factors",
+      "title": "双因素停用与恢复码重建同时要求密码和有效第二因素",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-622afebf2d865011",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_two_factor_sensitive_operations_require_both_factors",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f5202b6cf162",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_setup_password_only_and_ephemeral_pending",
+      "title": "双因素设置仅暂存待确认信息且过期后无法启用",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-ed19021cf38718d1",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_setup_password_only_and_ephemeral_pending",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_236f0bd15a51",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_passkey_login_checks_current_account_status",
+      "title": "Passkey 登录在账号已停用或删除时拒绝认证",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-f746a0fca885f7f1",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_passkey_login_checks_current_account_status",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ffd7deb24ac6",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_passkey_corruption_never_issues_session",
+      "title": "Passkey 挑战缺失或存储损坏时不签发会话",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-55d611a5e1891766",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_passkey_corruption_never_issues_session",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e1cab8f77d90",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_failed_reset_delivery_invalidates_issued_token",
+      "title": "密码重置邮件入队或发送失败时使已签发令牌失效",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-dd8487b433390fde",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_failed_reset_delivery_invalidates_issued_token",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_237529a7c2e8",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_router_direct_peer_and_backend_proxy_trust",
+      "title": "Router 校验直连来源且后端仅信任本机代理头",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-b4794ed5cd265b98",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_router_direct_peer_and_backend_proxy_trust",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9ab8c21d0dc5",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_terminal_close_preserves_device_credential",
+      "title": "关闭终端会话后保留设备 SSH 凭证",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-dbccd341ac3d048a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_terminal_close_preserves_device_credential",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_cad89fc4b9ff",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_ssh_failure_projection_without_remote_process",
+      "title": "SSH 失败统一返回不可达状态且不泄露凭证",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-0b9245c115f689d2",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_ssh_failure_projection_without_remote_process",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f64c096a8f68",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_router_unknown_preference_cannot_set_cookie",
+      "title": "Router 拒绝未知部署偏好且不设置偏好 Cookie",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-79739c5e086e2337",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_router_unknown_preference_cannot_set_cookie",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_5ffa210b58c4",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_qr_encoder_receives_exact_displayed_seed",
+      "title": "二维码编码内容与页面展示的双因素种子完全一致",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-6d0ac6ea28cc2a05",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_qr_encoder_receives_exact_displayed_seed",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_bb6da41877ef",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_paper_machine_entry_preserves_the_authenticated_resident",
+      "title": "论文机器入口向业务后端传递已认证 Resident 身份",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-783f7a4ea9ab1eeb",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_paper_machine_entry_preserves_the_authenticated_resident",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_fee404c97334",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_paper_machine_entry_rechecks_current_membership",
+      "title": "论文机器入口重新检查 Resident 当前 Lineage 成员身份",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-9f16761036300d01",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_paper_machine_entry_rechecks_current_membership",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_a0207aaee53e",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_paper_machine_write_needs_a_resident_active_in_its_lineage",
+      "title": "论文机器写入要求提供所属 Lineage 并保持 Resident 身份",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-6a007663b6c21166",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_paper_machine_write_needs_a_resident_active_in_its_lineage",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_6b2821f94f4c",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_proxy_metadata_cannot_replace_authenticated_actor",
+      "title": "代理元数据不能替换已认证用户或 Resident 身份",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-606c12472fa4a9b3",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_proxy_metadata_cannot_replace_authenticated_actor",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ba653064aec7",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_account_delete_preserves_lineage_definition",
+      "title": "删除用户账号保留 Lineage 定义与项目资源",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-4af7a3396cbed873",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_account_delete_preserves_lineage_definition",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e3f5eb47a03d",
+      "key": "tests/cases/test_portal_user_and_account_lifecycle.py::test_page_machine_entry_rejects_missing_or_malformed_lineage",
+      "title": "页面机器入口拒绝缺失或格式错误的 Lineage",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-4b21fbe55ea876eb",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_portal_user_and_account_lifecycle.py::test_page_machine_entry_rejects_missing_or_malformed_lineage",
+          "source": "tests/cases/test_portal_user_and_account_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e81bf1b7635c",
+      "key": "tests/cases/test_resource_tombstone_lifecycle.py::test_resource_tombstone_release_failure_recovery_and_archive",
+      "title": "资源墓碑先行发布且会话释放失败可恢复并安全归档",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-7b84b4df48b02a7c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resource_tombstone_lifecycle.py::test_resource_tombstone_release_failure_recovery_and_archive",
+          "source": "tests/cases/test_resource_tombstone_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_2a427465160c",
+      "key": "tests/cases/test_resource_tombstone_lifecycle.py::test_tombstone_hides_ordinary_query_before_delayed_index_refresh",
+      "title": "索引延迟刷新时权威墓碑仍立即隐藏普通查询结果",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-ca729226390c85f1",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resource_tombstone_lifecycle.py::test_tombstone_hides_ordinary_query_before_delayed_index_refresh",
+          "source": "tests/cases/test_resource_tombstone_lifecycle.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ea08bb797c9a",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_artifact_isa_reads_exact_response_and_enforces_resident_scope",
+      "title": "GetMessageArtifact 返回完整响应并按 Resident 隔离产物",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-71901569e765a765",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_artifact_isa_reads_exact_response_and_enforces_resident_scope",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_548f3fa41f21",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_reorder_isa_persists_input_order_before_execution_allocation",
+      "title": "MoveMailboxItems 把消息移到队首时在分配执行前持久调整输入顺序",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-8959cca555d72a47",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_reorder_isa_persists_input_order_before_execution_allocation",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_971b56430137",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_absorb_persists_reference_message_without_history_copy",
+      "title": "AbsorbContext 持久保存引用消息且不复制来源历史",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-070bea1f05fc43bf",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_absorb_persists_reference_message_without_history_copy",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c035b444cf12",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_queued_input_ack_requires_readable_immutable_message_and_state",
+      "title": "排队输入接收后消息可读且内容不可变并可查询状态",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-9384a772fb7633c4",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_queued_input_ack_requires_readable_immutable_message_and_state",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_24f6253f7544",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_queued_input_commit_failure_retries_durable_job_without_duplicate",
+      "title": "排队输入提交失败时整体回滚且重试不生成重复项",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-801dfbab4f494819",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_queued_input_commit_failure_retries_durable_job_without_duplicate",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_dfd7b0117998",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_bootstrap_admission_starts_unless_intake_is_closed",
+      "title": "首次会话输入接收后仅在接收状态开放时启动",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-f0f27b5838a23806",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_bootstrap_admission_starts_unless_intake_is_closed",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_069193a5ea36",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_handoff_isa_prepares_durable_binding_and_idempotent_delivery",
+      "title": "RunWorkspaceHandoff 持久绑定目标且重放不发送消息",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6ce7323e3c0ce00c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_handoff_isa_prepares_durable_binding_and_idempotent_delivery",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_35a6fcae9247",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_handoff_isa_creates_then_prepares_by_handoff_id",
+      "title": "创建交接后用交接 ID 准备并共享来源的当前工作区。",
+      "description": "",
+      "importance": "P1",
+      "aspects": [
+        "functional",
+        "behavior"
+      ],
+      "is_design_point": false,
+      "design_refs": [
+        "decision_4637ca4a69e2",
+        "decision_7ef392b5f60d"
+      ],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-09a7a957006c13cc",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_handoff_isa_creates_then_prepares_by_handoff_id",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_583c85e1b999",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_removed_approval_instruction_is_rejected_without_mutation",
+      "title": "已移除的 ApproveWorkspaceHandoff 指令拒绝执行且无变更",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-34dbc5bca42fe99c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_removed_approval_instruction_is_rejected_without_mutation",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_70dddd5eeea8",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_project_move_updates_canonical_member_paths_and_keeps_single_root",
+      "title": "迁移项目更新权威成员路径并保留唯一目录根",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-85b11e516aba4671",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_project_move_updates_canonical_member_paths_and_keeps_single_root",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_7c169871f885",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_missing_folder_rebuild_uses_canonical_members_and_preserves_user_files",
+      "title": "目录丢失时按权威成员重建结构且保留已有用户文件",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-611fac06001674db",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_missing_folder_rebuild_uses_canonical_members_and_preserves_user_files",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0ed06c455534",
+      "key": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_failed_handoff_preparation_is_reported_as_a_failed_status",
+      "title": "交接准备失败时返回并持久保存 failed 状态",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-dd5d97fe68e335bf",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_input_and_handoff_owner_contracts.py::test_failed_handoff_preparation_is_reported_as_a_failed_status",
+          "source": "tests/cases/test_resident_input_and_handoff_owner_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ee6c2c292760",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_node_only_ui_contract",
+      "title": "节点界面覆盖卡片回退、查询状态、导航与重置反馈",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-91562d9f9a2dbe5c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_node_only_ui_contract",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_21ce9b49f440",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_distinct_fork_ids_and_plain_new_resident",
+      "title": "多次 Fork 与空白 Resident 使用独立身份和自有 Workspace",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-f337ce9091087070",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_distinct_fork_ids_and_plain_new_resident",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_341a0e84b974",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_agent_reference_budget_and_task_skill_limit",
+      "title": "Agent 引用遵循单项与总字符预算且附加 Skill 最多十二项",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-409125cc090c1a2c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_agent_reference_budget_and_task_skill_limit",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f117c073e7fe",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_unsupported_claude_image_is_rejected_before_delivery",
+      "title": "claude 不支持的图片引用在投递前被拒绝",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-52b2e9ec90e82777",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_unsupported_claude_image_is_rejected_before_delivery",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_bc6d410f62ec",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_reference_actor_dedup_and_explicit_failure_projection",
+      "title": "资源引用按当前调用者去重解析并显式返回失败状态",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0d24913198f9e498",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_reference_actor_dedup_and_explicit_failure_projection",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_a7d712782631",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_reference_workspace_inheritance_and_structured_cwd",
+      "title": "Fork 继承附加 Workspace 且 cwd 仅取结构化自有绑定",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-98caf94a23b88236",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_reference_workspace_inheritance_and_structured_cwd",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_11f32b37d036",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_reset_keeps_owned_files_and_instructions",
+      "title": "重置 Resident 上下文保留自有工作文件与身份指令",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0212d47b3a41dea7",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_reset_keeps_owned_files_and_instructions",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_d7bcc90b3ff6",
+      "key": "tests/cases/test_resident_creation_and_context_budgets.py::test_handoff_rejects_same_and_foreign_lineage_peer",
+      "title": "Workspace Handoff 拒绝同一节点与其他 Lineage 节点",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-890ed2435e7ffd29",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_creation_and_context_budgets.py::test_handoff_rejects_same_and_foreign_lineage_peer",
+          "source": "tests/cases/test_resident_creation_and_context_budgets.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_28f7bb0711da",
+      "key": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_artifact_read_uses_authorized_resident_and_real_repository",
+      "title": "产物读取先校验 Resident 权限且拒绝跨节点产物",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6fb4ad176c2e430a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_artifact_read_uses_authorized_resident_and_real_repository",
+          "source": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ddee4602198c",
+      "key": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_health_keeps_subsystem_diagnostics_when_degraded",
+      "title": "上下文差异读取校验两侧快照且遵循消息与字符限制",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-737ba6159faba30b",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_health_keeps_subsystem_diagnostics_when_degraded",
+          "source": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e365960f8b07",
+      "key": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_terminal_fact_normalizes_status_and_rejects_invalid_fact_before_consumption",
+      "title": "Resident 终态事实统一状态并在归并前拒绝无效内容",
+      "description": "canceled 与 interrupted 按 cancelled 处理；未知状态、超长 business_ref、缺少 actor 或 message_id 的终态事实在交给 Lineage 运行器之前被拒绝。",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [
+        "decision_1b2bdf5c33d6"
+      ],
+      "lifecycle": "active",
+      "module": "lineage.service",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-b79c78b44508cb84",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_terminal_fact_normalizes_status_and_rejects_invalid_fact_before_consumption",
+          "source": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_aa8b78a41d1f",
+      "key": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_membership_rejects_deleted_foreign_and_nonleader",
+      "title": "Lineage 成员授权拒绝已删除、外属与非 Leader 身份",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-c0ef22b81968f021",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_membership_rejects_deleted_foreign_and_nonleader",
+          "source": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_126b2954f015",
+      "key": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_context_delta_and_bounds_use_both_snapshots",
+      "title": "服务健康降级时保留各子系统诊断信息",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-314c25c5c93bdc99",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py::test_context_delta_and_bounds_use_both_snapshots",
+          "source": "tests/cases/test_resident_artifact_health_and_terminal_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f97427ca63e3",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_workspace_isa_binding_and_unbind_preserve_files",
+      "title": "BindWorkspace 与 UnbindWorkspace 更新导航并保留文件",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-39adba4c8504186a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_workspace_isa_binding_and_unbind_preserve_files",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e07f46211354",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_human_notification_isa_persistence_idempotency_and_listing",
+      "title": "CreateNotification 持久保存并幂等去重且列表按授权可见",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-f58a7d1e51a285c7",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_human_notification_isa_persistence_idempotency_and_listing",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_2740e713baec",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_handoff_create_and_prepare_bind_the_target_without_invoke",
+      "title": "创建并准备 Workspace Handoff 绑定目标且不触发调用",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-365c0c68fdf94826",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_handoff_create_and_prepare_bind_the_target_without_invoke",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_4099e43f641c",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_content_part_count_type_and_exact_utf8_byte_limits",
+      "title": "调用内容部件校验类型数量并按 UTF-8 字节限制元数据",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-92f0ac63e979ee78",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_content_part_count_type_and_exact_utf8_byte_limits",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_74aff1349d8c",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_event_attachment_invocation_reaches_canonical_message_with_closed_intake",
+      "title": "事件附件经 DeliverMessage 进入关闭接收节点的排队输入",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-d7c37e7371b394c8",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_event_attachment_invocation_reaches_canonical_message_with_closed_intake",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0774d7ecedc2",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_mixed_files_and_images_keep_native_contract",
+      "title": "混合文件与图片投递保留文件引用并独立暂存原生图片",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-a969d01af586146d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_mixed_files_and_images_keep_native_contract",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c116314329b4",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_rejects_unsafe_parts_before_message_persistence",
+      "title": "不安全附件在消息持久化前被拒绝且不影响外部文件",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-bc4641c49c2c4fac",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_rejects_unsafe_parts_before_message_persistence",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0195588fb916",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_upload_ownership_is_not_replaced_by_path",
+      "title": "上传附件保留原归属元数据且拒绝身份不符或元数据链接",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-3cd02b57746f23e9",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_upload_ownership_is_not_replaced_by_path",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0c7d32bb0114",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_target_permission_check_still_precedes_file_delivery",
+      "title": "附件投递前先检查给目标 Resident 发消息的权限",
+      "description": "默认权限方案让全员可以给 Resident 发消息；对调用者写一条 deny 后投递被拒，检查发生在读取任何附件文件之前。",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [
+        "decision_b820faf42218"
+      ],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-a037fb78c1f572af",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_target_permission_check_still_precedes_file_delivery",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_3edc18b8644c",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_local_file_requires_local_tools_not_native_images",
+      "title": "本地文件附件在 claude 保留引用且模型 API 拒绝接收",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0be23137b56f6f05",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_local_file_requires_local_tools_not_native_images",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_96a562e7f9ed",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_file_reference_serialization_bounds",
+      "title": "文件引用序列化接受大小上限且拒绝非法标记与超长字段",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-20ac8e11370aefa2",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_file_reference_serialization_bounds",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9f74b341fd73",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_bootstrap_preserves_message_and_file_reference",
+      "title": "首次会话启动保留原消息与文件引用且不展开附件正文",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-117c954177ae5d1f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_bootstrap_preserves_message_and_file_reference",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_cecae2428a3d",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_malformed_media_rejected_before_provider_dispatch",
+      "title": "媒体输入结构无效时在持久化和 Provider 派发前拒绝",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-a0c20a90b517e66a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_fix_malformed_media_rejected_before_provider_dispatch",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8147bdc04e13",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_notification_index_produces_browser_contract_from_real_owner",
+      "title": "通知索引从权威服务生成浏览器条目且不泄露他人通知",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-73b8a6e3a066f8c1",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_notification_index_produces_browser_contract_from_real_owner",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_7eba7e55c2c0",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_positive_control_uses_canonical_owner_with_closed_intake",
+      "title": "接收关闭时图片与上下文引用仍完整进入权威排队消息",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-886de84a8953e208",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_attachment_positive_control_uses_canonical_owner_with_closed_intake",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_406c98e697ad",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_handoff_copy_excludes_file_and_directory_symlinks",
+      "title": "Workspace Handoff 复制排除文件和目录符号链接",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-78d3f759abb45360",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_handoff_copy_excludes_file_and_directory_symlinks",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_3f55506b1567",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_handoff_manifest_exact_limits_with_virtual_stat",
+      "title": "交接清单接受文件数与字节上限且拒绝超出一项",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6760b752eb11441a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_handoff_manifest_exact_limits_with_virtual_stat",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c128ed54663d",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_conversation_snapshot_and_latest_input_cost_stay_bounded_as_history_grows",
+      "title": "会话历史增长时快照和最新输入读取查询成本保持有界",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6be9c6ed7a2d20f4",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_conversation_snapshot_and_latest_input_cost_stay_bounded_as_history_grows",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_90c21a3e051a",
+      "key": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_active_projection_skips_idle_bindings_and_rechecks_state_and_permissions",
+      "title": "活跃投影跳过空闲绑定且每次重新检查状态与读取权限",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-63c72d311a4b68fe",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_workspace_notification_and_handoff.py::test_active_projection_skips_idle_bindings_and_rechecks_state_and_permissions",
+          "source": "tests/cases/test_lineage_workspace_notification_and_handoff.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_4e1c5e0db967",
+      "key": "tests/cases/test_lineage_component_placement.py::test_resident_anchor_priority_without_lifecycle",
+      "title": "新 Resident 节点依次取显式坐标、near_resident_id、Leader 或首个节点作锚点",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-a3a8f6396d59ac54",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_component_placement.py::test_resident_anchor_priority_without_lifecycle",
+          "source": "tests/cases/test_lineage_component_placement.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_2c099d986fad",
+      "key": "tests/cases/test_lineage_component_placement.py::test_program_unconnected_and_competing_anchors",
+      "title": "新组件位置依次取 near_resident_id、连线邻居、创建者、Leader 或首个 Resident 作锚点",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-9d8d23bd8c107e57",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_component_placement.py::test_program_unconnected_and_competing_anchors",
+          "source": "tests/cases/test_lineage_component_placement.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_cb48537a975d",
+      "key": "tests/cases/test_lineage_component_placement.py::test_single_create_real_owner_assigns_and_preserves_free_coordinates",
+      "title": "单个创建任一类组件时保留请求给出的空闲坐标并提升 revision",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-ad1deb0753afbd4f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_component_placement.py::test_single_create_real_owner_assigns_and_preserves_free_coordinates",
+          "source": "tests/cases/test_lineage_component_placement.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_70a3175e1044",
+      "key": "tests/cases/test_lineage_component_placement.py::test_program_commit_paths_assign_missing_or_occupied_positions",
+      "title": "初始写入、patch、批量变更和克隆提交的组件缺坐标或坐标重叠时各自得到不重复位置",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-dc3f9f248b322cdf",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_component_placement.py::test_program_commit_paths_assign_missing_or_occupied_positions",
+          "source": "tests/cases/test_lineage_component_placement.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_2118bf3b24e3",
+      "key": "tests/cases/test_lineage_component_placement.py::test_layout_persists_without_program_compile_or_semantic_conflict",
+      "title": "布局更新只提升 layout_revision，不编译程序也不与程序 revision 冲突",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-90fd98cba49b9ad4",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_component_placement.py::test_layout_persists_without_program_compile_or_semantic_conflict",
+          "source": "tests/cases/test_lineage_component_placement.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_22505b396742",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_empty_lineage_instruction_persists_catalog_and_revision",
+      "title": "CreateLineage 创建的空 Lineage 以 revision 1 落盘并出现在 Lineage 列表中",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-4a5e602d8bc39bf5",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_empty_lineage_instruction_persists_catalog_and_revision",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9116ae8726c6",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_delete_effect_removes_its_wires_only",
+      "title": "原子图编辑删除 effect 时只移除连到它的连线，保留其他连线",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-65be4275be14ec42",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_delete_effect_removes_its_wires_only",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c3878e0f4cc9",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_delivery_summary_survives_duplicate_exhausted_and_read_then_resets",
+      "title": "事件源投递摘要只记计数，经重复、耗尽触发和读取后保留，重置触发预算后清空",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-d450886ace7256d7",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_delivery_summary_survives_duplicate_exhausted_and_read_then_resets",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_be1c882b8514",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_terminal_transport_failure_deduplicates_without_reexecution",
+      "title": "目标传输不可用的终态失败在事件重放时按重复去重，不再执行 effect",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-c9a096c6bb6bd05c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_terminal_transport_failure_deduplicates_without_reexecution",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_a4df15c08c7f",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_adjacent_owner_port_delegates_and_propagates_failure",
+      "title": "相邻所有者端口把调用原样委托给绑定实现并抛出其异常",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-9b856af76282f9bd",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_adjacent_owner_port_delegates_and_propagates_failure",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9655b10b0b68",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_projection_failure_keeps_committed_definition_and_can_rebuild",
+      "title": "资源投影失败时 Lineage 更新已提交并标明只需重建投影，之后可重建",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-554a47ceeb7849af",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_projection_failure_keeps_committed_definition_and_can_rebuild",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_67bc768a38f6",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_lifecycle_tombstone_precedes_release_and_recovery_cleanup",
+      "title": "删除整个 Lineage 先写墓碑再释放 Resident，释放失败后重试沿用同一 effect 标识",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-3eff2a654f84a28c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_lifecycle_tombstone_precedes_release_and_recovery_cleanup",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_114b3746e9e2",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_markdown_projection_failure_and_rebuild_leave_definition_intact",
+      "title": "README.md 投影写入失败与重建都不改动已持久化的 Lineage 定义",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-38e43291329ba431",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_markdown_projection_failure_and_rebuild_leave_definition_intact",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8a7c18a8b877",
+      "key": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_typed_workspace_and_project_ports_retain_ownership_and_errors",
+      "title": "Workspace 与 Project 端口每次调用取所有者的最新结果并抛出其拒绝错误",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-5dbb0b07bc771a1d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_lineage_program_effects_and_owner_ports.py::test_typed_workspace_and_project_ports_retain_ownership_and_errors",
+          "source": "tests/cases/test_lineage_program_effects_and_owner_ports.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_219d92c89581",
+      "key": "tests/cases/test_independent_owner_storage_reopen.py::test_domain_owned_descriptor_and_execution_survive_reopen_without_aggregate_copy",
+      "title": "协作描述与 Execution 记录由各自存储持久化，重开后可读且不复制进 Lineage 状态",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional",
+        "architecture-conformance"
+      ],
+      "is_design_point": false,
+      "design_refs": [
+        "/share/Projects/AI员工/agents/lineage_8794980b1bb7/residents/resident_7c2eadd4b668/workspace/plan6f5-b7-test-integration/base/code/SPEC.md"
+      ],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-59eb7f0452f53c5f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_independent_owner_storage_reopen.py::test_domain_owned_descriptor_and_execution_survive_reopen_without_aggregate_copy",
+          "source": "tests/cases/test_independent_owner_storage_reopen.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_7ea6cfde69aa",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_claude_cancelled_waiter_leaves_real_shared_run_alive",
+      "title": "取消等待中的 Claude 轮次调用不中断共享运行，同一轮只查询并完成一次",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-3ac3f1430c84060a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_claude_cancelled_waiter_leaves_real_shared_run_alive",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_4be209af2aba",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_claude_task_identity_uses_both_tuple_dimensions",
+      "title": "Claude 轮次任务按 session_key 与 turn_id 共同区分，任一不同即独立运行",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-20d309289c5dc3d5",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_claude_task_identity_uses_both_tuple_dimensions",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0ffdd7c518a9",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_claude_duplicate_failed_run_keeps_same_task_and_error",
+      "title": "重复调用失败的 Claude 轮次复用同一任务并得到同一错误，不发出 turn/completed",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0f94774794dc0b6a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_claude_duplicate_failed_run_keeps_same_task_and_error",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_41dcc064d047",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_full_completion_keeps_first_canonical_final",
+      "title": "codex 完成通知带完整正文时取第一条最终回答且不再补读",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-b59cafe69f242c5a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_full_completion_keeps_first_canonical_final",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_885f84058e67",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_bodyless_completion_reads_exact_turn_and_recovers_first_final",
+      "title": "codex 完成通知不带正文时按 turn 读回完整记录并取第一条最终回答",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-afdcfd82a8a2d104",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_bodyless_completion_reads_exact_turn_and_recovers_first_final",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e0c410134f69",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_bodyless_completion_reads_then_explicitly_rejects_empty_turn",
+      "title": "codex 完成通知不带正文且读回的 turn 为空时报告缺少最终回答，不重发 turn",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-1f9682a49ef115bf",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_bodyless_completion_reads_then_explicitly_rejects_empty_turn",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0676c2ca39c0",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_protocol_fixture_exposes_saved_exact_turn_without_generation",
+      "title": "codex 客户端 read_turn 只读取指定 thread 中已保存的 turn，不生成新 turn",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-a032ff44ad0f1218",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_protocol_fixture_exposes_saved_exact_turn_without_generation",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_d110e67da2ac",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_rejects_invalid_saved_turn",
+      "title": "codex 补读的 turn 编号不符、未完成、失败、回答为空或读取出错时抛出对应错误",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-33153223c31de84c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_rejects_invalid_saved_turn",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9c4f358e1f97",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_preserves_cancellation",
+      "title": "codex 在完成通知或补读阶段收到取消时中断本轮并清理等待状态",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-73dc97a35f8718c2",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_preserves_cancellation",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_bf586208149f",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_ignores_newer_unrelated_turn",
+      "title": "codex 补读完成轮次时忽略更新的无关 turn，返回本轮回答",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-bdddd28961885643",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_ignores_newer_unrelated_turn",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_5bce31946fdc",
+      "key": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_rejects_transformed_turn_identity",
+      "title": "turn_snapshot_transform 改变 turn 编号时 codex 客户端拒绝该结果",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-4b43550657253ece",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_shared_task_lifetime.py::test_codex_completion_read_rejects_transformed_turn_identity",
+          "source": "tests/cases/test_claude_shared_task_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ceec77ce5406",
+      "key": "tests/cases/test_execution_capacity_and_usage_retention.py::test_capacity_full_destination_rejects_atomically_then_releases_source_slot",
+      "title": "目标路由容量已满时改派被原子拒绝，目标空出后改派成功并释放原路由槽位",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-1763768be260c4ad",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_execution_capacity_and_usage_retention.py::test_capacity_full_destination_rejects_atomically_then_releases_source_slot",
+          "source": "tests/cases/test_execution_capacity_and_usage_retention.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0286d2c89e55",
+      "key": "tests/cases/test_execution_capacity_and_usage_retention.py::test_capacity_independent_schedulers_cannot_overbook_one_destination_slot",
+      "title": "两个独立 Scheduler 并发改派到同一目标槽位时只有一个成功",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-b34652056472e9ae",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_execution_capacity_and_usage_retention.py::test_capacity_independent_schedulers_cannot_overbook_one_destination_slot",
+          "source": "tests/cases/test_execution_capacity_and_usage_retention.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_5e681346ce9d",
+      "key": "tests/cases/test_execution_capacity_and_usage_retention.py::test_ttl_prunes_usage_events_but_preserves_hourly_usage_and_all_agentdata",
+      "title": "清理过期终态执行时删除 token 用量事件，保留小时用量汇总和全部 AgentData",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0c2a44195b54870f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_execution_capacity_and_usage_retention.py::test_ttl_prunes_usage_events_but_preserves_hourly_usage_and_all_agentdata",
+          "source": "tests/cases/test_execution_capacity_and_usage_retention.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f3352fd47228",
+      "key": "tests/cases/test_execution_capacity_and_usage_retention.py::test_activity_limits_utf8_bytes_without_truncating_canonical_observer",
+      "title": "活动事件中的 Provider 文本按 UTF-8 字节截到 16 KiB 内，原始事件观察者收到完整文本",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-29066820de0fac62",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_execution_capacity_and_usage_retention.py::test_activity_limits_utf8_bytes_without_truncating_canonical_observer",
+          "source": "tests/cases/test_execution_capacity_and_usage_retention.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9d1864e33886",
+      "key": "tests/cases/test_execution_capacity_and_usage_retention.py::test_codex_adapter_uses_durable_control_and_records_synthetic_sdk_outcome",
+      "title": "codex 适配器从持久化输入控制取追加输入，并按 SDK 结果记为已送达或失败",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-a30d03960cb4210c",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_execution_capacity_and_usage_retention.py::test_codex_adapter_uses_durable_control_and_records_synthetic_sdk_outcome",
+          "source": "tests/cases/test_execution_capacity_and_usage_retention.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_addf7da18a25",
+      "key": "tests/cases/test_relay_upstream_recursion_recovery.py::test_upstream_recursion_error_remains_502_and_connection_reusable",
+      "title": "上游转发抛出 RecursionError 时中继返回 502 且不泄露凭据，同一连接仍可继续使用",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-db34c5b045d51b8d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_relay_upstream_recursion_recovery.py::test_upstream_recursion_error_remains_502_and_connection_reusable",
+          "source": "tests/cases/test_relay_upstream_recursion_recovery.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ef48cfd5ddba",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_claude_signature_reuse_idle_recreate_active_reject",
+      "title": "Claude 会话参数不变时复用，参数变化时空闲则重建、有活动轮次则拒绝",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e49d4f148861c318",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_claude_signature_reuse_idle_recreate_active_reject",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c2bdb264f53a",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_claude_fork_transcript_ambiguity_and_existing_target_preserved",
+      "title": "Claude 分叉会话迁移转录时源文件不唯一或目标已存在就报错且不改动文件",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-52f6e44baec0c5ba",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_claude_fork_transcript_ambiguity_and_existing_target_preserved",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_29e8acda1e45",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_claude_release_and_daemon_exit_preserve_files_and_remove_socket",
+      "title": "Claude 会话忙时拒绝释放，空闲释放与守护进程退出保留转录文件并删除 socket",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-afdd411ece2b415b",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_claude_release_and_daemon_exit_preserve_files_and_remove_socket",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ea9ac873d1b7",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_worker_manager_health_identity_and_failed_replacement_keep_old",
+      "title": "新 Worker 的健康检查 worker_id 与 build_id 都匹配才算就绪，替换失败时保留旧 Worker",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-f71d6794f6521839",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_worker_manager_health_identity_and_failed_replacement_keep_old",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9930faf89c04",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_relay_reloads_resource_admission_and_pins_model",
+      "title": "中继每次请求重新读取资源准入并固定模型，资源停用、缺失或改模型时返回 403",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-5a9af8bd93941f23",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_relay_reloads_resource_admission_and_pins_model",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9eefc0307586",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_resume_checks_current_rpc_identity_without_creating_replacement",
+      "title": "恢复执行时关联标识、服务类型、Provider 或调用者不符即拒绝且不新建执行",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-af9300c3068e33ff",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_resume_checks_current_rpc_identity_without_creating_replacement",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_957d1af3fe54",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_usage_current_calendar_windows_ledger_boundaries",
+      "title": "用量的今日、本周、本月、本年窗口按日历边界汇总分派与其他 token",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-0c5c3b56b020cb5f",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_usage_current_calendar_windows_ledger_boundaries",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_93628a6af136",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_kimi_release_aborts_and_archives_without_replacement",
+      "title": "Kimi 释放会话先停止轮次，再归档释放句柄并保留原会话身份。",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-50f148d5b18bd1a9",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_kimi_release_aborts_and_archives_without_replacement",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_73e6b87f99b9",
+      "key": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_codex_client_cache_is_per_socket_and_controls_keep_exact_turn",
+      "title": "codex 客户端按 socket 分别缓存，turn/steer 必须携带指定 turn 编号",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-ef895d97dda1cb91",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_claude_sessions_and_relay_contracts.py::test_codex_client_cache_is_per_socket_and_controls_keep_exact_turn",
+          "source": "tests/cases/test_claude_sessions_and_relay_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_a7120ee3e430",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_last_good_cache_is_role_scoped_and_requires_prior_success",
+      "title": "Portal Skill 源不可读时回退到同角色上次成功的内容，该角色未成功过则报错",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-7ab6c400e9c8a356",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_last_good_cache_is_role_scoped_and_requires_prior_success",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_193ce267d2e1",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_last_good_rendered_output_still_obeys_current_budget",
+      "title": "Skill 源不可读或新内容超预算时，上次成功的内容同样受当前字符预算限制",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-be639d09b7b73798",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_last_good_rendered_output_still_obeys_current_budget",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_bb7a8db38510",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_worker_health_mismatch_never_activates_replacement",
+      "title": "新 Worker 健康检查不通过、build_id 或 worker_id 不符或进程退出时不启用替换",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-60c5936a7dd96c97",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_worker_health_mismatch_never_activates_replacement",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_cce7cfd387ae",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_one_tcp_connection_serializes_frames_and_preserves_complete_json",
+      "title": "中继在同一 TCP 连接上依次处理多个帧并完整返回上游 JSON",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6a810bc5ab0191bc",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_one_tcp_connection_serializes_frames_and_preserves_complete_json",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8b7687929781",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_requires_integer_protocol_version_one",
+      "title": "中继只接受整数 1 作为协议版本，其他值返回 400 且不转发",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-89d76bad24ac7f5a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_requires_integer_protocol_version_one",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_13a39908ea91",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_bad_frames_return_400_and_close_without_forwarding",
+      "title": "中继收到长度为零、超限或内容不是 JSON 对象的帧时返回 400 并关闭连接，不转发",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-f07da6b76fd2f255",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_bad_frames_return_400_and_close_without_forwarding",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9bb95db39a8d",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_peer_model_and_capacity_rejections_are_bounded",
+      "title": "中继对不在允许网段的来源和改模型的请求返回 403，并发已满时返回 429",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e76620ff95aa2914",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_peer_model_and_capacity_rejections_are_bounded",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_6a4a6f59c2b9",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_upstream_error_does_not_echo_credential_in_logs_or_response",
+      "title": "中继上游出错时返回 502，响应和日志都不回显凭据",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-3ebc5913b7c19af8",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_upstream_error_does_not_echo_credential_in_logs_or_response",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_057953e38be0",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_payload_cannot_override_effective_registry_controls",
+      "title": "中继请求载荷不能覆盖注册表中的 API、超时与重试设置",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-95593e459bf79e92",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_payload_cannot_override_effective_registry_controls",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_6035ec767320",
+      "key": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_truthy_stream_is_a_protocol_error_before_forwarding",
+      "title": "中继请求开启 stream 时在转发前返回 400",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-079e8cea9597fec8",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_harness_context_fallback_and_provider_health.py::test_relay_truthy_stream_is_a_protocol_error_before_forwarding",
+          "source": "tests/cases/test_harness_context_fallback_and_provider_health.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_1ee556136f5a",
+      "key": "tests/cases/test_relay_request_recursion_boundary.py::test_relay_json_decoder_depth_failure_is_400_and_closes",
+      "title": "中继收到嵌套过深的 JSON 帧时返回 400 并关闭连接，不转发",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-c4e52eb328931ce9",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_relay_request_recursion_boundary.py::test_relay_json_decoder_depth_failure_is_400_and_closes",
+          "source": "tests/cases/test_relay_request_recursion_boundary.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_db352b9db157",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_completion_is_first_terminal_wins_with_owner_fencing",
+      "title": "输入控制以首次完成结果为准，之后的完成被忽略，claim_token 不符时拒绝",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-4554aa950b740fff",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_completion_is_first_terminal_wins_with_owner_fencing",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c4d3f735914f",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_input_rejects_stale_turn_and_conflicting_retry_without_extra_rows",
+      "title": "追加输入在 turn 已变或复用 control_id 换内容时被拒且不写记录，相同重试返回原结果",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-2fe8984269f70e24",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_input_rejects_stale_turn_and_conflicting_retry_without_extra_rows",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_95ade25638e8",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_terminal_pruning_cascades_controls_but_retains_agent_data",
+      "title": "清理终态执行时连同其输入控制一起删除，保留 Provider 会话绑定",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-290168d62043fccb",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_terminal_pruning_cascades_controls_but_retains_agent_data",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_d3d444fb5034",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_rpc_errors_and_synthetic_actor_filter_do_not_mutate_execution",
+      "title": "未知 RPC 方法、调用者不符或执行不存在的请求报错且不改动执行",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-50d867eb7e85b4ef",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_rpc_errors_and_synthetic_actor_filter_do_not_mutate_execution",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_06deb1609ac9",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_leaving_synthetic_worker_keeps_claim_and_cannot_claim_more",
+      "title": "draining 或 offline 的 Worker 保留已认领的执行，不能再认领排队执行",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-db9e2ee0b66e6979",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_leaving_synthetic_worker_keeps_claim_and_cannot_claim_more",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_99d6a1cfec32",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_missing_notifications_do_not_hide_committed_status_from_two_readers",
+      "title": "缺少完成通知时两个服务端读取执行状态都得到已提交的完成状态",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-4232eca745e7add6",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_missing_notifications_do_not_hide_committed_status_from_two_readers",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_894aa10d74c5",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_concurrent_event_sequences_remain_unique_after_recursive_redaction",
+      "title": "并发上报的执行事件序号唯一递增，嵌套字段中的凭据被脱敏",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-382a28b2ddfd94ea",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_round4_concurrent_event_sequences_remain_unique_after_recursive_redaction",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_d32dfb362390",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_resolve_checks_every_required_expected_identity_field",
+      "title": "按预期读取绑定时任一身份字段缺失或不符都报告绑定已变",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e7878a551d10aa23",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_resolve_checks_every_required_expected_identity_field",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_09709aefb030",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_resolve_empty_route_and_missing_binding",
+      "title": "空路由的对应关系可按预期读取，缺失地址返回空",
+      "description": "路由为空的对应关系按完整预期读取成功，空预期被拒绝；不存在的地址按预期读取时返回空对象。",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-1ecf38248d857b0d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_resolve_empty_route_and_missing_binding",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_941e84c88eea",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_bind_preserves_complete_context_fields",
+      "title": "绑定会话时完整保存 context 指纹、注入时间与次数，工具名去重排序",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-de86645d0f42eda6",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_bind_preserves_complete_context_fields",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_88758b93d0d1",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_restore_arriving_during_successor_replace_is_fenced",
+      "title": "恢复会话期间绑定被后继替换时恢复失败，绑定保留后继会话",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-9abb0d7ec2968752",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_restore_arriving_during_successor_replace_is_fenced",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e86032015b63",
+      "key": "tests/cases/test_agent_session_turn_storage_contracts.py::test_release_wrong_reference_and_post_delete_replay_are_bounded",
+      "title": "释放会话时引用不符则拒绝，释放后用旧引用重放不报错也不新增记录",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-6bc9fb02ba047ac9",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_agent_session_turn_storage_contracts.py::test_release_wrong_reference_and_post_delete_replay_are_bounded",
+          "source": "tests/cases/test_agent_session_turn_storage_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_6431bba3e349",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_deletion_rejects_registered_symlink_without_touching_neighbor",
+      "title": "注册路径是符号链接的 Project 拒绝删除，目录、注册表和归档都不变",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-b1ef279571087949",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_deletion_rejects_registered_symlink_without_touching_neighbor",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9296a1f3252d",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_deletion_rejects_instance_area_root_before_side_effects",
+      "title": "Project 路径指向实例实际区域根目录时，删除在任何改动前被拒绝。",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-c140ecf1dbca39af",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_deletion_rejects_instance_area_root_before_side_effects",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_2d5625befa07",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_deletion_cleans_owned_directory_inside_and_outside_areas",
+      "title": "注销项目后清理其明确登记的自有目录，区域内外均保留相邻内容。",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-9b57d011928aa84d",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_deletion_cleans_owned_directory_inside_and_outside_areas",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_aac738017361",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_seed_is_staged_before_atomic_registration",
+      "title": "种子在私有目录准备，完整目录和 Workspace 发布后才登记；种类单独持久化。",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-782fd746d0278e91",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_seed_is_staged_before_atomic_registration",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_e811651144b9",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_creation_retries_staged_or_published_files_after_failure",
+      "title": "种子或登记失败保留持久创建意图，同一操作重试复用身份并完成登记。",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-921b2cfcca53804e",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_project_creation_retries_staged_or_published_files_after_failure",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9127a8ef0f48",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_figure_delete_cannot_unlink_prefix_sibling",
+      "title": "删除生成图时不会删到目录名前缀相同的相邻目录中的文件",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-5f866c7c40dd7088",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_figure_delete_cannot_unlink_prefix_sibling",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_9acbaba2cdda",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_figure_dedupe_stale_metadata_and_scoped_delete",
+      "title": "相同重绘请求复用在途项，即使元数据很旧也不重投；终态后新建，删除只影响指定项",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-8d72cbbca136dd3e",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_figure_dedupe_stale_metadata_and_scoped_delete",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_42d3a2bfed2b",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_note_creation_persists_markdown_deletion_preserves_neighbors",
+      "title": "论文笔记创建时写入 Markdown 文件，删除一条笔记不影响其他笔记",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-e3e70e189a9fe161",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_note_creation_persists_markdown_deletion_preserves_neighbors",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_eab1a1723e24",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_assets_worker_records_skip_counts_errors_and_stable_paper",
+      "title": "论文资源提取任务在 PDF 缺失时记为跳过、部分失败时记为错误，运行记录归属同一论文",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-43883dd50fe10f54",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_assets_worker_records_skip_counts_errors_and_stable_paper",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_4bd37af4135f",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_deep_read_real_analysis_persistence_and_error_terminal",
+      "title": "精读任务成功时写入分析文件并标记 analysis_ready，写入或文本提取失败时以错误结束",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-a20bc7aaa19fae7e",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_deep_read_real_analysis_persistence_and_error_terminal",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_2065bc6d3e82",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_exp_start_deduplicates_or_deletes_stale_job",
+      "title": "启动 Exp 复用在途任务，旧时间戳不触发重投，确认终态后才新建任务",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-598875c30f3110da",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_exp_start_deduplicates_or_deletes_stale_job",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_4bf287a3d206",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_exp_real_markdown_commit_and_write_failure",
+      "title": "Exp 保存失败保留生成结果，重试保存不重新生成",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-244aa6e5c24d6f73",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_exp_real_markdown_commit_and_write_failure",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ab35324e8e6f",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_exp_that_is_not_an_extraction_is_an_error_and_is_not_saved",
+      "title": "Paper Exp 返回的不是实验拆解时任务失败且不保存",
+      "description": "Exp 回复缺少规定小节（少于三分之一）时任务以错误结束，不写入 exp.md。",
+      "importance": "P1",
+      "aspects": [
+        "functional",
+        "behavior"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.paper",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-2ecb426d9e61d7fc",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_exp_that_is_not_an_extraction_is_an_error_and_is_not_saved",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_3a764c4d25d1",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_article_actual_http_branch_roles_and_error_mapping",
+      "title": "Article 工作区写入先校验资源权限，并把后端错误映射为 404、409、400、403、413",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-603d65f9241b1f48",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_article_actual_http_branch_roles_and_error_mapping",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_1b2ed345c8db",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_texlab_diagnostics_are_per_session_and_not_restored",
+      "title": "TexLab 诊断按会话保存且返回副本，重新创建会话时不恢复旧诊断",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-630b62ebfb53e298",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_texlab_diagnostics_are_per_session_and_not_restored",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_208d8cb113b8",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_paper_delete_removes_markdown_and_index_or_restores_index",
+      "title": "删除论文评审或笔记时一并删除 Markdown 与索引，文件删除失败时索引保持原状",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-968f191f4b99c537",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_paper_delete_removes_markdown_and_index_or_restores_index",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_f4ebde96f2b9",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_figure_extract_real_synthetic_pdf_rebuilds_metadata",
+      "title": "从 PDF 提取图表时重建元数据，图表获得不透明 ID 与序号且不留临时页面文件",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-5dbc6814dd994ffe",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_figure_extract_real_synthetic_pdf_rebuilds_metadata",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_902020bfb4ec",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_reference_registration_reuses_or_registers_and_returns_detail",
+      "title": "登记参考文献时复用已登记论文，否则查元数据后登记，两种情况都返回论文详情",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-43d747168db92146",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_reference_registration_reuses_or_registers_and_returns_detail",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_21985b055b93",
+      "key": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_collector_job_listed_and_deleted_by_other_users_keeps_runtime_binding",
+      "title": "其他用户可以查看和删除论文收集任务，创建者与 Resident、Lineage 绑定保持不变",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper",
+        "article"
+      ],
+      "implementations": [
+        {
+          "id": "impl-7d5c2b71b8fca639",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_project_deletion_and_resource_lifetime.py::test_collector_job_listed_and_deleted_by_other_users_keeps_runtime_binding",
+          "source": "tests/cases/test_project_deletion_and_resource_lifetime.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_364709774eb4",
+      "key": "tests/cases/test_paper_asset_path_boundary.py::test_paper_asset_paths_cannot_escape_the_registered_bundle",
+      "title": "论文文件与图表路径指向登记目录之外时解析为不存在",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "paper"
+      ],
+      "implementations": [
+        {
+          "id": "impl-3e8495a094104df0",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_paper_asset_path_boundary.py::test_paper_asset_paths_cannot_escape_the_registered_bundle",
+          "source": "tests/cases/test_paper_asset_path_boundary.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ab520786bfb5",
+      "key": "tests/cases/test_home_news_pulse_notice_contracts.py::test_daily_news_unreadable_today_does_not_fallback",
+      "title": "当天日报文件不可读时返回错误，不回退到前一天的日报",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "notice_board",
+        "pulse"
+      ],
+      "implementations": [
+        {
+          "id": "impl-d26001bfe39a5c95",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_home_news_pulse_notice_contracts.py::test_daily_news_unreadable_today_does_not_fallback",
+          "source": "tests/cases/test_home_news_pulse_notice_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_0a0c3f9d8925",
+      "key": "tests/cases/test_home_news_pulse_notice_contracts.py::test_pulse_publication_owner_identity_and_idempotency",
+      "title": "Pulse 发布以调用者为所有者且重复发布幂等，非法来源或他人条目被拒，只有所有者能撤回",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "notice_board",
+        "pulse"
+      ],
+      "implementations": [
+        {
+          "id": "impl-acc350ede77fe735",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_home_news_pulse_notice_contracts.py::test_pulse_publication_owner_identity_and_idempotency",
+          "source": "tests/cases/test_home_news_pulse_notice_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ee3a8cee0392",
+      "key": "tests/cases/test_home_news_pulse_notice_contracts.py::test_notice_classifier_changes_only_category",
+      "title": "自动分类帖子只修改 category，其余字段不变",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "notice_board",
+        "pulse"
+      ],
+      "implementations": [
+        {
+          "id": "impl-12fa573089ecefac",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_home_news_pulse_notice_contracts.py::test_notice_classifier_changes_only_category",
+          "source": "tests/cases/test_home_news_pulse_notice_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_89b0f82c2a66",
+      "key": "tests/cases/test_home_news_pulse_notice_contracts.py::test_notice_mention_read_cursor_and_failed_delivery_are_independent",
+      "title": "@ 提及事件不因已读而消失，新回复产生新的提及事件，通知投递失败时帖子仍保存",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "notice_board",
+        "pulse"
+      ],
+      "implementations": [
+        {
+          "id": "impl-a11de3b50ce4a36a",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_home_news_pulse_notice_contracts.py::test_notice_mention_read_cursor_and_failed_delivery_are_independent",
+          "source": "tests/cases/test_home_news_pulse_notice_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8acff60f29f5",
+      "key": "tests/cases/test_home_news_pulse_notice_contracts.py::test_notice_backend_has_no_eight_image_post_limit",
+      "title": "公告帖子可引用 9 张以上图片，内容原样保存",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "workflow.wall",
+      "features": [
+        "notice_board",
+        "pulse"
+      ],
+      "implementations": [
+        {
+          "id": "impl-a7835bc31ae69dfb",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_home_news_pulse_notice_contracts.py::test_notice_backend_has_no_eight_image_post_limit",
+          "source": "tests/cases/test_home_news_pulse_notice_contracts.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_4ea6394cf2db",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_steward_defaults_have_separate_info_forward_contract",
+      "title": "Steward defaults have separate info forward contract",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-7637bb59ff96ec18",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_steward_defaults_have_separate_info_forward_contract",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_ef74d5732245",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_customized_steward_source_adds_info_without_replacing_organization_text",
+      "title": "Customized steward source adds info without replacing organization text",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-2c3ddb43cc5a6740",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_customized_steward_source_adds_info_without_replacing_organization_text",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_d14a9f335f68",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_steward_delivery_rejects_missing_or_wrong_duty_before_delivery",
+      "title": "Steward delivery rejects missing or wrong duty before delivery",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-310f442d789d24c2",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_steward_delivery_rejects_missing_or_wrong_duty_before_delivery",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_8e14d889ce14",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_forwarded_info_explicitly_selects_info_forward_and_preserves_identity",
+      "title": "Forwarded info explicitly selects info forward and preserves identity",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-68a370c9c2374306",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_forwarded_info_explicitly_selects_info_forward_and_preserves_identity",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_1623560b3b8c",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_existing_role_upgrade_is_additive_and_does_not_restore_withdrawn_duty",
+      "title": "Existing role upgrade is additive and does not restore withdrawn duty",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-810f68ca21e70b66",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_existing_role_upgrade_is_additive_and_does_not_restore_withdrawn_duty",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_bffac9be62f9",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_family_organization_projection_has_its_own_duties_without_changing_execution",
+      "title": "Family organization projection has its own duties without changing execution",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-e8768f1c7ad5f5e4",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_family_organization_projection_has_its_own_duties_without_changing_execution",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_64842d50e93d",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_builtin_duty_and_content_groups_are_consistent",
+      "title": "Builtin duty and content groups are consistent",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-de914ced0f7b8723",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_builtin_duty_and_content_groups_are_consistent",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
+    },
+    {
+      "id": "test_c23855e5359f",
+      "key": "tests/cases/test_family_workshop_duty_defaults.py::test_existing_family_reconciliation_preserves_guides_ids_and_withdrawal",
+      "title": "Existing family reconciliation preserves guides ids and withdrawal",
+      "description": "",
+      "importance": "P2",
+      "aspects": [
+        "functional"
+      ],
+      "is_design_point": false,
+      "design_refs": [],
+      "lifecycle": "active",
+      "module": "platform.core",
+      "features": [],
+      "implementations": [
+        {
+          "id": "impl-430e701a7e0d1684",
+          "runner": "pytest",
+          "entrypoint": "tests/cases/test_family_workshop_duty_defaults.py::test_existing_family_reconciliation_preserves_guides_ids_and_withdrawal",
+          "source": "tests/cases/test_family_workshop_duty_defaults.py",
+          "profiles": [],
+          "risk": "unspecified"
+        }
+      ]
     }
   ]
 }

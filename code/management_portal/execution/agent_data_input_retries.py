@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.portal_database import _database_schema
 
 
@@ -144,7 +144,7 @@ def _ancestors(connection: Any, *, execution_id: str, resident_id: str, message_
             ("input_retry_member:" + current + ":" + message_id,),
         ).fetchone()
         if member is not None:
-            data = json_value(member["data_json"])
+            data = located_record(member["data_json"])
             predecessor = str(data.get("predecessor_execution_id") or "")
             if (member["kind"] != "input_retry_member" or member["agent_id"] != resident_id
                     or data.get("execution_id") != current or data.get("input_message_id") != message_id):
@@ -164,7 +164,7 @@ def _ancestors(connection: Any, *, execution_id: str, resident_id: str, message_
         ).fetchone()
         if row is None:
             return
-        data = json_value(row["data_json"])
+        data = located_record(row["data_json"])
         predecessor = str(data.get("predecessor_execution_id") or "")
         if (row["kind"] != "input_retry" or row["agent_id"] != resident_id
                 or data.get("execution_id") != current):

@@ -1,7 +1,12 @@
+"""
+:module: lineage.service
+"""
 from __future__ import annotations
 
+from tests.cases.lineage_handoff_backend_test_support import (
+    _git,
+)
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -105,15 +110,6 @@ def test_handoff_copy_cannot_select_an_excluded_file_or_directory(tmp_path, subt
             assert not target.exists()
 
 
-def _git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    return result.stdout.strip()
 
 
 def test_handoff_commands_use_a_configurable_long_timeout(

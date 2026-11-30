@@ -3,6 +3,9 @@
 :module: spec.design-governance
 :design: decision_b1ab45c4b3ec
 """
+from tests.cases.live_provider_ingress_test_support import (
+    frame,
+)
 from types import SimpleNamespace
 import json
 import threading
@@ -17,8 +20,6 @@ from management_portal.codex_app_server_protocol import TurnWaiter
 from management_portal.kimi_live_events import KimiLiveItems, KimiLiveStream
 
 
-def frame(typ, *, agent='main', **payload):
-    return {'type': typ, 'session_id': 's', 'epoch': 'e', 'payload': {'agentId': agent, 'turnId': 1, **payload}}
 
 
 def test_codex_routes_early_and_nested_children_without_mixing_other_threads(tmp_path):

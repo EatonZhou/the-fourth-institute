@@ -1,4 +1,7 @@
-"""Durable preclaim dependencies and exact recovery of legacy creation requests."""
+"""Durable preclaim dependencies and exact recovery of legacy creation requests.
+
+:module: platform.core
+"""
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -11,9 +14,9 @@ from management_portal.society_service.creation_intents import CreationIntent
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import _new_session_payload
-from tests.cases.test_resident_registration_resource_ack import registration  # noqa: F401
-from tests.cases.test_lineage_backend import lineage_store  # noqa: F401
+from tests.cases.resident_creation_test_support import _new_session_payload
+from tests.cases.resident_registration_resource_ack_test_support import registration  # noqa: F401
+from tests.cases.lineage_backend_test_support import lineage_store  # noqa: F401
 
 
 TARGET = "workspace_123456789abc"
@@ -71,7 +74,7 @@ def test_rejected_unallocated_intent_can_reopen_without_leaving_global_unknown(r
 
 def test_preparing_handoff_names_source_before_copy_claim(lineage_store, tmp_path, monkeypatch):
     from management_portal.society_service import lineage_handoff_preparation, lineage_handoffs
-    from tests.cases.test_handoff_directory_creation import draft
+    from tests.cases.handoff_directory_creation_test_support import draft
 
     lineage_id, handoff, _, root = draft(lineage_store, tmp_path)
     source = root["workspace_id"]

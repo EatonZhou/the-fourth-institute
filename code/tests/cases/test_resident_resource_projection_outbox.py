@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from __future__ import annotations
 
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
@@ -235,7 +238,7 @@ def test_committed_tombstones_recover_credentials_without_after_commit(
     )
     from management_portal.society_service.state_store import get_lineage_data_store
     from tests.cases.canonical_domain_fixture import canonical_projection
-    from tests.cases.test_resident_hatg_credentials import _deleted_record, LINEAGE_ID
+    from tests.cases.resident_hatg_credentials_test_support import _deleted_record, LINEAGE_ID
 
     monkeypatch.setattr(resident_hatg_credentials, "TOKEN_ROOT", tmp_path / "tokens")
     ids = ["resident_111111111111", "resident_444444444444", "resident_555555555555"]
@@ -332,7 +335,7 @@ def test_tombstone_confirmation_retains_claim_when_revocation_fails(tmp_path, mo
     from management_portal import agent_token_auth
     from management_portal.society_service import resident_hatg_credentials
     from management_portal.society_service.state_store import get_lineage_data_store
-    from tests.cases.test_resident_hatg_credentials import _deleted_record, LINEAGE_ID, RESIDENT_ID
+    from tests.cases.resident_hatg_credentials_test_support import _deleted_record, LINEAGE_ID, RESIDENT_ID
 
     monkeypatch.setattr(resident_hatg_credentials, "TOKEN_ROOT", tmp_path / "tokens")
     _deleted_record(get_lineage_data_store())

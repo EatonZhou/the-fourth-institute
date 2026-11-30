@@ -52,7 +52,6 @@ def suppress_removed(writer, collection, resource_id, entries):
 
 def is_deleted(resource_id, *, connection=None):
     registry = get_registry_store()
-    registry._ensure()
     from contextlib import nullcontext
     with nullcontext(connection) if connection is not None else registry.database.read() as conn:
         return conn.execute(f'SELECT 1 FROM "{registry.database.schema}".deleted_identities WHERE resource_id=%s',
@@ -67,7 +66,7 @@ def excluded_from_scan(resource_id, path):
 def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()):
     """Identity tombstones contain no paths and prevent disk rediscovery."""
     from management_common.directory_retention import RetentionStore
-    RetentionStore(connection=connection).release_owner(resource_id, connection=connection,
+    RetentionStore().release_owner(resource_id, connection=connection,
                                                        preserved_paths=preserved_paths)
     _unregister_identity_metadata(resource_id, connection=connection, actor=actor)
 
@@ -75,7 +74,6 @@ def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()
 def _unregister_identity_metadata(resource_id, *, connection, actor='', release_projections=True):
     """Enlist tombstone/projection/permissions after the directory owner decision."""
     registry = get_registry_store()
-    registry._ensure()
     connection.execute(f'INSERT INTO "{registry.database.schema}".deleted_identities(resource_id) VALUES (%s) ON CONFLICT DO NOTHING',
                        (resource_id,))
     from .config import resource_database_schema
@@ -164,7 +162,6 @@ def directory_writer(*collections):
     """Lock paths before owner registries, consistently with deletion/moves."""
     queue = get_directory_cleanup_store()
     registry = get_registry_store()
-    registry._ensure()
     with registry.database.transaction() as connection:
         queue.lock(connection)
         with registry.writer(*collections, connection=connection) as writer:
@@ -279,7 +276,7 @@ def retire_workspace_registration(row, *, connection, actor, pending_dependency=
     _unregister_identity_metadata(identity, connection=connection, actor=actor,
                                   release_projections=False)
     connection.execute(f'INSERT INTO {deps.schema()}.identity_retirements(identity,root,plan) '
-                       'VALUES (%s,%s,%s::jsonb)', (identity, location, json.dumps(plan)))
+                       'VALUES (%s,%s,%s)', (identity, location, json.dumps(plan)))
     return plan
 
 
@@ -354,7 +351,7 @@ def unregister_tree(roots=(), *, connection, actor, workspace_ids=(), owner_ids=
             raise RuntimeError('Workspace ownership changed during deletion; retry')
         timestamp = deleted_at or now()
         deleted_paths = []
-        retention = RetentionStore(connection=connection)
+        retention = RetentionStore()
         cleanup_roots = list(dict.fromkeys(path for root in roots
                              for path in deletion_roots(root, preserved)))
         retention.unregister_tree(cleanup_roots, connection=connection)

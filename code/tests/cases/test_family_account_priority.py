@@ -82,7 +82,7 @@ def test_different_api_on_same_harness_uses_its_own_model(monkeypatch):
     assert policy.migration_target_options(target, 'claude', source_settings={'model':'claude-haiku-4-5'})['model'] == 'deepseek-chat'
 
 
-from tests.cases.test_family_familize import lineage, charters, resident, graph, ok, future_creation_store
+from tests.cases.family_familize_test_support import lineage, charters, resident, graph, ok, future_creation_store
 
 
 def test_family_updates_expose_no_account_switch_policy(lineage, charters):

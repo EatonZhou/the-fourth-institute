@@ -1,6 +1,9 @@
 """Resident registration, recovery and execution own an independent empty main trace.
 
 :design: decision_d19b9909a674, decision_b1ab45c4b3ec
+
+
+:module: resident.identity
 """
 from types import SimpleNamespace
 
@@ -20,7 +23,7 @@ from management_portal.society_service import (
     resident_execution_engine_domain,
 )
 from management_portal.society_service.resident_resource_projection import ResidentResourceProjectionWorker
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     _new_session_payload,
     future_creation_store,  # noqa: F401
 )

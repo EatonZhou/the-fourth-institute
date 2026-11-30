@@ -229,7 +229,7 @@ class LineageDefinitions:
                 WHERE e.deleted_at IS NULL AND e.lineage_id=ANY(%s) AND e.edge_type=ANY(%s) GROUP BY e.lineage_id""", (ids,list(graph_storage.RELATION_TYPES))).fetchall():
                 result[row['lineage_id']]['edge_count'] = int(row['n'])
             for row in connection.execute("""SELECT n.lineage_id,COUNT(*) n FROM lineage_nodes n JOIN lineage_components c USING(node_id)
-                WHERE n.deleted_at IS NULL AND n.lineage_id=ANY(%s) AND n.node_type='seed' AND COALESCE(c.config_json::jsonb->>'status','') IN ('active','','0') GROUP BY n.lineage_id""", (ids,)).fetchall():
+                WHERE n.deleted_at IS NULL AND n.lineage_id=ANY(%s) AND n.node_type='seed' AND COALESCE(c.config_json->>'status','') IN ('active','','0') GROUP BY n.lineage_id""", (ids,)).fetchall():
                 result[row['lineage_id']]['active_seed_count'] = int(row['n'])
         return result
 
@@ -308,12 +308,12 @@ class LineageDefinitions:
                 FROM lineage_nodes n JOIN lineage_components c ON c.node_id=n.node_id
                 JOIN lineages l ON l.lineage_id=n.lineage_id AND l.deleted_at IS NULL
                 WHERE n.node_type='event_source' AND n.deleted_at IS NULL
-                  AND lower(c.config_json::jsonb->>'event_type')=%s
-                  AND (c.config_json::jsonb->>'resident_scope'='system'
+                  AND lower(c.config_json->>'event_type')=%s
+                  AND (c.config_json->>'resident_scope'='system'
                     OR EXISTS (SELECT 1 FROM lineage_edges e WHERE e.lineage_id=n.lineage_id
                         AND e.edge_type='watch' AND e.deleted_at IS NULL
                         AND e.target_node_id=%s AND e.source_node_id=n.node_id)
-                    OR (c.config_json::jsonb->>'resident_scope'='lineage' AND (
+                    OR (c.config_json->>'resident_scope'='lineage' AND (
                         EXISTS (SELECT 1 FROM lineage_nodes m WHERE m.lineage_id=n.lineage_id
                             AND m.node_id=%s AND m.node_type='resident' AND m.deleted_at IS NULL)
                         OR EXISTS (SELECT 1 FROM lineage_node_references r

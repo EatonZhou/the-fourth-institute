@@ -78,6 +78,11 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def actor_key(actor: object) -> str:
     """Viewers compare case-insensitively, as everywhere in the Portal."""
     return canonical_actor_id(actor).casefold()
@@ -85,7 +90,6 @@ def actor_key(actor: object) -> str:
 
 def _names() -> tuple[str, str]:
     store = database()
-    store.ensure()
     schema = store.database.schema
     return f'{schema}.conversation_states', f'{schema}.conversation_state_revisions'
 

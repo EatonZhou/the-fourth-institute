@@ -5,9 +5,9 @@
 """
 from pathlib import Path
 import pytest
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace, WID
-from tests.cases.test_directory_move_safety import cross_device
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace, WID
+from tests.cases.directory_move_safety_test_support import cross_device
 
 @pytest.mark.parametrize("entry", ["stage", "target"])
 def test_move_recovery_preserves_replacement_at_delete_boundary(workspace, monkeypatch, entry):

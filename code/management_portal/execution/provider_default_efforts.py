@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .scheduler_rows import compact_json, json_object
+from .scheduler_rows import compact_json, metadata_object
 
 _KEY_PREFIX = "provider_default_effort:"
 
@@ -57,7 +57,7 @@ def record(changes: Any, result: Mapping[str, Any]) -> bool:
         row = connection.execute(
             "SELECT value FROM execution_store_meta WHERE key=%s FOR UPDATE", (key,),
         ).fetchone()
-        efforts = json_object(row["value"]) if row else {}
+        efforts = metadata_object(row["value"]) if row else {}
         # A write wakes the Scheduler's listeners; an unchanged default is not written.
         if efforts.get(model) == effort:
             return False
@@ -82,7 +82,7 @@ def _observed(changes: Any, route_ids: list[str]) -> dict[str, dict[str, str]]:
     return {
         str(row["key"])[len(_KEY_PREFIX):]: {
             str(model): str(effort)
-            for model, effort in json_object(row["value"]).items()
+            for model, effort in metadata_object(row["value"]).items()
             if isinstance(effort, str) and effort
         }
         for row in rows

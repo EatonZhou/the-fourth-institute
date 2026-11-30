@@ -2,6 +2,9 @@
 
 This intentionally reports the isolated environment's missing Paper application
 binding instead of replacing the binding owner with a synthetic response.
+
+
+:module: platform.core
 """
 import json
 import subprocess
@@ -14,8 +17,8 @@ from management_portal import http_auth, web_accounts, resident_workspace_adapte
 from management_portal.http_portal_session import PortalSessionHttp
 from management_portal.portal_access_control import PortalAccessStore
 from management_portal.paper_reader_service import production_service
-from tests.cases.test_paper_reader_hooks import setup_paper
-from tests.cases.test_portal_security_repair_wave1 import _configure_portal_session
+from tests.cases.paper_reader_hooks_test_support import setup_paper
+from tests.cases.session_router_trust_boundary_test_support import _configure_portal_session
 
 
 def test_actual_chat_prepare_binding_boundary(tmp_path, monkeypatch):

@@ -3,8 +3,10 @@
 """
 from __future__ import annotations
 
+from tests.cases.project_resource_provider_test_support import (
+    FakeAccessStore,
+)
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -14,28 +16,6 @@ from management_portal.resources.providers import project
 from tests.cases.registry_support import put_registry_document, write_projects
 
 
-class FakeAccessStore:
-    def __init__(self) -> None:
-        self.users = {
-            "alice": {
-                "username": "alice",
-                "configured": True,
-                "status": "active",
-            }
-        }
-        self.updates: list[dict[str, Any]] = []
-
-    def user(self, username: str) -> dict[str, Any]:
-        return dict(
-            self.users.get(
-                username,
-                {
-                    "username": username,
-                    "configured": False,
-                    "status": "active",
-                },
-            )
-        )
 
 
 

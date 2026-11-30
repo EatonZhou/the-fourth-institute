@@ -5,32 +5,19 @@
 
 from __future__ import annotations
 
+from tests.cases.family_familize_test_support import (
+    charters,
+)
 import math
 
 import pytest
 from tests.cases.family_test_support import create_graph_object
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
 
 from management_portal.society_service import family_facade, resident_intake_domain
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - lineage is a fixture
-    future_creation_store,
-    graph,
-    lineage,
-    resident,
-)
-
-
-@pytest.fixture
-def charters(monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        resident_intake_domain, "deliver_resident_message_content",
-        lambda resident_id, actor, content, **options: sent.append(
-            (resident_id, content, options.get("activation_policy", ""), actor),
-        ) or {},
-    )
-    return sent
+from tests.cases.lineage_lifecycle_test_support import graph, lineage, resident
 
 
 def _wire(lineage_id: str, target: str, key: str, *, shared_with: str) -> str:

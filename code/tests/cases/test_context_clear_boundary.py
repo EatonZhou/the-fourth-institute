@@ -30,7 +30,7 @@ from management_portal.society_service import (
     resident_session_backend_domain,
 )
 from management_portal.society_service import project_folders
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     future_creation_store,  # noqa: F401 - pytest fixture
     _append_conversation_turn,
     _new_session_payload,
@@ -74,7 +74,7 @@ def test_sessions_from_before_a_clear_are_not_the_newest_context() -> None:
 
 
 def test_a_restart_after_a_clear_hands_over_no_compaction_summary(monkeypatch):
-    from tests.cases.test_resident_account_switch_protocol import _fresh_bound_domain, _effective_history
+    from tests.cases.resident_account_switch_protocol_test_support import _fresh_bound_domain, _effective_history
     from management_portal.society_service import resident_execution_domain
     record, _, saved, store, _ = _fresh_bound_domain(monkeypatch)
     _effective_history(record['resident_id'])
@@ -134,7 +134,7 @@ def test_context_heat_observations_respect_clear_boundary(observed_at, expected)
 
 def test_a_restart_right_after_a_clear_only_configures(monkeypatch) -> None:
     """清空后立即重启只应用配置"""
-    from tests.cases.test_session_restart import _restart_domain
+    from tests.cases.session_restart_test_support import _restart_domain
     from management_portal.society_service import resident_backend
 
     record, operations, _saved = _restart_domain(monkeypatch)

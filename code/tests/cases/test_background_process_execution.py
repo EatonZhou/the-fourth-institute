@@ -1,3 +1,6 @@
+"""
+:module: execution.service
+"""
 from __future__ import annotations
 
 import json
@@ -12,7 +15,7 @@ from management_portal import (
     semantic_search_jobs,
     shared_search_adapter,
 )
-from tests.cases.test_shared_search_invocation import runtime
+from tests.cases.shared_search_invocation_test_support import runtime
 from management_portal.shared_search_invocation import read_shared_search_plan
 
 

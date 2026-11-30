@@ -10,109 +10,50 @@ Resident's own turn, so its Provider and model are its own settings (CASE-A 10-0
 
 from __future__ import annotations
 
+from tests.cases.family_router_script_test_support import (
+    ASKED,
+    FACADE,
+    MEMBERS,
+    MESSAGE_ID,
+    ROUTER,
+    STEWARD,
+    _ask,
+    _assert_router_request,
+    _call,
+    _relay,
+)
 import json
 
-import pytest
 
 from management_portal.society_service import family_definition as builtins
 
-script_module = pytest.importorskip("management_portal.society_service.lineage_effect_script")
-
-MEMBERS = ["resident_aaaaaaaaaaaa", "resident_bbbbbbbbbbbb"]
-STEWARD = "resident_cccccccccccc"
-FACADE = "resident_dddddddddddd"
-ROUTER = "resident_eeeeeeeeeeee"
-MESSAGE_ID = "msg_" + "1" * 16
-PARTS = [{"type": "text", "text": "登录页 500 了"}]
-ROUNDS = [{"kind": "request", "message_id": "msg_" + "0" * 16, "created_at": "2026-10-12T11:14:52Z", "request": "登录页白屏",
-           "answered_by": {"resident_id": MEMBERS[1]}, "state": "completed", "reply": "已修复"}]
 
 
-def _call(calls, instruction):
-    return next(arguments for name, arguments in calls if name == instruction)
 
 
-def _run(script: str, inputs: dict, results: dict, failing: dict | None = None):
-    calls = []
-
-    def execute(request):
-        calls.append((request.instruction, request.arguments))
-        error = (failing or {}).get(request.instruction)
-        if error:
-            return script_module.CallResult(False, {}, {"code": error, "message": "不行"})
-        result = results[request.instruction]
-        return script_module.CallResult(True, result(request.arguments) if callable(result) else result)
-
-    outcome = script_module.Interpreter(script_module.parse(script), inputs, execute).run()
-    return outcome, calls
 
 
-SUMMARIES = [{"resident_id": MEMBERS[0], "title": "登录", "summary": "负责登录", "summary_updated_at": "t1"},
-             {"resident_id": MEMBERS[1], "title": "页面", "summary": "负责页面", "summary_updated_at": "t1"}]
-GUIDE = {"routing_rules": ["登录相关的问题交给权限内核"]}
-ASKED = "msg_" + "2" * 16
 
 
-def _ask(relay_depth: int = 0, *, failing: dict | None = None, parts: list | None = None, states: list | None = None,
-         quoted: str = "", members: list | None = None, rounds: list | None = None, quote: dict | None = None,
-         record: dict | None = None, in_context: dict | None = None, summaries: list | None = None,
-         guide: dict | None = None, goal: str = "让登录稳定", direct: list | None = None, continued: str = ""):
-    """One Router Effect activation; ``record`` is what the Router was told before, ``in_context`` its messages' fate."""
-
-    message = {"content_parts": parts or PARTS, "author_id": "CASE-A", "created_at": "2026-10-12T11:22:40Z",
-               **({"quote": quote} if quote else {})}
-    cells = {f"family_guide_{FACADE}": GUIDE if guide is None else guide,
-             f"family_corrections_{FACADE}": [], f"family_router_context_{FACADE}": record}
-    results = {
-        "GetMessage": {"message": message},
-        "ListRecentRounds": {"rounds": ROUNDS if rounds is None else rounds, "direct": direct or []},
-        "GetResidentSummaries": {"summaries": SUMMARIES if summaries is None else summaries},
-        "ListResidentStates": {"states": states or []},
-        "GetSharedState": lambda arguments: {"value": cells[arguments["key"]]},
-        "GetInputState": lambda arguments: {"input_state": {
-            "state": "completed", "in_context": (in_context or {}).get(arguments["message_id"], False)}},
-        "DeliverMessage": {"message_id": ASKED, "resident_id": ROUTER},
-        "DispatchFamilyTask": {"message_id": ASKED, "resident_id": ROUTER},
-        "UpdateSharedState": lambda arguments: {"key": arguments["key"], "value": arguments["value"], "changed": True},
-        "RelayFamilyMessage": {"status": "relayed"},
-    }
-    inputs = {
-        "arguments": {
-            "members": MEMBERS if members is None else members, "router": ROUTER, "lineage_id": "lineage_000000000001",
-            "guide_key": f"family_guide_{FACADE}", "corrections_key": f"family_corrections_{FACADE}",
-            "context_key": f"family_router_context_{FACADE}", "family": "登录 Family", "goal": goal,
-        },
-        "event": {"payload": {"resident_id": FACADE, "message_id": MESSAGE_ID, "relay_depth": relay_depth,
-                              "quoted_member_id": quoted, "continued_member_id": continued}},
-        "packet": {},
-        "endpoint": {},
-    }
-    return _run(builtins.FAMILY_ROUTER_SCRIPT, inputs, results, failing)
 
 
-def _relay(payload: dict, *, prompt: str = "负责登录", threshold: int = 60, relay_status: str = "relayed"):
-    results = {
-        "GetMessage": {"message": {"content_parts": PARTS, "author_id": "CASE-A"}},
-        "DeliverMessage": {"message_id": "msg_" + "3" * 16},
-        "DispatchFamilyTask": {"message_id": "msg_" + "3" * 16},
-        "RelayFamilyMessage": {"status": relay_status},
-    }
-    inputs = {
-        "arguments": {"members": MEMBERS, "steward": STEWARD, "threshold": threshold},
-        # The completion names the Router input and its explicit immutable business reference.
-        "event": {"subject_resident_id": ROUTER, "payload": {"message_id": ASKED,
-                  "input_business_ref": f"family-route/{FACADE}/message/{MESSAGE_ID}"}},
-        "packet": {"key": "route", "message": {"text": prompt, "data": payload}},
-        "endpoint": {},
-    }
-    return _run(builtins.FAMILY_ROUTE_RELAY_SCRIPT, inputs, results)
+
+
+
+
+
+def _review(calls):
+    sent = _call(calls, 'DeliverMessage')
+    assert sent['resident_id'] == STEWARD
+    assert sent['business_ref'] == f'family-review/{FACADE}/message/{MESSAGE_ID}'
+    return sent['message']['content_parts'][0]['text']
 
 
 def test_the_router_effect_asks_its_router_resident_with_what_the_choice_needs():
     """持续角色按需取材，Effect 保留原请求绑定与路由保护。"""
     outcome, calls = _ask()
     assert outcome.status == "succeeded"
-    assert calls == [("DispatchFamilyTask", {"resident_id": FACADE, "trigger": "route", "source_message_id": MESSAGE_ID})]
+    _assert_router_request(calls)
 
 
 def test_router_selection_does_not_depend_on_cached_context():
@@ -120,16 +61,17 @@ def test_router_selection_does_not_depend_on_cached_context():
     for record in ({}, {"head": "旧规则"}, {"last_message_id": "gone"}):
         outcome, calls = _ask(record=record, in_context={ASKED: False})
         assert outcome.status == "succeeded"
-        assert [n for n, _ in calls] == ["DispatchFamilyTask"]
+        _assert_router_request(calls)
 
 
 def test_one_member_still_routes_organization_requests():
     """一个业务成员也需要区分本 Steward 的组织职责。"""
     outcome, calls = _ask(members=MEMBERS[:1])
     assert outcome.status == "succeeded"
-    assert calls == [("DispatchFamilyTask", {"resident_id": FACADE, "trigger": "route", "source_message_id": MESSAGE_ID})]
-    failed, calls = _ask(members=MEMBERS[:1], failing={"DispatchFamilyTask": "instruction.forbidden"})
-    assert failed.status == "failed" and len(calls) == 1
+    _assert_router_request(calls)
+    failed, calls = _ask(members=MEMBERS[:1], failing={"DeliverMessage": "instruction.forbidden"})
+    assert failed.status == "failed"
+    assert [n for n, _ in calls] == ['GetRelayContext', 'DeliverMessage']
     failed, calls = _ask(members=MEMBERS[:1], relay_depth=4)
     assert failed.status == "failed" and calls == []
 
@@ -138,17 +80,18 @@ def test_empty_roster_still_routes_to_steward():
     """空名册的组织请求仍可交给本 Steward。"""
     outcome, calls = _ask(members=[])
     assert outcome.status == "succeeded"
-    assert calls == [("DispatchFamilyTask", {"resident_id": FACADE, "trigger": "route", "source_message_id": MESSAGE_ID})]
+    _assert_router_request(calls)
 
 
 def test_organization_route_accepts_only_own_steward():
     """本 Steward 是组织请求候选，其他 Family 的角色仍被拒绝。"""
     outcome, calls = _relay({"target": STEWARD, "confidence": 100, "scope": "in"})
     assert outcome.status == "succeeded"
-    assert _call(calls, "RelayFamilyMessage")["member_id"] == STEWARD
+    assert _call(calls, "RelayMessage")["member_id"] == STEWARD
     outcome, calls = _relay({"target": "resident_ffffffffffff", "confidence": 100, "scope": "in"})
     assert outcome.status == "failed"
-    assert [name for name, _ in calls] == ["DispatchFamilyTask"]
+    assert [name for name, _ in calls] == ["DeliverMessage"]
+    assert '已不在名册' in _review(calls)
 
 
 def test_the_relay_hands_the_facade_message_to_the_member_the_router_named():
@@ -161,8 +104,8 @@ def test_the_relay_hands_the_facade_message_to_the_member_the_router_named():
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 90})
 
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["RelayFamilyMessage"]
-    assert _call(calls, "RelayFamilyMessage") == {
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
+    assert _call(calls, "RelayMessage") == {
         "resident_id": FACADE, "message_id": MESSAGE_ID, "member_id": MEMBERS[0],
     }
     assert outcome.outputs == {"target": MEMBERS[0], "confidence": 90, "reason": "负责登录"}
@@ -172,9 +115,9 @@ def test_low_confidence_also_notifies_the_steward_and_deep_relays_fail():
     """持续角色按需取材，Effect 保留原请求绑定与路由保护。"""
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 40})
     assert outcome.status == "succeeded"
-    assert calls[-1][0] == "DispatchFamilyTask"
-    assert calls[-1][1]["trigger"] == "route_review"
-    assert calls[-1][1]["facts"]["confidence"] == 40
+    assert [name for name, _ in calls] == ['CheckRelayTarget', 'RelayMessage', 'DeliverMessage']
+    text = _review(calls)
+    assert '低置信度' in text and json.loads(text.split('Router 输出：', 1)[1])['confidence'] == 40
     failed, none = _ask(relay_depth=4)
     assert failed.status == "failed" and none == []
 
@@ -188,19 +131,16 @@ def test_a_request_no_member_owns_waits_for_the_steward_instead_of_a_member():
                             prompt="没有人负责数据库", relay_status="waiting_for_steward")
 
     assert outcome.status == "succeeded"
-    # The platform tells the steward; no low-confidence review goes out on top of it.
-    assert [name for name, _ in calls] == ["RelayFamilyMessage"]
-    assert _call(calls, "RelayFamilyMessage") == {
-        "resident_id": FACADE, "message_id": MESSAGE_ID, "member_id": MEMBERS[1],
-        "scope_gap": "数据库迁移", "reason": "没有人负责数据库",
-    }
+    # The Effect asks the steward directly; no member delivery or second review.
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "DeliverMessage"]
+    assert '数据库迁移' in _review(calls)
     assert outcome.outputs == {"target": MEMBERS[1], "state": "waiting_for_steward", "scope": "out",
-                               "gap": "数据库迁移", "reason": "没有人负责数据库"}
+                               "gap": "数据库迁移", "steward_message_id": "msg_" + "3" * 16}
     _outcome, calls = _relay({"target": MEMBERS[1], "scope": "out"}, relay_status="waiting_for_steward")
-    assert _call(calls, "RelayFamilyMessage")["scope_gap"] == "Router 未写明"
+    assert 'Router 未写明' in _review(calls)
     # An in-scope answer relays as before.
     _outcome, calls = _relay({"target": MEMBERS[0], "confidence": 90, "scope": "in"})
-    assert "scope_gap" not in _call(calls, "RelayFamilyMessage")
+    assert "scope_gap" not in _call(calls, "RelayMessage")
 
 
 def test_the_router_rules_ask_for_the_scope_and_two_waiting_requests_signal_the_steward():
@@ -223,7 +163,7 @@ def test_a_request_stopped_while_routed_ends_the_relay_without_a_review():
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 40}, relay_status="withdrawn")
 
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["RelayFamilyMessage"]
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
     assert outcome.outputs == {"target": MEMBERS[0], "state": "withdrawn"}
 
 
@@ -232,9 +172,8 @@ def test_an_answer_naming_no_member_goes_to_the_steward_and_relays_nothing():
     for payload in ({}, {"target": "resident_ffffffffffff", "confidence": 99}):
         outcome, calls = _relay(payload)
         assert outcome.status == "failed"
-        assert [n for n, _ in calls] == ["DispatchFamilyTask"]
-        assert calls[0][1]["trigger"] == "route_review"
-        assert calls[0][1]["source_message_id"] == MESSAGE_ID
+        assert [n for n, _ in calls] == ["DeliverMessage"]
+        assert FACADE in _review(calls) and MESSAGE_ID in _review(calls)
 
 
 def test_a_complete_router_choice_missing_only_the_closing_tag_relays_once():
@@ -249,8 +188,8 @@ def test_a_complete_router_choice_missing_only_the_closing_tag_relays_once():
     packet = parse_reply_packets(reply)[0]
     outcome, calls = _relay(packet.message["data"], prompt=packet.message["text"])
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["RelayFamilyMessage"]
-    assert _call(calls, "RelayFamilyMessage")["message_id"] == MESSAGE_ID
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
+    assert _call(calls, "RelayMessage")["message_id"] == MESSAGE_ID
 
 
 def test_the_family_block_builds_the_router_from_a_resident_and_two_effects():
@@ -315,14 +254,14 @@ def test_a_missing_routing_guide_or_history_does_not_stop_routing():
     """持续角色按需取材，Effect 保留原请求绑定与路由保护。"""
     outcome, calls = _ask(failing={"GetSharedState": "missing", "ListRecentRounds": "missing"})
     assert outcome.status == "succeeded"
-    assert [n for n, _ in calls] == ["DispatchFamilyTask"]
+    _assert_router_request(calls)
 
 
 def test_a_request_with_an_image_goes_to_a_member_that_reads_images():
     """持续角色按需取材，Effect 保留原请求绑定与路由保护。"""
     outcome, calls = _ask(parts=[{"type": "image", "resource_id": "original-image"}])
     assert outcome.status == "succeeded"
-    assert calls[0][1]["source_message_id"] == MESSAGE_ID
+    _assert_router_request(calls, parts=[{"type": "image", "resource_id": "original-image"}])
 
 
 
@@ -339,7 +278,7 @@ def test_a_quoted_members_message_goes_back_to_it_without_the_router_resident():
     for members in (MEMBERS, MEMBERS[:1], []):
         outcome, calls = _ask(quoted=MEMBERS[1], members=members)
         assert outcome.status == "succeeded"
-        assert [name for name, _ in calls] == ["RelayFamilyMessage"]
+        assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget", "RelayMessage"]
         assert calls[-1][1]["member_id"] == MEMBERS[1] and outcome.outputs["confidence"] == 100
 
 
@@ -353,10 +292,10 @@ def test_a_residents_continuing_request_goes_to_its_member_without_the_router_re
     """
     outcome, calls = _ask(continued=MEMBERS[0])
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["RelayFamilyMessage"]
+    assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget", "RelayMessage"]
     assert calls[-1][1]["member_id"] == MEMBERS[0] and outcome.outputs["confidence"] == 100
     outcome, calls = _ask(quoted=MEMBERS[1], continued=MEMBERS[0])
-    assert [arguments["member_id"] for _, arguments in calls] == [MEMBERS[1]]
+    assert _call(calls, 'RelayMessage')['member_id'] == MEMBERS[1]
 
 
 def test_the_familys_calls_to_its_steward_and_router_come_from_the_facade():

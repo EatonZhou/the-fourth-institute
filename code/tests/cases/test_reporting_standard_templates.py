@@ -1,4 +1,7 @@
-"""Shipped policy templates use trusted settings and the normal injection plan."""
+"""Shipped policy templates use trusted settings and the normal injection plan.
+
+:module: workflow.repository
+"""
 import json
 from pathlib import Path
 from string import Template
@@ -14,10 +17,10 @@ from management_portal.society_service import (
     resident_reporting_policy as policies,
 )
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
-from tests.cases.test_family_familize import charters  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import team  # noqa: F401
-from tests.cases.test_cross_owner_storage_integration import owners  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters  # noqa: F401
+from tests.cases.team_workflow_test_support import team  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import owners  # noqa: F401
 
 
 def _policy(text):
@@ -148,7 +151,7 @@ def test_reviewer_protocol_uses_real_owner_and_read_is_not_provisioning(future_c
     # Use the ordinary registration entry, then the public protocol through
     # the composition port, retaining the actual owner lifecycle and roster.
     from management_portal.society_service import resident_domain
-    from tests.cases.test_resident_folder_creation_contract import _new_session_payload
+    from tests.cases.resident_creation_test_support import _new_session_payload
     author = resident_domain.register_resident(_new_session_payload("Author"), "sample_admin")
     result = resident_protocol.ensure_family_reviewers(author["resident_id"], "sample_admin", kind="page")
     assert result == resident_protocol.ensure_family_reviewers(author["resident_id"], "sample_admin", kind="page")
@@ -161,7 +164,7 @@ def test_reviewer_protocol_uses_real_owner_and_read_is_not_provisioning(future_c
 
 
 def test_failure_recovery_port_keeps_pending_cas_and_definitive_settlement(team, monkeypatch):
-    from tests.cases.test_resident_work_recovery import _failed, _record
+    from tests.cases.resident_work_recovery_test_support import _failed, _record
     from management_portal.society_service import resident_work_recovery as recovery
     from management_portal.society_service import family_quota, resident_restart_domain
     rid, mid = _failed(team, monkeypatch, "You've hit your weekly limit")

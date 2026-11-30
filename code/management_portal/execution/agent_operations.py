@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from management_common.json_columns import json_text, json_value
+from management_common.location_records import located_record
 
 
 TABLE_SQL = """
@@ -44,7 +45,7 @@ def put_operation(connection: Any, *, operation_id: str, kind: str, agent_id: st
     protect_artifact_references(connection, encoded.encode())
     existing = connection.execute("SELECT kind, agent_id, session_ref, data_json FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone()
     if existing:
-        if existing["kind"] != kind or existing["agent_id"] != agent_id or existing["session_ref"] != session_ref or json_value(existing["data_json"]) != json_value(encoded):
+        if existing["kind"] != kind or existing["agent_id"] != agent_id or existing["session_ref"] != session_ref or located_record(existing["data_json"]) != json_value(encoded):
             raise ValueError("Operation identity refers to different facts")
         return operation_id
     connection.execute("INSERT INTO agent_operations VALUES (%s,%s,%s,%s,%s,%s)",

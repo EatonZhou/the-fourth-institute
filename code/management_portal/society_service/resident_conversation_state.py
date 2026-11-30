@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from management_common.async_questions import visible_message_input_ids
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from management_portal.execution.agent_data_store import AgentDataStore
 
@@ -90,7 +90,7 @@ class ConversationProjection:
                 (stream_id,),
             ).fetchone()
             stored = event_value(row)
-            if row is not None and json_value(row[column]) == stored:
+            if row is not None and located_record(row[column]) == stored:
                 return None
             connection.execute(
                 f"UPDATE conversation_states SET {column} = %s WHERE resident_id = %s",
@@ -123,7 +123,7 @@ class ConversationProjection:
                 ).fetchone()
                 if row is None:
                     raise KeyError(stream_id)
-                if json_value(row[column]) == event_value(row):
+                if located_record(row[column]) == event_value(row):
                     return None
             event = self.state_store.database.write(write)
         return event
@@ -199,12 +199,12 @@ class ConversationProjection:
         return {
             "resident_id": resident_id,
             "state": normalized_state(
-                json_value(row["state_json"]) or default_state(),
+                located_record(row["state_json"]) or default_state(),
                 strict=False,
             ),
             "activities": protocol_activities(
                 resident_id,
-                json_value(row["activity_json"]),
+                located_record(row["activity_json"]),
             ),
             "queue": dict(queue),
             "runtime_settings": self.state_store.read_resident_execution_settings(resident_id) or {},
@@ -238,13 +238,13 @@ class ConversationProjection:
             ).fetchone()
         if row is None:
             return []
-        return protocol_activities(stream_id, json_value(row["activity_json"]))
+        return protocol_activities(stream_id, located_record(row["activity_json"]))
 
     def published_state(self, resident_id):
         """Last UI notification, used only to avoid re-publishing its content."""
         with self.state_store.database.read() as connection:
             row = connection.execute('SELECT state_json FROM conversation_states WHERE resident_id=%s', (required_resident_id(resident_id),)).fetchone()
-        return normalized_state(json_value(row['state_json']), strict=False) if row else default_state()
+        return normalized_state(located_record(row['state_json']), strict=False) if row else default_state()
 
     def current_state(self, resident_id):
         stream_id = required_resident_id(resident_id)
@@ -446,12 +446,12 @@ class ConversationProjection:
                     visible_message_input_ids(messages),
                 ),
                 "state": normalized_state(
-                    json_value(row["state_json"]) or default_state(),
+                    located_record(row["state_json"]) or default_state(),
                     strict=False,
                 ),
                 "activities": protocol_activities(
                     resident_id,
-                    json_value(row["activity_json"]),
+                    located_record(row["activity_json"]),
                 ),
                 "queue": queue,
                 "runtime_settings": self.state_store.read_resident_execution_settings(resident_id) or {},

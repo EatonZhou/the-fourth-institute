@@ -132,7 +132,7 @@ import pytest
 from management_portal.society_service.lineage_primitives import read_event_identity
 
 from management_portal.society_service import lineage_domain
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR, WORK_A, WORK_B, _worker  # noqa: F401
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR, WORK_A, WORK_B, _worker  # noqa: F401
 from tests.cases import society_service_test_support as support
 
 

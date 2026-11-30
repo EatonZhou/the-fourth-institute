@@ -2,66 +2,25 @@
 :module: execution.service
 """
 from __future__ import annotations
+from tests.cases.execution_worker_manager_test_support import (
+    FakeProcess,
+    _worker,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
-from pathlib import Path
 
 import json
 import time
-from types import SimpleNamespace
 
-import pytest
 
 from management_portal.execution import worker_manager
-from management_portal.execution.worker_manager import (
-    ExecutionWorkerManager,
-    WorkerProcess,
-)
+from management_portal.execution.worker_manager import ExecutionWorkerManager
 
 
-class FakeProcess:
-    def __init__(self, pid: int, returncode=None) -> None:
-        self.pid = pid
-        self.terminated = False
-        self.killed = False
-        self.returncode = returncode
-        self.tree_stopped = False
-
-    def poll(self):
-        return self.returncode
-
-    def terminate(self) -> None:
-        self.terminated = True
-
-    def kill(self) -> None:
-        self.killed = True
-        self.returncode = -9
-
-    def wait(self, timeout=None):
-        return self.returncode
 
 
-@pytest.fixture(autouse=True)
-def process_boundaries(monkeypatch):
-    # Synthetic PIDs must never reach the OS. Preserve the scheduling and
-    # handover contracts while mocking only the process/RPC capabilities.
-    def stop_tree(process, **kwargs):
-        assert isinstance(process, FakeProcess)
-        process.tree_stopped = True
-        if process.returncode is None:
-            process.returncode = -9
-    monkeypatch.setattr(worker_manager.process_runtime, "terminate_process_tree", stop_tree)
-    monkeypatch.setattr(worker_manager, "ExecutionServiceClient", lambda **kw: SimpleNamespace(request=lambda *args: {}))
 
 
-def _worker(tmp_path: Path, name: str, pid: int) -> WorkerProcess:
-    return WorkerProcess(
-        process=FakeProcess(pid),  # type: ignore[arg-type]
-        worker_id=name,
-        build_id=name,
-        health_path=tmp_path / f"{name}.json",
-        started_at=1.0,
-    )
 
 
 def test_worker_spawn_resolves_current_code_dependencies_after_publish(monkeypatch, tmp_path):

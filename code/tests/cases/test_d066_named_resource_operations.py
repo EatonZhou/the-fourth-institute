@@ -309,7 +309,7 @@ def knowledge_domain(tmp_path, monkeypatch, permissions):
     from management_portal.resources.directory_registrations import register_owned
     from management_portal.resources.providers import knowledge
     from tests.cases.registry_support import write_projects
-    from tests.cases.test_knowledge_versioning import _markdown, KNOWLEDGE_ID
+    from tests.cases.knowledge_versioning_test_support import _markdown, KNOWLEDGE_ID
 
     projects = [{'id': name, 'path': str(tmp_path / name), 'status': 'active', 'tags': []}
                 for name in ('AlignMe', 'Destination', 'Home')]

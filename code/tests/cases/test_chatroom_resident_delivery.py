@@ -1,35 +1,28 @@
-"""Chatroom @ delivery through the real Resident input path (decision_a6bebf4ac283)."""
+"""Chatroom @ delivery through the real Resident input path (decision_a6bebf4ac283).
+
+:module: resident.identity
+"""
 from __future__ import annotations
 
+from tests.cases.chatroom_resident_delivery_test_support import (
+    chatroom_host,
+)
 from types import SimpleNamespace
 
-import pytest
 
 from management_portal import chatroom_backend
 from management_portal.society_service import resident_execution_work
 from management_portal.society_service.runtime import backend_adapter
 from management_portal.society_service.runtime.contracts import ResidentTerminalFact
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
-from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
+from tests.cases.permission_test_support import permissions
 
 
 def _input_ids(job):
     return [job.get("user_message_id"), *[item.get("user_message_id") for item in resident_execution_work.normalized_queue(job)]]
 
 
-@pytest.fixture
-def chatroom_host(monkeypatch, delivery_resident, permissions):
-    monkeypatch.setattr(chatroom_backend, "_portal_users", lambda: [
-        {"username": "sample_admin", "status": "active"},
-        {"username": "bob", "status": "active"},
-    ])
-    monkeypatch.setattr(chatroom_backend, "_publish", lambda *args, **kwargs: None)
-    # The default template: messaging a Resident needs contributor on it, which
-    # sample_admin holds and bob does not; everyone reads it.
-    resident_id = delivery_resident["resident_id"]
-    permissions.place(Fact("resident", resident_id))
-    permissions.grant("sample_admin", resident_id, "@contributor")
 
 
 def test_a_mention_queues_one_input_with_the_chatroom_business_reference(delivery_resident, chatroom_host):

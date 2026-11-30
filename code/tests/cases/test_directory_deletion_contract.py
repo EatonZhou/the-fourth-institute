@@ -11,11 +11,11 @@ from management_common.directory_cleanup_store import get_directory_cleanup_stor
 from management_common.instance_manifest import current_instance
 from management_portal.society_service import resident_workspace_domain
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_workspace_unregistration import workspace, call
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.workspace_unregistration_test_support import workspace, call
+from tests.cases.resident_creation_test_support import (
     future_creation_store, resident_domain, _new_session_payload,
 )
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace, WID
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace, WID
 
 
 @pytest.mark.parametrize('operation', ['identity', 'tree'])

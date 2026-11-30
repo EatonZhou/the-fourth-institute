@@ -1,6 +1,9 @@
 """Closing a streamed response must release its remote read and Web worker.
 
 :importance: P1
+
+
+:module: lineage.hatg
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from unittest import mock
 
 from management_portal import asgi
 from management_portal.hatg import socket_rpc
-from tests.cases.test_portal_asgi import _request
+from tests.cases.portal_asgi_test_support import _request
 
 
 def test_remote_stream_cancellation_interrupts_blocking_read():

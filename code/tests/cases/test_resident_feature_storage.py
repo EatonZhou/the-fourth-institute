@@ -4,7 +4,7 @@
 """
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.isa_test_support import ok
-from tests.cases.test_family_familize import charters, lineage, resident, graph, future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters, lineage, resident, graph, future_creation_store  # noqa: F401
 
 
 def test_family_has_one_authoritative_roster(lineage, charters):

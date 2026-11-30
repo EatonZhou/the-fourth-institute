@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -5,7 +8,7 @@ import pytest
 from management_portal.society_service import resident_api_context as context
 from management_portal.society_service import resident_input_scope
 from management_portal.execution.agent_data_store import AgentDataStore
-from tests.cases.test_agent_data_store import _chat
+from tests.cases.agent_data_store_test_support import _chat
 
 RID = 'resident_abcdef123456'
 

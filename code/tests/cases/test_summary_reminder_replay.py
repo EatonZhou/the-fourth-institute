@@ -1,4 +1,7 @@
-"""Summary reminders consume canonical acceptance, never regenerate an accepted ID."""
+"""Summary reminders consume canonical acceptance, never regenerate an accepted ID.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
@@ -6,7 +9,7 @@ import pytest
 from management_portal.society_service import resident_conversation_stream, resident_held_infos
 from management_portal.society_service.resident_context import work_summary as work
 from management_portal.society_service.resident_message_contract import MessageIdentityConflict
-from tests.cases.test_resident_conversation_boundaries import repository  # noqa: F401
+from tests.cases.resident_conversation_boundaries_test_support import repository  # noqa: F401
 
 RID = 'resident_111111111111'
 GAP = 'msg_00000000000000000000000000000001'

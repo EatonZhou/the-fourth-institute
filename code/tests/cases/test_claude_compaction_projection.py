@@ -289,7 +289,7 @@ def test_turn_end_compaction_keeps_the_current_turn_after_the_summary() -> None:
         turn_id="turn_after_compaction",
         response="answer",
     )
-    from tests.cases.test_agent_data_projection import _deliver_captured_message
+    from tests.cases.agent_data_projection_test_support import _deliver_captured_message
     _deliver_captured_message(store, agent_id, final_segment_id)
 
     context_ids = store.session_context_ids(session_ref)

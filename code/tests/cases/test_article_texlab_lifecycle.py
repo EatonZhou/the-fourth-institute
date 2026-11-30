@@ -1,4 +1,7 @@
-"""Bounded Article editing owns its LSP tree without retaining other editors."""
+"""Bounded Article editing owns its LSP tree without retaining other editors.
+
+:module: workflow.article
+"""
 import sys
 import threading
 import time
@@ -8,7 +11,7 @@ import pytest
 from management_common import process_runtime
 from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
 from management_portal import article_texlab_backend as texlab
-from tests.cases.test_three_platform_local_tools import LSP_STUB
+from tests.cases.three_platform_local_tools_test_support import LSP_STUB
 
 
 def wait_for(predicate):

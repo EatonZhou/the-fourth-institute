@@ -1,4 +1,7 @@
-"""Report and Workbench publish the contracts used by their real mutations."""
+"""Report and Workbench publish the contracts used by their real mutations.
+
+:module: resource.service
+"""
 
 import pytest
 
@@ -10,10 +13,10 @@ from management_portal.workbench_projections.mutation_contract import declaratio
 from management_portal.workbench_projections.store import ProjectionError
 from tests.cases.historical_report_support import seed_historical_report
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_home_report_persistence import KEY, RID, TARGET, reports  # noqa: F401
-from tests.cases.test_report_explanations import explanations  # noqa: F401
-from tests.cases.test_workbench_projections import APP, place_workbenches, resources, store  # noqa: F401
-from tests.cases.test_workspace_resource_rename import workspace  # noqa: F401
+from tests.cases.home_report_persistence_test_support import KEY, RID, TARGET, reports  # noqa: F401
+from tests.cases.report_explanations_test_support import explanations  # noqa: F401
+from tests.cases.workbench_projections_test_support import APP, place_workbenches, resources, store  # noqa: F401
+from tests.cases.workspace_rename_test_support import workspace  # noqa: F401
 
 
 def validate(schema, payload, kind, operation):

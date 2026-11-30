@@ -12,8 +12,8 @@ from management_portal.society_service import family_definition, family_progress
 from management_portal.society_service.family_facade import tell_steward
 from management_portal.society_service.resident_intake_domain import deliver_resident_message_content
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_family_supervision import team, lineage, charters, future_creation_store  # noqa: F401
-from tests.cases.test_family_familize import graph
+from tests.cases.family_supervision_test_support import team, lineage, charters, future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import graph
 from tests.cases.isa_test_support import ok
 from management_portal.society_service import resident_intake_domain
 

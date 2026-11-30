@@ -1,4 +1,7 @@
-"""Runtime readers preserve descriptive versions and enforce each wire contract."""
+"""Runtime readers preserve descriptive versions and enforce each wire contract.
+
+:module: operations.runtime
+"""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -182,7 +185,7 @@ def test_conversation_readers(namespace, reader):
 def test_experiment_readers_retain_authorization_guards(namespace, reader):
     from management_portal.execution.harness import AgentHarness
     from management_portal.execution.harness_auto_policy import AdaptiveHarnessController
-    from tests.cases.test_harness_auto_policy import _invocation
+    from tests.cases.harness_auto_policy_test_support import _invocation
     invocation = _invocation(policy_overrides={'offload_trigger_bytes': 32768})
     invocation.request.metadata['experiment_schema'] = tagged('archive.agent-harness-live-experiment.v1', namespace)
     controller = AdaptiveHarnessController()

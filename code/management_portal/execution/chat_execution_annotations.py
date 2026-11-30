@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .scheduler_usage import normalize_token_usage
 
@@ -53,7 +53,7 @@ def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str,
         if not related:
             continue
         try:
-            raw_usage = json_value(ending["usage_json"])
+            raw_usage = located_record(ending["usage_json"])
             source = {
                 "execution_id": str(ending["execution_id"]), "provider": str(ending["provider"]),
                 "account_id": str(ending["backend_route_id"] or ""),

@@ -1,4 +1,7 @@
-"""Other domain providers expose the schema used by ResourceService writes."""
+"""Other domain providers expose the schema used by ResourceService writes.
+
+:module: resource.service
+"""
 from copy import deepcopy
 from importlib import import_module
 
@@ -8,9 +11,9 @@ from management_portal.resources import ResourceService
 from management_portal.resources.mutation_contracts import (
     ResourceMutationValidationError, prepare_mutation_contract, validate_mutation_payload,
 )
-from tests.cases.test_project_registration_ack import project_registration
-from tests.cases.test_experiment_resource_provider import experiment_service
-from tests.cases.test_d066_mailbox_todo_resource import active_users
+from tests.cases.project_registration_ack_test_support import project_registration
+from tests.cases.experiment_resource_provider_test_support import experiment_service
+from tests.cases.d066_mailbox_todo_resource_test_support import active_users
 
 
 KINDS = ("device", "project", "repo", "workspace", "experiment", "mailbox_todo", "article")

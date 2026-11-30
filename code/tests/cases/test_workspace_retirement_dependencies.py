@@ -1,11 +1,14 @@
-"""Registration-only retirement requires identity evidence, never just paths."""
+"""Registration-only retirement requires identity evidence, never just paths.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.resources import directory_registrations
 from management_portal.resources.creation import Creation, pending_creation_workspace_dependency
 from management_portal.resources.registry_store import get_registry_store
-from tests.cases.test_workspace_redirected_retirement import workspace, resource_workspace, prepare, call
-from tests.cases.test_workspace_resource_rename import WID
+from tests.cases.workspace_redirected_retirement_test_support import workspace, resource_workspace, prepare, call
+from tests.cases.workspace_rename_test_support import WID
 
 
 @pytest.mark.parametrize('inside', [True, False])

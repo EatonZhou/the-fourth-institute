@@ -1,6 +1,9 @@
 """Browser logout and security changes have distinct personal-token effects.
 
 :importance: P2
+
+
+:module: platform.core
 """
 import hashlib
 import secrets
@@ -14,7 +17,7 @@ from management_portal.portal_session_auth import PortalSessionAuthority
 from management_portal.portal_two_factor import generate_totp_secret, totp_code
 from management_portal.user_enrollment import UserEnrollment
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_wall02_residual_20260919 import account_boundary, PASSWORD
+from tests.cases.portal_user_and_account_lifecycle_test_support import account_boundary, PASSWORD
 
 
 def issue(enrollment, username):

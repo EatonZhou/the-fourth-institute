@@ -6,10 +6,10 @@
 import pytest
 
 from management_portal.society_service import resident_execution_work
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import instruction, team  # noqa: F401
-from tests.cases.test_family_mailbox_projection import grouped_family, _nest, _run_group  # noqa: F401
-from tests.cases.test_resident_mailbox import _waiting
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.cases.team_workflow_test_support import instruction, team  # noqa: F401
+from tests.cases.family_mailbox_projection_test_support import grouped_family, _nest, _run_group  # noqa: F401
+from tests.cases.resident_mailbox_test_support import _waiting
 
 
 def _cancel(case):

@@ -4,6 +4,9 @@
 :importance: P1
 :design: decision_7a5ae487e2e9
 """
+from tests.cases.projection_application_store_test_support import (
+    definition,
+)
 import copy
 
 import pytest
@@ -14,15 +17,6 @@ from management_portal.workbench_projections.store import Store, ProjectionError
 APP = "workbench_111111111111"
 
 
-def definition():
-    return {
-        "title": "Application", "html": "", "panels": {},
-        "manifest": {"schema": "tfi.projection.v2", "sidebar": [
-            {"id": "example", "title": "Example", "source": "package:example"},
-        ]},
-        "application": {"repo_id": "repo_111111111111", "directory": "app", "commit": "a" * 40,
-                        "entries": {"example": "example.html"}},
-    }
 
 
 @pytest.fixture

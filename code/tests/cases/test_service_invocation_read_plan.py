@@ -20,7 +20,7 @@ from management_portal.society_service import service_invocation_domain as domai
 from management_portal.society_service.service_invocation_store import ServiceInvocationConflict, ServiceInvocationStore
 from management_portal.society_service.transport import SocietyServiceClient
 from management_portal.service_invocation_contract import batch_manifest
-from tests.cases.test_shared_search_invocation import job, runtime
+from tests.cases.shared_search_invocation_test_support import job, runtime
 from tests.cases.rpc_test_support import socket_rpc_authenticator
 
 

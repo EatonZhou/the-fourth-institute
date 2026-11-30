@@ -13,7 +13,7 @@ import pytest
 from management_portal.society_service import execution_client, resident_access, resident_conversation_stream, resident_protocol
 from management_portal.society_service import resident_conversation_records
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
-from tests.cases.test_subagent_trace import _turn
+from tests.cases.subagent_trace_test_support import _turn
 
 
 def _child_event(projector, request, method: str, item: dict, at: str) -> None:

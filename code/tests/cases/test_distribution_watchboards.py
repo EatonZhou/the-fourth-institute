@@ -1,11 +1,14 @@
-"""Installed boards retain their portable definition, not source runtime data."""
+"""Installed boards retain their portable definition, not source runtime data.
+
+:module: platform.core
+"""
 import json
-from pathlib import Path
 import pytest
 from management_portal.distribution.selection import resolve
 from management_portal.distribution.file_scope import FileScope
 from management_portal.watchboards.distribution import dependencies
-from tests.cases.test_distribution_lineage_options import ExportSource, KNOWLEDGE, RESIDENT, selected
+from tests.cases.distribution_lineage_options_test_support import ExportSource, KNOWLEDGE, RESIDENT, selected
+from tests.cases.fixtures.watchboard_telepus import write_board
 
 
 def board(root, agent=None):
@@ -95,10 +98,15 @@ def test_dependency_symlinks_rejected(tmp_path):
         dependencies(root)
 
 
-def test_example_seed_keeps_telepus_view_without_source_bindings():
-    seed = Path(__file__).resolve().parents[3] / 'instance/example_instance/seed'
-    root = seed / 'data/projects/AI员工/agents/lineage_c625a4bee56b/residents/resident_7fdebb465cdf/workspace/watchboard'
+def test_example_seed_keeps_telepus_view_without_source_bindings(tmp_path):
+    """The portable example contract uses generated input, not a source Workspace."""
+    root = write_board(tmp_path / 'watchboard')
     manifests, files = dependencies(root)
     assert json.loads(manifests['watchboard.yaml'])['layout'] == 'telepus-channels'
     assert json.loads(manifests['agent.yaml'])['commands'] == {}
+    assert json.loads(manifests['agent.yaml'])['configs'] == []
     assert not files
+    scope = FileScope([{'source': str(root)}], {'watchboards': [
+        {'root': str(root), 'files': [str(p) for p in files.values()]}]})
+    assert not [p for _, p, directory in scope.walk(root) if not directory]
+    assert (root / 'state/private.json').is_file()

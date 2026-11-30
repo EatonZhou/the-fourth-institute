@@ -19,8 +19,8 @@ from management_portal.society_service import (
     resident_catalog,
     resident_domain,
 )
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, _new_session_payload  # noqa: F401
-from tests.cases.test_wall import wall_project  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store, _new_session_payload  # noqa: F401
+from tests.cases.wall_test_support import wall_project  # noqa: F401
 
 
 def test_keyed_creation_is_committed_before_external_projection(future_creation_store, monkeypatch):
@@ -176,7 +176,7 @@ def test_wall_http_preserves_remote_committed_projection_receipt(monkeypatch):
     from management_common.operation_errors import OperationError
     from management_portal import http_wall, serve_management_portal as portal, wall_backend
     from management_portal import http_auth
-    from tests.cases.test_resource_portal_routes import _server
+    from tests.cases.resource_portal_routes_test_support import _server
 
     error = OperationError("projection pending", code="projection.pending", http_status=503, commit_state="committed", details={"domain_committed": True, "recovery": "projection_only", "resident_creation": {"lineage_id": "lineage_111111111111", "request_id": "invocation-create:fixture"}})
     monkeypatch.setattr(http_auth, "_check_session", lambda _: True)

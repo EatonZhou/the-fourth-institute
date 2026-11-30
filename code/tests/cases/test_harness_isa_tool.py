@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from tests.cases.isa_test_support import installed_instruction_store
+
 import json
 import threading
 import uuid
@@ -20,7 +22,6 @@ from management_portal.execution.harness import tool_call_scope
 from management_portal.hatg import kernel as kernel_module
 from management_portal.hatg.catalog import instruction_catalog
 from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
-from management_portal.hatg.store import ExecutionStore
 
 
 RESIDENT = "resident_aaaaaaaaaaaa"
@@ -40,7 +41,7 @@ def kernels(monkeypatch):
     execution_names = [name for name, item in catalog.items() if item.owner == "execution"]
     execution = InstructionKernel(
         OwnerBinding(owner="execution", handlers={name: handler(name) for name in execution_names}),
-        store=ExecutionStore(portal_database(schema=f"isa_tool_{uuid.uuid4().hex[:8]}")),
+        store=installed_instruction_store(portal_database(schema=f"isa_tool_{uuid.uuid4().hex[:8]}")),
         authorize=lambda *args: None,
     )
     stream_state = {"batches": [], "release": threading.Event()}

@@ -14,8 +14,8 @@ from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service.isa import build_kernel
 from management_portal.lineage_workflows import WorkflowBindings, WorkflowPending, WorkflowFailed
 from tests.cases import society_service_test_support as support
-from tests.cases.test_isa_audit_g4 import make_lineage, registered_members
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR, WORK_A
+from tests.cases.isa_audit_g4_test_support import make_lineage, registered_members
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR, WORK_A
 
 
 def call(actor, instruction, arguments=None, **options):

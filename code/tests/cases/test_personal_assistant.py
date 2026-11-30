@@ -5,6 +5,9 @@
 """
 from __future__ import annotations
 
+from tests.cases.personal_assistant_test_support import (
+    personal,
+)
 import pytest
 from types import SimpleNamespace
 
@@ -13,16 +16,11 @@ from management_portal.society_service import (
     personal_assistant, personal_history, principal_hierarchy_domain, resident_catalog,
     resident_conversation_stream, resident_execution_domain, resident_protocol,
 )
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
-from tests.cases.test_family_familize import charters  # noqa: F401
-from tests.cases.test_personal_ama_provisioning import ui_state  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters  # noqa: F401
+from tests.cases.personal_ama_provisioning_test_support import ui_state  # noqa: F401
 
 
-@pytest.fixture
-def personal(future_creation_store, charters):
-    ama = principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")
-    assistant = principal_hierarchy_domain.ensure_personal_assistant("newcomer", ama["resident_id"], "newcomer")
-    return ama, assistant
 
 
 @pytest.mark.empty_execution_registrations
@@ -304,7 +302,7 @@ def test_personal_instructions_keep_user_customization_and_refresh_each_turn(per
 @pytest.mark.parametrize("active,reviewed,expected", [(False, False, "inactive"), (True, True, "unchanged"), (True, False, "requested")])
 def test_daily_review_only_calls_model_after_new_activity(active, reviewed, expected):
     """每日回顾只在出现未回顾的新活动时唤醒 steward"""
-    from tests.cases.test_family_router_script import _run
+    from tests.cases.family_router_script_test_support import _run
     inputs = {"arguments": {"lineage_id": "lineage_aaaaaaaaaaaa", "facade": "resident_bbbbbbbbbbbb", "steward": "resident_aaaaaaaaaaaa", "activity_key": "activity", "review_key": "review"}}
     results = {"GetSharedState": lambda args: {"state": {}, "value": None if not active else "msg_new" if args["key"] == "activity" or reviewed else "msg_old"},
                "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
@@ -354,7 +352,7 @@ def test_explicit_discovery_cannot_include_personal_family(personal):
 
 def test_preference_updates_survive_login_and_router_reads_them(personal):
     """个人偏好跨登录保留，Router 指南提供按需查询入口而不预加载偏好"""
-    from tests.cases.test_family_router_script import _run, MEMBERS, ROUTER, FACADE
+    from tests.cases.family_router_script_test_support import _run, MEMBERS, ROUTER, FACADE
     from management_portal.society_service.family_definition import FAMILY_ROUTER_SCRIPT
     ama, assistant = personal
     key = personal_assistant.preferences_key(assistant["resident_id"])

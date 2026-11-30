@@ -143,8 +143,8 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
     from scripts.tfi_release_install import map_directories
     from management_portal.distribution import layout
     from tests.cases.registry_support import write_projects
-    from tests.cases.test_distribution_lineage_options import ExportSource
-    from tests.cases.test_distribution_resource_dependencies import selected
+    from tests.cases.distribution_lineage_options_test_support import ExportSource
+    from tests.cases.distribution_resource_dependencies_test_support import selected
 
     assets = Source(tmp_path)
     source = ExportSource()

@@ -2,6 +2,11 @@
 
 :module: spec.design-governance
 """
+from tests.cases.isa_audit_g4_test_support import (
+    event_wire,
+    make_lineage,
+    source,
+)
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -17,32 +22,17 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.isa import build_kernel, definition, runs
 from management_portal.society_service.lineage_program_packet_routing import input_prompt
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR, WORK_A, WORK_B, _worker
-from tests.cases.test_lineage_program_runtime_claims import lineage_id
-from tests.cases import society_service_test_support as support
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR, WORK_A
+from tests.cases.lineage_program_runtime_claims_test_support import lineage_id
 from tests.cases.effect_script_support import effect_config, lower_effect_call
 
 
-@pytest.fixture(autouse=True)
-def registered_members(monkeypatch):
-    support.install_registered_lineage_members(monkeypatch)
 
 
-def make_lineage(components=None, wires=None):
-    return support.create_lineage_with_resident_members({
-        "title": "G4 audit",
-        "nodes": [_worker(WORK_A), _worker(WORK_B)],
-        "program": {"components": components or [], "wires": wires or []},
-    }, ACTOR)
 
 
-def source(config=None, source_id="event_source_start"):
-    return {"id": source_id, "kind": "event_source", "config": config or {"event_type": "manual.triggered"}}
 
 
-def event_wire(config=None):
-    return {"id": "wire_start", "kind": "route", "source": "event_source_start",
-            "source_port": "output", "target": WORK_A, "target_port": "invoke", "config": config or {}}
 
 
 def test_isa_clone_commits_and_resolves_local_ref(primitive_store):

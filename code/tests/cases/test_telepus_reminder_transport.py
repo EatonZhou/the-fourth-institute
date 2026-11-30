@@ -1,4 +1,7 @@
-"""Latency boundaries with isolated snapshots and a loopback-only HTTP peer."""
+"""Latency boundaries with isolated snapshots and a loopback-only HTTP peer.
+
+:module: platform.core
+"""
 import time
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -8,8 +11,8 @@ import pytest
 
 from management_portal.hatg.contracts import InstructionError
 from management_portal.telepus.weixin_http import WeixinHTTP
-from tests.cases.test_telepus_notifications import reminder, mention, enable  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, mention, enable  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, telepus_schema  # noqa: F401
 
 

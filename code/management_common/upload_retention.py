@@ -15,7 +15,7 @@ from .upload_layout import payload_parent
 def created(directory, *, upload_id, created_at, connection=None):
     stamp = datetime.fromisoformat(created_at.replace('Z', '+00:00')) if isinstance(created_at, str) else created_at
     directory = lexical_path(directory)
-    retention = RetentionStore(connection=connection)
+    retention = RetentionStore()
     with nullcontext(connection) if connection is not None else retention.database.transaction() as conn:
         retention.declare(directory, category='unused_upload', owner_id=upload_id,
                           created_at=stamp, connection=conn)
@@ -27,11 +27,11 @@ def created(directory, *, upload_id, created_at, connection=None):
 
 
 def consumed(directory, *, owner_id, connection=None):
-    RetentionStore(connection=connection).used(directory, owner_id=owner_id, connection=connection)
+    RetentionStore().used(directory, owner_id=owner_id, connection=connection)
 
 
 def deleted(directory, *, connection=None):
-    removed = RetentionStore(connection=connection).release_path(directory, connection=connection)
+    removed = RetentionStore().release_path(directory, connection=connection)
     if not removed:
         raise ValueError('Upload retention registration is missing; complete the offline migration first')
     return True

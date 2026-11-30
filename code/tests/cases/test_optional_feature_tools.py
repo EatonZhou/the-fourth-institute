@@ -3,6 +3,8 @@
 :module: isa.instructions
 :design: decision_68ec875f4384, decision_3e063aac15b3, decision_9d15ae2053c4
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 import pytest
 
 from management_portal import home_report, tools
@@ -50,7 +52,6 @@ def test_feature_capabilities_leave_instruction_discovery_and_keep_permissions(r
 def test_feature_tool_calls_keep_owner_replay_cas_and_script_results(monkeypatch, registered_portal_tools):
     from management_common.portal_database import portal_database
     from management_portal import notice_board_backend, notice_board_web_isa, research_map_web_isa
-    from management_portal.hatg.store import ExecutionStore
 
     board = notice_board_backend.NoticeBoardBackend()
     monkeypatch.setattr(board, "_sync_permissions", lambda *_a, **_k: None)
@@ -70,7 +71,7 @@ def test_feature_tool_calls_keep_owner_replay_cas_and_script_results(monkeypatch
     handlers = notice_board_web_isa.HANDLERS | research_map_web_isa.HANDLERS
     kernel = InstructionKernel(OwnerBinding("web", handlers=handlers, version_of=version),
         catalog={name: declaration(name, scope="tool") for name in handlers},
-        authorize=authorize, store=ExecutionStore(portal_database(schema="optional_tools")))
+        authorize=authorize, store=installed_instruction_store(portal_database(schema="optional_tools")))
     monkeypatch.setattr(routing, "kernel_for", lambda _owner: kernel)
     def call(module, operation, arguments, **extra):
         return tools.execute({"tool": f"builtin:{module}", "operation": operation,

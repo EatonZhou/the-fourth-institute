@@ -16,7 +16,7 @@ from management_portal.execution.contracts import (
 from management_portal.execution.scheduler import Scheduler
 from management_portal.hatg import routing, socket_rpc
 from management_portal.hatg.contracts import InstructionContext
-from tests.cases.test_hatg_isa_kernel import fake, kernel, scheduler_call  # noqa: F401
+from tests.cases.hatg_isa_kernel_test_support import fake, kernel, scheduler_call  # noqa: F401
 from management_portal.agent_prompt_context import portal_system_instructions
 
 
@@ -85,7 +85,7 @@ def test_unreadable_owner_bytes_keep_original_receipt_queryable(kernel, fake, mo
     connection.close.assert_called_once()
     stream.close.assert_called_once()
     monkeypatch.setattr(routing, "kernel_for", lambda *a, **k: kernel)
-    from tests.cases.test_instruction_execution_lookup import lookup
+    from tests.cases.instruction_execution_lookup_test_support import lookup
     assert lookup({"instruction_id": result.instruction_id}).raise_for_error()["status"] == "committed"
     assert lookup({"instruction_id": result.instruction_id}, "outsider").error["code"] == "instruction.not_found"
     assert len(fake.calls) == 1

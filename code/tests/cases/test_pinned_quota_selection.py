@@ -6,7 +6,7 @@ from copy import deepcopy
 
 from management_portal.execution.account_selection import recommend_backend_routes, same_model_candidates
 from management_portal.society_service.resident_account_policy import fallback_account
-from tests.cases.test_account_selection import account, api_account
+from tests.cases.account_selection_test_support import account, api_account
 
 
 def test_lower_load_and_stable_tie():

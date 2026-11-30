@@ -1,8 +1,10 @@
-"""Freeze native mapping inputs; never infer defaults from source runtime."""
+"""Freeze native mapping inputs; never infer defaults from source runtime.
+
+:module: platform.core
+"""
 from contextlib import nullcontext
 from copy import deepcopy
 import json
-import os
 
 import pytest
 
@@ -10,7 +12,7 @@ from management_portal.distribution import database
 from management_portal.distribution.features import resolve_features
 from management_portal.distribution.native_switches import FIELD, minimal_site_config
 from management_portal.distribution.store import ReleaseStore
-from tests.cases.test_feature_switch_mapping import site, definitions
+from tests.cases.feature_switch_mapping_test_support import site, definitions
 
 LID = 'lineage_custom'
 
@@ -110,15 +112,16 @@ def test_save_freezes_minimal_site_and_config_run_does_not_follow_source_changes
     assert native_actions(changed) == []
 
 
-@pytest.mark.skipif(not os.environ.get('TFI_NATIVE_SWITCH_TEST_PG_BIN'), reason='explicit independent PG binaries required')
 def test_resolved_manifest_actions_initialize_target_checkpoints():
-    from tests.cases.test_release_native_switches_pg import NativeTargetTests
+    from tests.cases.release_native_switches_pg_test_support import NativeTargetHarness, PG_BIN
     from management_portal.distribution.initialization import initialize
 
+    if not PG_BIN:
+        pytest.skip('independent PostgreSQL binaries required')
     # Reuse the target owner's disposable cluster boundary; never attach to a site DB.
-    NativeTargetTests.setUpClass()
+    NativeTargetHarness.setUpClass()
     try:
-        target = NativeTargetTests()
+        target = NativeTargetHarness()
         evidence = []
         for enabled in (False, True):
             target.setUp()
@@ -154,4 +157,4 @@ def test_resolved_manifest_actions_initialize_target_checkpoints():
             evidence.append({'default_enabled': enabled, 'result': result})
         target.evidence['checks']['resolver_manifest_to_target'] = evidence
     finally:
-        NativeTargetTests.doClassCleanups()
+        NativeTargetHarness.doClassCleanups()

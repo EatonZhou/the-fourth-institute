@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from datetime import datetime, timezone
 import json
 
@@ -59,7 +62,7 @@ def test_linked_third_party_event_flows_to_log_inference_without_official_upgrad
     from scripts.provider_usage_resets import classify_resets
     from scripts.provider_weekly_usage import moment, build_report
     from scripts.provider_usage_report import markdown
-    from tests.cases.test_provider_usage_resets import row
+    from tests.cases.provider_usage_resets_test_support import row
     event = {**candidate(), 'completedAt': '2026-11-01T01:30:00Z',
              'sources': [{'url': 'https://x.com/ClaudeDevs/status/1234567890'}],
              'scope': 'paid accounts'}
@@ -113,7 +116,7 @@ def test_only_listed_trusted_sources_can_support_unannounced_reset(tmp_path):
     from scripts.provider_usage_resets import announcement_evidence, classify_resets, DISCOVERY_SOURCE
     from scripts.provider_usage_events_import import provider_events
     from scripts.provider_weekly_usage import moment
-    from tests.cases.test_provider_usage_resets import row
+    from tests.cases.provider_usage_resets_test_support import row
     event = {**candidate(), 'completedAt': '2026-11-01T01:30:00Z'}
     collect_announcements(tmp_path, now=NOW, fetch=lambda url: {'events': [event]})
     emitted = json.loads((tmp_path / 'latest.json').read_text())['events'][0]
@@ -167,7 +170,7 @@ def test_agy_scope_survives_import_and_does_not_reset_other_models_or_windows():
     from scripts.provider_usage_events_import import provider_events
     from scripts.provider_usage_resets import classify_resets
     from scripts.provider_weekly_usage import moment
-    from tests.cases.test_provider_usage_resets import row
+    from tests.cases.provider_usage_resets_test_support import row
     source = next(s for s in source_list() if s['id'] == 'agy_resets')
     exported = normalize_export(agy_payload(), source)
     exported = [{**e, 'discovery_source': source['events_url']} for e in exported]

@@ -3,65 +3,40 @@
 :module: lineage.service
 """
 
+from tests.cases.lineage_invocation_prompt_budget_test_support import (
+    WORK_A,
+    _create,
+    _graph,
+    deliver_config,
+    trigger,
+)
 from copy import deepcopy
 import json
 
 import pytest
 
 from management_portal.society_service import lineage_program_backlog
-from management_portal.society_service import (
-    lineage_domain,
-    lineage_graph_edits,
-    lineage_operators,
-    lineage_primitives as primitives,
-    lineage_program_arguments,
-    lineage_program_packet_routing,
-    lineage_program_runtime,
-    lineage_program_wire_queue,
-    lineage_reads,
-)
+from management_portal.society_service import lineage_domain, lineage_operators, lineage_primitives as primitives, lineage_program_arguments, lineage_program_packet_routing, lineage_program_runtime, lineage_program_wire_queue, lineage_reads
 from management_portal.society_service import lineage_program_execution
 from management_portal.hatg.catalog.lineage_run import INPUT_MAX_CHARS
 from tests.cases.effect_script_support import effect_config, lower_effect_call
 from tests.cases import society_service_test_support as lineage_test_support
-from tests.cases.isa_test_support import ACTOR, ok, publish_test_members, run
+from tests.cases.isa_test_support import ACTOR, ok, run
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401 - fixture
 
 
-WORK_A = "resident_aaaaaaaaaaaa"
 LONG_PROMPT = "BEGIN\n" + "Full input: 数据\U0001f680\n" * 6000 + "END"
 # A triggered input is at most 16000 characters (decision_68215b3a825b); longer
 # text reaches a Resident through runtime paths such as packets.
 TRIGGER_PROMPT = "BEGIN\n" + "Full input: 数据\U0001f680\n" * 700 + "END"
 
 
-def deliver_config(fixed):
-    return effect_config("DeliverMessage", {"resident_id": {"from": "endpoint.target"}, "message": {"value": fixed}}, ["target"])
 
 
-def _create(title, program):
-    created = ok("CreateLineage", {"title": title, "project_id": "project_test"}, key=f"create:{title}")
-    lineage = lineage_reads.get_lineage(created["lineage_id"], ACTOR)
-    publish_test_members({**lineage, "nodes": [{"id": WORK_A, "title": "Worker"}]})
-    lineage_graph_edits.apply_lineage_graph_patch(created["lineage_id"], {"patch": {"program": program}}, ACTOR)
-    return created["lineage_id"]
 
 
-def _graph():
-    return _create("Runtime input budget", {
-        "components": [
-            {"id": "event_source_input", "kind": "event_source", "config": {"event_type": "manual.triggered"}},
-            {"id": "effect_input", "kind": "effect", "config": deliver_config("FIXED")},
-        ],
-        "wires": [
-            {'id': 'wire_input', 'kind': 'route', 'source': 'event_source_input', 'target': 'effect_input', 'config': {'include_envelope': False, 'unavailable_policy': 'queue', 'queue_limit': 5}},
-            {"id": "wire_target", "kind": "target", "source": "effect_input", "source_port": "target", "target": WORK_A},
-        ],
-    })
 
 
-def trigger(lineage_id, prompt, key=""):
-    return run("TriggerEvent", {"lineage_id": lineage_id, "event_source_id": "event_source_input", "prompt": prompt}, key=key)
 
 
 @pytest.mark.parametrize("queued", [False, True])

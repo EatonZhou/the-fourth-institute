@@ -485,7 +485,7 @@ def test_quota_override_does_not_inherit_to_another_resident(resident_record):
 def test_continued_turn_usage_follows_its_terminal_reply_in_pages_forks_and_events(resident_record, status):
     """续接轮用量绑定终态回复并在分页、分叉和事件中一致呈现"""
     from management_portal.society_service.resident_conversation_stream import ResidentConversationRepository
-    from tests.cases.test_canonical_message_trace import message
+    from tests.cases.canonical_message_trace_test_support import message
     store = AgentDataStore()
     repository = ResidentConversationRepository(LineageDataStore(), store)
     agent, execution = str(resident_record["resident_id"]), "execution-continued-footer"

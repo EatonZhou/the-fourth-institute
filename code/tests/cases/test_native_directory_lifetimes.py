@@ -21,9 +21,9 @@ from management_common.process_observation import process_is_alive
 from management_common.process_runtime import process_alive, process_tree_alive, terminate_process_tree
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.society_service import lineage_handoffs, lineage_handoff_preparation
-from tests.cases.test_handoff_directory_creation import draft
-from tests.cases.test_creation_writer_ownership import _creation_key
-from tests.cases.test_lineage_backend import lineage_store
+from tests.cases.handoff_directory_creation_test_support import draft
+from tests.cases.creation_writer_ownership_test_support import _creation_key
+from tests.cases.lineage_backend_test_support import lineage_store
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="actual native Linux ownership probe")
 
@@ -487,7 +487,7 @@ def test_forked_context_cannot_release_parent_lease():
 def test_windows_job_receipt_controls_unlocked_holder(monkeypatch, observation):
     from management_common import _process_windows as windows, process_runtime as runtime
     from management_common.lifetime_execution_lease import execution_lease, inherit_execution_leases, _registry
-    from tests.cases.test_process_runtime import FakeJob
+    from tests.cases.process_runtime_test_support import FakeJob
     monkeypatch.setattr(windows, '_session_id', lambda: 4)
     job = FakeJob([0 if observation == 'ended' else 1])
     def open_job(identity):
@@ -548,7 +548,7 @@ def test_windows_receipt_precedes_suspended_launch(monkeypatch):
     from types import SimpleNamespace
     from management_common import process_runtime as runtime, _process_windows as windows
     from management_common.lifetime_execution_lease import execution_lease, _registry
-    from tests.cases.test_process_runtime import FakeJob
+    from tests.cases.process_runtime_test_support import FakeJob
     monkeypatch.setattr(runtime, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(windows, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(runtime, '_backend', lambda: windows)

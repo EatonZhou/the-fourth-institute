@@ -1,4 +1,7 @@
-"""Preview facts read persisted owner snapshots without bootstrap or migration."""
+"""Preview facts read persisted owner snapshots without bootstrap or migration.
+
+:module: resource.service
+"""
 import json
 import secrets
 from unittest.mock import Mock
@@ -69,19 +72,20 @@ def test_collaboration_and_project_facts_do_not_migrate_or_cache(database, monke
     descriptor = {'schema': collaboration_registry.COLLABORATION_DESCRIPTOR_SCHEMA, 'resource_id': rid,
                   'title': 'Author', 'status': 'active', 'project_ids': ['Alpha'],
                   'attributes': {}, 'relations': [], 'updated_at': '2026-11-26T00:00:00Z'}
-    project = {'id': 'Alpha', 'status': 'active', 'created_by': {'user': 'alice'}}
+    project = {'id': 'Alpha', 'directory': {'owner_id': 'Alpha'}, 'status': 'active', 'created_by': {'user': 'alice'}}
     document = {'schema_version': 1, 'status_vocab': [], 'tag_vocab': [{'legacy': 'unchanged'}],
                 'projects': [project]}
+    with database.install_schema():
+        pass
     install_registry(database, [('resident', rid, descriptor),
                                 (project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)])
     store = registry_store.RegistryStore()
     store.database = database
     monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
-    monkeypatch.setattr(store, '_ensure', Mock(side_effect=AssertionError('bootstrap')))
+    monkeypatch.setattr(store, 'install', Mock(side_effect=AssertionError('bootstrap')))
     monkeypatch.setattr(store, 'writer', Mock(side_effect=AssertionError('writer')))
     monkeypatch.setattr(project_registry, 'load', Mock(side_effect=AssertionError('load migration')))
     monkeypatch.setattr(project_registry, '_migrate_tags', Mock(side_effect=AssertionError('tags migration')))
-    monkeypatch.setattr(project_registry, 'upgrade_directory_ownership', Mock(side_effect=AssertionError('directory migration')))
     cache = (999, {'projects': [{'id': 'stale'}]})
     monkeypatch.setattr(project_registry, '_cache', cache)
     descriptors = collaboration_registry.CollaborationDescriptorStore(registry=store)
@@ -245,3 +249,46 @@ def test_format_label_removal_keeps_content_validation(database, monkeypatch, co
                 conn.execute("UPDATE resource_index_records SET record_json='[]'")
         with pytest.raises((ValueError, RuntimeError)):
             resource_index_store.IndexStore.readonly_authorization_snapshot()
+
+
+@pytest.mark.parametrize('directory', [None, {'owner_id': 'other'}, {'owner_id': 'Alpha', 'origin': 'created'}])
+def test_project_owner_rejection_preserves_catalog(database, monkeypatch, directory):
+    record = {'id': 'Alpha'}
+    if directory is not None:
+        record['directory'] = directory
+    doc = {'projects': [record]}
+    store = registry_store.RegistryStore()
+    store.database = database
+    store.install()
+    with store.writer(project_registry.COLLECTION) as writer:
+        writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, doc)
+    monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
+    monkeypatch.setattr(project_registry, '_cache', None)
+    before = store.readonly_snapshot(project_registry.COLLECTION)
+    for read in (project_registry.projects_readonly, project_registry.load):
+        with pytest.raises(ValueError, match='Project owner ID'):
+            read()
+    with pytest.raises(ValueError, match='Project owner ID'), project_registry.mutate():
+        pytest.fail('invalid catalog reached the editor')
+    assert store.readonly_snapshot(project_registry.COLLECTION) == before
+
+
+def test_project_edit_rolls_back_with_catalog_callback(database, monkeypatch):
+    store = registry_store.RegistryStore()
+    store.database = database
+    store.install()
+    monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
+    monkeypatch.setattr(project_registry, '_cache', None)
+    record = {'id': 'Alpha', 'description': 'before', 'directory': {'owner_id': 'Alpha'}}
+    with store.writer(project_registry.COLLECTION) as writer:
+        writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {'projects': [record]})
+    before = store.readonly_snapshot(project_registry.COLLECTION)
+
+    def abort(payload, connection):
+        assert payload['projects'][0]['description'] == 'edited'
+        assert connection.in_transaction
+        raise RuntimeError('callback aborted')
+
+    with pytest.raises(RuntimeError, match='callback aborted'), project_registry.mutate(before_commit=abort) as payload:
+        payload['projects'][0]['description'] = 'edited'
+    assert store.readonly_snapshot(project_registry.COLLECTION) == before

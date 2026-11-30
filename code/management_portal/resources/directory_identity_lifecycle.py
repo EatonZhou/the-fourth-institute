@@ -7,7 +7,7 @@ from pathlib import Path
 from management_common import directory_dependencies as deps
 from management_common.directory_paths import cleanup_location, cleanup_path, DirectoryComparison, validate_removal
 from management_common.directory_cleanup_store import DirectoryCleanupStore
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.portal_database import _database_schema
 
 
@@ -39,7 +39,7 @@ def record_identity_directory(identity, root, *, connection):
 def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
     from .workspace_store import get_workspace_store
     from .directory_registrations import _unregister_identity_metadata
-    queue = DirectoryCleanupStore(connection=connection)
+    queue = DirectoryCleanupStore()
     queue.lock(connection)
     deps.require_ready(connection)
     s = deps.schema()
@@ -98,7 +98,7 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
         'workspace_ids': workspace_ids, 'workspace_paths': workspace_paths,
         'preserved_paths': sorted(preserved), 'cleanup_roots': [str(path) for path in sorted(roots)],
         'cleanup_ids': cleanup_ids}
-    connection.execute(f'INSERT INTO {s}.identity_retirements(identity,root,plan) VALUES (%s,%s,%s::jsonb)',
+    connection.execute(f'INSERT INTO {s}.identity_retirements(identity,root,plan) VALUES (%s,%s,%s)',
                        (identity, location, json.dumps(plan)))
     return plan
 
@@ -118,7 +118,10 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     from .workspace_store import initialize_directory_owner as initialize_workspaces, refresh_directory_dependency as refresh_workspace
     from .registry_store import initialize_directory_owner as initialize_registry
     check_budget()
-    queue = DirectoryCleanupStore(connection=connection)
+    queue = DirectoryCleanupStore()
+    from management_common.directory_cleanup_store import initialize_directory_schema
+    connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{queue.database.schema}"')
+    initialize_directory_schema(connection, queue.database.schema)
     queue.lock(connection)
     deps.prepare_write(connection)
     previous_migration = connection.execute("SELECT current_setting('tfi.directory_dependency_migration',true)").fetchone()[0]
@@ -132,7 +135,6 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     connection.execute(f'UPDATE {s}.directory_dependency_state SET ready=false')
     connection.execute(f'DELETE FROM {s}.directory_dependencies')
     connection.execute(f'DELETE FROM {s}.directory_dependency_dirty')
-    connection.execute(f"ALTER TABLE {queue.table} ADD COLUMN IF NOT EXISTS preserved_locations jsonb NOT NULL DEFAULT '[]'")
     deps.install_claim_guard(connection, table=queue.table, kind='cleanup', key='cleanup_id')
     deps.install_claim_guard(connection, table=queue.reservations, kind='reservation', key='operation_id')
     for row in connection.execute(f'SELECT cleanup_id FROM {queue.table} WHERE completed_at IS NULL').fetchall():
@@ -154,9 +156,12 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     for row in connection.execute(f'SELECT collection,document_id,document_json FROM {table} WHERE collection=ANY(%s)',
                                    (list(COLLECTIONS),)).fetchall():
         check_budget()
-        refresh_directory_dependency(connection, row['collection'], row['document_id'], json_value(row['document_json']))
-    from management_common.directory_retention import RetentionStore, refresh_artifact
-    retention_table = RetentionStore(connection=connection).table
+        refresh_directory_dependency(connection, row['collection'], row['document_id'], located_record(row['document_json']))
+    from management_common.directory_retention import RetentionStore, refresh_artifact, initialize_retention_schema
+    retention = RetentionStore()
+    connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{retention.database.schema}"')
+    initialize_retention_schema(connection, retention.database.schema)
+    retention_table = retention.table
     if connection.execute('SELECT to_regclass(%s)', (retention_table,)).fetchone()[0]:
         deps.install_source_guard(connection, table=retention_table, kind='artifact', key='location',
             watched=['location', 'owner_id', 'category'])
@@ -186,7 +191,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
         if additions:
             augmented += 1
             added += len(additions)
-            connection.execute(f'UPDATE {queue.table} SET preserved_locations=%s::jsonb WHERE cleanup_id=%s',
+            connection.execute(f'UPDATE {queue.table} SET preserved_locations=%s WHERE cleanup_id=%s',
                                (json.dumps(cuts), row['cleanup_id']))
     check_budget()
     connection.execute(f'UPDATE {s}.directory_dependency_state SET ready=true')
@@ -196,3 +201,14 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
             'preserved_locations_added': added, 'completed_tasks_modified': 0,
             'entries': connection.execute(
         f'SELECT count(*) FROM {s}.directory_dependencies').fetchone()[0]}
+
+
+def initialize_installed_dependencies(connection, *, check_budget=lambda: None):
+    """Explicit installation composition on the caller's transaction.
+
+    Resource owns its current directory records; Society supplies its canonical
+    identity records. Normal lifecycle reads never invoke this installation.
+    """
+    from management_portal.society_service.directory_owner import migrate_identity_directories
+    return migrate_dependencies(connection, identity_source=migrate_identity_directories,
+                                check_budget=check_budget)

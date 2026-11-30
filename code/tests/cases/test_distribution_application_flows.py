@@ -2,16 +2,15 @@
 
 :module: platform.core
 """
+from tests.cases.distribution_application_flows_test_support import (
+    distribution_target_dsn,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
 from pathlib import Path
 from copy import deepcopy
 import json
-from uuid import uuid4
 
 import psycopg
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 import pytest
 
@@ -26,18 +25,6 @@ RESIDENT = 'resident_333333333333'
 BLOCK = 'fbi_444444444444'
 
 
-@pytest.fixture
-def distribution_target_dsn():
-    # Installations own fixed schema names. Give this target its own database
-    # on the server selected by conftest, without dropping another case's data.
-    dsn = configuration().database_url
-    name = 'distribution_target_' + uuid4().hex
-    with psycopg.connect(dsn, autocommit=True) as admin:
-        admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
-        try:
-            yield make_conninfo(dsn, dbname=name)
-        finally:
-            admin.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
 
 
 class Source:

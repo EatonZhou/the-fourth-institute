@@ -1,10 +1,13 @@
-"""Mobile membership and direct delivery use real isolated Family lifecycle facts."""
+"""Mobile membership and direct delivery use real isolated Family lifecycle facts.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
 import pytest
 
-from tests.cases.test_personal_assistant import personal, future_creation_store, charters  # noqa: F401
+from tests.cases.personal_assistant_test_support import personal, future_creation_store, charters  # noqa: F401
 from management_portal.society_service import (
     personal_phone_assistant as phone, resident_record_domain as records,
     family_facade, family_chat_preferences as prefs, resident_runtime_domain,

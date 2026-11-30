@@ -19,7 +19,7 @@ from management_portal.home_report_store import ReportStore
 from management_portal.permission_system.facts import Fact, fact_from_record, personal_space
 from management_portal.permission_system.requests import requests
 from tests.cases.permission_test_support import enable
-from tests.cases.test_workspace_resource_rename import workspace, WID
+from tests.cases.workspace_rename_test_support import workspace, WID
 
 AUTHOR = 'resident_123456789abc'
 OTHER = 'resident_abcdef123456'

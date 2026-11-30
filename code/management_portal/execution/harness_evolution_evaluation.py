@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as FINISHED_EXECUTION_STATUSES
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.portal_database import _database_schema, portal_database
 from management_common.database_time import instant, decode_times
 
@@ -198,7 +198,7 @@ def outcome_from_row(row: Mapping[str, Any]) -> TurnOutcome | None:
     """
 
     try:
-        signals = json_value(row["signals_json"] or "{}")
+        signals = located_record(row["signals_json"] or {})
     except (TypeError, ValueError):
         signals = {}
     signals = signals if isinstance(signals, dict) else {}
@@ -214,7 +214,7 @@ def outcome_from_row(row: Mapping[str, Any]) -> TurnOutcome | None:
     elif status != "completed" and execution_status == "completed":
         failure_kind = "interrupted"
     try:
-        plan = json_value(row["production_plan_json"] or "[]")
+        plan = located_record(row["production_plan_json"] or [])
     except (TypeError, ValueError):
         plan = []
     plan = tuple(str(item) for item in plan) if isinstance(plan, list) else ()
@@ -888,7 +888,7 @@ def _review_packet(turn: TurnOutcome) -> dict[str, Any] | None:
             request = match.group(1) if match else ""
         elif segment["segment_type"] == "model":
             try:
-                metadata = json_value(segment["metadata_json"] or "{}")
+                metadata = located_record(segment["metadata_json"] or {})
             except (TypeError, ValueError):
                 metadata = {}
             if isinstance(metadata, dict) and metadata.get("kind") == "final_answer" and text:

@@ -16,10 +16,10 @@ from management_portal.society_service import (
     resident_catalog, resident_registration_domain, resource_client,
 )
 from tests.cases.isa_test_support import ACTOR, ok, reset_kernels
-from tests.cases.test_hatg_move_resident import teams, request, execute, graph  # noqa: F401
-from tests.cases.test_principal_hierarchy import family, make_project_graph
-from tests.cases.test_project_deletion import _configure_project
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.hatg_move_resident_test_support import teams, request, execute, graph  # noqa: F401
+from tests.cases.principal_hierarchy_test_support import family, make_project_graph
+from tests.cases.project_deletion_test_support import _configure_project
+from tests.cases.resident_creation_test_support import (
     future_creation_store, _new_session_payload,  # noqa: F401
 )
 

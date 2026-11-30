@@ -1,3 +1,6 @@
+"""
+:module: operations.runtime
+"""
 import hashlib
 import json
 from types import SimpleNamespace
@@ -9,7 +12,7 @@ from management_portal.execution.harness_artifacts import HarnessArtifactStore
 from management_portal.execution.worker_manager import ExecutionWorkerManager
 from management_portal.society_service.effect_artifacts import ArtifactStore
 from management_portal.society_service.resident_prepared_input_admission import fresh_text_constraints
-from tests.cases.test_input_variants import context, invocation, select_input_variant
+from tests.cases.input_variants_test_support import context, invocation, select_input_variant
 
 
 def test_locator_preserves_route_and_thread(tmp_path, monkeypatch):

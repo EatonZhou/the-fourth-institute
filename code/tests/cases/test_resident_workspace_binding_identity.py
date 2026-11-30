@@ -1,3 +1,11 @@
+"""
+:module: resident.identity
+"""
+
+from tests.cases.resident_creation_test_support import future_creation_store as resident_creation_store  # noqa: F401 - fixture dependencies
+from tests.cases.resident_workspace_binding_identity_test_support import (
+    future_creation_store,
+)
 from management_portal.society_service.resident_lifecycle import ResidentLifecycleOperations
 from pathlib import Path
 
@@ -5,21 +13,12 @@ import pytest
 
 from management_portal.society_service import resident_domain, resident_lifecycle_steps_domain
 from management_portal.society_service import resident_record_domain
-from tests.cases.test_resident_folder_creation_contract import (
-    _new_session_payload,
-    future_creation_store as resident_creation_store,
-)
+from tests.cases.resident_creation_test_support import _new_session_payload
 
 
 from management_portal.society_service import resident_workspace_domain
-from tests.cases.instance_test_support import lineage_folders
 
 
-@pytest.fixture
-def future_creation_store(resident_creation_store, monkeypatch):
-    # Storage and the Lineage host resolve the same canonical layout in v30.
-    lineage_folders(monkeypatch, resident_creation_store / "lineages")
-    return resident_creation_store
 
 def test_update_workspace_inputs_persists_replacement_and_removal(future_creation_store, tmp_path):
     """更新 workspace_paths 会替换或清空引用 Workspace，保留的绑定和自有 Workspace 不变"""

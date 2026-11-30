@@ -3,6 +3,14 @@
 :module: lineage.team
 :design: decision_44cf587c1721
 """
+
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
+from tests.cases.family_tasks_test_support import (
+    _edit_task,
+    _evaluate_task_effect,
+    _task_duty,
+    configured_family,
+)
 import copy
 import json
 from pathlib import Path
@@ -20,31 +28,16 @@ from management_portal.society_service.resident_record_domain import find_reside
 from management_portal.society_service.templates import familize
 from management_portal.society_service import lineage_aggregate
 from management_portal.society_service import family_task_dispatches
-from tests.cases.isa_test_support import ACTOR, ok, run
+from tests.cases.isa_test_support import ACTOR, ok
 from management_portal.society_service.family_definition import family_elements
-from management_portal.society_service import family_roles
-from tests.cases.test_family_familize import lineage, charters, future_creation_store, resident, graph  # noqa: F401
-from tests.cases.test_resident_delivery_receipts import REAL_DELIVER_RESIDENT_INPUT
+from tests.cases.family_familize_test_support import lineage, charters, resident, graph
+from tests.cases.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 
 
-@pytest.fixture
-def configured_family(lineage, charters):
-    result = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "A"), resident(lineage, "B")]})
-    body = graph(lineage)
-    block = next(b for b in body["function_blocks"] if b["id"] == result["family_id"])
-    return body, block
 
 
-def _task_duty(body, block, task):
-    return next(d for role in family_roles.role_blocks(body, block)
-                for d in family_roles.duties(body, role)
-                if d['duty']['parameters'].get('family_task') == task)
 
 
-def _edit_task(body, duty, **changes):
-    return run('ApplyLineageChanges', {'lineage_id': body['lineage_id'],
-        'function_block_id': duty['id'], 'operations': [], 'duty_changes': changes},
-        version=graph(body['lineage_id'])['revision'])
 
 
 @pytest.fixture
@@ -86,18 +79,6 @@ def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, mon
     assert next(c for c in refreshed["program"]["components"] if c["id"] == ids["periodic_review"])["config"]["interval_seconds"] == 3600
 
 
-def _evaluate_task_effect(script, arguments, event, *, deliver_message, context_reader=None):
-    from management_portal.society_service.lineage_effect_script import CallResult, Interpreter, parse
-
-    def execute(call):
-        if call.instruction == "GetRelayContext" and context_reader:
-            return CallResult(True, context_reader(call.arguments))
-        assert call.instruction == "DeliverMessage"
-        return CallResult(True, deliver_message(call.arguments))
-
-    result = Interpreter(parse(script), {"arguments": arguments, "event": event}, execute).run()
-    assert result.status == "succeeded", result.error
-    return result.outputs
 
 
 def test_router_task_keeps_sender_original_media_and_request_binding(configured_family):
@@ -425,7 +406,7 @@ def test_roster_sync_deletes_generated_quota_watch_and_keeps_task_templates(conf
 def test_account_policy_tracks_live_binding_for_any_resident(configured_family, monkeypatch):
     """准入使用任意 Resident 的实际 Session 账号，不依赖 Family 角色。"""
     from management_portal.society_service import resident_account_policy, resident_backend
-    from tests.cases.test_family_quota import _account
+    from tests.cases.family_quota_test_support import _account
     _, block = configured_family
     binding = {"backend_route_id": "one"}
     monkeypatch.setattr(resident_backend, "session_record", lambda record: binding)

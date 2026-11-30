@@ -33,6 +33,11 @@ def domain():
     return _domain(portal_database_url(), configuration().database_namespace)
 
 
+def install():
+    """The publisher installs its event log before starting publication work."""
+    domain().install()
+
+
 def record(result):
     if result.get('status') != 'completed' or result.get('ok') is not True:
         raise ValueError('only a healthy completed local publication is a fact')

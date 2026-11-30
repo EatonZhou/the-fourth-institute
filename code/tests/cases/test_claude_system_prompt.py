@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 from management_portal.execution import claude_backend, dsh_backend
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
-from tests.cases.test_wall08_gap_helper05 import claude_owner  # noqa: F401 - pytest fixture
+from tests.cases.claude_shared_task_lifetime_test_support import claude_owner  # noqa: F401 - pytest fixture
 
 RULES = '<portal-system-prompt role="resident">the core rules</portal-system-prompt>'
 

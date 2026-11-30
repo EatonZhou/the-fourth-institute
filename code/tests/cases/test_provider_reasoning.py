@@ -16,7 +16,7 @@ from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.provider_reasoning import provider_reasoning
 from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.codex_backend import CodexBackend
-from tests.cases.test_agent_data_projection import _invocation, _runtime_session, _turn_request
+from tests.cases.agent_data_projection_test_support import _invocation, _runtime_session, _turn_request
 
 
 def _event(item: dict, turn_id: str = "turn-one") -> dict:

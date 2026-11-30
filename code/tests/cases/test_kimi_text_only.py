@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -73,7 +76,7 @@ def test_invalid_tool_response_is_not_a_policy_capability():
 
 @pytest.mark.parametrize('bad_receipt', [False, True])
 def test_one_prompt_requires_its_own_native_receipt(tmp_path, bad_receipt):
-    from tests.cases.test_kimi_code_client import ScriptedKimiCodeClient, _snapshot, live_answer
+    from tests.cases.kimi_code_client_test_support import ScriptedKimiCodeClient, _snapshot, live_answer
     receipt = {'version': 1, 'policy': 'deny_all', 'session_id': 's',
         'prompt_id': 'wrong' if bad_receipt else 'prompt-1', 'effective_tools': [], 'source': 'kimi.native.prompt'}
     c = ScriptedKimiCodeClient([_snapshot(seq=0, busy=False), _snapshot(seq=2, busy=False, reason='completed',

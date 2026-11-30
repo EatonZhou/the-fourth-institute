@@ -22,9 +22,9 @@ from management_portal.society_service import (
     resident_conversation_stream,
     lifecycle,
 )
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import instruction, team  # noqa: F401
-from tests.cases.test_resident_queue_reorder import _queue
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.cases.team_workflow_test_support import instruction, team  # noqa: F401
+from tests.cases.resident_queue_reorder_test_support import _queue
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
 
 
@@ -146,7 +146,7 @@ def _finish_current(resident_id):
 
 
 def test_open_intake_normal_completion_skips_held_then_new_delivery_skips_held_head(team, monkeypatch):
-    from tests.cases.test_resident_mailbox import _queue as queue_senders
+    from tests.cases.resident_mailbox_test_support import _queue as queue_senders
     _open_without_worker(team, monkeypatch)
     resident_id, (_, held_id, human_id) = queue_senders(
         team, 3, actors=[team.source["resident_id"], team.source["resident_id"], ACTOR],
@@ -239,7 +239,7 @@ def test_all_held_head_reorders_merges_splits_and_cancels_as_waiting_input(team,
 @pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
 @pytest.mark.parametrize("legacy_text", [False, True], ids=["jsonb", "legacy-text"])
 def test_family_relay_held_comes_only_from_current_waiting_holder(grouped_family, nested, legacy_text):
-    from tests.cases.test_family_mailbox_projection import _messages, _nest
+    from tests.cases.family_mailbox_projection_test_support import _messages, _nest
     case = grouped_family
     if legacy_text:
         # Upgraded installations retain TEXT JSON columns; fresh test schemas
@@ -295,4 +295,4 @@ def test_real_runner_finishes_human_followup_and_stops_before_held_agent_input(r
 
 # Import the formal isolated-PG Family fixture; no production Family or route
 # is created or invoked by these tests.
-from tests.cases.test_family_mailbox_projection import grouped_family  # noqa: E402,F401
+from tests.cases.family_mailbox_projection_test_support import grouped_family  # noqa: E402,F401

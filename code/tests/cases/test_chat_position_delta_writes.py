@@ -1,10 +1,13 @@
-"""Physical projection writes follow changed rows, with the full projection as oracle."""
+"""Physical projection writes follow changed rows, with the full projection as oracle.
+
+:module: platform.core
+"""
 import pytest
 import json
 from management_portal.execution import chat_position_index as index
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution import agent_data_traces
-from tests.cases.test_chat_position_index import _message
+from tests.cases.chat_position_index_test_support import _message
 
 
 def instrument(c):

@@ -1,3 +1,6 @@
+"""
+:module: resident.identity
+"""
 from management_portal.society_service import resident_execution_work
 import copy
 from pathlib import Path
@@ -8,7 +11,7 @@ from management_portal.society_service import lineage_handoffs, lineage_state, r
 from management_portal.society_service import resident_execution_domain
 from management_portal.society_service import resident_runtime_domain
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     _add_created_resident_to_lineage,
     _append_conversation_turn,
     _new_session_payload,

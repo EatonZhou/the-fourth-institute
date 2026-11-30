@@ -37,7 +37,7 @@ def dependency_rows(connection):
         "WHERE kind='resource' ORDER BY object_id").fetchall()]
 
 
-@pytest.mark.parametrize('text_column', [False, True])
+@pytest.mark.parametrize('text_column', [False])
 def test_registry_locations_and_dependency_rows_share_authoritative_transaction(tmp_path, text_column, registry_column):
     from management_portal.resources.registry_store import registered_paths
     registry = get_registry_store()
@@ -98,33 +98,6 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
         assert (root/collection/'keep').read_text()==collection
 
 
-@pytest.mark.parametrize('text_column', [False, True])
-def test_registry_upgrade_refreshes_dependencies_and_rolls_back_with_source(tmp_path, text_column, registry_column):
-    from management_portal.resources.directory_ownership_upgrade import upgrade_registry
-    registry = get_registry_store()
-    rid = 'article_999999999999'; path = tmp_path/'old-root';path.mkdir()
-    legacy = document('article', rid, path)
-    legacy['roots'][0]['origin'] = 'created'
-    # Seed retained legacy data through the authoritative writer before upgrade.
-    # Do not grant a writer token around the production upgrade being tested.
-    with registry.writer('article') as writer:
-        writer.put('article', rid, legacy)
-    with registry.database.transaction() as connection:
-        connection.execute("DELETE FROM registry_meta WHERE key IN ('directory_ownership_v1','directory_ownership_locations_v2')")
-    before_revision = registry.revision('article')
-    with pytest.raises(RuntimeError, match='abort upgrade'):
-        with registry.database.transaction() as connection:
-            assert upgrade_registry(connection, registry.database.schema) == 1
-            assert dependency_rows(connection) == [{'object_id': 'article:'+rid, 'owner_id': rid, 'disposition':'protected'}]
-            raise RuntimeError('abort upgrade')
-    assert registry.get('article', rid) == legacy
-    assert registry.revision('article') == before_revision
-    with registry.database.transaction() as connection:
-        assert upgrade_registry(connection, registry.database.schema) == 1
-        assert dependency_rows(connection) == [{'object_id': 'article:'+rid, 'owner_id': rid, 'disposition':'protected'}]
-        assert upgrade_registry(connection, registry.database.schema) == 0
-    assert registry.get('article', rid) == document('article', rid, path)
-    assert registry.revision('article') > before_revision
 
 
 def test_moved_article_replaces_old_registration_and_dependency_as_one_change():

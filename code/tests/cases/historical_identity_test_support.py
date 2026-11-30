@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from management_portal.society_service.lineage_catalog import LineageCatalog
-from tests.cases.test_lineage_catalogs import _record as legacy_fixture_record, _lineage_definition
+from tests.cases.lineage_catalog_test_support import _record as legacy_fixture_record, _lineage_definition
 
 
 def deleted_identity(state, record, *, deleted_at, deleted_by='CASE-A'):

@@ -8,7 +8,7 @@ from management_portal.execution import agent_data_contexts
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.agent_data_session_capture import persist_provider_compaction
 from management_portal.execution.session_manager import RuntimeSession, SessionManager
-from tests.cases.test_session_transcript_from_trace import AGENT as TRACE_AGENT, _session, _turn as session_turn
+from tests.cases.session_transcript_from_trace_test_support import AGENT as TRACE_AGENT, _session, _turn as session_turn
 
 def test_context_reads_only_the_tail_after_compaction(monkeypatch) -> None:
     """当前上下文仅加载压缩边界之后的轨迹尾部

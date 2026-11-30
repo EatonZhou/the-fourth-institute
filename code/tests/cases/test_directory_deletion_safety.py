@@ -10,8 +10,8 @@ import os
 import pytest
 
 from tests.cases.directory_fixture_support import directory_owners
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import WID, workspace as resource_workspace
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import WID, workspace as resource_workspace
 
 
 def test_registered_area_symlink_deletes_only_link(workspace):

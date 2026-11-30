@@ -32,28 +32,18 @@ CREATE INDEX IF NOT EXISTS mailbox_todos_user_order ON mailbox_todos(user_id,dat
 """
 
 
-class TodoDatabase(DomainDatabase):
-    def ensure(self):
-        if self._ready:
-            return
-        with self._lock:
-            if self._ready:
-                return
-            with self.database.transaction() as connection:
-                if connection.execute("SELECT to_regclass(current_schema() || '.mailbox_todos')").fetchone()[0] is None:
-                    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':' || %s,0))", (self.owner + ":ddl",))
-                    connection.executescript(self.ddl)
-                connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos LIMIT 0")
-            self._ready = True
-
-
 @lru_cache(maxsize=8)
 def _database(dsn, namespace):
-    return TodoDatabase("portal_ui", "mailbox_todos", DDL)
+    return DomainDatabase("portal_ui", "mailbox_todos", DDL)
 
 
 def database():
     return _database(portal_database_url(), configuration().database_namespace)
+
+
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
 
 
 def _identity(value):

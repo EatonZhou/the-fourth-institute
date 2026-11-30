@@ -2,15 +2,15 @@
 from __future__ import annotations
 
 from management_common.database_time import decode_times
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from typing import Any
 from . import trigger_paths
 
 
 def _decode_step(row):
     step = decode_times(row, {"created_at", "started_at", "finished_at"})
-    step["checkpoint"] = json_value(step.pop("checkpoint_json"))
-    step["result"] = json_value(step.pop("result_json"))
+    step["checkpoint"] = located_record(step.pop("checkpoint_json"))
+    step["result"] = located_record(step.pop("result_json"))
     return step
 
 
@@ -32,7 +32,7 @@ def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         if row is None:
             raise KeyError(identity)
         path = decode_times(row, {"occurred_at", "finished_at"})
-        path["input"] = json_value(path.pop("input_json"))
+        path["input"] = located_record(path.pop("input_json"))
         agent = trigger_paths.agent_executions_table()
         linked = (f"SELECT DISTINCT e.execution_id,e.agent_id,e.status,e.created_at,e.started_at,e.finished_at,e.final_message_id "
                   f"FROM {agent} e JOIN trigger_path_execution_links l USING(execution_id) "
@@ -57,7 +57,7 @@ def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
                              "next_offset": offset + limit if len(rows) > limit else None}
         steps = result["steps"]["items"]
         keys = [s["activation_key"] for s in steps if s["kind"] == "effect" and s["status"] not in trigger_paths.TERMINAL]
-        current = {r["activation_key"]: json_value(r["checkpoint_json"]) for r in connection.execute(
+        current = {r["activation_key"]: located_record(r["checkpoint_json"]) for r in connection.execute(
             "SELECT activation_key,checkpoint_json FROM effect_work WHERE lineage_id=%s AND activation_key=ANY(%s)",
             (lineage_id, keys),
         ).fetchall()} if keys else {}
@@ -68,7 +68,7 @@ def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             ).fetchone()
             if artifact is None:
                 raise KeyError(artifact_key)
-            outputs = json_value(artifact["result_json"]).get("outputs") or {}
+            outputs = located_record(artifact["result_json"]).get("outputs") or {}
     from .effect_disposition import can_resolve
     for step in steps:
         if step["activation_key"] in current:

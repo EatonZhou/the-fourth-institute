@@ -7,7 +7,7 @@ import pytest
 
 from management_portal import lineage_workflows as workflows, resident_handoff, wall_backend as wall
 from management_portal import wall_store
-from tests.cases.test_wall import wall_project  # noqa: F401
+from tests.cases.wall_test_support import wall_project  # noqa: F401
 
 BINDING = {'lineage_id': 'lineage_0123456789ab', 'resident_id': 'resident_0123456789ab',
            'event_source_id': 'event_source_request', 'effect_id': 'effect_request'}

@@ -1,28 +1,24 @@
-"""Published snapshots, personal installations and their ISA authorization."""
+"""Published snapshots, personal installations and their ISA authorization.
+
+:module: platform.core
+"""
+
+from tests.cases.permission_test_support import permissions  # noqa: F401 - fixture dependencies
+from tests.cases.template_store_test_support import (
+    users,
+)
 import re
 
 import pytest
 
 from tests.cases.isa_test_support import ok, run
-from tests.cases.permission_test_support import permissions as permissions  # noqa: F401
-from tests.cases.test_isa_lineage_lifecycle import lineage as lineage, future_creation_store as future_creation_store  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage as lineage, future_creation_store as future_creation_store  # noqa: F401
 
 
 def create(actor='store-author', **changes):
     return ok('CreateTemplate', {'template': {'kind':'prompt','title':'Review','body':{'message':'Review carefully'}, **changes}}, actor=actor)['template']
 
 
-@pytest.fixture
-def users(permissions):
-    # The shipped default grants everyone public admin. Exercise the narrower
-    # contributor policy too, without changing the site's existing scheme.
-    from copy import deepcopy
-    from tests.cases.permission_test_support import ACTIVE_COPY
-    rules = deepcopy(permissions.implementation.schemes.get(ACTIVE_COPY)['rules'])
-    next(row for row in rules['entries'] if row.get('id') == 'everyone_manages_public')['a'] = '@contributor'
-    permissions.implementation.manage('UpdatePermissionScheme', {'scheme_id':ACTIVE_COPY,'rules':rules}, actor='portal', enforce=False, collect_facts=lambda: [])
-    permissions.users('store-author','store-reader','store-admin')
-    permissions.administrator('store-admin')
 
 
 def test_snapshot_install_update_conflicts_and_unpublish(lineage, users):

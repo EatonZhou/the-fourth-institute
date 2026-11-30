@@ -8,6 +8,9 @@ decides per turn which parts are due, the Provider decides where they go.
 """
 from __future__ import annotations
 
+from tests.cases.prompt_injection_test_support import (
+    _invocation,
+)
 from pathlib import Path
 
 import pytest
@@ -184,17 +187,6 @@ def test_runtime_sends_parts_again_after_the_context_was_compacted(tmp_path: Pat
     assert all(item.session_system_context == "RULES" for item in seen)
 
 
-def _invocation(name, **arguments):
-    from management_portal.hatg import catalog
-    from management_portal.hatg.contracts import InstructionCall, InstructionContext
-    from management_portal.hatg.kernel import Invocation
-
-    return Invocation(
-        declaration=catalog.instruction_catalog()[name],
-        call=InstructionCall.from_payload({"instruction": name, "arguments": arguments}),
-        context=InstructionContext(caller="CASE-A", entry="web"),
-        instruction_id="inst_lin_promptinj",
-    )
 
 
 def test_isa_reads_changes_and_previews_the_prompt_injection(resident_record) -> None:  # noqa: F811

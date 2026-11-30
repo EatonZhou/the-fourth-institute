@@ -6,6 +6,9 @@ descriptors, a quarter of a second) and resolved their source paths while
 holding the in-memory index lock, so the change routing of the next
 notification waited for it.  Stored records are replaced and never changed in
 place, so that work now runs on a snapshot taken under the lock.
+
+
+:module: resource.service
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ import threading
 
 from management_portal import resource_index_backend as backend
 from management_portal import resource_index_store
-from tests.cases.test_resource_index_backend import _record
+from tests.cases.resource_index_backend_test_support import _record
 
 FIRST = "skill_0123456789ab"
 SECOND = "skill_fedcba987654"

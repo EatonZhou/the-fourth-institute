@@ -10,7 +10,7 @@ from __future__ import annotations
 
 
 from management_common.canonical_json import canonical_json_digest
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from psycopg.errors import UniqueViolation
 
 from .agent_data_store import get_agent_data_store, stable_segment_id
@@ -82,7 +82,7 @@ def validate_context_preservation(prepared, *, store=None):
     source = _source(store, agent_id, prepared["source_binding"])
     with store.database.read() as connection:
         row = connection.execute(
-            "SELECT data_json::jsonb#>>'{metadata,prepared_sha256}' AS digest FROM agent_operations "
+            "SELECT data_json#>>'{metadata,prepared_sha256}' AS digest FROM agent_operations "
             "WHERE operation_id=%s AND agent_id=%s AND kind='artifact'",
             (prepared["receipt_id"], agent_id),
         ).fetchone()
@@ -94,13 +94,13 @@ def validate_context_preservation(prepared, *, store=None):
             # the trace revision. Only that recorded commit can justify the change.
             commit_id = stable_segment_id("session-preservation-commit", prepared["receipt_id"])
             commit = connection.execute(
-                "SELECT data_json::jsonb->'source' AS source FROM agent_operations WHERE operation_id=%s "
-                "AND agent_id=%s AND kind='session_preserved' AND data_json::jsonb->>'receipt_id'=%s",
+                "SELECT data_json->'source' AS source FROM agent_operations WHERE operation_id=%s "
+                "AND agent_id=%s AND kind='session_preserved' AND data_json->>'receipt_id'=%s",
                 (commit_id, agent_id, prepared["receipt_id"]),
             ).fetchone()
             if commit is None:
                 raise ValueError("Legacy native preservation boundary was never committed to the Agent trace")
-            expected = json_value(commit["source"])
+            expected = located_record(commit["source"])
     if source != expected:
         raise ValueError("Context preservation source history changed")
     if prepared.get("history_source") != "agent_trace":

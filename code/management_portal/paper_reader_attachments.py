@@ -34,6 +34,11 @@ def purge_paper_records(connection, paper_id):
         connection.execute(f'DELETE FROM {table} WHERE paper_id=%s', (paper_id,))
 
 
+def install():
+    """Install this owner before any Reader request or recovery work."""
+    DomainDatabase('paper', 'reader_attachments', DDL).install()
+
+
 class AttachmentOwner:
     def __init__(self, *, root, storage_key, authorize, checkpoint=lambda stage: None):
         # root must be a configured, dedicated object-data directory, never inferred.

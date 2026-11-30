@@ -1,10 +1,13 @@
-"""Public GetLineage must expose the scheduler's persisted due time."""
+"""Public GetLineage must expose the scheduler's persisted due time.
+
+:module: lineage.service
+"""
 
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service import lineage_program_runtime, lineage_program_schedules
 from management_portal.society_service.isa import build_kernel
-from tests.cases.test_isa_audit_g4 import make_lineage, registered_members  # noqa: F401
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR  # noqa: F401
+from tests.cases.isa_audit_g4_test_support import make_lineage, registered_members  # noqa: F401
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR  # noqa: F401
 
 
 def test_get_lineage_preserves_time_source_schedule_projection(primitive_store):

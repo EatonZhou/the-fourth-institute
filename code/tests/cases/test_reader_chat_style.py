@@ -1,6 +1,9 @@
-"""Reader borrows the ordinary Chat workspace; no Resident/model submission."""
+"""Reader borrows the ordinary Chat workspace; no Resident/model submission.
+
+:module: platform.core
+"""
 import pytest
-from tests.cases.test_paper_reader_fullscreen import run_host
+from tests.cases.paper_reader_fullscreen_test_support import run_host
 
 
 @pytest.mark.parametrize('browser', ['chromium', 'firefox'])

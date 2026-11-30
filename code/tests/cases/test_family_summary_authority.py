@@ -17,7 +17,7 @@ from management_portal.society_service.lineage_program_effect_execution import _
 from management_portal.society_service.resident_intake_domain import deliver_resident_message_content
 from tests.cases.isa_test_support import run
 from tests.cases.permission_test_support import Fact, enable
-from tests.cases.test_family_tasks import (  # noqa: F401
+from tests.cases.family_tasks_test_support import (  # noqa: F401
     charters, configured_family, future_creation_store, lineage,
 )
 
@@ -37,16 +37,16 @@ def maintenance(monkeypatch):
     monkeypatch.setattr(family_familize, "find_record", lambda rid: record if rid == FACADE else {})
     return SimpleNamespace(
         record=record, context=InstructionContext(caller=EXTERNAL, entry="lineage"),
-        args={"resident_id": FACADE, "trigger": "summary", "message_id": NOTICE},
+        args={"resident_id": FACADE},
         view={"function_blocks": [{"id": FAMILY, "elements": [
             {"id": EFFECT, "kind": "component", "key": "summary_check"}],
             "family": {"facade": FACADE, "members": [MEMBER]}}]},
-        event=SimpleNamespace(type="resident.work_finished", subject_resident_id=MEMBER, payload={}),
+        event=SimpleNamespace(type="resident.work_finished", subject_resident_id=MEMBER, payload={"message_id": NOTICE}),
     )
 
 
 def bind(m, **overrides):
-    values = dict(lineage=m.view, effect_id=EFFECT, instruction="DispatchFamilyTask",
+    values = dict(lineage=m.view, effect_id=EFFECT, instruction="GetFacadeSummaryInputs",
                   arguments=m.args, context=m.context, lineage_id=LINEAGE, event=m.event)
     values.update(overrides)
     return _family_note_context(**values)
@@ -88,9 +88,9 @@ def test_summary_capability_does_not_bypass_other_authorization(maintenance, cha
     elif change in {"facts", "source-message"}:
         m.args["facts" if change == "facts" else "source_message_id"] = {"text": "untrusted"}
     elif change == "missing-id":
-        del m.args["message_id"]
+        del m.event.payload["message_id"]
     elif change == "invalid-id":
-        m.args["message_id"] = "arbitrary"
+        m.args["resident_id"] = "arbitrary"
     elif change == "no-event":
         overrides["event"] = None
     elif change == "arrival":
@@ -110,7 +110,13 @@ def test_summary_capability_does_not_bypass_other_authorization(maintenance, cha
     elif change == "moved-facade":
         m.record["lineage_id"] = "lineage_999999999999"
     elif change == "relay":
-        overrides["instruction"] = "RelayFamilyMessage"
+        overrides["instruction"] = "RelayMessage"
+    if change in {'other-trigger', 'facts', 'source-message'}:
+        from management_portal.hatg.catalog import declaration
+        from management_portal.hatg.contracts import InstructionError
+        with pytest.raises(InstructionError, match='不接受参数'):
+            declaration('GetFacadeSummaryInputs').validate_arguments(m.args)
+        return
     assert bind(m, **overrides).caller == EXTERNAL
 
 
@@ -123,6 +129,12 @@ def authorized_family(configured_family, monkeypatch):
     p.place(Fact("resident", facade))
     p.deny(EXTERNAL, facade, "@contributor")
     p.grant(facade, facade, "@contributor")
+    p.place(Fact('resident', block['family']['steward']))
+    p.grant(facade, block['family']['steward'], '@message')
+    p.deny(EXTERNAL, block['family']['steward'], '@message')
+    from management_portal.society_service import resident_protocol
+    from tests.cases.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
+    monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
     yield body, block
     permission_system.forget_implementation()
@@ -132,10 +144,12 @@ def authorized_family(configured_family, monkeypatch):
 def test_generated_script_dispatches_real_isa_once_without_lending_initiator_permissions(authorized_family, key):
     body, block = authorized_family
     family = block["family"]
-    effect = next(e["id"] for e in block["elements"] if e["key"] == key)
+    from management_portal.society_service.family_definition import family_elements
+    effect = next(e["id"] for e in family_elements(body, block) if e["key"] == key)
     script = next(c["config"]["script"] for c in body["program"]["components"] if c["id"] == effect)
-    args = {"resident_id": family["facade"], "trigger": "summary", "message_id": NOTICE}
-    assert run("DispatchFamilyTask", args, actor=EXTERNAL, entry="lineage").error["code"] == "instruction.forbidden"
+    notification = {'message_id': NOTICE, 'content_parts': [{'type': 'text', 'text': '固定本轮摘要材料'}]}
+    args = {'resident_id': family['steward'], 'business_ref': 'duty/family-work-summary', 'message': notification}
+    assert run("DeliverMessage", args, actor=EXTERNAL, entry="lineage").error["code"] == "instruction.forbidden"
     context = InstructionContext(caller=EXTERNAL, entry="lineage")
     event = SimpleNamespace(type="resident.work_finished" if key == "summary_check" else "time.reached",
                             subject_resident_id=family["members"][0], payload={"message_id": NOTICE})
@@ -145,14 +159,14 @@ def test_generated_script_dispatches_real_isa_once_without_lending_initiator_per
         scoped = _family_note_context(body, effect, request.instruction, request.arguments, context,
                                      lineage_id=body["lineage_id"], event=event)
         calls.append((request.instruction, scoped.caller))
-        if request.instruction == "DispatchFamilyTask":
+        if request.instruction == "DeliverMessage":
             result = run(request.instruction, request.arguments, actor=scoped.caller, entry=scoped.entry)
             return lineage_effect_script.CallResult(result.status == "committed", result.result or {}, result.error)
         # Controlled read facts isolate the identity handoff; dispatch and admission are real.
         facts = {
-            "MaintainResidentWorkSummary": {"status": "covered", "consolidation_due": True},
+            "GetResidentSummaries": {"summaries": [{"missing_message_ids": [], "consolidation": {"due": True}}]},
             "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-            "GetFamilySummaryInputs": {"needs_update": True, "notification": {"message_id": NOTICE}},
+            "GetFacadeSummaryInputs": {"needs_update": True, "notification": notification},
         }
         return lineage_effect_script.CallResult(True, facts[request.instruction])
 
@@ -171,8 +185,9 @@ def test_generated_script_dispatches_real_isa_once_without_lending_initiator_per
     assert interpret().status == "succeeded"
     assert repo.message(family["steward"], NOTICE) == message
     assert len(repo.state_store.mailbox_entries([family["steward"]], message_ids=[NOTICE])) == 1
+    repo.commit_user_message(family["steward"], repo.message(family["steward"], NOTICE))
     repo.set_input_state(family["steward"], NOTICE, "cancelled")
     assert interpret().status == "succeeded"
     assert repo.input_state(family["steward"], NOTICE)["state"] == "cancelled"
     assert context.caller == EXTERNAL
-    assert run("DispatchFamilyTask", args, actor=EXTERNAL).error["code"] == "instruction.forbidden"
+    assert run("DeliverMessage", args, actor=EXTERNAL).error["code"] == "instruction.forbidden"

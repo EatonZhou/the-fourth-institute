@@ -1,4 +1,7 @@
-"""Released Resident executions cannot keep their old Provider execution alive."""
+"""Released Resident executions cannot keep their old Provider execution alive.
+
+:module: operations.deployment
+"""
 from unittest.mock import Mock
 
 import pytest
@@ -6,8 +9,8 @@ import pytest
 from management_portal.society_service import resident_released_executions as cleanup
 from management_portal.society_service.domain_ports import execution_port
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import team  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.cases.team_workflow_test_support import team  # noqa: F401
 
 
 def _receipt(team, *, execution_id='execution-old', acknowledged=False):

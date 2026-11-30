@@ -6,11 +6,11 @@
 import pytest
 
 from tests.cases.isa_test_support import ACTOR, ok
-from tests.cases.test_isa_lineage_lifecycle import (
+from tests.cases.lineage_lifecycle_test_support import (
     future_creation_store as future_creation_store,  # noqa: PLC0414 - pytest fixture
 )
-from tests.cases.test_isa_lineage_lifecycle import graph, resident
-from tests.cases.test_isa_lineage_lifecycle import (
+from tests.cases.lineage_lifecycle_test_support import graph, resident
+from tests.cases.lineage_lifecycle_test_support import (
     lineage as lineage,  # noqa: PLC0414 - pytest fixture
 )
 

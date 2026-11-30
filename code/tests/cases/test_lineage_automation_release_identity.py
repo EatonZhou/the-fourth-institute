@@ -13,7 +13,7 @@ from management_portal.hatg import routing
 from management_portal.society_service import lineage_domain, lineage_graph_edits
 from management_portal.society_service.script_runs.service import ACTIVATION
 from tests.cases.isa_test_support import ok
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, lineage, resident, graph  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 
 
 @pytest.mark.parametrize("change_leader", [False, True])

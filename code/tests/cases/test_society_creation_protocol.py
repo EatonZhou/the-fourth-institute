@@ -11,7 +11,7 @@ from management_portal.society_service import (
     lineage_lifecycle, lineage_state, lineage_resident_nodes,
     resident_domain, resident_registration_domain, resident_record_domain,
 )
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, _new_session_payload
+from tests.cases.resident_creation_test_support import future_creation_store, _new_session_payload
 
 
 def test_lineage_interruption_recovers_original_identity(future_creation_store, monkeypatch):
@@ -287,7 +287,7 @@ def test_unfinished_creation_cannot_change_scope(future_creation_store, monkeypa
 
 
 def test_completed_creation_does_not_resurrect_deleted_resident(future_creation_store):
-    from tests.cases.test_resident_folder_creation_contract import _delete_member
+    from tests.cases.resident_creation_test_support import _delete_member
     with creation_operation('deleted-resident'):
         record = resident_domain.register_resident(_new_session_payload('Deleted'), 'sample_admin')
         _delete_member(record['resident_id'])
@@ -387,7 +387,7 @@ def test_lineage_refuses_existing_user_directory(future_creation_store, monkeypa
 
 
 def test_fork_recovers_published_files_and_frozen_identity(future_creation_store, monkeypatch):
-    from tests.cases.test_resident_folder_creation_contract import _append_conversation_turn
+    from tests.cases.resident_creation_test_support import _append_conversation_turn
     source = resident_domain.register_resident(_new_session_payload('Fork source'), 'sample_admin')
     _append_conversation_turn(source['resident_id'], 0)
     attempted = []

@@ -256,7 +256,7 @@ def restore(*, arguments, actor, service, receipt_store, operation_id):
                     writer.restore_article(rid, stored, audit)
                     permission_system.sync_resource({**document, 'resource_id': rid},
                         resource_type='article', connection=connection)
-                    RetentionStore(connection=connection).declare(destination, category='object_data',
+                    RetentionStore().declare(destination, category='object_data',
                         owner_id=rid, bytes=source['bytes'], connection=connection)
         announce_registry_changes('article', {rid: 'created'}, resource_type='article')
         return result

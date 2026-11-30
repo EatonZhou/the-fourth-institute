@@ -1,4 +1,12 @@
-"""Original idempotent request lookup uses the owner store and receipt authorization."""
+"""Original idempotent request lookup uses the owner store and receipt authorization.
+
+:module: execution.service
+"""
+
+from tests.cases.isa_test_support import installed_instruction_store
+from tests.cases.instruction_execution_lookup_test_support import (
+    lookup,
+)
 from copy import deepcopy
 import json
 from unittest.mock import MagicMock
@@ -10,13 +18,10 @@ from management_portal.hatg import routing, socket_rpc
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.kernel import InstructionKernel
-from management_portal.hatg.store import ExecutionStore
-from tests.cases.test_hatg_isa_kernel import fake, kernel, scheduler_call  # noqa: F401
+from tests.cases.hatg_isa_kernel_test_support import fake, kernel, scheduler_call  # noqa: F401
 from tests.cases import permission_test_support
 
 
-def lookup(arguments, actor="alice"):
-    return routing.execute(InstructionCall("GetInstructionExecution", arguments), InstructionContext(actor, "web"))
 
 
 @pytest.mark.parametrize("lost_response", ["empty", "timeout", "malformed"])
@@ -173,7 +178,7 @@ def test_key_lookup_authorizes_persisted_lineage_before_settling_interrupted_own
         effects.append(inv.instruction_id)
         raise SystemExit("owner exited after acceptance")
     owner_binding.handlers["TriggerEvent"] = crash
-    kernel = InstructionKernel(owner_binding, store=ExecutionStore(portal_database(schema="lookup_auth")))
+    kernel = InstructionKernel(owner_binding, store=installed_instruction_store(portal_database(schema="lookup_auth")))
     monkeypatch.setattr(routing, "kernel_for", lambda owner, **_: kernel if owner == "lineage" else pytest.fail(owner))
     with pytest.raises(SystemExit):
         kernel.execute(InstructionCall("TriggerEvent", {"lineage_id": lineage_id, "event_source_id": "event_source_fixture"},

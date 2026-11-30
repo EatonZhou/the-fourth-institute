@@ -13,7 +13,7 @@ from management_portal.society_service.resident_record_domain import (
     save_resident_record as _save_resident_record,
 )
 from tests.cases.isa_test_support import ok
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - lineage is a fixture
+from tests.cases.lineage_lifecycle_test_support import (  # noqa: F401 - lineage is a fixture
     future_creation_store,
     graph,
     lineage,
@@ -32,7 +32,9 @@ def test_a_deleted_resident_leaves_the_active_graph(lineage):
     from management_portal.society_service.resident_catalog import get_catalog
 
     first, worker = (resident(lineage, title) for title in ("Auth", "Docs"))
-    ok("DeleteResident", {"lineage_id": lineage, "resident_id": worker}, key="delete-worker")
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "delete", "kind": "resident", "id": worker},
+    ]}, key="delete-worker")
     assert worker not in {item["id"] for item in graph(lineage)["nodes"]}
     assert _node(lineage, first)["id"] == first
     assert get_catalog().get_historical(worker)["deleted_at"]

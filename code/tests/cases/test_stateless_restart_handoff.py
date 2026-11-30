@@ -1,4 +1,7 @@
-"""Fresh-context Resident inputs retain their identity across account migration."""
+"""Fresh-context Resident inputs retain their identity across account migration.
+
+:module: platform.core
+"""
 from dataclasses import replace
 import secrets
 
@@ -6,11 +9,11 @@ import pytest
 
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from tests.cases.execution_layer_test_support import _stack, _close
-from tests.cases.test_quota_wait_restart_handoff import (
+from tests.cases.quota_wait_restart_handoff_test_support import (
     resident, RID, MID,
-    test_original_deferred_request_advances_and_preserves_original_input as _roundtrip,
-    test_withdraw_receipt_survives_ack_retention_and_keeps_actor_scope as _replay,
-    test_withdraw_and_real_worker_claim_have_only_one_winner as _claim_race,
+    exercise_deferred_request as _roundtrip,
+    exercise_withdrawal_replay as _replay,
+    exercise_withdrawal_claim_race as _claim_race,
 )
 
 pytestmark = pytest.mark.usefixtures('registered_execution_defaults')

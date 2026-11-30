@@ -1,6 +1,6 @@
 """Cross-instance cache isolation with real databases and identical schema names.
 
-:module: delivery.services
+:module: platform.data
 """
 from dataclasses import replace
 import importlib

@@ -325,7 +325,7 @@ def test_signed_rpc_contract_and_validation_details(admission, tmp_path, monkeyp
     from management_portal.resources.transport import ResourceServiceClient
     from management_portal.resources.config import resource_rpc_signing_key_file
     from management_portal.resources.rpc_auth import load_rpc_signing_key
-    from tests.cases.test_resource_service_process import FakePublisher
+    from tests.cases.resource_service_process_test_support import FakePublisher
     service = admission.service
     callback = Mock(return_value={'resource_id': ID})
     service.register_mutation_provider('report', register=callback, register_contract=SCHEMA,

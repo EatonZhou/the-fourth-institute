@@ -1,4 +1,7 @@
-"""Layout instructions read only their required state, retaining current-row checks."""
+"""Layout instructions read only their required state, retaining current-row checks.
+
+:module: lineage.hatg
+"""
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -9,7 +12,7 @@ import pytest
 
 from management_portal import research_map_store as maps
 from management_portal.society_service import lineage_aggregate, lineage_lifecycle
-from tests.cases.test_lineage_state_domains import lineage_store, _create, ACTOR, FIRST
+from tests.cases.lineage_state_domains_test_support import lineage_store, _create, ACTOR, FIRST
 
 
 def test_lineage_layout_skips_runtime_and_second_graph_copy(lineage_store, monkeypatch, record_property):

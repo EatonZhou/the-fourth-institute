@@ -1,4 +1,11 @@
-"""Isolated Mailbox, Chatroom and iLink simulations; never send to live users."""
+"""Isolated Mailbox, Chatroom and iLink simulations; never send to live users.
+
+:module: platform.core
+"""
+from tests.cases.telepus_mention_reply_test_support import (
+    deliver,
+    sent_text,
+)
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -7,8 +14,8 @@ import pytest
 from management_portal.telepus.mention_reply import enrich
 from management_portal.telepus.router_store import RouterStore
 from management_portal.telepus.weixin_store import chat_key
-from tests.cases.test_telepus_notifications import reminder, mention, enable, due  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge, incoming  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, mention, enable, due  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge, incoming  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, MEMBER, telepus_schema  # noqa: F401
 from tests.cases.permission_test_support import permissions  # noqa: F401
 
@@ -48,15 +55,8 @@ def add(r, key, text='SOURCE PRIVATE TEXT', author='alice', attachments=()):
         'content_parts': [{'type': 'text', 'text': text}, *attachments]}
 
 
-def deliver(r, reference, text='REPLY PRIVATE TEXT', images=False, message_id=900):
-    item = {'type': 1, 'text_item': {'text': text}, 'ref_msg': reference}
-    r.server.messages = [{'message_id': message_id, 'message_type': 1, 'from_user_id': 'scanner',
-        'context_token': 'context', 'item_list': [item] + ([{'type': 2, 'image_item': {}}] if images else [])}]
-    r.adapter.poll_once(ACTOR)
 
 
-def sent_text(r):
-    return r.server.sent[-1]['item_list'][0]['text_item']['text']
 
 
 def test_quote_excerpt_matches_visible_text_after_link_removal(mentions):

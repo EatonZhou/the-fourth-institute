@@ -20,7 +20,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.resident_workspace_storage import BINDING_FIELDS
 from management_portal.resources.workspace_store import get_workspace_store
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401 - fixture
+from tests.cases.resident_creation_test_support import (  # noqa: F401 - fixture
     _add_created_resident_to_lineage,
     _append_conversation_turn,
     _new_session_payload,

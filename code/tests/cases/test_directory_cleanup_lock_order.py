@@ -17,6 +17,14 @@ from management_common.file_retention import remove_generated
 from management_common.postgres_database import PostgresConnection
 
 
+pytestmark = pytest.mark.empty_execution_registrations
+
+
+@pytest.fixture(autouse=True)
+def installed_cleanup():
+    cleanup.DirectoryCleanupStore().install()
+
+
 def test_generated_cleanup_and_path_owner_do_not_invert_locks(tmp_path, monkeypatch, record_property):
     """Real generated-file cleanup races an owner already holding paths.
 
@@ -25,7 +33,7 @@ def test_generated_cleanup_and_path_owner_do_not_invert_locks(tmp_path, monkeypa
     isolated reproduction of the independently supported paths-first caller.
     """
     queue = cleanup.get_directory_cleanup_store()
-    RetentionStore()
+    RetentionStore().install()
     root = tmp_path / 'generated'
     other = tmp_path / 'owner-tree'
     root.mkdir()
@@ -87,7 +95,7 @@ def test_generated_cleanup_and_path_owner_do_not_invert_locks(tmp_path, monkeypa
 def test_installed_open_does_not_hold_initializer_lock():
     queue = cleanup.DirectoryCleanupStore()
     with queue.database.transaction() as connection:
-        cleanup.DirectoryCleanupStore(connection=connection)
+        cleanup.DirectoryCleanupStore()
         with psycopg.connect(queue.database.dsn) as independent:
             assert independent.execute('SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))',
                                        (queue.table + ':init',)).fetchone()[0]
@@ -98,7 +106,7 @@ def test_partial_cleanup_installation_remains_rejected():
     with pytest.raises(RuntimeError, match='offline maintenance'):
         with queue.database.transaction() as connection:
             connection.execute(f'DROP TABLE {queue.reservations}')
-            cleanup.DirectoryCleanupStore(connection=connection)
+            cleanup.initialize_directory_schema(connection, queue.database.schema)
     with queue.database.read() as connection:
         assert connection.execute('SELECT to_regclass(%s)', (queue.reservations,)).fetchone()[0]
 

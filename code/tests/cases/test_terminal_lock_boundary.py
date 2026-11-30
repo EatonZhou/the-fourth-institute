@@ -15,7 +15,7 @@ from management_portal.society_service import (
     resident_intake_admission, resident_intake_domain, invariant_locks,
 )
 from tests.cases.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
-from tests.cases.test_lineage_program_runtime_integration import (  # noqa: F401
+from tests.cases.lineage_program_runtime_integration_test_support import (  # noqa: F401
     runtime_store, ACTOR, WORK_A, _component, _wire, _worker,
 )
 

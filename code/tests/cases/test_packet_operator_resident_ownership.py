@@ -10,10 +10,10 @@ import pytest
 from management_portal.society_service import lineage_domain, lineage_operator_runtime, trigger_paths
 from tests.cases import society_service_test_support as support
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import (  # noqa: F401
     future_creation_store, graph, lineage, resident,
 )
-from tests.cases.test_lineage_generic_primitives import (  # noqa: F401
+from tests.cases.lineage_primitives_test_support import (  # noqa: F401
     primitive_store, ACTOR, WORK_A, WORK_B, _worker,
 )
 

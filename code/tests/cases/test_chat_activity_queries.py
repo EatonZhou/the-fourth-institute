@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 from management_portal.society_service import resident_conversation_stream
 
@@ -11,10 +14,9 @@ from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.agent_data_tables import (
     CHAT_READ_INDEX_SQL,
     CHAT_STATISTICS_SQL,
-    agent_data_schema_matches,
 )
 from management_portal.society_service import resident_domain
-from tests.cases.test_agent_data_store import _chat
+from tests.cases.agent_data_store_test_support import _chat
 
 
 from management_portal.society_service import resident_conversation_projection_domain, resident_directory_domain
@@ -202,12 +204,12 @@ def test_a_store_missing_a_read_index_opens_without_repairing_it():
         reopened = AgentDataStore()
         assert reopened.chat_actor_activity("CASE-A") == {}
         with reopened.database.read() as connection:
-            assert not agent_data_schema_matches(connection)
+            assert connection.execute("SELECT to_regclass(%s)", ('segments_message_idx',)).fetchone()[0] is None
     finally:
         store.database.write(lambda connection: connection.execute(CHAT_READ_INDEX_SQL["segments_message_idx"]))
     reopened = AgentDataStore()
     with reopened.database.read() as connection:
-        assert agent_data_schema_matches(connection)
+        assert connection.execute("SELECT to_regclass(%s)", ('segments_message_idx',)).fetchone()[0] is not None
         statistics = connection.execute(
             "SELECT stxname FROM pg_statistic_ext WHERE stxnamespace = current_schema()::regnamespace"
         ).fetchall()

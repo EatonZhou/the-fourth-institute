@@ -11,7 +11,7 @@ import time
 from management_common.clock import utc_now_iso_millis as now
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import decode_times, iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
@@ -67,7 +67,7 @@ def accepted_input(lineage_id: str, event_id: str) -> dict[str, Any]:
     with data_store().database.transaction() as connection:
         row = connection.execute("SELECT input_json FROM trigger_paths WHERE trigger_path_id=%s",
                                  (storage.path_id(lineage_id, "event", event_id),)).fetchone()
-    return json_value(row["input_json"]) if row else {}
+    return located_record(row["input_json"]) if row else {}
 
 
 def resident_terminal_event(lineage_id: str, event, resident_id: str, message_id: str):
@@ -115,7 +115,7 @@ def begin_event(lineage_id: str, source_id: str, event: Mapping[str, Any], *, ca
         existing = connection.execute("SELECT input_json FROM trigger_paths WHERE trigger_path_id=%s",
                                       (storage.path_id(lineage_id, "event", event["id"]),)).fetchone()
         if existing:
-            at = event["occurred_at"] = json_value(existing["input_json"])["occurred_at"]
+            at = event["occurred_at"] = located_record(existing["input_json"])["occurred_at"]
         identity = storage.begin(connection, lineage_id=lineage_id, root_kind="event", occurrence_id=event["id"],
                                  root_node_id=source_id, cause_kind=cause_kind, cause_id=cause_id, occurred_at=at, input=event)
         storage.admit_step(connection, trigger_path_id=identity, node_id=source_id, kind="event",
@@ -228,7 +228,7 @@ def event_occurrence(lineage_id: str, event_id: str) -> dict[str, Any] | None:
     if row is None:
         return None
     result = dict(row)
-    result["input"] = json_value(result.pop("input_json"))
+    result["input"] = located_record(result.pop("input_json"))
     return result
 
 
@@ -254,7 +254,7 @@ def find_event_paths(lineage_id: str, payload: Mapping[str, str], *, limit: int 
     with data_store().database.read() as connection:
         rows = connection.execute(
             "SELECT trigger_path_id,status,occurred_at,finished_at FROM trigger_paths "
-            "WHERE lineage_id=%s AND input_json::jsonb->'payload' @> %s::jsonb "
+            "WHERE lineage_id=%s AND input_json->'payload' @> %s::jsonb "
             "ORDER BY occurred_at DESC,trigger_path_id DESC LIMIT %s",
             (lineage_id, json.dumps(dict(payload)), max(1, min(limit, 50))),
         ).fetchall()
@@ -271,7 +271,7 @@ def find_event_paths(lineage_id: str, payload: Mapping[str, str], *, limit: int 
             ).fetchall()
             outcomes = input_continuations.outcomes(connection, links)
             failed = {r["step_id"] for r in links if outcomes[r["execution_id"]]["status"] in {"failed", "cancelled"}}
-            item["failures"] = [{"node_id": r["node_id"], "result": json_value(r["result_json"] or "{}")}
+            item["failures"] = [{"node_id": r["node_id"], "result": located_record(r["result_json"] or {})}
                                 for r in steps if r["status"] in {"failed", "cancelled"} or r["step_id"] in failed]
     return results
 
@@ -282,17 +282,17 @@ def family_review_progress(lineage_id, family_id, facade_id, message_ids):
         return {}
     with data_store().database.read() as connection:
         rows = connection.execute(
-            "SELECT inputs.mid, step.result_json::jsonb->'outputs'->>'state' AS review_state, "
-            "step.result_json::jsonb->'outputs'->>'steward_message_id' AS steward_message_id "
+            "SELECT inputs.mid, step.result_json->'outputs'->>'state' AS review_state, "
+            "step.result_json->'outputs'->>'steward_message_id' AS steward_message_id "
             "FROM unnest(%s::text[]) inputs(mid) CROSS JOIN LATERAL ("
             "SELECT p.trigger_path_id FROM trigger_paths p WHERE p.lineage_id=%s AND ("
-            "p.input_json::jsonb->'payload' @> jsonb_build_object('resident_id', %s::text, 'message_id', inputs.mid) OR "
-            "p.input_json::jsonb->'payload' @> jsonb_build_object('input_business_ref', %s::text || inputs.mid)) "
+            "p.input_json->'payload' @> jsonb_build_object('resident_id', %s::text, 'message_id', inputs.mid) OR "
+            "p.input_json->'payload' @> jsonb_build_object('input_business_ref', %s::text || inputs.mid)) "
             "ORDER BY p.occurred_at DESC,p.trigger_path_id DESC LIMIT 1) attempt "
             "JOIN trigger_path_steps step ON step.trigger_path_id=attempt.trigger_path_id "
             "JOIN function_block_elements elem ON elem.function_block_id=%s AND elem.element_id=step.node_id "
             "WHERE elem.element_key IN ('inbox','route_relay') AND step.kind='effect' AND step.status='completed' "
-            "AND COALESCE(step.result_json::jsonb->'outputs'->>'steward_message_id', '') <> ''",
+            "AND COALESCE(step.result_json->'outputs'->>'steward_message_id', '') <> ''",
             (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/", family_id),
         ).fetchall()
     states = {"waiting_for_quota_review": "quota_review", "waiting_for_steward": "scope_review"}
@@ -310,7 +310,7 @@ def list_paths(lineage_id: str, *, limit: int = 50, offset: int = 0, resident_id
                                   " ORDER BY p.occurred_at DESC,p.trigger_path_id LIMIT %s OFFSET %s",
                                   (*params, limit, offset)).fetchall()
     return [{**{key: value for key, value in decode_times(row, {"occurred_at", "finished_at"}).items() if key != "input_json"},
-             "input": json_value(row["input_json"])} for row in rows], total
+             "input": located_record(row["input_json"])} for row in rows], total
 
 
 def admit_resident(lineage_id: str, *, resident_id: str, message_id: str, trigger_path_id: str,
@@ -382,11 +382,11 @@ def resident_inputs(lineage_id: str, *, paths: Iterable[str] = (), resident_id: 
     """
     clauses = ["p.lineage_id=%s", "s.kind='resident'"]; params: list[Any] = [lineage_id]
     if pending:
-        clauses.append("NOT s.checkpoint_json::jsonb ? 'recovery_blocked'")
+        clauses.append("NOT s.checkpoint_json ? 'recovery_blocked'")
         # Only a handoff still open, or accepted by an Execution not over yet,
         # can be pending; the status rule below decides among these few.
         clauses.append("s.step_id IN (SELECT step_id FROM trigger_path_steps WHERE status IN ('pending','running','waiting') "
-                       "AND NOT checkpoint_json::jsonb ? 'recovery_blocked' UNION SELECT l.step_id "
+                       "AND NOT checkpoint_json ? 'recovery_blocked' UNION SELECT l.step_id "
                        f"FROM {agent_executions_table()} e JOIN trigger_path_execution_links l USING(execution_id) "
                        "WHERE e.status IN ('preparing','queued','running') UNION SELECT l.step_id "
                        "FROM trigger_path_execution_links l JOIN trigger_path_steps leaf USING(step_id) "
@@ -443,9 +443,9 @@ def resident_inputs(lineage_id: str, *, paths: Iterable[str] = (), resident_id: 
             status = "queued"
         if pending and status in TERMINAL:
             continue
-        checkpoint = json_value(row["checkpoint_json"])
+        checkpoint = located_record(row["checkpoint_json"])
         item = {"step_id": row["step_id"], "trigger_path_id": row["trigger_path_id"], "resident_id": row["node_id"],
-                "message_id": row["input_message_id"], "event": checkpoint.get("event") or json_value(row["input_json"]),
+                "message_id": row["input_message_id"], "event": checkpoint.get("event") or located_record(row["input_json"]),
                 "source_wire_id": wires.get(row["step_id"], ""), "status": status, "queued_at": iso_time(row["created_at"]),
                 "completed_at": iso_time(max((outcomes[e["execution_id"]]["finished_at"] for e in executions
                                                if outcomes[e["execution_id"]]["finished_at"] is not None),
@@ -475,8 +475,8 @@ def block_unrecoverable_inputs(lineage_id: str, inputs: list[dict[str, Any]]) ->
             row = c.execute("SELECT checkpoint_json,input_message_id,status FROM trigger_path_steps WHERE step_id=%s AND trigger_path_id=%s", (item["step_id"], item["trigger_path_id"])).fetchone()
             if not row or row["status"] in TERMINAL or row["input_message_id"] != item["message_id"]:
                 continue
-            checkpoint = json_value(row["checkpoint_json"])
-            current_event = checkpoint.get("event") or json_value(path["input_json"])
+            checkpoint = located_record(row["checkpoint_json"])
+            current_event = checkpoint.get("event") or located_record(path["input_json"])
             if current_event != item["event"] or checkpoint.get("recovery_blocked"):
                 continue
             checkpoint["recovery_blocked"] = {"error": error, "at": now(), "requires_reissue": True}
@@ -588,7 +588,7 @@ def effect_finished(lineage_id: str, activation_key: str) -> dict[str, Any] | No
                                  f"AND s.status IN {TERMINAL_STATUS_SQL}", (lineage_id, activation_key)).fetchone()
     if row is None:
         return None
-    result = json_value(row["result_json"])
+    result = located_record(row["result_json"])
     return {**result, "effect_id": row["node_id"], "trigger_path_id": row["trigger_path_id"],
             "trigger_step_id": row["step_id"],
             "status": result.get("termination_reason") or ("succeeded" if row["status"] == "completed" else row["status"]),
@@ -633,7 +633,7 @@ def settle_disposed_delivery(lineage_id: str, activation_key: str) -> None:
         # intermediate operator becomes the Effect's immediate predecessor.
         event_root = (storage.step_id(identity, "event", path["root_node_id"], path["occurrence_id"])
                       if path["root_kind"] == "event" else "")
-        disposition = json_value(effect["result_json"]).get("disposition") or {}
+        disposition = located_record(effect["result_json"]).get("disposition") or {}
         status = {"succeeded": "completed", "failed": "failed"}.get(disposition.get("status"))
         if not status or effect["status"] != status:
             raise InstructionError("instruction.conflict", "Effect 尚无人工处置终态")
@@ -656,7 +656,7 @@ def settle_disposed_delivery(lineage_id: str, activation_key: str) -> None:
                 raise InstructionError("instruction.conflict", "Effect 对应连线投递步骤仍在执行")
             storage.transition_step(
                 connection, delivery["step_id"], status=status, at=now(),
-                result={**json_value(delivery["result_json"]), "disposition": disposition},
+                result={**located_record(delivery["result_json"]), "disposition": disposition},
             )
         _settle(connection, identity)
 
@@ -672,7 +672,7 @@ def dispose_open_steps(lineage_id: str, identity: str, disposition: Mapping[str,
         for step in connection.execute("SELECT step_id,result_json FROM trigger_path_steps WHERE trigger_path_id=%s "
                                        "AND status IN ('pending','running','waiting')", (identity,)).fetchall():
             storage.transition_step(connection, step["step_id"], status="failed", at=disposition["occurred_at"],
-                                    result={**json_value(step["result_json"]), "disposition": dict(disposition)})
+                                    result={**located_record(step["result_json"]), "disposition": dict(disposition)})
         return _settle(connection, identity)
 
 

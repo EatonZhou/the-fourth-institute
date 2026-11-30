@@ -1,4 +1,10 @@
-""":design: decision_b1ab45c4b3ec"""
+""":design: decision_b1ab45c4b3ec
+
+:module: platform.core
+"""
+from tests.cases.canonical_message_trace_test_support import (
+    message,
+)
 from dataclasses import replace
 
 import pytest
@@ -6,14 +12,11 @@ import pytest
 from management_portal.execution.agent_data_store import AgentDataStore, stable_segment_id
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.message_projection import wrap_message, unwrap_message
-from tests.cases.test_agent_data_projection import _turn_request, _runtime_session, _invocation, _deliver_captured_message
+from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation, _deliver_captured_message
 
 from management_portal.society_service import resident_conversation_records
 
 
-def message(identity, body):
-    return {"message_id": identity, "role": "user", "author_id": "sample_admin",
-            "created_at": "2026-10-08T01:00:00Z", "content_parts": [{"type": "text", "text": body}]}
 
 
 def stored_final_message_id(store, execution_id):
@@ -35,7 +38,7 @@ def test_turn_footer_projects_execution_usage_only_on_final_answer(raw_usage):
 
     :design-point:"""
     from tests.cases.live_trace_support import _turn
-    from tests.cases.test_live_trace_ingress import _emit
+    from tests.cases.live_trace_ingress_test_support import _emit
     store, projector, request, _ = _turn("codex")
     _emit(projector, request, {"id": "progress", "type": "agentMessage", "phase": "commentary", "text": "working"})
     final_segment_id = projector.complete(execution_id=request.execution_id, backend_session_id="thread-native",
@@ -94,7 +97,7 @@ def test_final_message_pointer_keeps_partial_fork_correct():
 
     :design-point:"""
     from tests.cases.live_trace_support import _turn
-    from tests.cases.test_live_trace_ingress import _emit
+    from tests.cases.live_trace_ingress_test_support import _emit
 
     store, projector, request, _ = _turn("codex")
     _emit(projector, request, {"id": "progress", "type": "agentMessage", "phase": "commentary", "text": "working"})
@@ -146,7 +149,7 @@ def test_late_terminal_notice_updates_final_message_pointer():
 
     :design-point:"""
     from tests.cases.live_trace_support import _turn
-    from tests.cases.test_live_trace_ingress import _emit
+    from tests.cases.live_trace_ingress_test_support import _emit
 
     store, projector, request, _ = _turn("codex")
     _emit(projector, request, {"id": "progress", "type": "agentMessage", "phase": "commentary", "text": "working"})
@@ -446,7 +449,7 @@ def test_completed_capture_replaces_the_earlier_ui_notice():
 
     :design-point:"""
     from tests.cases.live_trace_support import _turn
-    from tests.cases.test_live_trace_ingress import _emit
+    from tests.cases.live_trace_ingress_test_support import _emit
     from management_portal.execution.message_projection import model_message_id
     store, projector, request, _ = _turn('codex')
     mid = model_message_id(request.execution_id, 'live-item', 'commentary')
@@ -467,7 +470,7 @@ def test_only_the_selected_visible_final_enters_trace():
 
     :design-point:"""
     from tests.cases.live_trace_support import _turn
-    from tests.cases.test_live_trace_ingress import _emit
+    from tests.cases.live_trace_ingress_test_support import _emit
     store, projector, request, _ = _turn('codex')
     for item, text in [('answer', 'the answer'), ('ack', 'acknowledged')]:
         _emit(projector, request, {'id': item, 'type': 'agentMessage', 'phase': 'final_answer', 'text': text})

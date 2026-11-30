@@ -1,79 +1,43 @@
-"""MoveResident through the HATG ISA (decision_6591e7793116)."""
+"""MoveResident through the HATG ISA (decision_6591e7793116).
+
+:module: lineage.hatg
+"""
 
 from __future__ import annotations
 
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
+
+from tests.cases.hatg_move_resident_test_support import (
+    execute,
+    failure,
+    graph,
+    request,
+    teams,
+    unchanged,
+)
 import copy
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from management_portal.execution.agent_data_store import get_agent_data_store
-from management_portal.society_service import (
-    lineage_graph_edits,
-    lineage_lifecycle,
-    lineage_moves,
-    lineage_reads,
-    lineage_resident_nodes,
-    resident_backend,
-    resident_domain,
-    resident_lifecycle_domain,
-    resident_lifecycle_steps_domain,
-)
+from management_portal.society_service import lineage_graph_edits, lineage_lifecycle, lineage_moves, lineage_resident_nodes, resident_backend, resident_lifecycle_domain, resident_lifecycle_steps_domain
 from management_portal.society_service import resident_record_domain
 from management_portal.society_service import lineage_aggregate
-from management_portal.society_service import project_folders
-from tests.cases.isa_test_support import ACTOR, ok, reset_kernels, run
-from tests.cases.test_resident_folder_creation_contract import (
-    _append_conversation_turn,
-    _new_session_payload,
-    future_creation_store,  # noqa: F401 - fixture
-)
+from tests.cases.isa_test_support import ACTOR, ok
+from tests.cases.resident_creation_test_support import _append_conversation_turn, _new_session_payload
 
 
-@pytest.fixture
-def teams(future_creation_store, monkeypatch):  # noqa: F811 - pytest fixture
-    monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: future_creation_store)
-    reset_kernels()
-    source = resident_domain.register_resident(_new_session_payload("Source"), ACTOR)
-    target = resident_domain.register_resident(_new_session_payload("Target"), ACTOR)
-    member = lineage_resident_nodes.create_lineage_resident(
-        source["lineage_id"], _new_session_payload("Existing member"), ACTOR,
-    )["resident"]
-    yield source, target, member
-    reset_kernels()
 
 
-def graph(record):
-    return lineage_reads.get_lineage(record["lineage_id"], ACTOR)
 
 
-def request(teams, key="move-one"):
-    """One MoveResident call; it carries no Lineage version precondition."""
-
-    _source, target, member = teams
-    return {
-        "instruction": "MoveResident",
-        "key": key,
-        "arguments": {"lineage_id": _source["lineage_id"], "resident_id": member["resident_id"], "target_lineage_id": target["lineage_id"]},
-    }
 
 
-def execute(call, actor=ACTOR, entry="web"):
-    return run(call["instruction"], call["arguments"], actor=actor, key=call.get("key", ""),
-               entry=entry)
 
 
-def failure(call, **options) -> dict:
-    result = execute(call, **options)
-    assert result.status == "failed", result
-    return result.error
 
 
-def unchanged(teams, before):
-    source, target, member = teams
-    assert [graph(source), graph(target)] == before
-    assert resident_domain.resolve_resident_identity(member["resident_id"], ACTOR)["lineage_id"] == source["lineage_id"]
-    assert not resident_record_domain.lifecycle_operations().pending(member["resident_id"])
 
 
 @pytest.mark.parametrize("empty_target", [False, True])
@@ -100,8 +64,8 @@ def test_move_preserves_member_conversation_files_and_replays(teams, empty_targe
     assert first.status == "committed" and not first.replayed
     after = [graph(source), graph(target)]
     assert [after[0]["revision"], after[1]["revision"]] == [revisions[0] + 1, revisions[1] + 1]
-    assert first.result["resident_id"] == resident_id
-    assert first.result["operation_id"].startswith("resident-operation_")
+    assert first.result["resident_ids"] == [resident_id]
+    assert first.result["operation_id"].startswith("lineage-move_")
     assert resident_id not in {item["id"] for item in after[0]["nodes"]}
     moved_node = next(item for item in after[1]["nodes"] if item["id"] == resident_id)
     assert moved_node["title"] == node["title"]
@@ -120,7 +84,7 @@ def test_move_preserves_member_conversation_files_and_replays(teams, empty_targe
     assert operation["source_lineage_id"] == source["lineage_id"]
     assert operation["target_lineage_id"] == target["lineage_id"]
     operations = resident_record_domain.lifecycle_operations()
-    assert operations.run(first.result["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == resident_id
+    assert operations.run(first.result["operations"][0]["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == resident_id
     updated = resident_record_domain.find_resident(resident_id)
     assert updated["lineage_id"] == target["lineage_id"]
     assert resident_backend.record_session_id(updated) == session_id
@@ -158,13 +122,13 @@ def test_move_preserves_source_position_when_destination_has_room(teams):
     assert (moved["x"], moved["y"]) == (87, 81)
 
 
-@pytest.mark.parametrize("reason", ["leader", "same_lineage", "unknown_argument"])
+@pytest.mark.parametrize("reason", ["unregistered_member", "same_lineage", "unknown_argument"])
 def test_move_rejects_invalid_membership(teams, reason):
-    """迁移 Leader、迁到同一 Lineage 或带未知参数时 MoveResident 被拒绝且不改变"""
+    """迁移未登记成员、迁到同一 Lineage 或带未知参数时 MoveLineageObjects 被拒绝且不改变"""
     source, target, member = teams
     call = request(teams)
-    if reason == "leader":
-        call["arguments"]["resident_id"] = source["resident_id"]
+    if reason == "unregistered_member":
+        call["arguments"]["object_ids"] = ["resident_ffffffffffff"]
     elif reason == "same_lineage":
         call["arguments"]["target_lineage_id"] = source["lineage_id"]
     else:
@@ -172,8 +136,6 @@ def test_move_rejects_invalid_membership(teams, reason):
     before = [graph(source), graph(target)]
     error = failure(call)
     assert error["code"] in {"instruction.invalid_arguments", "instruction.conflict"}
-    if reason == "leader":
-        assert "Leader" in error["message"]
     unchanged(teams, before)
 
 
@@ -189,9 +151,9 @@ def test_same_filesystem_move_does_not_wait_for_running_turn(teams, monkeypatch)
     assert resident_id in {node["id"] for node in graph(target)["nodes"]}
     operations = resident_record_domain.lifecycle_operations()
     assert not original.exists()
-    assert operations.run(result["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == resident_id
+    assert operations.run(result["operations"][0]["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == resident_id
     assert running['value'] is True
-    assert ok('GetMoveOperation', {'operation_id': result['operation_id']})['terminal'] is True
+    assert ok('GetMoveOperation', {'operation_id': result['operations'][0]['operation_id']})['terminal'] is True
     assert not original.exists()
     moved = resident_record_domain.find_resident(resident_id)
     assert resident_record_domain.resident_folder_path(moved).exists()
@@ -246,28 +208,57 @@ def test_move_detaches_relations_without_reconnecting(teams):
     record = resident_record_domain.find_resident(member["resident_id"])
     result = execute(request(teams)).raise_for_error()
     assert [item["id"] for item in result["detached"]] == [edge["id"] for edge in edges]
-    assert result["family_id"] == ""
+    assert result["resident_ids"] == [member["resident_id"]]
     assert graph(source)["edges"] == graph(target)["edges"] == []
     moved = resident_record_domain.find_resident(member["resident_id"])
     for key in ("provenance", "context_source"):
         assert moved.get(key) == record.get(key)
 
 
-def test_move_of_a_wired_resident_is_refused(teams):
-    """有连线指向的 Resident 不能迁移"""
+def test_move_of_a_wired_resident_detaches_the_external_wire(teams):
+    """迁走 Resident 时断开指向它的外部连线"""
     source, _, member = teams
-    component = ok("CreateComponent", {
-        "lineage_id": source["lineage_id"], "kind": "event_source", "title": "Real workflow",
-        "config": {"event_type": "manual.triggered"},
-    }, key="source")
-    ok("CreateWire", {
-        "lineage_id": source["lineage_id"], "kind": "route",
-        "source": component["component_id"], "target": member["resident_id"],
-    }, key="wire")
+    component = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": source["lineage_id"],
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {
+                        "kind": "event_source",
+                        "title": "Real workflow",
+                        "config": {"event_type": "manual.triggered"},
+                    },
+                }
+            ],
+        },
+        key="source",
+    )
+    wire = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": source["lineage_id"],
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "wire",
+                    "value": {
+                        "kind": "route",
+                        "source": component["created_ids"][0],
+                        "target": member["resident_id"],
+                    },
+                }
+            ],
+        },
+        key="wire",
+    )
     call = request(teams)
-    before = [graph(source), graph(teams[1])]
-    assert "仍被流程引用" in failure(call)["message"]
-    unchanged(teams, before)
+    result = execute(call).raise_for_error()
+    assert [edge["id"] for edge in result["detached"]] == wire["created_ids"]
+    assert graph(source)["program"]["wires"] == []
+    assert member["resident_id"] in {node["id"] for node in graph(teams[1])["nodes"]}
 
 
 def test_concurrent_moves_of_different_members_both_land(teams):
@@ -312,20 +303,25 @@ def test_move_failure_rolls_back_both_graphs_membership_and_outbox(teams, monkey
     call = request(teams)
     before = [graph(source), graph(target)]
 
-    def fail(*args, **kwargs):
-        raise ValueError("destination commit failed")
+    from management_portal.society_service import lineage_state
+    persist = lineage_state._persist_lineage_state
 
-    monkeypatch.setattr(lineage_resident_nodes, "_append_registered_resident_node_locked", fail)
+    def persist_source(previous, current, *args, **kwargs):
+        if current["lineage_id"] == target["lineage_id"]:
+            raise ValueError("destination commit failed")
+        return persist(previous, current, *args, **kwargs)
+
+    monkeypatch.setattr(lineage_state, "_persist_lineage_state", persist_source)
     assert "destination commit failed" in failure(call)["message"]
     unchanged(teams, before)
 
 
 def test_move_refuses_the_last_leader_and_never_deletes_the_source(teams):
-    """未允许清空源 Lineage 时拒绝迁走最后的 Leader，源 Lineage 不被删除"""
+    """未显式允许清空源时保留最后一名 Leader"""
     source, target, member = teams
     assert execute(request(teams)).status == "committed"
     before = graph(source)
-    assert "Leader" in failure(request((source, target, source), "last-member"))["message"]
+    assert "allow_empty_source" in failure(request((source, target, source), "last-member"))["message"]
     assert graph(source) == before
     assert [node["id"] for node in before["nodes"]] == [source["resident_id"]]
     assert before["leader_resident_id"] == source["resident_id"]

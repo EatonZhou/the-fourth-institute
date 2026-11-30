@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import json
 import threading
 import time
 from collections.abc import Iterator, Mapping
@@ -31,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from management_common.database import DatabaseError
+from management_common.location_records import located_record
 from management_common.json_columns import json_text
 from management_common.portal_database import portal_database
 from management_common.database_time import instant, epoch_seconds
@@ -179,12 +179,6 @@ class HarnessEvolutionStore:
 
     def __init__(self) -> None:
         self.database = portal_database(schema=EVOLUTION_SCHEMA_NAME)
-        self._initialized = False
-        self._init_lock = threading.Lock()
-
-    def ensure_schema(self) -> None:
-        with self._connect():
-            pass
 
     # Reading -------------------------------------------------------------
 
@@ -234,9 +228,9 @@ class HarnessEvolutionStore:
                 "workload_family": str(row["workload_family"]),
                 "kind": str(row["kind"]),
                 "version": int(row["version"]),
-                "champion": _decode(row["champion_json"]) or {},
-                "challenger": _decode(row["challenger_json"]),
-                "evidence": _decode(row["evidence_json"]) or {},
+                "champion": located_record(row["champion_json"]) or {},
+                "challenger": located_record(row["challenger_json"]),
+                "evidence": located_record(row["evidence_json"]) or {},
                 "actor": str(row["actor"]),
                 "recorded_at": epoch_seconds(row["recorded_at"]),
             }
@@ -496,22 +490,20 @@ class HarnessEvolutionStore:
                 "arm": str(row["arm"]),
                 "version": int(row["version"]),
                 "recorded_at": epoch_seconds(row["recorded_at"]),
-                "compaction": _decode(row["compaction_json"]) or {},
-                "calls": _decode(row["calls_json"]) or [],
-                "compactions": _decode(row["compactions_json"]) or [],
+                "compaction": located_record(row["compaction_json"]) or {},
+                "calls": located_record(row["calls_json"]) or [],
+                "compactions": located_record(row["compactions_json"]) or [],
             }
             for row in rows
         ]
 
+    def install(self) -> None:
+        with self.database.install_schema() as connection:
+            connection.executescript(_SCHEMA_SQL)
+
     @contextmanager
     def _connect(self) -> Iterator[Any]:
         with self.database.connect() as connection:
-            if not self._initialized:
-                with self._init_lock:
-                    if not self._initialized:
-                        connection.executescript(_SCHEMA_SQL)
-                        connection.commit()
-                        self._initialized = True
             yield connection
 
 
@@ -582,31 +574,19 @@ def _replace(cell: PolicyCell, **changes: Any) -> PolicyCell:
 
 
 def _cell_from_row(row: Mapping[str, Any]) -> PolicyCell:
-    challenger = _decode(row["challenger_json"])
+    challenger = located_record(row["challenger_json"])
     return PolicyCell(
         provider=str(row["provider"]),
         workload_family=str(row["workload_family"]),
         version=int(row["version"]),
         status=str(row["status"]) if str(row["status"]) in CELL_STATUSES else STABLE,
-        champion=_decode(row["champion_json"]) or {},
+        champion=located_record(row["champion_json"]) or {},
         challenger=challenger if isinstance(challenger, dict) else None,
         challenger_share=float(row["challenger_share"] or 0.0),
         challenger_since=epoch_seconds(row["challenger_since"]) or 0.0,
-        evaluation=_decode(row["evaluation_json"]) or {},
+        evaluation=located_record(row["evaluation_json"]) or {},
         updated_at=epoch_seconds(row["updated_at"]) or 0.0,
     )
-
-
-def _decode(value: object) -> Any:
-    """A stored JSON value; a challenger left empty in older rows is none."""
-    if not isinstance(value, str):
-        return value
-    if not value:
-        return None
-    try:
-        return json.loads(value)
-    except ValueError:
-        return None
 
 
 def _json(value: object) -> str:

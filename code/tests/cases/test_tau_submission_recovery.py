@@ -1,4 +1,7 @@
-"""A lost submission receipt never grants ownership to cancel a guessed input."""
+"""A lost submission receipt never grants ownership to cancel a guessed input.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import json
@@ -12,7 +15,7 @@ from management_portal.test_framework.records import RunRecords
 from management_portal.test_framework.runner_adapters import TauAdapter
 from management_portal.test_framework.tau import TauConfig
 from management_portal.test_framework.tau_campaign import TauCampaignExecutor
-from tests.cases.test_test_framework import _tau_config, _verified_dev_target
+from tests.cases.support_test_framework_test_support import _tau_config, _verified_dev_target
 
 
 PENDING = {"resident_id": "resident-original", "lineage_id": "lineage-original",

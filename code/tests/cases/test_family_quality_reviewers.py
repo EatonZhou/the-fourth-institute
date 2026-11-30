@@ -1,14 +1,17 @@
-"""Reviewer creation uses real lifecycle/roster facts in isolated PostgreSQL."""
+"""Reviewer creation uses real lifecycle/roster facts in isolated PostgreSQL.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from management_portal.society_service import family_quality_reviewers as owner
 from management_portal.society_service.resident_record_domain import find_resident
-from tests.cases.test_family_familize import lineage, charters, future_creation_store, resident  # noqa: F401
+from tests.cases.family_familize_test_support import lineage, charters, future_creation_store, resident  # noqa: F401
 from tests.cases.isa_test_support import ACTOR, ok
-from tests.cases.test_isa_lineage_lifecycle import graph
-from tests.cases.test_personal_assistant import personal  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import graph
+from tests.cases.personal_assistant_test_support import personal  # noqa: F401
 
 
 def test_nonfamily_real_lifecycle_concurrency_and_idempotency(lineage, charters):

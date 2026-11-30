@@ -1,7 +1,10 @@
-"""Rename boundary through real disposable owners and PAR; no model execution."""
+"""Rename boundary through real disposable owners and PAR; no model execution.
+
+:module: resource.index-search
+"""
 import tempfile
 import pytest
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR
 
 
 def test_rename_keeps_identity_history_and_rejects_invalid_authority(owners, monkeypatch):

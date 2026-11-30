@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
-from tests.cases.test_lineage_backend import lineage_store  # noqa: F401
-from tests.cases.test_handoff_directory_creation import draft
+from tests.cases.lineage_backend_test_support import lineage_store  # noqa: F401
+from tests.cases.handoff_directory_creation_test_support import draft
 from management_common import directory_dependencies as deps
 from management_common.directory_move_store import DirectoryMoveStore
 from management_portal.resources.workspace_store import get_workspace_store

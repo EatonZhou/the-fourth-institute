@@ -1,4 +1,7 @@
-"""Real PostgreSQL checks for first identity publication under durable claims."""
+"""Real PostgreSQL checks for first identity publication under durable claims.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from uuid import uuid4
@@ -13,7 +16,7 @@ from management_common.portal_database import _database_schema
 from management_common.postgres_database import PostgresConnection, _portal_row_factory
 from management_portal.resources.creation import Creation
 from management_portal.resources import directory_identity_lifecycle as identities
-from tests.cases.test_resident_folder_creation_contract import future_creation_store
+from tests.cases.resident_creation_test_support import future_creation_store
 
 
 @contextmanager

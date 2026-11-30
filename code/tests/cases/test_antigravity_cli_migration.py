@@ -1,4 +1,7 @@
-"""Exercise the production registry and both sides of a Resident session reset."""
+"""Exercise the production registry and both sides of a Resident session reset.
+
+:module: platform.core
+"""
 
 from dataclasses import replace
 
@@ -11,7 +14,7 @@ from management_portal.execution.session_manager import SessionManager
 
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 from management_portal.society_service import resident_execution_domain as residents
-from tests.cases.test_antigravity import agent, context, invocation, requests
+from tests.cases.antigravity_test_support import agent, context, invocation, requests
 
 
 def bound_turn(agent_id, reset):

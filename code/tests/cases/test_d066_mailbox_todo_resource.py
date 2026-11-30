@@ -3,6 +3,9 @@
 :module: isa.instructions
 :design: decision_c54e68a82d7a
 """
+from tests.cases.d066_mailbox_todo_resource_test_support import (
+    active_users,
+)
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -17,15 +20,6 @@ OLD = "0123456789abcdef0123456789abcdef"
 ID = "mailbox_todo_" + hashlib.sha256(("mailbox_todo:" + OLD).encode()).hexdigest()[:12]
 
 
-@pytest.fixture
-def active_users(monkeypatch):
-    # User registration is a separate owner; these tests exercise Todo storage
-    # and authorization with an explicit, mutable role seam.
-    monkeypatch.setattr(todos, "_require_active_user", lambda user: None)
-    roles = set()
-    monkeypatch.setattr(permission_system, "allows_roles",
-                        lambda actor, requirements: (actor, tuple(requirements)) in roles)
-    return roles
 
 
 def new(actor="alice", user="alice", text="item", **kwargs):

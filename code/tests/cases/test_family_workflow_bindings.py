@@ -1,15 +1,24 @@
-"""Family boundaries preserve formal workflows and their durable migration binding."""
+"""Family boundaries preserve formal workflows and their durable migration binding.
 
-from copy import deepcopy
+:module: platform.core
+"""
 
+from tests.cases.family_familize_test_support import charters  # noqa: F401 - fixture dependencies
+
+
+from tests.cases.family_workflow_bindings_test_support import (
+    NAME,
+    flow_objects,
+    install,
+    target_of,
+    workflows,
+)
 import pytest
+from tests.cases.family_test_support import create_graph_object
 
-from management_portal import isa_client
-from management_portal.lineage_workflows import WorkflowBindings
 from management_portal.workflow_bindings_store import WorkflowBindingConflict
-from tests.cases.isa_test_support import ACTOR, ok
-from tests.cases.test_family_familize import charters  # noqa: F401 - fixture
-from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - fixtures
+from tests.cases.isa_test_support import ok
+from tests.cases.lineage_lifecycle_test_support import (  # noqa: F401 - fixtures
     future_creation_store,
     graph,
     lineage,
@@ -17,41 +26,14 @@ from tests.cases.test_isa_lineage_lifecycle import (  # noqa: F401 - fixtures
 )
 
 
-NAME = "tau:module"
-PROMPT = "Verify the assigned module without starting another Campaign."
 
 
-@pytest.fixture
-def workflows(lineage, charters, monkeypatch):
-    """Use real ISA handlers, graph storage and PostgreSQL binding storage."""
-    calls = []
-    original = isa_client.call
-
-    def tracked(actor, instruction, arguments=None, **options):
-        assert instruction != "TriggerEvent", "install/follow must not execute a workflow"
-        calls.append(instruction)
-        return original(actor, instruction, arguments, **options)
-
-    monkeypatch.setattr(isa_client, "call", tracked)
-    return WorkflowBindings(), calls
 
 
-def install(bindings, lineage_id, resident_id):
-    return bindings.install(actor=ACTOR, lineage_id=lineage_id, resident_id=resident_id,
-                            name=NAME, title="Module verification", prompt=PROMPT)
 
 
-def flow_objects(view, state):
-    """Compare business identity and contracts, independent of layout/runtime views."""
-    components = {c["id"]: {k: c[k] for k in ("id", "kind", "config")}
-                  for c in view["program"]["components"] if c["id"] in state["steps"].values()}
-    wires = {w["id"]: w for w in view["program"]["wires"]
-             if w["id"] in state["steps"].values()}
-    return deepcopy({"components": components, "wires": wires})
 
 
-def target_of(view, wire_id):
-    return next(w["target"] for w in view["program"]["wires"] if w["id"] == wire_id)
 
 
 def move_flow(source, target, member, state):
@@ -74,8 +56,7 @@ def test_lineage_family_creation_preserves_workflow_and_direct_route(lineage, wo
     member = resident(lineage, "Module")
     binding = install(bindings, lineage, member)
     state = bindings.store.get(lineage, member, NAME)
-    direct = ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                              "source": state["steps"]["event"], "target": member})["wire_id"]
+    direct = create_graph_object(lineage, 'wire', {'kind': 'route', 'source': state['steps']['event'], 'target': member})
     before = flow_objects(graph(lineage), state)
     family = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
     current = graph(lineage)
@@ -99,8 +80,7 @@ def test_moved_workflow_joins_lineage_family_and_only_rebinds_cache(
     member = resident(lineage, "Moved module")
     binding = install(bindings, lineage, member)
     state = bindings.store.get(lineage, member, NAME)
-    direct = ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                              "source": state["steps"]["event"], "target": member})["wire_id"]
+    direct = create_graph_object(lineage, 'wire', {'kind': 'route', 'source': state['steps']['event'], 'target': member})
     before = flow_objects(graph(lineage), state)
     target = new_target()
     if existing_family:
@@ -149,10 +129,9 @@ def test_invalid_workflow_is_refused_without_recreation_or_cache_move(lineage, w
     label = damage.split("-")[1]
     wire_id = state["steps"][label]
     if damage.startswith("missing"):
-        ok("DeleteWire", {"lineage_id": target, "wire_id": wire_id})
+        ok('ApplyLineageChanges', {'lineage_id': target, 'operations': [{'op': 'delete', 'kind': 'wire', 'id': wire_id}]})
     else:
-        ok("UpdateWire", {"lineage_id": target, "wire_id": wire_id,
-                          "changes": {"target": other}})
+        ok('ApplyLineageChanges', {'lineage_id': target, 'operations': [{'op': 'update', 'kind': 'wire', 'id': wire_id, 'changes': {'target': other}}]})
     before = graph(target)
     calls.clear()
     error = WorkflowBindingConflict if moved else ValueError
@@ -176,13 +155,11 @@ def test_local_family_preserves_recursive_internal_source_and_redirects_external
     owned = {e["id"] for e in inner_block["elements"]}
     internal_event = next(c["id"] for c in view["program"]["components"]
                           if c["id"] in owned and c["kind"] == "event_source")
-    route = ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                             "source": internal_event, "target": second})["wire_id"]
+    route = create_graph_object(lineage, 'wire', {'kind': 'route', 'source': internal_event, 'target': second})
     install(bindings, lineage, second)
     state = bindings.store.get(lineage, second, NAME)
     outsider = resident(lineage, "Shared workflow observer")
-    ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                      "source": state["steps"]["event"], "target": outsider})
+    create_graph_object(lineage, 'wire', {'kind': 'route', 'source': state['steps']['event'], 'target': outsider})
     outer = ok("Familize", {"lineage_id": lineage,
                             "resident_ids": [inner["facade_resident_id"], second]})
     view = graph(lineage)
@@ -194,10 +171,8 @@ def test_local_family_preserves_recursive_internal_source_and_redirects_external
     third = resident(lineage, "Joining member")
     install(bindings, lineage, third)
     joined = bindings.store.get(lineage, third, NAME)
-    ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                      "source": joined["steps"]["event"], "target": outsider})
-    joined_route = ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                                    "source": internal_event, "target": third})["wire_id"]
+    create_graph_object(lineage, 'wire', {'kind': 'route', 'source': joined['steps']['event'], 'target': outsider})
+    joined_route = create_graph_object(lineage, 'wire', {'kind': 'route', 'source': internal_event, 'target': third})
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": outer["family_id"],
                         "add_member_ids": [third]})
     view = graph(lineage)
@@ -216,8 +191,7 @@ def test_unfamilize_retargets_internal_facade_reference_before_removal(lineage, 
     facade = family["facade_resident_id"]
     install(bindings, lineage, facade)
     facade_state = bindings.store.get(lineage, facade, NAME)
-    direct = ok("CreateWire", {"lineage_id": lineage, "kind": "route",
-                              "source": facade_state["steps"]["event"], "target": facade})["wire_id"]
+    direct = create_graph_object(lineage, 'wire', {'kind': 'route', 'source': facade_state['steps']['event'], 'target': facade})
     ok("Unfamilize", {"lineage_id": lineage, "family_id": family["family_id"],
                       "rewire_to_resident_id": member})
     view = graph(lineage)

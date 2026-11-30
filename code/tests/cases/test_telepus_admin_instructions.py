@@ -11,7 +11,7 @@ from management_portal import resources, web_isa
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.watchboards import telepus
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_telepus_binding_and_failure_notifications import contacts  # noqa: F401
+from tests.cases.telepus_binding_and_failure_notifications_test_support import contacts  # noqa: F401
 
 D = "article_111111111111"
 R = "resident_111111111111"

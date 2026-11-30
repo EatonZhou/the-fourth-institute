@@ -33,9 +33,9 @@ def put(connection: Any, lineage_id: str, value: dict) -> None:
     if existing and existing["deleted_at"]:
         raise ValueError("A deleted Lineage cannot be rewritten")
     from .directory_owner import directory_metadata
-    from management_common.json_columns import json_value
+    from management_common.location_records import located_record
     value = {**value, 'directory': directory_metadata(
-        json_value(existing['directory_json']) if existing and existing['directory_json'] else None,
+        located_record(existing['directory_json']) if existing and existing['directory_json'] else None,
         lineage_id, creating=existing is None,
     )}
     directory_changed = existing is None or str(existing['project_id'] or '') != str(value.get('project_id') or '')

@@ -4,6 +4,9 @@ Off, there is no permission system: every signed-in User and Resident may do
 everything; nothing else is asked and the PAR implementation is not loaded.
 A personal AMA stays its owner's by Society's own rule, not a permission.  Permission instructions still run,
 unchecked.  Turned back on, the instance is brought up to date first.
+
+
+:module: platform.core
 """
 import os
 import subprocess
@@ -16,11 +19,13 @@ import pytest
 from management_portal import permission_system
 from management_portal.hatg.contracts import InstructionContext, InstructionError
 from tests.cases.permission_test_support import enable
+from tests.cases.permission_test_support import installed_permission_store
 
 ROOT = Path(__file__).resolve().parents[2]
 LINEAGE = "lineage_222222222222"
 # The suite runs with the permission system off; cases of the saved switch read the real one.
 SAVED_MODE = permission_system.configured_mode
+
 
 
 @pytest.fixture
@@ -334,3 +339,4 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
         assert paths["decision_111111111111"][-2] == "AI员工"
         assert paths["notice_111111111111"][-2] == "@shared"
         assert paths["personal_space:bob"] == ["@portal", "@personal", "personal_space:bob"]
+

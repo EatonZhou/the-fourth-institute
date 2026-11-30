@@ -1,5 +1,11 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: resident.identity
+"""
 from __future__ import annotations
+from tests.cases.resident_lifecycle_operations_test_support import (
+    operations,
+)
 from tests.cases.agent_data_test_support import register_session
 from management_portal.society_service import resident_backend
 from management_portal.society_service.domain_ports import execution_port
@@ -29,10 +35,6 @@ from management_portal.society_service import (
     resident_session_backend_domain,
 )
 
-@pytest.fixture
-def operations(tmp_path, monkeypatch):
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
-    return ResidentLifecycleOperations(LineageDataStore())
 
 
 def test_lifecycle_pending_execution_preserves_step_and_does_not_report_failure(operations):
@@ -330,7 +332,7 @@ def test_acknowledgement_replay_accepts_already_pruned_receipt(monkeypatch):
 def test_release_does_not_require_a_live_workspace(tmp_path, monkeypatch, workspace_state):
     """释放只使用原会话绑定，目录删除或绑定解除不阻塞持久清理。"""
     from pathlib import Path
-    from tests.cases.test_lineage_catalogs import _record
+    from tests.cases.lineage_catalog_test_support import _record
     record = _record('resident_111111111111')
     path = Path(record['default_cwd'])
     path.mkdir(parents=True, exist_ok=True)

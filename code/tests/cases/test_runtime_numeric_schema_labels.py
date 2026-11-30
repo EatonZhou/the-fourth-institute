@@ -1,4 +1,7 @@
-"""Version numbers without parsing semantics must not reject consumable fields."""
+"""Version numbers without parsing semantics must not reject consumable fields.
+
+:module: operations.runtime
+"""
 from dataclasses import replace
 
 import pytest
@@ -7,7 +10,7 @@ from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.context_seed import context_seed
 from management_portal.society_service.resident_context.evidence import project_conversation_messages
 from management_portal.society_service.resident_conversation_records import conversation_event_notification
-from tests.cases.test_provider_context_seed import _invocation
+from tests.cases.provider_context_seed_test_support import _invocation
 
 
 @pytest.mark.parametrize("version", [0, 1, 999])

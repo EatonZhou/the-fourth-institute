@@ -3,11 +3,13 @@
 :module: isa.instructions
 :design: decision_898b8911a2ff
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from management_portal.hatg import routing
 from management_portal.permission_system.facts import collect_portal_facts
 from management_portal.society_service.resident_resource_projection import ResidentResourceProjectionWorker
 from tests.cases.isa_test_support import run
-from tests.cases.test_paper_research_deleted import ACTOR, owners, prepare
+from tests.cases.paper_research_deleted_test_support import ACTOR, owners, prepare
 
 
 def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, monkeypatch):
@@ -58,15 +60,14 @@ def test_revocation_does_not_replay_a_stored_uncommitted_failure():
     from dataclasses import replace
     from management_common.portal_database import portal_database
     from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.hatg.store import ExecutionStore
-    from tests.cases.test_hatg_isa_kernel import CONTEXT, FakeExecution, scheduler_call
+    from tests.cases.hatg_isa_kernel_test_support import CONTEXT, FakeExecution, scheduler_call
 
     service = FakeExecution()
     service.failures.append(ValueError("business fields rejected"))
     def no_projection(*_):
         raise AssertionError("uncommitted operation cannot recover a projection")
     binding = replace(service.binding(), recover_projections=no_projection)
-    store = ExecutionStore(portal_database(schema="uncommitted_retry"))
+    store = installed_instruction_store(portal_database(schema="uncommitted_retry"))
     admitted = InstructionKernel(binding, store=store, authorize=lambda *_: None)
     call = scheduler_call(idempotency_key="failed-before-commit")
     first = admitted.execute(call, CONTEXT)

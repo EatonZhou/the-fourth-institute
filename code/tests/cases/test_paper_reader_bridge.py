@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 import json
 import subprocess
 import threading
@@ -6,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from management_portal import paper_reader_annotations as module
-from tests.cases.test_paper_reader_annotations import batch, selector
+from tests.cases.paper_reader_annotations_test_support import batch, selector
 
 
 def test_transport_real_pg_bridge():

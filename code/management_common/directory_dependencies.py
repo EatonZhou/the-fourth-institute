@@ -1,6 +1,6 @@
 """Rebuildable directory dependency index; owner rows remain authoritative.
 
-Only the offline migration creates this schema and certifies completeness.
+Explicit startup installs structures; only full-owner bootstrap certifies completeness.
 Mutation hooks replace one object's derived entries in the owner's transaction.
 Triggers invalidate unrefreshed writes, including legacy SQL callers. Deletion
 never repairs or scans owner tables to compensate for missing migration.
@@ -51,6 +51,16 @@ def path_keys(path):
 
 def initialize(connection):
     s = schema()
+    connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
+                       (s + ':dependency-install',))
+    tables = ('directory_dependency_state', 'directory_dependencies',
+              'directory_dependency_dirty', 'identity_retirements')
+    present = [connection.execute('SELECT to_regclass(%s)', (s + '.' + table,)).fetchone()[0]
+               is not None for table in tables]
+    if any(present):
+        if not all(present):
+            raise DirectoryDependenciesMissing('Partial directory dependency storage requires offline repair')
+        return
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS {s}')
     statements = (
         f'''CREATE TABLE IF NOT EXISTS {s}.directory_dependency_state (
@@ -86,7 +96,7 @@ def require_ready(connection):
 
 def _installed_queue(connection):
     from .directory_cleanup_store import DirectoryCleanupStore
-    queue = DirectoryCleanupStore(create=False)
+    queue = DirectoryCleanupStore()
     if any(connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None
            for table in (queue.table, queue.reservations)):
         raise DirectoryDependenciesMissing('Directory claim storage requires installation')

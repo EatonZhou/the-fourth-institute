@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 from management_portal.society_service import resident_execution_work
 
@@ -26,7 +29,7 @@ from management_portal.society_service import (
     resident_protocol,
     resident_record_domain,
 )
-from tests.cases.test_codex_user_input import native_client
+from tests.cases.codex_user_input_test_support import native_client
 from tests.cases.resident_execution_test_support import resident_record
 
 
@@ -357,7 +360,7 @@ def test_runtime_catalog_uses_authorized_society_service_route(resident_record, 
     """运行模型目录按调用者有权访问的 Resident 路由读取，无权时返回 403"""
     from management_portal import serve_management_portal as portal
     from management_portal import web_clients
-    from tests.cases.test_portal_security_repair_wave6 import _ResponseHarness
+    from tests.cases.portal_json_body_capacity_test_support import _ResponseHarness
 
     resident_id = resident_record["resident_id"]
     assert resident_domain.get_resident_runtime_route(resident_id, "CASE-A") == {"backend": "codex", "account_id": "codex_zero"}

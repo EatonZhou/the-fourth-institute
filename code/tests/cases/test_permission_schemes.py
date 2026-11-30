@@ -4,6 +4,9 @@ A permission scheme is its rules plus the instance saved with it.  While
 the permission system is off everyone signed in may read and change
 schemes and their entries; activating a scheme only records the choice, and
 turning the permission system on brings that scheme's instance up to date.
+
+
+:module: platform.core
 """
 import copy
 
@@ -17,9 +20,11 @@ from management_portal.permission_system.facts import Fact, user_fact
 from management_portal.permission_system.par import PARPermissions
 from management_portal.permission_system.scheme.repository import builtin_documents
 from tests.cases.permission_test_support import ACTIVE_COPY, Permissions, enable
+from tests.cases.permission_test_support import installed_permission_store
 
 PROJECT = "Team"
 LINEAGE = "lineage_aaaaaaaaaaaa"
+
 
 
 @pytest.mark.parametrize("tag", [None, "archive.permission-scheme.v9"])
@@ -830,3 +835,4 @@ def test_a_split_or_joined_instruction_names_its_elements_in_the_error(caplog):
     with pytest.raises(RuntimeError, match="判定槽重名"):
         InstructionDeclaration(name="Twice", category="permission", owner="resource", description="",
                                decides=(Fixed("fixed"), On("fixed")))
+

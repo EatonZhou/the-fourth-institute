@@ -5,8 +5,8 @@
 import pytest
 
 from tests.cases.isa_test_support import ok, run
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, lineage, graph, resident
-from tests.cases.test_family_familize import charters
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, lineage, graph, resident
+from tests.cases.family_familize_test_support import charters
 
 
 def scoped(lineage_id):
@@ -115,20 +115,6 @@ def test_lineage_family_cannot_be_nested(lineage, charters):
     invalid = run('Familize', {'lineage_id': lineage, 'resident_ids': [made['facade_resident_id']]})
     assert invalid.error['code'] == 'instruction.invalid_arguments'
     assert len(graph(lineage)['nodes']) == 3
-
-
-def test_old_scope_schema_does_not_gate_unrelated_startup():
-    """局部字段缺失不阻止初始化，也不自动升级或改标签"""
-    import pytest
-    from management_common.portal_database import portal_database
-    from management_portal.society_service.state_store import create_lineage_data_schema, LineageDataStore, lineage_data_schema_matches
-    database = portal_database(schema='lineage_scope_v47')
-    with database.transaction() as connection:
-        create_lineage_data_schema(connection)
-        connection.execute('ALTER TABLE families DROP COLUMN lineage_scope')
-        connection.execute("UPDATE lineage_meta SET value='tfi.lineage-data.v46' WHERE key='schema'")
-        LineageDataStore._initialize(connection)
-        assert connection.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()["value"] == "tfi.lineage-data.v46"
 
 
 def test_create_lineage_uses_a_separate_family_operation(lineage):

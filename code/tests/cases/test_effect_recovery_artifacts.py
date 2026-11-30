@@ -4,23 +4,24 @@
 :importance: P2
 :design: decision_4637ca4a69e2, decision_898b8911a2ff
 """
+from tests.cases.effect_recovery_artifacts_test_support import (
+    activation,
+)
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from dataclasses import replace
 import hashlib
 
 import pytest
 
-from management_common.principal import OperationIdentity
 from management_portal.hatg import routing
 from management_portal.portal_access_control import get_portal_access_store
 from management_portal.society_service import lineage_effect_script_journal as journal
 from management_portal.society_service import lineage_program_effect_execution as execution
-from management_portal.society_service import lineage_primitives
 from management_portal.society_service.effect_artifacts import ArtifactStore
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_effect_script import _Host, _Outcome, _lineage, _plan
-from tests.cases.test_lineage_generic_primitives import primitive_store
+from tests.cases.effect_script_test_support import _Host, _Outcome, _lineage, _plan
+from tests.cases.lineage_primitives_test_support import primitive_store
 
 
 @pytest.fixture(autouse=True)
@@ -30,10 +31,6 @@ def artifacts(monkeypatch, tmp_path):
     get_portal_access_store().upsert_user("CASE-A", actor="portal", status="active")
 
 
-def activation(actor="CASE-A"):
-    return lineage_primitives.EffectInvocation(id="invocation_recovery", activation=lineage_primitives.LineageEvent(
-        id="event_recovery", type="manual.triggered", payload={},
-        identity=OperationIdentity.for_actor(actor).to_dict()))
 
 
 def test_large_call_restarts_without_repeating_and_preserves_business_summary(monkeypatch):
@@ -459,7 +456,7 @@ def test_removing_effect_node_settles_only_confirmed_activation(primitive_store,
     :design-point:
     """
     from management_portal.society_service import lineage_lifecycle, lineage_program_edits
-    from tests.cases.test_lineage_generic_primitives import _worker, WORK_A, ACTOR
+    from tests.cases.lineage_primitives_test_support import _worker, WORK_A, ACTOR
     effect_id = "effect_aaaaaaaaaaaa"
     created = lineage_lifecycle.create_lineage({"title": "Effect deletion receipt",
         "nodes": [_worker(WORK_A)], "edges": [], "program": {"components": [{"id": effect_id, "kind": "effect",

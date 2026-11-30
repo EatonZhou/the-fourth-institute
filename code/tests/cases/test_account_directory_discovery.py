@@ -1,4 +1,7 @@
-"""Account discovery is metadata-only; reuse must not turn into new creation."""
+"""Account discovery is metadata-only; reuse must not turn into new creation.
+
+:module: platform.core
+"""
 from pathlib import Path
 from types import SimpleNamespace
 import json
@@ -95,7 +98,7 @@ def test_unreadable_scan_warns_but_does_not_claim_usable_candidate(tmp_path, mon
         if Path(path) == target:
             raise PermissionError("synthetic")
         return original(path)
-    monkeypatch.setattr(discovery.os, "scandir", denied)
+    monkeypatch.setattr(discovery, "os", SimpleNamespace(**{**vars(discovery.os), "scandir": denied}))
     result = scan(tmp_path)
     assert result["candidates"] == []
     assert result["warnings"] == [f"无法检查目录：{target}（PermissionError）"]
@@ -269,7 +272,9 @@ def test_reuse_boolean_schema_and_kind_validation():
 
 
 def test_unknown_provider_does_not_scan(monkeypatch):
-    monkeypatch.setattr(discovery.os, "scandir", lambda _: pytest.fail("Unsupported Provider scanned"))
+    monkeypatch.setattr(discovery, "os", SimpleNamespace(**{
+        **vars(discovery.os), "scandir": lambda _: pytest.fail("Unsupported Provider scanned"),
+    }))
     with pytest.raises(InstructionError):
         scan(Path("/"), provider="provider_api")
 
@@ -287,17 +292,3 @@ def test_windows_drive_roots_are_bounded_and_ignore_unavailable_drives(monkeypat
     monkeypatch.setattr(discovery, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(discovery, "Path", Drive)
     assert discovery._browse_roots() == [{"name": "C:\\", "path": "C:\\"}]
-
-
-def test_scanner_cli_uses_offline_engine_and_explicit_exclusions(monkeypatch, capsys):
-    from scripts import discover_provider_account_directories as command
-    calls = []
-    monkeypatch.setattr(command.sys, "argv", ["discover", "--provider", "codex", "--excluded", "/excluded/one", "--excluded", "/excluded/two"])
-    expected = {"candidates": [], "truncated": False, "warnings": []}
-    def invoke(provider, **kwargs):
-        calls.append((provider, kwargs))
-        return expected
-    monkeypatch.setattr(command, "discover", invoke)
-    assert command.main() == 0
-    assert calls == [("codex", {"excluded": ["/excluded/one", "/excluded/two"]})]
-    assert json.loads(capsys.readouterr().out) == expected

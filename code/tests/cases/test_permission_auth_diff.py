@@ -17,10 +17,12 @@ from management_portal.permission_system import authdiff
 from management_portal.permission_system.facts import Fact, user_fact
 from management_portal.permission_system.par import PARPermissions
 from management_portal.permission_system.scheme.repository import builtin_documents
+from tests.cases.permission_test_support import installed_permission_store
 
 TEAM, OTHER = "Team", "Other"
 LINEAGE, OTHER_LINEAGE = "lineage_aaaaaaaaaaaa", "lineage_bbbbbbbbbbbb"
 WORKBENCHES = [f"workbench_00000000000{index}" for index in range(1, 6)]
+
 
 
 def facts():
@@ -422,3 +424,4 @@ def test_the_report_stops_at_its_time_budget(off):
                                     permission_system.facts.flatten(facts()))
     assert authdiff.compare(before, after, limit=50)["complete"] is True
     assert authdiff.compare(before, after, limit=50, budget=0)["complete"] is False
+

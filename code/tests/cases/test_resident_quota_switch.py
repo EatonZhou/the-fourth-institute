@@ -16,9 +16,9 @@ from management_portal.society_service import (
     resident_conversation_stream as conversation,
 )
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_cross_owner_storage_integration import ACTOR, owners  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import team  # noqa: F401
-from tests.cases.test_family_quota import _account
+from tests.cases.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.cases.team_workflow_test_support import team  # noqa: F401
+from tests.cases.family_quota_test_support import _account
 
 
 @pytest.fixture

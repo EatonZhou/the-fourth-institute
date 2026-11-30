@@ -24,24 +24,29 @@ class WorkflowBindingConflict(RuntimeError):
     pass
 
 
+def create_schema(connection):
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS workflow_bindings ("
+        "lineage_id TEXT NOT NULL, resident_id TEXT NOT NULL, name TEXT NOT NULL, "
+        "event_source_id TEXT NOT NULL, effect_id TEXT NOT NULL, "
+        "target_wire_id TEXT NOT NULL, event_wire_id TEXT NOT NULL, "
+        "version BIGINT NOT NULL, "
+        # SHA-256 of the prompt the workflow last wrote into its Effect.
+        "prompt_sha256 TEXT, "
+        "PRIMARY KEY(lineage_id, resident_id, name))"
+    )
+    # Deletion and moves address a Resident independently of its old Lineage.
+    connection.execute('CREATE INDEX IF NOT EXISTS workflow_bindings_resident_idx '
+                       'ON workflow_bindings(resident_id)')
+
+
 class WorkflowBindingStore:
     def __init__(self):
         self.database = portal_database(schema="workbenches")
-        with self.database.transaction() as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS workflow_bindings ("
-                "lineage_id TEXT NOT NULL, resident_id TEXT NOT NULL, name TEXT NOT NULL, "
-                "event_source_id TEXT NOT NULL, effect_id TEXT NOT NULL, "
-                "target_wire_id TEXT NOT NULL, event_wire_id TEXT NOT NULL, "
-                "version BIGINT NOT NULL, "
-                # SHA-256 of the prompt the workflow last wrote into its Effect (see WorkflowBindings.install).
-                "prompt_sha256 TEXT, "
-                "PRIMARY KEY(lineage_id, resident_id, name))"
-            )
-            # Deletion and moves address a Resident independently of its old
-            # Lineage. Apply the same additive index to new and existing stores.
-            connection.execute('CREATE INDEX IF NOT EXISTS workflow_bindings_resident_idx '
-                               'ON workflow_bindings(resident_id)')
+
+    def install(self):
+        with self.database.install_schema() as connection:
+            create_schema(connection)
 
     def lineage_lock(self, lineage_id: str):
         digest = hashlib.sha256(("workflow-lineage:" + lineage_id).encode()).digest()

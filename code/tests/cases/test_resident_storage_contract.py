@@ -16,7 +16,7 @@ def _identity(rid, **fields):
             "directory": record['directory'], **fields}
 
 from management_portal.society_service import resident_storage as contract
-from management_portal.society_service.state_store import LineageDataStore, lineage_data_schema_matches
+from management_portal.society_service.state_store import LineageDataStore
 
 
 def test_schema_has_explicit_owners_and_no_document_catch_all():
@@ -25,7 +25,6 @@ def test_schema_has_explicit_owners_and_no_document_catch_all():
     :design-point:"""
     store = LineageDataStore()
     with store.database.read() as connection:
-        assert lineage_data_schema_matches(connection)
         columns = {(row['table_name'], row['column_name']) for row in connection.execute(
             'SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=current_schema()'
         ).fetchall()}

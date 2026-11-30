@@ -9,8 +9,8 @@ import threading
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from management_common.clock import utc_now_iso_millis as utc_now
 from management_common.json_columns import json_text
+from management_common.clock import utc_now_iso_millis as utc_now
 from management_common.portal_database import portal_database
 
 
@@ -101,14 +101,12 @@ class AgentDataStore:
         from .agent_data_forks import AgentForks
         from .agent_data_segments import SegmentRecords
         from .agent_data_sessions import ProviderSessions
-        from .agent_data_tables import initialize_agent_data
         from .agent_data_trace_edits import TraceEdits
         from .agent_data_traces import AgentTraces
         from .agent_data_transcripts import SessionTranscripts
 
         self.database = portal_database(schema="agent")
         self.database_identity = self.database.identity
-        self.database.write(initialize_agent_data)
         self.segments = SegmentRecords(self.database)
         self.traces = AgentTraces(self.database)
         self.trace_edits = TraceEdits(self.database)

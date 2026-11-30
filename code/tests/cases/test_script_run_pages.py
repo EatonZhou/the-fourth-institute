@@ -16,7 +16,7 @@ from management_portal import scheduled_triggered_monitor as monitor
 from management_portal import http_script_runs as artifacts
 from management_portal.http_errors import exception_http_error
 from management_portal.hatg.contracts import InstructionError
-from tests.cases.test_scheduled_triggered_monitor import Reads, LINEAGE, NOW, RESIDENT
+from tests.cases.scheduled_triggered_monitor_test_support import Reads, LINEAGE, NOW, RESIDENT
 
 
 def test_scheduled_script_effects_use_dsl_and_their_own_history():

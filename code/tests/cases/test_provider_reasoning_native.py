@@ -1,4 +1,7 @@
-"""Native reasoning survives capture while display remains a readable projection."""
+"""Native reasoning survives capture while display remains a readable projection.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
@@ -9,7 +12,7 @@ from management_portal.execution.provider_event_projection import project_provid
 from management_portal.execution.provider_reasoning import provider_reasoning
 from management_portal.execution.runtime_details import EventContext, RuntimeDetails
 from management_portal.execution.session_history_import import validate_codex_preservation
-from tests.cases.test_agent_data_projection import _runtime_session, _turn_request
+from tests.cases.agent_data_projection_test_support import _runtime_session, _turn_request
 
 
 def _native_item():

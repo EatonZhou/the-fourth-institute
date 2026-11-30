@@ -43,7 +43,7 @@ class AvatarDatabaseTests(unittest.TestCase):
 
     def track_database(self):
         db = database()
-        db.ensure()
+        db.install()
         self.databases.append(db)
 
     def tearDown(self):

@@ -4,29 +4,27 @@
 :design: decision_8838269736d3
 """
 
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace  # noqa: F401 - fixture dependencies
+
+from tests.cases.workspace_unregistration_test_support import (
+    call,
+    workspace,
+)
 import pytest
 
 from management_common.instance_locations import current_instance
 from management_portal.resources.workspace_store import get_workspace_store, now
 from management_portal.society_service import resident_workspace_domain
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace, WID
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.workspace_rename_test_support import WID
+from tests.cases.resident_creation_test_support import (
     future_creation_store, resident_domain, _new_session_payload,
 )
 from tests.cases.permission_test_support import enable, Fact
 
 
-@pytest.fixture
-def workspace(resource_workspace):
-    resource_workspace.root = resource_workspace.root / 'registered'
-    resource_workspace.root.mkdir()
-    resource_workspace.store.ensure(WID, str(resource_workspace.root), move=True)
-    return resource_workspace
 
 
-def call(workspace, wid=WID, actor='alice'):
-    return workspace.call('UnregisterResource', {'resource_id': wid}, actor=actor)
 
 
 def conflict(result, reason):

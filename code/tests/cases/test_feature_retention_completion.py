@@ -17,7 +17,7 @@ from management_common.database_time import instant
 from management_common.directory_retention import RetentionStore
 from management_common.resource_lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
 from management_portal import business_tasks, paper_collection_jobs as jobs, paper_state_store
-from tests.cases.test_retention_consumers import artifact
+from tests.cases.retention_consumers_test_support import artifact
 
 
 def test_deep_read_real_thread_holds_test_lease_and_tracks_files(tmp_path, monkeypatch):

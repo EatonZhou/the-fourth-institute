@@ -1,4 +1,7 @@
-"""Imported teams accept fresh events without replaying source work."""
+"""Imported teams accept fresh events without replaying source work.
+
+:module: lineage.service
+"""
 import json
 from pathlib import Path
 import subprocess
@@ -13,7 +16,7 @@ from management_portal.distribution.initialization import initialize
 from management_portal.distribution.initialization import restore_lineage_events
 from management_portal.distribution.features import SYSTEM
 from tests.cases.instance_test_support import write_instance
-from tests.cases.test_distribution_application_flows import distribution_target_dsn
+from tests.cases.distribution_application_flows_test_support import distribution_target_dsn
 
 
 @pytest.mark.parametrize('entrypoint', ['installer', 'child'])
@@ -77,9 +80,10 @@ def test_imported_ordinary_team_accepts_new_events_and_preserves_local_choices(t
 
 
 @pytest.mark.parametrize('started,old_ledger', [(False, False), (True, False), (True, True), (True, 'partial')])
-def test_public_example_seed_repair_is_once_only_and_does_not_replay(distribution_target_dsn, monkeypatch, started, old_ledger):
+def test_public_example_seed_repair_is_once_only_and_does_not_replay(distribution_target_dsn, monkeypatch, started, old_ledger, tmp_path):
     from management_portal.distribution.history import verify_frozen
-    seed = Path(__file__).resolve().parents[3] / 'instance/example_instance/seed'
+    from tests.cases.fixtures.distribution_contract import seed as contract_seed
+    seed = contract_seed(tmp_path / 'contract')
     manifest = json.loads((seed / 'manifest.json').read_text())['engineering']
     from tests.cases.postgres_test_database import _binary, _postgres_environment
     imported = subprocess.run([str(_binary('psql')), distribution_target_dsn, '-X', '-v', 'ON_ERROR_STOP=1',

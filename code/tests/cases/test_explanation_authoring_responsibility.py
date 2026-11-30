@@ -20,10 +20,10 @@ from management_portal.home_report_explanations import ExplanationReports, field
 from management_portal.home_report_store import ReportStore
 from management_portal.society_service import resident_protocol, resident_intake_domain
 from tests.cases.permission_test_support import enable
-from tests.cases.test_workspace_resource_rename import workspace  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
-from tests.cases.test_family_familize import charters  # noqa: F401
-from tests.cases.test_personal_assistant import personal  # noqa: F401
+from tests.cases.workspace_rename_test_support import workspace  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
+from tests.cases.family_familize_test_support import charters  # noqa: F401
+from tests.cases.personal_assistant_test_support import personal  # noqa: F401
 
 REAL_DELIVER_INPUT = resident_protocol.deliver_resident_input
 REAL_INTAKE = resident_intake_domain.deliver_resident_message_content
@@ -238,7 +238,7 @@ def test_high_still_requires_formal_independent_review_roles(authoring_case):
 
 def test_registered_report_rechecks_dependency_acl_before_delivery(authoring_case):
     from management_portal.permission_system.facts import Fact
-    from tests.cases.test_workspace_resource_rename import WID
+    from tests.cases.workspace_rename_test_support import WID
     e = authoring_case
     data = b'<p>Synthetic dependency</p>'
     (e.workspace.root / 'page.html').write_bytes(data)

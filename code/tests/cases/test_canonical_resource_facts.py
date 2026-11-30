@@ -2,35 +2,26 @@
 
 :module: spec.design-governance
 """
+from tests.cases.canonical_resource_facts_test_support import (
+    canonical,
+    payload,
+)
 from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 import copy
-from types import SimpleNamespace
 
 import pytest
 
-from management_portal.society_service import business_fact_views as facts, resource_client, state_store
+from management_portal.society_service import business_fact_views as facts
 from management_portal.society_service.lineage_catalog import LineageCatalog
 from management_portal.society_service.resident_catalog import ResidentCatalog
-from tests.cases.test_domain_tombstone_and_restore import projection, R, L, T1, T2, descriptor
-from tests.cases.test_lineage_catalogs import _record, _lineage_definition
+from tests.cases.domain_tombstone_and_restore_test_support import projection, R, L, T1, T2, descriptor
+from tests.cases.lineage_catalog_test_support import _record, _lineage_definition
 
 
-@pytest.fixture
-def canonical(tmp_path, monkeypatch):
-    state = state_store.LineageDataStore()
-    monkeypatch.setattr(state_store, 'get_lineage_data_store', lambda: state)
-    lineages = LineageCatalog(state)
-    residents = ResidentCatalog(tmp_path, state)
-    lineages.upsert(_lineage_definition(lineage_id=L, title='Lineage', updated_at=T1))
-    residents.upsert({**_record(R, lineage_id=L), 'updated_at': T1, 'title': 'Resident'})
-    return SimpleNamespace(state=state, lineages=lineages, residents=residents)
 
 
-def payload(canonical, kind):
-    return (resource_client._resident_resource_projection(canonical.residents.get(R)) if kind == 'resident'
-            else resource_client._lineage_resource_projection(canonical.lineages.get(L)))
 
 
 @pytest.mark.parametrize('kind', ['resident', 'lineage'])
@@ -293,7 +284,7 @@ def test_real_socket_domain_projection_and_canonical_reads(canonical, projection
     from management_portal.resources.server import ResourceServiceServer
     from management_portal.resources.config import resource_rpc_signing_key_file
     from management_portal.resources.rpc_auth import load_rpc_signing_key
-    from tests.cases.test_resource_service_process import FakePublisher
+    from tests.cases.resource_service_process_test_support import FakePublisher
     configure_runtime(component='resource' if str('0') == '1' else '')
     path = tmp_path / 'canonical.sock'
     load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=path))

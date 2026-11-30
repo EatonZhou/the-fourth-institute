@@ -126,12 +126,17 @@ class Store:
 
     def __init__(self):
         self.database = portal_database(schema="workbenches")
-        with self.connect() as connection:
+
+    def install(self):
+        """Install the Workbench declarations before serving Resource requests."""
+        from management_portal.workflow_bindings_store import create_schema as install_bindings
+        with self.database.install_schema() as connection:
             connection.executescript(tables.DDL)
             connection.executescript(generation_storage.DDL)
+            install_bindings(connection)
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS preferences (
-                    actor TEXT NOT NULL, app_id TEXT NOT NULL, data TEXT NOT NULL,
+                    actor TEXT NOT NULL, app_id TEXT NOT NULL, data JSONB NOT NULL,
                     PRIMARY KEY(actor, app_id)
                 );
                 CREATE TABLE IF NOT EXISTS native_entrypoints (
@@ -139,7 +144,7 @@ class Store:
                 );
                 CREATE TABLE IF NOT EXISTS role_requests (
                     workbench_id TEXT NOT NULL, lineage_id TEXT NOT NULL,
-                    slot_id TEXT NOT NULL, actor TEXT NOT NULL, data TEXT NOT NULL,
+                    slot_id TEXT NOT NULL, actor TEXT NOT NULL, data JSONB NOT NULL,
                     PRIMARY KEY(workbench_id, lineage_id, slot_id)
                 );
             """)
@@ -164,7 +169,7 @@ class Store:
                 "WHERE workbench_id=%s AND lineage_id=%s AND slot_id=%s",
                 (workbench_id, lineage_id, slot_id),
             ).fetchone()
-        return {"actor": row["actor"], **json.loads(row["data"])} if row else {}
+        return {"actor": row["actor"], **row["data"]} if row else {}
 
     def forget_role_request(self, workbench_id: str, lineage_id: str, slot_id: str) -> None:
         """Forget a role creation whose Resident was deleted, so the role can be created again."""
@@ -483,7 +488,7 @@ class Store:
             if panel:
                 connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (f'projection-state:{actor}:{app_id}',))
                 stored = connection.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', (actor, app_id)).fetchone()
-                container = json.loads(stored[0]) if stored else {}
+                container = stored[0] if stored else {}
                 if value is None:
                     return container.get('panels', {}).get(panel, {})
                 if not isinstance(value, dict):
@@ -499,7 +504,7 @@ class Store:
                 connection.execute('INSERT INTO preferences VALUES (%s, %s, %s) ON CONFLICT(actor,app_id) DO UPDATE SET data=excluded.data', (actor, app_id, encoded))
                 return panel_value if panel else value
             row = connection.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', (actor, app_id)).fetchone()
-            return json.loads(row[0]) if row else {}
+        return row[0] if row else {}
 
     def latest_generation(self, app_id: str, actor: str) -> dict | None:
         self.get(app_id, actor)

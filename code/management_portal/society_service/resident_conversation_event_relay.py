@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from management_common.postgres_notifications import run_subscription, schema_payloads
 from management_common.clock import utc_now_iso
 
@@ -110,7 +110,7 @@ class ResidentConversationEventRelay:
             live_activity_event(
                 str(row["resident_id"]),
                 int(row["cursor"] or 0),
-                json_value(row["activity_json"] or "[]"),
+                located_record(row["activity_json"] or []),
             )
             for row in rows
         ]
@@ -175,7 +175,7 @@ class ResidentConversationEventRelay:
             "resident_id": str(row["resident_id"]),
             "cursor": int(row["cursor"]),
             "occurred_at": iso_time(row["occurred_at"]),
-            "payload": json_value(row["payload_json"]),
+            "payload": located_record(row["payload_json"]),
         }
 
     def _publish(self, event: dict[str, Any]) -> None:

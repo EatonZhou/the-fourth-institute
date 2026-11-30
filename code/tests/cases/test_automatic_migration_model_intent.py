@@ -4,9 +4,9 @@
 """
 from management_portal.society_service import resident_record_domain as records
 from management_portal.society_service import resident_work_recovery as recovery
-from tests.cases.test_resident_mailbox_requeue import _record
-from tests.cases.test_resident_quota_recovery_switch import exhausted, team, owners  # noqa: F401
-from tests.cases.test_account_migration_settings import LUNA, SOL, catalog
+from tests.cases.resident_mailbox_requeue_test_support import _record
+from tests.cases.resident_quota_recovery_switch_test_support import exhausted, team, owners  # noqa: F401
+from tests.cases.account_migration_settings_test_support import LUNA, SOL, catalog
 
 
 def configure(rid, accounts):

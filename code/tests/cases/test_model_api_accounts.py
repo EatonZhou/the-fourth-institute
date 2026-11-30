@@ -1,11 +1,14 @@
-"""API registration makes every compatible harness selectable without inference calls."""
+"""API registration makes every compatible harness selectable without inference calls.
+
+:module: platform.core
+"""
 import pytest
 
 pytestmark = pytest.mark.empty_execution_registrations
 
 from management_portal.execution import account_registrations as accounts, isa
 from management_portal.execution.accounts import default_execution_accounts
-from tests.cases.test_model_api_registry_postgres import _call
+from tests.cases.model_api_registry_postgres_test_support import _call
 
 
 @pytest.fixture(autouse=True)

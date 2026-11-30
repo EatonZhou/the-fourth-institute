@@ -26,7 +26,8 @@ def inventory(root):
 
 
 def prepare(repo, *, target_platforms=None, include_examples=True):
-    seed = repo / 'instance/example_instance/seed'
+    from management_common.instance_seed import prepare as prepare_seed
+    seed = prepare_seed(repo)
     specification = json.loads((seed / 'manifest.json').read_text(encoding='utf-8'))
     if specification['schema'] != 'tfi.instance-seed.v1':
         raise ValueError('Unsupported instance seed')

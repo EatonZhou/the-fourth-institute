@@ -3,12 +3,10 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from typing import Any
 
-from management_common import directory_dependencies
 from management_common.portal_database import portal_database
 from . import trigger_path_storage, family_storage, resident_storage, program_work_storage, domain_work_storage, relation_work_storage, resident_execution_storage
 from . import resident_delivery_storage, resident_prepared_input_storage
@@ -21,10 +19,7 @@ from . import (
     lineage_data_runtime,
 )
 from management_portal import application_targets
-from .runtime_read_models import (
-    POSTGRES_TRIGGERS,
-    create_runtime_read_models,
-)
+from .runtime_read_models import create_runtime_read_models
 
 
 LINEAGE_DATA_SCHEMA = "tfi.lineage-data.v66"
@@ -64,7 +59,7 @@ LINEAGE_DATA_COLUMNS = {
         "references_json", "error_json", "recovery_key",
     ),
     "instruction_retry_guards": ("request_digest", "expired_at"),
-    "effect_recovery_cleanup": ("lineage_id", "activation_key", "instructions_json", "created_at"),
+    "effect_recovery_cleanup": ("lineage_id", "activation_key", "instructions_json", "instructions_identity", "created_at"),
     "resident_workspace_transfers": ("resident_id", "operation_id", "source_lineage_id", "target_lineage_id", "instruction_id"),
     "lineage_meta": ("key", "value"),
     **program_work_storage.COLUMNS,
@@ -122,97 +117,9 @@ POSTGRES_LINEAGE_DATA_COLUMNS = {
         "resident_id", "message_id", "actor", "descriptor",
     ),
     "facade_members": ("facade_id", "member_id"),
-    "resident_prepared_inputs": ("message_id", "resident_id", "issuer", "intent_json", "approval_json", "status",
+    "resident_prepared_inputs": ("message_id", "resident_id", "issuer", "intent_json", "intent_identity", "approval_json", "status",
                                  "created_at", "settled_at"),
 }
-
-LINEAGE_DATA_INDEXES = frozenset({
-    "trigger_paths_lineage_idx", "trigger_paths_active_idx", "trigger_path_steps_path_idx",
-    "trigger_path_steps_input_idx", "trigger_path_execution_links_execution_idx",
-    "trigger_path_steps_effect_latest_idx", "trigger_path_steps_effect_activation_idx",
-    "trigger_path_steps_unblocked_idx", "trigger_path_step_edges_target_idx", "trigger_paths_finished_idx",
-    "trigger_paths_cancelled_idx", "trigger_paths_payload_idx",
-    "instruction_executions_request_idx",
-    "instruction_executions_scope_idx",
-    "instruction_executions_expiry_idx",
-    "effect_recovery_cleanup_created_idx",
-    "lineage_nodes_lineage_idx",
-    "lineage_edges_lineage_idx",
-    "lineage_edges_source_idx",
-    "lineage_edges_target_idx",
-    "residents_owned_workspace_idx",
-    "resident_workspace_id_idx",
-    "resident_mailbox_place_idx",
-    "conversation_input_states_state_idx",
-    "conversation_events_type_idx",
-    "resident_resource_projection_outbox_available_idx",
-    "conversation_event_delivery_event_idx",
-})
-
-
-def _postgres_lineage_data_schema_matches(connection: Any) -> bool:
-    tables = {
-        str(row["table_name"])
-        for row in connection.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
-        ).fetchall()
-    }
-    if tables != set(POSTGRES_LINEAGE_DATA_COLUMNS):
-        return False
-    rows = connection.execute(
-        "SELECT table_name,column_name FROM information_schema.columns "
-        "WHERE table_schema=current_schema() ORDER BY table_name,ordinal_position"
-    ).fetchall()
-    actual_columns: dict[str, list[str]] = defaultdict(list)
-    for row in rows:
-        actual_columns[str(row["table_name"])].append(str(row["column_name"]))
-    # All storage statements name columns. An offline ADD COLUMN appends its
-    # physical position; that order is not a second schema contract.
-    if any(
-        set(actual_columns.get(table, ())) != set(expected)
-        for table, expected in POSTGRES_LINEAGE_DATA_COLUMNS.items()
-    ):
-        return False
-    indexes = {
-        str(row["indexname"])
-        for row in connection.execute(
-            "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()"
-        ).fetchall()
-    }
-    if not (LINEAGE_DATA_INDEXES | user_pending_question_storage.INDEXES | blackboard_storage.INDEXES).issubset(indexes):
-        return False
-    # The independent directory upgrade installs these writer fences on
-    # LineageData tables. Both installations share the same LineageData layout.
-    directory_schema = directory_dependencies.schema().strip('"')
-    triggers = set()
-    for row in connection.execute(
-        "SELECT rel.relname AS table_name, trg.tgname AS trigger_name, "
-        "proc.proname AS function_name, owner.nspname AS function_schema "
-        "FROM pg_catalog.pg_trigger AS trg "
-        "JOIN pg_catalog.pg_class AS rel ON rel.oid=trg.tgrelid "
-        "JOIN pg_catalog.pg_namespace AS ns ON ns.oid=rel.relnamespace "
-        "JOIN pg_catalog.pg_proc AS proc ON proc.oid=trg.tgfoid "
-        "JOIN pg_catalog.pg_namespace AS owner ON owner.oid=proc.pronamespace "
-        "WHERE ns.nspname=current_schema() AND NOT trg.tgisinternal"
-    ).fetchall():
-        table = row["table_name"]
-        if (row["trigger_name"] == "directory_writer_fence"
-                and table in {"lineages", "lineage_nodes", "residents"}
-                and row["function_schema"] == directory_schema
-                and row["function_name"] == f"fence_{table}"):
-            continue
-        if (row["trigger_name"] in {workspace_dependencies._BINDING_FENCE, workspace_dependencies._MOVE_FENCE}
-                and table in workspace_dependencies._BINDING_TABLES
-                and row["function_name"] == row["trigger_name"]):
-            continue
-        triggers.add(row["trigger_name"])
-    return triggers == POSTGRES_TRIGGERS
-
-
-def lineage_data_schema_matches(connection: Any) -> bool:
-    return _postgres_lineage_data_schema_matches(connection)
-
 
 def create_lineage_data_schema(connection: Any) -> None:
     lineage_metadata_storage.create_schema(connection)
@@ -364,7 +271,7 @@ def create_effect_cleanup_schema(connection: Any) -> None:
     """Recovery acknowledgements outlive the graph that scheduled them."""
     connection.execute("CREATE TABLE IF NOT EXISTS effect_recovery_cleanup ("
                        "lineage_id TEXT NOT NULL, activation_key TEXT NOT NULL, "
-                       "instructions_json JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL, "
+                       "instructions_json JSONB NOT NULL, instructions_identity TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL, "
                        "PRIMARY KEY(lineage_id,activation_key))")
     connection.execute("CREATE INDEX IF NOT EXISTS effect_recovery_cleanup_created_idx "
                        "ON effect_recovery_cleanup(created_at,lineage_id,activation_key)")
@@ -413,7 +320,6 @@ class LineageDataStore:
     def __init__(self, database: Any | None = None) -> None:
         self.database = database if database is not None else portal_database(schema="lineage")
         self.database_identity = self.database.identity
-        self.database.write(self._initialize)
         self.project_graphs = lineage_data_project_graphs.ProjectGraphs(self.database)
         self.runtimes = lineage_data_runtime.LineageRuntimes(self.database)
         self.definitions = lineage_data_definitions.LineageDefinitions(
@@ -427,6 +333,10 @@ class LineageDataStore:
         )
         self.executions = lineage_data_executions.ResidentExecutions(self.database)
         self.mailboxes = lineage_data_mailbox.ResidentMailboxes(self.database)
+
+    def install(self) -> None:
+        with self.database.install_schema() as connection:
+            self._initialize(connection)
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
         return self.database.write(lambda _connection: operation())

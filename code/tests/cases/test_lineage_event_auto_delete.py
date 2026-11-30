@@ -1,3 +1,6 @@
+"""
+:module: lineage.service
+"""
 from __future__ import annotations
 
 import pytest
@@ -14,7 +17,7 @@ from management_portal.society_service import (
     lineage_state,
 )
 from tests.cases import society_service_test_support as support
-from tests.cases.test_lineage_program_runtime_integration import (
+from tests.cases.lineage_program_runtime_integration_test_support import (
     ACTOR, PRODUCER_A, WORK_A, WORK_B, _component, _packet_reply, _wire, _worker,
     runtime_store,
 )

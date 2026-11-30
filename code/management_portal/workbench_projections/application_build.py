@@ -545,6 +545,9 @@ def _sandbox_command(project: Path, command: list[str], *, input: bytes | None =
 
 
 def _sandbox(project: Path, arguments: list[str], *, cache: Path, network: bool = False) -> None:
+    # A dependency-free npm install need not populate its content cache.
+    # Keep the same read-only offline mount contract for empty applications.
+    (cache / "_cacache").mkdir(parents=True, exist_ok=True)
     flags = [] if network else ["--offline"]
     _sandbox_command(project, ["/usr/bin/npm", *flags, "--ignore-scripts", "--no-audit", "--no-fund",
                                "--cache=/npm-cache", *arguments],

@@ -31,6 +31,11 @@ def database():
     return _database(portal_database_url(),configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def permission_rooms_readonly():
     """Current room authors/members; no messages, receipt reads or bootstrap."""
     with database().database.readonly_snapshot() as c:

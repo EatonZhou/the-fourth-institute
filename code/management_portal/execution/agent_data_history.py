@@ -11,7 +11,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .agent_data_segments import _decode_content
 from .agent_data_traces import trace_id
@@ -219,7 +219,7 @@ def _segment_item(row: Any, *, messages: bool) -> dict[str, Any]:
     if row["foreign_source"]:
         item.update(content_omitted=True, omission_reason="external_source_requires_separate_authorization")
         return item
-    metadata = json_value(row["message_metadata"] or {})
+    metadata = located_record(row["message_metadata"] or {})
     raw = row["payload_body"]
     omitted = raw is None or row["metadata_omitted"]
     content = _decode_content(bytes(raw), str(row["content_type"])) if raw is not None else ""
@@ -277,7 +277,7 @@ def read_page(store: Any, agent_id: str, *, section: str, after: Any, limit: int
             "octet_length(s.metadata_json::text)>%s AS metadata_omitted, "
             "CASE WHEN octet_length(s.metadata_json::text)<=%s "
             "AND (s.created_by_agent_id='' OR s.created_by_agent_id=%s) "
-            "THEN s.metadata_json::jsonb ELSE '{}'::jsonb END AS message_metadata, "
+            "THEN s.metadata_json ELSE '{}'::jsonb END AS message_metadata, "
             "CASE WHEN p.byte_length<=%s AND (s.created_by_agent_id='' OR s.created_by_agent_id=%s) "
             "THEN p.body ELSE NULL END AS payload_body"
         ) if section == "messages" else ""
@@ -285,7 +285,7 @@ def read_page(store: Any, agent_id: str, *, section: str, after: Any, limit: int
             (agent_id, MAX_METADATA_BYTES, MAX_METADATA_BYTES, agent_id, MAX_BODY_BYTES, agent_id)
             if section == "messages" else ()
         )
-        predicate = "AND s.metadata_json::jsonb ? 'message'" if section == "messages" else ""
+        predicate = "AND s.metadata_json ? 'message'" if section == "messages" else ""
         rows = connection.execute(
             "SELECT member.ordinal,s.segment_id,s.segment_type,s.status,s.started_at,s.finished_at,"
             "s.content_ref,s.content_sha256,p.byte_length,s.execution_id,"

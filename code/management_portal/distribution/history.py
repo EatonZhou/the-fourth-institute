@@ -1,6 +1,5 @@
 """Archive source control states and make copied history non-consumable."""
 from copy import deepcopy
-import json
 from datetime import datetime, timezone
 
 CLEAR_TABLES = {
@@ -30,12 +29,12 @@ def verify_frozen(connection):
             predicate = "TRUE"
         elif name == "conversation_input_states":
             predicate = "state IN ('queued','running')"
-        elif name == "conversation_states":
-            predicate = ("state_json::jsonb IS DISTINCT FROM "
+        elif (schema, name) == ("lineage", "conversation_states"):
+            predicate = ("state_json IS DISTINCT FROM "
                          """'{"working":false,"active_message_id":"","queue":{"items":[]}}'::jsonb """
-                         "OR activity_json::jsonb IS DISTINCT FROM '[]'::jsonb")
+                         "OR activity_json IS DISTINCT FROM '[]'::jsonb")
         elif name == "event_source_progress":
-            predicate = "checkpoint_json::jsonb->'paused' IS DISTINCT FROM 'true'::jsonb"
+            predicate = "checkpoint_json->'paused' IS DISTINCT FROM 'true'::jsonb"
         elif schema == "agent" and name == "executions":
             predicate = "status IN ('preparing','queued','running')"
         elif name in {"trigger_paths", "trigger_path_steps"}:
@@ -50,7 +49,7 @@ def verify_frozen(connection):
             "SELECT count(*) FROM lineage.lineage_nodes n "
             "LEFT JOIN lineage.event_source_progress p ON p.source_id=n.node_id "
             "WHERE n.node_type='event_source' "
-            "AND p.checkpoint_json::jsonb->'paused' IS DISTINCT FROM 'true'::jsonb"
+            "AND p.checkpoint_json->'paused' IS DISTINCT FROM 'true'::jsonb"
         ).fetchone()[0]
     if not violations:
         raise ValueError("No exported control tables found; cannot verify history freeze")
@@ -82,7 +81,7 @@ def freeze(tables):
                     archive.append({"source_schema": schema, "source_table": name, "row": deepcopy(row)})
                     row["state"] = "cancelled"
                     row["error_json"] = {"code": "distribution.history_frozen", "message": "Source input retained as history; never replayed on installation"}
-        elif name == "conversation_states":
+        elif (schema, name) == ("lineage", "conversation_states"):
             for row in rows:
                 archive.append({"source_schema": schema, "source_table": name, "row": deepcopy(row)})
                 row["state_json"] = {"working": False, "active_message_id": "", "queue": {"items": []}}
@@ -110,7 +109,4 @@ def freeze(tables):
     for node in tables.get(("lineage", "lineage_nodes"), []):
         if node.get("node_type") == "event_source" and node["node_id"] not in existing:
             progress.append({"lineage_id": node["lineage_id"], "source_id": node["node_id"], "checkpoint_json": {"paused": True}})
-    for item in archive:
-        item['row'] = {key: json.loads(value) if key.endswith('_json') and isinstance(value, str) else value
-                       for key, value in item['row'].items()}
     return tables, archive, {"cleared_control_tables": counts, "archived_control_rows": len(archive), "event_sources_paused": True, "pending_inputs_cancelled": True, "active_trigger_paths_cancelled": True}

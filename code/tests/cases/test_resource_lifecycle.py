@@ -29,7 +29,7 @@ def test_asgi_instruction_carries_lifecycle_to_owner_thread(tmp_path, monkeypatc
     from management_portal import asgi
     from management_portal.hatg import routing
     from management_portal.hatg.contracts import InstructionResult, failed_result, normalize_error
-    from tests.cases.test_portal_asgi import _request, _response_body
+    from tests.cases.portal_asgi_test_support import _request, _response_body
 
     store = LifecycleStore()
     scope = open_scope(tmp_path)
@@ -161,7 +161,7 @@ def test_signed_resource_rpc_carries_scope_across_request_threads(tmp_path, monk
     from management_common.portal_database import portal_database
     from management_portal.resources.server import ResourceServiceServer
     from management_portal.resources.transport import ResourceServiceClient
-    from tests.cases.test_resource_service_process import FakePublisher, FakeResourceService
+    from tests.cases.resource_service_process_test_support import FakePublisher, FakeResourceService
 
     # Even a one-connection data pool must serve a nested RPC while its parent
     # holds a lease and cleanup is waiting for that parent to finish.
@@ -338,7 +338,7 @@ def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, mo
     from management_portal.resources.service import ResourceService
     from management_portal.resources.transport import ResourceServiceClient
     from management_portal.resources.workspace_store import get_workspace_store
-    from tests.cases.test_resource_service_process import FakePublisher
+    from tests.cases.resource_service_process_test_support import FakePublisher
 
     scope = open_scope(tmp_path / 'case')
     (tmp_path / 'new').mkdir()

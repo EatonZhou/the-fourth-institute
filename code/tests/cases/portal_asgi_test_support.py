@@ -1,0 +1,52 @@
+"""Shared test fixtures for portal asgi."""
+
+from __future__ import annotations
+from urllib.parse import urlsplit
+from starlette.requests import Request
+
+
+def _request(
+    path: str,
+    *,
+    method: str = "GET",
+    body: bytes = b"",
+    headers: dict[str, str] | None = None,
+    app=None,
+) -> Request:
+    parsed = urlsplit(path)
+    sent = False
+
+    async def receive() -> dict:
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {
+            "type": "http.request",
+            "body": body,
+            "more_body": False,
+        }
+
+    scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": method,
+            "scheme": "http",
+            "path": parsed.path,
+            "raw_path": parsed.path.encode("ascii"),
+            "query_string": parsed.query.encode("ascii"),
+            "headers": [
+                (key.lower().encode("latin-1"), value.encode("latin-1"))
+                for key, value in (headers or {}).items()
+            ],
+            "client": ("127.0.0.1", 12345),
+            "server": ("127.0.0.1", 18086),
+    }
+    if app is not None:
+        scope["app"] = app
+    return Request(scope, receive)
+
+
+async def _response_body(response) -> bytes:
+    return b"".join([chunk async for chunk in response.body_iterator])

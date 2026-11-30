@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from .account_quota import close_threshold as account_close_threshold, quota_state, supports_credits, credits_available
-from .scheduler_rows import json_object
+from .scheduler_rows import metadata_object
 
 
 class SchedulerQuota:
@@ -27,7 +27,7 @@ class SchedulerQuota:
         """Read quota samples, thresholds and overrides once for a scheduling pass."""
         keys = [prefix + key for key in capacity_keys for prefix in ("quota:", "quota_threshold:", "quota_credits:")]
         keys.extend("quota_override:" + binding for binding in binding_ids if binding)
-        metadata = {row["key"]: json_object(row["value"]) for row in connection.execute(
+        metadata = {row["key"]: metadata_object(row["value"]) for row in connection.execute(
             "SELECT key,value FROM execution_store_meta WHERE key=ANY(%s)", (keys,),
         ).fetchall()} if keys else {}
         accounts = {account.capacity_key: account for account in (
@@ -61,13 +61,13 @@ class SchedulerQuota:
     def credit_settings(self, connection, capacity_key):
         account = next((a for a in self.accounts.accounts() if a.capacity_key == capacity_key), None)
         row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota_credits:{capacity_key}",)).fetchone()
-        return {"allow_credits": (json_object(row["value"]) if row else {}).get("allow_credits") is True,
+        return {"allow_credits": (metadata_object(row["value"]) if row else {}).get("allow_credits") is True,
                 "credits_supported": supports_credits(account)}
 
     def close_threshold(self, connection, capacity_key, sample=None):
         account = next(a for a in self.accounts.accounts() if a.capacity_key == capacity_key)
         if sample is None:
             row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota:{capacity_key}",)).fetchone()
-            sample = json_object(row["value"]) if row else {}
+            sample = metadata_object(row["value"]) if row else {}
         row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota_threshold:{capacity_key}",)).fetchone()
-        return account_close_threshold(account, sample, json_object(row["value"]) if row else {})
+        return account_close_threshold(account, sample, metadata_object(row["value"]) if row else {})

@@ -8,9 +8,9 @@ import pytest
 from management_common.directory_cleanup_store import get_directory_cleanup_store
 from management_common.instance_manifest import current_instance
 from management_portal.society_service.resident_workspace_deletion import delete_workspaces, remove_deleted_folder
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, resident_domain, _new_session_payload
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace
+from tests.cases.resident_creation_test_support import future_creation_store, resident_domain, _new_session_payload
 
 
 def test_invalid_outer_root_does_not_unregister_descendants(workspace):

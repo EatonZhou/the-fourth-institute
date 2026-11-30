@@ -2,6 +2,11 @@
 
 :module: resident.session
 """
+from tests.cases.account_migration_settings_test_support import (
+    LUNA,
+    SOL,
+    catalog,
+)
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -12,14 +17,9 @@ from management_portal.execution.account_selection import same_model_candidates,
 from management_portal.society_service import resident_account_policy as policy
 
 
-LUNA = 'gpt-5.6-luna'
-SOL = 'gpt-6.1-sol'
 HAIKU = 'claude-haiku-4-5'
 
 
-def catalog(models, default, efforts=None, defaults=None):
-    return dict(fresh=True, models=models, default_model=default,
-                efforts_by_model=efforts or {}, default_efforts_by_model=defaults or {})
 
 
 @pytest.mark.parametrize('source,target,model,effort,cat,expected', [
@@ -91,7 +91,7 @@ def test_restart_reconciliation_preserves_explicit_same_provider_tuple(monkeypat
 
 
 def test_monitor_keeps_target_default_effort_in_migration_catalog():
-    from tests.cases.test_account_observation_store import make_monitor
+    from tests.cases.account_observation_store_test_support import make_monitor
     monitor, account_row, accounts, history = make_monitor()
     accounts.runtime_catalog.return_value=catalog([LUNA],LUNA,{LUNA:['high','max']},{LUNA:'max'})
     monitor.refresh_account(account_row)

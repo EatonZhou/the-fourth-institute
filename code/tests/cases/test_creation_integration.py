@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import pytest
 from pathlib import Path
 from unittest.mock import Mock
-from tests.cases.test_experiment_resource_provider import experiment_service
+from tests.cases.experiment_resource_provider_test_support import experiment_service
 
 
 @pytest.fixture

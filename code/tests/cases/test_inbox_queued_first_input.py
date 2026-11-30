@@ -10,8 +10,8 @@ from __future__ import annotations
 from management_portal import agent_conversation_index_backend
 from management_portal.society_service import resident_directory_domain, resident_execution_work
 from tests.cases.isa_test_support import run
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
 def test_a_queued_first_input_puts_the_resident_in_the_global_list(delivery_resident):

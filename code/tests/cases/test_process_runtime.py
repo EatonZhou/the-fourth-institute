@@ -1,4 +1,12 @@
-"""Process ownership: native POSIX trees and Windows API contract failures."""
+"""Process ownership: native POSIX trees and Windows API contract failures.
+
+:module: operations.runtime
+"""
+from tests.cases.process_runtime_test_support import (
+    FakeJob,
+    tree_command,
+    wait_file,
+)
 import errno
 import os
 from pathlib import Path
@@ -15,21 +23,8 @@ from management_common import process_runtime as runtime
 from management_common import _process_windows as windows
 
 
-def wait_file(path):
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        if path.exists() and path.read_text():
-            return int(path.read_text())
-        time.sleep(.01)
-    raise AssertionError("child did not start")
 
 
-def tree_command(path, *, exit_parent=False):
-    child = "import os,signal,time; from pathlib import Path; signal.signal(signal.SIGTERM,signal.SIG_IGN); Path(" + repr(str(path)) + ").write_text(str(os.getpid())); time.sleep(60)"
-    parent = ("import subprocess,sys,time; from pathlib import Path; subprocess.Popen([sys.executable,'-c'," + repr(child) + "]); "
-              "p=Path(" + repr(str(path)) + ");\nwhile not p.exists(): time.sleep(.01)\n" +
-              ("print('done', flush=True)" if exit_parent else "time.sleep(60)"))
-    return [sys.executable, "-c", parent]
 
 
 @pytest.mark.parametrize("group_members,alive", [
@@ -115,20 +110,6 @@ def test_shutdown_handlers_use_available_signals_and_restore(monkeypatch):
     assert all(value == "old" for _, value in calls[len(previous):])
 
 
-class FakeJob:
-    handle = 40
-    def __init__(self, counts):
-        self.counts = iter(counts)
-        self.last = 0
-        self.terminated = False
-        self.closed = False
-    def active(self):
-        self.last = next(self.counts, self.last)
-        return self.last
-    def terminate(self):
-        self.terminated = True
-    def close(self):
-        self.closed = True
 
 
 def test_windows_tree_count_is_authoritative_after_leader_exit():

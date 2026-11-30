@@ -7,8 +7,8 @@ from psycopg.errors import UndefinedColumn, UndefinedTable
 
 from management_portal.society_service import resident_catalog, state_store, resident_reporting
 from management_portal.society_service import resident_conversation_stream
-from tests.cases.test_wall04_residual_20260919 import team, instruction  # noqa: F401
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR  # noqa: F401
+from tests.cases.team_workflow_test_support import team, instruction  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR  # noqa: F401
 
 
 @pytest.mark.parametrize("value", [False, [], "", {"initiative":"off"}])

@@ -1,26 +1,21 @@
-""":design: decision_c524c775e0be"""
+""":design: decision_c524c775e0be
+
+:module: execution.service
+"""
 from __future__ import annotations
 
-import json
 
+from tests.cases.execution_activity_incremental_test_support import (
+    EXECUTION_ID,
+    _record,
+)
 import pytest
 
 from management_portal.execution import event_projection as projection
 
 
-EXECUTION_ID = "execution-" + "a" * 24
 
 
-def _record(index: int, *, kind: str = "update", phase: str = "commentary") -> bytes:
-    return (json.dumps({
-        "type": "runtime_activity",
-        "created_at": "2026-09-07T09:00:00Z",
-        "activity": {
-            "id": f"activity-{index}", "execution_id": EXECUTION_ID,
-            "kind": kind, "title": kind, "status": "completed",
-            "content": f"message-{index}", "message_phase": phase,
-        },
-    }, ensure_ascii=False) + "\n").encode()
 
 
 @pytest.fixture

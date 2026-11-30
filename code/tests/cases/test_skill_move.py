@@ -1,4 +1,7 @@
-"""Skill and registered Knowledge use one relocation journal and identity lock."""
+"""Skill and registered Knowledge use one relocation journal and identity lock.
+
+:module: execution.providers
+"""
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,7 +14,7 @@ from management_portal.resources import knowledge_move as move
 from management_portal.resources.directory_registrations import register_owned
 from management_portal.resources.registry_store import get_registry_store
 from skill_board_lan import skill_backend as skills
-from tests.cases.test_knowledge_move import relocation, invoke, ACTOR  # noqa: F401
+from tests.cases.knowledge_move_test_support import relocation, invoke, ACTOR  # noqa: F401
 
 SKILL = "skill_2a6c9d0f3b71"
 

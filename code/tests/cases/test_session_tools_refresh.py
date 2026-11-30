@@ -24,7 +24,7 @@ from management_portal.society_service import (
     resident_input_queue_domain,
     resident_execution_engine_domain,
 )
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.session_restart_test_support import _restart_domain
 
 STALE = {"provider": "codex", "backend_session_id": "thread-old", "backend_route_id": "zero",
          "provider_session_ref": "ref-old", "harness_tool_names": ("jev_decide", "read_portal_resource")}

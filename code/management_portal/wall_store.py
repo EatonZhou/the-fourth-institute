@@ -54,6 +54,11 @@ def database():
     return _database(portal_database_url(),configuration().database_namespace)
 
 
+def install():
+    """Install current owner tables explicitly before serving requests."""
+    database().install()
+
+
 def write(c,value):
     for name in ('projects','jobs','discussions','resident_cleanup'):
         table='wall_'+name

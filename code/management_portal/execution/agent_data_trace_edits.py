@@ -41,7 +41,7 @@ class TraceEdits:
             notices = c.execute("""SELECT position.operation_id,position.ordinal,segment.segment_id
                 FROM operation_positions position JOIN agent_operations operation USING(operation_id)
                 JOIN segments segment ON segment.segment_id=ANY(%s)
-                  AND segment.metadata_json::jsonb#>>'{message,message_id}'=operation.data_json::jsonb#>>'{metadata,message,message_id}'
+                  AND segment.metadata_json#>>'{message,message_id}'=operation.data_json#>>'{metadata,message,message_id}'
                 WHERE position.sequence_id=%s AND operation.kind='notice'""", (requested,sequence_id)).fetchall()
             result = append_segments(c, sequence_id, requested, actor_ref)
             for notice in notices:
@@ -85,7 +85,7 @@ class TraceEdits:
             sequence_id = locked_trace(connection, agent_id, actor_ref)
             members = connection.execute(
                 "SELECT member.ordinal, member.segment_id, segment.content_sha256, "
-                "segment.metadata_json::jsonb#>>'{message,message_id}' AS message_id "
+                "segment.metadata_json#>>'{message,message_id}' AS message_id "
                 "FROM sequence_segments member JOIN segments segment USING(segment_id) "
                 "WHERE member.sequence_id=%s AND member.segment_id=ANY(%s) ORDER BY member.ordinal",
                 (sequence_id, sources),

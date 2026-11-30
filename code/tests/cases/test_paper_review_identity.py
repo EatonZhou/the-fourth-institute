@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 from __future__ import annotations
 
 from management_portal.paper_resource_index import PaperManifestAdapter, PaperReviewAdapter
@@ -29,7 +32,7 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
             'usage': {'input_tokens': 12, **receipt},
         }
         from management_portal import paper_figures
-        from tests.cases.test_paper_figure_transactions import run_figure
+        from tests.cases.paper_figure_transactions_test_support import run_figure
         paper = {'id': 'paper_0123456789ab', '_store_root': str(tmp_path), 'created_by': 'alice'}
         path = tmp_path / 'figures.json'
         figure = {'figure_id': 'fig-001', 'explanation_status': 'queued'}

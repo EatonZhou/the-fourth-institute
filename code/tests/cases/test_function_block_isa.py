@@ -1,17 +1,35 @@
 """Persistent boundaries through the public ISA and atomic template edit entry.
 
 :importance: P2
+
+
+:module: platform.core
 """
 import pytest
 
 from management_portal.society_service import function_block_domain as blocks, state_store
 from tests.cases.isa_test_support import ok
-from tests.cases.test_isa_lineage_lifecycle import future_creation_store, graph, lineage, resident  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import future_creation_store, graph, lineage, resident  # noqa: F401
 
 
 def source(lid):
-    return ok('CreateComponent', {'lineage_id':lid,'kind':'event_source','title':'Timer',
-                                 'config':{'event_type':'manual.triggered'}})['component_id']
+    return ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lid,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {
+                        "kind": "event_source",
+                        "title": "Timer",
+                        "config": {"event_type": "manual.triggered"},
+                    },
+                }
+            ],
+        },
+    )["created_ids"][0]
 
 
 def test_wrap_update_unwrap_persists_elements_and_preserves_program(lineage):
@@ -48,7 +66,10 @@ def test_template_edit_and_group_are_one_transaction(lineage):
     with pytest.raises(ValueError):
         blocks.functionalize(lineage, ['event_source_ffffffffffff'], 'sample_admin', edit=edit)
     assert graph(lineage)['revision'] == stored['revision']
-    ok('DeleteComponent', {'lineage_id':lineage,'component_id':timer})
+    ok(
+        "ApplyLineageChanges",
+        {"lineage_id": lineage, "operations": [{"op": "delete", "kind": "component", "id": timer}]},
+    )
     assert graph(lineage)['function_blocks'] == []
     with state_store.get_lineage_data_store().database.read() as c:
         assert c.execute('SELECT deleted_at FROM lineage_nodes WHERE node_id=%s',(block['id'],)).fetchone()['deleted_at']
@@ -69,10 +90,45 @@ def test_delete_removes_nested_elements_and_resident_identities(lineage):
 def test_delete_cascades_to_observers_of_external_wires(lineage):
     """删除功能块级联清理外部连线的监听组件"""
     worker, timer = resident(lineage, 'Worker'), source(lineage)
-    wire = ok('CreateWire', {'lineage_id':lineage,'kind':'route','source':timer,'target':worker})['wire_id']
-    observer = ok('CreateComponent', {'lineage_id':lineage,'kind':'event_source',
-                                     'config':{'event_type':'event.delivery_failed'}})['component_id']
-    ok('CreateWire', {'lineage_id':lineage,'kind':'watch','source':observer,'target':wire})
+    wire = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "wire",
+                    "value": {"kind": "route", "source": timer, "target": worker},
+                }
+            ],
+        },
+    )["created_ids"][0]
+    observer = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {"kind": "event_source", "config": {"event_type": "event.delivery_failed"}},
+                }
+            ],
+        },
+    )["created_ids"][0]
+    ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "wire",
+                    "value": {"kind": "watch", "source": observer, "target": wire},
+                }
+            ],
+        },
+    )
     observed_block = ok('Functionalize', {'lineage_id':lineage,'element_ids':[observer]})['function_block_id']
     bid = ok('Functionalize', {'lineage_id':lineage,'element_ids':[timer]})['function_block_id']
     ok('DeleteFunctionBlock', {'lineage_id':lineage,'function_block_id':bid})
@@ -86,8 +142,24 @@ def test_delete_releases_operator_executor(lineage):
     """删除功能块释放算子执行者身份
 
     :importance: P1"""
-    operator = ok('CreateComponent', {'lineage_id':lineage,'kind':'filter','x':0,'y':0,
-                                     'config':{'operator_implementation':'resident', 'prompt':'Decide'}})['component_id']
+    operator = ok(
+        "ApplyLineageChanges",
+        {
+            "lineage_id": lineage,
+            "operations": [
+                {
+                    "op": "create",
+                    "kind": "component",
+                    "value": {
+                        "kind": "filter",
+                        "x": 0,
+                        "y": 0,
+                        "config": {"operator_implementation": "resident", "prompt": "Decide"},
+                    },
+                }
+            ],
+        },
+    )["created_ids"][0]
     executor = next(n['id'] for n in graph(lineage)['nodes'] if n.get('operator_executor'))
     bid = ok('Functionalize', {'lineage_id':lineage,'element_ids':[operator]})['function_block_id']
     ok('DeleteFunctionBlock', {'lineage_id':lineage,'function_block_id':bid})

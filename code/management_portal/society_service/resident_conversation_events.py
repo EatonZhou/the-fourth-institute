@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from management_portal.execution.agent_data_store import AgentDataStore, utc_now
 
@@ -145,7 +145,7 @@ class ConversationEvents:
         ).fetchone()
         if row is None:
             return {"resident_id": resident_id, "items": []}
-        return json_value(row["payload_json"]).get("queue") or {}
+        return located_record(row["payload_json"]).get("queue") or {}
 
     def context_reset_boundary(self, resident_id: object) -> list[str]:
         return self.agent_data.displayed_chat_message_ids(required_resident_id(resident_id))
@@ -248,7 +248,7 @@ class ConversationEvents:
                 "resident_id": stream_id,
                 "cursor": int(row["cursor"]),
                 "occurred_at": iso_time(row["occurred_at"]),
-                "payload": json_value(row["payload_json"]),
+                "payload": located_record(row["payload_json"]),
             }
             for row in rows
         ])

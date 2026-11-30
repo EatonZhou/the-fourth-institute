@@ -1,3 +1,6 @@
+"""
+:module: execution.harness
+"""
 from types import SimpleNamespace
 from unittest import mock
 
@@ -6,7 +9,7 @@ import pytest
 from management_portal.execution import claude_backend, dsh_backend
 from management_portal.execution.native_harness_tools import prepare_tools
 from management_portal.execution.harness import HarnessTool, AgentLoopToolBatch
-from tests.cases.test_turn_input_during_turn import _native_context, _native_invocation
+from tests.cases.turn_input_during_turn_test_support import _native_context, _native_invocation
 
 
 def test_hidden_harness_tool_schema_is_not_advertised():

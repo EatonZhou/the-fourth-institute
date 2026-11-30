@@ -6,11 +6,10 @@
 :risk: no-external-side-effects
 """
 from copy import deepcopy
-import json
 import pytest
 
 from management_portal.distribution.database import DatabaseSnapshot, Table, read_snapshot
-from tests.cases.test_lineage_generic_primitives import ACTOR, WORK_A, WORK_B, _worker, primitive_store  # noqa: F401
+from tests.cases.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B, _worker, primitive_store  # noqa: F401
 
 
 def test_deferred_snapshot_never_reads_graph_or_structure(monkeypatch):
@@ -32,22 +31,22 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
             'script': 'PreviewPromptInjection resident_id="resident_fixture"',
             'script_draft': 'PreviewPromptInjection resident_id="reviewed"',
         }}],
-        'lineage_edges': [{'edge_id': 'wire', 'lineage_id': 'selected', 'config_json': json.dumps({
+        'lineage_edges': [{'edge_id': 'wire', 'lineage_id': 'selected', 'config_json': {
             'arguments': {'prompt': '先用 PreviewPromptInjection 查看注入内容。'},
             'resource_id': 'PreviewPromptInjection',
-        })}],
+        }}],
     }
     original = deepcopy(records)
     source = object.__new__(DatabaseSnapshot)
     source.tables = {('lineage', name): Table('lineage', name,
-        {key: 'text' for key in rows[0]}, ('edge_id' if name == 'lineage_edges' else 'node_id',))
+        {key: 'jsonb' if key == 'config_json' else 'text' for key in rows[0]}, ('edge_id' if name == 'lineage_edges' else 'node_id',))
         for name, rows in records.items()}
     source.rows = lambda schema, name, **kwargs: deepcopy(records[name])
     source.current_definitions = lambda ids: {'selected': {
         'lineage_id': 'selected', 'function_blocks': [], 'program': {
             'components': [{'id': 'effect', 'kind': 'effect', 'config': deepcopy(records['lineage_components'][0]['config_json'])}],
             'wires': [{'id': 'wire', 'kind': 'route', 'source': 'timer', 'target': 'effect',
-                       'config': json.loads(records['lineage_edges'][0]['config_json'])}],
+                       'config': deepcopy(records['lineage_edges'][0]['config_json'])}],
         },
     }}
     selected = []
@@ -59,21 +58,35 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
     result = source.definition_rows({'selected', 'lineage_7983b047d221'})
     assert 'lineage_7983b047d221' not in selected
     component = result['lineage', 'lineage_components'][0]['config_json']
-    assert component['script'] == 'GetPromptInjectionPreview resident_id="resident_fixture"'
+    assert component['script'] == 'PreviewPromptInjection resident_id="resident_fixture"'
     assert component['script_draft'] == original['lineage_components'][0]['config_json']['script_draft']
-    wire_text = result['lineage', 'lineage_edges'][0]['config_json']
-    assert isinstance(wire_text, str)
-    wire = json.loads(wire_text)
-    assert wire['arguments']['prompt'] == '先用 GetPromptInjectionPreview 查看注入内容。'
+    wire = result['lineage', 'lineage_edges'][0]['config_json']
+    assert wire['arguments']['prompt'] == '先用 PreviewPromptInjection 查看注入内容。'
     assert wire['resource_id'] == 'PreviewPromptInjection'
     assert records == original
 
 
 def test_definition_export_retains_family_context_and_duty_prompts():
-    from tests.cases.test_isa_d066_definition_migration import original_summary_graph
-    from management_portal.society_service import family_definition, instruction_name_migration
+    from management_portal.society_service import family_definition, family_tasks
 
-    graph = original_summary_graph()
+    script = family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT
+    graph = {
+        "lineage_id": "lineage_fixture",
+        "program": {
+            "components": [{"id": "effect_fixture", "kind": "effect", "config": {
+                "script": script, "script_draft": {"source": script, "approved_sha": "keep"},
+            }}],
+            "wires": [{"id": "wire_fixture", "kind": "route", "source": "timer_fixture",
+                       "target": "effect_fixture", "config": {"invoke_profiles": {"effect": {"arguments": {
+                           "facade": {"value": "resident_facade"}, "steward": {"value": "resident_steward"},
+                           "family_tasks": {"value": family_tasks.defaults("request_summary")},
+                       }}}}}],
+        },
+        "function_blocks": [{"id": "fbi_fixture", "family": {
+            "facade": "resident_facade", "router": "resident_router", "steward": "resident_steward", "members": [],
+        }, "elements": [{"id": "effect_fixture", "kind": "component", "key": "summary_rollup"},
+                         {"id": "wire_fixture", "kind": "wire", "key": "request_summary"}]}],
+    }
     graph['function_blocks'][0]['duty'] = {'holder_id': WORK_A,
         'memory': {'level': 'turn', 'prompt': '使用 PreviewPromptInjection。'}}
     records = {
@@ -96,10 +109,10 @@ def test_definition_export_retains_family_context_and_duty_prompts():
     assert config['script'] == family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT
     assert config['script_draft'] == records['lineage_components'][0]['config_json']['script_draft']
     duty = result['lineage', 'function_block_duties'][0]
-    assert duty == {**records['function_block_duties'][0], 'memory_prompt': '使用 GetPromptInjectionPreview。'}
+    assert duty == records['function_block_duties'][0]
     assert (graph, records) == original
-    graph['function_blocks'][0]['family']['steward'] = 'resident_other'
-    with pytest.raises(instruction_name_migration.DefinitionMigrationRequired):
+    graph['function_blocks'][0]['elements'][0]['id'] = 'effect_missing'
+    with pytest.raises(ValueError, match="missing_definition_membership_target"):
         source.definition_rows({'lineage_fixture'})
 
 
@@ -133,3 +146,21 @@ def test_graph_snapshot_is_read_only_restores_search_path_and_keeps_facade_membe
         assert result['lineage', 'facade_members'] == [{'facade_id': WORK_A, 'member_id': WORK_B}]
         assert source.current_definitions({identity})[identity] == before
         assert connection.execute('SHOW search_path').fetchone()['search_path'] == path
+
+
+def test_only_explicit_identity_is_deferred_and_evidence_cannot_be_mutated():
+    from management_portal.society_service import isa_migration_scope as scope
+
+    deferred = "lineage_7983b047d221"
+    assert scope.is_deferred(deferred)
+    for value in ("", "lineage_7983b047d220", deferred + "/file/x", " " + deferred, None):
+        assert not scope.is_deferred(value)
+    report = scope.deferred_report()
+    assert report == [{
+        "kind": "deferred_lineage", "lineage_id": deferred,
+        "trigger_path_id": "trigger_path_577a645d5189",
+        "reason": "explicitly_deferred_without_access",
+        "source_message_id": "msg_ed8c7e62384080bc8c4dceaa1f5f9b41",
+    }]
+    report[0]["lineage_id"] = "forged"
+    assert scope.deferred_report()[0]["lineage_id"] == deferred

@@ -754,7 +754,7 @@ def test_portal_fork_context_is_injected_until_provider_accepts_input(resident_r
     :module: resident.conversation
     :aspects: functional, performance
     """
-    from tests.cases.test_resident_fork_context_delivery import _accept_child_context
+    from tests.cases.resident_fork_context_delivery_test_support import _accept_child_context
     record = dict(resident_record, fork_mode=fork_mode)
     store = get_agent_data_store()
     sid = store.put_segment(segment_type="model", content="source answer", created_by_agent_id="resident_bbbbbbbbbbbb")

@@ -1,15 +1,18 @@
 """Weixin push noise controls: platform failure notices and the question digest.
 
 Isolated Portal/iLink fixtures; no real users or Weixin sends.
+
+
+:module: platform.core
 """
 import pytest
 
 from management_portal.telepus.notifications import DIGEST_SECONDS, Notifications
 from management_portal.telepus.weixin_store import chat_key
-from tests.cases.test_telepus_bridge import chat  # noqa: F401
-from tests.cases.test_telepus_notifications import reminder, enable, due, question  # noqa: F401
-from tests.cases.test_telepus_mention_reply import deliver, sent_text
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_bridge_test_support import chat  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, enable, due, question  # noqa: F401
+from tests.cases.telepus_mention_reply_test_support import deliver, sent_text
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, FACADE, MEMBER, telepus_schema  # noqa: F401
 
 

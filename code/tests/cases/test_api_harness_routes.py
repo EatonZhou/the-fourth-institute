@@ -15,7 +15,7 @@ import uuid
 
 import pytest
 
-from tests.cases.test_api_key_harnesses import gateway, _call, _account
+from tests.cases.api_key_harnesses_test_support import gateway, _call, _account
 from management_portal.execution import isa
 from management_portal.execution.provider_catalog import AGENT_PROVIDERS
 
@@ -40,7 +40,7 @@ def test_kimi_controls_and_new_session_use_the_bound_account(gateway, monkeypatc
     from management_portal import kimi_account_runtime as runtime
     from management_portal.execution.kimi_backend import KimiBackend
     from management_portal.execution.session_manager import RuntimeSession
-    from tests.cases.test_dsh_backend import invocation
+    from tests.cases.dsh_backend_test_support import invocation
     calls = []
     client = SimpleNamespace(home=tmp_path, create_session=lambda **kw: {"id": "new-session"},
         steer=lambda *a, **kw: calls.append("steer") or {"steered": True},

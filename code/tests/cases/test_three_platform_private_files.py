@@ -188,8 +188,8 @@ class PrivateFilesTests(unittest.TestCase):
 
     def test_repo_encryption_actor_isolation_and_legacy_bytes_are_preserved(self):
         if os.name != "nt":
-            from tests.cases.test_repo_credentials_backend import test_repo_credentials_are_encrypted_and_isolated_by_portal_user
-            test_repo_credentials_are_encrypted_and_isolated_by_portal_user(self.root)
+            from tests.cases.repo_credentials_backend_test_support import exercise_encrypted_repository_credentials
+            exercise_encrypted_repository_credentials(self.root)
         else:
             self.capability().ensure_private_directory(self.root / "private")
             self.root /= "private"

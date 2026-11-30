@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal.execution import account_registrations
-from tests.cases.test_codex_quota_reserve import scheduler, sample
+from tests.cases.codex_quota_reserve_test_support import scheduler, sample
 
 
 @pytest.mark.parametrize("count", [1, 500])

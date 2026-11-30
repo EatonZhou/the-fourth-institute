@@ -25,8 +25,9 @@ holding the affected file and run Setup again to finish the update.
    name the previous code environment and runs
    `tfi_release_install.py update-code --instance <name>`: it prepares the new
    code's dependencies, refreshes the service definitions and restarts the
-   services. Verify that the services start and the instance
-   can read its retained business data after the update.
+   services. Services validate their database on startup. An existing schema
+   must already satisfy the current owner schema before restarting;
+   historical installation conversion scripts are not shipped.
 
 The example instance's content is used only when an instance is created; a code
 update never imports it again. When a fallback is wanted, back the instance up

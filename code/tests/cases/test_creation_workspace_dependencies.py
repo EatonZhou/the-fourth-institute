@@ -10,8 +10,8 @@ from management_portal.resources.creation import (
     Creation, CreationDependencyUnknown, creation_dependency_record,
     creation_operation_key, initialize_creation_schema, pending_creation_workspace_dependency,
 )
-from tests.cases.test_workspace_redirected_retirement import workspace, resource_workspace, prepare, call
-from tests.cases.test_workspace_resource_rename import WID
+from tests.cases.workspace_redirected_retirement_test_support import workspace, resource_workspace, prepare, call
+from tests.cases.workspace_rename_test_support import WID
 
 CHILD = 'workspace_111111111111'
 RID = 'resident_abc012345678'

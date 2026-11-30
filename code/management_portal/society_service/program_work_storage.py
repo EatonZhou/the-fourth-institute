@@ -14,7 +14,8 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Iterator
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 
 # Collection names are the evaluator's contract, not an open namespace API.
@@ -32,7 +33,7 @@ COLUMNS.update({
     "pending_expiry_notices": ("lineage_id", "wire_id", "cursor", "position", "notice_json"),
 })
 RECOVERY_INDEXES = {
-    "operator_pending_recovery_idx": "ON operator_work(lineage_id) WHERE COALESCE(checkpoint_json::jsonb->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb",
+    "operator_pending_recovery_idx": "ON operator_work(lineage_id) WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb",
 }
 # Objects are locked in this order (and by id within a collection) so that
 # transactions touching several objects cannot deadlock.
@@ -44,12 +45,12 @@ LOGGER = logging.getLogger(__name__)
 def recovery_lineage_ids(connection: Any) -> set[str]:
     """Discover pending Program deliveries without opening idle definitions."""
     return {row["lineage_id"] for row in connection.execute("""
-        SELECT lineage_id FROM pending_event_deliveries WHERE NOT delivery_json::jsonb ? 'recovery_blocked'
-            OR NOT delivery_json::jsonb ? 'owner_recovery_checked'
-        UNION SELECT lineage_id FROM pending_expiry_notices WHERE NOT notice_json::jsonb ? 'recovery_blocked'
+        SELECT lineage_id FROM pending_event_deliveries WHERE NOT delivery_json ? 'recovery_blocked'
+            OR NOT delivery_json ? 'owner_recovery_checked'
+        UNION SELECT lineage_id FROM pending_expiry_notices WHERE NOT notice_json ? 'recovery_blocked'
         UNION SELECT lineage_id FROM operator_work
-            WHERE COALESCE(checkpoint_json::jsonb->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
-            AND EXISTS (SELECT 1 FROM jsonb_each(checkpoint_json::jsonb->'pending_deliveries') p
+            WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
+            AND EXISTS (SELECT 1 FROM jsonb_each(checkpoint_json->'pending_deliveries') p
                         WHERE NOT p.value ? 'recovery_blocked')
     """).fetchall()}
 
@@ -100,15 +101,14 @@ def create_schema(connection: Any) -> None:
 
 def read(connection: Any, lineage_id: str) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    # One database round trip, one index range per owned collection.  The
-    # payloads share one type while some tables still store JSON text.
+    # Read one index range per collection in a single round trip.
     selections = [
-        f"SELECT '{field}' collection,{key} key,'' secondary,0 position,checkpoint_json::jsonb payload FROM {table} WHERE lineage_id=%s"
+        f"SELECT '{field}' collection,{key} key,'' secondary,0 position,checkpoint_json payload FROM {table} WHERE lineage_id=%s"
         for field, (table, key) in MAPS.items()
     ]
     selections.extend([
-        "SELECT 'event_wires',wire_id,claim_token,position,delivery_json::jsonb FROM pending_event_deliveries WHERE lineage_id=%s",
-        "SELECT 'expired_deliveries',wire_id,cursor,position,notice_json::jsonb FROM pending_expiry_notices WHERE lineage_id=%s",
+        "SELECT 'event_wires',wire_id,claim_token,position,delivery_json FROM pending_event_deliveries WHERE lineage_id=%s",
+        "SELECT 'expired_deliveries',wire_id,cursor,position,notice_json FROM pending_expiry_notices WHERE lineage_id=%s",
     ])
     rows = connection.execute(" UNION ALL ".join(selections) + " ORDER BY collection,position,key", (lineage_id,) * len(selections)).fetchall()
     for row in rows:
@@ -136,7 +136,7 @@ def read_object(connection: Any, lineage_id: str, field: str, key: str) -> Any:
     row = connection.execute(
         f"SELECT checkpoint_json FROM {table} WHERE lineage_id=%s AND {column}=%s", (lineage_id, key),
     ).fetchone()
-    return None if row is None else json_value(row["checkpoint_json"])
+    return None if row is None else located_record(row["checkpoint_json"])
 
 
 def _item_rows(field: str, key: str, value: Any) -> Rows:
@@ -274,14 +274,14 @@ class ProgramWork(MutableMapping):
                 "WHERE lineage_id=%s AND wire_id = ANY(%s) ORDER BY wire_id, position",
                 (self.lineage_id, keys),
             ).fetchall():
-                raw.setdefault(row["wire_id"], {"pending_events": []})["pending_events"].append(json_value(row["delivery_json"]))
+                raw.setdefault(row["wire_id"], {"pending_events": []})["pending_events"].append(located_record(row["delivery_json"]))
         else:
             table, column = MAPS[field]
             for row in self._connection.execute(
                 f"SELECT {column} AS key, checkpoint_json FROM {table} WHERE lineage_id=%s AND {column} = ANY(%s)",
                 (self.lineage_id, keys),
             ).fetchall():
-                raw[row["key"]] = json_value(row["checkpoint_json"])
+                raw[row["key"]] = located_record(row["checkpoint_json"])
         for key in keys:
             stored = raw.get(key)
             self._stored[(field, key)] = _item_rows(field, key, stored)
@@ -305,7 +305,7 @@ class ProgramWork(MutableMapping):
     def _expired_deliveries(self) -> list[Any]:
         if self._expired is None:
             self._lock("expired_deliveries", [""])
-            stored = [json_value(row["notice_json"]) for row in self._connection.execute(
+            stored = [located_record(row["notice_json"]) for row in self._connection.execute(
                 "SELECT notice_json FROM pending_expiry_notices WHERE lineage_id=%s ORDER BY position, wire_id, cursor",
                 (self.lineage_id,),
             ).fetchall()]

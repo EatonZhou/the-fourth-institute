@@ -21,12 +21,11 @@ import pytest
 from management_portal.hatg import routing
 from management_portal.hatg.catalog import declaration, instruction_catalog
 from management_portal.hatg.contracts import InstructionContext, InstructionError
-from management_portal.hatg.instruction_renames import INSTRUCTION_RENAMES
 
 
 DECISIONS = Path(os.environ.get(
     "TFI_SPEC_DECISIONS",
-    str(Path(__file__).resolve().parents[3] / "instance/example_instance/seed/data/projects/AI员工/knowledge_base/decision"),
+    str(Path(__file__).resolve().parents[3] / "instance/example_instance/source/knowledge/decision"),
 ))
 
 # One object has one parameter name in every instruction.
@@ -523,45 +522,3 @@ def _contract_values(value):
     if isinstance(value, (list, tuple)):
         return [_contract_values(item) for item in value]
     return value
-
-
-def test_instruction_name_migration_preserves_catalog_and_default_permissions():
-    """保留仍在目录中的改名指令契约，退役后继指令不得留下权限槽。"""
-    from management_portal.permission_system.scheme.compiler import compile_scheme
-    from management_portal.permission_system.scheme.repository import builtin_documents
-    from tests.cases.test_hatg_instruction_discovery import D066_RETIRED_INSTRUCTIONS, RETIRED_PLAN_INSTRUCTIONS
-
-    retired = RETIRED_PLAN_INSTRUCTIONS | D066_RETIRED_INSTRUCTIONS
-    baseline = Path(__file__).with_name("fixtures") / "isa_renamed_contracts.json"
-    expected = json.loads(baseline.read_text(encoding="utf-8"))
-    assert set(expected) == set(INSTRUCTION_RENAMES.values()) - retired
-    default = builtin_documents()["default"]
-    scheme = compile_scheme(default)
-    classified = {element.split(":", 1)[0] for element in default["instructions"]}
-    assert not retired & classified
-    assert not {name for name in retired if scheme.slots(name)}
-    assert scheme.unmapped() == []
-    assert scheme.describe("UpdatePostMarks") == {
-        "required": True,
-        "requirements": [{"element": "UpdatePostMarks", "a": "@admin", "resource": "@shared"}],
-    }
-    context = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="harness")
-    differences = {}
-    for old, new in INSTRUCTION_RENAMES.items():
-        for name, arguments in ((old, {}), ("GetInstructionSchema", {"instruction": old})):
-            result = routing.execute({"instruction": name, "arguments": arguments}, context)
-            assert result.status == "failed" and result.error["code"] == "instruction.unknown", old
-        assert not scheme.slots(old)
-        if new in retired:
-            continue
-        schema = declaration(new).schema()
-        assert schema["instruction"] == new
-        actual = {key: value for key, value in schema.items()
-                  if key not in {"instruction", "category_title", "owner_title", "description"}}
-        actual["permission"] = scheme.describe(new)
-        actual = _contract_values(actual)
-        if actual != expected[new]:
-            differences[new] = {key: (expected[new].get(key), actual.get(key))
-                                for key in expected[new].keys() | actual.keys()
-                                if expected[new].get(key) != actual.get(key)}
-    assert differences == {}

@@ -10,7 +10,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from management_portal.hatg.contracts import InstructionError
-from tests.cases.execution_layer_test_support import legacy_empty_checkpoints
 
 
 def test_registration_versions_and_roles(tmp_path):
@@ -262,15 +261,14 @@ def test_delete_checks_real_session_bindings_and_scheduler_work(tmp_path):
 
 
 @pytest.mark.parametrize("blocker", [None, "ordinary", "claimed", "requeued", "claim-lock"])
-@pytest.mark.parametrize("legacy_empty_checkpoint", [False, True], ids=["jsonb", "legacy-text"])
 def test_delete_account_cancels_only_its_unclaimed_checks(isolated_portal_case, monkeypatch,
-                                                  blocker, legacy_empty_checkpoint):
+                                                  blocker):
     """确认删除立即撤回本账号未认领的接入检查，仍保护其他执行。"""
     with isolated_portal_case() as tmp_path, ExitStack() as cleanup:
-        _assert_delete_account_check_behavior(tmp_path, monkeypatch, cleanup, blocker, legacy_empty_checkpoint)
+        _assert_delete_account_check_behavior(tmp_path, monkeypatch, cleanup, blocker)
 
 
-def _assert_delete_account_check_behavior(tmp_path, monkeypatch, cleanup, blocker, legacy_empty_checkpoint):
+def _assert_delete_account_check_behavior(tmp_path, monkeypatch, cleanup, blocker):
     from management_portal.execution import account_hosting, account_login, account_registrations, isa
     from management_portal.execution.account_adapters import CodexAccounts
     from management_portal.execution.accounts import ExecutionAccounts
@@ -306,8 +304,6 @@ def _assert_delete_account_check_behavior(tmp_path, monkeypatch, cleanup, blocke
             scheduler.maintain()
     target_check = submit("codex_one", "one")
     other_check = submit("codex_two", "two")
-    if legacy_empty_checkpoint:
-        cleanup.enter_context(legacy_empty_checkpoints(scheduler))
     monkeypatch.setattr(isa, "_SERVER", SimpleNamespace(scheduler=scheduler))
     removed = []
     monkeypatch.setattr(account_hosting, "remove_codex_instance", removed.append)
@@ -346,8 +342,7 @@ def _assert_delete_account_check_behavior(tmp_path, monkeypatch, cleanup, blocke
 def test_model_api_secret_is_private_file_only(tmp_path, monkeypatch):
     """一次性密钥只进入权限 600 的文件，登记和返回值只保留路径。"""
     from management_portal.execution import isa, account_hosting, codex_api_accounts, provider_updates
-    from management_portal.execution.agent_data_store import get_agent_data_store
-    from management_portal.execution.scheduler_schema import initialize_execution_store
+    from management_portal.execution.schema import install_execution_schema
     from management_common.portal_database import portal_database
     from management_portal import model_api_store
     from tests.cases.instance_test_support import select_instance
@@ -355,8 +350,7 @@ def test_model_api_secret_is_private_file_only(tmp_path, monkeypatch):
     # Exercise the real busy checks and configuration refresh, but keep the
     # process/service adapters local to this test. No installed Codex or
     # deployed service is needed to rotate a fixture credential.
-    get_agent_data_store()
-    portal_database(schema="execution_runtime").write(initialize_execution_store)
+    install_execution_schema()
     lifecycle = []
     logins = []
     monkeypatch.setattr(provider_updates, "runtime_available", lambda provider: provider == "codex")

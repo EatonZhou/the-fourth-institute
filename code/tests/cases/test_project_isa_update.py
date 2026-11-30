@@ -8,7 +8,7 @@ import yaml
 
 from management_portal.hatg.contracts import InstructionError
 from management_portal.resources import isa as resource_isa
-from tests.cases.test_project_registration_ack import ACTOR, create, project_registration  # noqa: F401
+from tests.cases.project_registration_ack_test_support import ACTOR, create, project_registration  # noqa: F401
 
 
 def test_update_project_changes_each_registry_field(project_registration, monkeypatch):

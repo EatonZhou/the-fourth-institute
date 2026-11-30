@@ -3,6 +3,10 @@
 :module: resource.service
 :design: decision_4aa13bc21e8e
 """
+from tests.cases.creation_run_cleanup_test_support import (
+    attempt,
+    open_scope,
+)
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -13,18 +17,13 @@ from management_portal.resources import creation as module
 from management_portal.resources.creation import Creation
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.test_framework.run_cleanup import finish_run
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace
-from tests.cases.test_resident_folder_creation_contract import future_creation_store
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace
+from tests.cases.resident_creation_test_support import future_creation_store
 
 
-def open_scope():
-    store = LifecycleStore()
-    return store, store.open('failed-request', actor='alice', run_id='run-failed', case_id='create')
 
 
-def attempt(target):
-    return Creation('paper_121212121212', actor='alice', payload={}, operation_id='failed-request')
 
 
 @pytest.mark.parametrize('existing', [False, True])

@@ -12,7 +12,7 @@ from management_portal.society_service.project_domain import ProjectExecutionCon
 from management_portal.society_service.state_store import LineageDataStore
 from management_portal.resources.workspace_store import WorkspaceStore
 from tests.cases.permission_test_support import permissions  # noqa: F401
-from tests.cases.test_project_rename import _Residents, world
+from tests.cases.project_rename_test_support import _Residents, world
 
 
 ACTIVE = "resident_111111111111"

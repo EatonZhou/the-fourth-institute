@@ -9,7 +9,7 @@ import pytest
 
 from management_portal.execution.contracts import SessionOptions
 from management_portal.society_service import resident_deferred_restart
-from tests.cases.test_quota_wait_restart_handoff import execution, resident, RID
+from tests.cases.quota_wait_restart_handoff_test_support import execution, resident, RID
 
 
 def test_stateless_input_is_not_a_session_handoff(execution):

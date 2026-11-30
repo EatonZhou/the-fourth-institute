@@ -1,4 +1,7 @@
-"""Waiting notices survive refresh/restart and respect channel delivery budgets."""
+"""Waiting notices survive refresh/restart and respect channel delivery budgets.
+
+:module: platform.core
+"""
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -9,8 +12,8 @@ from management_portal.telepus.telegram_adapter import TelegramAdapter
 from management_portal.telepus.weixin_adapter import WeixinAdapter
 from management_portal.telepus.weixin_store import chat_key
 from tests.cases.telepus_bridge_support import ACTOR, FACADE, telepus_schema  # noqa: F401
-from tests.cases.test_telepus_bridge import Chat
-from tests.cases.test_telepus_weixin import bridge, incoming  # noqa: F401
+from tests.cases.telepus_bridge_test_support import Chat
+from tests.cases.telepus_weixin_test_support import bridge, incoming  # noqa: F401
 
 
 @pytest.fixture

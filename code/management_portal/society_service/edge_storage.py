@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 from management_common.location_records import located_record, stored_record
 
-from .definition_collections import column, declarations, decode, typed_values, upsert_many, validate_fields
+from .definition_collections import column, declarations, decode, matches_encoded_row, typed_values, upsert_many, validate_fields
 
 ITEM_FIELDS = {
     'label': 'text', 'source_workspace_id': 'text', 'source_path': 'text', 'source_scope': 'text',
@@ -61,11 +61,12 @@ def put_many(connection: Any, edges: list[dict]) -> None:
                if (row['edge_id'], row['item_id']) not in desired]
     if removed:
         connection.executemany('DELETE FROM lineage_handoff_items WHERE edge_id=%s AND item_id=%s', removed)
-    # Compare decoded values: PostgreSQL returns JSON objects/timestamps, whereas
-    # typed_values prepares their SQL encodings. Paths stay in stored form.
-    old = {(row['edge_id'], row['item_id']): (row['position'], decode(row, ITEM_FIELDS)) for row in current}
-    changed = [row for row in rows if old.get((row['edge_id'], row['item_id'])) !=
-               (row['position'], decode(row, ITEM_FIELDS))]
+    old = {(row['edge_id'], row['item_id']): row for row in current}
+    changed = []
+    for row in rows:
+        previous = old.get((row['edge_id'], row['item_id']))
+        if previous is None or not matches_encoded_row(previous, row):
+            changed.append(row)
     upsert_many(connection, 'lineage_handoff_items', ('edge_id', 'item_id'), changed)
 
 

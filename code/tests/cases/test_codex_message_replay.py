@@ -1,6 +1,12 @@
-""":design: decision_3e8c2a7f91d4"""
+""":design: decision_3e8c2a7f91d4
+
+:module: platform.core
+"""
 from __future__ import annotations
 
+from tests.cases.codex_message_replay_test_support import (
+    _request_session,
+)
 import json
 import time
 from copy import deepcopy
@@ -16,8 +22,7 @@ from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.backend_contracts import BackendContext, BackendInvocation
 from management_portal.execution.codex_backend import CodexBackend
 from management_portal.execution.codex_recovery import CodexRecoveryExhausted
-from management_portal.execution.contracts import ExecutionRecoveryDeferred, ExecutionRequest, SessionOptions
-from management_portal.execution.session_manager import RuntimeSession
+from management_portal.execution.contracts import ExecutionRecoveryDeferred
 from management_portal.execution.event_projection import execution_outputs_from_events
 
 
@@ -223,7 +228,7 @@ def test_live_review_projection_completion_has_no_synthetic_second_message(tmp_p
             with pytest.raises(KeyError):
                 store.segment(stable_segment_id("provider-model", request.execution_id, "msg_review_native", "message"))
             # Conversation delivery consumes the one captured native segment.
-            from tests.cases.test_agent_data_projection import _deliver_captured_message
+            from tests.cases.agent_data_projection_test_support import _deliver_captured_message
             _deliver_captured_message(store, request.agent_id, expected)
             messages = [store.segment(identity) for identity in
                         store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))]
@@ -402,7 +407,7 @@ def test_restarted_worker_replays_native_message_identity_without_text_dedup_con
                 )
                 # The ordered Conversation consumer delivers captured messages.
                 from management_portal.execution.agent_data_store import stable_segment_id
-                from tests.cases.test_agent_data_projection import _deliver_captured_message
+                from tests.cases.agent_data_projection_test_support import _deliver_captured_message
                 item = event.get("params", {}).get("item", {})
                 if item.get("type") == "agentMessage":
                     _deliver_captured_message(store, request.agent_id, stable_segment_id(
@@ -512,13 +517,3 @@ def test_active_replay_uses_only_durable_messages_and_waits_for_partial_output(t
             client.close()
 
 
-def _request_session():
-    request = ExecutionRequest.new(
-        actor="sample_admin", prompt="continue", service_type="agent_session", provider="codex",
-        operation="turn", cwd="/tmp", agent_id="resident_111111111111",
-        session=SessionOptions(mode="persistent", binding_id="resident:replay", backend_route_id="zero"),
-    )
-    session = RuntimeSession(mode="persistent", binding_id=request.session.binding_id,
-                             backend_session_id="thread-one", backend_route_id="zero",
-                             is_new_backend_session=False)
-    return request, session

@@ -9,9 +9,6 @@ CONTENT_FIELDS = (
     'message', 'actual_sent_prompt', 'execution_request', 'input_message',
     'raw_message', 'effective_message', 'fork_context_input',
 )
-POSTGRES_TRIGGERS = frozenset({
-    'conversation_event_delivery_insert',
-})
 
 
 def execution_control_state(value: Mapping[str, Any]) -> dict[str, Any]:

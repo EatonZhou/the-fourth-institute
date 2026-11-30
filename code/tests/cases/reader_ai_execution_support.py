@@ -214,7 +214,7 @@ attach = install_execution_support
 
 # Explicitly runnable contract check in this auxiliary file, so callers need no
 # changes to their browser integration test to verify the execution assembly.
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR  # noqa: E402,F401
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR  # noqa: E402,F401
 
 
 def test_real_delivery_worker_and_society_completion(owners, monkeypatch, tmp_path):

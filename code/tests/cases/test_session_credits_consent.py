@@ -2,6 +2,9 @@
 
 :module: platform.core
 """
+from tests.cases.session_credits_consent_test_support import (
+    paid_quota,
+)
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -15,13 +18,10 @@ from management_portal.execution.account_session_credits import admit_session
 from management_portal.society_service import resident_backend, resident_domain, resident_restart_domain
 from management_portal.society_service import resident_session_credits
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_session_restart import _restart_domain, _bind
-from tests.cases.test_codex_quota_reserve import scheduler, submit, claim, sample
+from tests.cases.session_restart_test_support import _restart_domain, _bind
+from tests.cases.codex_quota_reserve_test_support import scheduler, submit, claim
 
 
-def paid_quota(**credit_changes):
-    return {**sample(100), "credits": {"authenticated": True, "observed_at": time.time(),
-            "has_credits": True, "balance": 12, "stale": False, **credit_changes}}
 
 
 @pytest.mark.parametrize("changes", [{"balance": 0}, {"balance": -1}, {"balance": float('nan')},

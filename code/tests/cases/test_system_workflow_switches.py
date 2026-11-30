@@ -1,6 +1,9 @@
 """System execution policies follow public Event commands and durable recovery.
 
 :importance: P2
+
+
+:module: platform.core
 """
 from concurrent.futures import ThreadPoolExecutor
 from itertools import count
@@ -14,8 +17,9 @@ from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service import invariant_locks, lineage_domain, lineage_program_runtime
 from management_portal.society_service import system_workflow_switches as switches
 from management_portal.society_service.isa import build_kernel
-from tests.cases.test_isa_audit_g4 import make_lineage, registered_members  # noqa: F401
-from tests.cases.test_lineage_generic_primitives import primitive_store, ACTOR  # noqa: F401
+from tests.cases.isa_audit_g4_test_support import make_lineage, registered_members  # noqa: F401
+from tests.cases.lineage_primitives_test_support import primitive_store, ACTOR  # noqa: F401
+from tests.cases.permission_test_support import Fact, enable
 
 
 TIMING = "system:request-timing:enabled"
@@ -52,7 +56,6 @@ def system(primitive_store, monkeypatch):
     monkeypatch.setattr(switches, "workflow_switches", lambda: {
         key: (lineage_id, field) for key, field in FIELDS.items()
     })
-    monkeypatch.setattr("management_portal.permission_system.allows", lambda actor, instruction, arguments=None: actor == ACTOR)
     kernel = build_kernel()
     sequence = count()
 
@@ -83,6 +86,13 @@ def toggle(system, component_id, paused, *, key=None):
     }, key=key)
 
 
+def delete_switch(system, component_id):
+    lineage_id, call, _settings = system
+    return call("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+        {"op": "delete", "kind": "component", "id": component_id},
+    ]}).raise_for_error()
+
+
 @pytest.mark.parametrize("workflow", [TIMING, HARNESS])
 def test_public_switch_projects_before_return_and_definition_edits_keep_pause(system, workflow):
     """暂停或恢复工作流组件在返回前同步开关，编辑组件定义不改变暂停状态"""
@@ -95,8 +105,10 @@ def test_public_switch_projects_before_return_and_definition_edits_keep_pause(sy
     assert toggle(system, component_id, True).raise_for_error()["runtime"]["paused"] is True
     assert ExecutionSettings().get()[field] is False
     assert switches.current_definition(lineage_id)["revision"] == revision
-    call("UpdateComponent", {"lineage_id": lineage_id, "component_id": component_id,
-                             "changes": {"title": "Renamed while closed"}}).raise_for_error()
+    call("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+        {"op": "update", "kind": "component", "id": component_id,
+         "changes": {"title": "Renamed while closed"}},
+    ]}).raise_for_error()
     assert settings.get()[field] is False
     assert toggle(system, component_id, False).raise_for_error()["runtime"]["paused"] is False
     assert settings.get()[field] is True
@@ -107,7 +119,7 @@ def test_delete_disables_setting_and_requires_restoring_event_before_direct_upda
     """删除工作流事件源后开关变为关闭，重新安装前 UpdateExecutionSettings 返回冲突"""
     lineage_id, call, settings = system
     component_id = install(system, workflow)
-    call("DeleteComponent", {"lineage_id": lineage_id, "component_id": component_id}).raise_for_error()
+    delete_switch(system, component_id)
     assert settings.get()[FIELDS[workflow]] is False
     for enabled in (True, False):
         result = call("UpdateExecutionSettings", {FIELDS[workflow]: enabled})
@@ -138,7 +150,7 @@ def test_uninstalled_settings_remain_compatible_and_both_fields_route_once_insta
     assert all(states[component_id]["paused"] for component_id in components)
     # Preflight the whole request: a missing binding must not partially update
     # another, still valid switch, nor a retention period sent with it.
-    call("DeleteComponent", {"lineage_id": lineage_id, "component_id": components[1]}).raise_for_error()
+    delete_switch(system, components[1])
     assert call("UpdateExecutionSettings", {**{field: True for field in FIELDS.values()},
                                             "harness_retention_days": 90}).status == "failed"
     assert settings.get() == {**changes, "harness_retention_days": 30, "permission_system_enabled": True}
@@ -170,9 +182,12 @@ def test_direct_settings_require_a_boolean_field(system, arguments):
 
 def test_direct_settings_keep_admin_check_without_adding_it_to_component_commands(system, monkeypatch):
     """直接调用 UpdateExecutionSettings 仍按该指令判定，暂停组件不额外要求它"""
-    _lineage_id, call, settings = system
+    lineage_id, call, settings = system
     component_id = install(system, TIMING)
-    monkeypatch.setattr("management_portal.permission_system.allows", lambda actor, instruction, arguments=None: False)
+    permissions = enable(monkeypatch)
+    permissions.users(ACTOR)
+    permissions.place(Fact("lineage", lineage_id))
+    permissions.grant(ACTOR, lineage_id, "@contributor")
     result = call("UpdateExecutionSettings", {FIELDS[TIMING]: False})
     assert result.status == "failed" and result.error["code"] == "instruction.forbidden"
     assert settings.get()[FIELDS[TIMING]] is True
@@ -195,7 +210,7 @@ def test_recovery_and_delayed_definition_callbacks_read_current_runtime(system, 
     settings.project_workflow_switch(TIMING, True)  # stale projection on restart
     switches.restore()
     assert settings.get()[FIELDS[TIMING]] is False
-    call("DeleteComponent", {"lineage_id": lineage_id, "component_id": component_id}).raise_for_error()
+    delete_switch(system, component_id)
     settings.project_workflow_switch(TIMING, True)
     switches.restore()
     assert settings.get()[FIELDS[TIMING]] is False

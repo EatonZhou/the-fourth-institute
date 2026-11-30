@@ -1,11 +1,14 @@
-"""Alert transitions, retries and parallel observations without live notices."""
+"""Alert transitions, retries and parallel observations without live notices.
+
+:module: platform.core
+"""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from management_portal import capacity_alerts as alerts
-from tests.cases.test_lineage_generic_primitives import primitive_store
+from tests.cases.lineage_primitives_test_support import primitive_store
 
 
 def snapshot(seconds=0, database=10, disk=20, queue=0):
@@ -290,7 +293,7 @@ def test_real_isa_workflow_definition_and_durable_notification_delivery(primitiv
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.society_service.isa import build_kernel
     from management_portal.society_service import lineage_human_notifications
-    from tests.cases.test_isa_audit_g4 import make_lineage
+    from tests.cases.isa_audit_g4_test_support import make_lineage
 
     lineage_id = make_lineage()["lineage_id"]
     kernel = build_kernel()

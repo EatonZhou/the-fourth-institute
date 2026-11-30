@@ -1,5 +1,8 @@
+"""
+:module: resident.identity
+"""
 from __future__ import annotations
-from tests.cases.test_chatroom_backend import lineage  # noqa: F401
+from tests.cases.chatroom_backend_test_support import lineage  # noqa: F401
 
 from management_portal.society_service import resident_backend
 from management_portal.society_service import resident_lineage

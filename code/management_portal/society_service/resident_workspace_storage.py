@@ -52,8 +52,8 @@ def create_workspace_deletion_binding(connection):
                 VALUES ('workspace-document:' || affected, affected,
                         jsonb_build_object('steps',jsonb_build_array(step),'next_step',0))
                 ON CONFLICT(resident_id) DO UPDATE SET payload_json=jsonb_set(
-                    resident_lifecycle_operations.payload_json::jsonb, '{{steps}}',
-                    (resident_lifecycle_operations.payload_json::jsonb->'steps') || jsonb_build_array(step));
+                    resident_lifecycle_operations.payload_json, '{{steps}}',
+                    (resident_lifecycle_operations.payload_json->'steps') || jsonb_build_array(step));
             END LOOP;
             RETURN NEW;
         END $body$''')

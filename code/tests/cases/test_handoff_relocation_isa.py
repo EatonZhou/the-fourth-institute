@@ -6,8 +6,8 @@
 from pathlib import Path
 import pytest
 
-from tests.cases.test_lineage_backend import lineage_store
-from tests.cases.test_handoff_location_owner import existing
+from tests.cases.lineage_backend_test_support import lineage_store
+from tests.cases.handoff_location_owner_test_support import existing
 from tests.cases.isa_test_support import run, reset_kernels
 from tests.cases.permission_test_support import enable, Fact
 from management_portal.resources.workspace_store import get_workspace_store

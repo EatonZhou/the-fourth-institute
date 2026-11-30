@@ -17,7 +17,7 @@ import pytest
 
 from management_portal import http_instance, http_static_files as static
 from management_portal import http_static_versions as versions
-from tests.cases.test_portal_response_delivery import _ResponseHarness
+from tests.cases.portal_response_delivery_test_support import _ResponseHarness
 
 
 @pytest.fixture(autouse=True)

@@ -3,6 +3,8 @@
 :module: resource.service
 :design: decision_4aa13bc21e8e
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -20,7 +22,6 @@ def par_files(request, tmp_path, monkeypatch, permissions):
     from management_portal import article_registry, resource_identity_backend
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.hatg.store import ExecutionStore
     from management_portal.resources import isa
     from management_portal.resources.providers import install_resolvers
     from management_portal.resources.workspace_store import get_workspace_store
@@ -54,7 +55,7 @@ def par_files(request, tmp_path, monkeypatch, permissions):
     permissions.grant("alice", identifier, "@viewer")
     service = ResourceService(resolver_loader=install_resolvers)
     monkeypatch.setattr(isa, "_service", lambda: service)
-    kernel = InstructionKernel(isa.binding(), store=ExecutionStore(portal_database(schema="file_refs_par")))
+    kernel = InstructionKernel(isa.binding(), store=installed_instruction_store(portal_database(schema="file_refs_par")))
     reference = {kind + "_id": identifier, "relative_path": "report.txt"}
 
     def call(instruction="ReadResource", *, actor="alice", relative="report.txt", **options):
@@ -304,14 +305,13 @@ def test_kernel_executes_structured_read_with_normal_permission_slot(files, reso
     from management_common.portal_database import portal_database
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.hatg.store import ExecutionStore
 
     seen = []
     def authorize(declaration, arguments, context):
         seen.append((declaration.name, arguments["address"]))
         assert arguments["address"] == files.identifier
 
-    kernel = InstructionKernel(isa.binding(), store=ExecutionStore(portal_database(schema="file_refs_isa")), authorize=authorize)
+    kernel = InstructionKernel(isa.binding(), store=installed_instruction_store(portal_database(schema="file_refs_isa")), authorize=authorize)
     result = kernel.execute(InstructionCall.from_payload({"instruction": "ReadResource", "arguments": {"address": files.reference}}),
                             InstructionContext(caller="alice", entry="web"))
     assert result.raise_for_error()["text"] == "delivered"

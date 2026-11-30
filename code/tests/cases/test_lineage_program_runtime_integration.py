@@ -3,8 +3,18 @@
 """
 from __future__ import annotations
 
+from tests.cases.lineage_program_runtime_integration_test_support import (
+    ACTOR,
+    PRODUCER_A,
+    WORK_A,
+    WORK_B,
+    _component,
+    _packet_reply,
+    _wire,
+    _worker,
+    runtime_store,
+)
 from tests.cases import society_service_test_support as lineage_test_support
-from tests.cases.society_service_test_support import install_resource_boundary
 
 import json
 import os
@@ -39,63 +49,22 @@ from management_portal.society_service.runtime.backend_adapter import (
 )
 from management_portal.society_service.runtime.contracts import ResidentTerminalFact
 from management_portal.society_service import lineage_program_execution
-from management_portal.society_service import lineage_aggregate
 from tests.cases.effect_script_support import effect_config
-from tests.cases.instance_test_support import lineage_folders
 
 
-ACTOR = "sample_admin"
-PRODUCER_A = "resident_aaaaaaaaaaaa"
 PRODUCER_B = "resident_bbbbbbbbbbbb"
 REDUCER = "reducer_cccccccccccc"
 REDUCER_EXECUTOR = "resident_cccccccccccc"
-WORK_A = "resident_dddddddddddd"
-WORK_B = "resident_eeeeeeeeeeee"
 
 
-def _packet_reply(prompt: str) -> str:
-    """A Resident reply carrying one structured message Packet."""
-    payload = {'key': 'default', 'priority': 0, 'message': {'text': prompt, 'data': {}}}
-    return "<packet>" + json.dumps(payload, ensure_ascii=False) + "</packet>"
 
 
 def _reducer_reply(prompt: str) -> str:
     return _packet_reply(prompt).replace("packet>", "reducer-result>")
 
 
-@pytest.fixture()
-def runtime_store(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Path:
-    root = tmp_path / "lineages"
-    monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
-    lineage_folders(monkeypatch, root / "lineages")
-    install_resource_boundary(monkeypatch)
-    lineage_test_support.install_registered_lineage_members(monkeypatch)
-    monkeypatch.setattr(
-        lineage_test_support,
-        "NODE_ACTIVE_JOB_RESOLVER",
-        lambda _node, _actor: False,
-    )
-    monkeypatch.setattr(
-        lineage_test_support,
-        "LATEST_COMPLETED_MESSAGE_RESOLVER",
-        lambda _resident_id, _actor: {},
-    )
-    monkeypatch.setattr(
-        lineage_test_support,
-        "RESIDENT_INPUT_STATE_RESOLVER",
-        None,
-    )
-    return root
 
 
-def _worker(resident_id: str) -> dict:
-    return {
-        "id": resident_id,
-        "title": resident_id,
-    }
 
 
 PACKETS: dict[str, str] = {}
@@ -134,12 +103,6 @@ def _reducer_component() -> dict:
     }
 
 
-def _component(
-    component_id: str,
-    kind: str,
-    **config: str,
-) -> dict:
-    return {"id": component_id, "kind": kind, "config": config}
 
 
 DELIVER = effect_config("DeliverMessage", {"resident_id": {"from": "endpoint.target"}}, ["target"])
@@ -151,23 +114,6 @@ def _deliver(component_id: str) -> dict:
     return {"id": component_id, "kind": "effect", "config": json.loads(json.dumps(DELIVER))}
 
 
-def _wire(
-    wire_id: str,
-    kind: str,
-    source: str,
-    target: str,
-    *,
-    config: dict | None = None,
-) -> dict:
-    wire = {
-        "id": wire_id,
-        "kind": kind,
-        "source": source,
-        "target": target,
-    }
-    if config is not None:
-        wire["config"] = config
-    return wire
 
 
 def _watch(

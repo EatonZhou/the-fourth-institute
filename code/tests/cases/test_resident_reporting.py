@@ -14,8 +14,8 @@ from management_portal.society_service import resident_prompt_domain as prompts
 from management_portal.society_service import resident_protocol, family_facade, resident_access
 from management_portal.society_service.errors import LineageConflictError
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
-from tests.cases.test_wall04_residual_20260919 import team, instruction  # noqa: F401
-from tests.cases.test_cross_owner_storage_integration import owners  # noqa: F401
+from tests.cases.team_workflow_test_support import team, instruction  # noqa: F401
+from tests.cases.cross_owner_storage_test_support import owners  # noqa: F401
 
 
 @pytest.mark.parametrize("value", [None, {}, {"initiative":"off"},
@@ -86,7 +86,7 @@ def test_each_later_input_and_scoped_input_receives_current_policy(resident_reco
 
 def test_facade_only_permissions_and_actual_relay_member(team, monkeypatch):
     from tests.cases.family_test_support import set_role
-    from tests.cases.test_cross_owner_storage_integration import ACTOR
+    from tests.cases.cross_owner_storage_test_support import ACTOR
     from management_portal.society_service import facade_members, resident_catalog, resident_conversation_stream
     facade, member = team.source["resident_id"], team.target["resident_id"]
     set_role(facade, family_id="fbi_reporting", actor=ACTOR)
@@ -313,15 +313,15 @@ def test_facade_reporting_and_router_runtime_use_independent_permissions(team, m
 def test_seed_new_installation_has_the_same_reporting_column(resident_record):
     from pathlib import Path
     from management_portal.society_service import resident_catalog
-    source = Path(__file__).resolve().parents[3]/"instance/example_instance/seed/database/distribution.sql"
-    sql = source.read_text()
+    from tests.cases.fixtures.distribution_contract import sql_text
+    sql = sql_text()
     start = sql.index("CREATE TABLE lineage.resident_execution_configuration (")
     ddl = sql[start:sql.index(";", start)+1].replace(
         "CREATE TABLE lineage.resident_execution_configuration", "CREATE TEMP TABLE reporting_seed_probe")
     with resident_catalog.get_catalog().state_store.database.transaction() as c:
         c.execute(ddl)
         assert c.execute("SELECT data_type FROM information_schema.columns "
-            "WHERE table_name='reporting_seed_probe' AND column_name='reporting_json'").fetchone()["data_type"] == "text"
+            "WHERE table_name='reporting_seed_probe' AND column_name='reporting_json'").fetchone()["data_type"] == "jsonb"
 
 
 

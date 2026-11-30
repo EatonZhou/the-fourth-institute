@@ -89,7 +89,7 @@ def test_router_completion_preserves_request_reference_through_event_storage(res
 
     :importance: P2"""
     from management_portal.society_service import family_definition
-    from tests.cases.test_family_router_script import _run, FACADE, MESSAGE_ID, MEMBERS, STEWARD
+    from tests.cases.family_router_script_test_support import _run, FACADE, MESSAGE_ID, MEMBERS, STEWARD
 
     resident = resident_record["resident_id"]
     lineage = resident_record["lineage_id"]

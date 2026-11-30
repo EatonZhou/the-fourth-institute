@@ -21,10 +21,9 @@ def group_for(template):
 
 
 def instructions_used(template):
-    from ..isa_definition_normalization import normalize_template
     from ..lineage_effect_script import parse
 
-    kind, body = template["kind"], normalize_template(template)["body"]
+    kind, body = template["kind"], template["body"]
     if kind == "prompt":
         return ["DeliverMessage"]
     if kind == "explore":
@@ -238,10 +237,9 @@ def _owned_installation(item, rows, target_template_id, actor):
 
 
 def _installed_snapshot(item, actor, rows, *, previous=None):
-    from ..isa_definition_normalization import normalize_template
 
     stamp = now()
-    value = normalize_template({key: deepcopy(item[key]) for key in store.CONTENT})
+    value = {key: deepcopy(item[key]) for key in store.CONTENT}
     if value['kind']=='role':
         body=value['body']
         snapshots=body.pop('duty_snapshots')

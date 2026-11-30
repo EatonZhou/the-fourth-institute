@@ -5,7 +5,7 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .agent_data_chat import chat_payload, current_member, group_source_members, message_contents
 from .agent_data_executions import refresh_final_reply
@@ -79,7 +79,7 @@ def _operation_record(connection: Any, operation_id: str) -> dict[str, Any]:
     row = connection.execute("SELECT data_json FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone()
     if row is None:
         raise KeyError(operation_id)
-    return json_value(row["data_json"])
+    return located_record(row["data_json"])
 
 
 def _append_chat_message(
@@ -106,8 +106,8 @@ def _append_chat_message(
     if existing is None and agent_id.startswith("resident_") and role == "agent" and canonical.get("execution_id"):
         candidates = connection.execute(
             "SELECT segment_id,metadata_json FROM segments WHERE execution_id=%s "
-            "AND segment_type='model' AND metadata_json::jsonb #>> '{message,message_id}'=%s "
-            "AND NOT (metadata_json::jsonb ? 'subagent') ORDER BY finished_at,segment_id",
+            "AND segment_type='model' AND metadata_json #>> '{message,message_id}'=%s "
+            "AND NOT (metadata_json ? 'subagent') ORDER BY finished_at,segment_id",
             (canonical["execution_id"], message_id),
         ).fetchall()
         if candidates:

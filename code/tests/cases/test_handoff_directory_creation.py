@@ -3,6 +3,10 @@
 :module: resident.fork-handoff
 :design: decision_4aa13bc21e8e, decision_7ef392b5f60d
 """
+from tests.cases.handoff_directory_creation_test_support import (
+    copy_item,
+    draft,
+)
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from pathlib import Path
 
@@ -14,7 +18,7 @@ from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import lineage_handoff_backend as backend
 from management_portal.society_service import lineage_handoffs, lineage_lifecycle, lineage_state
 from management_portal.society_service import lineage_resident_workspaces
-from tests.cases.test_lineage_backend import lineage_store, sample_lineage_payload
+from tests.cases.lineage_backend_test_support import lineage_store
 
 
 def finish_binding_projections():
@@ -42,13 +46,6 @@ def cleanup_evidence():
     return evidence
 
 
-def copy_item(tmp_path):
-    source = tmp_path / 'source'
-    source.mkdir()
-    (source / 'file').write_text('source content')
-    return {'source': {'path': str(source)},
-            'transfer': {'mode': 'copy', 'method': 'filesystem_copy'},
-            'target': {'path': str(tmp_path / 'target')}}
 
 
 def materialize(item, tmp_path):
@@ -97,30 +94,6 @@ def test_copy_failure_never_removes_replacement_target(tmp_path, monkeypatch):
     assert (tmp_path / 'target/user-file').read_text() == 'keep'
 
 
-def draft(lineage_store, tmp_path, method='filesystem_copy'):
-    payload = sample_lineage_payload()
-    payload['edges'] = []
-    lineage = lineage_lifecycle.create_lineage(payload, 'sample_admin')
-    lid = lineage['lineage_id']
-    source, target = [node['id'] for node in payload['nodes']]
-    view = lineage_resident_workspaces.get_node_workspaces(lid, source, 'sample_admin')
-    root = next(root for root in view['workspaces'] if root['is_default_cwd'])
-    Path(root['path']).mkdir(parents=True, exist_ok=True)
-    (Path(root['path']) / 'handoff-fixture').write_text('copy me')
-    if method == 'git_worktree':
-        from tests.cases.test_lineage_handoff_backend import _git
-        repo = Path(root['path'])
-        _git(repo, 'init', '-b', 'main')
-        _git(repo, 'config', 'user.name', 'Fixture')
-        _git(repo, 'config', 'user.email', 'fixture@example.invalid')
-        _git(repo, 'add', '.')
-        _git(repo, 'commit', '-m', 'fixture')
-    handoff = lineage_handoffs.create_handoff(lid, {
-        'source_resident_id': source, 'target_resident_id': target,
-        'items': [{'transfer': {'mode': 'copy', 'method': method,
-                                'parameters': {'branch': 'handoff-copy'} if method == 'git_worktree' else {}}}],
-    }, 'sample_admin')['handoff']
-    return lid, handoff, target, root
 
 
 @pytest.mark.parametrize('method', ['filesystem_copy', 'git_worktree'])
@@ -272,9 +245,10 @@ def test_ordinary_binding_registers_owner_and_direct_keeps_identity(lineage_stor
 
 @pytest.mark.parametrize('boundary', ['populate', 'publish', 'register'])
 def test_git_copy_recovers_and_repairs_worktree_links(tmp_path, monkeypatch, boundary):
-    from tests.cases.test_lineage_handoff_backend import _git
+    from tests.cases.lineage_handoff_backend_test_support import _git
     from management_portal.resources import creation
     from management_portal.resources.workspace_store import WorkspaceStore
+    from management_portal.society_service.state_store import LineageDataStore
     from management_common.directory_move_store import DirectoryMoveStore
     from management_portal.directory_move_owner import relocate_nested, repair_git_worktrees
     item = copy_item(tmp_path)
@@ -304,6 +278,7 @@ def test_git_copy_recovers_and_repairs_worktree_links(tmp_path, monkeypatch, bou
     assert (target / 'file').read_text() == 'uncommitted source'
     assert str(target) in _git(repo, 'worktree', 'list', '--porcelain')
     assert materialize(item, tmp_path) == result
+    LineageDataStore()
     store = get_workspace_store()
     moved = target.with_name('moved-copy')
     DirectoryMoveStore().move(target, moved, owner_id=result['target_workspace_id'],
@@ -481,7 +456,7 @@ def test_direct_failure_never_unregisters_source(lineage_store, tmp_path, monkey
 def test_git_failed_attempt_cleans_dependencies(lineage_store, tmp_path, monkeypatch, boundary):
     from management_portal.resources import creation
     from management_portal.resources.workspace_store import WorkspaceStore
-    from tests.cases.test_lineage_handoff_backend import _git
+    from tests.cases.lineage_handoff_backend_test_support import _git
     lid, handoff, target, source = draft(lineage_store, tmp_path, 'git_worktree')
     def crash(*a, **kw):
         raise RuntimeError('git failed')
@@ -536,7 +511,7 @@ def test_failed_edit_same_item_uses_new_creation_identity(lineage_store, tmp_pat
 
 
 def test_git_failure_preserves_foreign_branch_change(lineage_store, tmp_path, monkeypatch):
-    from tests.cases.test_lineage_handoff_backend import _git
+    from tests.cases.lineage_handoff_backend_test_support import _git
     from management_portal.resources.creation import finish_deleted_creations
     lid, handoff, target, source = draft(lineage_store, tmp_path, 'git_worktree')
     repo = Path(source['path'])

@@ -8,7 +8,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 from management_common.database_time import instant, iso_time
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 
 
 RESIDENT_RECORD_SCHEMA = "tfi.resident.v6"
@@ -83,21 +84,21 @@ DOMAIN_TABLES = {
 }
 RECOVERY_INDEXES = {
     "resident_failed_work_idx": "ON resident_observation_cache(resident_id) WHERE last_error IS NOT NULL AND last_error<>''",
-    "resident_deferred_restart_idx": "ON resident_sessions(resident_id) WHERE session_restart_json::jsonb ? 'deferred'",
-    "resident_quota_override_idx": "ON resident_execution_configuration(resident_id) WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'",
+    "resident_deferred_restart_idx": "ON resident_sessions(resident_id) WHERE session_restart_json ? 'deferred'",
+    "resident_quota_override_idx": "ON resident_execution_configuration(resident_id) WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb",
 }
 
 
 def deferred_restart_resident_ids(connection):
     return [row["resident_id"] for row in connection.execute(
-        "SELECT resident_id FROM resident_sessions WHERE session_restart_json::jsonb ? 'deferred' ORDER BY resident_id"
+        "SELECT resident_id FROM resident_sessions WHERE session_restart_json ? 'deferred' ORDER BY resident_id"
     ).fetchall()]
 
 
 def quota_override_resident_ids(connection):
     return [row["resident_id"] for row in connection.execute(
         "SELECT resident_id FROM resident_execution_configuration "
-        "WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}' ORDER BY resident_id"
+        "WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb ORDER BY resident_id"
     ).fetchall()]
 
 
@@ -106,18 +107,18 @@ def failed_work_resident_ids(connection, *, checked_before: float):
     return [row["resident_id"] for row in connection.execute("""
         WITH failed AS (
             SELECT resident_id FROM resident_observation_cache WHERE last_error IS NOT NULL AND last_error<>''
-            UNION SELECT resident_id FROM resident_execution_work WHERE progress_json::jsonb->>'outcome'='failed'
+            UNION SELECT resident_id FROM resident_execution_work WHERE progress_json->>'outcome'='failed'
         )
         SELECT o.resident_id FROM failed o
         JOIN resident_mailbox_progress p USING(resident_id)
         JOIN conversation_input_states s ON s.resident_id=o.resident_id
-            AND s.message_id=p.progress_json::jsonb->'checkpoints'->-1->>'message_id'
+            AND s.message_id=p.progress_json->'checkpoints'->-1->>'message_id'
         JOIN residents r ON r.resident_id=o.resident_id
         LEFT JOIN resident_recovery recovery ON recovery.resident_id=o.resident_id
         WHERE s.state='failed'
             AND r.deleted_at IS NULL AND r.intake_open IS NOT FALSE
-            AND COALESCE(recovery.work_recovery_json::jsonb->s.message_id->>'disabled','false')<>'true'
-            AND COALESCE(recovery.work_recovery_json::jsonb->s.message_id->'checked_at','0'::jsonb)<=to_jsonb(%s::double precision)
+            AND COALESCE(recovery.work_recovery_json->s.message_id->>'disabled','false')<>'true'
+            AND COALESCE(recovery.work_recovery_json->s.message_id->'checked_at','0'::jsonb)<=to_jsonb(%s::double precision)
         ORDER BY o.resident_id
     """, (checked_before,)).fetchall()]
 
@@ -177,7 +178,7 @@ def encode(field: str, value: Any, kind: str) -> Any:
 
 def decode(row: Mapping[str, Any], fields: Mapping[str, tuple[str, str]]) -> dict[str, Any]:
     return {
-        field: json_value(row[column]) if kind in {"object", "array"} else iso_time(row[column]) if kind == "instant" else row[column]
+        field: located_record(row[column]) if kind in {"object", "array"} else iso_time(row[column]) if kind == "instant" else row[column]
         for field, (column, kind) in fields.items() if row.get(column) is not None
     }
 
@@ -244,6 +245,6 @@ def read_execution_settings(connection: Any, resident_id: str) -> dict[str, Any]
     if row is None:
         return None
     return runtime_settings_from_parts(
-        json_value(row["execution_settings_json"]),
-        json_value(row["harness_config_json"]), backend=row["backend"],
+        located_record(row["execution_settings_json"]),
+        located_record(row["harness_config_json"]), backend=row["backend"],
     )

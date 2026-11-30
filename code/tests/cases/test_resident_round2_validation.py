@@ -1,10 +1,13 @@
+"""
+:module: resident.identity
+"""
 from management_portal.society_service import resident_conversation_stream
 from pathlib import Path
 
 import pytest
 
 from management_portal.society_service import resident_domain, resident_protocol, resident_record_domain
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     _new_session_payload,
     future_creation_store,
 )

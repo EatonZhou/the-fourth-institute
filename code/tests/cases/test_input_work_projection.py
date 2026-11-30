@@ -1,4 +1,7 @@
-"""Persistent input work provenance, distinct from message delivery status."""
+"""Persistent input work provenance, distinct from message delivery status.
+
+:module: workflow.project
+"""
 from contextlib import contextmanager
 
 import pytest
@@ -7,7 +10,7 @@ from management_portal.execution import execution_inputs
 from management_portal.execution.agent_data_store import AgentDataStore, chat_segment_id
 from management_portal.execution.appended_input_projection import materialize_delivered_input
 from tests.cases.database_test_support import guard_queries
-from tests.cases.test_appended_input_projection import delivered_input
+from tests.cases.appended_input_projection_test_support import delivered_input
 
 
 AGENT = "resident_111111111111"

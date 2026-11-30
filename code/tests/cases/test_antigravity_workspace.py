@@ -1,4 +1,7 @@
-"""The directory list on Google's new/load wire requests is scoped to the turn."""
+"""The directory list on Google's new/load wire requests is scoped to the turn.
+
+:module: platform.core
+"""
 from pathlib import Path
 
 import pytest
@@ -12,7 +15,7 @@ from management_portal.execution.backend_contracts import BackendInvocation
 from management_portal.society_service.resident_session_backend_domain import build_backend_session_operation_request
 from management_portal.society_service.resident_turn_scope import filesystem_scope
 from tests.cases.instance_test_support import write_instance
-from tests.cases.test_antigravity import agent, context, invocation, requests
+from tests.cases.antigravity_test_support import agent, context, invocation, requests
 
 
 RESIDENT = "resident_123456789abc"

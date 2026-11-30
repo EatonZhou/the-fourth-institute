@@ -24,8 +24,8 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.script_runs import service as scripts, store as script_store
 from tests.cases.permission_test_support import enable
-from tests.cases.test_resident_folder_creation_contract import future_creation_store, _new_session_payload
-from tests.cases.test_directory_move_users import cross_device
+from tests.cases.resident_creation_test_support import future_creation_store, _new_session_payload
+from tests.cases.directory_move_users_test_support import cross_device
 
 
 @pytest.fixture

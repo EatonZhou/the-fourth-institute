@@ -1,4 +1,7 @@
-"""Ordinary handoffs reconcile the original delivery after owner interruption."""
+"""Ordinary handoffs reconcile the original delivery after owner interruption.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal.hatg import routing
@@ -6,7 +9,7 @@ from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service import family_facade, family_quota, outward_messages
 from management_portal.society_service import resident_conversation_stream, resident_message_contract
 from management_portal.society_service.resident_record_domain import find_resident
-from tests.cases.test_family_quota import quota_family, team, owners, ACTOR, _account  # noqa: F401
+from tests.cases.family_quota_test_support import quota_family, team, owners, ACTOR, _account  # noqa: F401
 
 
 @pytest.mark.parametrize("boundary", ["before_intake", "after_intake", "after_link", "cancelled"])
@@ -16,7 +19,7 @@ def test_same_call_recovers_once_at_each_commit_boundary(quota_family, monkeypat
     repo = resident_conversation_stream.get_repository()
     kernel = routing.kernel_for("lineage", required=True)
     arguments = {"resident_id": f.facade, "message_id": f.message, "member_id": f.member}
-    call = InstructionCall.from_payload({"instruction": "RelayFamilyMessage", "arguments": arguments,
+    call = InstructionCall.from_payload({"instruction": "RelayMessage", "arguments": arguments,
                                         "idempotency_key": "interrupted-handoff"})
     context = InstructionContext(ACTOR, "web")
     original = outward_messages.deliver_to_resident
@@ -69,5 +72,12 @@ def test_same_call_recovers_once_at_each_commit_boundary(quota_family, monkeypat
 def test_recovery_does_not_reexecute_other_relay_protocols(flag):
     from management_portal.society_service.isa import recover_relay
     from types import SimpleNamespace
-    inv = SimpleNamespace(argument=lambda key: {flag: True, "member_id": "member"}.get(key))
-    assert recover_relay(inv) is None
+    if flag in {'reassign', 'notice'}:
+        inv = SimpleNamespace(argument=lambda key: {flag: True, 'member_id': 'member'}.get(key))
+        assert recover_relay(inv) is None
+    else:
+        from tests.cases.isa_test_support import run
+        refused = run('RelayMessage', {'resident_id': 'resident_111111111111',
+            'message_id': 'msg_1111111111111111', 'member_id': 'resident_222222222222', flag: True})
+        assert refused.error['code'] == 'instruction.invalid_arguments'
+        assert flag in refused.error['message']

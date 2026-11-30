@@ -17,8 +17,8 @@ import pytest
 from management_portal import permission_system
 from management_portal.permission_system import personal_ama
 from tests.cases import permission_test_support
-from tests.cases.test_resident_delivery_receipts import delivery_resident  # noqa: F401 - fixture
-from tests.cases.test_resident_folder_creation_contract import future_creation_store  # noqa: F401 - fixture
+from tests.cases.resident_delivery_test_support import delivery_resident  # noqa: F401 - fixture
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
 from tests.cases.instance_test_support import lineage_folders
 
 AMA_LINEAGE = 'lineage_aaaaaaaaaaaa'
@@ -412,7 +412,7 @@ def test_any_resident_delivers_to_someone_elses_ama_and_learns_nothing_of_it(del
     from management_portal.society_service import principal_hierarchy_domain, resident_conversation_stream, resident_protocol
     from tests.cases.isa_test_support import run
     from tests.cases.permission_test_support import Fact, Permissions
-    from tests.cases.test_resident_delivery_receipts import REAL_DELIVER_RESIDENT_INPUT
+    from tests.cases.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 
     monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     Permissions.account('et')

@@ -5,7 +5,7 @@
 
 from management_portal.execution import provider_catalog
 from management_portal.execution.local_file_read import assess_local_file_read
-from tests.cases.test_local_file_read import invocation
+from tests.cases.local_file_read_test_support import invocation
 
 
 def test_runtime_feature_selection_is_separate_from_policy_assessment(monkeypatch):

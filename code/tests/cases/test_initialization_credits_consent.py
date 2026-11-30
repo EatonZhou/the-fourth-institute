@@ -14,14 +14,14 @@ from management_portal.society_service import (
 from management_portal.society_service.domain_ports import execution_port
 from tests.cases.agent_data_test_support import register_session
 from tests.cases.isa_test_support import isolated_instruction_store, run
-from tests.cases.test_resident_folder_creation_contract import (
+from tests.cases.resident_creation_test_support import (
     future_creation_store, _new_session_payload, _activate_created_resident,
 )
-from tests.cases.test_resident_fork_context_delivery import _record_provider_turn
-from tests.cases.test_resident_initialization_recovery import (
+from tests.cases.resident_fork_context_delivery_test_support import _record_provider_turn
+from tests.cases.resident_initialization_recovery_test_support import (
     compacted_child, fail_initialization, candidate_backend, execute,
 )
-from tests.cases.test_session_credits_consent import paid_quota
+from tests.cases.session_credits_consent_test_support import paid_quota
 from management_portal.execution.agent_data_store import get_agent_data_store
 
 

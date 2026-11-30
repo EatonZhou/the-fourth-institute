@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 import json
 from types import SimpleNamespace
 import urllib.error
@@ -7,7 +10,7 @@ from unittest import mock
 import pytest
 
 from management_portal import http_auth, http_paper, paper_recent, presentation_store
-from tests.cases.test_resource_portal_routes import _server
+from tests.cases.resource_portal_routes_test_support import _server
 
 ONE, TWO, THREE = [f"paper_{index:012x}" for index in range(1, 4)]
 

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import json
 
 from management_common.directory_retention import RetentionStore
-from tests.cases.test_retention_consumers import artifact
+from tests.cases.retention_consumers_test_support import artifact
 
 
 def test_run_finish_removes_background_artifact_owned_by_this_run(tmp_path):

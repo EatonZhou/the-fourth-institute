@@ -1,7 +1,13 @@
 """Public Paper creation preserves explicit operation identity across restart.
 
 :design: decision_4aa13bc21e8e
+
+
+:module: workflow.paper
 """
+from tests.cases.paper_entry_idempotency_test_support import (
+    intents,
+)
 import json
 from pathlib import Path
 import subprocess
@@ -9,7 +15,6 @@ import sys
 
 import pytest
 
-from management_common.portal_database import portal_database
 from management_portal.resources.registry_store import get_registry_store
 
 
@@ -24,12 +29,6 @@ def request(root, payload, operation, failure=''):
     return json.loads(result.stdout)
 
 
-def intents():
-    db = portal_database(schema='directory_lifecycle')
-    with db.read() as conn:
-        return [dict(row) for row in conn.execute(
-            f'SELECT * FROM "{db.schema}".resource_creations'
-        ).fetchall()]
 
 
 @pytest.mark.parametrize('failure', ['after_publish', 'before_commit'])

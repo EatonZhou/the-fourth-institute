@@ -9,7 +9,7 @@ import pytest
 
 from management_portal.hatg import slow_call_profile
 from management_portal.hatg.contracts import InstructionError
-from tests.cases.test_hatg_isa_kernel import CONTEXT, fake, kernel, scheduler_call
+from tests.cases.hatg_isa_kernel_test_support import CONTEXT, fake, kernel, scheduler_call
 
 
 @pytest.fixture

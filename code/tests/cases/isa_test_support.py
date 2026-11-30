@@ -76,3 +76,12 @@ def publish_test_members(lineage: dict[str, Any], actor: str = ACTOR) -> None:
     from tests.cases.society_service_test_support import publish_registered_lineage_members
 
     publish_registered_lineage_members(lineage, actor)
+
+
+def installed_instruction_store(database):
+    """Create and install a fresh test-owned HATG instruction store."""
+    from management_portal.hatg.store import ExecutionStore
+
+    store = ExecutionStore(database)
+    store.install()
+    return store

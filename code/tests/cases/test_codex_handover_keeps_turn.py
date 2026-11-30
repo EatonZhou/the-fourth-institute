@@ -2,6 +2,9 @@
 
 :importance: P0
 :design: decision_075f66430606, decision_3e8c2a7f91d4
+
+
+:module: execution.service
 """
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -14,13 +17,13 @@ import pytest
 
 from management_portal.codex_app_server_client import CodexAppServerClient
 from management_portal.codex_app_server_protocol import CodexTurnDetached, TurnWaiter
-from tests.cases.test_codex_interrupt_semantics import (
+from tests.cases.codex_interrupt_semantics_test_support import (
     NATIVE_BINARIES, OfflineResponsesServer, native_test_session,
 )
-from tests.cases.test_execution_planned_handover import (
+from tests.cases.execution_planned_handover_test_support import (
     accepted_checkpoint, handover_claim, invoke_backend, stored_checkpoint,
 )
-from tests.cases.test_codex_message_replay import _request_session
+from tests.cases.codex_message_replay_test_support import _request_session
 from management_portal.execution.codex_backend import CodexBackend
 from management_portal.execution.contracts import ExecutionRecoveryDeferred
 from management_portal.execution.agent_data_projection import AgentDataProjector
@@ -215,7 +218,7 @@ def test_native_pending_dynamic_request_survives_follower_gap(binary_path):
 
     :design-point:
     """
-    from tests.cases.test_codex_interrupt_semantics import OfflineResponsesHandler
+    from tests.cases.codex_interrupt_semantics_test_support import OfflineResponsesHandler
     class Handler(OfflineResponsesHandler):
         def do_POST(self):
             if len(self.server.requests) != 1:

@@ -1,25 +1,18 @@
-import json
+"""
+:module: workflow.paper
+"""
+from tests.cases.paper_reader_hooks_test_support import (
+    setup_paper,
+)
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 import pytest
 
-from management_portal import http_paper, http_auth, http_responses, http_request_body, paper_store, web_resources
+from management_portal import http_paper, http_auth, http_responses, http_request_body
 from management_portal.paper_reader_service import production_service
-from management_portal.resources.directory_registrations import register_owned, is_deleted
+from management_portal.resources.directory_registrations import is_deleted
 
 
-def setup_paper(tmp_path, monkeypatch):
-    paper = 'paper_0123456789ab'
-    bundle = tmp_path / 'bundle'; bundle.mkdir()
-    (bundle / 'paper.pdf').write_bytes(b'%PDF-1.4\nsynthetic')
-    (bundle / 'manifest.json').write_text(json.dumps({'paper_id': paper, 'title': 'Synthetic', 'files': {'pdf': 'paper.pdf'}}))
-    register_owned('paper', paper, [bundle])
-    store = paper_store.PaperStore(tmp_path)
-    monkeypatch.setattr(paper_store, 'PAPER_STORE', store)
-    monkeypatch.setattr(store, 'rebuild_fingerprint_index', lambda: {})
-    monkeypatch.setattr(store, 'manifest_paths', lambda: pytest.fail('full scan'))
-    monkeypatch.setattr(web_resources, '_require_resource', lambda p, a: None)
-    return paper, bundle, store
 
 
 def test_official_routes_to_owner_and_delete(tmp_path, monkeypatch):

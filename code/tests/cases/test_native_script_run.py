@@ -1,4 +1,7 @@
-"""Native ScriptRun process handoff keeps the durable run record outside Web."""
+"""Native ScriptRun process handoff keeps the durable run record outside Web.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import sys
@@ -11,7 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from management_portal.society_service.script_runs import service
-from tests.cases.test_script_run_process_runtime import script_lineage, future_creation_store  # noqa: F401
+from tests.cases.script_run_process_runtime_test_support import script_lineage, future_creation_store  # noqa: F401
 
 
 def test_macos_launch_uses_detached_runner_and_returns_pid(tmp_path, monkeypatch):

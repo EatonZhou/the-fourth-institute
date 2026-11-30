@@ -1,4 +1,11 @@
+"""
+:module: execution.scheduled-triggered
+"""
 from __future__ import annotations
+from tests.cases.agent_conversation_index_backend_test_support import (
+    _lineage_definition,
+    _register_protocol_resident,
+)
 from management_portal.society_service import resident_conversation_stream
 
 import json
@@ -9,13 +16,8 @@ import pytest
 from management_portal import agent_conversation_index_backend as backend
 from management_portal import conversation_index_projection as lineage_projection
 from management_portal.conversation_completion import READ_SIGNATURE_PREFIX, completion_signature, marker_order
-from management_portal.society_service import (
-    lineage_human_notifications,
-    resident_domain,
-    resource_client,
-    state_store,
-)
-from tests.cases.society_service_test_support import install_resource_boundary, publish_registered_lineage_members
+from management_portal.society_service import lineage_human_notifications, resident_domain, resource_client
+from tests.cases.society_service_test_support import install_resource_boundary
 
 
 from management_portal.society_service import resident_conversation_projection_domain, resident_directory_domain
@@ -60,39 +62,8 @@ def test_completion_signature_uses_completion_content() -> None:
     assert marker_order(missing_version)[:2] == marker_order(current)[:2]
 
 
-def _lineage_definition(lineage_id: str, nodes: list[dict]) -> dict:
-    timestamp = "2026-08-16T00:00:00Z"
-    return {
-        "schema": "lineage-folder-v3",
-        "schema_version": 1,
-        "lineage_id": lineage_id,
-        "lineage_membership": "formal",
-        "project_id": "",
-        "title": "Conversation index fixture",
-        "description": "",
-        "leader_resident_id": "",
-        "nodes": nodes,
-        "program": {"components": [], "wires": []},
-        "revision": 0,
-        "layout_revision": 0,
-        "created_at": timestamp,
-        "updated_at": timestamp,
-        "graph_updated_at": timestamp,
-        "layout_updated_at": timestamp,
-        "created_by": "sample_admin",
-    }
 
 
-def _register_protocol_resident(resident_id: str) -> None:
-    lineage_id = f"lineage_{resident_id.removeprefix('resident_')}"
-    store = state_store.get_lineage_data_store()
-    store.put_lineage_definition(lineage_id, _lineage_definition(lineage_id, []), {})
-    publish_registered_lineage_members({
-        "lineage_id": lineage_id,
-        "created_at": "2026-08-01T00:00:00Z",
-        "updated_at": "2026-08-01T00:00:00Z",
-        "nodes": [{"id": resident_id, "title": resident_id}],
-    })
 
 
 def _unread_signature(resident_id: str, actor: str) -> dict:

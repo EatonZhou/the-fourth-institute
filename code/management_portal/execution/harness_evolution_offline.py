@@ -58,7 +58,7 @@ from management_common.text_values import stripped_text
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.portal_database import _database_schema, portal_database
 from management_common.database_time import instant, decode_times
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .harness_evolution import EVOLUTION_SCHEMA_NAME, HarnessEvolutionStore
 from .harness_policy_table import (
@@ -141,7 +141,7 @@ def compaction_settings(action_outcomes: object) -> dict[str, int]:
     """The early compaction limit a turn configured, from its action outcomes."""
 
     try:
-        actions = json_value(action_outcomes or "[]")
+        actions = located_record(action_outcomes or [])
     except (TypeError, ValueError):
         return {}
     for action in actions if isinstance(actions, list) else []:
@@ -162,7 +162,7 @@ def compaction_settings(action_outcomes: object) -> dict[str, int]:
 
 def saved_compaction_settings(checkpoint_json: object) -> dict[str, int]:
     try:
-        checkpoint = json_value(checkpoint_json or "{}")
+        checkpoint = located_record(checkpoint_json or {})
     except (TypeError, ValueError):
         return {}
     plan = checkpoint.get("harness_plan", {}) if isinstance(checkpoint, dict) else {}
@@ -185,7 +185,7 @@ def turn_calls_from_rows(
     """One turn's calls from its observation, usage events and compaction segments."""
 
     try:
-        signals = json_value(observation["signals_json"] or "{}")
+        signals = located_record(observation["signals_json"] or {})
     except (TypeError, ValueError):
         signals = {}
     signals = signals if isinstance(signals, dict) else {}
@@ -194,7 +194,7 @@ def turn_calls_from_rows(
     calls = []
     for event in usage:
         try:
-            values = json_value(event["usage_json"] or "{}")
+            values = located_record(event["usage_json"] or {})
         except (TypeError, ValueError):
             continue
         if not isinstance(values, dict):
@@ -249,7 +249,6 @@ def collect_turn_calls(
         retention_days = policy["harness_retention_days"]
     now = time.time() if now is None else float(now)
     store = store or HarnessEvolutionStore()
-    store.ensure_schema()
     effectiveness = _database_schema("harness_effectiveness")
     agent = _database_schema("agent")
     execution = _database_schema("execution_runtime")

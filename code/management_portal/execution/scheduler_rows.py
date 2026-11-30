@@ -5,7 +5,8 @@ import json
 from typing import Any
 
 from management_common.database_time import epoch_seconds, iso_time
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from management_common.operation_errors import OperationError
 
 from .provider_catalog import AGENT_PROVIDERS
@@ -18,7 +19,7 @@ ACTIVE_STATUSES = ("claimed", "running")
 ACCOUNT_CHECK_DEADLINE_SECONDS = 180
 ACCOUNT_CHECK_DEADLINE_CODE = "account_check_deadline"
 ACCOUNT_CHECK_DEADLINE_SQL = f"""
-    (NULLIF(request_json::jsonb #>> '{{metadata,provider_account_check,account_id}}', '') IS NOT NULL
+    (NULLIF(request_json #>> '{{metadata,provider_account_check,account_id}}', '') IS NOT NULL
      AND created_at <= statement_timestamp() - interval '{ACCOUNT_CHECK_DEADLINE_SECONDS} seconds')
 """
 
@@ -33,16 +34,18 @@ def compact_json(value: object) -> str:
     return json_text(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def json_object(value: object) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return json_value(value)
-    if not isinstance(value, str) or not value:
-        return {}
+def metadata_object(value: str) -> dict[str, Any]:
+    """Read JSON-encoded entries in the heterogeneous execution_store_meta TEXT column."""
     try:
-        payload = json_value(value)
-    except json.JSONDecodeError:
+        payload = json.loads(value)
+    except (TypeError, ValueError):
         return {}
-    return payload if isinstance(payload, dict) else {}
+    return json_object(payload)
+
+
+def json_object(value: object) -> dict[str, Any]:
+    """Decode a native database object; SQL absence keeps the empty object contract."""
+    return located_record(value) if isinstance(value, dict) else {}
 
 
 def turn_kept_running(checkpoint: dict[str, Any]) -> bool:

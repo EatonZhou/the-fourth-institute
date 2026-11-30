@@ -1,4 +1,7 @@
-"""Frozen search plans keep their canonical digest; deleted plan tags are rejected without rewriting."""
+"""Frozen search plans keep their canonical digest; deleted plan tags are rejected without rewriting.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import hashlib
@@ -11,7 +14,7 @@ from management_portal import service_invocation_contract as contract
 from management_portal import shared_search_diagnostics as diagnostics
 from management_portal.society_service import service_invocation_domain as domain
 from management_portal.society_service.service_invocation_store import ServiceInvocationConflict
-from tests.cases.test_shared_search_invocation import job, runtime
+from tests.cases.shared_search_invocation_test_support import job, runtime
 
 
 OLD = "archive.service-invocation-plan.v1"

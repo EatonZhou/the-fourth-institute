@@ -13,7 +13,7 @@ from typing import Any, Callable, Iterator
 from management_common.postgres_notifications import listen, schema_payloads
 
 from .contracts import execution_timestamp
-from .scheduler_rows import compact_json, json_object
+from .scheduler_rows import compact_json, metadata_object
 
 
 TRANSIENT_EVENTS_PER_EXECUTION = 256
@@ -307,7 +307,7 @@ class SchedulerChanges:
         items = {int(item["sequence"]): dict(item) for item in self.transient_events(execution_id)}
         row = connection.execute("SELECT value FROM execution_store_meta WHERE key=%s", (f"started:{execution_id}",)).fetchone()
         if row:
-            event = json_object(row["value"])
+            event = metadata_object(row["value"])
             items[int(event["sequence"])] = event
         return [items[key] for key in sorted(items) if key > cursor]
 

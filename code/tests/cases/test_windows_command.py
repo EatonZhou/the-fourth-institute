@@ -1,5 +1,7 @@
-"""Batch dispatch contract, Job ownership, and opt-in native Windows evidence."""
-import importlib.util
+"""Batch dispatch contract, Job ownership, and opt-in native Windows evidence.
+
+:module: platform.core
+"""
 import json
 import os
 from pathlib import Path
@@ -95,7 +97,7 @@ def test_shell_strings_and_positional_options_rejected_before_job(monkeypatch, n
         windows.spawn_process(*args, env=ENV, **kwargs)
 
 
-def _fake_launch(monkeypatch, *, exit_code=0, expire=False, backend=windows):
+def _fake_launch(monkeypatch, *, exit_code=0, expire=False):
     events = []
 
     class Job:
@@ -133,14 +135,14 @@ def _fake_launch(monkeypatch, *, exit_code=0, expire=False, backend=windows):
         assert kwargs["executable"] == CMD
         assert kwargs["shell"] is False
         assert isinstance(argv, str) and " /d /s /v:off /c " in argv
-        assert kwargs["creationflags"] & backend.CREATE_SUSPENDED
+        assert kwargs["creationflags"] & windows.CREATE_SUSPENDED
         events.append("spawn-suspended")
         return Process()
 
-    monkeypatch.setattr(backend.Job, "create", lambda *_: events.append("create-job") or job)
-    monkeypatch.setattr(backend.subprocess, "Popen", popen)
-    monkeypatch.setattr(backend, "_api", lambda: SimpleNamespace(AssignProcessToJobObject=lambda *_: events.append("assign") or 1))
-    monkeypatch.setattr(backend, "_resume", lambda _: events.append("resume"))
+    monkeypatch.setattr(windows.Job, "create", lambda *_: events.append("create-job") or job)
+    monkeypatch.setattr(windows.subprocess, "Popen", popen)
+    monkeypatch.setattr(windows, "_api", lambda: SimpleNamespace(AssignProcessToJobObject=lambda *_: events.append("assign") or 1))
+    monkeypatch.setattr(windows, "_resume", lambda _: events.append("resume"))
     return events, job
 
 
@@ -183,22 +185,6 @@ def test_bootstrap_installs_use_common_dispatch_without_installing(monkeypatch, 
     assert calls == [(([BATCH, "install"],), {"cwd": tmp_path, "check": True})]
 
 
-def test_original_snapshot_lacks_explicit_batch_dispatch(monkeypatch, no_lookup):
-    """Optional negative replay: set only in the review command, never in CI."""
-    path = os.environ.get("PORTAL_BATCH_BEFORE")
-    if not path:
-        pytest.skip("original snapshot supplied only for negative replay")
-    spec = importlib.util.spec_from_file_location("management_common._batch_before", path)
-    before = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(before)
-    _fake_launch(monkeypatch, backend=before)
-    # The old implementation reaches Popen without selecting cmd.exe. Keep the
-    # failed contract as evidence while avoiding any real process creation.
-    with pytest.raises(KeyError, match="executable") as caught:
-        before.spawn_process([BATCH, "--version"], env=ENV)
-    print("Original snapshot fails explicit dispatch contract:", repr(caught.value))
-
-
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows cmd.exe and Job API")
 @pytest.mark.parametrize("suffix", [".cmd", ".bat"])
 def test_native_batch_literal_safe_argv(tmp_path, suffix):
@@ -225,7 +211,7 @@ def test_native_executable_preserves_unrestricted_argv():
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows cmd.exe and Job API")
 @pytest.mark.parametrize("expire", [False, True])
 def test_native_batch_cleans_descendants_after_exit_or_timeout(tmp_path, expire):
-    from tests.cases.test_process_runtime import tree_command, wait_file
+    from tests.cases.process_runtime_test_support import tree_command, wait_file
     pid_file = tmp_path / "child.pid"
     script = tmp_path / "tree.py"
     script.write_text(tree_command(pid_file, exit_parent=not expire)[2], encoding="utf-8")

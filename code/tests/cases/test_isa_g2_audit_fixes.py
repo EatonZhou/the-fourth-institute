@@ -2,14 +2,14 @@
 
 :module: spec.design-governance
 """
+from tests.cases.isa_g2_audit_fixes_test_support import (
+    invocation,
+)
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
-from management_portal.hatg import catalog
-from management_portal.hatg.contracts import InstructionCall, InstructionContext
-from management_portal.hatg.kernel import Invocation
 from management_portal.society_service import (
     lineage_branch_transitions,
     lineage_resident_controls,
@@ -24,17 +24,10 @@ from management_portal.society_service import (
 from management_portal.society_service.isa import execution, residents
 from management_portal.society_service.domain_ports import execution_port
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401
-from tests.cases.test_session_restart import _restart_domain
+from tests.cases.session_restart_test_support import _restart_domain
 from management_portal.execution import slash_commands
 
 
-def invocation(name, **arguments):
-    return Invocation(
-        declaration=catalog.instruction_catalog()[name],
-        call=InstructionCall.from_payload({"instruction": name, "arguments": arguments}),
-        context=InstructionContext(caller="CASE-A", entry="web"),
-        instruction_id="inst_lin_g2audit",
-    )
 
 
 def test_restart_read_reports_the_actual_restart(monkeypatch):

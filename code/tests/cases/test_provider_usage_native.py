@@ -1,3 +1,9 @@
+"""
+:module: platform.core
+"""
+from tests.cases.provider_usage_native_test_support import (
+    pb,
+)
 import json
 import sqlite3
 import os
@@ -14,19 +20,8 @@ def report(sources, **extras):
     return build_report({'accounts': [{'provider': 'p', 'account_id': 'a', 'sources': sources, **extras}]}, START, END)['accounts'][0]
 
 
-def varint(n):
-    out = b''
-    while n >= 128:
-        out += bytes([(n & 127) | 128]); n >>= 7
-    return out + bytes([n])
 
 
-def pb(field, value):
-    if isinstance(value, str):
-        value = value.encode()
-    if isinstance(value, bytes):
-        return varint(field * 8 + 2) + varint(len(value)) + value
-    return varint(field * 8) + varint(value)
 
 
 def test_antigravity_verified_model_time_tokens_and_id(tmp_path):

@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS reader_open_intents (
  expected_version TEXT);'''
 
 
+def install():
+    """Install this owner before any Reader request or recovery work."""
+    DomainDatabase('paper', 'reader_service', DDL).install()
+
+
 class ReaderService:
     def __init__(self, *, locate, authorize, deleted, lock=None, lifecycle_state=None, locate_bundle=None):
         self.locate, self.authorize, self.deleted = locate, authorize, deleted
@@ -216,10 +221,7 @@ class ReaderService:
         with self.database.transaction(key=paper) as db:
             if not db.execute('SELECT 1 FROM reader_deletion_intents WHERE paper_id=%s', (paper,)).fetchone():
                 raise Conflict('missing durable Reader deletion intent')
-            # Table owners initialize their own definitions; no shared schema edits.
-            AnnotationStore(authenticate=lambda c: c, resolve_attachment=lambda c, s: None).database.ensure()
-            from management_portal.paper_reader_attachments import DDL as ATTACHMENT_DDL
-            DomainDatabase('paper', 'reader_attachments', ATTACHMENT_DDL).ensure()
+            # Reader owners are installed before requests and recovery start.
             from management_portal.paper_reader_annotations import purge_paper_records as purge_annotations
             from management_portal.paper_reader_attachments import purge_paper_records as purge_attachments
             purge_annotations(db, paper)

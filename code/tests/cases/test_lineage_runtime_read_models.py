@@ -15,7 +15,7 @@ from management_portal.execution.service import ExecutionService
 from management_portal.society_service.resident_conversation_event_relay import ResidentConversationEventRelay
 from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, LineageDataStore
 from tests.cases.database_test_support import guard_queries
-from tests.cases.test_conversation_projection_authority import RESIDENT, _message, _repository
+from tests.cases.conversation_projection_authority_test_support import RESIDENT, _message, _repository
 
 
 @pytest.mark.parametrize('outcome', ['failed', 'cancelled', 'completed'])

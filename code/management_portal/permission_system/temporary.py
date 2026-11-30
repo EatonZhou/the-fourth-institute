@@ -206,7 +206,7 @@ def activate_approved(connection, *, issuer: str, resident_id: str, message_id: 
     if len(expected) != len(credentials):
         raise ValueError("批准凭证不能重复")
     inline.lock(connection, message_id)
-    store = ReadOnlyStore()  # Read the installed owner tables on the admission connection; no ensure.
+    store = ReadOnlyStore()  # Read the installed owner tables on the admission connection.
     receipts = store.execute(connection, "SELECT * FROM {s}.prepared_task_credentials "
                              "WHERE recipient=%s AND message_id=%s "
                              "ORDER BY issuer,a_node,r_node FOR UPDATE", (resident_id, message_id)).fetchall()
@@ -217,7 +217,7 @@ def activate_approved(connection, *, issuer: str, resident_id: str, message_id: 
     # fence before waiting for an entry deleted by a writer would invert locks.
     if store.execute(connection, "SELECT version FROM {s}.state FOR UPDATE").fetchone() is None:
         raise LoanRefused("权限实例尚未安装，不能受理批准凭证")
-    schemes = Schemes(store, migrate=False)
+    schemes = Schemes(store)
     scheme_id = schemes.active(connection)
     if (len(receipts) != len(expected) or
             {(row["a_node"], row["r_node"]) for row in receipts} != expected or

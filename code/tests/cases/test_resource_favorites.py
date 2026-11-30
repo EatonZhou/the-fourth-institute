@@ -1,4 +1,7 @@
-"""Resource bookmarks share storage and always recheck access at read/open."""
+"""Resource bookmarks share storage and always recheck access at read/open.
+
+:module: resource.service
+"""
 from unittest.mock import Mock
 
 import pytest
@@ -50,7 +53,7 @@ def test_http_actor_is_from_authentication(monkeypatch, target):
     import json
     import urllib.request
     from management_portal import http_auth, web_resources
-    from tests.cases.test_resource_portal_routes import _server
+    from tests.cases.resource_portal_routes_test_support import _server
     monkeypatch.setattr(http_auth, '_get_session_username', lambda request: 'alice')
     service = Mock()
     service.reference.side_effect = lambda address, actor: {'address': address, 'title': actor, 'url': '/r/' + address}

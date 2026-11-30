@@ -3,6 +3,10 @@
 :module: isa.instructions
 :design: decision_aa4fdbac8364, decision_898b8911a2ff
 """
+from tests.cases.hatg_instruction_discovery_test_support import (
+    D066_RETIRED_INSTRUCTIONS,
+    RETIRED_PLAN_INSTRUCTIONS,
+)
 import pytest
 
 from management_portal.hatg import routing
@@ -12,23 +16,6 @@ from management_portal.hatg.declarations import DISCOVERY_GROUPS
 from management_portal.execution.harness_isa_tool import _description
 
 CONTEXT = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="harness")
-RETIRED_PLAN_INSTRUCTIONS = {
-    "PublishRelease", "SetColabSessionRunning", "InstallProviderRuntime",
-    "CheckArticleRestore", "RestoreArticle", "GetResearchMapDigest",
-    "SetPostPinned", "SetPostFeatured", "GetKnowledgeTags", "UpdateKnowledgeTags",
-}
-D066_RETIRED_INSTRUCTIONS = {
-    "MaintainFamilyProgress", "MaintainFamilyReview", "MaintainFamilyRecovery",
-    "MaintainFamilyRoleAvailability", "MaintainResidentWorkSummary", "PublishFamilyProgress",
-    "DispatchFamilyTask", "RelayFamilyMessage", "ResolveFamilyRequest",
-    "GetFamilyRoutingContext", "GetFamilySummaryInputs", "RunResourceAction",
-    "ForwardMessages", "RunGoogleDriveBackup", "ReviewComponentScript", "ReviewTemplateScript",
-    "UpdateResourceType", "UpdateUserNavigation", "CreateComponent", "UpdateComponent",
-    "DeleteComponent", "CreateWire", "UpdateWire", "DeleteWire", "CreateDuty", "UpdateDuty",
-    "SetMailboxItemMuted", "SetMailboxItemPinned", "SetMailboxItemRead", "CreateMailboxTodo",
-    "UpdateMailboxTodo", "DeleteMailboxTodo", "ListMailboxTodos", "MoveMailboxTodo",
-    "SearchMessages", "ListInputHistory", "ListTemporaryCredentials", "MoveResident", "DeleteResident",
-}
 
 D066_NEW_INSTRUCTIONS = {
     "UpdateFacadeMembers", "CheckRelayTarget", "RelayMessage", "ResolveRelayedRequest",

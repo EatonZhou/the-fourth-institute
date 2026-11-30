@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.cases.test_subagent_trace import _turn
+from tests.cases.subagent_trace_test_support import _turn
 
 
 def _item(item_type, item_id, *, method="item/completed", **content):

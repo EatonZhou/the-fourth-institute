@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import copy
@@ -12,7 +15,7 @@ from management_portal.execution.codex_history_delivery import CodexHistoryDeliv
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.codex_backend import CodexBackend
-from tests.cases.test_agent_data_projection import _turn_request, _runtime_session, _invocation
+from tests.cases.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
 
 
 def test_compacted_multimodal_history_is_not_converted_to_user_text_contracts(subtests, isolated_portal_case):

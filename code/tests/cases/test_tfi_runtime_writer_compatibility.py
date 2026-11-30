@@ -5,8 +5,7 @@
 
 :module: operations.runtime
 """
-from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
+from management_common.runtime_configuration import configuration, using_configuration
 from pathlib import Path
 from copy import deepcopy
 from dataclasses import replace
@@ -14,49 +13,51 @@ from dataclasses import replace
 import pytest
 
 from management_common.json_columns import json_value
-from management_common.portal_database import portal_database
 from management_portal import runtime_status
 from management_portal.execution.agent_data_store import AgentDataStore, get_agent_data_store
-from management_portal.execution.agent_data_tables import initialize_agent_data
+from management_portal.execution.schema import install_execution_schema
 from management_portal.execution.context_seed import context_seed
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.scheduler import Scheduler
 from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, LineageDataStore
 
 
-# The schema initialization each store runs at startup.
-STORE_INITIALIZERS = {'AgentDataStore': initialize_agent_data, 'LineageDataStore': LineageDataStore._initialize}
-
-
 @pytest.mark.parametrize('store,table,tag,schema', [
     ('AgentDataStore', 'agent_store_meta', 'tfi.agent-data.v18', 'agent'),
-    # Lineage data versions advance with each migration; the canonical marker is the current one.
     ('LineageDataStore', 'lineage_meta', LINEAGE_DATA_SCHEMA, 'lineage'),
 ])
-def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, schema, monkeypatch):
-    """新库写规范标记，已有库接受不同标记且不改写值和行版本。"""
-    # Initializers create cross-domain foreign keys and deletion triggers.
-    # Isolate the complete storage namespace so none target the ordinary
-    # fixture's Workspace table. The context restores routing even on failure;
-    # the suite's existing namespace cleanup owns these disposable schemas.
-    namespace = configuration().database_namespace
-    with monkeypatch.context() as patch:
-        configure_runtime(database_namespace=namespace + '_writer')
-        initialize = STORE_INITIALIZERS[store]
-        database = portal_database(schema=schema)
-        database.write(initialize)
-        def row():
-            with database.read() as connection:
+def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, schema):
+    """显式安装写规范标记，重复安装和普通打开均保留已有标记及行版本。"""
+    initial = configuration()
+    with using_configuration(replace(initial, database_namespace=initial.database_namespace + '_writer')):
+        if store == 'AgentDataStore':
+            open_store = AgentDataStore
+            install = install_execution_schema
+        else:
+            from management_portal.resources.workspace_store import WorkspaceStore
+
+            # Lineage's current foreign key targets Workspace in this namespace.
+            WorkspaceStore().install()
+            open_store = LineageDataStore
+            install = LineageDataStore().install
+
+        install()
+        database = open_store().database
+
+        def row(db):
+            with db.readonly_snapshot() as connection:
                 return dict(connection.execute(
                     f"SELECT value,xmin::text AS row_version FROM {table} WHERE key='schema'").fetchone())
-        assert row()['value'] == tag
+
+        assert row(database)['value'] == tag
         for marker in (tag, 'archive.' + tag[4:], tag.rsplit('.v', 1)[0] + '.v999'):
             database.write(lambda connection: connection.execute(
                 f"UPDATE {table} SET value=%s WHERE key='schema'", (marker,)))
-            before = row()
-            database.write(initialize)
-            database.write(initialize)
-            assert row() == before
+            before = row(database)
+            install()
+            install()
+            assert row(database) == before
+            assert row(open_store().database) == before
 
 
 @pytest.mark.parametrize('prefix', ['archive.', 'tfi.'])

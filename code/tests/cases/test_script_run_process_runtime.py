@@ -3,6 +3,12 @@
 :design: decision_8b510cbd9c58
 :module: platform.core
 """
+
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
+from tests.cases.script_run_process_runtime_test_support import (
+    script_fixture,
+    script_lineage,
+)
 from datetime import datetime, timezone
 import json
 import os
@@ -18,29 +24,13 @@ import pytest
 
 from management_common import process_runtime
 from management_portal.society_service.script_runs import runner, runtime, service, store
-from tests.cases.test_resident_folder_creation_contract import (
-    future_creation_store, resident_domain, _new_session_payload,  # noqa: F401
-)
 
 
 LINEAGE = 'lineage_aaaaaaaaaaaa'
 
 
-@pytest.fixture
-def script_lineage(future_creation_store):
-    return resident_domain.register_resident(
-        _new_session_payload('Native script process'), 'sample_admin',
-    )['lineage_id']
 
 
-def script_fixture(tmp_path, source, **config):
-    script = tmp_path / 'payload.py'
-    script.write_text(source)
-    root = tmp_path / 'script_run_process_test'
-    (root / 'io/artifacts').mkdir(parents=True)
-    return root, {'runtime': 'python', 'path': str(script), 'cwd': str(tmp_path),
-                  'run_dir': str(root), 'script_run_id': root.name,
-                  'process_tree_id': service._payload_tree(root.name), **config}
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='native Linux process-tree verification')

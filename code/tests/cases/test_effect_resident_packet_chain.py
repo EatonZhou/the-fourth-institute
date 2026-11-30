@@ -1,4 +1,7 @@
-"""A Resident packet starts a new path and carries its explicit business input."""
+"""A Resident packet starts a new path and carries its explicit business input.
+
+:module: resident.identity
+"""
 from __future__ import annotations
 
 import json
@@ -8,7 +11,7 @@ import pytest
 
 from management_portal.society_service import lineage_domain
 from tests.cases import society_service_test_support as lineage_test_support
-from tests.cases.test_lineage_program_runtime_integration import (  # noqa: F401 - fixture
+from tests.cases.lineage_program_runtime_integration_test_support import (  # noqa: F401 - fixture
     ACTOR,
     runtime_store,
 )

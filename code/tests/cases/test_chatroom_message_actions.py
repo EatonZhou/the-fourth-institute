@@ -1,9 +1,12 @@
-"""Current message versions, reactions and full-history search share Chatroom state."""
+"""Current message versions, reactions and full-history search share Chatroom state.
+
+:module: platform.core
+"""
 import pytest
 
 from management_portal import chatroom_backend as rooms
 from management_portal import chatroom_store
-from tests.cases.test_chatroom_backend import lineage, text, ALICE, BOB, DAVE, HELPER, REVIEWER  # noqa: F401
+from tests.cases.chatroom_backend_test_support import lineage, text, ALICE, BOB, DAVE, HELPER, REVIEWER  # noqa: F401
 
 
 def test_edits_are_owned_versioned_and_do_not_repeat_mentions(lineage):

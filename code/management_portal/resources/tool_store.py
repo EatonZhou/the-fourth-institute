@@ -16,8 +16,7 @@ def initialize_tool_indexes():
     store = get_registry_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
         for field, index in (("tool_key", "tool_key_unique"), ("name", "tool_name_unique")):
-            # Keep the name index valid across retained TEXT / JSONB registry upgrades.
-            document = "document_json::text::jsonb" if field == "name" else "document_json::jsonb"
+            document = "document_json"
             writer.connection.execute(
                 f'CREATE UNIQUE INDEX IF NOT EXISTS {index} ON "{store.database.schema}".registry_documents '
                 f"(({document}->>'{field}')) "
@@ -53,29 +52,26 @@ def get_tools(resource_ids):
 
 def get_tool_by_key(tool_key):
     store = get_registry_store()
-    store._ensure()
     with store.database.read_current() as connection:
         row = connection.execute(
             "SELECT document_json FROM registry_documents "
-            "WHERE collection='tool' AND document_json::jsonb ? 'tool_key' AND document_json::jsonb->>'tool_key'=%s",
+            "WHERE collection='tool' AND document_json ? 'tool_key' AND document_json->>'tool_key'=%s",
             (tool_key,),
         ).fetchone()
     if row is None:
         raise KeyError(tool_key)
-    from management_common.json_columns import json_value
-    return json_value(row['document_json'])
+    return row['document_json']
 
 
 def builtin_mount_identities():
     """Read only the identity fields needed by tool discovery, including user-named mounts."""
     store = get_registry_store()
-    store._ensure()
     with store.database.read_current() as connection:
         return connection.execute(
-            "SELECT document_id AS resource_id, document_json::jsonb->>'tool_key' AS tool_key, "
-            "document_json::jsonb->>'name' AS name, document_json::jsonb#>>'{mount,name}' AS module "
+            "SELECT document_id AS resource_id, document_json->>'tool_key' AS tool_key, "
+            "document_json->>'name' AS name, document_json#>>'{mount,name}' AS module "
             "FROM registry_documents WHERE collection='tool' "
-            "AND document_json::jsonb#>>'{mount,type}'='builtin' ORDER BY document_id"
+            "AND document_json#>>'{mount,type}'='builtin' ORDER BY document_id"
         ).fetchall()
 
 
@@ -111,8 +107,6 @@ def ensure_builtin_tools(declarations):
     store = get_registry_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
         records = writer.documents(COLLECTION)
-        if any(str(record.get("tool_key", "")).startswith("portal:") for record in records.values()):
-            raise RuntimeError("Run the explicit builtin Tool migration before starting ResourceService")
         by_key = {record['tool_key']: record for record in records.values() if record.get('tool_key')}
         for key, fields in content.items():
             current = by_key.get(key)
@@ -204,17 +198,10 @@ def _check_name(writer, fields, identifier):
     store = get_registry_store()
     row = writer.connection.execute(
         f'SELECT 1 FROM "{store.database.schema}".registry_documents '
-        "WHERE collection='tool' AND document_json::text::jsonb ? 'name' AND document_json::text::jsonb->>'name'=%s "
+        "WHERE collection='tool' AND document_json ? 'name' AND document_json->>'name'=%s "
         "AND document_id<>%s", (fields["name"], identifier),
     ).fetchone()
     if row:
         raise ResourceOperationError("invalid_argument", "工具名已被使用")
 
 
-def retire_builtin_tool(writer, resource_id, *, expected_key):
-    record = writer.get(COLLECTION, resource_id)
-    if not record or not expected_key.startswith("portal:") or record.get("tool_key") != expected_key:
-        raise ValueError("Unexpected legacy tool identity")
-    retired = dict(record, version=record["version"] + 1, updated_at=datetime.now(timezone.utc).isoformat())
-    _audit(writer, retired, actor="system:migration", operation="retire")
-    writer.delete(COLLECTION, resource_id)

@@ -1,42 +1,19 @@
+"""
+:module: resident.identity
+"""
 from __future__ import annotations
 
 
+from tests.cases.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependency
+from tests.cases.resident_delivery_test_support import (
+    delivery_resident,
+)
 import pytest
 
-from management_portal.society_service import (
-    invariant_locks,
-    lineage_domain,
-    lineage_program_effect_execution,
-    lineage_reads,
-    resident_conversation_stream,
-    resident_domain,
-    resident_message_contract,
-    resident_protocol,
-)
+from management_portal.society_service import invariant_locks, lineage_domain, lineage_program_effect_execution, lineage_reads, resident_conversation_stream, resident_message_contract
 from management_portal.society_service.lineage_program_effect_rules import effect_idempotency_key
-from management_portal.society_service import project_folders
-from tests.cases.isa_test_support import reset_kernels, run
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401 - fixture
-    _new_session_payload,
-    future_creation_store,
-)
+from tests.cases.isa_test_support import run
 from tests.cases.effect_script_support import effect_config, lower_effect_call
-
-
-REAL_DELIVER_RESIDENT_INPUT = resident_protocol.deliver_resident_input
-
-
-@pytest.fixture
-def delivery_resident(future_creation_store, monkeypatch):
-    monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: future_creation_store)
-    monkeypatch.setattr(resident_protocol, "deliver_resident_input", REAL_DELIVER_RESIDENT_INPUT)
-    reset_kernels()
-    record = resident_domain.register_resident(_new_session_payload("Delivery receipt"), "sample_admin")
-    resident_protocol.change_resident_state(
-        record["resident_id"], "sample_admin", state_domain="intake", transition="close",
-    )
-    yield record
-    reset_kernels()
 
 
 @pytest.mark.parametrize("explicit_id", ["", "msg_0123456789abcdef0123456789abcdef"])

@@ -1,14 +1,17 @@
 """Instance retirement must not erase the program executing the uninstaller.
 
 :design: decision_d88306d0bd17, decision_4aa13bc21e8e
+
+
+:module: platform.core
 """
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from scripts import directory_protocol_retire as retire
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace
 
 
 def test_program_roots_come_from_all_manifest_deployments():

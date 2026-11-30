@@ -52,7 +52,7 @@ def test_resident_default_runtime_reaches_execution_contracts(monkeypatch, subte
             configure_option('PORTAL_CODEX_DEFAULT_MODEL','gpt-6.1-sol')
             configure_option('PORTAL_CODEX_DEFAULT_REASONING_EFFORT','high')
             from management_portal.execution.native_options import CodexOptions
-            from tests.cases.test_runtime_capability_contract import _Invocation, _Request
+            from tests.cases.runtime_capability_contract_test_support import _Invocation, _Request
 
             def prepared(runtime_settings):
                 return CodexOptions().prepare(_Invocation(_Request({"runtime_settings": runtime_settings}))).request.runtime_options

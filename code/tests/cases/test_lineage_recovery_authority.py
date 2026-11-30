@@ -1,6 +1,9 @@
 """Recovery evidence must not stall authoring or settle a replaced input.
 
 :importance: P2
+
+
+:module: lineage.service
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -18,7 +21,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service import lineage_program_terminal_reconciliation as terminal
 from tests.cases import society_service_test_support as support
-from tests.cases.test_lineage_program_runtime_integration import (
+from tests.cases.lineage_program_runtime_integration_test_support import (
     runtime_store, ACTOR, WORK_A, _component, _wire, _worker,
 )
 

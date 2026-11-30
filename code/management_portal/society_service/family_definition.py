@@ -1,7 +1,6 @@
 """Family graph facts, event sources and scripts."""
 from __future__ import annotations
 
-import hashlib
 import secrets
 from . import family_recovery_effects, family_review_effects, family_roles
 from .family_roles import REVIEW_ELEMENT_KEYS
@@ -317,53 +316,3 @@ output status="requested" message_id="${sent.message_id}"'''
 
 # Fingerprints identify entire shipped scripts in the current definition
 # migration. A customized script is diagnosed by the caller and left intact.
-_ORIGINAL_SCRIPTS = {
-    "4500a7adf65a4e547e83a7b5a5cada603fbf44490c8e21080c0dc452fa8e922b": FAMILY_ROUTER_SCRIPT,
-    "496024dcf5e8f6e780de9e631f02cbf142f9fc337b5704a546186ded4c302419": FAMILY_ROUTER_SCRIPT,
-    # The first D066 candidate was also materialized into the release seed.
-    "d188f5e86aaf94aad24a2c403be83a0d464055484d075f8dd12d70b801cfe43a": FAMILY_ROUTER_SCRIPT,
-    "d458ac34ddc0d6e67ae45ac0439373721aed1e5c13b517cd8ce9c1de4a0e1c44": FAMILY_ROUTE_RELAY_SCRIPT,
-    "131b61a132dd3ff51e7ed53941159e1a31a2f6b10d08dd5de04d8c91365c8082": FAMILY_ROUTE_RELAY_SCRIPT,
-    "22397c562a12582ba834bb4d9f85372f87b42a14a0bc57f349547c273850f18c": FAMILY_SUMMARY_CHECK_SCRIPT,
-    "3e3873fbe45fdab870b4df259039d054f92343f721490a5dfe6e3a6ae1086343": FAMILY_SUMMARY_ROLLUP_SCRIPT,
-    "3c29901ad1c2bb3f92ef89de8bebf2d272c8d6a86d01b502842ccb39c77ea6dd": family_recovery_effects.RECOVERY,
-    "866f9b8adbe67642327871a0cfa23dbb3094586c6034842376b47312d48cee27": FAMILY_ROLE_AVAILABILITY_SCRIPT,
-    "383803173038e47d7ff63dbdda9855e927e1fd6655f29e9dea740c750bc518ba": family_review_effects.NOTICE,
-    "b08a2b1a4ca4dc21b3f5d23caf8d2318b2214de4803346e7f437af539553744c": family_review_effects.RECORD_ACTIVITY,
-    "13305f83577da86164bd160bd113cba9442577c7050f70a5214d2ea56a3728a0": family_review_effects.PERSONAL_REVIEW,
-}
-
-_ORIGINAL_BY_ROLE = {
-    "05fe5e611efd770441c0f789919f37cab3cc843a4dea95d009b75b65de51330a": {
-        "notify_member_queue_task": FAMILY_QUEUE_NOTICE_SCRIPT,
-        "notify_periodic_review_task": family_review_effects.NOTICE,
-    },
-}
-
-
-# These revisions were emitted after the D066 Shared State cutover.
-# They change intake or notification behavior only.
-_SCRIPT_ONLY_UPDATES = {
-    "db1cdb3222d67d9e3b0b24b390384901137198f2c55c19a8c59a78303d4fe3b9": FAMILY_ROUTER_SCRIPT,
-    "71ac23bc20a00fee709699f3c088c2f8f392d85cafd3c47ed37842fe3a3f6690": FAMILY_ROUTE_RELAY_SCRIPT,
-    "599d06e74f7f9fdd05019082397840eb264d3fea83467e547d9e122b399f48f8": FAMILY_ROLE_AVAILABILITY_SCRIPT,
-    "01d300d5ecc6697a93e9be9765748448a4a3fd9d10dd745c06224992422aaa59": family_review_effects.NOTICE,
-}
-
-
-def needs_legacy_policy_state(source: str) -> bool:
-    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-    return digest in _ORIGINAL_SCRIPTS or digest in _ORIGINAL_BY_ROLE
-
-
-def is_original_family_script(source: str) -> bool:
-    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-    return digest in _SCRIPT_ONLY_UPDATES or digest in _ORIGINAL_SCRIPTS or digest in _ORIGINAL_BY_ROLE
-
-
-def migrate_original_script(source: str, *, role: str | None = None) -> str:
-    """Upgrade a complete shipped Effect definition without running it."""
-    digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-    if digest in _ORIGINAL_BY_ROLE:
-        return _ORIGINAL_BY_ROLE[digest].get(role, source)
-    return _ORIGINAL_SCRIPTS.get(digest, _SCRIPT_ONLY_UPDATES.get(digest, source))

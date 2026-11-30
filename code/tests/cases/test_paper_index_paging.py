@@ -14,8 +14,8 @@ import pytest
 from management_portal import http_auth, http_paper, paper_library, paper_recent, paper_search, presentation_store
 from management_portal.resource_index_store import IndexStore
 from management_portal.resource_index_records import ChangeSet, resource_record
-from tests.cases.test_resource_error_contract import resource_connection
-from tests.cases.test_resource_portal_routes import _server
+from tests.cases.resource_error_contract_test_support import resource_connection
+from tests.cases.resource_portal_routes_test_support import _server
 
 
 def seed(store, count=60):

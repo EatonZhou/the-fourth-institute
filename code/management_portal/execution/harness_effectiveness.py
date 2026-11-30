@@ -133,8 +133,6 @@ class HarnessEffectivenessStore:
     def __init__(self) -> None:
         self.database = portal_database(schema="harness_effectiveness")
         self._queue: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
-        self._initialized = False
-        self._init_lock = threading.Lock()
         self._lifecycle_lock = threading.Lock()
         self._health_lock = threading.Lock()
         self._write_failure_count = 0
@@ -488,23 +486,10 @@ class HarnessEffectivenessStore:
     @contextmanager
     def _connect(self) -> Iterator[Any]:
         with self.database.connect() as connection:
-            if not self._initialized:
-                with self._init_lock:
-                    if not self._initialized:
-                        connection.execute("SELECT pg_advisory_xact_lock("
-                                           "hashtextextended(current_schema() || ':schema-init', 0))")
-                        existing = connection.execute(
-                            "SELECT 1 FROM information_schema.tables "
-                            "WHERE table_schema=current_schema() LIMIT 1"
-                        ).fetchone()
-                        if existing is None:
-                            self._create_schema(connection)
-                        connection.commit()
-                        self._initialized = True
             yield connection
 
     @staticmethod
-    def _create_schema(connection) -> None:
+    def install_tables(connection) -> None:
         connection.executescript("""
                     CREATE TABLE IF NOT EXISTS harness_strategy_observations (
                         execution_id TEXT PRIMARY KEY, scope TEXT NOT NULL, provider TEXT NOT NULL,
@@ -540,7 +525,8 @@ class HarnessEffectivenessStore:
                         scope,provider,load_family,recorded_at DESC
                     );
                         """)
-        create_observation_view(connection)
+        if connection.execute("SELECT to_regclass('harness_observations')").fetchone()[0] is None:
+            create_observation_view(connection)
 
 def classify_failure(status: str, result: object) -> str:
     from management_portal.execution.provider_failures import is_usage_limit_failure

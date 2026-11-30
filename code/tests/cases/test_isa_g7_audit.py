@@ -109,7 +109,7 @@ def test_real_knowledge_provider_reuses_read_token_and_rejects_stale_writes(tmp_
     """知识条目用读取得到的版本更新成功，再用旧版本写入返回冲突且文件不变"""
     from knowledge_board_lan import knowledge_backend, knowledge_source
     from management_portal.resources.providers.knowledge import _update_knowledge
-    from tests.cases.test_knowledge_versioning import KNOWLEDGE_ID, _markdown
+    from tests.cases.knowledge_versioning_test_support import KNOWLEDGE_ID, _markdown
 
     primary = tmp_path / "item.md"
     primary.write_text(_markdown(), encoding="utf-8")

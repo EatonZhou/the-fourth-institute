@@ -15,7 +15,7 @@ from management_portal.society_service.resident_record_domain import find_reside
 from management_portal.society_service.lineage_program_effect_execution import _family_note_context
 from tests.cases.isa_test_support import run
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
-from tests.cases.test_family_continued_relay import relay_family, team, owners  # noqa: F401
+from tests.cases.family_continued_relay_test_support import relay_family, team, owners  # noqa: F401
 
 EXTERNAL = "storage-outsider"
 EFFECT = "effect_123456789abc"
@@ -166,7 +166,7 @@ def test_external_unquoted_arrival_can_only_ask_its_own_router_to_choose(reply, 
 
 @pytest.mark.parametrize("old_review", [False, True])
 def test_nested_facade_retries_legacy_review_without_account_service(relay_family, old_review, monkeypatch):
-    from tests.cases.test_cross_owner_storage_integration import ACTOR
+    from tests.cases.cross_owner_storage_test_support import ACTOR
     from management_portal.society_service import family_quota
 
     f = relay_family
@@ -199,7 +199,7 @@ def test_nested_facade_retries_legacy_review_without_account_service(relay_famil
 
 
 def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_excerpt(relay_family):
-    from tests.cases.test_cross_owner_storage_integration import ACTOR
+    from tests.cases.cross_owner_storage_test_support import ACTOR
     from management_portal.society_service import relay_domain
 
     f = relay_family

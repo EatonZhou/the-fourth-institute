@@ -43,15 +43,11 @@ CREATE TABLE IF NOT EXISTS registrations (
 CREATE TABLE IF NOT EXISTS backend_roles (
     role TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES registrations(account_id),
     account_selection TEXT NOT NULL DEFAULT 'auto' CHECK(account_selection IN ('auto','fixed')),
+    backend_priority JSONB NOT NULL DEFAULT '[]',
     model TEXT NOT NULL DEFAULT '', reasoning_effort TEXT NOT NULL DEFAULT '',
     version INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL, created_by TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL
 );
-ALTER TABLE backend_roles ADD COLUMN IF NOT EXISTS account_selection TEXT NOT NULL DEFAULT 'auto' CHECK(account_selection IN ('auto','fixed'));
-ALTER TABLE backend_roles ADD COLUMN IF NOT EXISTS backend_priority JSONB NOT NULL DEFAULT '[]';
-DELETE FROM backend_roles WHERE role = 'default';
-ALTER TABLE registrations DROP COLUMN IF EXISTS directory_origin;
-UPDATE registrations SET config=config - 'is_default' - 'fallback_account_ids' WHERE config ?| ARRAY['is_default','fallback_account_ids'];
 """
 
 

@@ -3,8 +3,8 @@
 """
 import pytest
 
-from management_portal.society_service.state_store import LineageDataStore, lineage_data_schema_matches
-from tests.cases.test_lineage_catalogs import LINEAGE_ID, _lineage_definition, _record
+from management_portal.society_service.state_store import LineageDataStore
+from tests.cases.lineage_catalog_test_support import LINEAGE_ID, _lineage_definition, _record
 
 FIRST = "resident_111111111111"
 SECOND = "resident_222222222222"
@@ -56,7 +56,6 @@ def test_resident_reference_has_one_persisted_identity(tmp_path):
     assert {key: graph["nodes"][0][key] for key in ("id", "x", "y")} == {"id": FIRST, "x": 12.0, "y": 34.0}
     assert graph["edges"][0]["source"] == FIRST
     with store.database.read() as connection:
-        assert lineage_data_schema_matches(connection)
         columns = [
             row[0]
             for row in connection.execute(
@@ -74,9 +73,9 @@ def test_resident_reference_has_one_persisted_identity(tmp_path):
     store.put_lineage_definition(LINEAGE_ID, graph, {})
     assert store.lineage_snapshot(LINEAGE_ID)[1]["nodes"] == {}
     assert _node_count(store) == 2  # Removed canvas membership preserves the identity.
-    from scripts.migrate_identity_directory_dependencies import coordinated_upgrade
+    from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
     with store.database.transaction() as connection:
-        coordinated_upgrade(connection)
+        initialize_installed_dependencies(connection)
     store.remove_lineage(LINEAGE_ID, deleted_by="sample_admin")
     assert _node_count(store) == 2
 

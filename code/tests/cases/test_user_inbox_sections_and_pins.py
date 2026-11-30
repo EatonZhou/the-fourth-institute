@@ -4,6 +4,8 @@
 :importance: P2
 :design: decision_15f7df737ed5
 """
+
+from tests.cases.isa_test_support import installed_instruction_store
 from types import SimpleNamespace
 
 import pytest
@@ -132,12 +134,11 @@ def todo_isa(todo_users, monkeypatch):
     from management_common.portal_database import portal_database
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.hatg.store import ExecutionStore
     from management_portal.resources import isa
     from management_portal.resources.runtime import create_local_resource_service
     service = create_local_resource_service()
     monkeypatch.setattr(isa, "_service", lambda: service)
-    kernel = InstructionKernel(isa.binding(), store=ExecutionStore(portal_database(schema="todo_isa_test")))
+    kernel = InstructionKernel(isa.binding(), store=installed_instruction_store(portal_database(schema="todo_isa_test")))
     def execute(caller, name, arguments, **envelope):
         call = InstructionCall.from_payload({"instruction": name, "arguments": arguments, **envelope})
         return kernel.execute(call, InstructionContext(caller=caller, entry="web"))
@@ -592,9 +593,8 @@ def test_mailbox_mute_instruction_validates_scope_and_notifies_other_browsers(mo
         read_state.alert(["CASE-A"], key, "one")
         from management_portal.hatg.contracts import InstructionCall, InstructionContext
         from management_portal.hatg.kernel import InstructionKernel
-        from management_portal.hatg.store import ExecutionStore
         from management_common.portal_database import portal_database
-        kernel = InstructionKernel(web_isa.binding(), store=ExecutionStore(portal_database(schema="mute_isa_test")), authorize=lambda *args: None)
+        kernel = InstructionKernel(web_isa.binding(), store=installed_instruction_store(portal_database(schema="mute_isa_test")), authorize=lambda *args: None)
         call = InstructionCall.from_payload({"instruction": "UpdateMailboxItem", "arguments": {"key": key, "muted": True}, "idempotency_key": "mute-test"})
         context = InstructionContext(caller="CASE-A", entry="web")
         first, replay = kernel.execute(call, context), kernel.execute(call, context)

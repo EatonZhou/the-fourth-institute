@@ -1,4 +1,11 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
+from tests.cases.codex_user_input_test_support import (
+    native_client,
+    request_params,
+)
 from management_portal.society_service import resident_execution_work
 
 import copy
@@ -9,8 +16,6 @@ from unittest.mock import Mock
 import pytest
 
 from management_common.provider_user_input import content_part
-from management_portal.codex_app_server_client import CodexAppServerClient
-from management_portal.codex_app_server_protocol import TurnWaiter
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.activity_redaction import redact_sensitive_mapping
@@ -29,19 +34,8 @@ from tests.cases.resident_execution_test_support import resident_record
 
 
 
-def request_params(blocking=True):
-    return {"threadId": "thread-native", "turnId": "turn-native", "itemId": "item-native", "isBlocking": blocking,
-            "questions": [{"id": "scope", "header": "范围", "question": "选择范围？", "isSecret": False, "options": [
-                {"label": "定向", "description": "只检查相关功能"}, {"label": "全部", "description": "全部检查"}]}]}
 
 
-def native_client(tmp_path):
-    client = CodexAppServerClient(tmp_path / "absent.sock")
-    sent, events = [], []
-    client.rpc.send = sent.append
-    client.user_inputs._send = sent.append
-    client.work.turns["thread-native"] = TurnWaiter(thread_id="thread-native", turn_id="turn-native", event_callback=events.append)
-    return client, sent, events
 
 
 def test_goal_accepts_user_input_requests(tmp_path):

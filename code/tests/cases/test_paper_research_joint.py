@@ -1,8 +1,11 @@
+"""
+:module: resource.index-search
+"""
 import pytest
 import subprocess
 _REAL_POPEN = subprocess.Popen
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR, PROJECT
-from tests.cases.test_reader_ai_owner_chain import bind_paper
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR, PROJECT
+from tests.cases.reader_ai_owner_chain_test_support import bind_paper
 
 @pytest.mark.parametrize("browser_name", ["chromium", "firefox"])
 def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_path, browser_name):
@@ -21,7 +24,7 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     from management_portal.resources.providers import paper as paper_provider
     from management_portal.paper_reader_service import production_service
     from management_portal.resources.directory_registrations import register_owned
-    from tests.cases.test_portal_security_repair_wave1 import _configure_portal_session
+    from tests.cases.session_router_trust_boundary_test_support import _configure_portal_session
     from playwright.sync_api import sync_playwright
     bind_paper(owners, monkeypatch)
     from tests.cases.reader_ai_execution_support import install_execution_support
@@ -62,7 +65,7 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     # process. No prepare/instruction response is intercepted or synthesized.
     monkeypatch.setattr(subprocess,'Popen',_REAL_POPEN)
     with TestClient(app,base_url='http://localhost') as http, sync_playwright() as pw:
-        browser=getattr(pw,browser_name).launch(headless=True, **({'executable_path':str(sorted((Path.home()/'.cache/ms-playwright').glob('chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell'))[-1])} if browser_name=='chromium' else {'executable_path':str(sorted((Path.home()/'.cache/ms-playwright').glob('firefox-*/firefox/firefox'))[-1])}))
+        browser=getattr(pw,browser_name).launch(headless=True)
         try:
             context=browser.new_context()
             context.add_cookies([{'name':http_auth._SESSION_COOKIE,'value':token,'url':'http://localhost'}])

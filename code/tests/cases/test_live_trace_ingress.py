@@ -4,10 +4,13 @@
 :importance: P1
 :design: decision_b1ab45c4b3ec
 """
+from tests.cases.live_trace_ingress_test_support import (
+    _emit,
+)
 import pytest
 from management_portal.execution.agent_data_output_capture import live_tool_segment_id
 from management_portal.execution.agent_data_segments import SegmentIdentityConflict
-from tests.cases.test_agent_data_projection import _deliver_captured_message
+from tests.cases.agent_data_projection_test_support import _deliver_captured_message
 
 from tests.cases.live_trace_support import AGENT, _turn
 from management_portal.execution.control_messages import HARNESS_CONTROL_EVENT, report_harness_control
@@ -19,14 +22,6 @@ def _steps(store, agent_id, tool_use_id):
     """The steps a subagent took: the Segments of its own trace."""
     return store.read_sequence(store.trace_sequence_id(store.subagent_id(agent_id, tool_use_id)))["segments"]
 
-def _emit(projector, request, item, *, method="item/completed", child=""):
-    event = {"method": method, "params": {"turnId": "turn", "item": item}}
-    if child:
-        event = {"method": "subagent/event", "params": {
-            "traceKey": child, "parentToolUseId": "spawn", "event": event,
-        }}
-    projector.observe(provider=request.provider, backend_route_id="one", backend_session_id="thread-native",
-                      execution_id=request.execution_id, event=event)
 
 
 def _captured_model_ids(store, request):

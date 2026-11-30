@@ -1,4 +1,7 @@
-"""Definition commits bound database round trips without relaxing atomicity."""
+"""Definition commits bound database round trips without relaxing atomicity.
+
+:module: lineage.service
+"""
 import copy
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +17,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service import lineage_aggregate
-from tests.cases.test_resident_folder_creation_contract import (  # noqa: F401
+from tests.cases.resident_creation_test_support import (  # noqa: F401
     future_creation_store, _new_session_payload,
 )
 

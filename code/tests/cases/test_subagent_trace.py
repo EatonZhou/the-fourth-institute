@@ -13,6 +13,11 @@ subagents unless "允许开启 sub agent" is off, which takes the tool away.
 """
 from __future__ import annotations
 
+from tests.cases.subagent_trace_test_support import (
+    AGENT,
+    SINCE,
+    _turn,
+)
 import json
 import os
 import time
@@ -22,8 +27,6 @@ from pathlib import Path
 import pytest
 
 from management_common.json_columns import json_value
-from management_portal.execution.agent_data_projection import AgentDataProjector
-from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.backend_contracts import BackendContext, BackendInvocation
 from management_portal.execution.claude_backend import ClaudeBackend
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
@@ -32,28 +35,8 @@ from tests.cases import capability_contracts
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 from management_portal.society_service import resident_execution_engine_domain, resident_record_domain
 
-AGENT = "resident_subagent_trace"
-SINCE = "2026-10-07T00:00:00.000Z"
 
 
-def _turn(agent: str = AGENT) -> tuple[AgentDataStore, AgentDataProjector, ExecutionRequest, str]:
-    store = AgentDataStore()
-    request = ExecutionRequest.new(
-        actor="sample_admin", prompt="look into it", service_type="agent_session", provider="claude",
-        operation="turn", agent_id=agent,
-        session=SessionOptions(mode="persistent", binding_id=f"resident:{agent}", backend_route_id="one"),
-    )
-    session = RuntimeSession(
-        mode="persistent", binding_id=request.session.binding_id, backend_session_id="session-1",
-        backend_route_id="one", is_new_backend_session=False,
-    )
-    projector = AgentDataProjector(store)
-    projector.begin(request, session, created_at=SINCE)
-    projector.observe_invocation(request.execution_id, BackendInvocation(
-        request=request, session=session, user_prompt=request.prompt, system_context="",
-        attach_system_context=False, is_new_backend_session=False,
-    ), [])
-    return store, projector, request, store.latest_provider_session_ref(agent)
 
 
 def _jsonl(path: Path, entries: list[dict]) -> Path:
@@ -175,7 +158,7 @@ def test_kimi_subagent_card_comes_with_the_runs_end() -> None:
     :design: decision_b1ab45c4b3ec
     """
     from management_portal.kimi_live_events import KimiLiveItems
-    from tests.cases.test_live_provider_ingress import frame
+    from tests.cases.live_provider_ingress_test_support import frame
 
     events: list[dict] = []
     live = KimiLiveItems("s", events.append, prompt_id="p")
@@ -469,7 +452,7 @@ def test_kimi_subagent_cards_carry_the_task_the_token_use_and_when_each_step_ran
     :importance: P2
     """
     from management_portal.kimi_live_events import KimiLiveItems
-    from tests.cases.test_live_provider_ingress import frame
+    from tests.cases.live_provider_ingress_test_support import frame
 
     events: list[dict] = []
     live = KimiLiveItems("s", events.append, prompt_id="p")

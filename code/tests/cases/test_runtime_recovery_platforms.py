@@ -200,7 +200,7 @@ def test_windows_failed_creation_rollback_remains_unconfirmed(monkeypatch):
 
 @pytest.mark.parametrize('cleanup_unknown', [False, True])
 def test_failed_spawn_only_finishes_when_rollback_is_known(tmp_path, monkeypatch, cleanup_unknown):
-    from tests.cases.test_script_run_process_runtime import script_fixture
+    from tests.cases.script_run_process_runtime_test_support import script_fixture
     root, config = script_fixture(tmp_path, 'pass')
     error = process_runtime.ProcessCleanupError('unconfirmed') if cleanup_unknown else FileNotFoundError('missing executable')
     def failed(*args, **kwargs):
@@ -232,7 +232,7 @@ def test_runscript_tcp_relay_and_runtime_clients(tmp_path, monkeypatch, language
     # Select the Windows transport without pretending Linux can execute Job APIs.
     # The actual runner, subprocess, authenticated relay and client code all run.
     from management_common.local_ipc import LocalListener
-    from tests.cases.test_script_runs import execute
+    from tests.cases.script_runs_test_support import execute
     monkeypatch.setattr(runner, 'LocalListener', lambda path: LocalListener(path, transport='tcp'))
     if language == 'python':
         code = '''import functools

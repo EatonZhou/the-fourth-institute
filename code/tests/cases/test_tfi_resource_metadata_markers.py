@@ -1,6 +1,9 @@
 """Resource metadata labels do not gate reads or rewrite existing rows.
 
 :design: decision_15aab18c0ab3
+
+
+:module: resource.service
 """
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ from management_common.portal_database import portal_database
 from management_portal import resource_index_backend as index
 from management_portal import resource_index_store
 from management_portal.resources import registry_store as registry
-from tests.cases.test_resource_index_backend import _record
+from tests.cases.resource_index_backend_test_support import _record
 
 
 @pytest.fixture(params=["registry", "index"])

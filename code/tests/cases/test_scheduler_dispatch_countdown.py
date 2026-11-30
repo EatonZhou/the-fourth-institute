@@ -10,7 +10,7 @@ import pytest
 
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler import Scheduler
-from tests.cases.test_scheduler_lock_free_admission import PausedClaim, claim_within
+from tests.cases.scheduler_lock_free_admission_test_support import PausedClaim, claim_within
 
 CAPABILITIES = ["agent_session:codex"]
 pytestmark = pytest.mark.usefixtures("registered_execution_defaults")

@@ -1,3 +1,6 @@
+"""
+:module: execution.harness
+"""
 from __future__ import annotations
 
 import os
@@ -13,7 +16,7 @@ from management_portal.execution.harness_evolution_offline import TurnCalls, loa
 from management_portal.execution.harness_retention import prune_artifacts
 from management_portal.execution.service_settings import RETENTION_DAYS, ExecutionSettings
 from tests.cases.database_test_support import connect
-from tests.cases.test_harness_effectiveness import _decision
+from tests.cases.harness_effectiveness_test_support import _decision
 
 KEEP = 30 * 86400
 

@@ -93,9 +93,12 @@ class WorkspaceStore:
         self.database = portal_database(schema="workspace")
         self.table = f'"{self.database.schema}".workspaces'
         self.cleanup = get_directory_cleanup_store()
-        self.database.write(self._initialize)
         # Load the Portal composition, including directory move participants.
         from management_portal import directory_move_owner  # noqa: F401
+
+    def install(self):
+        with self.database.install_schema() as connection:
+            self._initialize(connection)
 
     @property
     def registrants(self):
@@ -111,30 +114,6 @@ class WorkspaceStore:
             created_by TEXT NOT NULL CHECK (created_by <> ''),
             created_for TEXT NOT NULL DEFAULT ''
         )""")
-        self._backfill_registrants(connection)
-
-    def _backfill_registrants(self, connection):
-        """One time, with the table: the actor of each completed CreateWorkspace/RegisterWorkspace operation.
-
-        BindWorkspace registrations left no record that names their actor
-        reliably; they stay without a registrant (and give no permission).
-        """
-        creations = '"' + _database_schema('directory_lifecycle') + '".resource_creations'
-        if connection.execute("SELECT to_regclass(%s)", (creations,)).fetchone()[0] is None:
-            return
-        rows = connection.execute(f"""
-            SELECT c.resource_id, c.actor FROM {creations} c
-            JOIN {self.table} w ON w.workspace_id=c.resource_id
-            WHERE c.completed AND NOT c.aborted AND w.deleted_at IS NULL AND c.resource_id LIKE 'workspace\\_%%'
-            ORDER BY c.resource_id
-        """).fetchall()
-        count = 0
-        for row in rows:
-            if self._record_registrant(connection, row["resource_id"], row["actor"]):
-                count += 1
-        if count:
-            import logging
-            logging.getLogger(__name__).warning("Workspace registrants backfilled for %d Workspaces", count)
 
     def _record_registrant(self, connection, workspace_id, actor) -> bool:
         creator, created_for = registrant_fields(actor)
@@ -148,14 +127,6 @@ class WorkspaceStore:
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                            (self.table + ":init",))
         if connection.execute("SELECT to_regclass(%s)", (self.table,)).fetchone()[0] is not None:
-            columns = {row[0] for row in connection.execute(
-                "SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass AND NOT attisdropped",
-                (self.table,),
-            ).fetchall()}
-            if not {'owner_id', 'operation_id'} <= columns:
-                raise RuntimeError('Workspace directory protocol migration requires the offline maintenance window')
-            if 'origin' in columns:
-                connection.execute(f'ALTER TABLE {self.table} DROP COLUMN origin')
             self._initialize_registrants(connection)
             return
         connection.execute(f"""CREATE TABLE {self.table} (

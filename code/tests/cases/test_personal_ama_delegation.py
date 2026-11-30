@@ -1,46 +1,34 @@
-"""An owner's temporary loan opens only its named private resource and actions."""
+"""An owner's temporary loan opens only its named private resource and actions.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
+from tests.cases.permission_test_support import permissions  # noqa: F401 - fixture dependencies
+
+from tests.cases.personal_ama_delegation_test_support import (
+    AMA,
+    CALLER,
+    LINEAGE,
+    OTHER_AMA,
+    OTHER_CALLER,
+    OWNER_AMA,
+    RECIPIENT_AMA,
+    WORKSPACE,
+    lend,
+    world,
+)
 import pytest
 
 from management_portal import permission_system
 from management_portal.permission_system import personal_ama, temporary
 from management_portal.permission_system.engine.model import PERMIT, Entry
 from management_portal.permission_system.engine.store import new_entry_id
-from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
-
-LINEAGE = "lineage_aaaaaaaaaaaa"
-AMA = "resident_aaaaaaaaaaaa"
-OTHER_AMA = "resident_bbbbbbbbbbbb"
-WORKSPACE = "workspace_aaaaaaaaaaaa"
-CALLER = "resident_cccccccccccc"
-OTHER_CALLER = "resident_dddddddddddd"
-OWNER_AMA = "resident_eeeeeeeeeeee"
-RECIPIENT_AMA = "resident_ffffffffffff"
 
 
-@pytest.fixture
-def world(permissions, monkeypatch):
-    representatives = {OWNER_AMA: "owner", RECIPIENT_AMA: "recipient"}
-    monkeypatch.setattr(personal_ama, "owner_of", lambda p: representatives.get(p, ""))
-    monkeypatch.setattr(personal_ama, "owners_of", lambda ps: {p: representatives[p] for p in ps if p in representatives})
-    permissions.users("owner", "recipient", "stranger", "admin", category="intern")
-    permissions.place(
-        Fact("lineage", LINEAGE, {"personal_space": "personal_space:owner", "user": "owner"}),
-        Fact("resident", AMA, {"lineage": LINEAGE}),
-        Fact("resident", OTHER_AMA, {"lineage": LINEAGE}),
-        Fact("workspace", WORKSPACE, {"resident": AMA}),
-        Fact("project", "Team"),
-        *(Fact("resident", p, {"project": "Team"}) for p in (CALLER, OTHER_CALLER, OWNER_AMA, RECIPIENT_AMA)),
-    )
-    # The test controls grants independently of how a deployed scheme places AMA objects.
-    permissions.grant("owner", LINEAGE, "@admin")
-    return permissions
 
 
-def lend(world, *, resource=AMA, a="@viewer", issuer="owner", recipient=CALLER, **kwargs):
-    scheme, engine, _instance = world.implementation.current()
-    return temporary.issue(engine, scheme, issuer=issuer, recipient=recipient, a=a, resource=resource, **kwargs)
+
 
 
 @pytest.mark.parametrize("mode", [permission_system.PAR, permission_system.OPEN])

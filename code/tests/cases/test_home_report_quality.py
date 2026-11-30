@@ -3,6 +3,15 @@
 :module: resource.service
 :design: decision_e3ced6d30f6b
 """
+from tests.cases.home_report_quality_test_support import (
+    INTENT,
+    KEY,
+    MESSAGE,
+    ORIGIN,
+    RESPONSIBLE,
+    auditing,
+    create,
+)
 import hashlib
 import json
 import threading
@@ -16,69 +25,14 @@ import pytest
 
 from management_portal import home_report_http as http
 from management_portal import home_report_review as review
-from management_portal.home_explanation_review import ReviewService, AuthoringService
 from management_portal.home_report_persistent_media import PersistentMedia
 from management_portal.resources.errors import ResourceVersionConflict
-from tests.cases.test_home_report_persistence import reports, RID, TARGET, renderer
-
-RESPONSIBLE='resident_123456789abe'
-ORIGIN={'resident_id':RESPONSIBLE,'message_id':'msg_123456789abe','fence_index':0}
-INTENT={'action':'open','view':'report','target':TARGET}
-KEY='home-message/v1:'+hashlib.sha256(json.dumps([RESPONSIBLE,ORIGIN['message_id'],0,INTENT],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
-MESSAGE='```portal-home-display\n'+json.dumps({'protocol':'portal-home-display/v1','request_id':'formal-request','version':1,**INTENT})+'\n```'
+from tests.cases.home_report_persistence_test_support import reports, RID, TARGET, renderer
 
 
-@pytest.fixture
-def auditing(reports, tmp_path, monkeypatch):
-    store, state = reports
-    original_read=store.read
-    def read(name,args):
-        if name=='GetMessage' and args=={'resident_id':RESPONSIBLE,'message_id':ORIGIN['message_id']}:
-            if state.get('origin_denied'): raise PermissionError('author message revoked')
-            return {'message':{'message_id':ORIGIN['message_id'],'role':state.get('origin_role','assistant'),
-                               'content_parts':[{'type':'text','text':state.get('origin_text',MESSAGE)}]}}
-        return original_read(name,args)
-    store.read=read
-    original_authorize=store.authorize
-    store.authorize=lambda actor,operation,identifier: original_authorize('alice' if actor==RESPONSIBLE else actor,operation,identifier)
-    calls = []
-    evidence = b'Actual component inspection evidence in an isolated contract test'
-    class Resources:
-        def resolve(self, address, *, actor):
-            if state.get('review_denied'):
-                raise PermissionError('review source revoked')
-            return {'address': address}
-        def read_content(self, address, *, actor, max_bytes):
-            self.resolve(address, actor=actor)
-            if address == 'workspace_123456789abc/file/evidence.md':
-                return evidence, 'text/plain', {}
-            name = address.split('/file/')[1]
-            number = int(address.split('/revision/')[1].split('/')[0])
-            return store.file(RID, number, name, 'alice')[0].read_bytes(), '', {}
-    def call(actor, instruction, args, key=''):
-        calls.append((actor,instruction,args,key))
-        if instruction == 'DeliverMessage':
-            if state.get('submit_failed'): raise PermissionError('not permitted')
-            return {'message_id':'msg_review'}
-        raise AssertionError(instruction)
-    def ensure(resident_id, actor, *, kind, reviewer_id=''):
-        return {'family_id': 'fbi_111111111111', 'lineage_id': 'lineage_111111111111',
-                'reviewer_id': reviewer_id or 'resident_123456789abd',
-                'reviewers': {'page': 'resident_123456789abd', 'video': 'resident_123456789abd'}}
-    service = ReviewService(root=tmp_path/'reviews', resources=Resources(), call=call, ensure=ensure)
-    authoring = AuthoringService(root=tmp_path/'authoring', resources=Resources(), call=call, ensure=ensure)
-    monkeypatch.setattr(review,'ReviewService',lambda:service)
-    monkeypatch.setattr(review,'AuthoringService',lambda:authoring)
-    return service, calls, [{'address':'workspace_123456789abc/file/evidence.md','sha256':hashlib.sha256(evidence).hexdigest()}]
 
 
-def create(store, level):
-    from tests.cases.historical_report_support import seed_historical_report
-    from management_portal.home_report_store import ORIGINS
-    payload = {'target': TARGET, 'origin_key': KEY, 'origin_context': ORIGIN, 'quality': level}
-    if not store.registry.get(ORIGINS, store.origin_id('alice', KEY)):
-        seed_historical_report(store, RID, payload)
-    return store.reopen_origin(payload, 'alice')
+
 
 
 def test_quality_origin_revision_and_markdown_are_fixed(reports, auditing):
@@ -151,7 +105,7 @@ def test_rejected_interactive_report_changes_actual_graph_frames_and_captions(re
     from management_portal.home_report_reasoning import build_reasoning
     from management_portal.home_report_media import chapters
     from management_portal.home_report_visual import frame
-    from tests.cases.test_home_report_reasoning import report as graph
+    from tests.cases.home_report_reasoning_test_support import report as graph
     store,_=reports
     service,_,evidence=auditing
     original=build_report(TARGET,read=store.read)
@@ -234,7 +188,7 @@ def test_media_quality_has_separate_fixed_bytes_and_never_reuses_other_ready(rep
     from management_portal import home_report_store
     from management_portal.home_report import build_report
     from management_portal.home_report_reasoning import build_reasoning
-    from tests.cases.test_home_report_reasoning import report as graph
+    from tests.cases.home_report_reasoning_test_support import report as graph
     original=build_report(TARGET,read=store.read)
     original.update({key:value for key,value in graph().items() if key!='target'})
     original['reasoning']=build_reasoning(original)
@@ -398,7 +352,7 @@ def test_authoring_requires_actual_responsible_edit_and_honors_cancel(reports,au
     from management_portal import home_report_store
     from management_portal.home_report import build_report
     from management_portal.home_report_reasoning import build_reasoning
-    from tests.cases.test_home_report_reasoning import report as graph
+    from tests.cases.home_report_reasoning_test_support import report as graph
     store,_=reports
     original=build_report(TARGET,read=store.read)
     original.update({key:value for key,value in graph().items() if key!='target'})
@@ -424,7 +378,7 @@ def test_real_http_quality_save_read_and_refresh(reports,auditing,monkeypatch):
     from management_portal.home_report import build_report
     from management_portal.home_report_reasoning import build_reasoning
     from management_portal.resources.providers import report as provider
-    from tests.cases.test_home_report_reasoning import report as graph
+    from tests.cases.home_report_reasoning_test_support import report as graph
     original=build_report(TARGET,read=store.read)
     original.update({key:value for key,value in graph().items() if key!='target'})
     original['reasoning']=build_reasoning(original)
@@ -479,7 +433,7 @@ def test_responsible_resident_http_update_requires_existing_resource_permission(
     from management_portal.home_report import build_report
     from management_portal.home_report_reasoning import build_reasoning
     from management_portal.resources.providers import report as provider
-    from tests.cases.test_home_report_reasoning import report as graph
+    from tests.cases.home_report_reasoning_test_support import report as graph
     original=build_report(TARGET,read=store.read)
     original.update({key:value for key,value in graph().items() if key!='target'})
     original['reasoning']=build_reasoning(original)

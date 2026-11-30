@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from typing import Any
-from management_common.json_columns import json_text, json_value
+from management_common.json_columns import json_text
+from management_common.location_records import located_record
 from . import facade_members, family_chat_storage
 ROLES = ("member", "facade", "router", "steward")
 COLUMNS = {
@@ -12,33 +13,6 @@ COLUMNS = {
     "facade_members": ("facade_id", "member_id"),
 }
 RECOVERY_INDEXES = {"family_steward_recovery_idx": "ON family_residents(resident_id,family_id) WHERE role='steward'"}
-
-
-def ensure_duty_schema(connection: Any) -> None:
-    """Add absent columns under the Lineage store's schema-initialization lock."""
-    existing = {
-        (row["table_name"], row["column_name"])
-        for row in connection.execute(
-            "SELECT table_name, column_name FROM information_schema.columns "
-            "WHERE table_schema=current_schema() AND table_name IN ('function_blocks', 'families')"
-        ).fetchall()
-    }
-    # Match the graph read's lock order when both tables need upgrading.
-    for table, columns in (
-        ("function_blocks", {"role_json": "JSONB"}),
-        ("families", {
-            "independent_duties": "TEXT[] NOT NULL DEFAULT '{}'",
-            "role_bindings": "JSONB NOT NULL DEFAULT '{}'::jsonb",
-            "duty_bindings": "JSONB",
-        }),
-    ):
-        additions = [
-            f"ADD COLUMN {column} {definition}"
-            for column, definition in columns.items()
-            if (table, column) not in existing
-        ]
-        if additions:
-            connection.execute(f"ALTER TABLE {table} {', '.join(additions)}")
 
 
 def create_schema(connection: Any) -> None:
@@ -154,11 +128,11 @@ def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
     families = {row["family_id"]: {key: value for key, value in dict(row).items()
                                  if key not in {"family_id", "lineage_id", "deleted_at", "created_at", "updated_at", "auto_migrate", "auto_migrate_priority"}} for row in rows}
     for family in families.values():
-        family['role_bindings'] = json_value(family['role_bindings'])
+        family['role_bindings'] = located_record(family['role_bindings'])
         if family['duty_bindings'] is None:
             family.pop('duty_bindings')
         else:
-            family['duty_bindings']=json_value(family['duty_bindings'])
+            family['duty_bindings']=located_record(family['duty_bindings'])
         family.update(members=[], facade="", steward="", router="")
     if families:
         # The lifecycle creation receipt is the durable identity of the phone
@@ -166,7 +140,7 @@ def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
         # Existing installations may retain TEXT receipts; normalize the read
         # to JSONB before extracting identity, as for freshly created schemas.
         for row in connection.execute(
-            "SELECT creation_key,operation_json::jsonb->>'resident_id' AS resident_id "
+            "SELECT creation_key,operation_json->>'resident_id' AS resident_id "
             "FROM resident_creation_operations WHERE lineage_id=ANY(%s) "
             "AND creation_key=ANY(%s)",
             (list(definitions), ['personal-phone-assistant:' + fid for fid in families]),

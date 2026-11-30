@@ -175,7 +175,8 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
             from management_common.frontend_assets import prepare
             from scripts.portal_frontend_assets import prepared_snapshot, install_generated
             stage = "frontend_assets"
-            with prepared_snapshot(dev, source, cfg['code_directory']) as snapshot:
+            from scripts.portal_seed_build import prepared_seed, install_generated as install_seed
+            with prepared_snapshot(dev, source, cfg['code_directory']) as snapshot, prepared_seed(dev, source) as seed:
                 prepare(dev / cfg['code_directory'])
                 # Git refuses only actual checkout collisions; unrelated uncommitted
                 # files in either worktree are not a publication gate.
@@ -184,6 +185,7 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
                 result["release_advanced"] = True
                 stage = "frontend_install"
                 install_generated(snapshot, main / cfg["code_directory"])
+                install_seed(seed, main)
                 if push:
                     stage = "push"
                     git(main, "push", cfg["remote"], "main:main")

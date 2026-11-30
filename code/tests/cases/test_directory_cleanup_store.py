@@ -11,10 +11,14 @@ import pytest
 from management_common import directory_cleanup_store as cleanup
 from management_common.instance_manifest import current_instance
 
+pytestmark = pytest.mark.empty_execution_registrations
+
 
 @pytest.fixture
 def store():
-    return cleanup.DirectoryCleanupStore()
+    queue = cleanup.DirectoryCleanupStore()
+    queue.install()
+    return queue
 
 
 def enqueue(store, path, operation='delete-1'):

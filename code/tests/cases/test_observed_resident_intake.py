@@ -6,7 +6,7 @@ import pytest
 
 from management_portal.society_service import resident_catalog, resident_quota_intake as observer
 from management_portal.society_service import resident_management_domain as management
-from tests.cases.test_conversation_account_resolution_batch import catalog, populate
+from tests.cases.conversation_account_resolution_batch_test_support import catalog, populate
 
 
 def observation():

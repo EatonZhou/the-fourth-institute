@@ -2,38 +2,22 @@
 
 :module: platform.core
 """
-from tests.cases.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from tests.cases.directory_move_workspace_readers_test_support import (
+    database,
+    insert,
+)
+from tests.cases.runtime_configuration_support import configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
-from uuid import uuid4
 
 import psycopg
 import pytest
 
-from management_common.portal_database import portal_database
 from management_portal import directory_move_owner as owner
 
 
-@pytest.fixture
-def database(monkeypatch):
-    configure_runtime(database_namespace='move_read_' + uuid4().hex[:10])
-    database = portal_database(schema='workspace')
-    database.write(lambda conn: conn.execute('''CREATE TABLE workspaces (
-        workspace_id text PRIMARY KEY, owner_id text NOT NULL, path text NOT NULL,
-        updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz
-    )'''))
-    from management_portal.resources import workspace_store
-    monkeypatch.setattr(workspace_store, 'get_workspace_store',
-                        lambda: pytest.fail('reader initialized a WorkspaceStore'))
-    yield database
-    database.write(lambda conn: conn.execute(f'DROP SCHEMA "{database.schema}" CASCADE'))
-    database.close()
 
 
-def insert(database, wid, path, *, owned_by=None, deleted=False):
-    database.write(lambda conn: conn.execute(
-        'INSERT INTO workspaces(workspace_id,owner_id,path,deleted_at) VALUES (%s,%s,%s,%s)',
-        (wid, owned_by or wid, str(path), '2026-01-01T00:00:00Z' if deleted else None)))
 
 
 def test_exact_live_self_owned_root_is_selected_readonly(database, tmp_path):

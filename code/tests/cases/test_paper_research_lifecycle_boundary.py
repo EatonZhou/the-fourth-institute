@@ -1,6 +1,9 @@
-"""Independent projection failure/retry boundary; only failed transport receipt is injected."""
+"""Independent projection failure/retry boundary; only failed transport receipt is injected.
+
+:module: resource.index-search
+"""
 import pytest
-from tests.cases.test_cross_owner_storage_integration import owners, ACTOR
+from tests.cases.cross_owner_storage_test_support import owners, ACTOR
 
 @pytest.mark.parametrize('accepted_before_loss',[False,True])
 def test_material_projection_failure_retry_keeps_identity(owners,monkeypatch,accepted_before_loss):

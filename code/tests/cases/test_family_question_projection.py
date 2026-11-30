@@ -2,53 +2,22 @@
 
 :module: resident.conversation
 """
-from unittest.mock import Mock
 
+from tests.cases.family_facade_test_support import facade  # noqa: F401 - fixture dependencies
+
+from tests.cases.family_question_projection_test_support import (
+    question_round,
+)
 import pytest
 
 from management_common.async_questions import question_message_parts
-from management_common.provider_user_input import content_part
-from management_portal.society_service import (
-    execution_client, family_facade, resident_access, resident_conversation_stream,
-    resident_input_queue_domain, resident_protocol,
-)
+from management_portal.society_service import family_facade, resident_input_queue_domain, resident_protocol
 from management_portal.society_service.resident_questions import prepare_question_answer
-from tests.cases.test_family_facade import facade, MEMBER, _register_test_member  # noqa: F401
+from tests.cases.family_facade_test_support import MEMBER
 from tests.cases.resident_execution_test_support import input_delivery, resident_record  # noqa: F401
-from tests.cases.test_codex_user_input import request_params
+from tests.cases.prepared_family_approval_test_support import approval, delivery_resident, future_creation_store  # noqa: F401
 
 
-@pytest.fixture
-def question_round(facade, monkeypatch):
-    _register_test_member(facade, 'Question worker')
-    repo = resident_conversation_stream.get_repository()
-    facade_id = facade['resident_id']
-    outer = resident_input_queue_domain.build_message('user', 'Check this', 'CASE-A')
-    inner = resident_input_queue_domain.build_message('user', 'Check this', 'CASE-A')
-    repo.append_message(facade_id, outer)
-    repo.append_message(MEMBER, inner)
-    repo.set_input_state(facade_id, outer['message_id'], 'queued')
-    repo.set_input_state(MEMBER, inner['message_id'], 'running')
-    family_facade.complete_relay((facade_id, outer['message_id']), MEMBER, inner['message_id'])
-    native = {'request_id': '3' * 32, 'thread_id': 'thread-native', 'turn_id': 'turn-native',
-              'item_id': 'item-native', 'is_blocking': True, 'status': 'pending', 'questions': request_params()['questions']}
-    execution_id = 'execution-' + '2' * 24
-    def save_native(kind='userInputRequest', **extra):
-        part = content_part({'type': kind, 'user_input': {**native, **extra}}, execution_id)
-        repo.agent_data.put_segment(segment_id=part['segment_id'], segment_type='tool', content=part,
-            content_type='application/json', created_by_agent_id=MEMBER, created_by_actor_ref=MEMBER,
-            performed_by_actor_ref=MEMBER, execution_id=execution_id)
-        return part
-    part = save_native()
-    message = resident_input_queue_domain.build_message('agent', '', MEMBER, content_parts=[part])
-    message['reply_to_message_id'] = inner['message_id']
-    repo.append_message(MEMBER, message)
-    service = Mock()
-    service.append_input.return_value = {'status': 'delivered'}
-    monkeypatch.setattr(execution_client, 'service', lambda: service)
-    monkeypatch.setattr(resident_access, 'can_manage_resident', lambda record, actor, **kw:
-                        record['resident_id'] == facade_id and actor == 'CASE-A')
-    return facade, repo, outer, inner, message, service, save_native
 
 
 def test_facade_projects_native_question_and_current_answer_status(question_round):
@@ -107,26 +76,37 @@ def test_facade_async_card_keeps_original_answer_identity_and_route(question_rou
     assert family_facade.relayed_reply(facade, message['message_id'])['worker_id'] == MEMBER
 
 
-def test_member_permission_approval_cannot_be_silently_delivered_without_credentials(question_round):
-    from management_common.async_questions import CREDENTIAL_APPROVE, CREDENTIAL_DECLINE
-    from management_portal.society_service.isa.conversation import _check_answer_credentials
-    from management_portal.hatg.contracts import InstructionError
-    facade, repo, outer, inner, _, _, _ = question_round
-    message = resident_input_queue_domain.build_message('agent', '', MEMBER)
-    message['reply_to_message_id'] = inner['message_id']
-    requested = [{'a': '@contributor', 'resource_id': 'decision_000000000001'}]
-    message['content_parts'] = question_message_parts('', [{
-        'question_index': 0, 'title': 'Permission?', 'credentials': requested,
-        'options': [CREDENTIAL_APPROVE, CREDENTIAL_DECLINE],
-    }], MEMBER, message['message_id'])
-    repo.append_message(MEMBER, message)
-    answer = {'content_parts': [{'type': 'async_question_answer', 'source_message_id': message['message_id'],
-                                'answers': [{'question_index': 0, 'answer': CREDENTIAL_APPROVE}]}]}
-    with pytest.raises(InstructionError, match='必须正好'):
-        _check_answer_credentials(facade['resident_id'], answer, [])
-    assert _check_answer_credentials(facade['resident_id'], answer, requested) == MEMBER
-    answer['content_parts'][0]['answers'][0]['answer'] = CREDENTIAL_DECLINE
-    _check_answer_credentials(facade['resident_id'], answer, [])
+@pytest.mark.parametrize("answer_kind", ["approve", "decline"])
+def test_member_permission_approval_cannot_be_silently_delivered_without_credentials(approval, answer_kind):
+    from copy import deepcopy
+    from management_common.async_questions import CREDENTIAL_DECLINE
+    from tests.cases.isa_test_support import run
+    user, permissions, repo, args, credential, _, _ = approval
+    facade_id, worker_id, mid = args['resident_id'], credential['principal_id'], credential['message_id']
+    if answer_kind == 'decline':
+        args = deepcopy(args)
+        args['message']['content_parts'][0]['text'] = CREDENTIAL_DECLINE
+        args['message']['content_parts'][1]['answers'][0]['answer'] = CREDENTIAL_DECLINE
+        assert run('DeliverMessage', args, actor=user).raise_for_error()['accepted']
+        assert not permissions.holds(worker_id, '@admin', '@shared')
+    else:
+        assert run('DeliverMessage', args, actor=user, key='unprepared').status == 'failed'
+        assert repo.message(facade_id, mid) is None and repo.message(worker_id, mid) is None
+        prepared = run('PrepareResidentInput', args, actor=user).raise_for_error()
+        assert prepared['credential_recipient_id'] == worker_id
+        assert prepared['credential_message_id'] == mid
+        assert run('DeliverMessage', args, actor=user, key='missing-credential').status == 'failed'
+        assert repo.message(facade_id, mid) is None and repo.message(worker_id, mid) is None
+        assert run('CreateTemporaryCredential', {**credential, 'principal_id': facade_id}, actor=user).status == 'failed'
+        assert run('CreateTemporaryCredential', credential, actor=user).raise_for_error()['state'] == 'pending'
+        assert not permissions.holds(worker_id, '@admin', '@shared')
+        assert run('DeliverMessage', args, actor=user, key='approved').raise_for_error()['accepted']
+        assert permissions.holds(worker_id, '@admin', '@shared')
+        assert not permissions.holds(facade_id, '@admin', '@shared')
+    accepted = repo.message(facade_id if answer_kind == 'decline' else worker_id, mid)
+    assert accepted['author_id'] == user
+    assert accepted['content_parts'][1]['answers'] == args['message']['content_parts'][1]['answers']
+
 
 
 def test_facade_closes_member_question_without_sending_or_stopping_work(question_round):

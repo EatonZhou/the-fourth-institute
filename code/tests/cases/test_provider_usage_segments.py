@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import copy
 import json
 import sqlite3
@@ -5,7 +8,6 @@ import sqlite3
 import pytest
 
 from scripts import provider_usage_segments as segments
-from scripts.provider_usage_compact import compact, fingerprint
 
 
 def event(n, remaining=None):
@@ -64,17 +66,6 @@ def test_boundaries_never_merge(boundary):
     assert [e for _, _, payload in packed for e in segments.unpack(payload)] == [a, b]
 
 
-def test_existing_cache_compaction_is_idempotent_and_preserves_logical_events():
-    db = database()
-    events = [event(n) for n in range(1, 10)]
-    db.executemany('INSERT INTO events(source,at,payload) VALUES(?,?,?)',
-                   [('a', segments.epoch(e['at']), json.dumps(e)) for e in events])
-    db.commit()
-    first = compact(db)
-    assert first['before_rows'] == 9 and first['after_rows'] == 1
-    assert first['verified_events'] == 9
-    assert fingerprint(segments.read(db, 'a', 0, float('inf'))) == fingerprint(events)
-    assert compact(db)['merged_sources'] == 0
 
 
 def test_flat_quotas_and_missing_evidence_are_not_claimed_as_decline():

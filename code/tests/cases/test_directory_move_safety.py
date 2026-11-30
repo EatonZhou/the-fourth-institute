@@ -3,29 +3,23 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.cases.directory_move_safety_test_support import (
+    cross_device,
+)
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
-import os
 from pathlib import Path
 import shutil
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures('directory_owners')
+
 from management_common.directory_move_store import DirectoryMoveStore
 from management_common.operation_errors import OperationError
-from tests.cases.test_workspace_unregistration import workspace
-from tests.cases.test_workspace_resource_rename import workspace as resource_workspace, WID
+from tests.cases.workspace_unregistration_test_support import workspace
+from tests.cases.workspace_rename_test_support import workspace as resource_workspace, WID
 
 
-def cross_device(monkeypatch, source):
-    original = Path.stat
-    def stat(path, *args, **kwargs):
-        result = original(path, *args, **kwargs)
-        if path == source:
-            values = list(result)
-            values[2] += 1
-            return os.stat_result(values)
-        return result
-    monkeypatch.setattr(Path, 'stat', stat)
 
 
 def prepare(mover, source, target, **kwargs):

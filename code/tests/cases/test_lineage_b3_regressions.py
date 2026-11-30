@@ -1,3 +1,11 @@
+"""
+:module: lineage.service
+"""
+from tests.cases.lineage_b3_regressions_test_support import (
+    AT,
+    RESIDENT,
+    complete_input,
+)
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import business_fact_views
 """Definition commits and runtime recovery preserve concurrent authority."""
@@ -120,8 +128,6 @@ def test_watch_trigger_path_uses_revisions_and_stops_at_terminal(monkeypatch, st
     assert len(observations) == 2
 
 
-AT = "2026-10-14T00:00:00Z"
-RESIDENT = "resident_111111111111"
 
 
 def handoff(lineage_id, message_id):
@@ -135,16 +141,6 @@ def handoff(lineage_id, message_id):
     return path
 
 
-def complete_input(message_id):
-    from management_portal.execution.agent_data_store import get_agent_data_store
-    from management_portal.execution import execution_inputs
-    store = get_agent_data_store()
-    store.ensure_agent(RESIDENT, actor_ref="sample_admin")
-    eid = "execution-" + message_id
-    store.begin_execution(execution_id=eid, agent_id=RESIDENT, actor_ref="sample_admin", provider="codex", started_at=AT)
-    execution_inputs.attach(store, eid, [{"message_id": message_id, "role": "primary", "accepted_at": AT}])
-    store.finish_execution(eid, status="completed", finished_at=AT)
-    return eid
 
 
 def test_profile_retention_and_terminal_cleanup(monkeypatch):
@@ -152,7 +148,7 @@ def test_profile_retention_and_terminal_cleanup(monkeypatch):
     from management_portal.society_service import (
         lineage_program_resident_inputs, lineage_program_runtime as runtime,
     )
-    from tests.cases.test_lineage_catalogs import _lineage_definition, LINEAGE_ID
+    from tests.cases.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
     from management_portal.society_service.state_store import LineageDataStore
     from management_portal.society_service.lineage_catalog import LineageCatalog
     LineageCatalog(LineageDataStore()).upsert(_lineage_definition())
@@ -199,7 +195,7 @@ def test_departed_resident_terminal_input_settles_invocation(monkeypatch):
     from management_portal.society_service import resident_conversation_stream
     from management_portal.society_service.lineage_catalog import LineageCatalog
     from management_portal.society_service.state_store import LineageDataStore
-    from tests.cases.test_lineage_catalogs import _lineage_definition, LINEAGE_ID
+    from tests.cases.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
     graph = _lineage_definition()
     LineageCatalog(LineageDataStore()).upsert(graph)
     handoff(LINEAGE_ID, "msg_departed")
@@ -227,7 +223,7 @@ def test_deleting_lineage_cleans_work_but_retains_trigger_paths():
     )
     from management_portal.society_service.state_store import LineageDataStore
     from management_portal.society_service.lineage_catalog import LineageCatalog
-    from tests.cases.test_lineage_catalogs import _lineage_definition, LINEAGE_ID
+    from tests.cases.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
     store = LineageDataStore()
     LineageCatalog(store).upsert(_lineage_definition())
     path = handoff(LINEAGE_ID, "msg_remove")

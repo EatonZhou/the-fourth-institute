@@ -75,10 +75,6 @@ class CreationIntent:
         self.instruction_id = invocation_operation if invocation_operation.startswith('inst_') else ''
         self.key = kind + ':' + hashlib.sha256((actor + '\0' + self.source_operation_id).encode()).hexdigest()
         self.request = request
-        with self.db.read() as conn:
-            ready = conn.execute("SELECT to_regclass('society_creation_intents')").fetchone()[0]
-        if not ready:
-            self.db.write(lambda conn: initialize_society_creation_schema(conn, self.db.schema))
 
     @contextmanager
     def open(self, allocate):

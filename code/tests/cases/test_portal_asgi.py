@@ -1,5 +1,12 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
+from tests.cases.portal_asgi_test_support import (
+    _request,
+    _response_body,
+)
 import asyncio
 import io
 import json
@@ -7,12 +14,10 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 from unittest import mock
 
 import pytest
 
-from starlette.requests import Request
 
 from management_portal import asgi, http_ui_state, http_timing
 from management_portal import http_auth, http_instance, http_overview, web_accounts, web_read_caches, web_resources
@@ -31,51 +36,8 @@ def test_unreadable_resident_identity_revalidates_open_editors_without_disclosin
     assert resident_id not in json.dumps(payload)
 
 
-def _request(
-    path: str,
-    *,
-    method: str = "GET",
-    body: bytes = b"",
-    headers: dict[str, str] | None = None,
-    app=None,
-) -> Request:
-    parsed = urlsplit(path)
-    sent = False
-
-    async def receive() -> dict:
-        nonlocal sent
-        if sent:
-            return {"type": "http.disconnect"}
-        sent = True
-        return {
-            "type": "http.request",
-            "body": body,
-            "more_body": False,
-        }
-
-    scope = {
-            "type": "http",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "method": method,
-            "scheme": "http",
-            "path": parsed.path,
-            "raw_path": parsed.path.encode("ascii"),
-            "query_string": parsed.query.encode("ascii"),
-            "headers": [
-                (key.lower().encode("latin-1"), value.encode("latin-1"))
-                for key, value in (headers or {}).items()
-            ],
-            "client": ("127.0.0.1", 12345),
-            "server": ("127.0.0.1", 18086),
-    }
-    if app is not None:
-        scope["app"] = app
-    return Request(scope, receive)
 
 
-async def _response_body(response) -> bytes:
-    return b"".join([chunk async for chunk in response.body_iterator])
 
 
 @pytest.mark.parametrize('custom_executor', [False, True])

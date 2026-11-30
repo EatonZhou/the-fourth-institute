@@ -7,8 +7,8 @@ import pytest
 from management_common.directory_move_store import DirectoryMoveStore
 from management_portal.society_service import resident_catalog
 from management_portal.society_service import resident_lifecycle_domain as lifecycle
-from tests.cases.test_directory_move_users import users, cross_device
-from tests.cases.test_resident_folder_creation_contract import future_creation_store
+from tests.cases.directory_move_users_test_support import users, cross_device
+from tests.cases.resident_creation_test_support import future_creation_store
 
 
 def intake(users):

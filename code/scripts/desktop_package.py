@@ -32,7 +32,8 @@ def stage_sources(repo, destination, extra_documents=()):
 
 
 def public_seed(repo):
-    seed = repo / "instance/example_instance/seed"
+    from management_common.instance_seed import prepare as prepare_seed
+    seed = prepare_seed(repo)
     specification = json.loads((seed / "manifest.json").read_text(encoding="utf-8"))
     rows = [row for row in inventory(seed) if row["path"] != "manifest.json"]
     if rows != sorted(specification["inventory"], key=lambda row: row["path"]):

@@ -1,4 +1,7 @@
-"""Messages and immutable facts share routing, selection and aggregation."""
+"""Messages and immutable facts share routing, selection and aggregation.
+
+:module: platform.core
+"""
 import json
 
 import pytest
@@ -8,7 +11,7 @@ from management_portal.society_service import (
     lineage_operators, lineage_program_arguments, lineage_program_compilation,
 )
 from management_portal.society_service.lineage_program_packet_routing import packet_envelopes
-from tests.cases.test_lineage_generic_primitives import primitive_store  # noqa: F401
+from tests.cases.lineage_primitives_test_support import primitive_store  # noqa: F401
 from tests.cases import society_service_test_support as support
 from management_portal.society_service import lineage_domain, lineage_lifecycle
 

@@ -1,4 +1,7 @@
-"""Public summary handler budgets on isolated PostgreSQL, with scoped visibility."""
+"""Public summary handler budgets on isolated PostgreSQL, with scoped visibility.
+
+:module: platform.core
+"""
 import json
 from time import perf_counter
 from types import SimpleNamespace
@@ -12,8 +15,8 @@ from management_portal.society_service.isa import residents
 from management_portal.society_service.resident_context import work_summary as work
 from tests.cases.family_test_support import set_role
 from tests.cases.society_service_test_support import publish_registered_lineage_members
-from tests.cases.test_resident_context import context  # noqa: F401
-from tests.cases.test_resident_conversation_boundaries import repository  # noqa: F401
+from tests.cases.resident_context_test_support import context  # noqa: F401
+from tests.cases.resident_conversation_boundaries_test_support import repository  # noqa: F401
 
 
 @pytest.fixture

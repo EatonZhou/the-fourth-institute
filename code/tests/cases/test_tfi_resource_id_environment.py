@@ -2,6 +2,9 @@
 
 Use the standard pytest entry; these cases do not call deployed services.
 Only ISA transport is replaced; the CLI's identity validator remains real.
+
+
+:module: resource.identity
 """
 from __future__ import annotations
 
@@ -219,7 +222,7 @@ def test_default_roots_come_from_instance_areas_and_code(cli, tmp_path):
 
 
 def test_scan_fixture_clears_only_canonical_resident(monkeypatch):
-    from tests.cases.test_unified_id_script import _script_env
+    from tests.cases.unified_id_script_test_support import _script_env
     from management_portal.execution import service_settings
     monkeypatch.setattr(service_settings, 'ExecutionSettings',
                         lambda: SimpleNamespace(update_permission_system=lambda *args: None))

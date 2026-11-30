@@ -8,7 +8,7 @@ import pytest
 
 from management_portal.society_service import resident_execution_storage
 from management_portal.society_service.domain_ports import execution_port
-from tests.cases.test_conversation_projection_authority import RESIDENT, _repository
+from tests.cases.conversation_projection_authority_test_support import RESIDENT, _repository
 
 
 def test_completed_execution_is_removed_only_after_ack_and_keeps_queue(tmp_path):

@@ -13,7 +13,7 @@ from management_common.operation_errors import OperationError
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError, normalize_error
 from management_portal.hatg.kernel import Invocation
-from tests.cases.test_hatg_isa_kernel import CONTEXT, fake, kernel as instruction_kernel, scheduler_call  # noqa: F401
+from tests.cases.hatg_isa_kernel_test_support import CONTEXT, fake, kernel as instruction_kernel, scheduler_call  # noqa: F401
 
 
 def invocation(name, arguments, version=None):
@@ -111,7 +111,7 @@ def test_pending_mutation_changes_the_current_item_inside_the_runtime_lock(monke
     )
 
     from management_portal.society_service import trigger_paths
-    from tests.cases.test_lineage_catalogs import _lineage_definition, LINEAGE_ID
+    from tests.cases.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
     from management_portal.society_service.lineage_catalog import LineageCatalog
     from management_portal.society_service.state_store import get_lineage_data_store
     LineageCatalog(get_lineage_data_store()).upsert(_lineage_definition())
@@ -141,7 +141,7 @@ def test_pending_mutation_changes_the_current_item_inside_the_runtime_lock(monke
 def test_web_early_instruction_errors_have_v2_envelope(monkeypatch, body, expected):
     """Web 入口在指令执行前发现的错误也以 v2 结果信封返回"""
     from management_portal import asgi
-    from tests.cases.test_portal_asgi import _request
+    from tests.cases.portal_asgi_test_support import _request
 
     monkeypatch.setattr(asgi, "_instruction_principal", lambda _: ("alice", "web"))
     monkeypatch.setattr(asgi, "_same_origin", lambda _: True)

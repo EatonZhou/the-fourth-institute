@@ -203,13 +203,13 @@ class ResidentMailboxes:
             rows = connection.execute(
                 "SELECT requested.resident_id, requested.message_id, CASE "
                 "WHEN work.input_message_id=requested.message_id THEN "
-                "COALESCE(work.progress_json::jsonb->'mailbox_held'='true'::jsonb, false) "
-                "AND COALESCE(work.progress_json::jsonb->>'submitted_at','')='' "
-                "AND COALESCE(work.progress_json::jsonb->>'intake_admitted_at','')='' "
-                "AND COALESCE(work.progress_json::jsonb->>'finished_at','')='' "
-                f"AND COALESCE(work.progress_json::jsonb->>'outcome','') NOT IN {TERMINAL_STATUS_SQL} "
+                "COALESCE(work.progress_json->'mailbox_held'='true'::jsonb, false) "
+                "AND COALESCE(work.progress_json->>'submitted_at','')='' "
+                "AND COALESCE(work.progress_json->>'intake_admitted_at','')='' "
+                "AND COALESCE(work.progress_json->>'finished_at','')='' "
+                f"AND COALESCE(work.progress_json->>'outcome','') NOT IN {TERMINAL_STATUS_SQL} "
                 "ELSE mailbox.place IN ('queue','group') "
-                "AND COALESCE(mailbox.item_json::jsonb->'mailbox_held'='true'::jsonb, false) END AS held "
+                "AND COALESCE(mailbox.item_json->'mailbox_held'='true'::jsonb, false) END AS held "
                 "FROM unnest(%s::text[], %s::text[]) requested(resident_id,message_id) "
                 "LEFT JOIN resident_execution_work work ON work.resident_id=requested.resident_id "
                 "LEFT JOIN resident_mailbox mailbox ON mailbox.resident_id=requested.resident_id "
@@ -312,15 +312,15 @@ class ResidentMailboxes:
         if not clean:
             return {}
         exclusion = (
-            " AND coalesce(message_json::jsonb ->> 'business_ref', '') !~ %s"
+            " AND coalesce(message_json ->> 'business_ref', '') !~ %s"
             if excluded_business_ref else ""
         )
         with self.database.read() as connection:
             rows = connection.execute(
-                "SELECT resident_id, MAX(coalesce(nullif(message_json::jsonb ->> 'created_at', '')::timestamptz, "
+                "SELECT resident_id, MAX(coalesce(nullif(message_json ->> 'created_at', '')::timestamptz, "
                 "accepted_at)) AS latest_at FROM resident_mailbox "
                 "WHERE lower(trim(ltrim(author_id, '@＠'))) = lower(%s) "
-                "AND jsonb_typeof(message_json::jsonb -> 'content_parts') = 'array'"
+                "AND jsonb_typeof(message_json -> 'content_parts') = 'array'"
                 + exclusion + " GROUP BY resident_id",
                 (clean, *([excluded_business_ref] if excluded_business_ref else [])),
             ).fetchall()

@@ -1,6 +1,9 @@
 """PDF bytes are checked before publication, without changing Creation semantics.
 
 :design: decision_528bf9985705
+
+
+:module: workflow.paper
 """
 import io
 from unittest import mock
@@ -9,7 +12,7 @@ import pytest
 
 from management_portal import paper_registration, paper_store
 from management_portal.resources.registration import ResourceRegistrationStore
-from tests.cases.test_paper_entry_idempotency import intents
+from tests.cases.paper_entry_idempotency_test_support import intents
 
 
 @pytest.fixture

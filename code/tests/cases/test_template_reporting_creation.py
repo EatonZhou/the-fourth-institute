@@ -1,6 +1,9 @@
-"""Template reporting is an initial value for both new and fork roles."""
+"""Template reporting is an initial value for both new and fork roles.
+
+:module: workflow.repository
+"""
 import pytest
-from tests.cases.test_isa_lineage_lifecycle import lineage, future_creation_store, resident, graph
+from tests.cases.lineage_lifecycle_test_support import lineage, future_creation_store, resident, graph
 from tests.cases.isa_test_support import ACTOR
 from management_portal.society_service import templates, resident_catalog, resident_runtime_domain
 from management_portal.society_service.templates.registry import ApplyContext, TemplateError

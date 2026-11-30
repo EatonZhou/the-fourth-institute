@@ -1,4 +1,7 @@
-"""Recipient-scoped question reads and private rendering, with no live sends."""
+"""Recipient-scoped question reads and private rendering, with no live sends.
+
+:module: platform.core
+"""
 import json
 from copy import deepcopy
 from types import SimpleNamespace
@@ -7,8 +10,8 @@ import pytest
 
 from management_portal.telepus.question_reminder import read_questions
 from management_portal.telepus.weixin_store import chat_key
-from tests.cases.test_telepus_notifications import reminder, enable, due, question  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, enable, due, question  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, FACADE, MEMBER, telepus_schema  # noqa: F401
 from tests.cases.permission_test_support import permissions  # noqa: F401
 

@@ -7,7 +7,7 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 from .lineage_program_runtime import _iso_now, _item_id
 from .state_store import get_lineage_data_store
 
@@ -89,7 +89,7 @@ def effect_runtime_view(
         ).fetchall()
     result = {}
     for row in rows:
-        record = json_value(row["result_json"])
+        record = located_record(row["result_json"])
         calls = list((record.get("calls") or {}).values())
         last = calls[-1] if calls else {}
         failed = row["status"] == "failed"
@@ -105,7 +105,7 @@ def effect_runtime_view(
         }
         if failed:
             result[row["node_id"]]["error"] = str((record.get("outputs") or {}).get("diagnostic") or record.get("failure") or "")[:1000]
-    states = {row["operator_id"]: json_value(row["checkpoint_json"]) for row in controls}
+    states = {row["operator_id"]: located_record(row["checkpoint_json"]) for row in controls}
     for effect_id in ids:
         state = states.get(effect_id, {})
         paused = bool(state.get("paused"))

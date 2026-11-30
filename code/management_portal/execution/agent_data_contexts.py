@@ -6,7 +6,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from management_common.database_time import iso_time
-from management_common.json_columns import json_value
+from management_common.location_records import located_record
 
 from .agent_data_chat import ChatReads, chat_member
 from .agent_data_executions import ExecutionRecords
@@ -104,7 +104,7 @@ def _session_window(connection: Any, session_ref: str, agent_id: str) -> tuple[s
             "SELECT MIN(position.ordinal) AS first, MAX(last_member.ordinal) AS last "
             "FROM operation_positions position JOIN agent_operations operation USING(operation_id) "
             "LEFT JOIN sequence_segments last_member ON last_member.sequence_id=position.sequence_id "
-            "AND last_member.segment_id=operation.data_json::jsonb->>'last_segment_id' "
+            "AND last_member.segment_id=operation.data_json->>'last_segment_id' "
             "WHERE position.sequence_id=%s AND operation.session_ref=%s AND operation.kind='context_received'",
             (sequence_id, session_ref),
         ).fetchone()
@@ -231,7 +231,7 @@ def read_agent_context(
             page = trace_rows(connection, sequence_id, first=next_ordinal, limit=256)
             for row in page:
                 item = {"segment_type": row["segment_type"],
-                        "metadata": json_value(row["metadata_json"])}
+                        "metadata": located_record(row["metadata_json"])}
                 if row["segment_type"] == "compaction" or (
                     is_context_turn_input(item)
                     and (not target_turn or str(row["provider_turn_id"] or "") != target_turn)
@@ -253,7 +253,7 @@ def read_agent_context(
     rows = _context_rows(connection, sequence_id, first, before, respect_latest_reset)
     if recent_turns:
         starts = context_turn_starts([
-            {**row, "metadata": json_value(row["metadata_json"])} for row in rows
+            {**row, "metadata": located_record(row["metadata_json"])} for row in rows
         ])
         if require_round_count:
             rows = rows[starts[max(0, len(starts) - recent_turns)]:] if starts else []
@@ -283,7 +283,7 @@ def _undelivered_rows(connection, sequence_id, agent_id, session_ref, rows):
         "SELECT MAX(last.ordinal) AS through_ordinal "
         "FROM operation_positions position JOIN agent_operations op USING(operation_id) "
         "JOIN sequence_segments last ON last.sequence_id=position.sequence_id "
-        "AND last.segment_id=op.data_json::jsonb->>'last_segment_id' "
+        "AND last.segment_id=op.data_json->>'last_segment_id' "
         "WHERE position.sequence_id=%s AND op.kind='context_received' "
         "AND op.agent_id=%s AND op.session_ref=%s AND position.ordinal <= %s",
         (sequence_id, agent_id, session_ref, rows[-1]["ordinal"]),
@@ -298,7 +298,7 @@ def _undelivered_rows(connection, sequence_id, agent_id, session_ref, rows):
     # must itself be known to this session.
     carriers = {}
     for row in rows:
-        message = json_value(row["metadata_json"]).get("message") or {}
+        message = located_record(row["metadata_json"]).get("message") or {}
         carrier_id = message.get("released_with") if row["segment_type"] == "input" else None
         if carrier_id:
             if carrier_id not in carriers:
@@ -436,8 +436,8 @@ class AgentContexts:
                 "SELECT member.ordinal, member.segment_id, segment.segment_type, segment.content_sha256, "
                 "segment.execution_id, segment.started_at AS segment_started_at, "
                 "segment.finished_at AS segment_finished_at, "
-                "segment.metadata_json::jsonb#>>'{message,message_id}' AS message_id, "
-                "segment.metadata_json::jsonb#>>'{provider_observation,item_id}' AS provider_item_id, "
+                "segment.metadata_json#>>'{message,message_id}' AS message_id, "
+                "segment.metadata_json#>>'{provider_observation,item_id}' AS provider_item_id, "
                 f"{PROVIDER_TURN_SQL} AS provider_turn_id, execution.provider_session_ref, "
                 "session.provider, session.backend_route_id, session.backend_session_id "
                 "FROM sequence_segments member JOIN segments segment USING(segment_id) "
@@ -477,7 +477,7 @@ class AgentContexts:
             ).fetchall()
             imports = []
             for row in rows[:20]:
-                record = json_value(row["data_json"])
+                record = located_record(row["data_json"])
                 if record.get("metadata", {}).get("kind") != "fork_history_delivery":
                     continue
                 imports.append({"operation_id": row["operation_id"], "content": record["content"]})
@@ -495,7 +495,7 @@ class AgentContexts:
                     "compressed_from": compressed_from[:2000],
                     "compressed_from_truncated": len(compressed_from) > 2000,
                     "trace_positions": positions,
-                    "transformations": [{"receipt_id": row["operation_id"], **json_value(row["data_json"])}
+                    "transformations": [{"receipt_id": row["operation_id"], **located_record(row["data_json"])}
                                         for row in transformations[:CONTEXT_EVIDENCE_POSITION_LIMIT]],
                     "transformations_truncated": len(transformations) > CONTEXT_EVIDENCE_POSITION_LIMIT,
                     "imports_truncated": len(rows) > 20}
@@ -584,7 +584,7 @@ class AgentContexts:
                 # segments_execution_idx covers only Segments of an Execution.
                 "WHERE execution.provider_session_ref = %s AND segment.execution_id <> '' "
                 "AND segment.segment_type = 'compaction' "
-                "AND segment.metadata_json::jsonb ->> 'provider_compaction_ref' = %s LIMIT 1",
+                "AND segment.metadata_json ->> 'provider_compaction_ref' = %s LIMIT 1",
                 (session_ref, reference),
             ).fetchone()
             if row is not None:

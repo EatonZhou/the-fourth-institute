@@ -1,4 +1,7 @@
-"""Canonical source membership is checked again at the definition commit."""
+"""Canonical source membership is checked again at the definition commit.
+
+:module: lineage.service
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +11,7 @@ from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service import lineage_definition_scope as scope
 from management_portal.society_service import lineage_program_edits
 from tests.cases.isa_test_support import ACTOR, ok, run
-from tests.cases.test_isa_lineage_lifecycle import lineage, resident, graph, future_creation_store  # noqa: F401
+from tests.cases.lineage_lifecycle_test_support import lineage, resident, graph, future_creation_store  # noqa: F401
 
 
 def test_source_arguments_are_required():

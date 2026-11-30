@@ -92,7 +92,10 @@ def test_owner_sigterm_closes_subscription_and_listener(tmp_path, owner):
     Exercise each real main(), with a lightweight owner and a waiting stream."""
     socket_path = tmp_path / "owner.sock"
     script = r'''
-import socketserver, sys, threading
+import os, socketserver, sys, threading
+from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration
+bind_configuration(RuntimeConfiguration(database_url=os.environ["PORTAL_POSTGRES_TEST_DSN"],
+                                        database_namespace=sys.argv[3], resource_schema="resources"))
 from types import SimpleNamespace
 from management_common.service_shutdown import DrainingStreamServer, wait_for_shutdown
 from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
@@ -118,15 +121,15 @@ class Owner(LocalServiceSocketMixin, DrainingStreamServer):
         reported.wait(2)
         super().server_close()
 module = lineage if sys.argv[1] == "lineage" else resource
-module.parser = lambda: SimpleNamespace(parse_args=lambda: SimpleNamespace(socket=sys.argv[2], housekeeping_seconds=300, read_workers=0, check_isa_name_migration=False, apply_isa_name_migration=False))
+module.parser = lambda: SimpleNamespace(parse_args=lambda: SimpleNamespace(socket=sys.argv[2], housekeeping_seconds=300, read_workers=0))
 module.SocietyServiceServer = module.ResourceServiceServer = Owner
 module.get_lineage_data_store = module.get_resident_conversation_stream = lambda: None
 module.main()
 '''
-    process = subprocess.Popen([sys.executable, "-u", "-c", script, owner, str(socket_path)],
+    process = subprocess.Popen([sys.executable, "-u", "-c", script, owner, str(socket_path), configuration().database_namespace],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        assert _line(process) == "ready"
+        assert _line(process) == "ready", process.stderr.read() if process.poll() is not None else "owner start timed out"
         connection, _ = connect_service(socket_path, timeout=3, restart_wait=0)
         with connection as client:
             assert client.recv(100) == b"watching\n"
@@ -540,7 +543,7 @@ def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_p
     from management_portal.society_service import resident_conversation_stream
     from management_portal.society_service.lineage_catalog import LineageCatalog
     from management_portal.society_service.state_store import LineageDataStore
-    from tests.cases.test_lineage_catalogs import _lineage_definition, LINEAGE_ID
+    from tests.cases.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
 
     graph = _lineage_definition()
     LineageCatalog(LineageDataStore()).upsert(graph)

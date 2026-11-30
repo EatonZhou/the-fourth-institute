@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -124,7 +127,7 @@ def test_registration_rebuild_does_not_repeat_entitlement_http(monkeypatch):
 def test_multi_use_grant_consumption_classifies_once_and_excludes_expiry():
     from scripts.provider_usage_resets import classify_resets
     from scripts.provider_weekly_usage import moment
-    from tests.cases.test_provider_usage_resets import row
+    from tests.cases.provider_usage_resets_test_support import row
     rows = [row(1, 20), row(2, 100)]
     for i, r in enumerate(rows):
         r["provider"] = "claude"

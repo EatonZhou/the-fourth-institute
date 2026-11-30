@@ -50,10 +50,11 @@ class OwnedPathDeletionStore:
         # before rename even when a caller later rolls back its own transaction.
         self.db = portal_database(schema='directory_deletion')
         self.table = f'"{self.db.schema}".claims'
-        with self.db.read() as connection:
-            ready = connection.execute('SELECT to_regclass(%s)', (self.table,)).fetchone()[0]
-        if ready is None:
-            self.db.write(lambda conn: initialize_owned_deletion_schema(conn, self.db.schema))
+
+    def install(self):
+        """Install claims before accepting filesystem effects."""
+        with self.db.install_schema() as connection:
+            initialize_owned_deletion_schema(connection, self.db.schema)
 
     def resume(self, path, identity):
         """Recover an existing deletion without claiming a new public entry."""

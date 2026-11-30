@@ -2,6 +2,12 @@
 
 :module: lineage.service
 """
+from tests.cases.distribution_lineage_options_test_support import (
+    EXTRA,
+    ExportSource,
+    OWN,
+    RESIDENT,
+)
 from contextlib import nullcontext
 from copy import deepcopy
 from types import SimpleNamespace
@@ -11,39 +17,12 @@ import pytest
 from management_portal.distribution import database, resource_dependencies as dependencies
 from management_portal.distribution.features import normalize_snapshot, resolve_features, selection_snapshot
 from management_portal.distribution.lineage_options import effective_lineages
-from management_portal.distribution.selection import SYSTEM, resolve
+from management_portal.distribution.selection import resolve
 from management_portal.distribution.store import ReleaseStore, digest
-from tests.cases.test_distribution_resource_dependencies import KNOWLEDGE, OTHER, Source, selected
-
-RESIDENT = 'resident_aaaaaaaaaaaa'
-OWN = 'workspace_aaaaaaaaaaaa'
-EXTRA = 'workspace_bbbbbbbbbbbb'
+from tests.cases.distribution_resource_dependencies_test_support import KNOWLEDGE, OTHER, Source, selected
 
 
-class ExportSource(Source):
-    def __init__(self):
-        super().__init__()
-        self.definition = {
-            ('lineage', 'lineages'): self.data['lineage', 'lineages'],
-            ('lineage', 'lineage_nodes'): [{'lineage_id': KNOWLEDGE, 'node_id': RESIDENT, 'node_type': 'resident'}],
-            ('lineage', 'residents'): [{'resident_id': RESIDENT, 'title': 'member', 'owned_workspace_id': OWN}],
-            ('lineage', 'resident_workspace_bindings'): [{'resident_id': RESIDENT, 'workspace_id': EXTRA}],
-        }
-        self.data['workspace', 'workspaces'] = [{'workspace_id': OWN, 'path': '/owned'}, {'workspace_id': EXTRA, 'path': '/extra'}]
-        self.tables = {key: SimpleNamespace(columns={}) for key in [*self.definition, *self.data, ('lineage', 'conversation_events')]}
-        self.history = None
 
-    def read_index(self):
-        return {key: {'resource_type': 'lineage'} for key in (KNOWLEDGE, OTHER, SYSTEM)}
-
-    def definition_rows(self, lineages):
-        if KNOWLEDGE in lineages:
-            return deepcopy(self.definition)
-        return {}
-
-    def historical_rows(self, residents, lineages):
-        self.history = (set(residents), set(lineages))
-        return {('lineage', 'conversation_events'): [{'resident_id': RESIDENT}] if RESIDENT in residents else []}
 
 
 def test_export_keeps_schema_but_never_source_runtime_metadata():

@@ -17,7 +17,7 @@ from management_portal.society_service import (
 )
 from management_portal.society_service.isa import conversation
 from management_portal.society_service.state_store import LineageDataStore
-from tests.cases.test_conversation_projection_authority import RESIDENT, _repository
+from tests.cases.conversation_projection_authority_test_support import RESIDENT, _repository
 
 
 class Drained(Exception):

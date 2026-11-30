@@ -12,8 +12,8 @@ import pytest
 from management_common.postgres_database import PostgresConnection
 from management_portal.society_service import business_fact_views as facts, lineage_data_residents, resource_client
 from tests.cases.database_test_support import guard_queries
-from tests.cases.test_canonical_resource_facts import canonical, R, L
-from tests.cases.test_lineage_catalogs import _record
+from tests.cases.canonical_resource_facts_test_support import canonical, R, L
+from tests.cases.lineage_catalog_test_support import _record
 
 
 def test_queries_use_bounded_primary_keys_without_workspace_extensions_or_graph(canonical, monkeypatch):

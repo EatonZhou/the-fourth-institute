@@ -23,7 +23,6 @@ from .scheduler_leases import Leases
 from .scheduler_queue import ExecutionQueue
 from .scheduler_quota import SchedulerQuota
 from .scheduler_recovery import LeaseRecovery
-from .scheduler_schema import initialize_execution_store
 from .scheduler_settings import SchedulerSettings
 from .scheduler_usage import TokenUsage
 from .scheduler_views import SchedulerViews
@@ -91,8 +90,6 @@ class Scheduler:
         self.controls = TurnControls(self.changes)
         self.health_report = SchedulerHealth(self.database, changes=self.changes, capacity=self.capacity,
                                              quota=self.quota, workers=self.workers)
-        with self.changes.connect() as connection:
-            initialize_execution_store(connection)
 
     @property
     def quota_capacity_keys(self):

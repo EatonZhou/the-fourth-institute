@@ -1,4 +1,7 @@
-"""Loop component rounds, completion, pause and reset (decision_4adcc1ff2f2c "Packet、算子与循环")."""
+"""Loop component rounds, completion, pause and reset (decision_4adcc1ff2f2c "Packet、算子与循环").
+
+:module: operations.runtime
+"""
 
 from __future__ import annotations
 
@@ -6,8 +9,8 @@ import pytest
 
 from management_portal.society_service import lineage_loop_runtime as loops
 from management_portal.society_service import lineage_program_runtime
-from tests.cases.test_lineage_program_runtime_claims import LINEAGE_ID as LINEAGE
-from tests.cases.test_lineage_program_runtime_claims import lineage_id  # noqa: F401 - fixture
+from tests.cases.lineage_program_runtime_claims_test_support import LINEAGE_ID as LINEAGE
+from tests.cases.lineage_program_runtime_claims_test_support import lineage_id  # noqa: F401 - fixture
 
 LOOP = "loop_a1b2c3d4e5f6"
 

@@ -1,4 +1,7 @@
-"""Timed isolated Mailbox/iLink fixtures; no live messages or user credentials."""
+"""Timed isolated Mailbox/iLink fixtures; no live messages or user credentials.
+
+:module: workbench.notifications
+"""
 import time
 from contextlib import nullcontext
 from copy import deepcopy
@@ -9,8 +12,8 @@ import pytest
 
 from management_portal.telepus.refresh_service import NotificationScheduler
 from management_portal.telepus.weixin_format import notification_text
-from tests.cases.test_telepus_notifications import reminder, mention, enable  # noqa: F401
-from tests.cases.test_telepus_weixin import bridge  # noqa: F401
+from tests.cases.telepus_notifications_test_support import reminder, mention, enable  # noqa: F401
+from tests.cases.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.cases.telepus_bridge_support import ACTOR, telepus_schema  # noqa: F401
 
 
