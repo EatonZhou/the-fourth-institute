@@ -259,6 +259,8 @@ def _flush_pending_active_turn_controls(
                 if isinstance(candidate, dict)
             ]
             if not pending:
+                if not current.get("pending_active_turn_settings"):
+                    return
                 break
             item = pending[0]
             message_id = str(item.get("message_id") or "").strip()
@@ -888,7 +890,10 @@ def bind_or_resume_resident_execution(
         paths = (*resident_lifecycle_domain.resident_execution_paths(current, job),
                  getattr(request, 'cwd', ''))
         with directory_execution_admission.admit(paths):
-            return _bind_or_resume_resident_execution(service, request, record, job)
+            execution_id = _bind_or_resume_resident_execution(service, request, record, job)
+    # Pending controls recheck the current execution before and after their RPC.
+    _flush_pending_active_turn_controls(service, resident_id, execution_id)
+    return execution_id
 
 
 def _bind_or_resume_resident_execution(
@@ -913,11 +918,6 @@ def _bind_or_resume_resident_execution(
             service_type=service_type,
             provider=provider,
         )
-        _flush_pending_active_turn_controls(
-            service,
-            resident_domain_common.record_resident_id(record),
-            execution_id,
-        )
         return execution_id
     if resident_execution_cancellation_requested(
         resident_domain_common.record_resident_id(record),
@@ -940,10 +940,5 @@ def _bind_or_resume_resident_execution(
         job,
         execution_id=execution_id,
         now=resident_domain_common.now_iso(),
-    )
-    _flush_pending_active_turn_controls(
-        service,
-        resident_domain_common.record_resident_id(record),
-        execution_id,
     )
     return execution_id

@@ -657,6 +657,9 @@ def test_pending_active_turn_flush_retries_one_idempotent_append_after_commit_fa
     delivered_controls: set[str] = set()
 
     class Service:
+        def resume(self, current_id, **kwargs):
+            assert current_id == execution_id
+
         @staticmethod
         def append_input(_execution_id, *, control_id, **_kwargs):
             from management_portal.society_service.invariant_locks import lock_held
@@ -678,10 +681,9 @@ def test_pending_active_turn_flush_retries_one_idempotent_append_after_commit_fa
     monkeypatch.setattr(resident_execution_work, "write", interrupt_first_commit)
 
     with pytest.raises(OSError, match="commit interruption"):
-        resident_execution_engine_domain._flush_pending_active_turn_controls(
-            Service(),
-            resident_id,
-            execution_id,
+        resident_execution_engine_domain.bind_or_resume_resident_execution(
+            Service(), SimpleNamespace(provider="codex"), resident_record,
+            resident_execution_work.read(resident_record),
         )
 
     assert resident_execution_work.read(resident_record)["pending_active_turn_inputs"]
