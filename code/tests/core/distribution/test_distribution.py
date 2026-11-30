@@ -516,6 +516,13 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
     sibling = lifecycle.create_lineage({'title': 'Omitted', 'nodes': [_worker(WORK_B)], 'edges': []}, ACTOR)['lineage_id']
     directory = portal_database(schema="directory_lifecycle")
     with directory.transaction() as connection:
+        if legacy:
+            # Historical pg_dump contains the pre-retirement cross-schema DDL.
+            connection.execute(sql.SQL("CREATE FUNCTION {}.fence_lineages() RETURNS trigger "
+                                       "LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$").format(sql.Identifier(source_directory)))
+            connection.execute(sql.SQL("CREATE TRIGGER directory_writer_fence AFTER INSERT OR UPDATE ON {}.lineages "
+                                       "FOR EACH ROW EXECUTE FUNCTION {}.fence_lineages()").format(
+                sql.Identifier(_database_schema('lineage')), sql.Identifier(source_directory)))
         dependencies.prepare_write(connection)
         connection.execute("INSERT INTO path_reservations(operation_id,location,purpose) VALUES "
                            "('private-source-claim','/private-source-only','cleanup')")
@@ -596,16 +603,17 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                     assert target.execute("""
                         SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
                         WHERE p.pronamespace='directory_lifecycle'::regnamespace AND NOT t.tgisinternal
-                        AND t.tgname IN ('directory_writer_fence','directory_dependency_guard')
-                    """).fetchone()[0] >= 5
+                        AND t.tgname='directory_writer_fence'
+                    """).fetchone()[0] == 0
                     for collection, table in [('article','article_registration_records'), ('report','report_records')]:
                         assert target.execute("SELECT count(*) FROM pg_trigger WHERE tgrelid=to_regclass(%s) AND tgname='directory_dependency_guard'", ('resource_registry.'+table,)).fetchone()[0] == 1
                         with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):
                             target.execute(sql.SQL("INSERT INTO resource_registry.{}(collection,document_id,revision,document_json) VALUES (%s,'raw-write',1,'{}')").format(sql.Identifier(table),sql.SQL('{}')), (collection,))
-                    for statement in ("UPDATE lineage.lineages SET project_id='invalid-raw-write'",
-                                      "UPDATE workspace.workspaces SET path='/invalid-raw-write'"):
-                        with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):
-                            target.execute(statement)
+                    with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):
+                        target.execute("UPDATE workspace.workspaces SET path='/invalid-raw-write'")
+                    assert target.execute("SELECT count(*) FROM directory_lifecycle.directory_dependencies "
+                                          "WHERE kind='identity' AND object_id=owner_id AND object_id=ANY(%s)",
+                                          ([selected,WORK_A],)).fetchone()[0] == 2
                     functions = target.execute("""
                         SELECT prosrc FROM pg_proc WHERE pronamespace='lineage'::regnamespace
                         AND proname IN ('workspace_binding_active_v2','workspace_binding_move_v3')

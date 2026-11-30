@@ -73,6 +73,21 @@ def rewrite_project_database(change, rewriter, *, apply):
         result = rewrite_database(change, rewriter, apply=apply,
             preserve_tables=handoff_location_storage.location_tables())
         if change.renames_id:
+            for table, predicate in (
+                ('lineages', 'deleted_at IS NULL'),
+                ('project_lineage_entries', 'EXISTS (SELECT 1 FROM lineages l '
+                 'WHERE l.lineage_id=t.lineage_id AND l.deleted_at IS NULL)'),
+            ):
+                where = f'project_id=%s AND ({predicate})'
+                if apply:
+                    count = connection.execute(f'UPDATE {table} t SET project_id=%s WHERE {where}',
+                                               (change.new_id, change.old_id)).rowcount
+                else:
+                    count = connection.execute(f'SELECT count(*) FROM {table} t WHERE {where}',
+                                               (change.old_id,)).fetchone()[0]
+                if count:
+                    result.tables['lineage.' + table] = count
+        if change.renames_id:
             projections = rename_project_projections(connection, change.old_id, change.new_id, apply=apply)
             for collection, ids in projections.items():
                 result.registry.setdefault(collection, set()).update(ids)

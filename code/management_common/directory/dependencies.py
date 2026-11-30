@@ -163,6 +163,10 @@ def replace(connection, kind, object_id, entries):
     migrating = connection.execute("SELECT current_setting('tfi.directory_dependency_migration',true)").fetchone()[0] == 'v1'
     old = {row['location'] for row in connection.execute(
         f'SELECT location FROM {s}.directory_dependencies WHERE kind=%s AND object_id=%s', (kind, object_id)).fetchall()}
+    if kind == 'identity' and entries and not migrating:
+        from .move_store import DirectoryMoveStore
+        DirectoryMoveStore().require_identity_move_writer(connection,
+            [*(cleanup_path(location) for location in old), *(path for _, _, path, _ in entries)])
     for _, owner, path, disposition in entries:
         if disposition == 'owned' and connection.execute(
                 f'SELECT 1 FROM {s}.identity_retirements WHERE identity=%s', (owner,)).fetchone():
@@ -254,22 +258,3 @@ def install_claim_guard(connection, *, table, kind, key):
     connection.execute(f'DROP TRIGGER IF EXISTS directory_claim_guard ON {table}')
     connection.execute(f'CREATE TRIGGER directory_claim_guard AFTER INSERT OR UPDATE OR DELETE ON {table} '
                        f'FOR EACH ROW EXECUTE FUNCTION {s}.claim_{kind}()')
-
-
-def install_writer_fence(connection, *, table, name, watched):
-    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
-        return
-    changed = ' OR '.join(f'OLD.{field} IS DISTINCT FROM NEW.{field}' for field in watched)
-    connection.execute(f'''CREATE OR REPLACE FUNCTION {schema()}.fence_{name}() RETURNS trigger LANGUAGE plpgsql AS $$
-    BEGIN
-      IF TG_OP='UPDATE' AND NOT ({changed}) THEN RETURN NEW; END IF;
-      IF current_setting('tfi.directory_dependency_writer',true) IS DISTINCT FROM 'v1' THEN
-        RAISE EXCEPTION 'Directory dependency writer upgrade required';
-      END IF;
-      RETURN NEW;
-    END $$''')
-    connection.execute(f'DROP TRIGGER IF EXISTS directory_writer_fence ON {table}')
-    connection.execute(f'CREATE TRIGGER directory_writer_fence AFTER INSERT OR UPDATE ON {table} '
-                       f'FOR EACH ROW EXECUTE FUNCTION {schema()}.fence_{name}()')
-
-

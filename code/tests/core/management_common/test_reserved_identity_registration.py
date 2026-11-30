@@ -12,7 +12,6 @@ import psycopg
 from management_common.directory import dependencies as deps
 from management_common.directory.cleanup_store import DirectoryPendingCleanup
 from management_common.directory.paths import cleanup_location
-from management_common.portal.database import _database_schema
 from management_common.postgres.database import PostgresConnection, _portal_row_factory
 from management_portal.resources.creation import Creation
 from management_portal.resources.directory import identity_lifecycle as identities
@@ -188,11 +187,12 @@ def test_protection_cannot_cross_connection_or_transaction(future_creation_store
 
 def test_context_does_not_grant_legacy_structural_writer_version(future_creation_store, tmp_path):
     with published(tmp_path) as (creation, identity, root):
-        with pytest.raises(psycopg.errors.RaiseException, match='Directory dependency writer upgrade required'):
+        outside = tmp_path / 'other-owner'
+        outside.mkdir()
+        with pytest.raises(ValueError, match='outside the creation reservations'):
             with creation.db.transaction() as connection, creation.identity_registration(connection):
                 assert connection.execute("SELECT current_setting('tfi.directory_dependency_writer',true)").fetchone()[0] != 'v1'
-                connection.execute(f'INSERT INTO "{_database_schema("lineage")}".lineages(lineage_id) VALUES (%s)',
-                                   ('lineage_0000000faded1',))
+                identities.record_identity_directory(identity, outside, connection=connection)
         assert_rolled_back(creation, identity)
 
 

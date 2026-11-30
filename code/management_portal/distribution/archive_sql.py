@@ -6,7 +6,7 @@ import re
 
 
 # Match the attached relation and function as well as the trigger name.
-# The offline directory bootstrap recreates exactly these declarations.
+# Strip source-local guards on restore, including the retired Society writer fence.
 _REBUILT_TRIGGERS = {
     ("lineage", table, "directory_writer_fence", "fence_" + table)
     for table in ("lineage_nodes", "lineages", "residents")

@@ -44,9 +44,16 @@ def delete_folder(connection, *, table, identity, folder, actor, deleted_at=None
 
 def record_resident_directory(connection, resident_id, lineage_id):
     """Index the current root from canonical membership, never a usage binding."""
-    from .lineage.storage import lineage_folders
+    from .lineage.storage import lineage_folder_for_project
     from management_portal.resources.directory.identity_lifecycle import record_identity_directory
-    root = lineage_folders([lineage_id], connection=connection)[lineage_id]
+    row = connection.execute(
+        'SELECT l.project_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id '
+        'JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s AND n.lineage_id=%s '
+        "AND n.node_type='resident' AND r.deleted_at IS NULL AND l.deleted_at IS NULL",
+        (resident_id, lineage_id)).fetchone()
+    if row is None:
+        raise ValueError('Resident directory requires current live membership')
+    root = lineage_folder_for_project(lineage_id, row['project_id'])
     record_identity_directory(resident_id, root / 'residents' / resident_id, connection=connection)
 
 
@@ -54,6 +61,10 @@ def record_lineage_directory(connection, lineage_id, project_id, *, include_resi
     """A Project handoff relocates this Lineage and only its indexed members."""
     from .lineage.storage import lineage_folder_for_project
     from management_portal.resources.directory.identity_lifecycle import record_identity_directory
+    row = connection.execute('SELECT project_id FROM lineages WHERE lineage_id=%s '
+                             'AND deleted_at IS NULL', (lineage_id,)).fetchone()
+    if row is None or str(row['project_id'] or '') != project_id:
+        raise ValueError('Lineage directory requires the current Project')
     root = lineage_folder_for_project(lineage_id, project_id)
     record_identity_directory(lineage_id, root, connection=connection)
     if include_residents:
@@ -68,23 +79,17 @@ def record_lineage_directory(connection, lineage_id, project_id, *, include_resi
 
 
 def migrate_identity_directories(connection):
-    """Backfill authoritative roots and fence their writers during migration.
+    """Read Society-owned roots during the offline directory migration.
 
     The install/migration owner provides an external connection in the same
     transaction as its Resource/Workspace backfill. Its search_path is not a
     Society identity or schema selector.
     """
     from .lineage.storage import lineage_folder_for_project
-    from management_common.directory.dependencies import install_writer_fence
     from management_common.portal.database import _database_schema
     from management_portal.resources.directory.identity_lifecycle import record_identity_directory
     schema = '"' + _database_schema('lineage') + '"'
-    watched = {
-        'residents': ['directory_json'],
-        'lineages': ['directory_json', 'project_id'],
-        'lineage_nodes': ['lineage_id', 'node_id'],
-    }
-    tables = {name: f'{schema}.{name}' for name in watched}
+    tables = {name: f'{schema}.{name}' for name in ('residents', 'lineages', 'lineage_nodes')}
     present = {row['name'] for row in connection.execute(
         'SELECT name FROM unnest(%s::text[]) AS source(name) WHERE to_regclass(name) IS NOT NULL',
         (list(tables.values()),),
@@ -107,7 +112,7 @@ def migrate_identity_directories(connection):
     resident_count = 0
     for row in connection.execute(
         f'SELECT r.resident_id,r.directory_json,n.lineage_id FROM {schema}.residents r '
-        f'LEFT JOIN {schema}.lineage_nodes n ON n.node_id=r.resident_id '
+        f"LEFT JOIN {schema}.lineage_nodes n ON n.node_id=r.resident_id AND n.node_type='resident' "
         'WHERE r.deleted_at IS NULL ORDER BY r.resident_id',
     ).fetchall():
         rid = row['resident_id']
@@ -116,8 +121,6 @@ def migrate_identity_directories(connection):
             raise RuntimeError('Live Resident has no live canonical Lineage: ' + rid)
         record_identity_directory(rid, roots[row['lineage_id']] / 'residents' / rid, connection=connection)
         resident_count += 1
-    for name, columns in watched.items():
-        install_writer_fence(connection, table=tables[name], name=name, watched=columns)
     return {'lineages': len(roots), 'residents': resident_count}
 
 

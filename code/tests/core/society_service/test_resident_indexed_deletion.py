@@ -156,8 +156,6 @@ def test_offline_identity_backfill_uses_qualified_canonical_rows(future_creation
     store = resident_catalog.get_catalog().state_store
     with store.database.transaction() as connection:
         schema = store.database.schema
-        for table in ('lineages', 'residents', 'lineage_nodes'):
-            connection.execute(f'DROP TRIGGER IF EXISTS directory_writer_fence ON "{schema}".{table}')
         connection.execute('SET LOCAL search_path TO public')
         result = migrate_identity_directories(connection)
         fences = {row['relname']: row['proname'] for row in connection.execute(
@@ -169,7 +167,14 @@ def test_offline_identity_backfill_uses_qualified_canonical_rows(future_creation
             (schema,),
         ).fetchall()}
     assert result['residents'] == result['lineages'] == 1
-    assert fences == {table: 'fence_' + table for table in ('lineages', 'residents', 'lineage_nodes')}
+    assert fences == {}
+    from management_common.directory import dependencies as deps
+    from management_common.directory.paths import cleanup_location
+    with store.database.read() as connection:
+        row = connection.execute(f'SELECT owner_id,location FROM {deps.schema()}.directory_dependencies '
+                                 "WHERE kind='identity' AND object_id=%s", (resident['resident_id'],)).fetchone()
+        assert row['owner_id'] == resident['resident_id']
+        assert row['location'] == cleanup_location(resident_record_domain.resident_folder_path(resident))
     _delete_member(resident['resident_id'])
 
 
@@ -219,3 +224,29 @@ def test_concurrent_repeat_deletion_keeps_first_plan(future_creation_store):
     with store.database.read() as connection:
         assert [dict(row) for row in connection.execute(query, (rid,)).fetchall()] == first_plan
     assert first_plan
+
+
+def test_identity_rebind_requires_owner_move_even_with_legacy_marker(teams):
+    from management_common.directory import dependencies as deps
+    from management_common.directory.move_store import MoveWriterUnavailable
+    from management_common.directory.paths import cleanup_location
+    from management_portal.society_service.graph import graph_storage
+    from management_portal.society_service.lineage import metadata_storage
+
+    source, target, member = teams
+    rid, lid = member['resident_id'], source['lineage_id']
+    store = resident_catalog.get_catalog().state_store
+    stale = store.resident_record(rid)
+    stale['lineage_id'] = target['lineage_id']
+    with pytest.raises(MoveWriterUnavailable), store.database.transaction() as conn:
+        deps.prepare_write(conn)
+        store.put_resident_record(rid, stale)
+    with pytest.raises(ValueError, match='membership owner'), store.database.transaction() as conn:
+        graph_storage.transfer(conn, lid, target['lineage_id'], [rid])
+    with pytest.raises(MoveWriterUnavailable), store.database.transaction() as conn:
+        metadata_storage.put(conn, lid, {'project_id': 'DifferentProject'})
+    with store.database.read() as conn:
+        assert conn.execute('SELECT lineage_id FROM lineage_nodes WHERE node_id=%s', (rid,)).fetchone()[0] == lid
+        assert conn.execute(f'SELECT location FROM {deps.schema()}.directory_dependencies '
+                            "WHERE kind='identity' AND object_id=%s", (rid,)).fetchone()[0] == cleanup_location(
+                                resident_record_domain.resident_folder_path(member))

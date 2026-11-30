@@ -85,31 +85,24 @@ def lineage_schema():
 
 @pytest.fixture
 def guarded_lineage_database():
-    """Use the installed directory guards, regardless of prior shard cases."""
-    from psycopg.errors import RaiseException
-    from management_common.directory import dependencies as deps
+    """The offline backfill checks canonical metadata before certifying roots."""
     from management_portal.resource_composition import initialize_installed_dependencies
-
+    from management_portal.society_service.directory_owner import migrate_identity_directories
     database = lineage_schema()
     database.write(initialize_installed_dependencies)
 
-    def assert_legacy_writes_refused():
-        for table, key, value in (("lineages", "lineage_id", "lineage_000000000099"),
-                                  ("residents", "resident_id", "resident_000000000099")):
-            columns = key + (",deleted_at" if table == "residents" else "")
-            values = "%s,now()" if table == "residents" else "%s"
-            with pytest.raises(RaiseException, match="Directory dependency writer upgrade required"):
-                database.write(lambda c: c.execute(
-                    f"INSERT INTO {table}({columns}) VALUES ({values})", (value,)))
-            with database.read() as connection:
-                assert not connection.execute(f"SELECT 1 FROM {table} WHERE {key}=%s", (value,)).fetchone()
-                deps.require_ready(connection)
+    def check_owner_validation():
+        with pytest.raises(ValueError, match="owner_id"), database.transaction() as connection:
+            connection.execute("INSERT INTO lineages(lineage_id,directory_json) VALUES (%s,%s)",
+                               ('lineage_000000000099', '{"owner_id":"foreign"}'))
+            migrate_identity_directories(connection)
+        with database.read() as connection:
+            assert not connection.execute("SELECT 1 FROM lineages WHERE lineage_id=%s",
+                                          ('lineage_000000000099',)).fetchone()
 
-    assert_legacy_writes_refused()
+    check_owner_validation()
     yield database
-    # The fixtures neither disable the trigger nor leak a transaction-local
-    # writer capability into the next caller.
-    assert_legacy_writes_refused()
+    check_owner_validation()
 
 
 def _prepare_lineage_identity(connection):
@@ -119,7 +112,7 @@ def _prepare_lineage_identity(connection):
 
     DirectoryCleanupStore().lock(connection)
     deps.prepare_write(connection)
-    connection.execute("INSERT INTO lineages(lineage_id) VALUES (%s)", (LINEAGE,))
+    connection.execute("INSERT INTO lineages(lineage_id,directory_json) VALUES (%s,%s)", (LINEAGE,json_text({"owner_id":LINEAGE})))
     record_lineage_directory(connection, LINEAGE, "")
 
 

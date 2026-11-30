@@ -152,3 +152,29 @@ def test_external_move_enlists_same_scope(moving):
         database=database, update=guarded, dependencies=lambda *_: None)
     assert mover.get(op)['phase'] == 'completed'
     bind()
+
+
+def test_only_owner_transaction_can_enlist_identity_in_prepared_move(moving):
+    from management_common.directory.move_store import MoveWriterUnavailable
+    from management_common.postgres.database import PostgresConnection, _portal_row_factory
+    source, target, database, _, update = moving
+    mover = DirectoryMoveStore()
+
+    def enlist(connection, old, new):
+        mover.require_identity_transfer(connection, WID, old, new)
+        mover.require_identity_move_writer(connection, [old, new])
+        # Same process, thread, operation ID and live session lease; a second
+        # transaction still cannot publish either this home or an overlapping one.
+        with psycopg.connect(database.dsn, row_factory=_portal_row_factory) as raw:
+            other = PostgresConnection(raw)
+            assert connection.execute('SELECT pg_backend_pid()').fetchone()[0] != raw.info.backend_pid
+            with pytest.raises(MoveWriterUnavailable, match='transaction'):
+                mover.require_identity_transfer(other, WID, old, new)
+            with pytest.raises(MoveWriterUnavailable, match='transaction'):
+                mover.require_identity_move_writer(other, [old / 'member'])
+        return update(connection, old, new)
+
+    operation, _ = mover.move(source, target, owner_id=WID, actor='test', terminate=lambda *_: None,
+                              database=database, update=enlist, dependencies=lambda *_: None)
+    assert mover.get(operation)['phase'] == 'completed'
+    assert (target / 'data').read_text() == 'retained'

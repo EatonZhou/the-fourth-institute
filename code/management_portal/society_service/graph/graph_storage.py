@@ -126,7 +126,16 @@ def _put_nodes(connection: Any, nodes: list[dict]) -> None:
     if nodes:
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
-        upsert_many(connection, 'lineage_nodes', ('node_id',), nodes)
+        connection.executemany(
+            "INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,%s) "
+            "ON CONFLICT(node_id) DO UPDATE SET node_type=excluded.node_type "
+            "WHERE lineage_nodes.lineage_id=excluded.lineage_id AND lineage_nodes.node_type<>'resident' "
+            "AND lineage_nodes.node_type IS DISTINCT FROM excluded.node_type",
+            [(row['node_id'], row['lineage_id'], row['node_type']) for row in nodes])
+        if connection.execute("SELECT 1 FROM lineage_nodes WHERE node_id=ANY(%s) "
+                              "AND (node_type='resident' OR lineage_id<>%s) LIMIT 1",
+                              ([row['node_id'] for row in nodes], nodes[0]['lineage_id'])).fetchone():
+            raise ValueError('Graph node already belongs to another owner')
 
 
 def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
@@ -138,21 +147,32 @@ def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
     resident_ids = [item["id"] for item in value.get("nodes") or []]
     # Registered Residents always retain their graph identity, including after
     # deletion. A Project canvas references that identity without moving it.
-    homes = {r["node_id"]: r["lineage_id"] for r in connection.execute("SELECT node_id,lineage_id FROM lineage_nodes WHERE node_id=ANY(%s)", (resident_ids,)).fetchall()}
-    new_nodes = []
+    def resident_homes(ids):
+        if not ids:
+            return {}
+        rows = connection.execute("SELECT node_id,lineage_id,node_type FROM lineage_nodes WHERE node_id=ANY(%s) "
+                                  "ORDER BY node_id FOR SHARE", (ids,)).fetchall()
+        if any(row['node_type'] != 'resident' for row in rows):
+            raise ValueError('Resident projection conflicts with an existing graph node')
+        return {row['node_id']: row['lineage_id'] for row in rows}
+
+    homes = resident_homes(resident_ids)
+    missing = sorted(set(resident_ids) - homes.keys())
+    if missing:
+        # Two graph publishers may discover the same new identity. Membership
+        # belongs to registration; a conflicting insert is a canvas reference.
+        from management_common.directory.dependencies import prepare_write
+        prepare_write(connection)  # Rolling databases may still have the old trigger.
+        connection.executemany("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident') "
+                               "ON CONFLICT(node_id) DO NOTHING", [(rid, lineage_id) for rid in missing])
+        homes.update(resident_homes(missing))
     resident_rows = []
     for item in value.get("nodes") or []:
         rid = item["id"]
-        if rid not in homes:
-            # Registration commits its graph identity and Resident facts in
-            # the same transaction; the graph is published first.
-            new_nodes.append({"node_id": rid, "lineage_id": lineage_id, "node_type": "resident"})
-            homes[rid] = lineage_id
         if homes[rid] != lineage_id:
             continue
         validate_fields(item, {"id", *RESIDENT_FIELDS, "title", "resident_title", "backend", "created_at", "updated_at", "x", "y", "role", "workspace", "status", "last_execution"}, "Resident graph projection")
         resident_rows.append({"node_id": rid, **typed_values(item, RESIDENT_FIELDS)})
-    _put_nodes(connection, new_nodes)
     upsert_many(connection, "lineage_resident_nodes", ("node_id",), resident_rows)
     _reconcile(connection, "lineage_node_references", "lineage_id", lineage_id, ("node_id",), [{"node_id": rid} for rid in resident_ids if homes[rid] != lineage_id])
     component_nodes = []
@@ -374,5 +394,13 @@ def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -
         prepare_write(connection)
     connection.execute('UPDATE function_blocks SET lineage_id=%s WHERE lineage_id=%s AND function_block_id=ANY(%s)', (target,source,object_ids))
     blackboard_storage.transfer(connection, source, target, object_ids)
-    for table, key in (('lineage_nodes','node_id'), ('lineage_edges','edge_id')):
-        connection.execute(f'UPDATE {table} SET lineage_id=%s WHERE lineage_id=%s AND {key}=ANY(%s) AND deleted_at IS NULL', (target,source,object_ids))
+    # move_resident_identities has already committed each Resident's new home
+    # and directory projection inside this same membership transaction.
+    residents = connection.execute("SELECT node_id,lineage_id FROM lineage_nodes WHERE node_id=ANY(%s) "
+                                   "AND node_type='resident' ORDER BY node_id FOR SHARE", (object_ids,)).fetchall()
+    if any(row['lineage_id'] != target for row in residents):
+        raise ValueError('Resident transfer requires the membership owner')
+    connection.execute("UPDATE lineage_nodes SET lineage_id=%s WHERE lineage_id=%s AND node_id=ANY(%s) "
+                       "AND node_type<>'resident' AND deleted_at IS NULL", (target, source, object_ids))
+    connection.execute("UPDATE lineage_edges SET lineage_id=%s WHERE lineage_id=%s AND edge_id=ANY(%s) "
+                       "AND deleted_at IS NULL", (target, source, object_ids))

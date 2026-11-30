@@ -8,7 +8,6 @@ from typing import Any
 
 from ..read_snapshot import request_cached
 from ..family import storage as family_storage; from ..resident import storage as resident_storage
-from ..definition_collections import upsert
 from .data_columns import json_column
 from ..resident.storage import RESIDENT_RECORD_SCHEMA
 
@@ -301,12 +300,31 @@ class ResidentRecords:
                 # precondition then prevents its compensation from deleting.
                 from .definition_versions import check_definition_version
                 check_definition_version(connection, str(record['lineage_id']))
+            if prior and prior['lineage_id'] != record['lineage_id']:
+                from management_common.directory.move_store import DirectoryMoveStore
+                from .storage import lineage_folders
+                homes = lineage_folders([prior['lineage_id'], record['lineage_id']], connection=connection)
+                DirectoryMoveStore().require_identity_transfer(connection, resident_id,
+                    homes[prior['lineage_id']] / 'residents' / resident_id,
+                    homes[record['lineage_id']] / 'residents' / resident_id)
             if prior is None or prior['lineage_id'] != record['lineage_id']:
                 from management_common.directory.dependencies import prepare_write
                 prepare_write(connection)
             lock_workspace_selection(record, prior=prior, connection=connection)
             resource_client.ensure_workspaces(record, connection=connection)
-            upsert(connection, 'lineage_nodes', {'node_id': resident_id}, {'lineage_id': record['lineage_id'], 'node_type': 'resident'})
+            if prior is None:
+                connection.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident') "
+                                   "ON CONFLICT(node_id) DO NOTHING", (resident_id, record['lineage_id']))
+                node = connection.execute('SELECT lineage_id,node_type FROM lineage_nodes WHERE node_id=%s FOR SHARE',
+                                          (resident_id,)).fetchone()
+                if not node or node['lineage_id'] != record['lineage_id'] or node['node_type'] != 'resident':
+                    raise ValueError('Resident registration conflicts with existing graph ownership')
+            elif prior['lineage_id'] != record['lineage_id']:
+                changed = connection.execute("UPDATE lineage_nodes SET lineage_id=%s WHERE node_id=%s "
+                                             "AND lineage_id=%s AND node_type='resident'",
+                                             (record['lineage_id'], resident_id, prior['lineage_id'])).rowcount
+                if changed != 1:
+                    raise ValueError('Resident membership changed; refresh and retry')
             for table, fields in resident_storage.DOMAIN_TABLES.items():
                 if table == 'resident_execution_configuration' and prior is not None and not commit_configuration:
                     continue

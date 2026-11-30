@@ -39,6 +39,12 @@ def put(connection: Any, lineage_id: str, value: dict) -> None:
         lineage_id, creating=existing is None,
     )}
     directory_changed = existing is None or str(existing['project_id'] or '') != str(value.get('project_id') or '')
+    if existing and directory_changed:
+        from management_common.directory.move_store import DirectoryMoveStore
+        from .storage import lineage_folder_for_project
+        DirectoryMoveStore().require_identity_transfer(connection, lineage_id,
+            lineage_folder_for_project(lineage_id, existing['project_id']),
+            lineage_folder_for_project(lineage_id, value.get('project_id')))
     if directory_changed:
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)

@@ -257,7 +257,7 @@ def test_source_guard_noop_upsert_and_real_change(tmp_path):
     table = deps.schema() + '.test_owner'
     with store.database.transaction() as connection:
         connection.execute(f'CREATE TABLE {table}(id text PRIMARY KEY, root text, status text)')
-        deps.install_writer_fence(connection, table=table, name='test_owner', watched=['root'])
+        deps.install_source_guard(connection, table=table, kind='test_owner', key='id', watched=['root'])
         deps.prepare_write(connection)
         connection.execute(f'INSERT INTO {table} VALUES (%s,%s,%s)', ('a', str(root), 'idle'))
     with store.database.transaction() as connection:
