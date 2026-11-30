@@ -7,6 +7,7 @@ from tests.support.resource_refs_test_support import _FakeResourceService
 from management_portal.execution.prompt.agent_prompt_context import portal_system_instructions
 from management_portal.society_service.shared import agent_context_selection
 from management_portal.resources.resource_refs import extract_resource_addresses, resolve_resource_references, resource_references_prompt
+from tests.support.agent_context_selection_test_support import select_context_areas
 
 
 
@@ -53,7 +54,7 @@ def test_agent_context_prompt_has_one_capability_neutral_renderer(
     skill = tmp_path / "example"
     skill.mkdir()
     (skill / "SKILL.md").write_text("# Example\n\nShared instructions.\n", encoding="utf-8")
-    monkeypatch.setattr(agent_context_selection, "HOST_SKILLS_ROOT", tmp_path)
+    select_context_areas(monkeypatch, skills=tmp_path)
 
     block = agent_context_selection.prompt_references(
         {

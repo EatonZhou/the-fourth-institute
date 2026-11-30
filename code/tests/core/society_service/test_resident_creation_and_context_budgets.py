@@ -18,6 +18,7 @@ from management_portal.society_service.resident import intake_domain as resident
 from management_portal.society_service.resident import record_domain as resident_record_domain
 from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
 from tests.support.resident_creation_test_support import future_creation_store, _append_conversation_turn, _new_session_payload
+from tests.support.agent_context_selection_test_support import select_context_areas
 
 
 @pytest.mark.parametrize("case", [
@@ -58,7 +59,7 @@ def test_distinct_fork_ids_and_plain_new_resident(future_creation_store):
 
 def test_agent_reference_budget_and_task_skill_limit(tmp_path, monkeypatch):
     """Agent 引用遵循单项与总字符预算且附加 Skill 最多十二项"""
-    monkeypatch.setattr(agent_context_selection, "HOST_AGENTS_ROOT", tmp_path)
+    select_context_areas(monkeypatch, lineages=tmp_path)
     references = {"agents": []}
     for index in range(2):
         name = f"fixture-agent-{index}"

@@ -20,6 +20,7 @@ from tests.support import permission_test_support
 from tests.support.resident_delivery_test_support import delivery_resident  # noqa: F401 - fixture
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
 from tests.support.instance_test_support import lineage_folders
+from tests.support.agent_context_selection_test_support import select_context_areas
 
 AMA_LINEAGE = 'lineage_aaaaaaaaaaaa'
 AMA = 'resident_aaaaaaaaaaaa'
@@ -391,7 +392,7 @@ def test_a_personal_ama_folder_answers_only_to_that_ama(monkeypatch, isolated_po
                 link(target, 'admin')
             assert link(target, 'owner') is True
 
-        monkeypatch.setattr(agent_context_selection, 'HOST_AGENTS_ROOT', agents)
+        select_context_areas(monkeypatch, lineages=agents)
         agent_context_selection._cached_options.cache_clear()
         assert [item['id'] for item in agent_context_selection.list_options()['agents']] == ['team-agent']
         agent_context_selection._cached_options.cache_clear()

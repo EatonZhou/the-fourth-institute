@@ -20,6 +20,7 @@ from management_portal.society_service.resident import workspace_domain as resid
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from management_portal.resources.providers import project
 from tests.support.cross_owner_storage_test_support import ACTOR
+from tests.support.agent_context_selection_test_support import select_context_areas
 
 
 def test_artifact_isa_reads_exact_response_and_enforces_resident_scope(team):
@@ -100,9 +101,7 @@ def test_reorder_isa_persists_input_order_before_execution_allocation(team):
 
 def test_absorb_persists_reference_message_without_history_copy(team, monkeypatch):
     """AbsorbContext 持久保存引用消息且不复制来源历史"""
-    monkeypatch.setattr(agent_context_selection, "HOST_AGENTS_ROOT", team.owners.root / "agents")
-    monkeypatch.setattr(agent_context_selection, "HOST_SKILLS_ROOT", team.owners.root / "skills")
-    monkeypatch.setattr(agent_context_selection, "THIRD_PARTY_SKILLS_ROOT", team.owners.root / "skills" / "third-party")
+    select_context_areas(monkeypatch, lineages=team.owners.root / "agents", skills=team.owners.root / "skills")
     source_id, target_id = team.source["resident_id"], team.target["resident_id"]
     resident_lifecycle_domain.append_conversation_message(source_id, resident_input_queue_domain.build_message(
         "user", "PRIVATE_HISTORY_MUST_NOT_BE_EMBEDDED", ACTOR, message_id="msg_" + uuid.uuid4().hex,
@@ -134,9 +133,7 @@ def test_absorb_persists_reference_message_without_history_copy(team, monkeypatc
 
 @pytest.fixture
 def input_team(team, monkeypatch):
-    monkeypatch.setattr(agent_context_selection, "HOST_AGENTS_ROOT", team.owners.root / "agents")
-    monkeypatch.setattr(agent_context_selection, "HOST_SKILLS_ROOT", team.owners.root / "skills")
-    monkeypatch.setattr(agent_context_selection, "THIRD_PARTY_SKILLS_ROOT", team.owners.root / "skills" / "third-party")
+    select_context_areas(monkeypatch, lineages=team.owners.root / "agents", skills=team.owners.root / "skills")
     return team
 
 

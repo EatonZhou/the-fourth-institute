@@ -1,6 +1,7 @@
 ':module: platform.core'
 from management_portal.society_service.shared import agent_context_selection as owner
 import pytest
+from tests.support.agent_context_selection_test_support import select_context_areas
 
 
 def test_context_options_use_host_paths_and_cache_scan(monkeypatch, tmp_path):
@@ -9,9 +10,7 @@ def test_context_options_use_host_paths_and_cache_scan(monkeypatch, tmp_path):
     marker = skills / 'example' / 'SKILL.md'
     marker.parent.mkdir(parents=True)
     marker.write_text('# Example\nUseful skill')
-    monkeypatch.setattr(owner, 'HOST_SKILLS_ROOT', skills)
-    monkeypatch.setattr(owner, 'HOST_AGENTS_ROOT', tmp_path / 'Agents')
-    monkeypatch.setattr(owner, 'THIRD_PARTY_SKILLS_ROOT', skills / 'third-party')
+    select_context_areas(monkeypatch, skills=skills, lineages=tmp_path / 'Agents')
     now = [120.0]
     monkeypatch.setattr(owner.time, 'monotonic', lambda: now[0])
     owner._cached_options.cache_clear()
@@ -30,7 +29,7 @@ def test_message_selection_never_discovers_options(monkeypatch, tmp_path):
     marker = skills / 'third-party' / 'example' / 'SKILL.md'
     marker.parent.mkdir(parents=True)
     marker.write_text('# Selected\nUseful skill')
-    monkeypatch.setattr(owner, 'HOST_SKILLS_ROOT', skills)
+    select_context_areas(monkeypatch, skills=skills)
     monkeypatch.setattr(owner, 'list_options', lambda: pytest.fail('message enumerated options'))
     monkeypatch.setattr(owner, '_personal_folders', lambda: pytest.fail('unselected Agents queried'))
     captured = []
@@ -58,7 +57,7 @@ def test_selected_context_rejects_private_and_outside_paths(monkeypatch, tmp_pat
     outside.mkdir()
     (outside / 'README.md').write_text('# Outside')
     (agents / 'escape').symlink_to(outside, target_is_directory=True)
-    monkeypatch.setattr(owner, 'HOST_AGENTS_ROOT', agents)
+    select_context_areas(monkeypatch, lineages=agents)
     monkeypatch.setattr(owner, '_personal_folders', lambda: [(str(private), 'lineage_private', 'owner')])
     monkeypatch.setattr(owner, 'resolve_resource_references', lambda *a, **kw: [])
     for item in ['personal', 'escape', '../outside']:
