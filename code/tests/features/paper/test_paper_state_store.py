@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 
@@ -98,6 +99,28 @@ def test_review_job_lists_load_their_results_in_one_lookup(monkeypatch):
         assert jobs[2]["result"] == {}
         assert "result" not in jobs[3]
     assert len(lookups) == 2
+
+
+def test_single_row_writers_share_a_kind_until_a_compound_decision():
+    """不同笔记可并发写入，同类记录的复合决定仍能阻止普通写入。"""
+    store = paper_state_store
+
+    def write_other_note():
+        with store.database().transaction() as connection:
+            connection.execute("SET LOCAL lock_timeout = '1s'")
+            store.append("notes", {"note_id": "other"})
+            store.merge("notes", "other", {"body": "edited"})
+            return store.delete("notes", "other")["body"]
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        with store.database().transaction():
+            store.append("notes", {"note_id": "held"})
+            assert worker.submit(write_other_note).result(timeout=8) == "edited"
+        with store.locked("notes"):
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                worker.submit(write_other_note).result(timeout=8)
+
+    assert _ids("notes") == ["held"]
 
 
 def test_locked_check_then_write_admits_one_writer_per_kind():

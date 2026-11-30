@@ -114,6 +114,7 @@ def _kind(kind):
 
 
 def lock_key(kind):
+    """Compound decisions exclude writers; single-row mutations can share the key."""
     _kind(kind)
     return "records:" + kind
 
@@ -261,7 +262,7 @@ def catalog_review_counts(paper_ids):
 
 def append(kind, record):
     values = encode(kind, record)
-    with database().transaction(lock_key(kind)) as connection:
+    with database().transaction(lock_key(kind), shared=True) as connection:
         row = connection.execute(
             f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) RETURNING *",
             tuple(values.values()),
@@ -274,7 +275,7 @@ def merge(kind, record_id, patch):
     values = encode(kind, {**patch, identity: record_id})
     changes = [key for key in values if key != identity]
     update = ",".join(f"{key}=excluded.{key}" for key in changes) or f"{identity}=excluded.{identity}"
-    with database().transaction(lock_key(kind)) as connection:
+    with database().transaction(lock_key(kind), shared=True) as connection:
         row = connection.execute(
             f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) "
             f"ON CONFLICT ({identity}) DO UPDATE SET {update} RETURNING *", tuple(values.values()),
@@ -284,7 +285,7 @@ def merge(kind, record_id, patch):
 
 def delete(kind, record_id):
     identity, _fields = _kind(kind)
-    with database().transaction(lock_key(kind)) as connection:
+    with database().transaction(lock_key(kind), shared=True) as connection:
         row = connection.execute(f"DELETE FROM {kind} WHERE {identity}=%s RETURNING *", (str(record_id),)).fetchone()
         return decode(kind, row) if row else None
 

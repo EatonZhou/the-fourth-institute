@@ -18,10 +18,14 @@ class DomainDatabase:
             connection.executescript(self.ddl)
 
     @contextmanager
-    def transaction(self, key: str | None = None):
+    def transaction(self, key: str | None = None, *, shared: bool = False):
         with self.database.transaction() as connection:
             if key is not None:
-                connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':' || %s, 0))", (self.owner + ':' + key,))
+                lock = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
+                connection.execute(
+                    f"SELECT {lock}(hashtextextended(current_schema() || ':' || %s, 0))",
+                    (self.owner + ':' + key,),
+                )
             yield connection
 
     @contextmanager
