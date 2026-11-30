@@ -21,7 +21,7 @@ from management_common.clock import utc_now_iso
 
 
 from ...resources import device_identity_backend
-from ...society_service.shared.capacity_alerts import DISK_THRESHOLDS
+from . import disk_capacity_report
 from ...execution.service import ExecutionService
 from ...execution.accounts.resources import home_account_resources
 from ...society_service import get_society_service
@@ -44,8 +44,6 @@ GPU_EMPTY_UTIL_PERCENT = float(os.getenv("AGENT_STATUS_GPU_EMPTY_UTIL_PERCENT", 
 GPU_EMPTY_MEMORY_PERCENT = float(os.getenv("AGENT_STATUS_GPU_EMPTY_MEMORY_PERCENT", "5"))
 DISK_STATUS_TIMEOUT_SECONDS = float(os.getenv("AGENT_STATUS_DISK_TIMEOUT_SECONDS", "24"))
 DISK_STATUS_CACHE_SECONDS = int(os.getenv("AGENT_STATUS_DISK_CACHE_SECONDS", "300"))
-DISK_WARN_USED_PERCENT = float(os.getenv("AGENT_STATUS_DISK_WARN_USED_PERCENT", "85"))
-DISK_CRITICAL_USED_PERCENT = float(os.getenv("AGENT_STATUS_DISK_CRITICAL_USED_PERCENT", "92"))
 DISK_TRIAGE_LARGE_DIR_BYTES = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_LARGE_DIR_BYTES", str(10 * 1024 * 1024 * 1024)))
 DISK_TRIAGE_MAX_LARGE_DIRS = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_MAX_LARGE_DIRS", "10"))
 AGENT_STATUS_SUMMARY_WAIT_SECONDS = 1.0
@@ -566,86 +564,6 @@ def _run_disk_script(resource: dict[str, Any], script: str, args: list[str]) -> 
     )
 
 
-def _parse_df_output(text: str) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    current_path = ""
-    for raw_line in str(text or "").splitlines():
-        if raw_line.startswith("\x1fPORTAL_PATH\t"):
-            current_path = raw_line.split("\t", 1)[1].strip()
-            continue
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line.startswith("Filesystem ") or line.startswith("Filesystem\t"):
-            continue
-        parts = line.split(None, 6)
-        if len(parts) < 7:
-            continue
-        filesystem, fs_type, size, used, available, capacity, mountpoint = parts
-        try:
-            size_bytes = int(size)
-            used_bytes = int(used)
-            available_bytes = int(available)
-        except ValueError:  # the fields of a split line are strings
-            continue
-        try:
-            used_percent = float(str(capacity).strip().rstrip("%"))
-        except ValueError:
-            used_percent = (used_bytes / size_bytes * 100) if size_bytes > 0 else 0.0
-        if used_percent >= DISK_CRITICAL_USED_PERCENT:
-            status = "critical"
-        elif used_percent >= DISK_WARN_USED_PERCENT:
-            status = "warn"
-        else:
-            status = "ok"
-        rows.append({
-            "path": current_path or mountpoint,
-            "filesystem": filesystem,
-            "fstype": fs_type,
-            "mount": mountpoint,
-            "size_bytes": size_bytes,
-            "used_bytes": used_bytes,
-            "available_bytes": available_bytes,
-            "used_percent": round(used_percent, 1),
-            "status": status,
-        })
-    return rows
-
-
-def _disk_mounts(devices):
-    """Identify mounted volumes by their backing disk, including partitions and LVM."""
-    mounts = {}
-    def visit(node, medium):
-        if node["type"] == "disk":
-            medium = None if Path(node["name"]).name.startswith(("zram", "ram")) else {
-                "0": "SSD", "1": "HDD", "False": "SSD", "True": "HDD",
-            }.get(str(node.get("rota")))
-        mount = node.get("mountpoint")
-        if medium and mount and mount.startswith("/"):
-            # A volume backed by both media must warn at the earlier threshold.
-            if mount not in mounts or medium == "SSD":
-                mounts[mount] = (node.get("uuid") or node["name"], medium)
-        for child in node.get("children", []):
-            visit(child, medium)
-    for node in devices:
-        visit(node, None)
-    return mounts
-
-
-def _typed_df_rows(inventory, report):
-    mounts = _disk_mounts(json.loads(inventory)["blockdevices"])
-    rows = _parse_df_output(report)
-    for row in rows:
-        if row["mount"] in mounts:
-            key, medium = mounts[row["mount"]]
-            limit = DISK_THRESHOLDS[medium]
-            level = "ok"
-            if row["used_percent"] > limit:
-                level = "critical" if row["used_percent"] >= DISK_CRITICAL_USED_PERCENT else "warn"
-            row.update(key=key, medium=medium, warning_percent=limit, status=level)
-    return rows
-
-
 def get_physical_disk_capacity(resource_id: str = "", *, ssd_only=False) -> dict[str, Any]:
     from concurrent.futures import ThreadPoolExecutor
 
@@ -666,7 +584,7 @@ df -lPT -B1
                 raise ValueError(proc.stderr.strip() or "Disk capacity probe failed")
             inventory, report = proc.stdout.split("\nPORTAL_DF\n", 1)
             volumes = {}
-            for row in _typed_df_rows(inventory, report):
+            for row in disk_capacity_report.typed_df_rows(inventory, report):
                 if row.get("medium") and (not ssd_only or row["medium"] == "SSD"):
                     volumes.setdefault(row["key"], row)
             result.update(status="ok", filesystems=list(volumes.values()))
@@ -699,53 +617,10 @@ done
     except Exception as exc:
         return [], _safe_error(exc)
     inventory, separator, report = result.stdout.partition("\nPORTAL_DF\n")
-    rows = _typed_df_rows(inventory, report) if separator else _parse_df_output(result.stdout)
+    rows = disk_capacity_report.typed_df_rows(inventory, report) if separator else disk_capacity_report.parse_df_output(result.stdout)
     if result.returncode != 0 and not rows:
         return [], _short_text(result.stderr or result.stdout or f"df exited {result.returncode}", 180)
     return rows, ""
-
-
-def _collapse_df_rows_by_mount(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    by_volume: dict[str, dict[str, Any]] = {}
-    path_order: dict[str, list[str]] = {}
-    mount_order: dict[str, list[str]] = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        mount = str(row.get("mount") or row.get("path") or "").strip()
-        if not mount:
-            continue
-        key = "|".join([
-            str(row.get("filesystem") or ""),
-            str(row.get("fstype") or ""),
-            str(row.get("size_bytes") or ""),
-        ]) or mount
-        path = str(row.get("path") or "").strip()
-        if key not in by_volume:
-            item = dict(row)
-            item["path"] = mount
-            by_volume[key] = item
-            path_order[key] = []
-            mount_order[key] = []
-        elif mount == "/" and str(by_volume[key].get("mount") or "") != "/":
-            item = dict(row)
-            item["path"] = mount
-            by_volume[key].update(item)
-        if path and path not in path_order[key]:
-            path_order[key].append(path)
-        if mount and mount not in mount_order[key]:
-            mount_order[key].append(mount)
-    out: list[dict[str, Any]] = []
-    for key, item in by_volume.items():
-        paths = path_order.get(key) or []
-        mounts = sorted(mount_order.get(key) or [], key=lambda value: (value != "/", len(value), value))
-        item["paths"] = paths
-        item["watched_paths"] = paths
-        item["mounts"] = mounts
-        item["volume_label"] = str(item.get("filesystem") or item.get("mount") or item.get("path") or "")
-        out.append(item)
-    out.sort(key=lambda item: str(item.get("volume_label") or item.get("mount") or item.get("path") or ""))
-    return out
 
 
 def _flatten_lsblk_nodes(nodes: list[Any], inherited: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -1084,7 +959,7 @@ def _refresh_disk_status(resource: dict[str, Any], payload: dict[str, Any], *, i
     def apply_capacity(rows: list[dict[str, Any]]) -> None:
         if not rows:
             raise RuntimeError("No filesystem data returned")
-        payload["filesystems"] = _collapse_df_rows_by_mount(rows)
+        payload["filesystems"] = disk_capacity_report.collapse_df_rows_by_mount(rows)
         payload["status"] = _aggregate_disk_resource_status(payload["filesystems"])
         payload["updated_at"] = utc_now_iso()
         for field in ("stale", "refresh_error", "error", "warning"):

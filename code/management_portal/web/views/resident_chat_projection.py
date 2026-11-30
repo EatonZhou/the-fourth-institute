@@ -6,6 +6,8 @@ from urllib.parse import quote
 
 from management_portal.execution import slash_commands
 
+from management_portal.execution.providers.catalog import AGENT_PROVIDERS, provider_name
+
 from .. import portal_chat_workspace_projection
 
 
@@ -14,8 +16,6 @@ def _dict(value: object) -> dict[str, Any]:
 
 
 def _backend_label(backend: object, provider: object = "") -> str:
-    from management_portal.execution.providers.catalog import AGENT_PROVIDERS, provider_name
-
     backend_id = provider_name(backend)
     if backend_id == "provider_api":
         return str(provider or "Model API").strip() or "Model API"
@@ -77,7 +77,8 @@ def project_session(value: object, actor: str = "") -> dict[str, Any]:
         "runtime_settings": copy.deepcopy(_dict(source.get("runtime_settings"))),
         "slash_commands": slash_commands.slash_command_catalog(backend=backend),
     }
-    if backend == "antigravity" and not provider_session.get("id"):
+    provider = AGENT_PROVIDERS.declaration(backend)
+    if provider and provider.compact_requires_session and not provider_session.get("id"):
         composer["slash_commands"] = [entry for entry in composer["slash_commands"] if entry["command"] != "/compact"]
     actions: dict[str, Any] = {}
     if can_send:

@@ -32,7 +32,7 @@ from .turn_run import CodexSession, CodexTurnRun, codex_goal_command
 from ...context.seed import preserve_structured_seed
 from ...contracts import ExecutionRecoveryDeferred, ExecutionRequest, positive_int
 from ...transport import ExecutionClaimOwnershipLost
-from ...harness.core import AgentLoopToolBatch, AgentLoopToolBatchProcessor, AgentLoopToolResult, ContextWindowObservation, HarnessTool, InvocationTransformResult, tool_call_scope
+from ...harness.core import process_tool_result, AgentLoopToolBatchProcessor, AgentLoopToolResult, ContextWindowObservation, HarnessTool, InvocationTransformResult, tool_call_scope
 from ..catalog import AGENT_PROVIDERS
 
 LOGGER = logging.getLogger(__name__)
@@ -505,24 +505,10 @@ class CodexBackend:
             if tool_batch_processor is None:
                 return result
             try:
-                processed = tool_batch_processor.process(
-                    AgentLoopToolBatch(items=(AgentLoopToolResult(
-                        call_id=str(params.get("callId") or ""),
-                        tool_name=tool_name,
-                        arguments=dict(arguments),
-                        result=dict(result),
-                        source=source,
-                    ),))
-                )
-                if (
-                    not isinstance(processed, AgentLoopToolBatch)
-                    or len(processed.items) != 1
-                    or not isinstance(processed.items[0].result, dict)
-                ):
-                    raise TypeError(
-                        "tool batch processor must preserve one result"
-                    )
-                return dict(processed.items[0].result)
+                return dict(process_tool_result(tool_batch_processor, AgentLoopToolResult(
+                    call_id=str(params.get("callId") or ""), tool_name=tool_name,
+                    arguments=dict(arguments), result=dict(result), source=source,
+                )))
             except InterruptedError:
                 raise
             except Exception:

@@ -8,14 +8,14 @@ import pytest
 
 from management_common.instance.manifest import absolute_path
 
-from management_portal.web.views import agent_status_backend as status
+from management_portal.web.views import agent_status_backend as status, disk_capacity_report
 
 
 def test_local_home_capacity_matches_df_warning_boundary(monkeypatch):
     targets = [{"kind": "ssh", "resource_id": "remote"}, {"kind": "local", "resource_id": "local"}]
     monkeypatch.setattr(status, "_disk_resources", lambda: targets)
-    monkeypatch.setattr(status, "DISK_WARN_USED_PERCENT", 85)
-    rows = status._parse_df_output(
+    monkeypatch.setattr(disk_capacity_report, "DISK_WARN_USED_PERCENT", 85)
+    rows = disk_capacity_report.parse_df_output(
         "/dev/a ext4 1000 840 160 84% /data\n/dev/b ext4 2000 1615 285 85% /\n"
     )
     def collect(target, *, force):

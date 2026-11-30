@@ -140,6 +140,10 @@ class AgentProvider:
     # naming one, and runs with ``check_permission_preset``.
     check_discovers_model: bool = False
     check_permission_preset: str = ""
+    scoped_lifecycle_operations: frozenset[str] = frozenset()
+    compact_requires_session: bool = False
+    fork_accepts_context: bool = False
+    resident_tool_instructions: str = ""
 
     def supports_platform(self) -> bool:
         if not self.platform_hook:
@@ -329,7 +333,13 @@ AGENT_PROVIDERS = ProviderCatalog({
                       ),
                       platform_hook="management_common.antigravity_platform.supports_account_isolation",
                       subscription_profile_hook='management_portal.execution.providers.antigravity_accounts.read_subscription_profile',
-                      session_reset_key="antigravity_session_reset",
+                      session_reset_key="antigravity_session_reset", compact_requires_session=True,
+                      resident_tool_instructions=(
+                          "以当前 Resident 身份操作 Portal 时使用本轮 hatg_instruction；"
+                          "需要身份的命令或批量调用，用 RunScript 运行工作区脚本，通过其 Portal 客户端调用指令。"
+                          "普通文件操作和不依赖身份的终端命令可用 Google 原生工具。\n"
+                      ),
+                      scoped_lifecycle_operations=frozenset({"create", "turn"}),
                       previous_session_settings={"runtime_settings": ("model", "permissions"), "active_turn_input": False},
                       check_discovers_model=True, check_permission_preset="portal-tools-only",
                       system_instructions_place="ACP session 的 systemPrompt.append，恢复时完整替换",
@@ -414,7 +424,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       session_environment_via_tool=True,
                       session_controls_entry="kimi_runtime_current", runtime_updater="KimiRuntime"),
         AgentProvider("dsh", "DeepSeek Harness", frozenset({"turn", "fork", "compact", "release"}),
-                      ("model", "reasoning_effort"), 'management_portal.execution.providers.dsh_provider_catalog', "deepseek", previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="DshOptions",
+                      ("model", "reasoning_effort"), 'management_portal.execution.providers.dsh_provider_catalog', "deepseek", previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="DshOptions", fork_accepts_context=True,
                       adapter='management_portal.execution.providers.dsh.dsh_backend.DshBackend', runtime_package="management_portal/dsh_runtime", resume_without_session=True,
                       # The agent takes steering at the running turn's next step (bridge ``turn/steer``).
                       active_turn_input=True,
@@ -429,7 +439,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       system_instructions_place="每轮完整替换运行时系统提示", session_commands=("goal",), session_controls_entry="dsh_runtime_current", runtime_updater="DshRuntime"),
         AgentProvider("opencode", "OpenCode", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort"), 'management_portal.execution.providers.opencode_provider_catalog', "zen_free", api_protocol="openai_chat",
-                      previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="OpenCodeOptions",
+                      previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="OpenCodeOptions", fork_accepts_context=True,
                       adapter='management_portal.execution.providers.opencode_backend.OpenCodeBackend', session_commands=("diff", "revert", "unrevert"), resume_without_session=True,
                       # OpenCode keeps a message's system instructions with that message only.
                       initial_instructions_transport="system_instructions", system_context_every_turn=True,

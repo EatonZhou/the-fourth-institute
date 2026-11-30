@@ -200,6 +200,8 @@ def test_a_model_api_resident_is_told_it_has_no_tools(resident_record) -> None:
     """
     agent = resident_runtime_domain.resident_runtime_identity_block(resident_record)
     model_api = resident_runtime_domain.resident_runtime_identity_block({**resident_record, "backend": "provider_api"})
+    scoped_agent = resident_runtime_domain.resident_runtime_identity_block({**resident_record, "backend": "antigravity"})
+    assert "RunScript" in scoped_agent and "本轮 hatg_instruction" in scoped_agent
     assert "hatg_instruction 工具" in agent and "没有任何工具" not in agent
     assert (
         f"开始任务前，先用 ReadResource 读取 {resident_record['lineage_id']}/file/LINEAGE.md；"

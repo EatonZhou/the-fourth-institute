@@ -5,7 +5,7 @@ from typing import Any
 
 from management_portal.execution.native.transport import ToolCallHandedOver
 
-from ..harness.core import AgentLoopToolBatch, AgentLoopToolResult, tool_call_scope
+from ..harness.core import process_tool_result, AgentLoopToolResult, tool_call_scope
 from ..providers.catalog import AGENT_PROVIDERS
 
 
@@ -41,13 +41,10 @@ def prepare_tools(invocation: Any, context: Any):
             result = {"success": False, "contentItems": [{"type": "inputText",
                       "text": f"Harness tool failed: {type(exc).__name__}: {str(exc)[:1000]}"}]}
         if invocation.tool_batch_processor is not None:
-            batch = invocation.tool_batch_processor.process(AgentLoopToolBatch(items=(AgentLoopToolResult(
+            result = process_tool_result(invocation.tool_batch_processor, AgentLoopToolResult(
                 call_id=str(call.get("call_id") or ""), tool_name=name, arguments=arguments,
                 result=result, source="harness",
-            ),)))
-            if not isinstance(batch, AgentLoopToolBatch) or len(batch.items) != 1:
-                raise TypeError("Harness must preserve one tool result")
-            result = batch.items[0].result
+            ))
         return {"isError": not bool(result.get("success")), "content": [
             {"type": "text", "text": str(item.get("text") or "")}
             for item in result.get("contentItems", []) if item.get("type") == "inputText"

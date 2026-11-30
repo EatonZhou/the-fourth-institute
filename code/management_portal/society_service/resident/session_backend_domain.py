@@ -47,7 +47,8 @@ def build_backend_session_operation_request(
     ) if operation == "turn" else ""
     operation_metadata = {**resident_metadata, **dict(metadata or {}),
                           "business_type": "resident_session_operation", "operation": operation}
-    if backend == "antigravity" and operation in {"create", "turn"}:
+    provider = AGENT_PROVIDERS.declaration(backend)
+    if provider and operation in provider.scoped_lifecycle_operations:
         # Lifecycle requests use the owner execution profile even when the
         # initiating actor has limited workspace authority. Use the scope
         # assembled by Society for this Resident, including its owner check.

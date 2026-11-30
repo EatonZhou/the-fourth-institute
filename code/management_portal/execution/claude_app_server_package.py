@@ -75,6 +75,7 @@ MODULES = {
         "ai_provider_registry",
         "claude_account_usage",
         "claude_code_daemon",
+        "claude_subagent_tasks",
         "claude_input_media",
         "claude_message_identity",
         "claude_provider_catalog",

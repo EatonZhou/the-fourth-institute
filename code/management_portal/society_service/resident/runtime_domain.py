@@ -234,19 +234,17 @@ def resident_runtime_identity_block(record: dict[str, Any]) -> str:
     results it never ran.
     """
     identity = resident_cli_environment(record)
-    if resident_backend.execution_backend(record) == "provider_api":
+    backend = resident_backend.execution_backend(record)
+    if backend == "provider_api":
         how = (
             "本 Resident 通过模型 API 直接作答，没有任何工具：不能读写文件、运行命令、调用 HATG ISA 指令或启动子 agent，"
             "规则中要求读取文件或调用工具的步骤不适用。每轮只看到本次请求中的固定指令、已选会话历史及当前输入；未携带的历史不可访问。"
             "需要文件内容或命令结果时，说明需要什么，不要写出假装已经执行的命令或结果。\n"
         )
     else:
-        if resident_backend.execution_backend(record) == "antigravity":
-            instruction_tool = (
-                "以当前 Resident 身份操作 Portal 时使用本轮 hatg_instruction；"
-                "需要身份的命令或批量调用，用 RunScript 运行工作区脚本，通过其 Portal 客户端调用指令。"
-                "普通文件操作和不依赖身份的终端命令可用 Google 原生工具。\n"
-            )
+        provider = AGENT_PROVIDERS.declaration(backend)
+        if provider and provider.resident_tool_instructions:
+            instruction_tool = provider.resident_tool_instructions
         else:
             instruction_tool = (
                 "调用 Portal HATG ISA 指令时，使用 hatg_instruction 工具；没有该工具或在脚本中批量调用时，"

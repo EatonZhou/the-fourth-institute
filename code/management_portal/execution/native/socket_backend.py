@@ -326,6 +326,7 @@ class NativeSocketBackend:
     def _fork_session(self, invocation: BackendInvocation, *, route_id: str) -> BackendResult:
         request, session = invocation.request, invocation.session
         options = request.runtime_options
+        provider = AGENT_PROVIDERS.declaration(self.provider_id)
         forked = self.client_factory().fork_session(
             source_session_id=session.backend_session_id,
             cwd=request.cwd,
@@ -335,7 +336,7 @@ class NativeSocketBackend:
             **({"fork_key": request.execution_id, "inherit_portal_database": may_inherit_portal_database(request), "at_seq": options.get("at_seq", options.get("atSeq")),
                 "message_id": options.get("message_id"), "resident_environment": options.get("resident_environment", {}),
                 "model": options.get("model", ""), "effort": options.get("effort", "")}
-               if self.provider_id in {"dsh", "opencode"} else {}),
+               if provider and provider.fork_accepts_context else {}),
         )
         forked_id = str(forked.get("session_id") or "")
         if not forked_id:

@@ -29,7 +29,7 @@ class SyntheticSdkClient:
         self.queries = []
         self.started = asyncio.Event()
         self.release = asyncio.Event()
-        self.cancelled = False
+        self.cancelled = asyncio.Event()
 
     async def query(self, prompt):
         self.queries.append(prompt)
@@ -44,7 +44,7 @@ class SyntheticSdkClient:
         try:
             await self.release.wait()
         except asyncio.CancelledError:
-            self.cancelled = True
+            self.cancelled.set()
             raise
         # The CLI echoes the prompt; the daemon takes only the result after it.
         yield self.module.UserMessage(content="fixture input", uuid=self.prompt_uuid)
@@ -56,11 +56,20 @@ class SyntheticSdkClient:
             model_usage={}, duration_ms=1, duration_api_ms=1, num_turns=1, errors=["synthetic failure"] if self.fail else [])
 
 
-def daemon_fixture(module, monkeypatch, *, fail=False):
+def daemon_fixture(module, monkeypatch, tmp_path, *, fail=False):
     daemon = module.ClaudeCodeDaemon()
     sdk = SyntheticSdkClient(module, fail=fail)
-    handle = module.SessionHandle(key="fixture-session-key", signature=(), client=sdk)
-    monkeypatch.setattr(daemon, "_handle_for", AsyncMock(return_value=handle))
+    profile = {"id": "fixture", "kind": "subscription_login", "provider": "claude",
+               "config_dir": str(tmp_path), "default_model": "fixture", "models": [{"id": "fixture", "enabled": True}]}
+    monkeypatch.setattr(module.claude_provider_catalog, "profile", lambda _: profile)
+
+    def sdk_client(options):
+        client = copy.copy(sdk)
+        client.connect = AsyncMock()
+        client.disconnect = AsyncMock()
+        return client
+
+    monkeypatch.setattr(module, "ClaudeSDKClient", sdk_client)
     events = []
 
     async def emit(event):
@@ -70,14 +79,14 @@ def daemon_fixture(module, monkeypatch, *, fail=False):
 
 
 @pytest.mark.parametrize("peer_waiter", [False, True])
-def test_claude_cancelled_waiter_leaves_real_shared_run_alive(claude_owner, monkeypatch, record_property, peer_waiter):
+def test_claude_cancelled_waiter_leaves_real_shared_run_alive(claude_owner, monkeypatch, tmp_path, record_property, peer_waiter):
     """取消等待中的 Claude 轮次调用不中断共享运行，同一轮只查询并完成一次"""
     record_property("point_id", CLAUDE_POINT)
     record_property("fixture_kind", "synthetic SDK; real daemon run_turn/_run_turn_once; no daemon socket or Provider")
 
     async def scenario():
-        daemon, sdk, emit, events = daemon_fixture(claude_owner, monkeypatch)
-        params = {"session_key": "fixture-session-key", "turn_id": "fixture-turn", "prompt": "fixture input"}
+        daemon, sdk, emit, events = daemon_fixture(claude_owner, monkeypatch, tmp_path)
+        params = {"cwd": str(tmp_path), "config_dir": str(tmp_path), "session_key": "fixture-session-key", "turn_id": "fixture-turn", "prompt": "fixture input"}
         first_waiter = asyncio.create_task(daemon.run_turn(params, emit))
         await asyncio.wait_for(sdk.started.wait(), 1)
         shared = daemon._turn_tasks[(params["session_key"], params["turn_id"])]
@@ -87,7 +96,7 @@ def test_claude_cancelled_waiter_leaves_real_shared_run_alive(claude_owner, monk
         first_waiter.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first_waiter
-        assert not shared.done() and not shared.cancelled() and not sdk.cancelled
+        assert not shared.done() and not shared.cancelled() and not sdk.cancelled.is_set()
         sdk.release.set()
         result = await asyncio.wait_for(second_waiter if second_waiter is not None else shared, 1)
         assert result["response"] == "synthetic SDK answer"
@@ -96,20 +105,20 @@ def test_claude_cancelled_waiter_leaves_real_shared_run_alive(claude_owner, monk
         assert daemon._turn_tasks[(params["session_key"], params["turn_id"])] is shared
         assert [event["method"] for event in events].count("turn/started") == 1
         assert [event["method"] for event in events].count("turn/completed") == 1
-        assert not sdk.cancelled
+        assert not sdk.cancelled.is_set()
 
     asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("dimension", ["session_key", "turn_id"])
-def test_claude_task_identity_uses_both_tuple_dimensions(claude_owner, monkeypatch, record_property, dimension):
+def test_claude_task_identity_uses_both_tuple_dimensions(claude_owner, monkeypatch, tmp_path, record_property, dimension):
     """Claude 轮次任务按 session_key 与 turn_id 共同区分，任一不同即独立运行"""
     record_property("point_id", CLAUDE_POINT)
     record_property("fixture_kind", "synthetic SDK; real shared-task registry and run control")
 
     async def scenario():
-        daemon, sdk, emit, events = daemon_fixture(claude_owner, monkeypatch)
-        params = {"session_key": "fixture-session-key", "turn_id": "fixture-turn", "prompt": "fixture input"}
+        daemon, sdk, emit, events = daemon_fixture(claude_owner, monkeypatch, tmp_path)
+        params = {"cwd": str(tmp_path), "config_dir": str(tmp_path), "session_key": "fixture-session-key", "turn_id": "fixture-turn", "prompt": "fixture input"}
         different = {**params, dimension: params[dimension] + "-different"}
         first = asyncio.create_task(daemon.run_turn(params, emit))
         await asyncio.wait_for(sdk.started.wait(), 1)
@@ -127,14 +136,14 @@ def test_claude_task_identity_uses_both_tuple_dimensions(claude_owner, monkeypat
     asyncio.run(scenario())
 
 
-def test_claude_duplicate_failed_run_keeps_same_task_and_error(claude_owner, monkeypatch, record_property):
+def test_claude_duplicate_failed_run_keeps_same_task_and_error(claude_owner, monkeypatch, tmp_path, record_property):
     """重复调用失败的 Claude 轮次复用同一任务并得到同一错误，不发出 turn/completed"""
     record_property("point_id", CLAUDE_POINT)
     record_property("fixture_kind", "synthetic SDK error; real daemon error propagation and task deduplication")
 
     async def scenario():
-        daemon, sdk, emit, events = daemon_fixture(claude_owner, monkeypatch, fail=True)
-        params = {"session_key": "fixture-session-key", "turn_id": "fixture-turn", "prompt": "fixture input"}
+        daemon, sdk, emit, events = daemon_fixture(claude_owner, monkeypatch, tmp_path, fail=True)
+        params = {"cwd": str(tmp_path), "config_dir": str(tmp_path), "session_key": "fixture-session-key", "turn_id": "fixture-turn", "prompt": "fixture input"}
         first = asyncio.create_task(daemon.run_turn(params, emit))
         await asyncio.wait_for(sdk.started.wait(), 1)
         second = asyncio.create_task(daemon.run_turn(params, emit))

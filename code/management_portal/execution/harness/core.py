@@ -188,6 +188,14 @@ class AgentLoopToolBatchProcessor:
     output_bytes_cap: int = 64 * 1024
 
 
+def process_tool_result(processor: AgentLoopToolBatchProcessor, item: AgentLoopToolResult) -> dict[str, Any]:
+    """Run the turn hook for a single result before returning it to its provider."""
+    batch = processor.process(AgentLoopToolBatch(items=(item,)))
+    if not isinstance(batch, AgentLoopToolBatch) or len(batch.items) != 1 or not isinstance(batch.items[0].result, dict):
+        raise TypeError("tool batch processor must preserve one result")
+    return batch.items[0].result
+
+
 @dataclass(frozen=True)
 class AgentLoopProviderEventProcessor:
     """Turn-scoped native provider event observer and soft control queue."""
