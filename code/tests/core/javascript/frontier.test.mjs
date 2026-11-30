@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 const source=readFileSync(new URL('../../../management_portal/static/frontier_model.js',import.meta.url),'utf8');
-const {readItems,validateItem,progressOf,isHistory,saveDocument,deliver}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const {loadLineageSummary,readItems,validateItem,progressOf,isHistory,saveDocument,deliver}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const item={id:'one',title:'问题',line:'路线',progress:'形成了假设',reason:'可以被反驳',next:'检查反例',attention:'optional',sources:['thinking_0123456789ab']};
 test('intervention and execution stay independent; completed input leaves the frontier',()=>{
   assert.equal(progressOf(item), '尚未投递');
@@ -31,4 +31,15 @@ test('frontier reads named node fields across producer labels',()=>{
   assert.deepEqual(readItems({items:[item]}),[item]);
   assert.deepEqual(readItems({schema:'different-format-label',items:[item]}),[item]);
   assert.throws(()=>readItems({items:[null]}),/格式/);
+});
+
+
+test('frontier requests the resident summary without the full graph', async () => {
+  const expected = {lineage:{title:'Example', nodes:[{id:'resident_0123456789ab', title:'Reader'}]}};
+  const execute = async (instruction, args) => {
+    assert.equal(instruction, 'GetLineage');
+    assert.deepEqual(args, {lineage_id:'lineage_0123456789ab', node_summary:true});
+    return expected;
+  };
+  assert.equal(await loadLineageSummary(execute, 'lineage_0123456789ab'), expected);
 });

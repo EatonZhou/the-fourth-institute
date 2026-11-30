@@ -519,6 +519,37 @@ def _function_block_definition_projection(
     }
 
 
+def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None) -> dict[str, Any]:
+    """Read a narrow authorized definition and its revision from one snapshot."""
+    from management_common.principal.principal_core import is_user_or_resident
+    from ..graph import graph_storage
+    from ..principal_hierarchy import project_node_access
+
+    actor_id = _safe_actor(actor)
+    state_store = lineage_aggregate.lineage_catalog_store().state_store
+    summary_fields = (
+        ", l.title, EXISTS(SELECT 1 FROM project_lineage_entries p WHERE p.lineage_id=l.lineage_id) AS project_entry"
+        if wire_ids is None else ""
+    )
+    with state_store.database.snapshot() as connection:
+        row = connection.execute(
+            f"""SELECT l.lineage_id,l.revision,l.created_by,l.lineage_membership{summary_fields}
+                FROM lineages l WHERE l.lineage_id=%s AND l.deleted_at IS NULL""", (lineage_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(lineage_id)
+        lineage_state._ensure_visible(dict(row), actor_id)
+        result = {"lineage_id": lineage_id, "revision": row["revision"]}
+        if wire_ids is not None:
+            return {**result, "program": {"wires": graph_storage.selected_wires(connection, lineage_id, wire_ids)}}
+        residents = graph_storage.resident_summary_rows(connection, lineage_id)
+        result.update(title=row["title"], nodes=[{"id": item["resident_id"], "title": item["title"]} for item in residents])
+        if row["project_entry"]:
+            view = {**result, "principal_hierarchy": {"level": "project"}}
+            project_node_access(view, residents, lambda _identifier: is_user_or_resident(actor_id))
+        return result
+
+
 def get_lineage(
     lineage_id: str, actor: str, function_block_id: str | None = None,
 ) -> dict[str, Any]:

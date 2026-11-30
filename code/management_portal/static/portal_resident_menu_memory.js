@@ -103,7 +103,6 @@ window.PortalResidentMenuMemory ??= (() => {
         const promptSpec = wire.config?.invoke_profiles?.agent?.arguments?.prompt ?? wire.config?.prompt;
         const task = promptText(promptSpec);
         const editablePrompt = typeof promptSpec === "string" || (promptSpec && typeof promptSpec.value === "string");
-        const config = JSON.parse(JSON.stringify(wire.config || {}));
         items.trigger.push({
           title: window.PortalI18n.text`${titles.get(wire.source) || wire.source} 触发`,
           source: duty ? window.PortalI18n.text`连线 · 职责“${duty.duty.description || duty.title}”` : t("连线"),
@@ -112,11 +111,25 @@ window.PortalResidentMenuMemory ??= (() => {
           previewRequest: {
             key:`memory-wire:${lineage.lineage_id}:${wire.id}`,path:`${lineage.lineage_id}/wires/${wire.id}/task.md`,
             title:`${memoryTitle} · ${titles.get(wire.source) || wire.source} · 触发任务`,sourceType:editablePrompt ? "lineage-wire-task" : "memory-source",
-            load:async()=>({source:editablePrompt ? "lineage-wire-task" : "memory-source",
-              path:`${lineage.lineage_id}/wires/${wire.id}/task.md`,title:`${memoryTitle} · ${titles.get(wire.source) || wire.source} · 触发任务`,
-              kind:"markdown",content:task,lineage_id:lineage.lineage_id,wire_id:wire.id,revision:lineage.revision,
-              base_config:config,prompt_location:typeof promptSpec === "string" ? "config.prompt" : "config.invoke_profiles.agent.arguments.prompt",
-              editable:editablePrompt}),
+            load: async () => {
+              const {lineage: latest} = await window.PortalInstructionClient.execute("GetLineage", {
+                lineage_id: lineage.lineage_id, wire_ids: [wire.id],
+              });
+              const current = latest.program.wires.find(item => item.id === wire.id && item.target === residentId);
+              if (!current || current.kind === "watch") throw new Error(t("连线已变更或删除，请重新读取记忆"));
+              const prompt = current.config?.invoke_profiles?.agent?.arguments?.prompt ?? current.config?.prompt;
+              const editable = typeof prompt === "string" || (prompt && typeof prompt.value === "string");
+              return {
+                source: editable ? "lineage-wire-task" : "memory-source",
+                path: `${lineage.lineage_id}/wires/${wire.id}/task.md`,
+                title: `${memoryTitle} · ${titles.get(current.source) || current.source} · 触发任务`,
+                kind: "markdown", content: promptText(prompt), lineage_id: latest.lineage_id,
+                wire_id: current.id, revision: latest.revision, base_config: current.config || {},
+                prompt_location: typeof prompt === "string" && current.config?.invoke_profiles?.agent?.arguments?.prompt == null
+                  ? "config.prompt" : "config.invoke_profiles.agent.arguments.prompt",
+                editable: Boolean(editable),
+              };
+            },
           },
         });
       }

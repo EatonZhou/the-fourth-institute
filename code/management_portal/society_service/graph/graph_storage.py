@@ -251,10 +251,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
     for row in rows:
         kind = row["edge_type"]
         wire = kind in WIRE_TYPES
-        item = {"id": row["edge_id"], "kind" if wire else "type": kind, "source": row["source_node_id"], "target": row["target_node_id"] or row["target_edge_id"], **decode(row, EDGE_FIELDS), **details.get(row["edge_id"], {})}
-        for port in ("source_port", "target_port"):
-            if row[port] is not None:
-                item[port] = row[port]
+        item = {**_edge_view(row, wire, EDGE_FIELDS), **details.get(row["edge_id"], {})}
         if wire:
             result[row["lineage_id"]]["program"]["wires"].append(item)
         else:
@@ -271,23 +268,65 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
     return result
 
 
-def active_nodes(connection: Any, lineage_ids: list[str]) -> list:
+def resident_summary_rows(connection: Any, lineage_id: str) -> list:
+    nodes = active_nodes(connection, [lineage_id], node_type="resident")
+    if not nodes:
+        return []
+    return connection.execute(
+        "SELECT r.resident_id,n.lineage_id,r.title FROM residents r "
+        "JOIN lineage_nodes n ON n.node_id=r.resident_id "
+        "WHERE r.resident_id=ANY(%s) ORDER BY r.resident_id",
+        ([node["node_id"] for node in nodes],),
+    ).fetchall()
+
+
+def selected_wires(connection: Any, lineage_id: str, wire_ids: list[str]) -> list[dict]:
+    if not wire_ids:
+        return []
+    fields = {key: EDGE_FIELDS[key] for key in ("label", "client_key", "config")}
+    rows = connection.execute("""SELECT e.edge_id,e.edge_type,e.source_node_id,e.target_node_id,
+        e.source_port,e.target_port,e.label,e.client_key,e.config_json,o.target_edge_id
+        FROM lineage_edges e LEFT JOIN lineage_observation_targets o USING(edge_id)
+        WHERE e.lineage_id=%s AND e.edge_id=ANY(%s) AND e.edge_type=ANY(%s)
+          AND e.deleted_at IS NULL ORDER BY e.edge_id""",
+        (lineage_id, wire_ids, list(WIRE_TYPES)),
+    ).fetchall()
+    wires = [_edge_view(row, True, fields) for row in rows]
+    remaining = sorted(set(wire_ids) - {wire["id"] for wire in wires})
+    if remaining:
+        wires.extend(blackboard_storage.read_bindings(connection, [lineage_id], wire_ids=remaining))
+    return wires
+
+
+def _edge_view(row, wire, fields):
+    result = {"id": row["edge_id"], "kind" if wire else "type": row["edge_type"],
+              "source": row["source_node_id"], "target": row["target_node_id"] or row["target_edge_id"],
+              **decode(row, fields)}
+    for port in ("source_port", "target_port"):
+        if row[port] is not None:
+            result[port] = row[port]
+    return result
+
+
+def active_nodes(connection: Any, lineage_ids: list[str], *, node_type: str | None = None) -> list:
     """Home membership uses its index; cross-Lineage display is an explicit relation.
 
     Resident deletion is owned exclusively by residents. Non-Resident nodes
     own their deletion state in lineage_nodes. No identity can be resurrected.
     """
-    return connection.execute("""SELECT n.node_id,n.node_type,n.lineage_id
+    filter_type = " AND n.node_type=%s" if node_type else ""
+    params = (lineage_ids, node_type) if node_type else (lineage_ids,)
+    return connection.execute(f"""SELECT n.node_id,n.node_type,n.lineage_id
         FROM lineage_nodes n LEFT JOIN residents r ON r.resident_id=n.node_id
         WHERE n.lineage_id=ANY(%s) AND n.deleted_at IS NULL
-          AND (n.node_type <> 'resident' OR r.deleted_at IS NULL)
+          AND (n.node_type <> 'resident' OR r.deleted_at IS NULL){filter_type}
         UNION ALL
         SELECT n.node_id,n.node_type,ref.lineage_id
         FROM lineage_node_references ref JOIN lineage_nodes n USING(node_id)
         LEFT JOIN residents r ON r.resident_id=n.node_id
         WHERE ref.lineage_id=ANY(%s) AND n.lineage_id<>ref.lineage_id
-          AND n.deleted_at IS NULL AND (n.node_type <> 'resident' OR r.deleted_at IS NULL)
-        """, (lineage_ids,lineage_ids)).fetchall()
+          AND n.deleted_at IS NULL AND (n.node_type <> 'resident' OR r.deleted_at IS NULL){filter_type}
+        """, params * 2).fetchall()
 
 
 def active_objects(connection: Any, lineage_id: str) -> dict[str, str]:

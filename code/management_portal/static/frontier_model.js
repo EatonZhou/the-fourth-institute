@@ -43,3 +43,7 @@ export async function deliver(call, item) {
   const d = item.dispatch;
   return call('DeliverMessage', {resident_id:d.owner,message:{message_id:d.message_id,content_parts:[{type:'text',text:d.text}]},activation_policy:'enqueue_and_trigger'}, {idempotencyKey:d.message_id});
 }
+
+export function loadLineageSummary(execute, lineageId) {
+  return execute('GetLineage', {lineage_id:lineageId, node_summary:true});
+}

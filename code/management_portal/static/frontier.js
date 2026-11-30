@@ -1,4 +1,4 @@
-import {KEY,LABELS,progressOf,isHistory,validateItem,readItems,saveDocument,deliver,t} from './frontier_model.js';
+import {KEY,LABELS,progressOf,isHistory,validateItem,readItems,saveDocument,deliver,loadLineageSummary,t} from './frontier_model.js';
 import template from './frontier_template.js';
 import {ensureD3,createGraph,graphData,itemKey} from './frontier_graph.js';
 export function mountFrontier(host, config = {}) {
@@ -80,7 +80,7 @@ async function load() {
     root.style.visibility='hidden';
     states.clear();sources.clear();
     if(lineage) {
-      const [l,s]=await Promise.all([call('GetLineage',{lineage_id:lineage}),call('GetSharedState',{lineage_id:lineage,key:KEY})]);
+      const [l,s]=await Promise.all([loadLineageSummary(call,lineage),call('GetSharedState',{lineage_id:lineage,key:KEY})]);
       scopeTitle=l.lineage.title || scopeTitle;
       doc=s.value; members=(l.lineage.nodes||[]).filter(n=>/^resident_[a-f0-9]{12}$/.test(n.id)).map(n=>({...n,resident_id:n.id}));
       rows=readItems(doc).map(r=>({...r,_lineage:lineage}));

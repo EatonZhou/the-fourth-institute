@@ -53,9 +53,12 @@ DECLARATIONS = (
     ), (R("lineage_id", description="新 Lineage 的 ID"),), mutates=True, target="project_id", decides=(On("project_id", "project"),)),
     _d("GetLineage", "读取一个 Lineage 规范化后的完整定义；可按 Function Block 读取其定义依赖闭包。", (
         R("lineage_id", description="要读取的 Lineage"),
-        P("function_block_id", description="可选；只返回此 Function Block、其成员与持有人节点，以及其引用组件、连线和端点；不装配无关运行态。省略时保持完整 Lineage 行为"),
+        P("function_block_id", description="可选；只返回此 Function Block、其成员与持有人节点，以及其引用组件、连线和端点"),
+        P("node_summary", "boolean", "为 true 时只读取 Resident 节点摘要；与 function_block_id、wire_ids 互斥"),
+        P("wire_ids", "array", "只读取这些连线，不含运行态；缺失、删除及其他 Lineage 的连线不返回。空数组返回空连线。与其他选择器互斥",
+          max_length=128, items={"type": "string"}),
     ), (
-        R("lineage", "object", "完整读取时为现有定义视图；指定 function_block_id 时为 {lineage_id, revision, function_blocks:[block], nodes, program:{components,wires}}，revision 可用于定义修改的 expected_version"),
+        R("lineage", "object", "完整读取为现有视图；切片均含 lineage_id 与同快照 revision。node_summary 含 title 与 nodes；wire_ids 含 program.wires；function_block_id 含 function_blocks、nodes、program。revision 可用于定义修改的 expected_version"),
     )),
     _d("UpdateLineage", "修改 Lineage 的名称、说明、所属项目、Leader、碎片或头像。", (
         R("lineage_id", description="要修改的 Lineage"),

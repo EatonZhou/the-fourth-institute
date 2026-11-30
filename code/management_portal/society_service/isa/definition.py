@@ -50,11 +50,15 @@ def create_lineage(inv: Invocation) -> dict[str, Any]:
 
 
 def get_lineage(inv: Invocation) -> dict[str, Any]:
-    lineage = lineage_reads().get_lineage(
-        inv.argument("lineage_id"), inv.caller,
-        inv.argument("function_block_id"),
-    )
-    return {"lineage": lineage}
+    lineage_id = inv.argument("lineage_id")
+    block_id = inv.argument("function_block_id")
+    node_summary = inv.argument("node_summary") is True
+    wire_ids = inv.argument("wire_ids")
+    if sum((block_id is not None, node_summary, wire_ids is not None)) > 1:
+        raise invalid("GetLineage 只接受一种读取选择器")
+    if node_summary or wire_ids is not None:
+        return {"lineage": lineage_reads().get_lineage_slice(lineage_id, inv.caller, wire_ids=wire_ids)}
+    return {"lineage": lineage_reads().get_lineage(lineage_id, inv.caller, block_id)}
 
 
 def update_lineage(inv: Invocation) -> dict[str, Any]:

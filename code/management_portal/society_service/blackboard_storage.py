@@ -216,20 +216,36 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, li
             if row[field] is not None:
                 item[field] = row[field]
         result[row["lineage_id"]]["components"].append(item)
-    for row in connection.execute(
-        "SELECT * FROM lineage_blackboard_bindings WHERE lineage_id=ANY(%s) AND deleted_at IS NULL ORDER BY wire_id",
-        (lineage_ids,),
-    ).fetchall():
-        item = {"id": row["wire_id"], "kind": row["wire_kind"], "source": row["source_id"],
-                "target": row["board_id"], "source_port": row["wire_kind"]}
-        config = located_record(row["config_json"] or {})
-        if row["wire_kind"] == ATTACH_KIND:
-            item["config"] = config
-        for field in ("label", "client_key"):
-            if row[field] is not None:
-                item[field] = row[field]
-        result[row["lineage_id"]]["wires"].append(item)
+    for item in _binding_rows(connection, lineage_ids):
+        result[item["lineage_id"]]["wires"].append(_binding_definition(item))
     return result
+
+
+def read_bindings(connection, lineage_ids, *, wire_ids):
+    if not has_definition_tables(connection):
+        return []
+    return [_binding_definition(row) for row in _binding_rows(connection, lineage_ids, wire_ids)]
+
+
+def _binding_rows(connection, lineage_ids, wire_ids=None):
+    selection = " AND wire_id=ANY(%s)" if wire_ids is not None else ""
+    params = (lineage_ids, wire_ids) if wire_ids is not None else (lineage_ids,)
+    return connection.execute(
+        "SELECT wire_id,lineage_id,wire_kind,source_id,board_id,label,client_key,config_json "
+        "FROM lineage_blackboard_bindings WHERE lineage_id=ANY(%s) AND deleted_at IS NULL"
+        + selection + " ORDER BY wire_id", params,
+    ).fetchall()
+
+
+def _binding_definition(row):
+    item = {"id": row["wire_id"], "kind": row["wire_kind"], "source": row["source_id"],
+            "target": row["board_id"], "source_port": row["wire_kind"]}
+    if row["wire_kind"] == ATTACH_KIND:
+        item["config"] = located_record(row["config_json"] or {})
+    for field in ("label", "client_key"):
+        if row[field] is not None:
+            item[field] = row[field]
+    return item
 
 
 def active_objects(connection: Any, lineage_id: str) -> dict[str, str]:
