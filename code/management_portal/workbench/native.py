@@ -238,7 +238,7 @@ def ensure(name: str, *, create_role: bool = False, **options) -> dict:
         app = get_service().builtin_application(name, options['actor'])
         metadata['workbench_id'] = app['workbench_id']
         metadata['workbench_role'] = options['resident_scope']
-        resident_handoff.get_portal_ui_state_store().put(
+        resident_handoff.invocation_associations().put(
             options['actor'], resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE,
             options['resident_scope'], {**identity, 'metadata': metadata})
     return identity

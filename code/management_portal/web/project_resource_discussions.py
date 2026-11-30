@@ -112,7 +112,7 @@ def list_discussions(service, actor: str, project_id: str, *, offset: int = 0) -
     _project(service, actor, project_id)
     if offset < 0:
         raise ValueError("offset must be nonnegative")
-    bindings = resident_handoff.get_portal_ui_state_store().list(
+    bindings = resident_handoff.invocation_associations().list(
         actor, resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE)
     items = []
     for entry in bindings:

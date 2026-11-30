@@ -70,7 +70,7 @@ def projection(monkeypatch):
         raise AssertionError(name)
     monkeypatch.setattr(isa_client, 'call', call)
     store = PortalUIStateStore()
-    monkeypatch.setattr(resident_handoff, 'get_portal_ui_state_store', lambda: store)
+    monkeypatch.setattr(resident_handoff, 'invocation_associations', lambda: store)
     state.store = store
     return state
 

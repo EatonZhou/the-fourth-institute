@@ -69,7 +69,7 @@ def finish_resource_releases(resource_ids):
 
 def release_resource(resource_id: str, *, actor: str) -> set[str]:
     """A deleted resource owns all users' discussions, for every resource type."""
-    entries = resident_handoff.get_portal_ui_state_store().list_namespace(
+    entries = resident_handoff.invocation_associations().list_namespace(
         resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE)
     from .personal_bindings import personal_scope
     # Paper personal histories survive material deletion, including references

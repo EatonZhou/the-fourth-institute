@@ -115,7 +115,7 @@ def test_actual_binding_store_is_private_and_association_follows_live_membership
     store.put("alice", namespace, f"resource-chat:alice:{RID}", own)
     store.put("bob", namespace, f"resource-chat:bob:{RID}", {**own, "resident_id": "resident_bbbbbbbbbbbb"})
     before = deepcopy(store.list("alice", namespace))
-    monkeypatch.setattr(discussions.resident_handoff, "get_portal_ui_state_store", lambda: store)
+    monkeypatch.setattr(discussions.resident_handoff, "invocation_associations", lambda: store)
     resolved = []
     def resolve(**kwargs):
         resolved.append(kwargs)
