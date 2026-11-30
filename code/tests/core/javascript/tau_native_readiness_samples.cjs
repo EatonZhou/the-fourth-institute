@@ -185,7 +185,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   // Mount the production runtime dialog without invoking a restart or model.
   await page.evaluate(async ()=>{
     const { default: PortalChatWorkspaceRuntimeSettings } = await import('/static/chat_workspace_runtime_settings.mjs');
-    const api=PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml:PortalUIPrimitives.escapeHtml});
+    const api=PortalChatWorkspaceRuntimeSettings;
     window.sampleRuntime=api.createSessionRestartDialog('sample-runtime');
     sampleRuntime.open({source:{provider:'codex',account_id:'one'},providers:[{id:'codex'}],
       accounts:{codex:[{id:'one',label:'codex_one'},{id:'two',label:'codex_two',

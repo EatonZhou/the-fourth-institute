@@ -383,7 +383,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         {identity: 'family_availability', text: longReason},
       ]);
       window.restartOpens = 0;
-      window.headerProgress = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: PortalUIPrimitives.escapeHtml})
+      window.headerProgress = PortalChatWorkspaceRuntimeSettings
         .createSessionRestartProgress({compact: true, headerIcon: true, owner: 'viewer', onOpen: () => restartOpens++});
       document.querySelector('.chatTitleLine').append(headerProgress.element);
       window.updateHeaderProgress = status => headerProgress.update({

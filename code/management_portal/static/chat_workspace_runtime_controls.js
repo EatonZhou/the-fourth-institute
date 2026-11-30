@@ -1,4 +1,7 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalChatWorkspaceRuntimeSettings = window.PortalChatWorkspaceRuntimeSettings;
+
 window.PortalChatWorkspaceRuntimeControls ??= (() => {
   // One Workspace's runtime controls, for the Resident whose Chat this is
   // (contractResidentId). PortalResidentRuntimeController holds the Resident's
@@ -11,21 +14,15 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
   // restart that ended. While the host changes the Resident
   // (releaseRuntimeTarget) the controls wait for the next contract;
   // destroyRuntimeControls lets the Resident go.
-  const DEPENDENCIES = Object.freeze([
-    "contractResidentId", "createSessionRestartProgress", "currentController", "els", "options",
-    "residentRuntimeStatusText", "sessionRestartActive", "state",
-  ]);
+  const { createSessionRestartProgress, residentRuntimeStatusText, sessionRestartActive } = PortalChatWorkspaceRuntimeSettings;
 
-  function createRuntimeControls(dependencies) {
-    const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
-    if (missing.length) throw new Error(`PortalChatWorkspaceRuntimeControls is missing: ${missing.join(", ")}`);
-    const {
-      contractResidentId, createSessionRestartProgress, currentController, els, options,
-      residentRuntimeStatusText, sessionRestartActive, state,
-    } = dependencies;
+  function createRuntimeControls({ contractResidentId, contract, els, onRefresh, draftOwner }) {
+    let destroyed = false;
+    const buttons = new Set();
 
     const runtimeButton = () => els.composer.querySelector("[data-workspace-runtime-settings-open]");
     const showRuntimeView = view => {
+      if (destroyed || runtimeTargetPending) return;
       const button = runtimeButton();
       if (!button) return;
       button.disabled = view.loading || view.busy || sessionRestartActive(view.restart) || (!view.canEdit && !view.canRestart);
@@ -46,14 +43,14 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
       residentRuntime?.destroy(); residentRuntime = null; runtimeResidentId = "";
     };
     const residentRuntimeController = () => {
-      if (runtimeTargetPending) return null;
+      if (destroyed || runtimeTargetPending) return null;
       const residentId = contractResidentId();
       if (!residentId) return null;
       if (!residentRuntime) {
         runtimeResidentId = residentId;
         residentRuntime = window.PortalResidentRuntimeController.bind(residentId, {
           onState: showRuntimeView,
-          onChanged: () => void options.onRefresh?.(currentController()),
+          onChanged: () => { if (!destroyed && !runtimeTargetPending) void onRefresh?.(); },
         });
       }
       return residentRuntime;
@@ -64,12 +61,12 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
       try {
         await (kind === "restart" ? runtime.openRestart(runtimeButton) : runtime.openSettings(runtimeButton));
       } catch (error) {
-        window.PortalUI.toast(error.message, "error");
+        if (!destroyed && runtime === residentRuntime) window.PortalUI.toast(error.message, "error");
       }
     };
     const sessionRestartAvailable = () => {
-      const action = state.contract?.actions?.session_restart;
-      return !runtimeTargetPending && !!contractResidentId() && !!(action?.instruction || action?.url);
+      const action = contract()?.actions?.session_restart;
+      return !destroyed && !runtimeTargetPending && !!contractResidentId() && !!(action?.instruction || action?.url);
     };
 
     // Quota state is a read projection from Society. Only a locally accepted
@@ -92,20 +89,22 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
       const scope = quotaScope;
       // Keep this binding separate from the facade's own settings/header.
       row.binding ||= window.PortalResidentRuntimeController.bind(row.id, {
-        onChanged: () => { if (quotaScope === scope && quotaRows.get(row.id) === row) options.onRefresh?.(currentController()); },
+        onChanged: () => { if (quotaScope === scope && quotaRows.get(row.id) === row) onRefresh?.(); },
       });
       try { await row.binding.openRestart(() => row.button); }
       catch (error) { if (quotaScope === scope && quotaRows.get(row.id) === row) window.PortalUI.toast(error.message); }
     };
     const syncQuotaSwitch = () => {
+      if (destroyed || runtimeTargetPending) return;
       const id = contractResidentId();
       if (quotaScope !== id) {
         clearQuotaRows(); quotaScope = id; quotaSubmissionId = ""; promptedSubmission = "";
       }
-      const value = state.contract?.composer?.quota_switch;
+      const currentContract = contract();
+      const value = currentContract?.composer?.quota_switch;
       const family = Array.isArray(value?.targets);
       // A facade's completed receipt means relayed, not that its worker finished.
-      const terminal = state.contract?.request_progress?.input_states?.some(item =>
+      const terminal = currentContract?.request_progress?.input_states?.some(item =>
         item.message_id === quotaSubmissionId && (item.state === "cancelled" || (!family && item.state === "completed")));
       if (terminal) quotaSubmissionId = "";
       const values = family ? value.targets : [{...value, target_resident_id: id}];
@@ -161,7 +160,7 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
     const restartProgress = createSessionRestartProgress({
       compact: true,
       headerIcon: true,
-      owner: options.draftOwner,
+      owner: draftOwner,
       onOpen: () => openResidentDialog("restart"),
       onDismiss: () => els.refresh?.focus(),
     });
@@ -176,24 +175,31 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
       restartUnobserve = null;
       restartResidentId = residentId;
       restartProgress.update({});
-      if (residentId) restartUnobserve = restartService.observeSessionRestart(residentId, view => restartProgress.update(view));
+      if (residentId) restartUnobserve = restartService.observeSessionRestart(residentId, view => {
+        if (!destroyed && !runtimeTargetPending && restartResidentId === residentId) restartProgress.update(view);
+      });
     };
 
     const handleRefreshClick = event => {
       event.preventDefault();
       if (sessionRestartAvailable()) void openResidentDialog("restart");
-      else options.onRefresh?.(currentController());
+      else if (!destroyed) onRefresh?.();
     };
     els.refresh?.addEventListener("click", handleRefreshClick);
 
     // Every composer draw brings a new runtime button. Its label needs the
     // Resident's catalog, so the Resident's controller paints it at once and
     // keeps it current.
+    const openSettings = () => openResidentDialog("settings");
     const bindRuntimeButton = () => {
+      if (destroyed) return;
       const button = runtimeButton();
-      if (!button || button.dataset.workspaceRuntimeSettingsBound === "1") return;
-      button.dataset.workspaceRuntimeSettingsBound = "1";
-      button.addEventListener("click", () => openResidentDialog("settings"));
+      for (const previous of buttons) {
+        if (previous !== button) { previous.removeEventListener("click", openSettings); buttons.delete(previous); }
+      }
+      if (!button || buttons.has(button)) return;
+      buttons.add(button);
+      button.addEventListener("click", openSettings);
       const runtime = residentRuntimeController();
       if (!runtime) {
         button.disabled = true;
@@ -204,6 +210,7 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
     };
     // A contract names the Resident: the controls stop waiting and leave a previous one.
     const followContractResident = () => {
+      if (destroyed) return;
       runtimeTargetPending = false;
       if (runtimeResidentId && runtimeResidentId !== contractResidentId()) releaseResidentRuntime();
       syncSessionRestartObservation();
@@ -213,10 +220,16 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
       clearQuotaRows(); quotaSubmissionId = ""; promptedSubmission = "";
       releaseResidentRuntime();
       runtimeTargetPending = true;
+      syncSessionRestartObservation();
       const button = runtimeButton();
       if (button) button.disabled = true;
     };
     const destroyRuntimeControls = () => {
+      if (destroyed) return;
+      destroyed = true;
+      runtimeTargetPending = true;
+      for (const button of buttons) button.removeEventListener("click", openSettings);
+      buttons.clear();
       clearQuotaRows();
       releaseResidentRuntime();
       restartUnobserve?.();
@@ -228,5 +241,6 @@ window.PortalChatWorkspaceRuntimeControls ??= (() => {
     return { quotaSubmitted, sessionRestartAvailable, bindRuntimeButton, followContractResident, releaseRuntimeTarget, destroyRuntimeControls };
   }
 
-  return Object.freeze({ createRuntimeControls, dependencies: DEPENDENCIES });
+  return Object.freeze({ createRuntimeControls });
+})();
 })();

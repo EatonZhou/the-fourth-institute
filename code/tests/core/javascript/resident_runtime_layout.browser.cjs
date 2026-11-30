@@ -33,7 +33,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const choices = [{id: 'preserve', enabled: true, description: '摘要重组'}];
       window.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtimeCatalog: async () => catalog, observeSessionRestart: () => () => {}, refreshSessionRestart: async () => ({})};
       PortalUI.toast = message => {throw new Error(message);};
-      const api = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: PortalUIPrimitives.escapeHtml});
+      const api = PortalChatWorkspaceRuntimeSettings;
       window.initializationRequests = [];
       PortalResidentService.retryResidentInitialization = async (rid, values) => {
         initializationRequests.push({rid, ...values}); return {status: 'running'};
@@ -237,7 +237,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     // A configuration receipt stays readable without pretending a model handoff finished.
     await page.evaluate(() => {
       dialog.destroy();
-      const runtime = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: PortalUIPrimitives.escapeHtml});
+      const runtime = PortalChatWorkspaceRuntimeSettings;
       window.dialog = runtime.createSessionRestartDialog();
       dialog.open(config({source: {provider: 'claude', account_id: 'claude_one'}, restart: {
         operation: 'restart', status: 'completed', configuration_only: true, context_result: 'pending_first_input',

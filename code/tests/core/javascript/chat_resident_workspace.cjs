@@ -38,16 +38,9 @@ const toasts = [];
 w.PortalUI.toast = (message, tone) => toasts.push([String(message), tone]);
 
 const chat = w.PortalChatWorkspace;
-const messages = w.PortalChatWorkspaceMessages;
-const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 const { ResidentChatWorkspace, residentSessionActions } = w.PortalChatWorkspaceResidentWorkspace.createResidentWorkspace({
-  createWorkspace: chat.createWorkspace, escapeHtml,
-  messageIdentity: messages.messageIdentity, messageRole: messages.messageRole, messageTitle: messages.messageTitle,
-  normalizeRefs: chat.normalizeRefs,
-  normalizeResidentTarget: value => Object.freeze({ resident_id: String(value?.resident_id || '').trim(), lineage_id: String(value?.lineage_id || '').trim() }),
+  createWorkspace: chat.createWorkspace,
   residentProtocolMessageToWorkspace: chat.residentProtocolMessageToWorkspace,
-  residentSessionScope: chat.residentSessionScope,
-  workspaceInstanceId: options => options.id || 'residentChat',
 });
 
 function sessionActions() {

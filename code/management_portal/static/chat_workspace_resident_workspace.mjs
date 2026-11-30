@@ -1,12 +1,43 @@
+import PortalChatWorkspaceMessages from "./chat_workspace_messages.mjs";
+import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
+import "./portal_ui_primitives.js";
 // @classic PortalChatWorkspaceResidentWorkspace
 export default (() => {
   // The Chat of one Resident as a Workspace: its header chrome and ids, the
   // session actions it offers, and selecting messages to forward.
-  const DEPENDENCIES = Object.freeze([
-    "createWorkspace", "escapeHtml", "messageIdentity", "messageRole", "messageTitle",
-    "normalizeRefs", "normalizeResidentTarget", "residentProtocolMessageToWorkspace",
-    "residentSessionScope", "workspaceInstanceId",
-  ]);
+  const { messageIdentity, messageRole, messageTitle } = PortalChatWorkspaceMessages;
+  const { normalizeRefs } = PortalChatWorkspaceRefs;
+  const { escapeHtml } = window.PortalUIPrimitives;
+
+  let workspaceInstanceSequence = 0;
+
+  function workspaceInstanceId(options = {}, prefix = "workspace") {
+    const explicit = String(
+      options.id
+      || [options.workbenchId, options.panelId].filter(Boolean).join("-")
+      || "",
+    ).trim();
+    if (explicit) return explicit;
+    workspaceInstanceSequence += 1;
+    return `${prefix}_${workspaceInstanceSequence}`;
+  }
+
+  function normalizeResidentTarget(value = {}) {
+    const target = value && typeof value === "object" ? value : {};
+    const residentId = String(target.resident_id || "").trim();
+    return Object.freeze({
+      resident_id: residentId,
+      lineage_id: String(target.lineage_id || "").trim(),
+      lineage_resident_id: String(target.lineage_resident_id || "").trim(),
+      title: String(target.title || target.name || "").trim(),
+      backend: String(target.backend || "").trim(),
+    });
+  }
+
+  function residentSessionScope(value = {}) {
+    const target = normalizeResidentTarget(value);
+    return target.resident_id ? `resident-session:${target.resident_id}` : "resident-session:none";
+  }
 
   const residentChromeIdSuffixes = Object.freeze({
     menu: "Menu",
@@ -68,15 +99,7 @@ export default (() => {
     };
   }
 
-  function createResidentWorkspace(dependencies) {
-    const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
-    if (missing.length) throw new Error(`PortalChatWorkspaceResidentWorkspace is missing: ${missing.join(", ")}`);
-    const {
-      createWorkspace, escapeHtml, messageIdentity, messageRole, messageTitle, normalizeRefs,
-      normalizeResidentTarget, residentProtocolMessageToWorkspace, residentSessionScope,
-      workspaceInstanceId,
-    } = dependencies;
-
+  function createResidentWorkspace({ createWorkspace, residentProtocolMessageToWorkspace }) {
     class BaseChatWorkspace {
       constructor(options = {}) {
         this.options = options || {};
@@ -452,6 +475,6 @@ export default (() => {
   }
 
   return Object.freeze({
-    createResidentWorkspace, dependencies: DEPENDENCIES, residentSessionActions,
+    createResidentWorkspace, residentSessionActions, workspaceInstanceId, normalizeResidentTarget, residentSessionScope,
   });
 })();

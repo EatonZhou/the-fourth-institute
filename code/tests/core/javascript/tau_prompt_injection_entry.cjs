@@ -44,7 +44,7 @@ const {chromium}=require(path.resolve(__dirname, "../../../management_portal/fea
     throw new Error('Unexpected instruction '+instruction);
    }};
    window.PortalSocietyService={createClient:()=>({})};
-   const harness=PortalChatWorkspaceHarnessPanel.createHarnessPanel({escapeHtml:PortalUIPrimitives.escapeHtml});
+   const harness=PortalChatWorkspaceHarnessPanel;
    await PortalResidentMenu.open({lineage:{lineage_id:'lineage_fixture'},group:{active:'harness_fixture',tabs:[{key:'harness_fixture',label:'Harness'}],render:(_key,container)=>{
     window.panel=harness.mountResidentHarnessPanel({container,residentId});return ()=>panel.destroy();
    }}});

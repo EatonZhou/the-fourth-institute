@@ -22,7 +22,7 @@ w.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtim
   observeSessionRestart: (_id, fn) => {observe = fn; return () => {};}, refreshSessionRestart: async () => ({}),
   retrySessionRestart: async () => ({status: 'accepted', restart_id: 'same'})};
 w.PortalUI.toast = message => errors.push(String(message));
-const api = w.PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: w.PortalUIPrimitives.escapeHtml});
+const api = w.PortalChatWorkspaceRuntimeSettings;
 const contextOptions = [
   {id: 'preserve', label: '完整上下文', enabled: true, description: '保留完整有效上下文和工具过程'},
 ];

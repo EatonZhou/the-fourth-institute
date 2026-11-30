@@ -20,7 +20,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     });
     await page.goto('http://quota.fixture.invalid');
     for (const file of [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes', 'portal_resident_menu']) await page.addStyleTag({url: '/static/' + file + '.css'});
-    for (const file of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings', 'portal_resident_runtime_controller', 'portal_resident_menu_runtime', 'chat_workspace_runtime_controls', 'chat_workspace_resident_workspace']) await page.addScriptTag({url: '/static/' + file + '.js'});
+    for (const file of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings', 'portal_resident_runtime_controller', 'portal_resident_menu_runtime', 'chat_workspace_runtime_controls', 'chat_workspace_messages', 'chat_workspace_refs', 'chat_workspace_resident_workspace']) await page.addScriptTag({url: '/static/' + file + '.js'});
     await page.evaluate(() => {
       PortalI18n.apply('zh-CN');
       const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model']}};
@@ -59,24 +59,19 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
           accounts: {codex: [{id: 'one', label: 'Current', context_options: contextOptions}, {id: 'outside-default', label: 'Outside default ordering', context_options: contextOptions}], claude: [{id: 'claude-one', label: 'Claude One', context_options: contextOptions}]}}); },
         restartSession: async value => {switches.push(value); return {status: 'completed', restart_id: 'op1'};},
       };
-      const api = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: PortalUIPrimitives.escapeHtml});
+      const api = PortalChatWorkspaceRuntimeSettings;
       window.PortalChatWorkspace = api;
       const context = window.menuContext = {residentId: 'fixture', node: {backend: 'codex'}};
       const menu = PortalResidentMenuRuntime.createRuntime({changed: async () => {},$id: id => document.getElementById(id), esc: PortalUIPrimitives.escapeHtml, menuState: {nodeMenuContext: context}, nodeMenuNotice: text => toasts.push(text), renderFamilySettings() {}});
       window.reloadMenu = () => menu.loadNodeMenuRuntime();
       window.loadReporting = () => menu.loadNodeMenuReporting(context);
       window.state = {contract: {actions: {session_restart: {instruction: 'RestartSession'}}, composer: {}}};
-      window.controls = PortalChatWorkspaceRuntimeControls.createRuntimeControls({contractResidentId: () => currentResident, createSessionRestartProgress: api.createSessionRestartProgress,
-        currentController: () => null, els: {composer: document.getElementById('composer'), status: document.getElementById('status'), refresh: document.getElementById('refresh')},
-        options: {}, residentRuntimeStatusText: api.residentRuntimeStatusText, sessionRestartActive: api.sessionRestartActive, state});
+      window.controls = PortalChatWorkspaceRuntimeControls.createRuntimeControls({contractResidentId: () => currentResident, contract: () => state.contract,
+        els: {composer: document.getElementById('composer'), status: document.getElementById('status'), refresh: document.getElementById('refresh')}});
       window.quota = value => {state.contract.composer.quota_switch = value; controls.followContractResident();};
       // Use the Resident workspace facade used by the real send acknowledgement.
       const workspaceTypes = PortalChatWorkspaceResidentWorkspace.createResidentWorkspace({
-        createWorkspace: () => controls, escapeHtml: PortalUIPrimitives.escapeHtml,
-        messageIdentity: item => item.message_id, messageRole: item => item.role, messageTitle: () => '',
-        normalizeRefs: value => value || {}, normalizeResidentTarget: value => value,
-        residentProtocolMessageToWorkspace: value => value, residentSessionScope: () => 'fixture',
-        workspaceInstanceId: () => 'fixture',
+        createWorkspace: () => controls, residentProtocolMessageToWorkspace: value => value,
       });
       window.residentWorkspace = new workspaceTypes.ResidentChatWorkspace({target: {resident_id: 'fixture'}});
       residentWorkspace.controller = controls;

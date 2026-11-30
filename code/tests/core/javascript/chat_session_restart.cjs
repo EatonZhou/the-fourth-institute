@@ -44,7 +44,7 @@ w.PortalUI.toast = (message, tone) => toasts.push([String(message), tone]);
 
 async function compactProgress() {
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
-  const runtime = w.PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({ escapeHtml });
+  const runtime = w.PortalChatWorkspaceRuntimeSettings;
   assert.deepEqual(['accepted', 'submitting', 'confirming', 'cancelling', 'queued', 'failed', 'completed']
     .map(status => runtime.sessionRestartActive({ status })), [true, true, true, true, false, false, false]);
   const opened = [];

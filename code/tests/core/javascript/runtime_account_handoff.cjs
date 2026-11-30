@@ -9,7 +9,7 @@ Object.defineProperty(w.navigator, 'languages', {value: ['zh-CN']});
 w.CSS = {escape: value => value};
 w.matchMedia = () => ({matches: false, addEventListener() {}, removeEventListener() {}});
 for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) w.eval(fs.readFileSync(fixtureStaticPath(name + '.js'), 'utf8'));
-const api = w.PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: w.PortalUIPrimitives.escapeHtml});
+const api = w.PortalChatWorkspaceRuntimeSettings;
 const flush = async () => {for (let i = 0; i < 8; i++) await new Promise(resolve => setTimeout(resolve, 0));};
 const pending = {status: 'completed', phase: 'completed', operation: 'restart', restart_id: 'pending', configuration_only: true,
   context_result: 'pending_first_input', model_operation: false, context_strategy: 'compact',

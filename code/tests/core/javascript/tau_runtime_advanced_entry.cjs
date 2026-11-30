@@ -38,7 +38,7 @@ const {chromium}=require(path.resolve(__dirname, "../../../management_portal/fea
     window.PortalResidentService=service;
     window.PortalSocietyService={createClient:()=>({})};
     window.PortalInstructionClient={execute:forbidden};
-    window.PortalChatWorkspace=PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml:PortalUIPrimitives.escapeHtml});
+    window.PortalChatWorkspace=PortalChatWorkspaceRuntimeSettings;
     window.binding=PortalResidentRuntimeController.create({service}).bind(residentId);
     await binding.load();
     const row=PortalChatWorkspace.residentRuntimeSettingRows(settings,catalog).find(([key])=>key==='高级');

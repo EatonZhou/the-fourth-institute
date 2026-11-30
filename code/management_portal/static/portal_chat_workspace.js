@@ -1,5 +1,6 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const ResidentChatSurface = window.ResidentChatSurface;
   const PortalChatDisplayActions = window.PortalChatDisplayActions;
   const PortalChatWorkspaceMessageContent = window.PortalChatWorkspaceMessageContent;
   const PortalChatWorkspaceComposer = window.PortalChatWorkspaceComposer;
@@ -33,13 +34,8 @@
 
 (function () {
   if (window.PortalChatWorkspace) return window.PortalChatWorkspace;
+  const { workspaceInstanceId, normalizeResidentTarget, residentSessionScope } = PortalChatWorkspaceResidentWorkspace;
   const escapeHtml = value => window.PortalUIPrimitives.escapeHtml(value);
-
-  function isInterruptedResidentRequest(error) {
-    if (Number(error?.status)) return false;
-    return (error?.name === "TypeError" && /fetch|load|network/i.test(error?.message || ""))
-      || error?.name === "NetworkError" || error?.name === "TimeoutError";
-  }
 
   // Each workspace creates its own stateful controllers from the imported factories.
 
@@ -147,15 +143,11 @@
     residentRuntimeSettingRows, residentRuntimeStatusText, residentRuntimeMetaHtml, notifyRuntimeSettingsSaved,
     showResidentBackendNotices, createRuntimeSettingsDialog, sessionRestartActive,
     createSessionRestartProgress, createRuntimePanel, createSessionRestartDialog,
-  } = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({
-    escapeHtml,
-  });
+  } = PortalChatWorkspaceRuntimeSettings;
 
   const {
     residentAgentHarnessSettings, mountResidentHarnessPanel, residentHarnessMenuHtml,
-  } = PortalChatWorkspaceHarnessPanel.createHarnessPanel({
-    escapeHtml,
-  });
+  } = PortalChatWorkspaceHarnessPanel;
 
   const {
     residentMessageBody, familyExecution, familyReassignMenuItems, residentMessageFooter, residentMessageAfter,
@@ -184,12 +176,8 @@
 
   const { createConversationSearch } = PortalChatWorkspaceSearch;
 
-  const {
-    residentSessionActions, ResidentChatWorkspace,
-  } = PortalChatWorkspaceResidentWorkspace.createResidentWorkspace({
-    createWorkspace, escapeHtml, messageIdentity, messageRole, messageTitle, normalizeRefs,
-    normalizeResidentTarget, residentProtocolMessageToWorkspace, residentSessionScope, workspaceInstanceId,
-  });
+  const { residentSessionActions, ResidentChatWorkspace } = PortalChatWorkspaceResidentWorkspace
+    .createResidentWorkspace({ createWorkspace, residentProtocolMessageToWorkspace });
 
   function iconSvg(name) {
     if (name === "refresh") {
@@ -386,19 +374,6 @@
 
   const { defaultWorkspaceUpload } = PortalChatWorkspaceComposerAttachments;
 
-  let workspaceInstanceSequence = 0;
-
-  function workspaceInstanceId(options = {}, prefix = "workspace") {
-    const explicit = String(
-      options.id
-      || [options.workbenchId, options.panelId].filter(Boolean).join("-")
-      || "",
-    ).trim();
-    if (explicit) return explicit;
-    workspaceInstanceSequence += 1;
-    return `${prefix}_${workspaceInstanceSequence}`;
-  }
-
   function createWorkspace(options = {}) {
     const root = typeof options.root === "string" ? document.querySelector(options.root) : options.root;
     if (!root) throw new Error("PortalChatWorkspace.createWorkspace root required");
@@ -582,8 +557,8 @@
     const {
       quotaSubmitted, sessionRestartAvailable, bindRuntimeButton, followContractResident, releaseRuntimeTarget, destroyRuntimeControls,
     } = PortalChatWorkspaceRuntimeControls.createRuntimeControls({
-      contractResidentId, createSessionRestartProgress, currentController: () => controller, els, options,
-      residentRuntimeStatusText, sessionRestartActive, state,
+      contractResidentId, contract: () => state.contract, els, draftOwner: options.draftOwner,
+      onRefresh: () => options.onRefresh?.(controller),
     });
     const renderSubtitle = (transientStatus = "") => {
       if (els.refresh) {
@@ -1694,23 +1669,6 @@
     return controller;
   }
 
-  function normalizeResidentTarget(value = {}) {
-    const target = value && typeof value === "object" ? value : {};
-    const residentId = String(target.resident_id || "").trim();
-    return Object.freeze({
-      resident_id: residentId,
-      lineage_id: String(target.lineage_id || "").trim(),
-      lineage_resident_id: String(target.lineage_resident_id || "").trim(),
-      title: String(target.title || target.name || "").trim(),
-      backend: String(target.backend || "").trim(),
-    });
-  }
-
-  function residentSessionScope(value = {}) {
-    const target = normalizeResidentTarget(value);
-    return target.resident_id ? `resident-session:${target.resident_id}` : "resident-session:none";
-  }
-
   // A time inside a message reads like the message's own: local and compact.
   function footerTime(value) {
     return window.PortalUI?.formatDateTime?.(value, { style: "compact" }) || String(value || "");
@@ -1733,11 +1691,10 @@
       ].filter(key => Object.prototype.hasOwnProperty.call(options, key)).map(key => [key, options[key]]));
       this.options = hostOptions;
       this.displayActions = PortalChatDisplayActions.create({residentId: () => this.target().resident_id, onOpen: action => this.options.onDisplayAction?.(action)});
-      this.initialContext = null;
+      this.surfaceBinding = new ResidentChatSurface(this);
       this.selectionController = null;
       this.selectionRoot = null;
       this.actionInFlight = false;
-      this.preparingResident = false;
       this.targetRevision = 0;
       this.detail = null;
       this.residentProjection = null;
@@ -1751,10 +1708,6 @@
       this.conversationResetInFlight = false;
       this.conversationResetSuppressSnapshots = false;
       this.conversationResetScope = "";
-      this.surfaceRevision = 0;
-      this.surfaceTarget = null;
-      this.projectContext = null;
-      this.selectedProjectId = "";
       this.workspace = new ResidentChatWorkspace({
         ...hostOptions,
         onFamilyStatus: button => this.openFamilyStatus(button),
@@ -2476,12 +2429,7 @@
     }
 
     async requestDetail(target, options = {}) {
-      if (options.detail && typeof options.detail === "object") {
-        if (this.contractFromDetail(options.detail, target)) return options.detail;
-        return window.PortalResidentProjection.load(target.resident_id, {
-          force: options.force === true,
-        });
-      }
+      if (this.contractFromDetail(options.detail, target)) return options.detail;
       return window.PortalResidentProjection.load(target.resident_id, {
         force: options.force === true,
       });
@@ -2588,7 +2536,7 @@
         this.readObserver.observation = null;
         this.selectionController?.clear();
         this.workspace.extensionPopover?.close?.();
-        if (!sameTarget) this.initialContext = null;
+        if (!sameTarget) this.surfaceBinding.initialContext = null;
         this.questions.reset();
         this.unsubscribeProjection?.();
         this.unsubscribeProjection = null;
@@ -2749,124 +2697,8 @@
       return this.setResident(target, { load: true });
     }
 
-    projectSurfaceTarget(target) {
-      return this.options.resourceProjectContext && this.selectedProjectId
-        ? { ...target, project_id: this.selectedProjectId } : target;
-    }
-
-    updateProjectContext(context) {
-      if (!this.options.resourceProjectContext) return;
-      this.projectContext = context || null;
-      this.selectedProjectId = String(context?.selected_project_id || "");
-      this.renderProjectContext();
-    }
-
-    renderProjectContext() {
-      if (!this.options.resourceProjectContext) return;
-      if (!this.projectContextControl) {
-        const label = document.createElement("label");
-        label.className = "paneNote";
-        label.dataset.resourceProjectContext = "";
-        label.append(document.createTextNode(window.PortalI18n.t("讨论背景项目") + " "));
-        const select = document.createElement("select");
-        select.className = "portalSelect";
-        select.setAttribute("aria-label", window.PortalI18n.t("讨论背景项目"));
-        select.addEventListener("change", () => {
-          if (this.preparingResident) return;
-          this.selectedProjectId = select.value;
-        });
-        label.append(select);
-        this.workspace.root.querySelector(".chatHead")?.after(label);
-        this.projectContextControl = label;
-      }
-      this.projectContextControl.hidden = !this.projectContext;
-      const select = this.projectContextControl.querySelector("select");
-      const projects = this.projectContext?.projects || [];
-      select.replaceChildren();
-      const add = (value, title) => {
-        const option = document.createElement("option");
-        option.value = value; option.textContent = title; select.append(option);
-      };
-      if (!this.selectedProjectId) add("", window.PortalI18n.t("请选择项目或仅当前资源"));
-      projects.forEach(project => add(project.project_id, project.title || project.project_id));
-      add("@none", window.PortalI18n.t("仅当前资源"));
-      select.value = this.selectedProjectId;
-      select.disabled = this.preparingResident;
-    }
-
-    async openSurface(surfaceTarget = {}, options = {}) {
-      if (typeof this.options.resolveResident !== "function") {
-        throw new Error("ResidentChatPanel surface binding requires resolveResident");
-      }
-      const revision = ++this.surfaceRevision;
-      const requested = Object.freeze({ ...(surfaceTarget || {}) });
-      if (
-        options.force !== true
-        && this.surfaceTarget
-        && JSON.stringify(this.surfaceTarget) === JSON.stringify(requested)
-        && (this.workspace.target().resident_id || (this.options.resourceProjectContext && this.detail?.binding_state === "unbound"))
-      ) {
-        return this.detail;
-      }
-      this.surfaceTarget = null;
-      this.updateProjectContext(null);
-      void this.setResident("", { load: false });
-      const binding = { revision, targetRevision: this.targetRevision };
-      this.pendingSurfaceBinding = binding;
-      this.workspace.setLoading("正在解析当前页面的 Resident 和对话…");
-      const isCurrent = () => revision === this.surfaceRevision && binding.targetRevision === this.targetRevision;
-      try {
-        const detail = await this.options.resolveResident(requested, this, options);
-        if (!isCurrent()) return null;
-        this.updateProjectContext(detail?.project_context);
-        const residentId = String(
-          detail?.resident_id
-          || detail?.resident?.resident_id
-          || (detail?.chat_workspace?.target?.kind === "resident" ? detail.chat_workspace.target.id : "")
-          || "",
-        ).trim();
-        if (!residentId) {
-          if (detail?.binding_state !== "unbound" || !this.options.resolveBeforeSend) {
-            throw new Error("Resident Chat surface did not resolve resident_id");
-          }
-          this.surfaceTarget = requested;
-          this.detail = detail;
-          this.initialContext = this.options.initialContext?.(requested, detail) || null;
-          this.showState(detail.chat_workspace);
-          this.workspace.clearLoading();
-          this.options.onDetail?.(detail, this);
-          return detail;
-        }
-        this.surfaceTarget = requested;
-        const loading = this.setResident({
-          resident_id: residentId,
-          lineage_id: String(detail?.lineage_id || detail?.resident?.lineage_id || ""),
-        }, {
-          ...options,
-          load: true,
-        });
-        binding.targetRevision = this.targetRevision;
-        await loading;
-        if (!isCurrent()) return null;
-        this.initialContext = this.options.initialContext?.(requested, detail) || null;
-        return this.detail;
-      } catch (error) {
-        if (!isCurrent()) return null;
-        this.surfaceTarget = null;
-        this.workspace.clearLoading();
-        this.showError(error);
-        throw error;
-      } finally {
-        if (this.pendingSurfaceBinding === binding) this.pendingSurfaceBinding = null;
-      }
-    }
-
-    closeSurface() {
-      this.surfaceRevision += 1;
-      this.surfaceTarget = null;
-      this.updateProjectContext(null);
-      return this.setResident("", { load: false });
-    }
+    openSurface(target, options) { return this.surfaceBinding.open(target, options); }
+    closeSurface() { return this.surfaceBinding.close(); }
 
     updateFamilyStatus(detail) {
       const family = detail?.family_facade;
@@ -3014,8 +2846,8 @@
     }
 
     async reload(options = {}) {
-      if (this.options.resourceProjectContext && this.surfaceTarget) {
-        return this.openSurface(this.surfaceTarget, { ...options, force: true });
+      if (this.options.resourceProjectContext && this.surfaceBinding.target) {
+        return this.openSurface(this.surfaceBinding.target, { ...options, force: true });
       }
       if (!this.workspace.target().resident_id) return null;
       return this.setResident(this.workspace.target(), {
@@ -3276,20 +3108,20 @@
     }
 
     async openMenu() {
-      if (this.pendingSurfaceBinding || this.preparingResident) return null;
+      if (this.surfaceBinding.pending || this.preparingResident) return null;
       if (!this.target().resident_id) {
-        if (!this.surfaceTarget || !this.options.resolveBeforeSettings) {
+        if (!this.surfaceBinding.target || !this.options.resolveBeforeSettings) {
           window.PortalUI?.toast?.("发送第一条消息后可配置此对话的模型与运行设置。", "info");
           return null;
         }
         if (!await this.prepareSurfaceResident(this.options.resolveBeforeSettings)) return null;
       } else if (!this.protocol) {
         const loading = this.reload();
-        const binding = this.pendingSurfaceBinding;
+        const binding = this.surfaceBinding.pending;
         const revision = this.targetRevision;
         await loading;
         // A surface reload advances the Resident revision as its target resolves.
-        if ((binding && binding.revision !== this.surfaceRevision)
+        if ((binding && binding.revision !== this.surfaceBinding.revision)
           || (binding?.targetRevision ?? revision) !== this.targetRevision
           || !this.protocol) return null;
       }
@@ -3303,85 +3135,11 @@
       });
     }
 
-    // Both the first send and explicit settings bind the same discussion. Keep
-    // its draft, references and context together while the identity is loaded.
-    async prepareSurfaceResident(resolve, payload) {
-      if (this.preparingResident) return null;
-      const revision = this.targetRevision;
-      let preparationRevision = revision;
-      let identity = null;
-      const initialDraft = this.workspace.draftText();
-      this.preparingResident = true;
-      this.renderProjectContext();
-      this.workspace.setBusy(true);
-      this.workspace.setStatus(window.PortalI18n.t("正在准备 Resident…"));
-      try {
-        const surface = this.projectSurfaceTarget(this.surfaceTarget);
-        try {
-          identity = await resolve(surface, payload);
-        } catch (error) {
-          if (revision !== this.targetRevision) return null;
-          // Sending a resource discussion requires this POST's fresh context.
-          // A GET can confirm identity, but cannot replace send preparation.
-          if (this.options.resourceProjectContext && payload) throw error;
-          if (!isInterruptedResidentRequest(error) || !this.options.resolveResident) throw error;
-          // A lost POST response does not tell us whether preparation committed.
-          // Confirm the authenticated surface binding; never repeat the write.
-          this.workspace.setStatus(window.PortalI18n.t("连接中断，正在确认 Resident…"));
-          const confirmed = await this.options.resolveResident(surface);
-          if (revision !== this.targetRevision) return null;
-          if (!String(confirmed?.resident_id || "").trim()) throw error;
-          identity = confirmed;
-        }
-        if (revision !== this.targetRevision) return null;
-        this.updateProjectContext(identity?.project_context);
-        if (!String(identity?.resident_id || "").trim()) throw new Error(window.PortalI18n.t("未能取得对话的 Resident，请重试。"));
-        const draft = this.workspace.draftText();
-        const attachments = this.workspace.attachments();
-        const refs = this.workspace.refs();
-        const pendingDraftScope = this.workspace.draftScope();
-        try {
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            const binding = this.setResident(identity, { force: attempt > 0 });
-            preparationRevision = this.targetRevision;
-            try {
-              await binding;
-              break;
-            } catch (error) {
-              if (preparationRevision !== this.targetRevision) return null;
-              if (attempt || !isInterruptedResidentRequest(error)) throw error;
-              this.workspace.setStatus(window.PortalI18n.t("Resident 已准备，正在重新加载对话…"));
-            }
-          }
-        } finally {
-          if (preparationRevision === this.targetRevision) {
-            this.workspace.setDraftText(draft, attachments);
-            this.workspace.setRefs(refs);
-            this.workspace.saveDraft({ immediate: true });
-            if (pendingDraftScope !== this.workspace.draftScope()) {
-              this.workspace.clearDraft(pendingDraftScope, { text: draft, attachments, refs });
-            }
-            this.initialContext = this.options.initialContext?.(surface || identity, surface ? identity : this.detail) || null;
-          }
-        }
-        if (preparationRevision !== this.targetRevision) return null;
-        return { draftChanged: draft !== initialDraft };
-      } catch (error) {
-        if (preparationRevision !== this.targetRevision) return null;
-        const message = identity?.resident_id
-          ? window.PortalI18n.text`Resident 已准备，但对话加载失败；请重试：${error?.message || window.PortalI18n.t("加载请求未完成")}`
-          : window.PortalI18n.text`Resident 准备失败，结果未确认；请重试：${error?.message || window.PortalI18n.t("准备请求未完成")}`;
-        this.workspace.setStatus(message);
-        throw Object.assign(new Error(message), { cause: error, status: error?.status, code: error?.code });
-      } finally {
-        this.preparingResident = false;
-        this.renderProjectContext();
-        if (preparationRevision === this.targetRevision) this.workspace.setBusy(false);
-      }
-    }
+    get preparingResident() { return this.surfaceBinding.preparing; }
+    prepareSurfaceResident(resolve, payload) { return this.surfaceBinding.prepare(resolve, payload); }
 
     async send(payload = this.workspace.payload(), submitOptions = {}) {
-      if (this.pendingSurfaceBinding?.targetRevision === this.targetRevision) return null;
+      if (this.surfaceBinding.pending?.targetRevision === this.targetRevision) return null;
       // An attachment-only message still names what it sends, so it has a text part.
       const attachmentText = composerPayloadContentParts(payload).filter(part => part.type === "text")
         .map(part => String(part.text || "")).join("\n").trim();
@@ -3392,10 +3150,7 @@
       const view = this.conversationView();
       if (view?.send && !String(payload.text || payload.plainText || "").startsWith("/")) return view.send(payload, submitOptions, this);
       if (this.options.resolveBeforeSend && (!this.target().resident_id || this.options.resourceProjectContext)) {
-        if (this.options.resourceProjectContext && this.projectContext?.selection_required && !this.selectedProjectId) {
-          this.projectContextControl?.querySelector("select")?.focus();
-          throw new Error(window.PortalI18n.t("请选择讨论背景项目，或选择仅当前资源。"));
-        }
+        this.surfaceBinding.requireProjectSelection();
         const prepared = await this.prepareSurfaceResident(this.options.resolveBeforeSend, payload);
         if (!prepared) return null;
         if (prepared.draftChanged) submitOptions = { ...submitOptions, clear: false };
@@ -3420,7 +3175,7 @@
         ? this.subagentSteer
         : null;
       if (steer) this.subagentSteer = null;
-      const initialContext = this.initialContext;
+      const initialContext = this.surfaceBinding.initialContext;
       const submission = this.workspace.submit(async (submitted, context) => {
         pending.messageId = context.messageIdentity;
         this.pendingTurnSubmissions.set(context.messageIdentity, pending);
@@ -3462,7 +3217,7 @@
         onSuccess: (result, context) => {
           pending.acknowledged = true;
           if (context.scope === this.workspace.sessionScope()) {
-            this.initialContext = null;
+            this.surfaceBinding.initialContext = null;
             this.workspace.quotaSubmitted(context.messageIdentity);
           }
           if (steer) this.sendSubagentSteerNow(target, context.messageIdentity);
@@ -3594,7 +3349,7 @@
       this.readObserver.schedule();
     }
     target() { return this.workspace.target(); }
-    surface() { return this.surfaceTarget; }
+    surface() { return this.surfaceBinding.target; }
     currentDetail() { return this.detail; }
     sessionScope() { return this.workspace.sessionScope(); }
     snapshot() { return this.protocol?.snapshot?.() || this.pendingSnapshot; }
@@ -3622,7 +3377,7 @@
       this.readObserver.destroy();
       this.updateFamilyStatus(null);
       this.selectionController?.destroy();
-      this.surfaceRevision += 1;
+      this.surfaceBinding.destroy();
       this.targetRevision += 1;
       this.unsubscribeProjection?.();
       this.unsubscribeProjection = null;

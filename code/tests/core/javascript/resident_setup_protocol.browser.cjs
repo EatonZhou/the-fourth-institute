@@ -24,7 +24,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'permission_preset'], permission_presets: ['full-access']}};
       window.calls = []; window.saves = [];
       window.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtimeCatalog: async () => catalog, observeSessionRestart: (_id, callback) => {window.notify = callback; return () => {};}};
-      window.runtime = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: PortalUIPrimitives.escapeHtml});
+      window.runtime = PortalChatWorkspaceRuntimeSettings;
       window.dialog = runtime.createSessionRestartDialog();
       window.openDialog = () => dialog.open({resident_id: 'fixture', source: {provider: 'codex', account_id: 'two', has_session: true}, runtime_settings: {model: 'm'}, runtime_catalog: catalog,
         // The server declares which context transfers each target account supports.

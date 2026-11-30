@@ -290,7 +290,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       await page.addScriptTag({path: path.join(root, name + '.js')});
     }
     await page.evaluate(() => {
-      const api = PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml: PortalUIPrimitives.escapeHtml});
+      const api = PortalChatWorkspaceRuntimeSettings;
       const editor = api.createRuntimeSettingsEditor({menu: true});
       editor.open({model: 'fixture-model'}, {catalog: {models: ['fixture-model'], runtime_capabilities: {
         settings: ['model'], harness_capabilities: ['subagents'], permission_presets: ['full-access'],

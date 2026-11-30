@@ -140,9 +140,20 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
     await page.evaluate(() => { failPrepare = false; holdPrepare = true; });
     await menu().click();
     await page.waitForFunction(() => panel.preparingResident);
-    await page.evaluate(async () => { state.selectedId = 'article_c'; await host.loadArticleChat(); panel.workspace.setDraftText('other article draft'); holdPrepare = false; releasePrepare(); });
+    // A new article can prepare immediately, even while the previous POST is
+    // still in flight. Its acknowledgement must survive the old completion.
+    await page.evaluate(async () => {
+      state.selectedId = 'article_c';
+      await host.loadArticleChat();
+      panel.workspace.setDraftText('other article draft');
+      window.releasePrevious = releasePrepare;
+      holdPrepare = false;
+    });
+    await menu().click();
+    await page.waitForFunction(() => menus.at(-1) === 'resident_article_c');
+    await page.evaluate(() => releasePrevious());
     await page.waitForFunction(() => !panel.preparingResident);
-    assert.equal(await page.evaluate(() => menus.length), 2, 'late settings cannot open the previous Article');
+    assert.equal(await page.evaluate(() => menus.includes('resident_article_b')), false, 'late settings cannot open the previous Article');
     assert.equal(await page.evaluate(() => panel.workspace.draftText()), 'other article draft');
     await menu().click();
     await page.waitForFunction(() => menus.at(-1) === 'resident_article_c');
