@@ -265,7 +265,10 @@
 
   function markdownVisualHtml(document, context) {
     const source = splitMarkdownFrontMatter(document.content);
-    const markdownOptions = { basePath: document.path };
+    const markdownOptions = {
+      basePath: document.basePath || document.path,
+      resolveImagePath: resourceImagePathResolver(document),
+    };
     const renderMarkdown = value => context.renderMarkdown?.(value, markdownOptions)
       || window.MD?.render?.(value, markdownOptions)
       || esc(value);
@@ -277,6 +280,23 @@
       <summary><span>${window.PortalI18n.t(knowledgeMetadata ? "知识库文件信息" : "文件信息")}</span><span class="previewFrontMatterType">YAML</span></summary>
       <pre class="previewFrontMatterContent"><code data-preview-language="yaml">${metadata}</code></pre>
     </details>${body}`;
+  }
+
+  function resourceImagePathResolver(document = {}) {
+    const links = document.attributes?.links || document.links || {};
+    const candidates = Object.values(links).flatMap(value => Array.isArray(value) ? value : [value]);
+    const paths = [...new Set(candidates.map(value => window.PortalFileLinks?.describe?.(value)?.path || "")
+      .filter(path => path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path)))];
+    return rawPath => {
+      const raw = String(rawPath || "").trim().replace(/^\.\//, "");
+      if (!raw) return "";
+      if (raw.startsWith("/") || /^[A-Za-z]:[\\/]/.test(raw)) return raw;
+      const exact = paths.filter(path => path === raw || path.endsWith(`/${raw}`));
+      if (exact.length === 1) return exact[0];
+      const basename = raw.split("/").at(-1);
+      const byName = paths.filter(path => path.split("/").at(-1) === basename);
+      return byName.length === 1 ? byName[0] : "";
+    };
   }
 
   function enhanceRenderedText(root, document, context) {

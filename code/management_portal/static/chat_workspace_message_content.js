@@ -590,7 +590,9 @@ window.PortalChatWorkspaceMessageContent ??= (() => {
       // text projection puts each token in a separate paragraph.
       source = source.replace(/(\uFFFCPORTAL_ATTACHMENT_REF_\d+\uFFFC)\s+(?=\uFFFCPORTAL_ATTACHMENT_REF_\d+\uFFFC)/g, "$1 ");
       const renderMarkdown = options.renderMarkdown || ((value) => escapeHtml(value).replace(/\n/g, "<br>"));
-      let html = renderMarkdown(source);
+      const markdownOptions = options.markdownOptions
+        || (options.basePath ? { basePath: options.basePath } : undefined);
+      let html = renderMarkdown(source, markdownOptions);
       refs.forEach((item) => {
         html = html.split(item.token).join(item.html);
       });

@@ -358,7 +358,9 @@ export default (() => {
           const textRenderer = markdown => renderResidentHandoffs(markdown,
             text => renderMarkdown(text, { ...renderOptions, copyCode: true }), item,
             { ...options, handoffMessages: callbackMessages });
-          const settings = { ...options, preserveWhitespace: typeof renderOptions?.renderCodeFence === "function", renderMarkdown: textRenderer };
+          const resourceBasePath = item?.resource_path || item?.resourcePath || item?.resource_address || item?.resourceAddress || "";
+          const settings = { ...options, ...(resourceBasePath ? {basePath:resourceBasePath} : {}),
+            preserveWhitespace: typeof renderOptions?.renderCodeFence === "function", renderMarkdown: textRenderer };
           return value === content ? renderMessageContent(item, settings)
             : renderMarkdownWithAttachmentRefs(value, settings);
         };

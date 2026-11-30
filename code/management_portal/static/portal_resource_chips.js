@@ -610,6 +610,12 @@
       resource_id: String(reference.resource_id || clean.split("/", 1)[0]),
       resource_type: String(reference.resource_type || resourceTypeFromAddress(clean)),
       path: clean,
+      basePath: String(reference.markdown_base_path || reference.file_path || reference.path
+        || reference.attributes?.file_path || reference.attributes?.path
+        || (reference.attributes?.content_root && reference.filename
+          ? `${String(reference.attributes.content_root).replace(/[\\/]+$/, "")}/${reference.filename}`
+          : "") || reference.filename || clean),
+      attributes: reference.attributes && typeof reference.attributes === "object" ? reference.attributes : {},
       preview_title: String(reference.title || reference.resource_id || clean),
       title: String(reference.title || reference.resource_id || clean),
       filename: String(reference.filename || clean.split("/").at(-1) || ""),

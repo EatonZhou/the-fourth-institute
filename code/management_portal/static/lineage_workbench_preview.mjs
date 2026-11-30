@@ -351,6 +351,17 @@ export default (() => {
       withInitialPreviewLine,
     });
 
+    const previousPreviewOpenHandler = window.PortalLineageWorkbenchPreviewOpenHandler;
+    if (previousPreviewOpenHandler) window.removeEventListener("portal:open-agent-preview-document", previousPreviewOpenHandler);
+    const previewOpenHandler = event => {
+      const request = event.detail;
+      if (!request || typeof request.load !== "function") return;
+      void openAgentPreviewDocument(request).then(() => ensurePreviewVisible()).catch(error =>
+        window.PortalUI?.toast?.(window.PortalI18n.text`Preview 打开失败：${error.message || error}`, "error"));
+    };
+    window.PortalLineageWorkbenchPreviewOpenHandler = previewOpenHandler;
+    window.addEventListener("portal:open-agent-preview-document", previewOpenHandler);
+
     return Object.freeze({
       activePreviewPayload, loadLocalLinkPreview, openWorkspaceResource, openResourceChipPreview,
       bindChatMarkdownLinks, bindWorkspacePreviewHost, syncLineageChatWorkspaceProjection,

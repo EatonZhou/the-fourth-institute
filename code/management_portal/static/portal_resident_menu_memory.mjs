@@ -63,24 +63,47 @@ export default (() => {
       const held = (lineage.function_blocks || [])
         .filter(block => block.duty?.holder_id === residentId)
         .sort((a, b) => a.duty.position - b.duty.position);
+      const residentTitle = titles.get(residentId) || residentId;
+      const projectTitle = lineage.project?.title || lineage.project_name || "";
+      const memoryTitle = [residentTitle, "Memory", projectTitle].filter(Boolean).join(" · ");
       const dutyOfWire = new Map();
       for (const block of held) {
         for (const element of block.elements || []) if (element.kind === "wire") dutyOfWire.set(element.id, block);
         const memory = block.duty.memory;
         if (!memory) continue;
         items[memory.level]?.push({
-          title: block.duty.description || block.title, source: t("职责"), content: memory.prompt, dutyId: block.id,
+          title: block.duty.description || block.title, source: t("职责"), content: memory.prompt,
+          previewRequest: {
+            key: `memory-duty:${lineage.lineage_id}:${block.id}`,
+            path: `${lineage.lineage_id}/duties/${block.id}/memory.md`,
+            title: `${memoryTitle} · ${block.title || block.id}`, sourceType: "lineage-duty-memory",
+            load: async () => ({source:"lineage-duty-memory",path:`${lineage.lineage_id}/duties/${block.id}/memory.md`,
+              title:`${memoryTitle} · ${block.title || block.id}`,kind:"markdown",content:String(memory.prompt || ""),
+              lineage_id:lineage.lineage_id,function_block_id:block.id,revision:lineage.revision,editable:true}),
+          },
         });
       }
       for (const wire of lineage.program?.wires || []) {
         if (wire.target !== residentId || wire.kind === "watch") continue;
         const duty = dutyOfWire.get(wire.id);
-        const task = promptText(wire.config?.invoke_profiles?.agent?.arguments?.prompt ?? wire.config?.prompt);
+        const promptSpec = wire.config?.invoke_profiles?.agent?.arguments?.prompt ?? wire.config?.prompt;
+        const task = promptText(promptSpec);
+        const editablePrompt = typeof promptSpec === "string" || (promptSpec && typeof promptSpec.value === "string");
+        const config = JSON.parse(JSON.stringify(wire.config || {}));
         items.trigger.push({
           title: window.PortalI18n.text`${titles.get(wire.source) || wire.source} 触发`,
           source: duty ? window.PortalI18n.text`连线 · 职责“${duty.duty.description || duty.title}”` : t("连线"),
           content: task || t("（这条连线没有写任务说明，送达时使用默认提示）"),
           dutyId: duty?.id || "",
+          previewRequest: {
+            key:`memory-wire:${lineage.lineage_id}:${wire.id}`,path:`${lineage.lineage_id}/wires/${wire.id}/task.md`,
+            title:`${memoryTitle} · ${titles.get(wire.source) || wire.source} · 触发任务`,sourceType:editablePrompt ? "lineage-wire-task" : "memory-source",
+            load:async()=>({source:editablePrompt ? "lineage-wire-task" : "memory-source",
+              path:`${lineage.lineage_id}/wires/${wire.id}/task.md`,title:`${memoryTitle} · ${titles.get(wire.source) || wire.source} · 触发任务`,
+              kind:"markdown",content:task,lineage_id:lineage.lineage_id,wire_id:wire.id,revision:lineage.revision,
+              base_config:config,prompt_location:typeof promptSpec === "string" ? "config.prompt" : "config.invoke_profiles.agent.arguments.prompt",
+              editable:editablePrompt}),
+          },
         });
       }
       for (const part of preview?.parts || []) {
@@ -88,20 +111,40 @@ export default (() => {
         const level = part.timing === "every_turn" ? "turn"
           : String(part.timing || "").startsWith("session_start") ? "session" : "";
         if (!level) continue;
+        const materializedPath = String(part.file_path || part.source_path || part.path ||
+          (part.id === "core_rules" || part.id === "turn_skills"
+            ? part.content?.match(/<portal-materialized-skill path="([^"]+)"/)?.[1] || "" : ""));
+        const sourceTab = part.id === "duty_memory" || part.id === "duty_memory_turn" ? "duties"
+          : part.id === "family_work_guide" ? "family"
+          : ["runtime_identity", "authorization_context"].includes(part.id) ? "harness" : "";
+        const fileSource = Boolean(materializedPath && materializedPath.startsWith("/"));
         items[level].push({
           title: part.id === "duty_memory" ? t("职责清单（平台生成，含“会话开始”职责的提示词）") : part.label,
           source: DUTY_PARTS.has(part.id) ? t("职责记录") : t(PART_SOURCES[part.id] || "平台"),
-          content: part.content, harness: !DUTY_PARTS.has(part.id),
+          content: part.content, harness: !DUTY_PARTS.has(part.id), sourceTab,
+          previewRequest: sourceTab ? null : fileSource ? {
+            key:`memory-file:${residentId}:${materializedPath}`,path:materializedPath,
+            title:`${part.label || part.id} · ${materializedPath.split("/").at(-1)}`,sourceType:"workspace_link",
+            load:async()=>window.PortalFileLinks.load(materializedPath),
+          } : {
+            key:`memory-source:${residentId}:${part.id}`,path:`memory/${residentId}/${part.id}.md`,
+            title:`${part.label || part.id} · 来源`,sourceType:"memory-source",
+            load:async()=>({source:"memory-source",path:`memory/${residentId}/${part.id}.md`,
+              title:`${part.label || part.id} · 来源`,kind:"markdown",content:String(part.content || ""),readOnly:true}),
+          },
+          editableSource:fileSource,
         });
       }
       return items;
     }
 
     function itemHtml(item) {
-      const action = item.dutyId
-        ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-memory-duty="${esc(item.dutyId)}">在职责页查看</button>`
-        : item.harness
-          ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-memory-harness>在 Harness 中调整发送时机</button>`
+      const action = item.previewRequest
+        ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-memory-preview="${esc(item.previewRequest.key)}">${item.editableSource || item.previewRequest.sourceType === "lineage-duty-memory" || item.previewRequest.sourceType === "lineage-wire-task" ? "编辑" : "查看来源"}</button>`
+        : item.sourceTab
+          ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-memory-source-tab="${esc(item.sourceTab)}">查看来源</button>`
+        : item.dutyId
+          ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-memory-duty="${esc(item.dutyId)}">在职责页查看</button>`
           : "";
       return window.PortalI18n.html`<li class="residentMenuMemoryItem">
         <details>
@@ -128,13 +171,24 @@ export default (() => {
           window.PortalInstructionClient.execute("GetPromptInjectionPreview", {resident_id: context.residentId, turn: "first"}),
         ]);
         if (menuState.nodeMenuContext !== context) return;
-        render(memoryItems(lineage, preview, context.residentId));
+        const items = memoryItems(lineage, preview, context.residentId);
+        menuState.memoryPreviewRequests = new Map(Object.values(items).flat()
+          .filter(item => item.previewRequest).map(item => [item.previewRequest.key,item.previewRequest]));
+        render(items);
       } catch (error) {
         if (menuState.nodeMenuContext === context) root.textContent = window.PortalI18n.text`记忆读取失败：${error.message || error}`;
       }
     }
 
     $id("nodeMemoryRows").addEventListener("click", event => {
+      const preview = event.target.closest("[data-memory-preview]");
+      if (preview) {
+        const request = menuState.memoryPreviewRequests?.get(preview.dataset.memoryPreview);
+        if (request) window.dispatchEvent(new CustomEvent("portal:open-agent-preview-document", {detail:request}));
+        return;
+      }
+      const sourceTab = event.target.closest("[data-memory-source-tab]");
+      if (sourceTab) { void switchNodeSettingsTab(sourceTab.dataset.memorySourceTab); return; }
       const duty = event.target.closest("[data-memory-duty]");
       if (duty) { void focusNodeDuty(duty.dataset.memoryDuty); return; }
       if (event.target.closest("[data-memory-harness]")) void switchNodeSettingsTab("harness");
