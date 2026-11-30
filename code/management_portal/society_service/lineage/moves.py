@@ -76,7 +76,7 @@ def _resident_move_plan(
                for item in lineage_program_resident_inputs.pending_resident_handoffs(source["lineage_id"])) or any(
             state.get("pending_events") for state in (runtime.get("event_wires") or {}).values()
         ) or any(state.get("pending_deliveries") or state.get("inbox")
-                 for state in (runtime.get("operators") or {}).values()):
+                 for state in (runtime.get("component_states") or {}).values()):
             raise ValueError("allow_empty_source requires a source without pending HATG work")
     family = _moving_family_member(source, resident_id)
     if not allow_empty_source and resident_id == source.get("leader_resident_id"):
@@ -121,8 +121,6 @@ def _resident_move_plan(
         if resident_id in {edge.get("source"), edge.get("target")}
     ]
     node, patch = lineage_graph_edits._resident_projection_removal_patch(source, resident_id)
-    if node.get("operator_executor"):
-        blockers.append(f"nodes/{resident_id}")
     if blockers:
         raise ValueError(
             "这个 Resident 仍被流程引用：" + "、".join(blockers)

@@ -13,7 +13,7 @@ from .program_queries import _compiled_program
 from .program_contracts import _program_execution_contract_change
 from .values import _clone_json, _safe_actor, _text
 from . import program_authoring as lineage_program_authoring
-from . import operator_runtime as lineage_operator_runtime, program as lineage_program, program_runtime as lineage_program_runtime, program_vocabulary as lineage_program_vocabulary
+from . import program as lineage_program, program_runtime as lineage_program_runtime
 from . import aggregate as lineage_aggregate
 from . import state as lineage_state, reads as lineage_reads, resident_nodes as lineage_resident_nodes
 
@@ -74,26 +74,6 @@ def _mutate_lineage_program(
     return response
 
 
-def _create_packet_operator_executor(
-    lineage_id: str,
-    *,
-    component_id: str,
-    kind: str,
-    title: str,
-    config: dict[str, Any],
-    actor: str,
-    x: object = None,
-    y: object = None,
-) -> dict[str, Any]:
-    return lineage_resident_nodes.create_lineage_resident(
-        lineage_id,
-        {
-            "title": f"{title} · Resident 执行器",
-            **({"x": x} if x is not None else {}),
-            **({"y": y} if y is not None else {}),
-        },
-        actor,
-    )
 
 
 def create_lineage_program_component(
@@ -107,24 +87,6 @@ def create_lineage_program_component(
         lineage_program_authoring.new_component_details(payload)
     )
     effective_payload = dict(payload)
-    executor_resident_id = ""
-    if kind in lineage_program_vocabulary.PACKET_OPERATOR_KINDS:
-        if requested_config["operator_implementation"] == "resident":
-            created_executor = _create_packet_operator_executor(
-                lineage_id,
-                component_id=component_id,
-                kind=kind,
-                title=title,
-                config=requested_config,
-                actor=_safe_actor(actor),
-                x=payload.get("x"),
-                y=payload.get("y"),
-            )
-            executor_resident_id = str(
-                (created_executor.get("node") or {}).get("id") or ""
-            )
-            requested_config["resident_executor_id"] = executor_resident_id
-
     mutate = partial(
         lineage_program_authoring.create_component,
         component_id=component_id,
@@ -132,7 +94,6 @@ def create_lineage_program_component(
         title=title,
         payload=payload,
         requested_config=requested_config,
-        executor_resident_id=executor_resident_id,
     )
 
     response = _mutate_lineage_program(
@@ -149,8 +110,6 @@ def create_lineage_program_component(
         for component in response["lineage"]["program"]["components"]
         if component["id"] == component_id
     )
-    if executor_resident_id:
-        response["executor_resident_id"] = executor_resident_id
     return response
 
 
@@ -162,7 +121,6 @@ def save_lineage_program_component(
     full_view: bool = True,
 ) -> dict[str, Any]:
     component_id, requested = lineage_program_authoring.component_patch(payload)
-    created_executor_resident_id = ""
     effective_payload = dict(payload)
     effect_changes = payload.get("effect_changes") if isinstance(payload.get("effect_changes"), dict) else {}
     with lineage_aggregate.lineage_scope(lineage_id):
@@ -183,7 +141,6 @@ def save_lineage_program_component(
         if not current_component:
             raise KeyError("program component not found")
         current_kind = str(current_component.get("kind") or "")
-        current_title = str(current_component.get("title") or "")
     if effect_changes:
         config = _clone_json(
             requested.get("config") if isinstance(requested.get("config"), dict)
@@ -191,29 +148,6 @@ def save_lineage_program_component(
         )
         config.update(_clone_json(effect_changes))
         requested["config"] = config
-    if current_kind in lineage_program_vocabulary.PACKET_OPERATOR_KINDS:
-        candidate_config = lineage_program_authoring.packet_update_config(
-            current_component, requested
-        )
-        if (
-            candidate_config["operator_implementation"] == "resident"
-            and not candidate_config.get("resident_executor_id")
-        ):
-            created_executor = _create_packet_operator_executor(
-                lineage_id,
-                component_id=component_id,
-                kind=current_kind,
-                title=_text(requested.get("title"), 120) or current_title,
-                config=candidate_config,
-                actor=_safe_actor(actor),
-                x=requested.get("x", current_component.get("x")),
-                y=requested.get("y", current_component.get("y")),
-            )
-            created_executor_resident_id = str(
-                (created_executor.get("node") or {}).get("id") or ""
-            )
-            candidate_config["resident_executor_id"] = created_executor_resident_id
-        requested["config"] = candidate_config
     requested_endpoint_reference_ids = (
         payload.get("endpoint_reference_ids")
         if isinstance(payload.get("endpoint_reference_ids"), dict)
@@ -231,7 +165,6 @@ def save_lineage_program_component(
         requested=requested,
         requested_endpoint_reference_ids=requested_endpoint_reference_ids,
         requested_watch_subject=requested_watch_subject,
-        created_executor_resident_id=created_executor_resident_id,
     )
 
     response = _mutate_lineage_program(
@@ -268,7 +201,6 @@ def delete_lineage_program_component(
             "client_key": str(existing.get("client_key") or ""),
             "deleted_component_ids": removed["component_ids"],
             "deleted_wire_ids": removed["wire_ids"],
-            "detached_executor_resident_id": next(iter(removed["executor_ids"]), ""),
         }
 
     response = _mutate_lineage_program(
@@ -319,13 +251,6 @@ def _delete_exhausted_event_sources(lineage_id: str, actor: str) -> list[str]:
                 for wire_id in impact["invoke_wire_ids"]
             ):
                 continue
-            owner_states = [
-                lineage_operator_runtime.read_operator_runtime(lineage_id, owner_id)
-                for owner_id in impact["operator_ids"]
-            ]
-            if any(state.get("pending_deliveries") or state.get("inbox") for state in owner_states):
-                continue
-
             def mutate(body: dict[str, Any], program: dict[str, Any]) -> dict[str, Any]:
                 return lineage_program_authoring.remove_program_graph_objects(program, {source_id}, set())
 

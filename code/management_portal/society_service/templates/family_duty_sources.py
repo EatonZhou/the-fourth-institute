@@ -172,7 +172,7 @@ def _body(holder, task, description, guide, prompt):
     return {'roles':[{'key':resident_key,'from':'target','title':holder.title()}],
             'components':[row for row in rows if row['kind'] not in WIRE_KINDS],
             'wires':[row for row in rows if row['kind'] in WIRE_KINDS],
-            'match':[], 'function_block':True, 'duty':duty,
+            'function_block':True, 'duty':duty,
             'organization':{'holder':holder,'task':task,'bindings':bindings,'prompt':prompt,
                 **({'handoffs':[{'effect':effect,'holder':'steward','duty':receiver,'label':label}
                                for effect,receiver,label in HANDOFFS]} if task=='route' else {})}}
@@ -250,7 +250,7 @@ def validate(body):
     if holder not in ORDER or task not in ORDER[holder]:
         raise TemplateError('职责场景与组织持有者不符')
     resident = 'facade' if holder == 'organization' else holder
-    if [(row['key'],row['from']) for row in body['roles']] != [('ref__'+resident,'target')] or body['match']:
+    if [(row['key'],row['from']) for row in body['roles']] != [('ref__'+resident,'target')]:
         raise TemplateError('组织职责须使用一个持有者空位及组织相对绑定')
     bindings = relative['bindings']
     default = _body(holder,task,'','','')['organization']

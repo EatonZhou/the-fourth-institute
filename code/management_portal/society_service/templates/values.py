@@ -94,7 +94,6 @@ def render(
     params: dict,
     *,
     roles: dict | None = None,
-    matches: dict | None = None,
     lineage_id: str = "",
     title: str = "",
 ):
@@ -114,13 +113,6 @@ def render(
                 if parts[2] == "ids"
                 else members[0][parts[2]]
             )
-        elif (
-            parts[0] == "match"
-            and len(parts) == 3
-            and parts[1] in (matches or {})
-            and parts[2] in {"id", "title"}
-        ):
-            item = matches[parts[1]][parts[2]]
         elif path == "lineage.id":
             item = lineage_id
         elif path == "block.title":
@@ -137,7 +129,7 @@ def render(
             item = duration(item)
         return item
 
-    context = {"roles": roles, "matches": matches, "lineage_id": lineage_id, "title": title}
+    context = {"roles": roles, "lineage_id": lineage_id, "title": title}
     if isinstance(value, dict):
         return {key: render(item, params, **context) for key, item in value.items()}
     if isinstance(value, list):
@@ -161,30 +153,14 @@ def render_script(source, params, **context):
     )
 
 
-def match_references(value) -> set[str]:
-    """Keys of found elements that `value` refers to with {{match.key.*}}."""
-    if isinstance(value, dict):
-        return set().union(*map(match_references, value.values()))
-    if isinstance(value, list):
-        return set().union(*map(match_references, value))
-    if not isinstance(value, str):
-        return set()
-    return {
-        parts[1]
-        for token in TOKEN.finditer(value)
-        if len(parts := token.group(1).strip().partition("|")[0].split(".")) == 3
-        and parts[0] == "match"
-    }
-
-
-def validate_references(value, specs, role_keys, match_keys=(), organization_keys=()):
+def validate_references(value, specs, role_keys, organization_keys=()):
     names = {spec["name"]: spec for spec in specs}
     if isinstance(value, dict):
         for item in value.values():
-            validate_references(item, specs, role_keys, match_keys, organization_keys)
+            validate_references(item, specs, role_keys, organization_keys)
     elif isinstance(value, list):
         for item in value:
-            validate_references(item, specs, role_keys, match_keys, organization_keys)
+            validate_references(item, specs, role_keys, organization_keys)
     elif isinstance(value, str):
         for match in TOKEN.finditer(value):
             path, _, modifier = match.group(1).strip().partition("|")
@@ -199,10 +175,6 @@ def validate_references(value, specs, role_keys, match_keys=(), organization_key
                 and parts[0] == "role"
                 and parts[1] in role_keys
                 and parts[2] in {"id", "ids", "title"}
-                or len(parts) == 3
-                and parts[0] == "match"
-                and parts[1] in match_keys
-                and parts[2] in {"id", "title"}
             )
             if not valid:
                 raise TemplateError(f"无效模板引用：{match.group(0)}")

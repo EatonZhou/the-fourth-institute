@@ -187,7 +187,7 @@ def block_unrecoverable_events(database: Any, lineage_id: str) -> int:
     with program_work_storage.transaction(database, lineage_id) as state:
         items = [*(p for w in state.get("event_wires", {}).values() for p in w.get("pending_events", [])),
                  *state.get("expired_deliveries", []),
-                 *(p for o in state.get("operators", {}).values() for p in o.get("pending_deliveries", {}).values())]
+                 *(p for o in state.get("component_states", {}).values() for p in o.get("pending_deliveries", {}).values())]
         for item in items:
             if item.get("recovery_blocked"):
                 continue

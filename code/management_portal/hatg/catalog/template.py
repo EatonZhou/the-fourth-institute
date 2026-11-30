@@ -87,7 +87,6 @@ APPLY_TEMPLATE_ARGS = (
     P("parameters", "object", "{参数名: 值}；省略的参数取默认值，必填参数必须给出"),
     P("title", description="施加结果的名称；省略时用模板标题，Familize 类按目标命名"),
     P("resident_settings", "object", "{role_key: {provider,account,settings}}"),
-    P("match_choices", "object", "{已有元素 key: [元素 ID]}，限定该元素可以绑定的真实元素"),
 )
 APPLY_TEMPLATE_RESULT = (
     R("function_block_ids", "array", "施加时建立或已有的 Function Block（含 Family）ID"),

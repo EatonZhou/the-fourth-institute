@@ -1,4 +1,4 @@
-"""Normalizing one authored Program component: Packet Operators, Effects, Seeds, Loops and
+"""Normalizing one authored Program component: Event Sources, Effects, Seeds, and
 Event Sources, with the config steps of each Event type.
 """
 
@@ -12,170 +12,12 @@ from ..graph.script_candidate import normalize_effect_config as normalize_effect
 from .. import blackboard_storage; from . import graph_state as lineage_graph_state, primitive_definitions as lineage_primitive_definitions, primitives as lineage_primitives, recurring_schedule as lineage_recurring_schedule
 from .program_event_scope import RESIDENT_SCOPES, SCOPED_RESIDENT_EVENT_TYPES
 from .program_fields import _boolean, _bounded_integer, _client_key, _iso_datetime, _percentage_threshold, _position, _reject_unknown_fields, _relative_path, _resident_id
-from .program_vocabulary import DEFAULT_EVENT_SOURCE_TYPE, EVENT_SOURCE_AUTHORING_CONFIG_FIELDS, EVENT_SOURCE_TYPES, LOOP_COMPLETIONS, LOOP_CONFIG_FIELDS, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_FIRES, MAX_LOOP_ROUNDS, MAX_PATH_CHARS, MAX_TITLE_CHARS, PACKET_OPERATOR_CONFIG_FIELDS, PACKET_OPERATOR_IMPLEMENTATIONS, PACKET_OPERATOR_KINDS, PROGRAM_COMPONENT_KINDS, RULE_REDUCE_STRATEGIES, SEED_CONFIG_FIELDS, STATE_CONDITION_OPERATORS, _COMPONENT_ID_RE, _RESIDENT_ID_RE
+from .program_vocabulary import DEFAULT_EVENT_SOURCE_TYPE, EVENT_SOURCE_AUTHORING_CONFIG_FIELDS, EVENT_SOURCE_TYPES, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_FIRES, MAX_PATH_CHARS, MAX_TITLE_CHARS, PROGRAM_COMPONENT_KINDS, SEED_CONFIG_FIELDS, STATE_CONDITION_OPERATORS, _COMPONENT_ID_RE, _RESIDENT_ID_RE
 from .values import _integer, _text
 
 
-def default_packet_operator_config(kind: str) -> dict[str, Any]:
-    """Return the authored defaults for one stable Packet Operator node."""
-
-    clean_kind = _text(kind, 32).lower()
-    if clean_kind == "filter":
-        return {
-            "operator_implementation": "rules",
-            "prompt": (
-                "比较同一 Event 下的候选 Packet，只保留符合当前下游契约"
-                "的候选，不改写候选内容。"
-            ),
-            "selection": {
-                "mode": "all",
-                "conditions": [],
-                "order_by": "priority_desc",
-                "limit": 1,
-            },
-        }
-    if clean_kind == "selector":
-        return {
-            "operator_implementation": "rules",
-            "prompt": (
-                "把候选 Packet 路由到合适的具名输出分支；不改写候选内容。"
-            ),
-            "branches": [
-                {
-                    "id": "branch_a",
-                    "label": "分支 A",
-                    "description": "接收路由标签为 branch_a 的 Packet。",
-                    "match": {
-                        "mode": "all",
-                        "conditions": [
-                            {
-                                "from": "packet.key",
-                                "operator": "equals",
-                                "value": "branch_a",
-                            }
-                        ],
-                        "order_by": "input",
-                        "limit": None,
-                    },
-                },
-                {
-                    "id": "branch_b",
-                    "label": "分支 B",
-                    "description": "接收路由标签为 branch_b 的 Packet。",
-                    "match": {
-                        "mode": "all",
-                        "conditions": [
-                            {
-                                "from": "packet.key",
-                                "operator": "equals",
-                                "value": "branch_b",
-                            }
-                        ],
-                        "order_by": "input",
-                        "limit": None,
-                    },
-                },
-            ],
-        }
-    if clean_kind == "reducer":
-        return {
-            "operator_implementation": "resident",
-            "prompt": (
-                "保留每个上游的重要判断，消除重复与冲突，合并为一条清楚、"
-                "可执行的 Packet。"
-            ),
-            "reduce_strategy": "join",
-            "reduce_separator": "\n\n",
-            "output_key": "reduced",
-        }
-    raise ValueError("Packet Operator kind 无效")
 
 
-def normalize_packet_operator_config(
-    kind: object,
-    raw: object,
-    *,
-    residents: dict[str, dict[str, Any]] | None = None,
-    component_id: str = "",
-    require_executor: bool = True,
-) -> dict[str, Any]:
-    """Normalize authoring config without conflating node and executor IDs."""
-
-    clean_kind = _text(kind, 32).lower()
-    if clean_kind not in PACKET_OPERATOR_KINDS:
-        raise ValueError("Packet Operator kind 无效")
-    if not isinstance(raw, dict):
-        raise ValueError(f"{clean_kind} component 必须把作者配置放在 config")
-    _reject_unknown_fields(raw, PACKET_OPERATOR_CONFIG_FIELDS[clean_kind], f"{clean_kind} config")
-    defaults = default_packet_operator_config(clean_kind)
-    implementation = _text(
-        raw.get("operator_implementation"),
-        24,
-    ).lower() or str(defaults["operator_implementation"])
-    if implementation not in PACKET_OPERATOR_IMPLEMENTATIONS:
-        raise ValueError("Packet Operator implementation 必须是 rules 或 resident")
-    result: dict[str, Any] = {
-        "operator_implementation": implementation,
-        "prompt": _text(
-            raw.get("prompt") if "prompt" in raw else defaults.get("prompt"),
-            12000,
-        ),
-    }
-    executor_id = _text(raw.get("resident_executor_id"), 80).lower()
-    if executor_id:
-        executor_id = _resident_id(
-            executor_id,
-            field="Packet Operator resident_executor_id",
-        )
-        if residents is not None:
-            executor = residents.get(executor_id)
-            if not executor:
-                raise ValueError("Packet Operator 的 Resident 执行器不在当前 HATG")
-            marker = (
-                executor.get("operator_executor")
-                if isinstance(executor.get("operator_executor"), dict)
-                else {}
-            )
-            # Any member may execute an operator; a Resident created as the
-            # dedicated executor of another operator stays with that one.
-            if marker.get("component_id") and str(marker.get("component_id")) != component_id:
-                raise ValueError("这个 Resident 是另一个 Packet Operator 的专用执行器")
-        result["resident_executor_id"] = executor_id
-    if implementation == "resident" and not executor_id and require_executor:
-        raise ValueError("Resident 式 Packet Operator 必须绑定 Resident 执行器")
-
-    if clean_kind == "filter":
-        result["selection"] = lineage_primitives.normalize_packet_filter(
-            raw.get("selection", defaults["selection"])
-        )
-    elif clean_kind == "selector":
-        result["branches"] = lineage_primitives.normalize_selector_branches(
-            raw.get("branches", defaults["branches"])
-        )
-    else:
-        strategy = _text(
-            raw.get("reduce_strategy", defaults["reduce_strategy"]),
-            40,
-        ).lower() or "join"
-        if strategy not in RULE_REDUCE_STRATEGIES:
-            raise ValueError("Reducer rule strategy 无效")
-        output_key = _text(
-            raw.get("output_key", defaults["output_key"]),
-            lineage_primitives.MAX_PACKET_KEY_CHARS,
-        ).lower() or "reduced"
-        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", output_key):
-            raise ValueError("Reducer output_key 无效")
-        result.update(
-            {
-                "reduce_strategy": strategy,
-                "reduce_separator": str(
-                    raw.get("reduce_separator", defaults["reduce_separator"])
-                    or "\n\n"
-                )[:200],
-                "output_key": output_key,
-            }
-        )
-    return result
 
 
 _COMPONENT_ENVELOPE_FIELDS = frozenset({
@@ -221,18 +63,6 @@ def _authored_config(item: dict[str, Any], kind: str) -> dict[str, Any]:
     return item["config"]
 
 
-def _loop_config(config: dict[str, Any]) -> dict[str, Any]:
-    _reject_unknown_fields(config, LOOP_CONFIG_FIELDS, "loop config")
-    completion = _text(config.get("completion"), 24).lower() or "complete"
-    if completion not in LOOP_COMPLETIONS:
-        raise ValueError("循环组件的 completion 只能是 complete 或 rearm")
-    return {
-        "max_rounds": _bounded_integer(
-            config.get("max_rounds"), default=3, minimum=1, maximum=MAX_LOOP_ROUNDS,
-            field="循环组件的最大轮数",
-        ),
-        "completion": completion,
-    }
 
 
 _SEED_TYPES = frozenset({"idea", "plan", "next_step", "other"})
@@ -486,7 +316,6 @@ _COMPONENT_CONFIG_NORMALIZERS: dict[str, Callable[[dict[str, Any]], dict[str, An
     "event_source": _event_source_config,
     "effect": normalize_effect_config,
     "seed": _seed_config,
-    "loop": _loop_config,
     "blackboard": blackboard_storage.normalize_config,
 }
 
@@ -499,14 +328,5 @@ def _normalize_component(
     component_id, kind = _component_identity(item)
     result: dict[str, Any] = {"id": component_id, "kind": kind, **_component_envelope(item)}
     config = _authored_config(item, kind)
-    if kind in PACKET_OPERATOR_KINDS:
-        result["config"] = normalize_packet_operator_config(
-            kind,
-            config,
-            residents=residents,
-            component_id=component_id,
-            require_executor=False,
-        )
-    else:
-        result["config"] = _COMPONENT_CONFIG_NORMALIZERS[kind](config)
+    result["config"] = _COMPONENT_CONFIG_NORMALIZERS[kind](config)
     return result

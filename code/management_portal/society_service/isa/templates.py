@@ -57,7 +57,6 @@ def apply(inv, *, operation):
         parameters=inv.argument("parameters"),
         title=inv.argument("title") or "",
         resident_settings=inv.argument("resident_settings"),
-        match_choices=inv.argument("match_choices"),
     )
 
 

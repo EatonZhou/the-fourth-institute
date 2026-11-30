@@ -35,7 +35,7 @@ def capture(lineage, block):
         raise TemplateError("含 Resident 或嵌套职责的模板请在角色／组织模板中整理")
     holder = block["duty"]["holder_id"]
     keys = {identity: f"item_{index}" for index, identity in enumerate(sorted(owned))}
-    roles, matches = [], []
+    roles = []
     if holder in nodes:
         keys[holder] = "target"
         roles.append({"key": "target", "from": "target"})
@@ -43,16 +43,7 @@ def capture(lineage, block):
     def endpoint(identity):
         if identity in keys:
             return keys[identity]
-        item = items.get(identity)
-        if item is None:
-            raise TemplateError("无法将这个外部对象转换为模板引用")
-        key = keys[identity] = f"external_{len(matches)}"
-        row = {"key": key, "kind": "resident" if identity in nodes else item["kind"],
-               "op": "keep", "where": {"title": item["title"]} if item.get("title") else {}}
-        matches.append(row)
-        if identity in wires:
-            row.update(source=endpoint(item["source"]), target=endpoint(item["target"]))
-        return key
+        raise TemplateError("职责模板只能保存自有元素；请把外部对象改成目标 Resident 空位")
 
     copied_wires = []
     for identity in sorted(owned & wires.keys()):
@@ -71,15 +62,14 @@ def capture(lineage, block):
             return [references(item) for item in value]
         if isinstance(value, str):
             for identity, key in keys.items():
-                # Template-owned component IDs are resolved by endpoints; tokens
-                # only name roles and matches, whose identities exist at binding.
-                if identity not in owned:
-                    namespace = "role" if identity == holder and roles else "match"
-                    value = value.replace(identity, "{{" + namespace + "." + key + ".id}}")
+                # Only the holder is an external role; all other identities
+                # belong to the captured structure.
+                if identity == holder and roles:
+                    value = value.replace(identity, "{{role." + key + ".id}}")
         return value
 
     body = {"roles": roles, "components": references(copied_components), "wires": references(copied_wires),
-            "match": matches, "function_block": True,
+            "function_block": True,
             "layout": {keys[identity]: {axis: items[identity][axis] for axis in ("x", "y")}
                        for identity in owned & components.keys() if all(isinstance(items[identity].get(axis), (int, float)) for axis in ("x", "y"))}}
     if roles:

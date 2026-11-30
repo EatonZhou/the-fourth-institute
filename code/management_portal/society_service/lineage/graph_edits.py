@@ -147,7 +147,6 @@ def commit_lineage_edit(
     full_view: bool = True,
     dry_run: bool = False,
     expected_revision: Any = None,
-    resident_registrations: dict | None = None,
     initial_completions: dict[str, dict] | None = None,
 ) -> tuple[dict[str, Any], Any]:
     """Apply ``edit(body)`` to a copy of the definition and commit it once.
@@ -164,18 +163,12 @@ def commit_lineage_edit(
         raise ValueError("resident_ids must contain unique IDs")
     for resident_id in deleted:
         identity_contract.validate_id(resident_id, "resident")
-    registrations = resident_registrations or {}
     references = {}
-    if registrations:
-        from ..resident.projection import _resident_lineage_node_projection
-
-        references = {record["resident_id"]: _resident_lineage_node_projection(record)
-                      for record, _ in registrations.values()}
     completion_baselines: list[dict[str, Any]] = []
     with lineage_aggregate.lineage_scope(lineage_id):
         previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
         lineage_aggregate.ensure_manager(previous, actor_id)
-        if (dry_run or registrations) and expected_revision is not None and str(previous.get("revision")) != str(expected_revision):
+        if dry_run and expected_revision is not None and str(previous.get("revision")) != str(expected_revision):
             from management_portal.hatg.contracts import InstructionError
             raise InstructionError("instruction.conflict", "Lineage 定义已变化，请重新读取 GetLineage",
                                    details={"current_version": previous.get("revision")})
@@ -214,14 +207,7 @@ def commit_lineage_edit(
             invariant_locks.resident_locks(deleted, operation="lineage.edit"),
         ):
             store = lineage_aggregate.lineage_catalog_store().state_store
-            if registrations:
-                with store.database.transaction() as connection:
-                    store.lock_lineage_definition(lineage_id)
-                    for _, publish in registrations.values():
-                        publish(connection)
-                    commit()
-            else:
-                store.transaction(commit)
+            store.transaction(commit)
             completion_baselines = lineage_state._execute_program_contract_cleanup(
                 lineage_id,
                 impact,
@@ -289,39 +275,6 @@ def _retry_resident_deletions(lineage_id, resident_ids, actor, authorize, *, dry
 
 
 
-class _PacketExecutorRegistrationNeeded(Exception):
-    def __init__(self, body, components):
-        self.revision = body['revision']
-        self.project_id = body.get('project_id') or ''
-        self.lineage_title = body.get('title') or ''
-        self.components = components
-
-
-def _stage_packet_executors(stack, lineage_id, actor, plan):
-    from .. import creation_intents; from ..resident import registration_domain as resident_registration_domain
-
-    operation_id = creation_intents.operation_identity()
-    folder = str(lineage_state._lineage_dir(lineage_id).resolve(strict=False))
-    return {
-        component['id']: stack.enter_context(resident_registration_domain.prepare_lineage_registration({
-            'title': f"{component.get('title') or component['id']} · Resident 执行器",
-            'lineage_id': lineage_id, 'project_id': plan.project_id,
-            'lineage_folder_path': folder, 'lineage_title': plan.lineage_title,
-        }, actor, operation_id=f"{operation_id}:packet-executor:{component['id']}"))
-        for component in sorted(plan.components, key=lambda item: item['id'])
-    }
-
-
-def _bind_packet_executor(body, component, record):
-    x, y = lineage_resident_nodes._new_lineage_node_position(body, component)
-    node = lineage_resident_nodes._node_from_resident(record, x=x, y=y, initial_work_state='idle')
-    body.setdefault('nodes', []).append(node)
-    resident_id = node['id']
-    component['config']['resident_executor_id'] = resident_id
-    lineage_program_authoring._mark_dedicated_executor(body, component['id'], component['kind'], resident_id)
-    return resident_id
-
-
 def apply_lineage_changes(
     lineage_id: str,
     payload: dict[str, Any],
@@ -371,7 +324,6 @@ def apply_lineage_changes(
     preserve: set[str] = set()
     previous_ids: set[str] = set()
     duty_result = {}
-    registrations = {}
     dry_run = payload.get("dry_run") is True
 
     def graph_ids(body: dict[str, Any]) -> set[str]:
@@ -393,21 +345,10 @@ def apply_lineage_changes(
         if operations:
             mutation = lineage_program_graph_mutation.mutate_program_graph(body, operations, True)
             candidate = mutation.candidate
-            pending = lineage_program_authoring.reconcile_packet_operator_edit(
-                body, candidate, mutation.changed, mutation.removed,
-            )
-            if pending and not dry_run and not registrations:
-                raise _PacketExecutorRegistrationNeeded(body, pending)
-            if registrations and set(registrations) != {component['id'] for component in pending}:
-                raise ValueError("Packet Operator 执行器登记计划已变化")
             body.clear()
             body.update(candidate)
             preserve.update(mutation.preserve_event_source_ids)
             outcome = {"created": set(mutation.created), "changed": set(mutation.changed), "removed": set(mutation.removed)}
-            for component in pending:
-                if not dry_run:
-                    record, _ = registrations[component['id']]
-                    outcome['created'].add(('resident', _bind_packet_executor(body, component, record)))
         if scope:
             duty_result.update(duty_graph_edits.finish(body, scope, duty_changes, actor))
         return outcome
@@ -416,20 +357,11 @@ def apply_lineage_changes(
         return commit_lineage_edit(
             lineage_id, actor, edit, reason="ApplyLineageChanges", resident_ids=resident_ids,
             placement_request=payload, preserve_event_source_ids=preserve, full_view=include_lineage,
-            dry_run=dry_run, expected_revision=expected_revision, resident_registrations=registrations,
+            dry_run=dry_run, expected_revision=expected_revision,
         )
 
     expected_revision = payload.get("expected_revision")
-    try:
-        verified, outcome = commit(expected_revision)
-    except _PacketExecutorRegistrationNeeded as plan:
-        if expected_revision is not None and str(expected_revision) != str(plan.revision):
-            from management_portal.hatg.contracts import InstructionError
-            raise InstructionError("instruction.conflict", "Lineage 定义已变化，请重新读取 GetLineage",
-                                   details={"current_version": plan.revision}) from None
-        with ExitStack() as stack:
-            registrations.update(_stage_packet_executors(stack, lineage_id, actor, plan))
-            verified, outcome = commit(plan.revision)
+    verified, outcome = commit(expected_revision)
     created, changed, removed = outcome["created"], outcome["changed"], outcome["removed"]
     if duty_result.get('preview'):
         from ..graph.graph_edits import program_items

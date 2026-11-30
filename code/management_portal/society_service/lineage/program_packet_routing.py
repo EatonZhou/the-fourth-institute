@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator
 
-from . import operators as lineage_operators, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_vocabulary as lineage_program_vocabulary
+from . import primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_vocabulary as lineage_program_vocabulary
 from .values import _clone_json, _text
 
 
@@ -152,7 +152,7 @@ def packets_through_valve(
     """Apply the bounded all/any condition set authored on a Route."""
     if not isinstance(valve, dict):
         return packets
-    return lineage_operators.rule_filter_result({"selection": valve}, packets)
+    return lineage_primitives.select_packets(packets, valve)
 
 
 def packets_for_output_port(packets, source_port: object):
@@ -168,13 +168,61 @@ def packets_for_output_port(packets, source_port: object):
     ]
 
 
-def advance_trigger_traversal(event, wire_id: str, maximum: int | None):
+def apply_packet_group_settings(packets: list[dict[str, Any]], settings: dict[str, Any]) -> dict[str, Any]:
+    """Apply an input port's selected Packet grouping/output settings."""
+    if not packets:
+        raise ValueError("packet_group 至少需要一个 Packet")
+    strategy = _text(settings.get("strategy"), 40).lower() or "join"
+    if strategy == "highest_priority":
+        selected = [max(packets, key=lambda packet: int(packet.get("priority") or 0))]
+    elif strategy == "first":
+        selected = packets[:1]
+    elif strategy == "join":
+        selected = packets
+    else:
+        raise ValueError("packet_group.strategy 无效")
+    messages = [packet["message"] for packet in selected if packet.get("message")]
+    text = str(settings.get("separator") or "\n\n").join(
+        str(message.get("text") or "") for message in messages if message.get("text")
+    )
+    data = [message["data"] for message in messages if message.get("data")]
+    content_parts = [part for message in messages for part in message.get("content_parts") or []]
+    events = [event for packet in selected for event in packet.get("events") or []]
+    return lineage_primitives.make_packet(
+        _text(settings.get("output_key"), 64) or "reduced", text,
+        data={"items": data} if data else None,
+        content_parts=content_parts or None,
+        events=events,
+        priority=max(int(packet.get("priority") or 0) for packet in selected),
+        parent_packet_ids=[str(packet["id"]) for packet in packets if packet.get("id")],
+    ).to_dict()
+
+
+def effect_output_packet(event: lineage_primitives.LineageEvent, output_key: str):
+    """Expose one declared Effect output as a named Packet port."""
+    if event.type == lineage_program_vocabulary.EFFECT_OUTCOME_EVENT_TYPE:
+        outputs = event.payload.get("outputs")
+        value = outputs.get(output_key) if isinstance(outputs, dict) else None
+        found = isinstance(outputs, dict) and output_key in outputs
+    elif event.type == lineage_program_vocabulary.EFFECT_FAILURE_EVENT_TYPE:
+        found = output_key in event.payload
+        value = event.payload.get(output_key)
+    else:
+        return []
+    if not found:
+        return []
+    return [lineage_primitives.make_packet(
+        output_key, data={"value": value}, events=[event.to_dict()],
+    )]
+
+
+def advance_trigger_traversal(event, wire_id: str, maximum: int | None, *, traversal_group: str = ""):
     """Carry route counts with the triggering Event; return None at the cap."""
     if maximum is None:
         return event
     payload = dict(event.payload)
     counts = dict(payload.get("trigger_traversals") or {})
-    key = str(wire_id)
+    key = str(traversal_group or wire_id)
     used = max(0, int(counts.get(key) or 0))
     if used >= maximum:
         return None
@@ -229,12 +277,7 @@ def iter_packet_batches(
         selected = packets_through_valve(selected, config.get("valve"))
         component = components.get(target_id)
         component_kind = str((component or {}).get("kind") or "")
-        target_kind = (
-            "operator" if component_kind in lineage_program_vocabulary.PACKET_OPERATOR_KINDS
-            else "effect" if component_kind == "effect"
-            else "loop" if component_kind == "loop"
-            else "agent"
-        )
+        target_kind = "effect" if component_kind == "effect" else "agent"
         yield PacketWireBatch(
             wire_id, target_id, target_kind, nodes.get(target_id), config, selected,
             str(wire.get("target_port") or "invoke"),

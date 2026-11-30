@@ -7,7 +7,7 @@ from .resident_context.store import ResidentContextStore
 from .script_runs import store as script_runs
 from .service_invocation_store import ServiceInvocationStore
 from .state_store import LineageDataStore
-from .templates import persistence as templates
+from .templates import migrations as template_migrations, persistence as templates
 
 
 def install():
@@ -16,6 +16,7 @@ def install():
     ResidentContextStore().install()
     ServiceInvocationStore().install()
     templates.database().install()
+    template_migrations.migrate_port_components()
     script_runs.domain().install()
     provider_validation_timeouts.domain().install()
     directory = portal_database(schema='directory_lifecycle')

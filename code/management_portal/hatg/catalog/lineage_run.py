@@ -50,7 +50,7 @@ DECLARATIONS = (
         R("lineage_id", description="组件所在的 Lineage"), R("component_id", description="事件源、Effect 或循环组件"),
         R("paused", "boolean", "true 关闭或暂停，false 打开或恢复"),
     ), (RUNTIME,), mutates=True),
-    _d("ResetComponentRuntime", "清零运行计数：事件源的已触发次数、循环组件的已进行轮数，或指向 Resident 的 Route 已发送消息次数。"
+    _d("ResetComponentRuntime", "清零运行计数：事件源的已触发次数，或 Route 的投递次数与每个触发来源的端口次数上限计数。"
         "清零 Route 时保留上限和投递去重记录，不补发已丢弃的消息。", (
         R("lineage_id", description="组件所在的 Lineage"), P("component_id", description="事件源或循环组件"),
         P("wire_id", description="指向 Resident 的 Route"),

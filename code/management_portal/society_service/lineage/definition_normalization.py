@@ -331,29 +331,6 @@ def _normalize_node(
     status = _text(item.get("status"), 24).lower() or "idle"
     if status not in NODE_STATES:
         status = "idle"
-    executor_raw = (
-        item.get("operator_executor")
-        if isinstance(item.get("operator_executor"), dict)
-        else previous.get("operator_executor")
-        if isinstance(previous.get("operator_executor"), dict)
-        else {}
-    )
-    operator_executor: dict[str, str] = {}
-    if executor_raw:
-        operator_kind = _text(executor_raw.get("kind"), 32).lower()
-        component_id = _text(
-            executor_raw.get("component_id"),
-            110,
-        ).lower()
-        if (
-            operator_kind not in lineage_program_vocabulary.PACKET_OPERATOR_KINDS
-            or not component_id.startswith(f"{operator_kind}_")
-        ):
-            raise ValueError("Packet Operator Resident 执行器绑定无效")
-        operator_executor = {
-            "component_id": component_id,
-            "kind": operator_kind,
-        }
     result = {
         "id": resident_id,
         "title": _text(item.get("title"), 120) or resident_id,
@@ -365,8 +342,6 @@ def _normalize_node(
         "workspace": {},
         "origin_seed_id": _text(item.get("origin_seed_id") or previous.get("origin_seed_id"), 80).lower(),
     }
-    if operator_executor:
-        result["operator_executor"] = operator_executor
     return result
 
 def _normalize_lineage_payload(

@@ -54,8 +54,8 @@ def _pending_recovery_events(runtime: dict[str, Any], handoffs: list[dict[str, A
         *runtime.get("expired_deliveries", []),
         *(item for wire in runtime.get("event_wires", {}).values()
           for item in wire.get("pending_events", [])),
-        *(item for operator in runtime.get("operators", {}).values()
-          for item in operator.get("pending_deliveries", {}).values()),
+        *(item for component in runtime.get("component_states", {}).values()
+          for item in component.get("pending_deliveries", {}).values()),
     ]
     return [item.get("event") or {} for item in pending if not item.get("recovery_blocked")]
 

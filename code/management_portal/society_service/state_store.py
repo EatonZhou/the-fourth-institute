@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
@@ -17,6 +18,9 @@ from .lineage import release_snapshot as lineage_release_snapshot
 from .lineage import data_definitions as lineage_data_definitions, data_effect_cleanup as lineage_data_effect_cleanup, data_executions as lineage_data_executions, data_mailbox as lineage_data_mailbox, data_notifications as lineage_data_notifications, data_project_graphs as lineage_data_project_graphs, data_projection_outbox as lineage_data_projection_outbox, data_residents as lineage_data_residents, data_runtime as lineage_data_runtime
 from management_portal.tools import application_targets
 from .runtime_read_models import create_runtime_read_models
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 LINEAGE_DATA_SCHEMA = "tfi.lineage-data.v66"
@@ -351,10 +355,27 @@ class LineageDataStore:
         from management_portal.hatg.receipt_schema import create_schema as install_receipts
 
         with self.database.install_schema() as connection:
-            self._initialize(connection)
+            migration_report = self._initialize(connection)
             install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             install_resident_deletion_view(connection)
+        if migration_report and migration_report.get("lineages"):
+            from .lineage.state import _publish_lineage_resource_projection
+
+            for migrated in migration_report["lineages"]:
+                try:
+                    _publish_lineage_resource_projection(
+                        migrated["lineage_id"], migrated["revision_after"],
+                    )
+                except Exception:  # projection is retryable; definition migration is already committed
+                    LOGGER.exception(
+                        "Lineage port-component migration committed but resource projection failed for %s",
+                        migrated["lineage_id"],
+                    )
+            LOGGER.warning(
+                "lineage_port_component_migration %s",
+                json.dumps(migration_report, ensure_ascii=False, sort_keys=True),
+            )
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
         return self.database.write(lambda _connection: operation())
@@ -387,6 +408,8 @@ class LineageDataStore:
         # Blackboards joined the store after installation; their tables are created when absent.
         blackboard_storage.ensure_schema(connection)
         resident_prepared_input_storage.ensure_schema(connection)
+        from .lineage.port_migration import migrate_lineage_rows
+        return migrate_lineage_rows(connection)
         # Existing data is used by its owners. A metadata tag or an unrelated
         # table/column difference must not disable every Resident. Operations
         # requiring absent structures report their actual database error.

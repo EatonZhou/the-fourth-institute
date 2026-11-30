@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import event_delivery as lineage_event_delivery, operator_runtime as lineage_operator_runtime, primitives as lineage_primitives, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue
+from . import event_delivery as lineage_event_delivery, primitives as lineage_primitives, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue
 
 
 @dataclass(frozen=True)
@@ -111,28 +111,6 @@ def defer_program_event_route(
     }
 
 
-def prepare_operator_inboxes(
-    lineage_id: str,
-    event: lineage_primitives.LineageEvent,
-    barriers: list[dict[str, Any]],
-) -> None:
-    """Reserve Packet Operator inboxes, rolling back a partial preparation."""
-    prepared_operator_ids: list[str] = []
-    try:
-        for barrier in barriers:
-            lineage_operator_runtime.prepare_inbox(
-                lineage_id,
-                barrier["operator_id"],
-                event=event,
-                expected_wire_ids=barrier["expected_packet_wire_ids"],
-            )
-            prepared_operator_ids.append(str(barrier["operator_id"]))
-    except Exception:
-        for operator_id in prepared_operator_ids:
-            lineage_operator_runtime.pop_inbox(
-                lineage_id, operator_id, event.id
-            )
-        raise
 
 
 def release_barrier_failure_claims(

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {chromium} = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
+const {chromium} = require('../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
 const folder = process.env.WORKSHOP_TOOLBAR_EVIDENCE || '/tmp/workshop-toolbar-evidence';
 fs.mkdirSync(folder,{recursive:true});
 
@@ -34,25 +34,25 @@ fs.mkdirSync(folder,{recursive:true});
     const residentMenu=toolbar.locator('[data-resident-menu]');
     const inspector=root.locator('[data-graph-inspector]');
     const dirty=()=>page.evaluate(()=>workshop.dirty());
-    assert.equal(await view.innerText(),'图');
+    assert.equal(await view.innerText(),'视图');
     assert.deepEqual(await viewMenu.locator('[data-choice]').allTextContents(),['图','列表','JSON']);
     await view.focus();
     await view.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    assert.equal(await view.innerText(),'列表');
+    assert.equal(await view.innerText(),'视图');
     assert.equal(await toolbar.isVisible(),false);
     assert.equal(await dirty(),false);
     await view.press('ArrowDown');
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
-    assert.equal(await view.innerText(),'JSON');
+    assert.equal(await view.innerText(),'视图');
     assert.equal(await root.locator('[data-code-editor]').isVisible(),true);
     assert.equal(await dirty(),false);
     await view.press('ArrowDown');
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
-    assert.equal(await view.innerText(),'图');
+    assert.equal(await view.innerText(),'视图');
     assert.equal(await root.locator('[data-workshop-history="undo"]').isDisabled(),true);
     assert.equal(await dirty(),false);
 

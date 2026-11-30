@@ -1809,14 +1809,11 @@ modules:
   - management_portal/society_service/lineage/handoffs.py
   - management_portal/society_service/lineage/instruction_context.py
   - management_portal/society_service/lineage/lifecycle.py
-  - management_portal/society_service/lineage/loop_runtime.py
   - management_portal/society_service/lineage/member_projection.py
   - management_portal/society_service/lineage/message_events.py
   - management_portal/society_service/lineage/metadata_storage.py
   - management_portal/society_service/lineage/moves.py
   - management_portal/society_service/lineage/node_workspaces.py
-  - management_portal/society_service/lineage/operator_runtime.py
-  - management_portal/society_service/lineage/operators.py
   - management_portal/society_service/lineage/primitive_definitions.py
   - management_portal/society_service/lineage/primitives.py
   - management_portal/society_service/lineage/read_cache.py
@@ -2680,7 +2677,6 @@ modules:
   - management_portal/society_service/lineage/program_identity.py
   - management_portal/society_service/lineage/program_observations.py
   - management_portal/society_service/lineage/program_occurrences.py
-  - management_portal/society_service/lineage/program_operator_execution.py
   - management_portal/society_service/lineage/program_packet_routing.py
   - management_portal/society_service/lineage/program_polling.py
   - management_portal/society_service/lineage/program_queries.py
@@ -3213,10 +3209,13 @@ modules:
   - management_portal/features/wall/tools.py
   - management_portal/features/wall/http.py
   - management_portal/features/wall/release_documents.py
+  - management_portal/features/wall/replay_views.py
   - management_portal/features/wall/residents.py
   - management_portal/features/wall/search_catalog.py
   - management_portal/features/wall/static/wall.js
   - management_portal/features/wall/store.py
+  - management_portal/features/wall/tool_handlers.py
+  - management_portal/features/wall/tools.py
   - management_portal/features/wall/workflows.py
   - management_portal/resources/business_tasks.py
   - management_portal/resources/knowledge_archive_backend.py

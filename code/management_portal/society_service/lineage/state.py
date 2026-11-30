@@ -31,7 +31,7 @@ from . import access_policy as lineage_access_policy, view_projection as lineage
 from .access_policy import actor_can_manage_lineage as _actor_can_manage_lineage
 from .view_projection import node_resident_id as _node_resident_id
 from .program_fields import _position
-from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import definition_contract as lineage_definition_contract, operator_runtime as lineage_operator_runtime, placement as lineage_placement, program_event_scope as lineage_program_event_scope, program_observations as lineage_program_observations, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue, state_domains as lineage_state_domains, storage as lineage_storage; from ..resident import catalog as resident_catalog, protocol as resident_protocol
+from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import definition_contract as lineage_definition_contract, placement as lineage_placement, program_event_scope as lineage_program_event_scope, program_observations as lineage_program_observations, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue, state_domains as lineage_state_domains, storage as lineage_storage; from ..resident import catalog as resident_catalog, protocol as resident_protocol
 from . import aggregate as lineage_aggregate
 from ..domain_ports import resident_domain_port as resident_domain, resource_port
 from .data_runtime import RuntimeCASConflict
@@ -641,13 +641,6 @@ def _execute_program_contract_cleanup(
         current_lineage,
         impact,
     )
-    for loop_id in sorted(impact.get("loop_ids") or set()):
-        lineage_program_runtime.delete_operator_state(lineage_id, loop_id)
-    for operator_id in sorted(impact.get("operator_ids") or set()):
-        lineage_operator_runtime.clear_operator_runtime(
-            lineage_id,
-            operator_id,
-        )
     preserve_fire_budget = {
         str(item)
         for item in preserve_event_source_fire_budget_ids or set()

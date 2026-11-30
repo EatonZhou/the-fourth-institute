@@ -51,12 +51,14 @@ def _prepare_creation(template, actor, from_selection):
     if from_selection is not None:
         from .structure import from_selection as capture
 
+        if set(from_selection) - {"lineage_id", "element_ids"}:
+            raise TemplateError("从选区新建模板只接受 lineage_id 和 element_ids")
+
         template = {
             **capture(
                 from_selection["lineage_id"],
                 from_selection["element_ids"],
                 actor,
-                existing=bool(from_selection.get("rewrite")),
             ),
             **(template or {}),
         }
@@ -189,21 +191,11 @@ def _application(
     parameters=None,
     title="",
     resident_settings=None,
-    match_choices=None,
 ):
     template = kinds.normalize(template)
     target = normalize_target(lineage_id, target, actor)
     if target["kind"] not in template["targets"]:
         raise TemplateError("此模板不支持当前目标类型")
-    choices = match_choices or {}
-    found = {item["key"] for item in template["body"].get("match", [])}
-    if not isinstance(choices, dict) or any(
-        key not in found
-        or not isinstance(ids, list)
-        or not all(isinstance(item, str) for item in ids)
-        for key, ids in choices.items()
-    ):
-        raise TemplateError("match_choices 需要 {已有元素 key: [元素 ID]}")
     kind = kinds.get(template["kind"])
     ctx = ApplyContext(
         lineage_id,
@@ -214,33 +206,32 @@ def _application(
         # A kind that names its result after the target gets no template title.
         title or ("" if getattr(kind, "titles_from_target", False) else template["title"]),
         resident_settings or {},
-        {key: set(ids) for key, ids in choices.items()},
     )
     return kind, ctx
 
 
 def apply(
     lineage_id, template_id, target, actor, *, parameters=None, title="",
-    resident_settings=None, match_choices=None,
+    resident_settings=None,
 ):
     from . import store
 
     kind, ctx = _application(
         lineage_id, store.get(template_id), target, actor, parameters=parameters,
-        title=title, resident_settings=resident_settings, match_choices=match_choices,
+        title=title, resident_settings=resident_settings,
     )
     return kind.apply(ctx)
 
 
 def apply_preview(
     lineage_id, template_id, target, actor, *, parameters=None, title="",
-    resident_settings=None, match_choices=None,
+    resident_settings=None,
 ):
     from . import store
 
     kind, ctx = _application(
         lineage_id, store.get_persisted(template_id), target, actor, parameters=parameters,
-        title=title, resident_settings=resident_settings, match_choices=match_choices,
+        title=title, resident_settings=resident_settings,
     )
     if not hasattr(kind, "preview"):
         raise TemplateError("此模板不支持施加预览")

@@ -3,9 +3,8 @@ from collections import deque
 
 
 def positions(body):
-    found = [row for row in body.get('match', []) if row['kind'] not in {'route', 'watch', 'target'}]
-    keys = [row['key'] for row in [*body.get('roles', []), *body.get('components', []), *found]]
-    wires = [*body.get('wires', []), *(row for row in body.get('match', []) if row['kind'] in {'route', 'watch', 'target'})]
+    keys = [row['key'] for row in [*body.get('roles', []), *body.get('components', [])]]
+    wires = list(body.get('wires', []))
     sources = {row['key']: row['source'] for row in wires}
     following, fed = {key: [] for key in keys}, set()
     for row in wires:

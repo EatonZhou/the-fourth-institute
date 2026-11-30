@@ -14,14 +14,11 @@ from . import primitive_definitions as lineage_primitive_definitions, primitives
 from .values import _text
 
 
-PACKET_OPERATOR_KINDS = {"filter", "selector", "reducer"}
 PROGRAM_COMPONENT_KINDS = {
     "event_source",
     "effect",
     "seed",
-    "loop",
     "blackboard",
-    *PACKET_OPERATOR_KINDS,
 }
 # ``attach`` joins a Resident to a blackboard (decision_ed2c1ed5c245); it is a passive binding like Watch.
 PROGRAM_WIRE_KINDS = {"route", "target", "watch", "attach"}
@@ -38,40 +35,12 @@ EVENT_SOURCE_AUTHORING_CONFIG_FIELDS = (
 EFFECT_CONFIG_FIELDS = {"script", "endpoints", "failure_recipients", "script_draft", "script_review_required"}
 EFFECT_ENDPOINT_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 MAX_EFFECT_ENDPOINTS = 8
-LOOP_CONFIG_FIELDS = {"max_rounds", "completion"}
-LOOP_COMPLETIONS = {"complete", "rearm"}
-MAX_LOOP_ROUNDS = 1000
-LOOP_INPUT_PORTS = {"invoke", "done"}
-LOOP_OUTPUT_PORTS = {"continue", "stop"}
-PACKET_OPERATOR_COMMON_CONFIG_FIELDS = {
-    "operator_implementation",
-    "resident_executor_id",
-    "prompt",
-}
-PACKET_OPERATOR_CONFIG_FIELDS = {
-    "filter": {
-        *PACKET_OPERATOR_COMMON_CONFIG_FIELDS,
-        "selection",
-    },
-    "selector": {
-        *PACKET_OPERATOR_COMMON_CONFIG_FIELDS,
-        "branches",
-    },
-    "reducer": {
-        *PACKET_OPERATOR_COMMON_CONFIG_FIELDS,
-        "reduce_strategy",
-        "reduce_separator",
-        "output_key",
-    },
-}
 SEED_CONFIG_FIELDS = {
     "seed_type", "summary", "artifact_path", "source_resident_id", "status",
     "promoted_resident_id", "promotion_purpose", "created_by", "created_at", "promoted_at",
     "dismissed_at", "dismissed_by", "dismissal_reason",
     "dismissal_source", "updated_at",
 }
-PACKET_OPERATOR_IMPLEMENTATIONS = {"rules", "resident"}
-RULE_REDUCE_STRATEGIES = {"join", "first", "highest_priority"}
 EFFECT_OUTCOME_EVENT_TYPE = "effect.succeeded"
 EFFECT_FAILURE_EVENT_TYPE = "effect.failed"
 EVENT_SOURCE_OBSERVER_TYPES = set(
@@ -112,7 +81,7 @@ STATE_CONDITION_OPERATORS = {
 }
 
 _COMPONENT_ID_RE = re.compile(
-    r"^(?:event_source|effect|seed|loop|blackboard|filter|selector|reducer)_"
+    r"^(?:event_source|effect|seed|blackboard)_"
     r"[a-z0-9][a-z0-9_-]{2,95}$"
 )
 _WIRE_ID_RE = re.compile(r"^wire_[a-z0-9][a-z0-9_-]{2,95}$")

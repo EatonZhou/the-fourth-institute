@@ -47,68 +47,8 @@ def _program_packet_wires(
     return _plan_packet_wires(_compiled_program(lineage), source_id)
 
 
-def _program_operator_barriers(
-    lineage: dict[str, Any],
-    event_source_id: str,
-    *, route_ids: Iterable[str] = (),
-) -> list[dict[str, Any]]:
-    """Freeze reachable operator inputs for this occurrence's active routes.
-
-    Traverse operator branches, including branches that may emit no packets.
-    Stop at Resident boundaries: their replies start independent occurrences.
-    """
-
-    plan = _compiled_program(lineage)
-    wires_by_id = {
-        str(wire.get("id") or ""): wire
-        for wire in plan.get("wires") or []
-        if isinstance(wire, dict)
-    }
-    operators = plan.get("packet_operators") or {}
-    grouped: dict[str, set[str]] = {}
-    frontier = [wires_by_id[wire_id] for wire_id in route_ids if wire_id in wires_by_id]
-    expanded_operator_ids: set[str] = set()
-    while frontier:
-        wire = frontier.pop(0)
-        operator_id = str(wire.get("target") or "")
-        wire_id = str(wire.get("id") or "")
-        if operator_id not in operators or not wire_id:
-            continue
-        grouped.setdefault(operator_id, set()).add(wire_id)
-        if operator_id in expanded_operator_ids:
-            continue
-        expanded_operator_ids.add(operator_id)
-        operator = operators.get(operator_id) or {}
-        frontier.extend(
-            wires_by_id[wire_id]
-            for wire_id in operator.get("outgoing_packet_wire_ids") or []
-            if wire_id in wires_by_id
-        )
-    return [
-        {
-            "event_source_id": event_source_id,
-            "operator_id": operator_id,
-            "expected_packet_wire_ids": sorted(packet_wire_ids),
-        }
-        for operator_id, packet_wire_ids in sorted(grouped.items())
-    ]
 
 
-def _program_runtime_resident_ids(
-    lineage: dict[str, Any],
-) -> set[str]:
-    """Residents whose turns are owned by a Packet Operator they execute."""
-
-    plan = _compiled_program(lineage)
-    return {
-        str(operator.get("resident_executor_id") or "")
-        for operator in (plan.get("packet_operators") or {}).values()
-        if (
-            isinstance(operator, dict)
-            and operator.get("incoming_packet_wire_ids")
-            and operator.get("resident_executor_id")
-        )
-    }
 
 
 def _program_effect_resident_ids(effect: dict[str, Any]) -> list[str]:
@@ -123,17 +63,3 @@ def _program_effect_resident_ids(effect: dict[str, Any]) -> list[str]:
     return result
 
 
-def _program_effect_resident_ids_for_operator(
-    plan: dict[str, Any],
-    operator_id: str,
-) -> list[str]:
-    """Resident endpoints of the Effects one operator feeds directly."""
-
-    operator = (plan.get("packet_operators") or {}).get(operator_id) or {}
-    targets: list[str] = []
-    for effect_id in operator.get("effect_ids") or []:
-        effect = (plan.get("effects") or {}).get(effect_id) or {}
-        for resident_id in _program_effect_resident_ids(effect):
-            if resident_id not in targets:
-                targets.append(resident_id)
-    return targets

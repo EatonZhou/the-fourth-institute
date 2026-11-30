@@ -1,4 +1,4 @@
-"""Program Operator and Resident execution policy. Aggregate writes remain in the supplied authority ports."""
+"""Program and Resident execution policy. Aggregate writes remain in the supplied authority ports."""
 from __future__ import annotations
 
 import json
@@ -13,14 +13,13 @@ if TYPE_CHECKING:
     from .program_event_dispatch import ProgramEventAuthority
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from . import event_delivery as lineage_event_delivery, instruction_context as lineage_instruction_context, operator_runtime as lineage_operator_runtime, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_identity as lineage_program_identity, program_operator_execution as lineage_program_operator_execution, program_packet_routing as lineage_program_packet_routing, program_resident_inputs as lineage_program_resident_inputs, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue; from ..resident import message_contract as resident_message_contract; from ..graph import paths as trigger_paths, delivery_budget as wire_delivery_budget
+from . import event_delivery as lineage_event_delivery, instruction_context as lineage_instruction_context, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_identity as lineage_program_identity, program_packet_routing as lineage_program_packet_routing, program_resident_inputs as lineage_program_resident_inputs, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue; from ..resident import message_contract as resident_message_contract; from ..graph import paths as trigger_paths, delivery_budget as wire_delivery_budget
 from management_common.limit_contract import normalize_optional_limit
 from .event_claims import defer_program_event_route as _defer_program_event_route
-from .event_claims import prepare_operator_inboxes
 from .program_contracts import _program_event_source_contract_fingerprint
 from .program_packet_routing import compiled_invocation as _program_compiled_invocation
 from .program_packet_routing import resolved_invoke_arguments as _program_resolved_invoke_arguments
-from .program_queries import _compiled_program, _program_operator_barriers, _program_packet_wires
+from .program_queries import _compiled_program, _program_packet_wires
 from .values import _bool, _clone_json
 
 
@@ -67,6 +66,7 @@ def _make_program_effect_invocation(
     prompt: object = "",
     from_resident_id: str = "",
     packet: dict[str, Any] | None = None,
+    packets: list[dict[str, Any]] | None = None,
     include_envelope: bool = True,
 ) -> lineage_primitives.EffectInvocation:
     """Adapt one Route packet to the Effect runtime input."""
@@ -91,6 +91,8 @@ def _make_program_effect_invocation(
         dynamic_arguments['message_metadata'] = event.payload['data']['message_metadata']
     if isinstance(packet, dict) and (packet.get("message") or {}).get("content_parts"):
         dynamic_arguments["content_parts"] = packet["message"]["content_parts"]
+    if packets is not None:
+        dynamic_arguments["packets"] = packets
     envelope = (
         packet
         if isinstance(packet, dict)
@@ -124,20 +126,9 @@ def program_event_route_can_consume(
     """Return whether the wire target can accept a new Event right now."""
 
     target_kind = str(route.get("target_kind") or "")
-    if target_kind in {"effect", "loop"}:
+    if target_kind == "effect":
         return True, ""
     target_id = str(route.get("target_id") or "")
-    if target_kind in lineage_program_vocabulary.PACKET_OPERATOR_KINDS:
-        try:
-            runtime = lineage_operator_runtime.read_operator_runtime(
-                lineage_id,
-                target_id,
-            )
-        except (OSError, ValueError):
-            return False, "packet_operator_runtime_unavailable"
-        if any(not item.get("recovery_blocked") for item in (runtime.get("pending_deliveries") or {}).values()):
-            return False, "packet_operator_working"
-        return True, ""
     target = next(
         (
             node
@@ -156,553 +147,53 @@ def program_event_route_can_consume(
     return True, ""
 
 
-def try_dispatch_operator(
-    lineage_id: str, actor: str, operator_id: str, event: lineage_primitives.LineageEvent,
-    *, ports: ProgramExecutionPorts,
-) -> dict[str, Any]:
-    step = trigger_paths.operator_started(lineage_id, operator_id, event.to_dict())
-    forwarded = lineage_primitives.normalize_event({
-        **event.to_dict(), "payload": {**event.payload, "trigger_step_id": step},
-    })
-    try:
-        result = _dispatch_ready_operator(lineage_id, actor, operator_id, forwarded, ports=ports)
-    except Exception as exc:
-        trigger_paths.operator_settled(step, status="failed", result={"error": str(exc)})
-        raise
-    state = str(result.get("status") or "")
-    # Dispatching a Resident decision has only admitted asynchronous work.
-    # Keep the logical step open even after its linked Execution has finished,
-    # until the observer parses that decision and admits its downstream work.
-    status = "waiting" if state == "waiting" or result.get("message_id") else "failed" if state == "failed" else "cancelled" if state == "cancelled" else "completed"
-    trigger_paths.operator_settled(step, status=status)
-    return result
 
 
-def _ready_inbox(
-    lineage_id: str,
-    operator_id: str,
-    event: lineage_primitives.LineageEvent,
-) -> tuple[dict[str, Any] | None, dict[str, Any], set[str]]:
-    """Claim the operator's inbox for the Event once every expected wire has delivered.
 
-    Returns (result, claimed inbox, expected wire IDs); ``result`` is set when
-    there is nothing to run: the Event was cancelled, still waits, or another
-    dispatcher claimed it.
-    """
 
-    runtime = lineage_operator_runtime.read_operator_runtime(
-        lineage_id,
-        operator_id,
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def _resident_output_packets(reply, packet_wires, *, message_id, trigger_path_id):
+    """Resolve the declared output selection contract before opening routes."""
+    structured = lineage_primitives.parse_reply_packets(reply)
+    requires_named_outputs = any(
+        str(wire.get("source_port") or "").startswith("output:")
+        for wire in packet_wires
     )
-    inbox = (
-        (runtime.get("inbox") or {}).get(event.id)
-        if isinstance(runtime.get("inbox"), dict)
-        else None
-    )
-    if not isinstance(inbox, dict):
-        return {"status": "cancelled", "event_id": event.id}, {}, set()
-    expected_ids = {
-        str(item) for item in inbox.get("expected_wire_ids") or []
-    }
-    inputs = (
-        inbox.get("inputs")
-        if isinstance(inbox.get("inputs"), dict)
-        else {}
-    )
-    if not expected_ids or not expected_ids.issubset(set(inputs)):
-        return {
-            "status": "waiting",
-            "event_id": event.id,
-            "received": len(set(inputs) & expected_ids),
-            "expected": len(expected_ids),
-        }, {}, expected_ids
-    claimed = lineage_operator_runtime.pop_inbox(
-        lineage_id,
-        operator_id,
-        event.id,
-    )
-    if not claimed:
-        return {"status": "claimed", "event_id": event.id}, {}, expected_ids
-    return None, claimed, expected_ids
-
-
-@dataclass(frozen=True)
-class _OperatorScope:
-    """One Packet Operator as the Lineage defines it when its inbox is claimed."""
-
-    nodes: dict[str, dict[str, Any]]
-    plan: dict[str, Any]
-    operator: dict[str, Any]
-    lineage_snapshot: dict[str, Any]
-    kind: str
-    config: dict[str, Any]
-    snapshot: dict[str, Any]
-
-
-def _operator_scope(
-    lineage_id: str,
-    actor: str,
-    operator_id: str,
-    *,
-    ports: ProgramExecutionPorts,
-) -> _OperatorScope:
-    with ports.state.lineage_scope(lineage_id):
-        lineage = ports.state.read_lineage(lineage_id, actor=actor)
-        ports.state.ensure_manager(lineage, actor)
-        nodes = {
-            str(node.get("id") or ""): node
-            for node in lineage.get("nodes") or []
-            if isinstance(node, dict)
-        }
-        plan = _compiled_program(lineage)
-        operator = (plan.get("packet_operators") or {}).get(operator_id) or {}
-        if not operator:
-            raise ValueError("Packet Operator component 已不存在")
-        lineage_snapshot = _clone_json(lineage)
-        operator_kind = str(operator.get("kind") or "")
-        operator_config = _clone_json(operator.get("config") or {})
-        operator_snapshot = {
-            "id": operator_id,
-            "title": str(operator.get("title") or operator_id),
-            "config": {**operator_config, "mode": operator_kind},
-        }
-    return _OperatorScope(nodes, plan, operator, lineage_snapshot, operator_kind, operator_config, operator_snapshot)
-
-
-def _ask_resident_executor(
-    lineage_id: str,
-    actor: str,
-    operator_id: str,
-    event: lineage_primitives.LineageEvent,
-    scope: _OperatorScope,
-    claimed: dict[str, Any],
-    expected_ids: set[str],
-    operator_inputs: lineage_program_operator_execution.OperatorInputs,
-    *,
-    ports: ProgramExecutionPorts,
-) -> str:
-    """Send the operator's prompt to its executor Resident and remember the turn; the turn's message ID."""
-
-    prompt = lineage_program_operator_execution.resident_prompt(
-        lineage_id, operator_id, scope.kind, scope.snapshot,
-        event, operator_inputs, scope.nodes, scope.plan,
-    )
-    executor_resident_id = str(
-        scope.operator.get("resident_executor_id") or ""
-    )
-    executor_snapshot = scope.nodes.get(executor_resident_id)
-    if not executor_snapshot:
-        raise ValueError("Resident 式 Packet Operator 的执行器已不存在")
-    delivery_message_id = lineage_program_identity.delivery_message_id(
-        lineage_id,
-        event.id,
-        f"operator:{operator_id}:{','.join(sorted(expected_ids))}",
-        executor_resident_id,
-    )
-    response = ports.resident.send_node_message(
-        executor_snapshot,
-        prompt,
-        actor,
-        message_id=delivery_message_id,
-        instruction_context=lineage_instruction_context.resident_context(
-            lineage_id, event, actor, executor_resident_id,
-        ),
-    )
-    expected_execution_id = resident_message_contract.delivered_message_id(response)
-    if not expected_execution_id:
-        raise RuntimeError(
-            "Packet Operator 消息已发送，但无法确认对应的 Resident job"
-        )
-    lineage_operator_runtime.update_pending_delivery(
-        lineage_id,
-        operator_id,
-        lineage_program_operator_execution.pending_delivery(
-            operator_id,
-            scope.kind,
-            executor_resident_id,
-            expected_execution_id,
-            event,
-            claimed,
-            operator_inputs,
-            list(scope.operator.get("outgoing_packet_wire_ids") or []),
-        ),
-    )
-    ports.resident.register_program_agent_invocation(
-        lineage_id,
-        executor_resident_id,
-        expected_execution_id,
-        event,
-        operator_id,
-        actor,
-    )
-    return expected_execution_id
-
-
-def _dispatch_ready_operator(
-    lineage_id: str,
-    actor: str,
-    operator_id: str,
-    event: lineage_primitives.LineageEvent,
-    *,
-    ports: ProgramExecutionPorts,
-) -> dict[str, Any]:
-    not_ready, claimed, expected_ids = _ready_inbox(lineage_id, operator_id, event)
-    if not_ready is not None:
-        return not_ready
-    scope = _operator_scope(lineage_id, actor, operator_id, ports=ports)
-    operator_inputs = lineage_program_operator_execution.inputs_from_claim(
-        claimed, scope.nodes
-    )
-    implementation = str(
-        scope.config.get("operator_implementation") or "rules"
-    )
-    try:
-        if implementation == "rules" or not operator_inputs.packets:
-            output = lineage_program_operator_execution.evaluate_rules(
-                scope.kind, scope.config, operator_inputs.packets
-            )
-            routed = dispatch_program_packets(
-                scope.lineage_snapshot,
-                scope.plan,
-                operator_id,
-                event,
-                output.packets,
-                actor,
-                packet_wires=_program_packet_wires(
-                    scope.lineage_snapshot,
-                    operator_id,
-                ),
-                packets_by_source_port=output.by_source_port,
-                ports=ports,
-            )
-            return {
-                "status": lineage_program_operator_execution.completed_status(scope.kind),
-                "event_id": event.id,
-                "packet_wire_ids": sorted(expected_ids),
-                **routed,
-            }
-        expected_execution_id = _ask_resident_executor(
-            lineage_id, actor, operator_id, event, scope, claimed, expected_ids, operator_inputs, ports=ports,
-        )
-    except Exception as exc:  # noqa: BLE001 - persist failure at the operator boundary
-        LOGGER.exception("Packet Operator %s of %s failed on Event %s; the Event is cancelled for it",
-                         operator_id, lineage_id, event.id)
-        # The inbox was claimed as one immutable wait-all barrier; a turn
-        # Portal cannot correlate cancels the whole Event for this operator.
-        lineage_operator_runtime.cancel_event(
-            lineage_id,
-            operator_id,
-            event.id,
-        )
-        return {
-            "status": "failed",
-            "event_id": event.id,
-            "packet_wire_ids": sorted(expected_ids),
-            "error": str(exc),
-        }
-    return {
-        "status": lineage_program_operator_execution.working_status(scope.kind),
-        "event_id": event.id,
-        "message_id": expected_execution_id,
-        "packet_wire_ids": sorted(expected_ids),
-    }
-
-
-@dataclass(frozen=True)
-class _ExecutorTurn:
-    """The operator a Resident turn ran for, as the Lineage defines it now."""
-
-    operator_id: str
-    operator: dict[str, Any]
-    lineage_snapshot: dict[str, Any]
-    executor_snapshot: dict[str, Any]
-    plan: dict[str, Any]
-
-
-def _executor_turn(
-    lineage_id: str,
-    executor_resident_id: str,
-    message_id: str,
-    actor: str,
-    *,
-    ports: ProgramExecutionPorts,
-) -> _ExecutorTurn | None:
-    """The Packet Operator the Resident executes; None when it executes none or either is gone."""
-
-    with ports.state.lineage_scope(lineage_id):
-        lineage = ports.state.read_lineage(lineage_id, actor=actor)
-        nodes = {
-            str(node.get("id") or ""): node
-            for node in lineage.get("nodes") or []
-            if isinstance(node, dict)
-        }
-        plan = _compiled_program(lineage)
-        candidates = (plan.get("operator_executors") or {}).get(executor_resident_id) or []
-        matching = [
-            operator_id for operator_id in candidates
-            if message_id in (lineage_operator_runtime.read_operator_runtime(
-                lineage_id, operator_id,
-            ).get("pending_deliveries") or {})
-        ]
-        if len(matching) > 1:
-            raise ValueError("Resident turn belongs to more than one Packet Operator")
-        operator_id = matching[0] if matching else ""
-        current_operator = (
-            (plan.get("packet_operators") or {}).get(operator_id) or {}
-        )
-        executor_node = nodes.get(executor_resident_id)
-        if not operator_id or not current_operator or not executor_node:
-            return None
-        return _ExecutorTurn(operator_id, current_operator, _clone_json(lineage), dict(executor_node), plan)
-
-
-def _claim_operator_delivery(
-    lineage_id: str,
-    turn: _ExecutorTurn,
-    executor_resident_id: str,
-    expected_execution_id: str,
-    *,
-    ports: ProgramExecutionPorts,
-) -> tuple[dict[str, Any], lineage_primitives.LineageEvent, str] | None:
-    """Take the operator's pending delivery the turn answers: (delivery, its Event, the principal it resumes as)."""
-
-    runtime = lineage_operator_runtime.read_operator_runtime(
-        lineage_id,
-        turn.operator_id,
-    )
-    pending = (
-        runtime.get("pending_deliveries", {}).get(expected_execution_id)
-        if isinstance(runtime.get("pending_deliveries"), dict)
-        else None
-    )
-    if (
-        not isinstance(pending, dict)
-        or not pending.get("program")
-        or str(pending.get("executor_resident_id") or "")
-        != executor_resident_id
-    ):
-        return None
-    event = lineage_primitives.normalize_event(pending.get("event"))
-    actor = ports.state.resume_program_execution_principal(lineage_id, event, executor_resident_id)
-    pending = lineage_operator_runtime.pop_pending_delivery(
-        lineage_id,
-        turn.operator_id,
-        expected_execution_id,
-        expected=pending,
-    )
-    if not pending:
-        return None
-    return pending, event, actor
-
-
-def _settle_operator_turn(
-    lineage_id: str,
-    executor_resident_id: str,
-    expected_execution_id: str,
-    status: str,
-    output: dict[str, Any] | None = None,
-    *,
-    event: lineage_primitives.LineageEvent,
-    ports: ProgramExecutionPorts,
-) -> None:
-    """Settle the turn's handoff (anything but completed, failed or cancelled counts as cancelled)."""
-
-    ledger_status = (
-        status
-        if status in TERMINAL_STATUSES
-        else "cancelled"
-    )
-    trigger_paths.operator_settled(
-        str(event.payload["trigger_step_id"]), status=ledger_status,
-        result={"error": output["error"]} if output and output.get("error") else None,
-    )
-    completed_at = ports.state.now_iso()
-    lineage_program_resident_inputs.settle_resident_handoffs(
-        lineage_id,
-        message_id=expected_execution_id,
-        resident_id=executor_resident_id,
-        status=ledger_status,
-        completed_at=completed_at,
-        output=output,
-    )
-
-
-def _operator_reply(
-    turn: _ExecutorTurn,
-    pending: dict[str, Any],
-    expected_execution_id: str,
-    actor: str,
-    *,
-    ports: ProgramExecutionPorts,
-) -> tuple[dict[str, Any], str, lineage_program_operator_execution.OperatorOutput]:
-    """The turn's evidence and the operator output its reply decides: (evidence, operator kind, output)."""
-
-    evidence = ports.resident.completed_message_evidence(
-        turn.executor_snapshot,
-        expected_execution_id,
-        actor,
-    )
-    reply = str(evidence.get("reply") or "")
-    operator_kind = str(turn.operator.get("kind") or "")
-    operator_config = turn.operator.get("config") or {}
-    output = lineage_program_operator_execution.parse_resident_reply(
-        operator_kind,
-        reply,
-        [
-            dict(packet)
-            for packet in pending.get("input_packets") or []
-            if isinstance(packet, dict)
-        ],
-        operator_config,
-    )
-    return evidence, operator_kind, output
-
-
-def _first_failed_route(routed: dict[str, Any]) -> dict[str, Any] | None:
-    return next(
-        (
-            item
-            for item in [
-                *(routed.get("deliveries") or []),
-                *(routed.get("operators") or []),
-            ]
-            if str(item.get("status") or "") == "failed"
-        ),
-        None,
-    )
-
-
-@dataclass(frozen=True)
-class OperatorCompletionClaim:
-    """One accepted completion; its JSON snapshot cannot be mutated by callers."""
-
-    lineage_id: str
-    executor_resident_id: str
-    message_id: str
-    actor: str
-    snapshot_json: str
-
-
-def prepare_operator_completion(
-    lineage_id: str,
-    executor_resident_id: str,
-    expected_execution_id: str,
-    actor: str,
-    *,
-    ports: ProgramExecutionPorts,
-) -> OperatorCompletionClaim | None:
-    """Re-read definition and atomically take the pending completion under short authority."""
-    with ports.state.lineage_scope(lineage_id), ports.state.lineage_execution_authority(lineage_id):
-        turn = _executor_turn(lineage_id, executor_resident_id, expected_execution_id, actor, ports=ports)
-        if turn is None:
-            return None
-        claimed = _claim_operator_delivery(lineage_id, turn, executor_resident_id, expected_execution_id, ports=ports)
-        if claimed is None:
-            return None
-        pending, event, resumed_actor = claimed
-        snapshot = {"turn": {"operator_id": turn.operator_id, "operator": turn.operator,
-                             "lineage_snapshot": turn.lineage_snapshot,
-                             "executor_snapshot": turn.executor_snapshot, "plan": turn.plan},
-                    "pending": pending, "event": event.to_dict()}
-        return OperatorCompletionClaim(lineage_id, executor_resident_id, expected_execution_id,
-                                       resumed_actor, json.dumps(snapshot, ensure_ascii=False))
-
-
-def complete_operator_invocation(
-    lineage_id: str,
-    executor_resident_id: str,
-    expected_execution_id: str,
-    actor: str,
-    *,
-    terminal_status: str = "completed",
-    ports: ProgramExecutionPorts,
-) -> dict[str, Any] | None:
-    claim = prepare_operator_completion(lineage_id, executor_resident_id, expected_execution_id, actor, ports=ports)
-    return finish_operator_completion(claim, terminal_status=terminal_status, ports=ports) if claim else None
-
-
-def finish_operator_completion(
-    claim: OperatorCompletionClaim,
-    *,
-    terminal_status: str = "completed",
-    ports: ProgramExecutionPorts,
-) -> dict[str, Any]:
-    """Read reply, route output and notify after the caller releases its authority."""
-    lineage_id, executor_resident_id = claim.lineage_id, claim.executor_resident_id
-    expected_execution_id, actor = claim.message_id, claim.actor
-    snapshot = json.loads(claim.snapshot_json)
-    turn = _ExecutorTurn(**snapshot["turn"])
-    pending = snapshot["pending"]
-    event = lineage_primitives.normalize_event(snapshot["event"])
-    trigger_path_id = lineage_program_identity.event_path_id(lineage_id, event)
-    if terminal_status != "completed":
-        _settle_operator_turn(lineage_id, executor_resident_id, expected_execution_id, terminal_status, event=event, ports=ports)
-        return {"status": "failed", "event_id": event.id, "trigger_path_id": trigger_path_id}
-
-    if lineage_program_operator_execution.has_changed_output_topology(
-        pending, turn.operator
-    ):
-        _settle_operator_turn(lineage_id, executor_resident_id, expected_execution_id, "discarded", event=event, ports=ports)
-        return {
-            "status": "discarded",
-            "event_id": event.id,
-            "reason": "program_topology_changed",
-        }
-    routed: dict[str, Any] = {"deliveries": [], "operators": []}
-    try:
-        evidence, operator_kind, output = _operator_reply(
-            turn, pending, expected_execution_id, actor, ports=ports,
-        )
-        # The Resident answers this logical operator's pending decision.
-        # Keep its original occurrence and the barriers frozen for that batch;
-        # only ordinary Resident outputs start an independent occurrence.
-        from management_common.principal.principal_core import OperationIdentity
-        identity = OperationIdentity.from_dict(event.identity)
-        event = lineage_primitives.normalize_event({
-            **event.to_dict(),
-            "identity": OperationIdentity.for_actor(actor, initiated_by=identity.initiated_by).to_dict(),
-        })
-        # This is the continuation's authority, not a rewrite of the observed
-        # facts carried in output.packets[].events.
-        routed = dispatch_program_packets(
-            turn.lineage_snapshot,
-            turn.plan,
-            turn.operator_id,
-            event,
-            output.packets,
-            actor,
-            packet_wires=_program_packet_wires(
-                turn.lineage_snapshot,
-                turn.operator_id,
-            ),
-            packets_by_source_port=output.by_source_port,
-            ports=ports,
-        )
-        failed = _first_failed_route(routed)
-        if failed:
-            raise RuntimeError(
-                str(failed.get("error") or "Packet Operator route failed")
-            )
-        _settle_operator_turn(lineage_id, executor_resident_id, expected_execution_id, "completed", evidence,
-                              event=event, ports=ports)
-        return {
-            "status": lineage_program_operator_execution.completed_status(operator_kind),
-            "event_id": event.id,
-            "trigger_path_id": trigger_path_id,
-            **routed,
-        }
-    except Exception as exc:  # noqa: BLE001 - record the terminal failure for recovery
-        LOGGER.exception("Packet Operator %s of %s could not take turn %s of %s",
-                         turn.operator_id, lineage_id, expected_execution_id, executor_resident_id)
-        _settle_operator_turn(lineage_id, executor_resident_id, expected_execution_id, "failed",
-                              {"error": str(exc)}, event=event, ports=ports)
-        return {
-            "status": "failed",
-            "event_id": event.id,
-            "trigger_path_id": trigger_path_id,
-            "error": str(exc),
-            **routed,
-        }
+    if requires_named_outputs and structured is None:
+        return [], "此 Resident 的路由选择了命名输出端口；回复必须包含有效的 <packet>{...}</packet> Packet。"
+    if structured:
+        return list(structured), ""
+    return [lineage_primitives.make_packet(
+        "default", reply,
+        data={"message_id": message_id, "trigger_path_id": trigger_path_id},
+    )], ""
 
 
 def complete_agent_invocations(
@@ -773,24 +264,32 @@ def finish_agent_completion(
     if reply and packet_wires:
         event = trigger_paths.begin_resident_output(lineage_id, source_node_id, message_id, at=completed_at, actor=actor)
         output_path_id = event.payload["trigger_path_id"]
-        structured = lineage_primitives.parse_reply_packets(reply)
-        packet_results.append(
-            dispatch_program_packets(
-                lineage_snapshot,
-                plan,
-                source_node_id,
-                event,
-                ([item for item in structured] if structured else [
-                    lineage_primitives.make_packet("default", reply,
-                        data={"message_id": message_id, "trigger_path_id": output_path_id})
-                ]),
-                actor,
-                packet_wires=packet_wires,
-                prepare_barriers=True,
-                ports=ports,
-            )
+        output_packets, output_error = _resident_output_packets(
+            reply, packet_wires, message_id=message_id, trigger_path_id=output_path_id,
         )
-        trigger_paths.event_settled(output_path_id, source_node_id, event.id)
+        if output_error:
+            trigger_paths.event_settled(
+                output_path_id, source_node_id, event.id, error=output_error,
+            )
+            packet_results.append({
+                "status": "failed", "error": output_error,
+                "trigger_path_id": output_path_id, "event_id": event.id,
+            })
+        else:
+            packet_results.append(
+                dispatch_program_packets(
+                    lineage_snapshot,
+                    plan,
+                    source_node_id,
+                    event,
+                    output_packets,
+                    actor,
+                    packet_wires=packet_wires,
+                    prepare_barriers=True,
+                    ports=ports,
+                )
+            )
+            trigger_paths.event_settled(output_path_id, source_node_id, event.id)
     for invocation in invocations:
         trigger_path_id = str(invocation.get("trigger_path_id") or "")
         run_invocations = lineage_program_resident_inputs.path_resident_inputs(
@@ -859,46 +358,8 @@ class _PacketDispatch:
     def lineage_id(self) -> str:
         return str(self.lineage.get("lineage_id") or "")
 
-    def to_operator(self, batch: lineage_program_packet_routing.PacketWireBatch) -> dict[str, Any]:
-        inbox = lineage_operator_runtime.update_inbox(
-            self.lineage_id,
-            batch.target_id,
-            event=self.event,
-            source_wire_id=batch.wire_id,
-            source_node_id=self.source_node_id,
-            packets=batch.packets,
-            state=self.state,
-            include_envelope=_bool(batch.config.get("include_envelope"), False),
-        )
-        if inbox is None:
-            return {"status": "cancelled", "event_id": self.event.id, "operator_id": batch.target_id}
-        return try_dispatch_operator(self.lineage_id, self.actor, batch.target_id, self.event, ports=self.ports)
 
-    def to_loop(self, batch: lineage_program_packet_routing.PacketWireBatch, packet: dict[str, Any]) -> dict[str, Any]:
-        from . import loop_runtime as lineage_loop_runtime
 
-        return lineage_loop_runtime.receive(
-            self.lineage_id,
-            self.plan,
-            batch.target_id,
-            str(batch.target_port or "invoke"),
-            self.event,
-            self.actor,
-            dispatch_packets=self.loop_output,
-            packet=packet,
-        )
-
-    def loop_output(self, loop_id: str, output: str, activation: lineage_primitives.LineageEvent, value: Any) -> dict[str, Any]:
-        """Route one round's value out of a loop's continue or stop port."""
-
-        return dispatch_program_packets(
-            self.lineage, self.plan, loop_id, activation, [value], self.actor,
-            packet_wires=[wire for wire in self.plan["wires"]
-                          if wire["kind"] == "route" and wire["source"] == loop_id
-                          and wire.get("source_port") == output],
-            prepare_barriers=True,
-            ports=self.ports,
-        )
 
     def invocation_input(self, wire_id: str, packet: dict[str, Any]) -> tuple[dict[str, Any], str]:
         """The arguments and prompt one Packet invokes its target with."""
@@ -914,7 +375,7 @@ class _PacketDispatch:
 
     def to_effect(
         self, batch: lineage_program_packet_routing.PacketWireBatch, packet: dict[str, Any],
-        arguments: dict[str, Any], prompt: str,
+        arguments: dict[str, Any], prompt: str, *, packets: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         from . import program_effect_execution as lineage_program_effect_execution
 
@@ -926,6 +387,7 @@ class _PacketDispatch:
             prompt=prompt,
             argument_overrides=arguments,
             packet=packet,
+            packets=packets,
             from_resident_id=self.source_node_id if self.source_node_id.startswith("resident_") else "",
             include_envelope=_bool(batch.config.get("include_envelope"), True),
             argument_mapping=_program_compiled_invocation(self.plan, batch.wire_id)["arguments"],
@@ -937,11 +399,27 @@ class _PacketDispatch:
 
     def to_resident(
         self, batch: lineage_program_packet_routing.PacketWireBatch, packet: dict[str, Any], prompt: str,
+        *, packets: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Deliver now when the Resident can take it; otherwise drop at the message limit or defer."""
 
         if not batch.target_node:
             raise ValueError("Packet Invoke 的下游已不存在")
+        if packets is not None and not batch.config.get("packet_group"):
+            packet = lineage_primitives.normalize_packet({
+                "key": "merged",
+                "message": {
+                    "text": "\n\n".join(
+                        lineage_primitives.packet_prompt(item) for item in packets
+                    ),
+                    "data": {"packets": packets},
+                },
+                "events": list(dict.fromkeys(
+                    event for item in packets for event in item.get("events") or []
+                )),
+                "priority": max((int(item.get("priority") or 0) for item in packets), default=0),
+                "parent_packet_ids": [str(item.get("id") or "") for item in packets if item.get("id")],
+            }).to_dict()
         packet_invocation = {
             "source_kind": "packet",
             "source_id": self.source_node_id,
@@ -963,7 +441,7 @@ class _PacketDispatch:
         policy = batch.config.get("unavailable_policy") or lineage_program_vocabulary.DEFAULT_EVENT_UNAVAILABLE_POLICY
         # Loop output and ordinary Resident replies open independent Packet
         # paths. Event Sources have already claimed their own wire, and
-        # Packet Operators settle output through their enclosing activation.
+        # Port barriers settle output through their enclosing activation.
         fifo = (
             self.source_node_id.startswith(("loop_", "resident_"))
             and policy == "queue"
@@ -1012,6 +490,21 @@ class _PacketDispatch:
             return self.to_effect(batch, packet, arguments, prompt)
         return self.to_resident(batch, packet, prompt)
 
+    def to_invoke_target_group(self, batch: lineage_program_packet_routing.PacketWireBatch, packets: list[dict[str, Any]]) -> dict[str, Any]:
+        """Deliver one frozen all-arrived Packet group to its target."""
+        if not packets:
+            return {"status": "completed", "reason": "empty_packet_group", "wire_id": batch.wire_id}
+        packet = (
+            lineage_program_packet_routing.apply_packet_group_settings(packets, batch.config["packet_group"])
+            if isinstance(batch.config.get("packet_group"), dict)
+            else packets[0]
+        )
+        arguments, prompt = self.invocation_input(batch.wire_id, packet)
+        arguments["packets"] = packets
+        if batch.target_kind == "effect":
+            return self.to_effect(batch, packet, arguments, prompt, packets=packets)
+        return self.to_resident(batch, packet, prompt, packets=packets)
+
 
 def dispatch_program_packets(
     lineage: dict[str, Any],
@@ -1029,32 +522,47 @@ def dispatch_program_packets(
     | None = None,
     state: str = "continue",
     invocation_arguments: dict[str, Any] | None = None,
-    prepare_barriers: bool = False,
     ports: ProgramExecutionPorts,
 ) -> dict[str, Any]:
     """Route a Packet collection through the caller's compiled scope."""
     packet_wires = list(packet_wires)
+    # An Event Source may dispatch claimed Routes one at a time. If one of
+    # those Routes opens an all-arrived input, include the remaining frozen
+    # members from the same source before routing any Packet.
+    all_arrived_groups = {
+        str((wire.get("config") or {}).get("all_arrived_group") or "")
+        for wire in packet_wires
+        if (wire.get("config") or {}).get("all_arrived")
+    }
+    all_arrived_inputs = {
+        (str(wire.get("target") or ""), str(wire.get("target_port") or "invoke"))
+        for wire in packet_wires
+        if (wire.get("config") or {}).get("all_arrived")
+        and not (wire.get("config") or {}).get("all_arrived_group")
+    }
+    existing_wire_ids = {str(wire.get("id") or "") for wire in packet_wires}
+    for candidate in plan.get("wires") or []:
+        if (not isinstance(candidate, dict) or candidate.get("kind") != "route"
+                or candidate.get("source") != source_node_id
+                or str(candidate.get("id") or "") in existing_wire_ids):
+            continue
+        config = candidate.get("config") or {}
+        candidate_group = str(config.get("all_arrived_group") or "")
+        candidate_input = (str(candidate.get("target") or ""), str(candidate.get("target_port") or "invoke"))
+        if config.get("all_arrived") and (
+            candidate_group in all_arrived_groups and candidate_group
+            or candidate_input in all_arrived_inputs and not candidate_group
+        ):
+            packet_wires.append(candidate)
+            existing_wire_ids.add(str(candidate.get("id") or ""))
     dispatch = _PacketDispatch(lineage, plan, source_node_id, event, actor, state, invocation_arguments, ports)
-    if prepare_barriers:
-        # Resident Output and Loop rounds start occurrences independently of
-        # Event-source dispatch. Freeze the entire operator graph before the
-        # first branch can run; nested operators reuse the same barriers.
-        prepare_operator_inboxes(
-            dispatch.lineage_id,
-            event,
-            _program_operator_barriers(
-                lineage, source_node_id,
-                route_ids=[str(wire["id"]) for wire in packet_wires],
-            ),
-        )
     deliveries: list[dict[str, Any]] = []
-    operator_results: list[dict[str, Any]] = []
     routed_packet_count = (
         sum(len(items) for items in packets_by_source_port.values())
         if packets_by_source_port is not None
         else len(packets)
     )
-    for batch in lineage_program_packet_routing.iter_packet_batches(
+    batches = list(lineage_program_packet_routing.iter_packet_batches(
         lineage,
         plan,
         source_node_id,
@@ -1062,37 +570,226 @@ def dispatch_program_packets(
         packets,
         packet_wires,
         packets_by_source_port,
-    ):
-        route_event = (
-            lineage_program_packet_routing.advance_trigger_traversal(
-                dispatch.event, batch.wire_id, batch.config.get("max_traversals"),
-            )
-            if batch.packets else dispatch.event
+    ))
+    # A loop migration records its cap destination as an ordinary Route. Main
+    # routes must run first so their cap decision gates the fallback Route.
+    batches.sort(key=lambda batch: bool(batch.config.get("limit_fallback_for")))
+    barrier_groups = {}
+    for batch in batches:
+        if not batch.config.get("all_arrived"):
+            continue
+        declared_group = str(batch.config.get("all_arrived_group") or "")
+        target_port = str(batch.target_port or "invoke")
+        group_id = declared_group or f"input:{batch.target_id}:{target_port}"
+        key = (group_id, batch.target_id, target_port)
+        barrier_groups[key] = {
+            "group_id": group_id,
+            "target_id": batch.target_id,
+            "target_port": target_port,
+            "expected_wire_ids": [
+                str(wire.get("id") or "")
+                for wire in plan.get("wires") or []
+                if isinstance(wire, dict)
+                and wire.get("kind") == "route"
+                and str(wire.get("target") or "") == batch.target_id
+                and str(wire.get("target_port") or "invoke") == str(batch.target_port or "invoke")
+                and bool((wire.get("config") or {}).get("all_arrived"))
+                and str((wire.get("config") or {}).get("all_arrived_group") or "") == declared_group
+            ],
+        }
+    if barrier_groups:
+        trigger_paths.freeze_port_barriers(
+            dispatch.lineage_id, dispatch.event, list(barrier_groups.values()),
         )
-        if route_event is None:
+    all_arrived_members: dict[tuple[str, str, str], list[int]] = {}
+    for index, batch in enumerate(batches):
+        if not batch.config.get("all_arrived"):
+            continue
+        group = str(batch.config.get("all_arrived_group") or "")
+        all_arrived_members.setdefault(
+            (group, batch.target_id, str(batch.target_port or "invoke")), []
+        ).append(index)
+    joined_packets: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    joined_batches: dict[tuple[str, str, str], lineage_program_packet_routing.PacketWireBatch] = {}
+    joined_wire_ids: dict[tuple[str, str, str], list[str]] = {}
+    capped_groups: set[str] = set()
+    advanced_groups: set[str] = set()
+
+    def persist_join(batch, packet_items, *, active_dispatch=None):
+        active = active_dispatch or dispatch
+        if not active.event.payload.get("trigger_path_id"):
+            return None
+        group = str(batch.config.get("all_arrived_group") or "")
+        expected = [
+            str(wire.get("id") or "") for wire in plan.get("wires") or []
+            if isinstance(wire, dict)
+            and wire.get("kind") == "route"
+            and str(wire.get("target") or "") == batch.target_id
+            and str(wire.get("target_port") or "invoke") == str(batch.target_port or "invoke")
+            and bool((wire.get("config") or {}).get("all_arrived"))
+            and str((wire.get("config") or {}).get("all_arrived_group") or "") == group
+        ]
+        result = trigger_paths.record_port_barrier(
+            active.lineage_id, active.event,
+            group_id=group or f"input:{batch.target_id}:{batch.target_port or 'invoke'}",
+            target_id=batch.target_id, target_port=str(batch.target_port or "invoke"),
+            expected_wire_ids=expected, wire_id=batch.wire_id, packets=packet_items,
+        )
+        if result["status"] == "waiting":
             deliveries.append({
+                "wire_ids": result["wire_ids"], "status": "waiting_for_packets",
+                "target_id": batch.target_id, "target_port": batch.target_port or "invoke",
+            })
+        elif result["status"] == "already_completed":
+            deliveries.append({
+                "wire_ids": result["wire_ids"], "status": "completed",
+                "reason": "packet_group_already_joined", "target_id": batch.target_id,
+            })
+        elif result["all_empty"]:
+            deliveries.append({
+                "wire_ids": result["wire_ids"], "packet_ids": [],
+                "status": "completed", "reason": "empty_packet_group",
+                "target_id": batch.target_id,
+            })
+        else:
+            joined = active.to_invoke_target_group(batch, result["packets"])
+            deliveries.append({
+                "wire_ids": result["wire_ids"],
+                "packet_ids": [str(packet.get("id") or "") for packet in result["packets"]],
+                **joined,
+            })
+            if str(joined.get("status") or "") in {"failed", "cancelled", "unavailable", "dropped"}:
+                settle_empty_resident_outputs(
+                    batch.target_id, active.event, settled_empty_input=True,
+                )
+        return result
+
+    def settle_empty_resident_outputs(
+        resident_id, event, seen=None, *, settled_empty_input=False,
+    ):
+        """Propagate empty input only after its full incoming group is settled."""
+        if not str(resident_id).startswith("resident_") or not event.payload.get("trigger_path_id"):
+            return
+        visited = set(seen or ())
+        if resident_id in visited:
+            return
+        visited.add(resident_id)
+        all_wires = [wire for wire in plan.get("wires") or []
+                     if isinstance(wire, dict) and wire.get("kind") == "route"]
+        incoming = [wire for wire in all_wires if str(wire.get("target") or "") == resident_id]
+        if len(incoming) != 1 and not settled_empty_input:
+            return
+        outgoing = [wire for wire in all_wires
+                    if str(wire.get("source") or "") == resident_id
+                    and bool((wire.get("config") or {}).get("all_arrived"))]
+        groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for wire in outgoing:
+            config = wire.get("config") or {}
+            groups.setdefault((str(config.get("all_arrived_group") or ""),
+                               str(wire.get("target") or ""),
+                               str(wire.get("target_port") or "invoke")), []).append(wire)
+        for (group, target, target_port), source_wires in groups.items():
+            for wire in source_wires:
+                batches_for_wire = lineage_program_packet_routing.iter_packet_batches(
+                    lineage, plan, resident_id, event, [], [wire], None,
+                )
+                batch = next(batches_for_wire, None)
+                if batch is None:
+                    continue
+                active = replace(dispatch, event=event, source_node_id=resident_id)
+                joined = persist_join(batch, [], active_dispatch=active)
+                if joined and joined.get("all_empty"):
+                    settle_empty_resident_outputs(
+                        target, event, visited, settled_empty_input=True,
+                    )
+
+    for batch_index, batch in enumerate(batches):
+        join_key = None
+        if batch.config.get("all_arrived") and batch.target_kind in {"effect", "agent"}:
+            join_key = (
+                str(batch.config.get("all_arrived_group") or ""),
+                batch.target_id,
+                str(batch.target_port or "invoke"),
+            )
+            joined_packets.setdefault(join_key, [])
+            joined_batches[join_key] = batch
+            joined_wire_ids.setdefault(join_key, []).append(batch.wire_id)
+        fallback_group = str(batch.config.get("limit_fallback_for") or "")
+        if fallback_group and fallback_group not in capped_groups:
+            continue
+        traversal_group = str(batch.config.get("traversal_group") or "")
+        if fallback_group:
+            route_event = dispatch.event
+        elif not batch.packets:
+            route_event = dispatch.event
+        elif traversal_group and traversal_group in advanced_groups:
+            route_event = dispatch.event
+        else:
+            route_event = lineage_program_packet_routing.advance_trigger_traversal(
+                dispatch.event, batch.wire_id, batch.config.get("max_traversals"),
+                traversal_group=traversal_group,
+            )
+        if route_event is None:
+            if traversal_group:
+                capped_groups.add(traversal_group)
+            dropped = {
                 "wire_id": batch.wire_id,
                 "status": "dropped",
                 "reason": "max_traversals_reached",
                 "target_id": batch.target_id,
-            })
+            }
+            if join_key is None:
+                deliveries.append(dropped)
+            elif (joined_result := persist_join(batch, [])):
+                if joined_result.get("all_empty"):
+                    settle_empty_resident_outputs(
+                        batch.target_id, dispatch.event, settled_empty_input=True,
+                    )
+                deliveries.append(dropped)
+            else:
+                joined_wire_ids[join_key][-1:] = [batch.wire_id]
+                deliveries.append(dropped)
+                if batch_index == all_arrived_members[join_key][-1]:
+                    group_dispatch = replace(dispatch, event=route_event or dispatch.event)
+                    joined = group_dispatch.to_invoke_target_group(joined_batches[join_key], joined_packets[join_key])
+                    deliveries.append({
+                        "wire_ids": joined_wire_ids[join_key],
+                        "packet_ids": [str(packet.get("id") or "") for packet in joined_packets[join_key]],
+                        **joined,
+                    })
             continue
         if route_event is not dispatch.event:
             dispatch = replace(dispatch, event=route_event)
             trigger_paths.persist_trigger_context(dispatch.lineage_id, route_event)
-        if batch.target_kind == "operator":
-            operator_results.append(dispatch.to_operator(batch))
-            continue
-        for packet in batch.packets:
-            delivery = (
-                dispatch.to_loop(batch, packet)
-                if batch.target_kind == "loop"
-                else dispatch.to_invoke_target(batch, packet)
-            )
-            deliveries.append({"wire_id": batch.wire_id, "packet_id": str(packet.get("id") or ""), **delivery})
+        if traversal_group:
+            advanced_groups.add(traversal_group)
+        if join_key is not None:
+            if (joined_result := persist_join(batch, batch.packets)):
+                if joined_result.get("all_empty"):
+                    settle_empty_resident_outputs(
+                        batch.target_id, dispatch.event, settled_empty_input=True,
+                    )
+                continue
+            joined_packets[join_key].extend(batch.packets)
+            if batch_index == all_arrived_members[join_key][-1]:
+                delivery = dispatch.to_invoke_target_group(joined_batches[join_key], joined_packets[join_key])
+                deliveries.append({
+                    "wire_ids": joined_wire_ids[join_key],
+                    "packet_ids": [str(packet.get("id") or "") for packet in joined_packets[join_key]],
+                    **delivery,
+                })
+                if not joined_packets[join_key]:
+                    settle_empty_resident_outputs(batch.target_id, dispatch.event)
+        else:
+            if not batch.packets:
+                settle_empty_resident_outputs(batch.target_id, dispatch.event)
+            for packet in batch.packets:
+                delivery = dispatch.to_invoke_target(batch, packet)
+                deliveries.append({"wire_id": batch.wire_id, "packet_id": str(packet.get("id") or ""), **delivery})
+                if str(delivery.get("status") or "") in {"failed", "cancelled", "unavailable", "dropped"}:
+                    settle_empty_resident_outputs(batch.target_id, dispatch.event)
     return {
         "deliveries": deliveries,
-        "operators": operator_results,
         "packet_count": routed_packet_count,
     }
 

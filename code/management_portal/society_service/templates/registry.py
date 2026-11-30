@@ -30,8 +30,6 @@ class ApplyContext:
     actor: str
     title: str = ""
     resident_settings: dict = field(default_factory=dict)
-    # Found-element key -> the element IDs the applier allows it to bind.
-    match_choices: dict = field(default_factory=dict)
 
 
 class TemplateKind(Protocol):

@@ -4,22 +4,29 @@ connects, and how a Route delivers.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, NamedTuple
 
 from management_common.limit_contract import normalize_optional_limit
 from .. import blackboard_storage; from . import primitives as lineage_primitives
 from .program_arguments import normalize_invoke_profiles
 from .program_fields import _boolean, _client_key, _reject_unknown_fields
-from .program_vocabulary import DEFAULT_EVENT_QUEUE_LIMIT, DEFAULT_EVENT_UNAVAILABLE_POLICY, EVENT_UNAVAILABLE_POLICIES, LOOP_INPUT_PORTS, LOOP_OUTPUT_PORTS, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_QUEUE_LIMIT, MAX_TITLE_CHARS, PACKET_OPERATOR_KINDS, PROGRAM_WIRE_KINDS, _CLIENT_KEY_RE, _HANDOFF_ID_RE, _RESIDENT_ID_RE, _WIRE_ID_RE, authoring_component_config
+from .program_vocabulary import DEFAULT_EVENT_QUEUE_LIMIT, DEFAULT_EVENT_UNAVAILABLE_POLICY, EFFECT_FAILURE_EVENT_TYPE, EFFECT_OUTCOME_EVENT_TYPE, EVENT_UNAVAILABLE_POLICIES, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_QUEUE_LIMIT, MAX_TITLE_CHARS, PROGRAM_WIRE_KINDS, _CLIENT_KEY_RE, _HANDOFF_ID_RE, _RESIDENT_ID_RE, _WIRE_ID_RE, authoring_component_config
 from .values import _integer, _text
 
 
-_INVOKE_TARGET_KINDS = {"effect", "seed", "loop", *PACKET_OPERATOR_KINDS}
+_INVOKE_TARGET_KINDS = {"effect", "seed"}
 _ROUTE_CONFIG_FIELDS = frozenset({
     "invoke_profiles",
     "valve",
     "all_arrived",
+    "all_arrived_group",
+    "packet_group",
     "max_traversals",
+    "traversal_group",
+    "limit_fallback_for",
+    "limit_fallback_max",
+    "migration_trace_ids",
     "include_envelope",
     "unavailable_policy",
     "queue_limit",
@@ -54,34 +61,22 @@ def _route_ports(ends: _WireEnds, source_port: str, target_port: str) -> tuple[s
         source_port = source_port or "output"
         if source_port != "output" and not source_port.startswith("output:"):
             raise ValueError("Resident Route 出口只能是 output 或 output:<Packet key>")
-        if source_port.startswith("output:") and not _CLIENT_KEY_RE.fullmatch(source_port[7:]):
+        if source_port.startswith("output:") and not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", source_port[7:]):
             raise ValueError("Resident Route 的 Packet key 无效")
     elif ends.source_kind == "event_source":
         source_port = source_port or "output"
         if source_port != "output":
-            raise ValueError("Event Source Route 必须来自 output 出口")
-    elif ends.source_kind in {"filter", "reducer"}:
-        source_port = source_port or "output"
-        if source_port != "output":
-            raise ValueError("Route 必须来自 output 出口")
-    elif ends.source_kind == "selector":
-        branch_id = lineage_primitives.selector_branch_id_from_port(source_port)
-        branches = lineage_primitives.normalize_selector_branches(
-            authoring_component_config(ends.source_component).get("branches")
-        )
-        if branch_id not in {branch["id"] for branch in branches}:
-            raise ValueError("Selector Route 必须来自已声明的 branch:<id> 出口")
-    elif ends.source_kind == "loop":
-        source_port = source_port or "continue"
-        if source_port not in LOOP_OUTPUT_PORTS:
-            raise ValueError("循环组件的出口只能是 continue 或 stop")
+            if not source_port.startswith("output:") or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", source_port[7:]):
+                raise ValueError("Event Source Route 出口只能是 output 或 output:<小写 key>")
+            event_type = str(authoring_component_config(ends.source_component).get("event_type") or "")
+            if event_type not in {EFFECT_OUTCOME_EVENT_TYPE, EFFECT_FAILURE_EVENT_TYPE}:
+                raise ValueError("只有 Effect 结果事件支持命名 output 端口")
     else:
         raise ValueError("Route 的来源必须具有包输出端口")
     if not (ends.target_resident or ends.target_kind in _INVOKE_TARGET_KINDS):
         raise ValueError("Route 的目标必须具有输入端口")
     target_port = target_port or "invoke"
-    allowed = LOOP_INPUT_PORTS if ends.target_kind == "loop" else {"invoke"}
-    if target_port not in allowed:
+    if target_port != "invoke":
         raise ValueError(f"Route 的目标端口无效：{target_port}")
     return source_port, target_port
 
@@ -161,11 +156,51 @@ def _route_delivery_config(config: dict[str, Any], ends: _WireEnds) -> dict[str,
         }
     if "all_arrived" in config:
         result["all_arrived"] = _boolean(config["all_arrived"], False)
+    all_arrived_group = _text(config.get("all_arrived_group"), 120)
+    if all_arrived_group:
+        if not result.get("all_arrived"):
+            raise ValueError("全部到齐分组必须启用 all_arrived")
+        result["all_arrived_group"] = all_arrived_group
+    if result.get("all_arrived") and not (ends.target_resident or ends.target_kind == "effect"):
+        raise ValueError("全部到齐只适用于 Resident 或 Effect 输入端口")
+    packet_group = config.get("packet_group")
+    if packet_group is not None:
+        if not result.get("all_arrived") or not isinstance(packet_group, dict):
+            raise ValueError("packet_group 必须用于全部到齐输入且值为对象")
+        strategy = _text(packet_group.get("strategy"), 40).lower() or "join"
+        if strategy not in {"join", "first", "highest_priority"}:
+            raise ValueError("packet_group.strategy 无效")
+        output_key = _text(packet_group.get("output_key"), 64).lower() or "reduced"
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", output_key):
+            raise ValueError("packet_group.output_key 无效")
+        result["packet_group"] = {
+            "strategy": strategy,
+            "separator": _text(packet_group.get("separator"), 200) or "\n\n",
+            "output_key": output_key,
+        }
     if config.get("max_traversals") is not None:
         maximum_traversals = _integer(config.get("max_traversals"), 0)
         if maximum_traversals < 1 or maximum_traversals > 1000:
             raise ValueError("Route 次数上限必须为 1 至 1000")
         result["max_traversals"] = maximum_traversals
+    traversal_group = _text(config.get("traversal_group"), 120)
+    if traversal_group:
+        result["traversal_group"] = traversal_group
+    fallback_for = _text(config.get("limit_fallback_for"), 120)
+    if fallback_for:
+        result["limit_fallback_for"] = fallback_for
+        fallback_max = _integer(config.get("limit_fallback_max"), 0)
+        if fallback_max < 1 or fallback_max > 1000:
+            raise ValueError("上限去向次数必须为 1 至 1000")
+        result["limit_fallback_max"] = fallback_max
+    trace_ids = config.get("migration_trace_ids")
+    if trace_ids is not None:
+        if not isinstance(trace_ids, list) or len(trace_ids) > 64:
+            raise ValueError("迁移来源 ID 必须是最多 64 项的数组")
+        normalized_trace = [_text(value, 120) for value in trace_ids]
+        if any(not value for value in normalized_trace):
+            raise ValueError("迁移来源 ID 不能为空")
+        result["migration_trace_ids"] = list(dict.fromkeys(normalized_trace))
     profiles = normalize_invoke_profiles(config.get("invoke_profiles"))
     if profiles:
         result["invoke_profiles"] = profiles

@@ -407,7 +407,7 @@ def claim_pending_event(
             return None
         component_ids = {identifier for identifier in (event_source_id, target_id) if identifier}
         for component_id in sorted(component_ids):
-            if runtime["operators"].get(component_id, {}).get("paused"):
+            if runtime["component_states"].get(component_id, {}).get("paused"):
                 return {"status": "paused", "component_id": component_id}
         retry_at = lineage_recurring_schedule.parse_utc(pending.get("retry_at"))
         if retry_at is not None and retry_at > _utc_now():

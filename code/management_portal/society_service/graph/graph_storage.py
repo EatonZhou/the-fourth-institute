@@ -16,11 +16,11 @@ from ..lineage.definition_contract import EDGE_FAMILIES, PROGRAM_SCHEMA
 from ..definition_collections import column, declarations, decode, matches_encoded_row, typed_values, upsert_many, validate_fields
 
 
-NODE_TYPES = ("resident", "event_source", "effect", "seed", "loop", "filter", "selector", "reducer", "function_block")
+NODE_TYPES = ("resident", "event_source", "effect", "seed", "function_block")
 WIRE_TYPES = ("route", "target", "watch")
 RELATION_TYPES = ("inheritance", "absorption", "handoff", "candidate_fork")
 COMPONENT_FIELDS = {"title": "text", "client_key": "text", "config": "object", "created_by_principal_id": "text"}
-RESIDENT_FIELDS = {"origin_seed_id": "text", "operator_executor": "object"}
+RESIDENT_FIELDS = {"origin_seed_id": "text"}
 EDGE_FIELDS = {
     "label": "text", "client_key": "text", "config": "object",
     "revision_request_id": "text", "explanation": "text", "operation_contract": "object", "note": "text",

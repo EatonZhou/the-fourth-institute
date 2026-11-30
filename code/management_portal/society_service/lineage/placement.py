@@ -32,7 +32,7 @@ def _default_size(node: dict[str, Any], *, estimate_title: bool = True) -> tuple
     kind = node.get("kind")
     if kind == "seed":
         width, height = 74, 74
-    elif kind in {"event_source", "effect", "filter", "selector", "reducer"}:
+    elif kind in {"event_source", "effect"}:
         width, height = 142, 76
     elif kind == "function_block":
         width, height = 176, 84
@@ -118,8 +118,6 @@ def node_position(
     bounds = {}
     for node in nodes:
         if node["id"] in enclosed:
-            continue
-        if (node.get("operator_executor") or {}).get("component_id"):
             continue
         default_width, default_height = _default_size(node, estimate_title=node.get("id") not in sizes)
         measured_width, measured_height = sizes.get(node.get("id"), (default_width, default_height))
@@ -225,8 +223,7 @@ def place_moved_objects(previous: dict[str, Any], lineage: dict[str, Any], moved
         *((item, {**item, "kind": "function_block"}) for item in lineage.get("function_blocks") or []),
     ]
     visible = [(item, geometry) for item, geometry in objects
-               if item["id"] in moved_ids and _on_canvas(item, owned_ids)
-               and not (item.get("operator_executor") or {}).get("component_id")]
+               if item["id"] in moved_ids and _on_canvas(item, owned_ids)]
     if not visible:
         return
     rectangles = [(_number(item["x"]) if item.get("x") is not None else 50,

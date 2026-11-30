@@ -56,10 +56,9 @@ def empty_runtime() -> dict[str, Any]:
         "expired_deliveries": [],
         # Invocations whose input has not settled. Every invocation and its
         # outcome is recorded in trigger_paths.
-        # Runtime owned by any stateful Program participant. Role Residents and
-        # Packet Operators share this map so a future looping Operator does
-        # not need another persistence subsystem.
-        "operators": {},
+        # Runtime checkpoints for executable graph components share one
+        # persistence collection.
+        "component_states": {},
         # How the Resident runs each Event delivery: in a fresh context,
         # and for a task that only runs one command, without a model.  Keyed
         # by the delivered message id; written before the delivery.
@@ -374,9 +373,9 @@ def _normalize(raw: object) -> dict[str, Any]:
         for raw_expired in item.get("expired_deliveries") or []
         if isinstance(raw_expired, dict)
     ]
-    result["operators"] = {
-        _item_id(operator_id, field="Program operator id"): deepcopy(state)
-        for operator_id, state in _mapping(item, "operators").items()
+    result["component_states"] = {
+        _item_id(component_id, field="Program component id"): deepcopy(state)
+        for component_id, state in _mapping(item, "component_states").items()
         if isinstance(state, dict)
     }
     result["delivery_profiles"] = {
@@ -447,32 +446,32 @@ def _read_object(lineage_id: str, field: str, key: str) -> Any:
         return program_work_storage.read_object(connection, clean_id, field, key)
 
 
-def read_operator_state(lineage_id: str, operator_id: str) -> dict[str, Any]:
-    """Read one participant's state from the Program-owned runtime."""
+def read_component_state(lineage_id: str, component_id: str) -> dict[str, Any]:
+    """Read one executable component's state from the Program-owned runtime."""
 
-    clean_id = _item_id(operator_id, field="Program operator id")
-    return _read_object(lineage_id, "operators", clean_id) or {}
+    clean_id = _item_id(component_id, field="Program component id")
+    return _read_object(lineage_id, "component_states", clean_id) or {}
 
 
 @contextmanager
-def operator_state_transaction(
+def component_state_transaction(
     lineage_id: str,
-    operator_id: str,
+    component_id: str,
 ) -> Iterator[dict[str, Any]]:
-    """Atomically mutate one participant without exposing a new namespace."""
+    """Atomically mutate one executable component's runtime checkpoint."""
 
-    clean_id = _item_id(operator_id, field="Program operator id")
+    clean_id = _item_id(component_id, field="Program component id")
     with _runtime_transaction(lineage_id) as runtime:
-        state = runtime["operators"].setdefault(clean_id, {})
+        state = runtime["component_states"].setdefault(clean_id, {})
         yield state
         if not state:
-            runtime["operators"].pop(clean_id, None)
+            runtime["component_states"].pop(clean_id, None)
 
 
-def delete_operator_state(lineage_id: str, operator_id: str) -> None:
-    clean_id = _item_id(operator_id, field="Program operator id")
+def delete_component_state(lineage_id: str, component_id: str) -> None:
+    clean_id = _item_id(component_id, field="Program component id")
     with _runtime_transaction(lineage_id) as runtime:
-        runtime["operators"].pop(clean_id, None)
+        runtime["component_states"].pop(clean_id, None)
 
 
 def migrate_objects(source_id: str, target_id: str, object_ids: set[str], *, dropped_wire_ids: set[str]) -> None:
@@ -491,7 +490,7 @@ def migrate_objects(source_id: str, target_id: str, object_ids: set[str], *, dro
         wire_delivery_budget.move(source_id, target_id, object_ids)
         for wire_id in dropped_wire_ids:
             source["event_wires"].pop(wire_id, None)
-        for field in ("event_sources", "event_wires", "operators"):
+        for field in ("event_sources", "event_wires", "component_states"):
             for object_id in object_ids & source[field].keys():
                 if object_id in target[field]:
                     raise ValueError("目标 Lineage 已存在相同 ID 的运行状态：" + object_id)

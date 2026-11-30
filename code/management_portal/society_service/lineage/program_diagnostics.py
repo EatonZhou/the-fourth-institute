@@ -214,33 +214,22 @@ def program_diagnostics(
     for wire in plan.get("wires") or []:
         route = (plan.get("invoke_routes") or {}).get(str(wire.get("id") or "")) or {}
         references = invocation_argument_output_reference_names((route.get("invocation") or {}).get("arguments"))
-        if wire.get("kind") != "route" or not references:
+        if wire.get("kind") != "route":
             continue
         source = event_sources.get(event_source_id_for_wire(wire, components)) or {}
         available = _event_output_names(source, effects)
-        if available is not None and not references <= available:
+        source_port = str(wire.get("source_port") or "output")
+        if (source_port.startswith("output:") and available is not None
+                and source_port[7:] not in available):
+            diagnostics.append(_diagnostic(
+                "wire.invalid_output_port", str(wire.get("id") or ""),
+                f"命名 output 端口 {source_port[7:]} 不属于上游 Effect 的输出字段",
+            ))
+        if references and available is not None and not references <= available:
             diagnostics.append(_diagnostic(
                 "wire.invalid_argument_mapping_output", str(wire.get("id") or ""),
                 "参数映射引用了上游 Event 不提供的输出：" + "、".join(sorted(references - available)),
             ))
-    for operator_id, operator in (plan.get("packet_operators") or {}).items():
-        if (operator.get("config") or {}).get("operator_implementation") == "resident" and not operator.get("resident_executor_id"):
-            diagnostics.append(_diagnostic(
-                "packet_operator.missing_executor", operator_id, "Resident 式算子尚未绑定执行者",
-            ))
-        if operator.get("incoming_packet_wire_ids") and not operator.get(
-            "outgoing_packet_wire_ids"
-        ):
-            diagnostics.append(_diagnostic(
-                "packet_operator.missing_output", operator_id,
-                f"{str(operator.get('kind') or 'Packet 算子')} 的输出尚未连接下游",
-            ))
-    for loop_id, loop in (plan.get("loops") or {}).items():
-        if not loop.get("round_wire_ids"):
-            diagnostics.append(_diagnostic("loop.missing_input", loop_id, "循环组件尚未连接轮次输入", "warning"))
-        continue_routes = (event_sources.get(loop["continue_source_id"]) or {}).get("subscriber_routes") or []
-        if loop.get("round_wire_ids") and not continue_routes:
-            diagnostics.append(_diagnostic("loop.missing_output", loop_id, "循环组件的 continue 出口尚未连接下游"))
     unique: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for diagnostic in diagnostics:

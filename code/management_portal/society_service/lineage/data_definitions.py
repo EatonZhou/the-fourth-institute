@@ -148,7 +148,6 @@ def _appoint_missing_leader(connection: Any, value: MutableMapping[str, Any]) ->
         resident_id
         for resident_id in [*registered, *(item for item in nodes if item not in registered)]
         if resident_id not in deleted
-        and not isinstance(nodes[resident_id].get("operator_executor"), dict)
     ]
     owned = {e["id"] for b in value.get("function_blocks") or [] for e in b.get("elements") or []}
     ordinary = [item for item in members if item not in owned]

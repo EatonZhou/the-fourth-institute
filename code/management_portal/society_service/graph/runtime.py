@@ -15,7 +15,7 @@ from management_portal.hatg.contracts import InstructionError
 from datetime import datetime, timezone
 from typing import Any
 
-from ..lineage import loop_runtime as lineage_loop_runtime, program_event_scope as lineage_program_event_scope, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, recurring_schedule as lineage_recurring_schedule
+from ..lineage import program_event_scope as lineage_program_event_scope, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, recurring_schedule as lineage_recurring_schedule
 from .. import system_workflow_switches
 from ..lineage.program_queries import _compiled_program
 from ..lineage.program_runtime_projection import event_source_runtime_view
@@ -70,11 +70,9 @@ def _event_sources(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def _kind(plan: dict[str, Any], component_id: str) -> str:
     if component_id in _event_sources(plan):
         return "event_source"
-    if component_id in (plan.get("loops") or {}):
-        return "loop"
     if component_id in (plan.get("effects") or {}):
         return "effect"
-    raise ComponentRuntimeError(f"组件不存在，或不是事件源、Effect 或循环组件：{component_id}")
+    raise ComponentRuntimeError(f"组件不存在，或不是事件源或 Effect：{component_id}")
 
 
 def _event_source_projection(source_id: str, source: dict[str, Any], runtime: dict[str, Any]) -> dict[str, Any]:
@@ -99,12 +97,9 @@ def views(lineage_id: str, actor: str, *, component_id: str = "") -> list[dict[s
         runtimes = event_source_runtime_view(lineage, sources)
         result.extend(_event_source_projection(source_id, source, runtimes[source_id])
                       for source_id, source in sources.items())
-    for loop_id, loop in sorted((plan.get("loops") or {}).items()):
-        if not component_id or loop_id == component_id:
-            result.append({"title": str(loop.get("title") or ""), **lineage_loop_runtime.view(lineage_id, loop_id, loop)})
     for effect_id, effect in sorted((plan.get("effects") or {}).items()):
         if not component_id or effect_id == component_id:
-            state = lineage_program_runtime.read_operator_state(lineage_id, effect_id)
+            state = lineage_program_runtime.read_component_state(lineage_id, effect_id)
             paused = bool(state.get("paused"))
             result.append({"component_id": effect_id, "kind": "effect", "title": str(effect.get("title") or ""),
                            "paused": paused, "state": "paused" if paused else "active",
@@ -218,11 +213,8 @@ def update_settings(changes: dict[str, bool], actor: str) -> dict[str, bool]:
 def _set_paused(lineage_id: str, component_id: str, paused: bool, actor: str) -> dict[str, Any]:
     plan = _plan(lineage_id, actor)
     kind = _kind(plan, component_id)
-    if kind == "loop":
-        lineage_loop_runtime.set_paused(lineage_id, component_id, paused)
-        return views(lineage_id, actor, component_id=component_id)[0]
     if kind == "effect":
-        with lineage_program_runtime.operator_state_transaction(lineage_id, component_id) as state:
+        with lineage_program_runtime.component_state_transaction(lineage_id, component_id) as state:
             update_pause_checkpoint(state, kind, paused)
         return views(lineage_id, actor, component_id=component_id)[0]
     config = _event_sources(plan)[component_id]
@@ -236,8 +228,5 @@ def reset(lineage_id: str, component_id: str, actor: str) -> dict[str, Any]:
     plan = _plan(lineage_id, actor)
     if _kind(plan, component_id) == "effect":
         raise ValueError("Effect 没有可重置的运行计数；打开或关闭请使用 SetComponentPaused")
-    if _kind(plan, component_id) == "loop":
-        lineage_loop_runtime.reset(lineage_id, component_id)
-        return views(lineage_id, actor, component_id=component_id)[0]
     lineage_program_occurrences.reset_event_source_fire_budget(lineage_id, component_id)
     return views(lineage_id, actor, component_id=component_id)[0]

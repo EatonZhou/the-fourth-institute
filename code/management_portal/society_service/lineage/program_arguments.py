@@ -10,12 +10,11 @@ from copy import deepcopy
 from typing import Any
 
 from . import primitives as lineage_primitives
-from .program_vocabulary import PACKET_OPERATOR_KINDS
 from .values import _text
 
 
 _INVOKE_PROFILE_KEY_RE = re.compile(
-    r"^(?:agent|filter|selector|reducer|loop|effect)$"
+    r"^(?:agent|effect)$"
 )
 _EVENT_OUTPUT_REF_RE = re.compile(
     r"^\$event\.outputs\.([a-z][a-z0-9_]{0,79})$"
@@ -194,7 +193,7 @@ def invoke_profile_key(
     component = components.get(normalized_id)
     if component:
         component_kind = _text(component.get("kind"), 40).lower()
-        if component_kind in {"effect", "loop", *PACKET_OPERATOR_KINDS}:
+        if component_kind == "effect":
             return component_kind
     if normalized_id not in residents:
         raise ValueError("Invoke target 不在当前 HATG")

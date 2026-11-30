@@ -9,9 +9,9 @@ from typing import Any, Protocol
 
 from management_common.limit_contract import normalize_optional_limit
 
-from . import event_claims as lineage_event_claims, event_delivery as lineage_event_delivery, event_dispatch_rules as lineage_event_dispatch_rules, event_routing as lineage_event_routing, instruction_context as lineage_instruction_context, operator_runtime as lineage_operator_runtime, primitives as lineage_primitives, program_effect_execution as lineage_program_effect_execution, program_execution as lineage_program_execution, program_identity as lineage_program_identity, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime
+from . import event_claims as lineage_event_claims, event_delivery as lineage_event_delivery, event_dispatch_rules as lineage_event_dispatch_rules, event_routing as lineage_event_routing, instruction_context as lineage_instruction_context, primitives as lineage_primitives, program_effect_execution as lineage_program_effect_execution, program_execution as lineage_program_execution, program_identity as lineage_program_identity, program_occurrences as lineage_program_occurrences, program_packet_routing as lineage_program_packet_routing, program_runtime as lineage_program_runtime
 from .program_contracts import _program_event_source_contract_fingerprint
-from .program_queries import _compiled_program, _program_operator_barriers
+from .program_queries import _compiled_program
 from .program_runtime_projection import _program_invoke_wire_runtime_view
 from .values import _clone_json, _safe_actor, _text
 
@@ -46,12 +46,18 @@ def _dispatch_program_foundational_event_route(
     source_id = plan["event_sources"][event_source_id]["component_id"]
     wire = next(wire for wire in plan["wires"] if wire["id"] == wire_id)
     wire = {**wire, "config": route.get("config", wire.get("config", {}))}
+    source_port = str(wire.get("source_port") or "output")
+    packets = (
+        lineage_program_packet_routing.effect_output_packet(event, source_port[7:])
+        if source_port.startswith("output:")
+        else [lineage_primitives.event_packet(event)]
+    )
     result = lineage_program_execution.dispatch_program_packets(
-        lineage, plan, source_id, event, [lineage_primitives.event_packet(event)],
+        lineage, plan, source_id, event, packets,
         actor, packet_wires=[wire], invocation_arguments=route.get("argument_overrides"),
         ports=authority.program_execution_ports(),
     )
-    outcomes = result["deliveries"] + result["operators"]
+    outcomes = result["deliveries"]
     return {"wire_id": wire_id, "target_id": route["target_id"],
             **(outcomes[0] if outcomes else {"status": "empty"})}
 
@@ -192,58 +198,6 @@ def _unclaimed_result(
     }
 
 
-def _prepare_operator_barriers(
-    lineage_id: str,
-    event_source_id: str,
-    normalized_event: lineage_primitives.LineageEvent,
-    lineage_snapshot: dict[str, Any],
-    fire_claim: dict[str, Any],
-    claimed: _ClaimedRoutes,
-) -> dict[str, Any] | None:
-    """Freeze the Packet Operator barriers of the claimed routes; the result when a barrier cancels the Event."""
-
-    claimed_routes = claimed.generic_claims.routes
-    barriers = _program_operator_barriers(
-        lineage_snapshot,
-        event_source_id,
-        route_ids=[str(route.get("wire_id") or "") for route in claimed_routes],
-    )
-    try:
-        lineage_event_claims.prepare_operator_inboxes(
-            lineage_id, normalized_event, barriers
-        )
-    except Exception as exc:
-        cancelled = isinstance(
-            exc, lineage_operator_runtime.PacketOperatorEventCancelledError
-        )
-        lineage_event_claims.release_barrier_failure_claims(
-            lineage_id, claimed.generic_claims, exc, consumed=cancelled,
-        )
-        if not cancelled:
-            raise
-        # The cancelled barrier consumes this Event on every claimed wire. A
-        # preclaimed wire (backlog replay) is settled by its claimer, which
-        # only reads the result that names its wire.
-        return {
-            "event": normalized_event.to_dict(),
-            "event_source_id": event_source_id,
-            "matched_count": 0,
-            "consumed_count": claimed.handled_unavailable_count,
-            "duplicate": False,
-            "fire": fire_claim,
-            "results": [
-                *claimed.budget_results,
-                *({
-                    "status": "cancelled",
-                    "wire_id": str(route.get("wire_id") or ""),
-                    "target_id": str(route.get("target_id") or ""),
-                    "event_id": normalized_event.id,
-                    "reason": "packet_operator_barrier_cancelled",
-                    "error": str(exc),
-                } for route in claimed_routes),
-            ],
-        }
-    return None
 
 
 def _dispatch_lineage_program_event_locked(
@@ -316,11 +270,6 @@ def _dispatch_lineage_program_event_locked(
             return _unclaimed_result(normalized_event, event_source_id, fire_claim, claimed)
         lineage_snapshot = _clone_json(lineage)
 
-    cancelled = _prepare_operator_barriers(
-        lineage_id, event_source_id, normalized_event, lineage_snapshot, fire_claim, claimed,
-    )
-    if cancelled is not None:
-        return cancelled
     results: list[dict[str, Any]] = list(claimed.budget_results)
     route_results, matched_count = lineage_event_delivery.dispatch_generic_routes(
         lineage_id,
@@ -465,7 +414,7 @@ def dispatch_program_event(
     invocation_arguments: dict[str, dict[str, Any]] | None = None,
     authority: ProgramEventAuthority,
 ) -> dict[str, Any]:
-    """Serialize reservation, Packet Operator barriers, deliveries and Effects."""
+    """Serialize reservation, port barriers, deliveries and Effects."""
 
     from dataclasses import replace
 

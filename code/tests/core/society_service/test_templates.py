@@ -63,10 +63,10 @@ def test_builtin_install_preserves_edits_and_deletions(lineage):
 @pytest.mark.parametrize(
     "key,components,wires,new_residents",
     [
-        ("agent_loop", 4, 7, 1),
-        ("fixed_reminder", 3, 4, 0),
+        ("agent_loop", 1, 3, 1),
+        ("fixed_reminder", 2, 3, 0),
         ("scheduled_work", 2, 2, 0),
-        ("leader_pulse", 2, 2, 0),
+        ("progress_check", 2, 2, 0),
     ],
 )
 def test_structure_builtins_create_owned_elements(
@@ -79,17 +79,10 @@ def test_structure_builtins_create_owned_elements(
     template = next(
         item for item in templates.list_templates() if item["builtin_key"] == key
     )
-    if key == "leader_pulse":
-        ok(
-            "UpdateLineage",
-            {"lineage_id": lineage, "changes": {"leader_resident_id": target_id}},
-        )
     result = templates.apply(
         lineage,
         template["template_id"],
-        {"kind": "canvas"}
-        if key == "leader_pulse"
-        else {"kind": "resident", "resident_ids": [target_id]},
+        {"kind": "resident", "resident_ids": [target_id]},
         ACTOR,
         parameters={"task": "Do work"} if key == "scheduled_work" else {},
     )
@@ -108,7 +101,7 @@ def test_structure_builtins_create_owned_elements(
 
 @pytest.mark.parametrize("include_envelope", [False, True])
 def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monkeypatch, include_envelope):
-    """agent_loop 模板在目标完成后通知审阅者，消息带来源组件地址
+    """agent_loop 模板在目标完成后通知审阅者，消息带来源 Event 地址
 
     :module: lineage.hatg"""
     from management_portal.society_service.lineage import domain as lineage_domain, primitives as lineage_primitives; from management_portal.society_service import templates
@@ -138,7 +131,7 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     assert len(sent) == 1
     assert sent[0][0] == elements["reviewer"]
     assert "你在循环中的职责是 critic" in sent[0][1]
-    assert (f"来源组件：{elements['rounds']}\n" in sent[0][1]) == include_envelope
+    assert (f"来源组件：{elements['target_done']}\n" in sent[0][1]) == include_envelope
     assert ".continue" not in sent[0][1]
 
 
@@ -664,202 +657,16 @@ def test_selection_structure_applies_once_per_resident(lineage):
     assert set(targets) == {first, second}
 
 
-@pytest.mark.parametrize("provider_location", ["template", "application"])
-def test_structure_rejects_cross_provider_before_any_creation(
-    lineage, monkeypatch, provider_location
-):
-    """fork 角色指定其他 Provider 时，结构模板在创建任何 Resident 前拒绝"""
-    from management_portal.society_service.lineage import branches as lineage_branches, resident_nodes as lineage_resident_nodes; from management_portal.society_service import templates
+@pytest.mark.parametrize("body", [
+    {"roles": [{"key": "worker", "from": "fork", "fork_of": "target"}]},
+    {"roles": [{"key": "leader", "from": "lineage_leader"}]},
+    {"roles": [{"key": "worker", "from": "target"}], "match": {"nodes": []}},
+])
+def test_structure_templates_reject_retired_existing_resident_paths(body):
+    """结构模板拒绝 fork、lineage_leader 与改写已有结构的数据形态"""
+    from management_portal.society_service import templates
 
-    source = resident(lineage, "Source")
-    fork = {"key": "copy", "from": "fork", "fork_of": "target"}
-    settings = {}
-    if provider_location == "template":
-        fork["provider"] = "claude"
-    else:
-        settings = {"copy": {"provider": "claude"}}
-    recipe = templates.create(
-        {
-            "kind": "structure",
-            "title": "Invalid fork after new role",
-            "body": {
-                "roles": [
-                    {"key": "target", "from": "target"},
-                    {"key": "worker", "from": "new"},
-                    fork,
-                ],
-            },
-        },
-        ACTOR,
-    )
-
-    def unexpected_creation(*args, **kwargs):
-        pytest.fail("Provider validation must run before creating any Resident")
-
-    monkeypatch.setattr(lineage_resident_nodes, "create_lineage_resident", unexpected_creation)
-    monkeypatch.setattr(lineage_branches, "fork_lineage_resident", unexpected_creation)
-    with pytest.raises(templates.TemplateError, match="Provider"):
-        templates.apply(
-            lineage,
-            recipe["template_id"],
-            {"kind": "resident", "resident_ids": [source]},
-            ACTOR,
-            resident_settings=settings,
+    with pytest.raises(templates.TemplateError):
+        templates.create_preview(
+            {"kind": "structure", "title": "Retired path", "body": body}, ACTOR
         )
-
-
-def test_structure_validates_all_target_providers_before_any_creation(
-    lineage, monkeypatch
-):
-    """多个目标中任一 Provider 不符时，结构模板在首次 fork 前拒绝"""
-    from management_portal.society_service.lineage import branches as lineage_branches; from management_portal.society_service.resident import protocol as resident_protocol; from management_portal.society_service import templates
-
-    first = resident(lineage, "First")
-    second = resident(lineage, "Second")
-    recipe = templates.create(
-        {
-            "kind": "structure",
-            "title": "Mixed Providers",
-            "body": {
-                "roles": [
-                    {"key": "target", "from": "target"},
-                    {
-                        "key": "copy",
-                        "from": "fork",
-                        "fork_of": "target",
-                        "provider": "codex",
-                    },
-                ],
-            },
-        },
-        ACTOR,
-    )
-    get_resident = resident_protocol.get_resident
-    monkeypatch.setattr(
-        resident_protocol,
-        "get_resident",
-        lambda identity, actor: {
-            **get_resident(identity, actor),
-            "provider": "claude" if identity == second else "codex",
-        },
-    )
-
-    def unexpected_creation(*args, **kwargs):
-        pytest.fail("All target Providers must be checked before the first Fork")
-
-    monkeypatch.setattr(lineage_branches, "fork_lineage_resident", unexpected_creation)
-    with pytest.raises(templates.TemplateError, match="Provider"):
-        templates.apply(
-            lineage,
-            recipe["template_id"],
-            {"kind": "selection", "resident_ids": [first, second]},
-            ACTOR,
-        )
-
-
-def test_structure_validates_fork_provider_through_new_roles(lineage, monkeypatch):
-    """嵌套 fork 新角色时沿继承链检查 Provider，在创建前拒绝不符的指定"""
-    from management_portal.society_service.lineage import resident_nodes as lineage_resident_nodes; from management_portal.society_service import templates
-
-    recipe = templates.create(
-        {
-            "kind": "structure",
-            "title": "Fork a new role",
-            "body": {
-                "roles": [
-                    {"key": "source", "from": "new"},
-                    {"key": "copy", "from": "fork", "fork_of": "source"},
-                    {
-                        "key": "nested_copy",
-                        "from": "fork",
-                        "fork_of": "copy",
-                        "provider": "codex",
-                    },
-                ],
-            },
-        },
-        ACTOR,
-    )
-
-    def unexpected_creation(*args, **kwargs):
-        pytest.fail("Fork Provider inheritance must be resolved before creation")
-
-    monkeypatch.setattr(lineage_resident_nodes, "create_lineage_resident", unexpected_creation)
-    with pytest.raises(templates.TemplateError, match="Provider"):
-        templates.apply(
-            lineage,
-            recipe["template_id"],
-            {"kind": "canvas"},
-            ACTOR,
-            resident_settings={"source": {"provider": "claude"}},
-        )
-
-
-@pytest.mark.parametrize("explicit_provider", [False, True])
-def test_fork_same_provider_preserves_settings_and_account(
-    monkeypatch, explicit_provider
-):
-    """同 Provider 的 fork 角色使用所选账号，并合并所选与模板中的运行设置"""
-    from management_portal.society_service.lineage import branches as lineage_branches; from management_portal.society_service.resident import protocol as resident_protocol
-    from management_portal.society_service.templates.registry import ApplyContext
-    from management_portal.society_service.templates.structure import create_role
-
-    calls = []
-    monkeypatch.setattr(
-        resident_protocol, "get_resident", lambda *args: {"provider": "claude"}
-    )
-
-    def fork(lineage_id, payload, actor):
-        calls.append(("fork", payload, actor))
-        return {"created_resident": {"id": "resident_child"}}
-
-    monkeypatch.setattr(lineage_branches, "fork_lineage_resident", fork)
-    monkeypatch.setattr(
-        resident_protocol,
-        "update_resident_runtime_settings",
-        lambda identity, actor, payload: calls.append(("settings", payload, actor)),
-    )
-    chosen = {"account": "same_provider_account", "settings": {"model": "chosen"}}
-    if explicit_provider:
-        chosen["provider"] = "claude"
-    ctx = ApplyContext("lineage_test", {}, {}, {}, ACTOR, "Copy", {"copy": chosen})
-    created = create_role(
-        ctx,
-        {
-            "key": "copy",
-            "from": "fork",
-            "fork_of": "target",
-            "fork_mode": "recent",
-            "recent_rounds": 5,
-            "settings": {"model": "default", "append_prompt": "Keep this"},
-        },
-        {"target": {"id": "resident_source", "title": "Source"}},
-    )
-    assert created["id"] == "resident_child"
-    assert calls == [
-        (
-            "fork",
-            {
-                "source": "resident_source",
-                "fork_mode": "recent",
-                "recent_rounds": 5,
-                "child_title": "Copy",
-                "backend_route_id": "same_provider_account",
-                "provider": "claude",
-                "settings": {"model": "chosen", "append_prompt": "Keep this"},
-            },
-            ACTOR,
-        ),
-    ]
-
-
-def test_template_rejects_retired_message_fork_mode():
-    from management_portal.society_service.templates import kinds
-    from management_portal.society_service.templates.registry import TemplateError
-
-    role = {"key": "child", "from": "fork", "fork_of": "source", "fork_mode": "message",
-            "message": {"message_id": "msg_selected"}}
-    template = {"kind": "structure", "title": "Message fork", "body": {"roles": [
-        {"key": "source", "from": "target"}, role]}}
-    with pytest.raises(TemplateError, match="full、compacted 或 recent"):
-        kinds.normalize(template)

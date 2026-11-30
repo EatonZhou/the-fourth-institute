@@ -90,13 +90,16 @@ def reset_component_runtime(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     wire_id = inv.argument("wire_id")
     if wire_id:
-        from ..lineage import aggregate as lineage_aggregate, program_queries as lineage_program_queries; from ..graph import delivery_budget as wire_delivery_budget
+        from ..lineage import aggregate as lineage_aggregate, program_queries as lineage_program_queries; from ..graph import delivery_budget as wire_delivery_budget, paths as trigger_paths
 
         with lineage_aggregate.execution_authority(lineage_id):
             lineage = lineage_aggregate.read_lineage(lineage_id, actor=inv.caller)
             lineage_aggregate.ensure_manager(lineage, inv.caller)
             config = lineage_program_queries.resident_route_config(lineage, wire_id)
             runtime = wire_delivery_budget.reset_generation(lineage_id, wire_id, config)
+            trigger_paths.clear_trigger_traversal(
+                lineage_id, wire_id, str(config.get("traversal_group") or ""),
+            )
     else:
         from management_portal.society_service.graph import runtime as component_runtime
 

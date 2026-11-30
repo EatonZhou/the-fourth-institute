@@ -8,15 +8,8 @@ from __future__ import annotations
 import secrets
 from typing import Any, Iterable
 
-from . import program as lineage_program, program_bindings as lineage_program_bindings, program_components as lineage_program_components, program_event_scope as lineage_program_event_scope, program_vocabulary as lineage_program_vocabulary
+from . import program as lineage_program, program_bindings as lineage_program_bindings, program_event_scope as lineage_program_event_scope, program_vocabulary as lineage_program_vocabulary
 from .values import _clone_json, _text
-
-PACKET_OPERATOR_DEFAULT_TITLES = {
-    "filter": "Prompt 过滤器",
-    "selector": "Prompt 选择器",
-    "reducer": "Prompt 汇合者",
-}
-
 
 # A new Effect delivers its input to the Resident wired to "target"; the
 # Portal primitive card creates the same config (lineage_program.js).
@@ -29,28 +22,19 @@ def new_component_details(payload: dict[str, Any]) -> tuple[str, str, str, dict[
         raise ValueError("未知的 HATG 程序组件类型")
     component_id = f"{kind}_{secrets.token_hex(6)}"
     title = _text(payload.get("title"), 120) or {
-        "event_source": "新 Event", "effect": "新 Effect", "seed": "新 Seed", "loop": "循环", "blackboard": "新黑板",
-        **PACKET_OPERATOR_DEFAULT_TITLES,
+        "event_source": "新 Event", "effect": "新 Effect", "seed": "新 Seed", "blackboard": "新黑板",
     }[kind]
     defaults = {
         "event_source": {"event_type": lineage_program_vocabulary.DEFAULT_EVENT_SOURCE_TYPE},
         "effect": DEFAULT_EFFECT_CONFIG,
-        "loop": {"max_rounds": 3, "completion": "complete"},
         "seed": {},
         "blackboard": {},
     }
     config = (
         _clone_json(payload.get("config"))
         if isinstance(payload.get("config"), dict)
-        else _clone_json(defaults[kind]) if kind in defaults
-        else lineage_program_components.default_packet_operator_config(kind)
+        else _clone_json(defaults[kind])
     )
-    if kind in lineage_program_vocabulary.PACKET_OPERATOR_KINDS:
-        config = lineage_program_components.normalize_packet_operator_config(
-            kind, config, require_executor=False
-        )
-        if config.get("resident_executor_id"):
-            raise ValueError("创建 Packet Operator 时不能复用其他 Resident 执行器")
     return kind, component_id, title, config
 
 
@@ -65,45 +49,9 @@ def component_patch(payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return component_id, requested
 
 
-def packet_update_config(
-    current_component: dict[str, Any], requested: dict[str, Any]
-) -> dict[str, Any]:
-    kind = str(current_component.get("kind") or "")
-    current_config = _clone_json(
-        lineage_program_vocabulary.authoring_component_config(current_component)
-    )
-    candidate = _clone_json(
-        requested.get("config") if isinstance(requested.get("config"), dict)
-        else current_config
-    )
-    parked_id = str(current_config.get("resident_executor_id") or "")
-    requested_id = str(candidate.get("resident_executor_id") or "")
-    if requested_id and parked_id and requested_id != parked_id:
-        raise ValueError("Packet Operator 不能改绑到其他 Resident")
-    if parked_id and not requested_id:
-        candidate["resident_executor_id"] = parked_id
-    return lineage_program_components.normalize_packet_operator_config(
-        kind, candidate, require_executor=False
-    )
 
 
 
-def reconcile_packet_operator_edit(previous, body, changed, removed):
-    """Preserve parked bindings and identify operators which need a new executor."""
-    release_removed_operator_executors(body, {item_id for kind, item_id in removed if kind == 'component'})
-    previous_components = {item['id']: item for item in previous['program']['components']}
-    missing = []
-    for component in body['program']['components']:
-        component_id = component['id']
-        if (('component', component_id) not in changed or
-                component['kind'] not in lineage_program_vocabulary.PACKET_OPERATOR_KINDS):
-            continue
-        if original := previous_components.get(component_id):
-            component['config'] = packet_update_config(original, component)
-        config = component['config']
-        if config['operator_implementation'] == 'resident' and not config.get('resident_executor_id'):
-            missing.append(component)
-    return missing
 
 
 def wire_request(
@@ -118,28 +66,8 @@ def wire_request(
         raise ValueError("UpdateWire 需要 wire_id")
     return requested, requested_id, normalized_operation
 
-def release_operator_executor_leadership(
-    lineage: dict[str, Any],
-    executor_resident_id: str,
-) -> None:
-    """Keep an implementation detail from becoming the HATG leader."""
-
-    if (
-        not executor_resident_id
-        or str(lineage.get("leader_resident_id") or "")
-        != executor_resident_id
-    ):
-        return
-    lineage["leader_resident_id"] = ""
 
 
-def _mark_dedicated_executor(body: dict[str, Any], component_id: str, kind: str, resident_id: str) -> None:
-    executor = next((node for node in body.get("nodes") or []
-                     if isinstance(node, dict) and str(node.get("id") or "") == resident_id), None)
-    if executor is None:
-        raise ValueError("Packet Operator Resident 执行器创建失败")
-    executor["operator_executor"] = {"component_id": component_id, "kind": kind}
-    release_operator_executor_leadership(body, resident_id)
 
 
 def delete_program_objects_with_observer_dependents(
@@ -231,33 +159,9 @@ def remove_program_components(
     components = {str(item["id"]): item for item in program.get("components") or []}
     if component_ids - components.keys():
         raise KeyError("program component not found")
-    executor_ids: set[str] = set()
-    for component_id in component_ids:
-        existing = components[component_id]
-        executor_resident_id = (
-            str(
-                lineage_program_vocabulary.authoring_component_config(existing).get(
-                    "resident_executor_id"
-                )
-                or ""
-            )
-            if str(existing.get("kind") or "")
-            in lineage_program_vocabulary.PACKET_OPERATOR_KINDS
-            else ""
-        )
-        if executor_resident_id:
-            executor_ids.add(executor_resident_id)
-    removed = delete_program_objects_with_observer_dependents(program, component_ids=component_ids)
-    release_removed_operator_executors(body, component_ids)
-    return {**removed, "executor_ids": sorted(executor_ids)}
+    return delete_program_objects_with_observer_dependents(program, component_ids=component_ids)
 
 
-def release_removed_operator_executors(body: dict[str, Any], component_ids: set[str]) -> None:
-    for node in body.get("nodes") or []:
-        marker = node.get("operator_executor") or {}
-        if marker.get("component_id") in component_ids:
-            node["operator_executor"] = {}
-            release_operator_executor_leadership(body, str(node.get("id") or ""))
 
 def create_component(
     body: dict[str, Any],
@@ -268,7 +172,6 @@ def create_component(
     title: str,
     payload: dict[str, Any],
     requested_config: dict[str, Any],
-    executor_resident_id: str,
 ) -> dict[str, Any]:
     component = {
         "id": component_id,
@@ -282,8 +185,6 @@ def create_component(
         "y": payload.get("y"),
         "config": requested_config,
     }
-    if executor_resident_id:
-        _mark_dedicated_executor(body, component_id, kind, executor_resident_id)
     program.setdefault("components", []).append(component)
     return {"component_id": component_id}
 
@@ -296,7 +197,6 @@ def update_component(
     requested: dict[str, Any],
     requested_endpoint_reference_ids: dict[str, Any] | None,
     requested_watch_subject: dict[str, Any] | None,
-    created_executor_resident_id: str = "",
 ) -> dict[str, Any]:
     existing = next(
         (
@@ -325,8 +225,6 @@ def update_component(
     ):
         # Watching the Lineage or all of Portal replaces the Watch wires.
         effective_watch_subject = {"kind": "resident", "ids": []}
-    if created_executor_resident_id:
-        _mark_dedicated_executor(body, component_id, kind, created_executor_resident_id)
     transitions: list[dict[str, Any]] = []
     if kind == "effect":
         transitions.append(lineage_program_bindings.reconcile_effect_endpoints(program, component_id))
@@ -480,8 +378,4 @@ def program_without_resident_references(
     delete_program_objects_with_observer_dependents(
         program, component_ids=removed_component_ids, wire_ids=resident_wire_ids,
     )
-    for component in program["components"]:
-        config = component.get("config") or {}
-        if component.get("kind") in lineage_program_vocabulary.PACKET_OPERATOR_KINDS and config.get("resident_executor_id") in resident_ids:
-            component["config"] = {key: value for key, value in config.items() if key != "resident_executor_id"}
     return program

@@ -75,7 +75,7 @@ def test_builtin_duty_and_content_groups_are_consistent(lineage):
     from management_portal.society_service.templates.marketplace import group_for
     rows={t['builtin_key']:t for t in ok('ListTemplates')['templates'] if t.get('builtin_key')}
     assert group_for(rows['agent_loop'])=='organization'
-    for key in ('leader_pulse','scheduled_work','fixed_reminder'):
+    for key in ('progress_check','scheduled_work','fixed_reminder'):
         assert group_for(rows[key])=='duty'
         assert rows[key]['body']['duty']['description']
     assert next(p for p in rows['scheduled_work']['parameters'] if p['name']=='calendar_time')['type']=='time'

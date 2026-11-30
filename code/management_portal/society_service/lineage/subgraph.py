@@ -30,22 +30,8 @@ def successor_coordinator(
         for node in remaining
         if str(node.get("id") or "").startswith("resident_")
         and (member_ids is None or node["id"] in member_ids)
-        and not (
-            isinstance(node.get("operator_executor"), dict)
-            and str(node["operator_executor"].get("component_id") or "")
-        )
     ]
     return secrets.choice(candidates) if candidates else ""
-
-
-def _executor_id(component: dict[str, Any]) -> str:
-    return str((component.get("config") or {}).get("resident_executor_id") or "")
-
-
-def _without_executor(component: dict[str, Any]) -> dict[str, Any]:
-    item = deepcopy(component)
-    item["config"] = {key: value for key, value in (item.get("config") or {}).items() if key != "resident_executor_id"}
-    return item
 
 
 def plan(
@@ -107,31 +93,16 @@ def plan(
                              "type": "wire" if is_wire else str(item.get("type") or "relation")})
     detached_ids = {item["id"] for item in detached}
 
-    # Operator executor bindings and Function Block slot bindings that cross
-    # the boundary are cleared on both sides.
+    # Function Block slot bindings that cross the boundary are cleared on both sides.
     left_components, right_components = [], []
-    cleared_executors: set[str] = set()
     for component_id, component in components.items():
-        executor = _executor_id(component)
-        crosses = bool(executor) and (component_id in moved) != (executor in moved)
-        if crosses:
-            detached.append({"id": f"{component_id}:executor", "source": component_id, "target": executor,
-                             "type": "operator_executor"})
-            cleared_executors.add(executor)
-        item = _without_executor(component) if crosses else deepcopy(component)
-        (right_components if component_id in moved else left_components).append(item)
+        (right_components if component_id in moved else left_components).append(deepcopy(component))
     left_instances, right_instances = [], []
     for instance_id, instance in instances.items():
         item = deepcopy(instance)
         stays = instance_id not in moved_instances
         item["elements"] = [e for e in item.get("elements") or [] if e["id"] not in detached_ids]
         (left_instances if stays else right_instances).append(item)
-
-    def node_copy(node: dict[str, Any]) -> dict[str, Any]:
-        item = deepcopy(node)
-        if node["id"] in cleared_executors:
-            item.pop("operator_executor", None)
-        return item
 
     target_program = target.get("program") or {}
     target_ids = {item["id"] for item in target.get("nodes", []) + target.get("edges", [])
@@ -143,8 +114,8 @@ def plan(
 
     left, right = deepcopy(source), deepcopy(target)
     residents = moved & set(nodes)
-    left["nodes"] = [node_copy(node) for key, node in nodes.items() if key not in moved]
-    right["nodes"] = deepcopy(target.get("nodes", [])) + [node_copy(node) for key, node in nodes.items() if key in moved]
+    left["nodes"] = [deepcopy(node) for key, node in nodes.items() if key not in moved]
+    right["nodes"] = deepcopy(target.get("nodes", [])) + [deepcopy(node) for key, node in nodes.items() if key in moved]
     edge_ids = [edge["id"] for edge in source.get("edges", []) if edge["id"] in moving_attachments]
     left["edges"] = [deepcopy(edge) for edge in source.get("edges", []) if edge["id"] not in moving_attachments | detached_ids]
     right["edges"] = deepcopy(target.get("edges", [])) + [deepcopy(edge) for edge in source.get("edges", []) if edge["id"] in edge_ids]

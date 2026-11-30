@@ -15,7 +15,7 @@ INSTALL = ("installed_from_store_id", "installed_store_version", "installed_stor
 
 
 def group_for(template):
-    if template['kind'] == 'structure' and any(r.get('from') in {'new','fork'} for r in template['body'].get('roles', [])):
+    if template['kind'] == 'structure' and any(r.get('from') == 'new' for r in template['body'].get('roles', [])):
         return 'organization'
     return {"structure": "duty", "familize": "organization", "role": "role"}.get(template["kind"], "task")
 
@@ -36,11 +36,9 @@ def instructions_used(template):
         return list(dict.fromkeys(call.instruction for call in parse(body["script"]).calls))
     names = []
     for role in body.get("roles", []):
-        if role["from"] in ("new", "fork"):
-            names.append("CreateResident" if role["from"] == "new" else "ForkResident")
-    if body.get("components") or body.get("wires") or any(
-        found.get("op") in {"delete", "update"} for found in body.get("match", [])
-    ):
+        if role["from"] == "new":
+            names.append("CreateResident")
+    if body.get("components") or body.get("wires"):
         names.append("ApplyLineageChanges")
     if body.get("function_block"):
         names.append("Functionalize")

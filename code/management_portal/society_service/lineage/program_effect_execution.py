@@ -311,7 +311,7 @@ class _EffectPaused(lineage_effect_script_journal.RecoveryPending):
 
 
 def _require_effect_open(lineage_id: str, effect_id: str) -> None:
-    if lineage_program_runtime.read_operator_state(lineage_id, effect_id).get("paused"):
+    if lineage_program_runtime.read_component_state(lineage_id, effect_id).get("paused"):
         raise _EffectPaused("Effect 已关闭，打开后才能继续执行")
 
 
@@ -664,7 +664,7 @@ class _EffectRun:
                 # Same order as graph deletion: definition, operator, journal.
                 # Deletion then sees an admitted call as in flight.
                 store.lock_lineage_definition(self.lineage_id)
-                with lineage_program_runtime.operator_state_transaction(self.lineage_id, self.effect_id) as state:
+                with lineage_program_runtime.component_state_transaction(self.lineage_id, self.effect_id) as state:
                     if state.get("paused"):
                         raise _EffectPaused("Effect 已关闭")
                     lineage_effect_script_journal.record_call_started(self.lineage_id, self.activation_key, request.position,

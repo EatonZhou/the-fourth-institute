@@ -131,19 +131,6 @@ def _invalid_previous_program_recovery_impact(
         for wire in raw_program.get("wires") or []
         if isinstance(wire, dict)
     ]
-    operator_ids = {
-        str(component.get("id") or "")
-        for lineage in (previous, current)
-        for component in (
-            (lineage.get("program") or {}).get("components") or []
-        )
-        if (
-            isinstance(component, dict)
-            and str(component.get("kind") or "")
-            in lineage_program_vocabulary.PACKET_OPERATOR_KINDS
-            and str(component.get("id") or "")
-        )
-    }
     raw_event_source_ids = {
         str(component.get("id") or "")
         for component in raw_program.get("components") or []
@@ -162,12 +149,6 @@ def _invalid_previous_program_recovery_impact(
         )
     }
     return {
-        "operator_ids": operator_ids,
-        "loop_ids": set((after_plan.get("loops") or {}).keys()) | {
-            str(component.get("id") or "")
-            for component in raw_program.get("components") or []
-            if isinstance(component, dict) and str(component.get("kind") or "") == "loop"
-        },
         "event_source_ids": (
             raw_event_source_ids
             | set(_program_event_execution_configs(after_plan))
@@ -209,13 +190,6 @@ def _program_execution_contract_change(
             current,
             after_plan,
         )
-    before_operators = before_plan.get("packet_operators") or {}
-    after_operators = after_plan.get("packet_operators") or {}
-    changed_operator_ids = {
-        operator_id
-        for operator_id in set(before_operators) | set(after_operators)
-        if before_operators.get(operator_id) != after_operators.get(operator_id)
-    }
     before_events = _program_event_execution_configs(before_plan)
     after_events = _program_event_execution_configs(after_plan)
     changed_event_source_ids = {
@@ -261,15 +235,7 @@ def _program_execution_contract_change(
         for effect_id in set(before_effects) | set(after_effects)
         if before_effects.get(effect_id) != after_effects.get(effect_id)
     }
-    before_loops = before_plan.get("loops") or {}
-    after_loops = after_plan.get("loops") or {}
     return {
-        "operator_ids": changed_operator_ids,
-        "loop_ids": {
-            loop_id
-            for loop_id in set(before_loops) | set(after_loops)
-            if loop_id not in before_loops or loop_id not in after_loops
-        },
         "event_source_ids": changed_event_source_ids,
         "invoke_wire_ids": changed_invoke_wire_ids,
         "effect_ids": changed_effect_ids,

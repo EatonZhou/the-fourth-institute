@@ -97,10 +97,9 @@ def normalize(raw: dict) -> dict:
         if kind.key == "structure"
         else {"target"}
     )
-    found = {item["key"] for item in template["body"].get("match", [])} if kind.key == "structure" else set()
     organization_keys = ()
     if kind.key == 'structure' and 'organization' in template['body']:
         from .family_duty_sources import CONTEXT_KEYS
         organization_keys = CONTEXT_KEYS
-    values.validate_references(template["body"], template["parameters"], roles, found, organization_keys)
+    values.validate_references(template["body"], template["parameters"], roles, organization_keys)
     return template

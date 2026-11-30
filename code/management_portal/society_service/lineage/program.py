@@ -14,7 +14,7 @@ from .definition_contract import PROGRAM_SCHEMA
 from .program_components import _normalize_component
 from .program_event_scope import EVENT_SOURCE_MULTI_RESIDENT_TYPES, RESIDENT_SUBJECT_EVENT_TYPES, _component_resident_scope
 from .program_fields import _reject_unknown_fields, _resident_id
-from .program_vocabulary import EVENT_SOURCE_DELIVERY_OBSERVER_TYPES, EVENT_SOURCE_EFFECT_OBSERVER_TYPES, BLACKBOARD_EVENT_TYPES, EVENT_SOURCE_HANDOFF_OBSERVER_TYPES, EVENT_SOURCE_OBSERVER_TYPES, PACKET_OPERATOR_KINDS, _HANDOFF_ID_RE, _RESIDENT_ID_RE, authoring_event_type
+from .program_vocabulary import EVENT_SOURCE_DELIVERY_OBSERVER_TYPES, EVENT_SOURCE_EFFECT_OBSERVER_TYPES, BLACKBOARD_EVENT_TYPES, EVENT_SOURCE_HANDOFF_OBSERVER_TYPES, EVENT_SOURCE_OBSERVER_TYPES, _HANDOFF_ID_RE, _RESIDENT_ID_RE, authoring_event_type
 from .program_wires import _normalize_wire
 from .values import _text
 
@@ -53,41 +53,6 @@ def _authored_items(item: dict[str, Any], before: dict[str, Any], name: str) -> 
 def _require_unique(values: list[Any], message: str) -> None:
     if len(values) != len(set(values)):
         raise ValueError(message)
-
-
-def _check_operator_routes_acyclic(
-    components_by_id: dict[str, dict[str, Any]],
-    wires: list[dict[str, Any]],
-) -> None:
-    operator_ids = {
-        component_id
-        for component_id, component in components_by_id.items()
-        if component.get("kind") in PACKET_OPERATOR_KINDS
-    }
-    dependencies: dict[str, set[str]] = {operator_id: set() for operator_id in operator_ids}
-    for wire in wires:
-        if (
-            wire["kind"] == "route"
-            and wire["source"] in operator_ids
-            and wire["target"] in operator_ids
-        ):
-            dependencies[wire["source"]].add(wire["target"])
-    visiting: set[str] = set()
-    visited: set[str] = set()
-
-    def visit(operator_id: str) -> None:
-        if operator_id in visiting:
-            raise ValueError("Packet Operator 的 Packet 路由不能形成循环")
-        if operator_id in visited:
-            return
-        visiting.add(operator_id)
-        for target_id in dependencies.get(operator_id, set()):
-            visit(target_id)
-        visiting.remove(operator_id)
-        visited.add(operator_id)
-
-    for operator_id in sorted(operator_ids):
-        visit(operator_id)
 
 
 def _watch_subject(
@@ -286,7 +251,6 @@ def normalize_program(
         ],
         "相同端点与类型的 Lineage 程序连线不能重复",
     )
-    _check_operator_routes_acyclic(components_by_id, wires)
     wires_by_id = {str(wire["id"]): wire for wire in wires}
     subjects = _watch_subjects(components_by_id, wires, wires_by_id, residents)
     _check_observer_dependencies(components, wires_by_id, subjects)

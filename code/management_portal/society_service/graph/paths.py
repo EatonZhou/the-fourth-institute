@@ -7,6 +7,7 @@ Finished paths are kept for RETENTION_DAYS, except each Effect's latest one.
 from __future__ import annotations
 
 import json
+import hashlib
 import time
 from management_common.clock import utc_now_iso_millis as now
 from management_common.terminal_status import TERMINAL_STATUS_SQL
@@ -119,10 +120,13 @@ def trigger_context_for_resident_input(
     raw = located_record(row["input_json"])
     payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
     origin = str(payload.get("trigger_origin_id") or "")
+    origin_path = str(payload.get("trigger_origin_path_id") or "")
     counts = payload.get("trigger_traversals")
     result: dict[str, Any] = {}
     if origin:
         result["trigger_origin_id"] = origin
+    if origin_path:
+        result["trigger_origin_path_id"] = origin_path
     if isinstance(counts, dict) and counts:
         result["trigger_traversals"] = deepcopy(counts)
     return result
@@ -139,16 +143,153 @@ def persist_trigger_context(lineage_id: str, event: Any) -> None:
         return
     root_payload = {
         "trigger_origin_id": str(payload.get("trigger_origin_id") or path_id),
+        "trigger_origin_path_id": str(payload.get("trigger_origin_path_id") or path_id),
         "trigger_traversals": counts,
     }
     with data_store().database.transaction() as connection:
         connection.execute(
             "UPDATE trigger_paths SET input_json=jsonb_set(" 
-            "jsonb_set(input_json, '{payload,trigger_origin_id}', %s::jsonb, true), "
+            "jsonb_set(jsonb_set(input_json, '{payload,trigger_origin_id}', %s::jsonb, true), "
+            "'{payload,trigger_origin_path_id}', %s::jsonb, true), "
             "'{payload,trigger_traversals}', %s::jsonb, true), revision=revision+1 "
             "WHERE trigger_path_id=%s",
-            (json.dumps(root_payload["trigger_origin_id"]), json.dumps(counts), path_id),
+            (json.dumps(root_payload["trigger_origin_id"]), json.dumps(root_payload["trigger_origin_path_id"]),
+             json.dumps(counts), path_id),
         )
+
+
+def freeze_port_barriers(lineage_id: str, event: Any, groups: list[dict[str, Any]]) -> None:
+    """Freeze every reached input group on the root path before a branch runs."""
+    payload = dict(getattr(event, "payload", {}) or {})
+    path_id = str(payload.get("trigger_origin_path_id") or payload.get("trigger_path_id") or "")
+    if not path_id or not groups:
+        return
+    with data_store().database.transaction() as connection:
+        row = connection.execute(
+            "SELECT input_json FROM trigger_paths WHERE lineage_id=%s AND trigger_path_id=%s FOR UPDATE",
+            (lineage_id, path_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("全部到齐等待组的根 Trigger Path 已不存在")
+        root = located_record(row["input_json"])
+        runtime = root.get("_port_runtime") if isinstance(root.get("_port_runtime"), dict) else {}
+        barriers = runtime.get("barriers") if isinstance(runtime.get("barriers"), dict) else {}
+        for item in groups:
+            group_id = str(item.get("group_id") or "")
+            target_id = str(item.get("target_id") or "")
+            target_port = str(item.get("target_port") or "invoke")
+            expected = list(dict.fromkeys(str(value) for value in item.get("expected_wire_ids") or [] if str(value)))
+            if not expected:
+                continue
+            key = hashlib.sha256(f"{group_id}\0{target_id}\0{target_port}".encode("utf-8")).hexdigest()
+            barrier = barriers.get(key)
+            if barrier is None:
+                barriers[key] = {
+                    "group_id": group_id, "target_id": target_id, "target_port": target_port,
+                    "expected_wire_ids": expected, "arrivals": {}, "completed": False,
+                }
+            elif set(str(value) for value in barrier.get("expected_wire_ids") or []) != set(expected):
+                raise ValueError("同一触发来源的全部到齐等待组拓扑发生变化")
+        runtime["barriers"] = barriers
+        root["_port_runtime"] = runtime
+        connection.execute(
+            "UPDATE trigger_paths SET input_json=%s::jsonb,revision=revision+1 "
+            "WHERE lineage_id=%s AND trigger_path_id=%s",
+            (json.dumps(root, ensure_ascii=False), lineage_id, path_id),
+        )
+
+
+def clear_trigger_traversal(lineage_id: str, wire_id: str, traversal_group: str = "") -> int:
+    """Reset one Route's persisted counter, including its shared traversal group."""
+    with data_store().database.transaction() as connection:
+        result = connection.execute(
+            "UPDATE trigger_paths SET input_json=jsonb_set(input_json, "
+            "'{payload,trigger_traversals}', "
+            "(COALESCE(input_json #> '{payload,trigger_traversals}', '{}'::jsonb) - %s - %s), true), "
+            "revision=revision+1 WHERE lineage_id=%s "
+            "AND ((COALESCE(input_json #> '{payload,trigger_traversals}', '{}'::jsonb) ? %s) "
+            "OR (COALESCE(input_json #> '{payload,trigger_traversals}', '{}'::jsonb) ? %s))",
+            (wire_id, traversal_group or wire_id, lineage_id, wire_id, traversal_group or wire_id),
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+
+def record_port_barrier(
+    lineage_id: str,
+    event: Any,
+    *,
+    group_id: str,
+    target_id: str,
+    target_port: str,
+    expected_wire_ids: list[str],
+    wire_id: str,
+    packets: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Persist one frozen input-port arrival and return the once-only joined set."""
+    event_payload = dict(getattr(event, "payload", {}) or {})
+    path_id = str(event_payload.get("trigger_origin_path_id") or event_payload.get("trigger_path_id") or "")
+    if not path_id:
+        return None
+    expected = list(dict.fromkeys(str(value) for value in expected_wire_ids if str(value)))
+    if not expected or wire_id not in expected:
+        raise ValueError("全部到齐输入不属于当前冻结等待组")
+    key = hashlib.sha256(
+        f"{group_id}\0{target_id}\0{target_port}".encode("utf-8")
+    ).hexdigest()
+    with data_store().database.transaction() as connection:
+        row = connection.execute(
+            "SELECT input_json FROM trigger_paths WHERE lineage_id=%s AND trigger_path_id=%s FOR UPDATE",
+            (lineage_id, path_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("全部到齐输入的 Trigger Path 已不存在")
+        root = located_record(row["input_json"])
+        runtime = root.get("_port_runtime") if isinstance(root.get("_port_runtime"), dict) else {}
+        barriers = runtime.get("barriers") if isinstance(runtime.get("barriers"), dict) else {}
+        barrier = barriers.get(key) if isinstance(barriers.get(key), dict) else None
+        if barrier is None:
+            barrier = {
+                "group_id": group_id,
+                "target_id": target_id,
+                "target_port": target_port,
+                "expected_wire_ids": expected,
+                "arrivals": {},
+                "completed": False,
+            }
+            barriers[key] = barrier
+        if barrier.get("completed"):
+            return {"status": "already_completed", "packets": [], "wire_ids": expected}
+        frozen = [str(value) for value in barrier.get("expected_wire_ids") or []]
+        if set(frozen) != set(expected):
+            raise ValueError("等待中的输入端口拓扑与冻结组不一致")
+        if wire_id not in frozen:
+            raise ValueError("等待中的输入端口拓扑与冻结组不一致")
+        arrivals = barrier.get("arrivals") if isinstance(barrier.get("arrivals"), dict) else {}
+        incoming = deepcopy(packets)
+        if wire_id in arrivals and arrivals[wire_id] != incoming:
+            raise ValueError("同一 Route 在同一触发来源中产生了不一致的重复输入")
+        arrivals.setdefault(wire_id, incoming)
+        barrier["arrivals"] = arrivals
+        ready = all(item in arrivals for item in frozen)
+        output_packets: list[dict[str, Any]] = []
+        if ready:
+            for item in frozen:
+                output_packets.extend(deepcopy(arrivals[item]))
+            barrier["completed"] = True
+            barrier["packet_ids"] = [str(packet.get("id") or "") for packet in output_packets]
+        runtime["barriers"] = barriers
+        root["_port_runtime"] = runtime
+        connection.execute(
+            "UPDATE trigger_paths SET input_json=%s::jsonb,revision=revision+1 "
+            "WHERE lineage_id=%s AND trigger_path_id=%s",
+            (json.dumps(root, ensure_ascii=False), lineage_id, path_id),
+        )
+        return {
+            "status": "completed" if ready else "waiting",
+            "packets": output_packets,
+            "wire_ids": frozen,
+            "all_empty": ready and not output_packets,
+        }
 
 
 def agent_executions_table() -> str:
@@ -172,6 +313,14 @@ def begin_event(lineage_id: str, source_id: str, event: Mapping[str, Any], *, ca
             at = event["occurred_at"] = located_record(existing["input_json"])["occurred_at"]
         identity = storage.begin(connection, lineage_id=lineage_id, root_kind="event", occurrence_id=event["id"],
                                  root_node_id=source_id, cause_kind=cause_kind, cause_id=cause_id, occurred_at=at, input=event)
+        payload = dict(event.get("payload") or {})
+        payload.setdefault("trigger_origin_path_id", identity)
+        payload["trigger_path_id"] = identity
+        event["payload"] = payload
+        connection.execute(
+            "UPDATE trigger_paths SET input_json=%s::jsonb,revision=revision+1 WHERE trigger_path_id=%s",
+            (json.dumps(event, ensure_ascii=False), identity),
+        )
         storage.admit_step(connection, trigger_path_id=identity, node_id=source_id, kind="event",
                            activation_key=event["id"], created_at=at)
         return identity
@@ -566,7 +715,7 @@ def operator_input_owner(lineage_id: str, resident_id: str, message_id: str) -> 
             (lineage_id, resident_id, message_id),
         ).fetchall()
     if len(rows) > 1:
-        raise ValueError("Resident input belongs to more than one Packet Operator")
+        raise ValueError("Resident input belongs to more than one port barrier")
     return str(rows[0]["operator_id"]) if rows else None
 
 

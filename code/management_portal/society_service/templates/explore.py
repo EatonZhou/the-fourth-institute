@@ -275,7 +275,8 @@ class ExploreKind:
 
     def apply(self, ctx):
         from .prompt import deliver
-        from .structure import create_role
+        from ..lineage import branches as lineage_branches
+        from ..resident import protocol as resident_protocol
 
         source = ctx.target["resident_ids"][0]
         lineage = lineage_aggregate.read_lineage(ctx.lineage_id, actor=ctx.actor)
@@ -297,18 +298,35 @@ class ExploreKind:
             raise TemplateError("候选数量必须是 1–12")
         if set(ctx.resident_settings) - {"explorer"}:
             raise TemplateError("探索模板仅接受 explorer 的起始设置")
-        explorer = create_role(
-            ctx,
-            {
-                "key": "explorer",
-                "from": "fork",
-                "fork_of": "target",
-                "fork_mode": "full",
-                "title": "{{role.target.title}} · {{block.title}}",
-            },
-            roles,
-            source,
+        chosen = ctx.resident_settings.get("explorer", {})
+        source_record = resident_protocol.get_resident(source, ctx.actor)
+        provider = chosen.get("provider") or source_record["provider"]
+        if provider != source_record["provider"]:
+            raise TemplateError("探索者继承目标 Resident 的 Provider")
+        settings = chosen.get("settings", {})
+        reporting = chosen.get("reporting") or settings.get("reporting")
+        if reporting is not None:
+            from ..resident import reporting as resident_reporting
+            try:
+                reporting = resident_reporting.normalize(reporting)
+            except ValueError as exc:
+                raise TemplateError(str(exc)) from exc
+        explorer_title = f"{node.get('title') or source} · {ctx.title}"
+        fork_payload = {
+            "source": source,
+            "fork_mode": "full",
+            "child_title": explorer_title,
+            "provider": provider,
+            "settings": {key: value for key, value in settings.items() if key != "reporting"},
+        }
+        if reporting is not None:
+            fork_payload["reporting"] = reporting
+        if chosen.get("account"):
+            fork_payload["backend_route_id"] = chosen["account"]
+        forked = lineage_branches.fork_lineage_resident(
+            ctx.lineage_id, fork_payload, ctx.actor
         )
+        explorer = {"id": forked["created_resident"]["id"], "title": explorer_title}
         workspace = _workspace(ctx.lineage_id, explorer["id"])
         seeds = []
         paths = []

@@ -65,12 +65,6 @@ def select_route(
         if route_entry:
             source_id, route = route_entry
             if can_consume(route):
-                source = event_sources.get(source_id) or {}
-                # Loop ports have synthetic source IDs in the compiled plan.
-                # Packet deliveries are queued under the actual Loop ID.
-                component_id = source.get("component_id")
-                if source.get("kind") == "loop" and component_id == runtime_view[wire_id].get("oldest_event_source_id"):
-                    source_id = str(component_id)
                 return wire_id, source_id, route
     return None
 
@@ -236,7 +230,7 @@ def drain_event_backlog(
     # Opening notifies the Lineage, so they are not claimed meanwhile.
     runtime = lineage_program_runtime.read_runtime(lineage_id)
     closed_ids = {
-        component_id for group in ("event_sources", "operators")
+        component_id for group in ("event_sources", "component_states")
         for component_id, state in (runtime.get(group) or {}).items()
         if isinstance(state, dict) and state.get("paused")
     }
@@ -265,7 +259,7 @@ def drain_event_backlog(
                     lineage_id, lineage, route, actor_id,
                     authority=_program_event_authority(),
                 )
-                if reason in {"resident_running", "packet_operator_working", "packet_operator_runtime_unavailable"}:
+                if reason == "resident_running":
                     busy_targets = True
                 return available
 

@@ -1,10 +1,12 @@
 """Durable Program work, partitioned by the object which owns each fact.
 
 A transaction reads and locks only the objects it touches: one Event Source,
-one wire's queued deliveries, one operator, one delivery profile. Persistence
+one wire's queued deliveries, one component checkpoint, one delivery profile. Persistence
 writes only changed rows. There is no serialized Program snapshot: pending
-deliveries, source positions and operator checkpoints have independent
-identities. Terminal observations remain in Trigger Path steps.
+deliveries, source positions and component checkpoints have independent
+identities. Terminal observations remain in Trigger Path steps. The historical
+operator_work table remains the on-disk store for component checkpoints; it is
+not a component type, and orphaned rows are intentionally preserved.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ from management_common.location_records import located_record
 # Collection names are the evaluator's contract, not an open namespace API.
 MAPS = {
     "event_sources": ("event_source_progress", "source_id"),
-    "operators": ("operator_work", "operator_id"),
+    "component_states": ("operator_work", "operator_id"),
     "delivery_profiles": ("resident_delivery_profiles", "message_id"),
 }
 COLUMNS = {
@@ -37,8 +39,8 @@ RECOVERY_INDEXES = {
 }
 # Objects are locked in this order (and by id within a collection) so that
 # transactions touching several objects cannot deadlock.
-LOCK_ORDER = ("event_sources", "event_wires", "expired_deliveries", "operators", "delivery_profiles")
-ITEM_FIELDS = ("event_sources", "event_wires", "operators", "delivery_profiles")
+LOCK_ORDER = ("event_sources", "event_wires", "expired_deliveries", "component_states", "delivery_profiles")
+ITEM_FIELDS = ("event_sources", "event_wires", "component_states", "delivery_profiles")
 LOGGER = logging.getLogger(__name__)
 
 

@@ -11,7 +11,7 @@ from typing import Any
 
 from . import program as lineage_program, program_compilation as lineage_program_compilation
 from .program_arguments import event_output_reference_names
-from .program_vocabulary import EFFECT_CONFIG_FIELDS, EVENT_SOURCE_AUTHORING_CONFIG_FIELDS, LOOP_CONFIG_FIELDS, PACKET_OPERATOR_CONFIG_FIELDS, SEED_CONFIG_FIELDS, _COMPONENT_ID_RE, _WIRE_ID_RE
+from .program_vocabulary import EFFECT_CONFIG_FIELDS, EVENT_SOURCE_AUTHORING_CONFIG_FIELDS, SEED_CONFIG_FIELDS, _COMPONENT_ID_RE, _WIRE_ID_RE
 from .values import _clone_json, _text
 
 
@@ -28,9 +28,7 @@ GRAPH_MUTATION_COMPONENT_FIELDS = {
         for field_name in (
             EVENT_SOURCE_AUTHORING_CONFIG_FIELDS
             | EFFECT_CONFIG_FIELDS
-            | LOOP_CONFIG_FIELDS
             | SEED_CONFIG_FIELDS
-            | set().union(*PACKET_OPERATOR_CONFIG_FIELDS.values())
         )
     ),
 }

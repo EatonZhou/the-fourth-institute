@@ -57,19 +57,6 @@ def definitions():
     target = {"key": "target", "from": "target", "description": "被推进的 Resident"}
     event_prompt = {"from": "event.payload.prompt", "default": ""}
 
-    def rule(operator):
-        return {
-            "operator_implementation": "rules",
-            "selection": {
-                "mode": "all",
-                "conditions": [
-                    {"from": "packet.message.text", "operator": operator, "value": "DONE"}
-                ],
-                "order_by": "input",
-                "limit": None,
-            },
-        }
-
     from . import family_duty_sources
     from . import role_recipes as role
     templates = [
@@ -135,41 +122,23 @@ def definitions():
                         "目标完成一轮",
                         {"event_type": "resident.work_finished"},
                     ),
-                    _component(
-                        "rounds",
-                        "loop",
-                        "轮数",
-                        {"max_rounds": "{{param.max_rounds}}", "completion": "rearm"},
-                    ),
-                    _component("not_done", "filter", "未完成", rule("not_contains")),
-                    _component("is_done", "filter", "已完成", rule("contains")),
                 ],
                 [
                     _wire("watch_target", "watch", "target_done", "target"),
-                    _wire("count_round", "route", "target_done", "rounds"),
                     _wire(
                         "ask_reviewer",
                         "route",
-                        "rounds",
+                        "target_done",
                         "reviewer",
-                        source_port="continue",
                         config=_prompt(
                             "你在循环中的职责是 {{param.role}}（critic 找问题，questioner 提问题，ideator 提想法，supervisor 督促完成）。",
                             "{{param.task}}",
-                        ),
+                        ) | {"max_traversals": "{{param.max_rounds}}", "traversal_group": "review_rounds"},
                     ),
-                    _wire("review_open", "route", "reviewer", "not_done"),
-                    _wire("review_done", "route", "reviewer", "is_done"),
-                    _wire(
-                        "send_back",
-                        "route",
-                        "not_done",
-                        "target",
-                        config=_prompt({"from": "packet.message.text", "default": ""}),
-                    ),
-                    _wire(
-                        "finish", "route", "is_done", "rounds", target_port="done"
-                    ),
+                    _wire("send_back", "route", "reviewer", "target",
+                          config={"valve": {"mode": "all", "conditions": [
+                              {"from": "packet.message.text", "operator": "not_contains", "value": "DONE"}
+                          ]}, **_prompt({"from": "packet.message.text", "default": ""})}),
                 ],
             ),
         },
@@ -198,25 +167,18 @@ def definitions():
                         {"event_type": "resident.work_finished"},
                     ),
                     _component(
-                        "rounds",
-                        "loop",
-                        "轮数",
-                        {"max_rounds": "{{param.max_rounds}}", "completion": "rearm"},
-                    ),
-                    _component(
                         "remind", "effect", "发送提醒", _effect("{{param.message}}")
                     ),
                 ],
                 [
                     _wire("watch_target", "watch", "target_done", "target"),
-                    _wire("count_round", "route", "target_done", "rounds"),
                     _wire(
                         "fire",
                         "route",
-                        "rounds",
+                        "target_done",
                         "remind",
-                        source_port="continue",
-                        config={"include_envelope": False},
+                        config={"include_envelope": False, "max_traversals": "{{param.max_rounds}}",
+                                "traversal_group": "reminder_rounds"},
                     ),
                     _wire(
                         "remind_target",
@@ -296,12 +258,12 @@ def definitions():
             ),
         },
         {
-            "builtin_key": "leader_pulse",
+            "builtin_key": "progress_check",
             "kind": "structure",
             "category": "structure",
-            "title": "Leader Pulse",
-            "description": "周期性向 Lineage Leader 发送进展检查任务。",
-            "targets": ["canvas"],
+            "title": "定期检查进展",
+            "description": "按周期向目标 Resident 发送进展检查任务。",
+            "targets": ["resident"],
             "parameters": [
                 {"name": "interval_seconds", "type": "duration", "default": 900},
                 {
@@ -311,7 +273,7 @@ def definitions():
                 },
             ],
             "body": _structure(
-                [{"key": "leader", "from": "lineage_leader"}],
+                [{"key": "leader", "from": "target"}],
                 [
                     _component(
                         "pulse",
@@ -402,7 +364,7 @@ def definitions():
                       'title': key.title(), 'description': '所属 Family 的独立角色；共享对象通过外部绑定接入。',
                       'targets': ['resident'], 'parameters': [], 'body': role.definition(key)} for key in role.KEYS)
     descriptions = {
-        'leader_pulse':'检查周期到期时，提醒 Lineage 负责人检查当前目标与工作进度',
+        'progress_check':'检查周期到期时，提醒目标 Resident 检查当前目标与工作进度',
         'fixed_reminder':'目标完成一轮且尚未达到轮数上限时，发送提醒以推进下一轮工作',
         'scheduled_work':'到达设定时间或用户手动触发时，把约定的工作交给目标 Resident',
     }
@@ -411,7 +373,7 @@ def definitions():
             item['body']['duty']={'description':descriptions[item['builtin_key']], 'category':'common'}
         if item['builtin_key']=='scheduled_work':
             next(p for p in item['parameters'] if p['name']=='calendar_time')['type']='time'
-        item['title']={'agent_loop':'循环评审','leader_pulse':'定期检查进展'}.get(item['builtin_key'],item['title'])
+        item['title']={'agent_loop':'循环评审'}.get(item['builtin_key'],item['title'])
     return [
-        {**item, "template_id": template_id(item["builtin_key"])} for item in templates
+        {**item, "template_id": template_id("leader_pulse" if item["builtin_key"] == "progress_check" else item["builtin_key"])} for item in templates
     ]

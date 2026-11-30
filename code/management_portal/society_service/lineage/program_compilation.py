@@ -11,7 +11,7 @@ from typing import Any, Iterable
 from .definition_contract import PROGRAM_SCHEMA
 from .program import normalize_program
 from .program_arguments import compiled_invocation
-from .program_vocabulary import LOOP_OUTPUT_PORTS, PACKET_OPERATOR_KINDS, _HANDOFF_ID_RE, authoring_component_config, authoring_event_type
+from .program_vocabulary import _HANDOFF_ID_RE, authoring_component_config, authoring_event_type
 
 
 def _effect_endpoint_routes(
@@ -77,10 +77,6 @@ def _event_source_watch_projection(
     }
 
 
-def loop_source_id(loop_id: str, port: str) -> str:
-    """Dispatch source that carries a loop's continue or stop output."""
-
-    return f"{loop_id}.{port}"
 
 
 def event_source_id_for_wire(
@@ -90,8 +86,6 @@ def event_source_id_for_wire(
     """Return the dispatch source that feeds an Event wire."""
 
     source = str(wire.get("source") or "")
-    if str((components.get(source) or {}).get("kind") or "") == "loop":
-        return loop_source_id(source, str(wire.get("source_port") or "continue"))
     return source
 
 
@@ -107,7 +101,7 @@ _COMPILED_PLAN_LIMIT = 512
 _COMPILED_PLANS_LOCK = threading.Lock()
 # All a plan reads from a node. Status, timestamps and the last execution
 # change on every member run and must not make the plan miss.
-_COMPILED_NODE_FIELDS = ("id", "operator_executor")
+_COMPILED_NODE_FIELDS = ("id",)
 
 
 def plan_cache_diagnostics() -> dict:
@@ -201,53 +195,8 @@ def _compiled_blackboard(component: dict[str, Any], wires: list[dict[str, Any]])
     }
 
 
-def _compiled_loop(component: dict[str, Any], wires: list[dict[str, Any]]) -> dict[str, Any]:
-    """A Loop's round limit, its round and done inputs and its two output sources."""
-
-    component_id = str(component["id"])
-    config = authoring_component_config(component)
-    return {
-        "loop_id": component_id,
-        "title": str(component.get("title") or ""),
-        "max_rounds": int(config.get("max_rounds") or 1),
-        "completion": str(config.get("completion") or "complete"),
-        "round_wire_ids": _incoming_wire_ids(wires, component_id, {"route"}, "invoke"),
-        "done_wire_ids": _incoming_wire_ids(wires, component_id, {"route"}, "done"),
-        "continue_source_id": loop_source_id(component_id, "continue"),
-        "stop_source_id": loop_source_id(component_id, "stop"),
-    }
 
 
-def _compiled_packet_operator(
-    component: dict[str, Any],
-    wires: list[dict[str, Any]],
-    components_by_id: dict[str, dict[str, Any]],
-) -> dict[str, Any]:
-    """A Packet Operator's config, executor and Packet wires in and out, by output port."""
-
-    operator_id = str(component["id"])
-    config = deepcopy(authoring_component_config(component))
-    outgoing = [wire for wire in wires if wire["kind"] == "route" and wire["source"] == operator_id]
-    return {
-        "operator_id": operator_id,
-        "kind": str(component["kind"]),
-        "title": str(component.get("title") or ""),
-        "config": config,
-        "resident_executor_id": str(config.get("resident_executor_id") or ""),
-        "incoming_packet_wire_ids": _incoming_wire_ids(wires, operator_id, {"route"}),
-        "outgoing_packet_wire_ids": sorted(str(wire["id"]) for wire in outgoing),
-        "outgoing_packet_ports": {
-            port: sorted(str(wire["id"]) for wire in outgoing if str(wire.get("source_port") or "") == port)
-            for port in sorted({str(wire.get("source_port") or "") for wire in outgoing})
-        },
-        "effect_ids": sorted(
-            {
-                str(wire["target"])
-                for wire in outgoing
-                if (components_by_id.get(str(wire["target"])) or {}).get("kind") == "effect"
-            }
-        ),
-    }
 
 
 def _compiled_invoke_route(
@@ -298,11 +247,7 @@ def _route_summary(routes: list[dict[str, Any]]) -> dict[str, list[str]]:
 
     return {
         "subscriber_resident_ids": sorted(route["target_id"] for route in routes if route["target_kind"] == "agent"),
-        "subscriber_operator_ids": sorted(
-            route["target_id"] for route in routes if route["target_kind"] in PACKET_OPERATOR_KINDS
-        ),
         "subscriber_effect_ids": sorted(route["target_id"] for route in routes if route["target_kind"] == "effect"),
-        "subscriber_loop_ids": sorted(route["target_id"] for route in routes if route["target_kind"] == "loop"),
     }
 
 
@@ -335,35 +280,6 @@ def _compiled_event_source(
     }
 
 
-def _compiled_loop_sources(
-    component: dict[str, Any],
-    wires: list[dict[str, Any]],
-    components_by_id: dict[str, dict[str, Any]],
-    invoke_routes: dict[str, dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    """A Loop's continue and stop outputs, each a dispatch source of its own."""
-
-    component_id = str(component["id"])
-    sources: dict[str, dict[str, Any]] = {}
-    for port in sorted(LOOP_OUTPUT_PORTS):
-        routes = [
-            _route_entry(wire, port, components_by_id, invoke_routes)
-            for wire in wires
-            if wire["kind"] == "route" and wire["source"] == component_id
-            and str(wire.get("source_port") or "continue") == port
-        ]
-        sources[loop_source_id(component_id, port)] = {
-            "id": component_id,
-            "kind": "loop",
-            "title": str(component.get("title") or ""),
-            "component_id": component_id,
-            "source_port": port,
-            "event_type": "",
-            "max_fires": None,
-            "subscriber_routes": routes,
-            **_route_summary(routes),
-        }
-    return sources
 
 
 def _compile_program(program: object, node_list: list[dict[str, Any]]) -> dict[str, Any]:
@@ -382,47 +298,28 @@ def _compile_program(program: object, node_list: list[dict[str, Any]]) -> dict[s
         for component in components
         if component["kind"] == "effect"
     }
-    loops = {
-        str(component["id"]): _compiled_loop(component, wires)
-        for component in components
-        if component["kind"] == "loop"
-    }
     blackboards = {
         str(component["id"]): _compiled_blackboard(component, wires)
         for component in components
         if component["kind"] == "blackboard"
-    }
-    packet_operators = {
-        str(component["id"]): _compiled_packet_operator(component, wires, components_by_id)
-        for component in components
-        if component.get("kind") in PACKET_OPERATOR_KINDS
     }
     invoke_routes = {
         str(wire["id"]): _compiled_invoke_route(wire, residents, components_by_id)
         for wire in wires
         if wire["kind"] in {"route"}
     }
-    # Event Sources and Loop outputs in component order: dispatch iterates them.
+    # Event Sources in component order: dispatch iterates them.
     event_sources: dict[str, dict[str, Any]] = {}
     for component in components:
         if component["kind"] == "event_source":
             event_sources[str(component["id"])] = _compiled_event_source(
                 component, wires, components_by_id, invoke_routes,
             )
-        elif component["kind"] == "loop":
-            event_sources.update(_compiled_loop_sources(component, wires, components_by_id, invoke_routes))
-    operator_executors: dict[str, list[str]] = {}
-    for operator_id, operator in packet_operators.items():
-        if resident_id := operator.get("resident_executor_id"):
-            operator_executors.setdefault(resident_id, []).append(operator_id)
     return {
         "schema": PROGRAM_SCHEMA,
         "program": normalized,
         "event_sources": event_sources,
-        "packet_operators": packet_operators,
-        "operator_executors": operator_executors,
         "effects": effects,
-        "loops": loops,
         "blackboards": blackboards,
         "invoke_routes": invoke_routes,
         "wires": wires,
