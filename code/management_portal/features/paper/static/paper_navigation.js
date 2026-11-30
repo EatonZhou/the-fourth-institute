@@ -22,7 +22,8 @@
       const request=++sequence;restoring=true;
       try{
         if(push)commit(route,true);else {current=route;state.paperNavigationRoute=route;}
-        prepare(route);state.libraryRequestSeq++;state.detailRequestSeq++;
+        if (!startup) prepare(route);
+        state.libraryRequestSeq++;state.detailRequestSeq++;
         state.selectedId='';state.detail=null;state.ccfSelectedPaper=null;
         state.activeSemanticSearchId=route.kind==='search'?route.id:'';
         state.activeCollectorJobId=route.kind==='collector'?route.id:'';
@@ -31,16 +32,13 @@
         const search=document.getElementById('searchInput');if(search)search.value='';
         if(route.kind==='paper')await loadDetail(route.id,{fromNavigation:true});
         else if(route.scope==='ccf'){await showCcfFace({remember:false,restoreSelection:startup});state.libraryLoading=false;}
-        else {
+        else if (['recent','favorites'].includes(route.scope)) {
+          // The personal pane owns the request and supplies both the tree and the list.
+          state.libraryLoading=false;
+        } else {
           await loadLibrary({keepDetail:false,hydrateDetail:false,startup});
           if(request!==sequence)return false;
           if(!['search','collector'].includes(route.kind))state.paperOverview={...state.library?.summary};
-          if(['recent','favorites'].includes(route.scope)){
-            const papers=[];let cursor='',offset=0,more=true;
-            while(more){const result=await paperApi.request(route.scope==='recent'?`/paper/api/recent-reading?limit=50&cursor=${encodeURIComponent(cursor)}`:`/paper/api/library?compact=1&rows_only=1&favorite=1&archive=${encodeURIComponent(state.paperArchive || '')}&limit=50&offset=${offset}`);if(request!==sequence)return false;papers.push(...result.papers);offset=papers.length;cursor=result.next_cursor||'';more=route.scope==='recent'?!!cursor:result.papers.length===50;}
-            state.library={...state.library,papers,summary:{...state.library.summary,personal_scope:route.scope,visible_count:papers.length}};
-            (state.paperPersonalLists||={})[route.scope]=papers;
-          }
         }
         if(request!==sequence)return false;
         if(route.kind==='home'&&route.scope==='ccf'&&!state.paperOverview){
