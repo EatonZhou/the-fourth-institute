@@ -23,7 +23,7 @@ def forbidden(*args, **kwargs):
 @pytest.fixture
 def installed_database():
     db = portal_database(schema='readonly_' + uuid.uuid4().hex[:8])
-    with db.transaction() as connection:
+    with db.install_schema() as connection:
         connection.execute('CREATE TABLE probe (id integer PRIMARY KEY, value text NOT NULL)')
         connection.execute("INSERT INTO probe VALUES (1, 'committed')")
     return db
@@ -32,7 +32,7 @@ def installed_database():
 def test_cold_read_uses_installed_schema_without_pool_or_ddl(installed_database, monkeypatch):
     db = installed_database
     cold = PostgresDatabase(db.dsn, schema=db.schema)
-    monkeypatch.setattr(cold, '_ensure_schema', forbidden)
+    monkeypatch.setattr(cold, 'install_schema', forbidden)
     monkeypatch.setattr(cold, '_connection_pool', forbidden)
     monkeypatch.setattr(cold, '_configure', forbidden)
     with cold.readonly_snapshot() as connection:

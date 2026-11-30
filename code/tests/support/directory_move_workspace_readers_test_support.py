@@ -10,10 +10,11 @@ from management_common.portal.database import portal_database
 def database(monkeypatch):
     configure_runtime(database_namespace='move_read_' + uuid4().hex[:10])
     database = portal_database(schema='workspace')
-    database.write(lambda conn: conn.execute('''CREATE TABLE workspaces (
-        workspace_id text PRIMARY KEY, owner_id text NOT NULL, path text NOT NULL,
-        updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz
-    )'''))
+    with database.install_schema() as connection:
+        connection.execute('''CREATE TABLE workspaces (
+            workspace_id text PRIMARY KEY, owner_id text NOT NULL, path text NOT NULL,
+            updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz
+        )''')
     from management_portal.resources.workspace import store as workspace_store
     monkeypatch.setattr(workspace_store, 'get_workspace_store',
                         lambda: pytest.fail('reader initialized a WorkspaceStore'))

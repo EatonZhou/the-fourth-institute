@@ -20,7 +20,7 @@ from management_portal.execution.scheduler.queue import ExecutionQueue
 def pruning():
     schema = configuration().database_namespace + '_prune_' + secrets.token_hex(3)
     db = PostgresDatabase(configuration().database_url, schema=schema)
-    with db.connect() as c:
+    with db.install_schema() as c:
         c.execute('CREATE TABLE executions(execution_id TEXT PRIMARY KEY,status TEXT,acknowledged_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)')
         c.execute('CREATE TABLE execution_store_meta(key TEXT PRIMARY KEY,value TEXT)')
         c.execute('CREATE TABLE child(execution_id TEXT REFERENCES executions ON DELETE CASCADE)')

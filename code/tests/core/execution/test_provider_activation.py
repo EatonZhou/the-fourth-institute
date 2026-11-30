@@ -69,10 +69,13 @@ def test_claim_and_update_windows_are_exclusive_and_release_after_failure():
 
 def test_recovery_capture_handles_empty_legacy_checkpoints_and_retained_terminal_rows(monkeypatch):
     database = portal_database(schema="legacy_runtime_activation")
-    with database.transaction() as connection:
-        connection.execute("CREATE TABLE executions(status TEXT,request_json TEXT,checkpoint_json TEXT)")
-        connection.execute("INSERT INTO executions VALUES ('queued',%s,''),('running',%s,'{}'),('completed','','')",
-                           ('{"provider":"codex"}', '{"provider":"codex"}'))
+    # Empty checkpoints are native empty objects in the installed Scheduler schema.
+    with database.install_schema() as connection:
+        connection.execute("CREATE TABLE executions(status TEXT,request_json JSONB,checkpoint_json JSONB)")
+        connection.execute("""INSERT INTO executions VALUES
+            ('queued','{"provider":"codex"}','{}'),
+            ('running','{"provider":"codex"}','{}'),
+            ('completed','{}','{}')""")
     monkeypatch.setattr(updates, "portal_database", lambda **kw: database)
     assert updates._active_executions("codex") == 1
 

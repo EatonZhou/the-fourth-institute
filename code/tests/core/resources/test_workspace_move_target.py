@@ -21,10 +21,11 @@ WID = 'workspace_123456789abc'
 def registry(monkeypatch, tmp_path):
     configure_runtime(database_namespace='move_target_' + uuid4().hex[:10])
     database = portal_database(schema='resource_registry')
-    database.write(lambda conn: conn.execute('''CREATE TABLE registry_documents (
-        collection text, document_id text, document_json jsonb,
-        PRIMARY KEY(collection,document_id));
-        CREATE TABLE deleted_identities (resource_id text PRIMARY KEY)'''))
+    with database.install_schema() as connection:
+        connection.execute('''CREATE TABLE registry_documents (
+            collection text, document_id text, document_json jsonb,
+            PRIMARY KEY(collection,document_id))''')
+        connection.execute('CREATE TABLE deleted_identities (resource_id text PRIMARY KEY)')
     from management_portal.resources import project_registry
     from management_portal.resources import registry_store
     monkeypatch.setattr(project_registry, 'load', lambda: pytest.fail('cached/writing Project load'))
@@ -35,8 +36,15 @@ def registry(monkeypatch, tmp_path):
     database.close()
 
 
+def _project_document(projects):
+    return {
+        'schema_version': 1,
+        'projects': [{**project, 'directory': {'owner_id': project['id']}} for project in projects],
+    }
+
+
 def put(database, projects):
-    document = {'schema_version':1, 'projects':projects}
+    document = _project_document(projects)
     database.write(lambda conn: conn.execute(
         "INSERT INTO registry_documents VALUES ('project_registry','projects',%s) "
         'ON CONFLICT(collection,document_id) DO UPDATE SET document_json=EXCLUDED.document_json',
@@ -81,14 +89,20 @@ def test_project_absent_or_tombstoned_is_not_a_destination(registry):
 def test_invalid_or_ambiguous_project_location_rejected(registry, projects):
     put(registry, projects)
     with registry.readonly_snapshot() as conn:
-        with pytest.raises(ValueError):
+        if len(projects) > 1:
+            reason = 'Move target Project is ambiguous'
+        elif projects[0]['path'] == 'relative/path':
+            reason = 'Path must be absolute and canonical'
+        else:
+            reason = 'Move target Project requires an absolute registered directory'
+        with pytest.raises(ValueError, match=reason):
             owner.workspace_move_target('Named', WID, connection=conn)
 
 
 def test_target_observes_callers_uncommitted_project_change(registry, tmp_path):
     with pytest.raises(RuntimeError, match='rollback'):
         with registry.transaction() as conn:
-            doc = {'schema_version':1, 'projects':[{'id':'Named','path':str(tmp_path/'new')}]}
+            doc = _project_document([{'id': 'Named', 'path': str(tmp_path / 'new')}])
             conn.execute('UPDATE registry_documents SET document_json=%s', (json.dumps(doc),))
             assert owner.workspace_move_target('Named', WID, connection=conn) == tmp_path/'new'/'workspaces'/WID
             raise RuntimeError('rollback')

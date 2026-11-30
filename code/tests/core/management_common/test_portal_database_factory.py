@@ -143,7 +143,7 @@ def test_shared_read_pool_preserves_transactions_and_schema_isolation(monkeypatc
     a, b = [portal_database(schema=f"shared_schema_{name}") for name in ("a", "b")]
     try:
         for db in (a, b):
-            with db.transaction() as c:
+            with db.install_schema() as c:
                 c.execute("CREATE TABLE records(value TEXT)")
                 c.execute("INSERT INTO records VALUES(%s)", (db.schema,))
         with pytest.raises(RuntimeError):
