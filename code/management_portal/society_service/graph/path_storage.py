@@ -234,9 +234,15 @@ def transition_step(connection: Any, identity: str, *, status: str, at: str,
         if row["kind"] == "resident" and set(result) - {"disposition"}:
             raise ValueError("Resident output belongs to Agent execution history")
         changes["result_json"] = encode(result)
-    connection.execute("UPDATE trigger_path_steps SET " + ",".join(key + "=%s" for key in changes) + " WHERE step_id=%s",
-                       (*changes.values(), identity))
-    _touch(connection, row["trigger_path_id"])
+    fields = ", ".join(changes)
+    placeholders = ", ".join("%s" for _ in changes)
+    updated = connection.execute(
+        f"UPDATE trigger_path_steps SET ({fields}) = ROW({placeholders}) WHERE step_id = %s "
+        f"AND ROW({fields}) IS DISTINCT FROM ROW({placeholders})",
+        (*changes.values(), identity, *changes.values()),
+    )
+    if updated.rowcount:
+        _touch(connection, row["trigger_path_id"])
 
 
 def link_execution(connection: Any, identity: str, execution_id: str) -> None:

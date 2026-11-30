@@ -106,6 +106,33 @@ def test_a_resident_step_records_only_a_disposition(primitive_store):
         assert connection.execute("SELECT status FROM trigger_path_steps WHERE step_id=%s", (step,)).fetchone()["status"] == "failed"
 
 
+def test_repeated_step_checkpoint_preserves_row_and_path_revision(primitive_store):
+    """同一运行状态及 JSONB 检查点只落盘一次；实际变化推进路径修订。"""
+    at = "2026-10-16T02:00:00.000Z"
+    with get_lineage_data_store().database.transaction() as connection:
+        path = storage.begin(connection, lineage_id="lineage_aaaaaaaaaaaa", root_kind="event",
+                             occurrence_id="event_repeat", root_node_id=SOURCE, cause_kind="instruction",
+                             cause_id="inst_repeat", occurred_at=at, input={})
+        step = storage.admit_step(connection, trigger_path_id=path, node_id=WORK_A, kind="resident",
+                                  activation_key="repeat", created_at=at, input_message_id="msg_repeat")
+
+        def position():
+            return connection.execute(
+                "SELECT s.ctid::text AS version, p.revision FROM trigger_path_steps s "
+                "JOIN trigger_paths p USING (trigger_path_id) WHERE s.step_id=%s", (step,),
+            ).fetchone()
+
+        storage.transition_step(connection, step, status="running", checkpoint={"n": 1}, at=at)
+        first = position()
+        storage.transition_step(connection, step, status="running", checkpoint={"n": 1}, at=at)
+        storage.transition_step(connection, step, status="running", at=at)
+        assert position() == first
+        storage.transition_step(connection, step, status="running", checkpoint={"n": True}, at=at)
+        changed = position()
+        assert changed["revision"] == first["revision"] + 1
+        assert changed["version"] != first["version"]
+
+
 def test_finished_paths_expire_after_thirty_days_except_each_effects_latest(primitive_store):
     """已结束的触发流程保留 30 天，到期由后台清理
 
