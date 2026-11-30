@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 66
+  number: 69
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-11-30T06:06:34Z"
+  updated_at: "2026-11-30T15:01:18Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -322,7 +322,7 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 | `UpdateTemplate` | 是 | 修改模板并保留已有 Function Block。 | 对“公共内容”有 @contributor |
 | `DeleteTemplate` | 是 | 删除模板，保留已经施加的结果。 | 对“公共内容”有 @admin |
 | `RestoreTemplate` | 是 | 从代码恢复内置模板，包括已删除的内置条目。 | 对“公共内容”有 @contributor |
-| `ApplyTemplate` | 是 | 在指定 Lineage 上向目标施加模板；结构模板支持只预览的 dry_run。 | 对 `lineage_id` 有 @contributor |
+| `ApplyTemplate` | 是 | 在指定 Lineage 上向目标施加模板。预览使用只读指令 `GetTemplateApplyPreview`。 | 对 `lineage_id` 有 @contributor |
 | `ListTemplateStore` | 否 | 浏览已上架的模板快照及当前调用者的安装状态。 | 对“公共内容”有 @viewer |
 | `PublishTemplate` | 是 | 发布本人创建的非内置模板快照，公共内容管理员也可发布 Resident 自建源模板；再次发布递增商店版本并恢复上架。 | 对“公共内容”有 @contributor |
 | `InstallStoreTemplate` | 是 | 将上架快照安装到个人工具箱；已安装时返回现有副本。 | 对“公共内容”有 @contributor |
@@ -541,3 +541,19 @@ Steward 的 organization 仅接 Family 初始化与名册变化。门面告知�
 工坊默认把内部原语收进真实持有者。悬停或用键盘聚焦角色后可进入单条职责 HATG 图，路径支持返回、上一条和下一条。交接以实际 Effect 或门面转告入口到接收者的作用线表示，按当前职责呈现外部引用。单条图保存独立相机与整理状态，适配保留 60% 下限。缩放、导航与整理配方视图不写入模板正文。
 
 从角色或 Family 打开的职责使用源模板编辑器。另存并替换引用逐级更新当前路径；内置或他人模板复制为个人可编辑模板。删除存在引用的源模板须确认引用方 ID，已有 Function Block 保留。商店角色快照内含职责快照；安装在一个事务内改写为个人职责 ID，同一商店职责及版本的已有安装会复用。角色预览可直接安装整组，再编辑个人副本。
+
+## 更新（2026-11-30）：模板只作用于普通 Resident、原语条与视图按钮
+
+这一节记录已确认的设计更新，依据是 decision_13725a7900f6 的“原语收敛与模板的施加对象”。本条目前文仍保留更新前的写法，凡是与本节冲突的地方，以本节为准；实现完成并验收后，再把前文整体改写为新写法。
+
+**模板只作用于普通 Resident。** 结构模板的角色来源只保留 `from: target`（施加时选择的目标 Resident）和 `from: new`（新建 Resident）。施加到哪个 Resident 由施加的人决定，Lineage Leader 不进入模板契约。受影响的前文内容：
+- “structure”一节中的 `from: lineage_leader` 与 `from: fork`。
+- “Fork 与起始设置”中结构模板的 Fork 角色链；探索模块从目标 Fork 探索者的规则保留。
+- “改写已有结构”整节，以及 body 的 `match`、`{{match.*}}` 引用、`from_selection.rewrite`、`match_choices`、`GetTemplateApplyPreview` 的 found／removed／updated／ambiguous，还有工坊“已有元素”节点、列表页和画布选区上的“做成改写模板”入口。
+- 内置模板表中的 Leader Pulse：改为“定期检查进展”（progress_check），这是一项职责模板，作用于施加时选择的目标 Resident，按 interval_seconds 投递 prompt，可以施加到任何 Resident，包括担任 Leader 的 Resident。
+- `targets` 的自动计算：有 `from: target` 角色时为 resident，否则为 canvas。
+
+**原语条与检查器。** 工坊原语条只有一组：Resident、Event、Effect、Seed、黑板。Resident 按钮展开后选择“新建 Resident”或“目标 Resident（留空，施加时绑定）”，检查器中可以切换来源；拖放默认新建。循环、Filter、Selector、Reducer 不再作为组件加入。检查器在执行节点上编辑输入端口“任一到达／全部到齐才做”和输出端口“全部送出／由节点挑选”，在触发线上编辑阀门条件、次数上限（按每次触发来源计数）及达到上限后的去向。内置“循环评审”在评审选择“完成”输出，或回流线达到次数上限时结束循环。运行时规则见 decision_4adcc1ff2f2c 的同日更新。
+
+**视图按钮。** 工坊顶栏的视图切换是一个按钮，固定显示“视图”（英文界面为 View）；展开后列出图、列表、JSON，并高亮当前视图。切换视图不算作修改。
+
