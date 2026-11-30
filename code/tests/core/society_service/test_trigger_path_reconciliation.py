@@ -181,7 +181,10 @@ def test_event_redelivery_preserves_original_timestamp_text(occurred_at):
         assert retry["occurred_at"] == retry_at  # Caller-owned envelope is untouched.
     after = trigger_paths.get(LINEAGE, path)
     assert after == before
-    assert after["input"] == event
+    assert after["input"]["id"] == event["id"]
+    assert after["input"]["payload"]["script_run_id"] == "script-original"
+    assert after["input"]["payload"]["trigger_path_id"] == path
+    assert after["input"]["payload"]["trigger_origin_path_id"] == path
     assert len(after["steps"]) == 1
     assert after["status"] == "completed"
     for field, value in (("payload", {"script_run_id": "different-run"}),
@@ -189,6 +192,43 @@ def test_event_redelivery_preserves_original_timestamp_text(occurred_at):
         changed = {**event, field: value}
         with pytest.raises(ValueError, match="Conflicting delivery.*input_json"):
             trigger_paths.begin_event(LINEAGE, SOURCE, changed, cause_kind="external", cause_id=event["id"])
+    assert trigger_paths.get(LINEAGE, path) == before
+
+
+def test_event_redelivery_preserves_accepted_trigger_runtime_state():
+    """按触发来源保存的计数与冻结等待组不会让同一 Event 重放变成冲突。"""
+    from copy import deepcopy
+    from management_common.principal.principal_core import OperationIdentity
+    from management_portal.society_service.lineage import primitives as lineage_primitives
+
+    canonical_projection(RESIDENT, lineage_id=LINEAGE)
+    event = {"id": "event-runtime-retry", "type": "resident.message_received", "occurred_at": AT,
+             "payload": {"message_id": MESSAGE, "resident_id": RESIDENT},
+             "identity": OperationIdentity.for_actor("sample_admin").to_dict()}
+    path = trigger_paths.begin_event(LINEAGE, SOURCE, event, cause_kind="external", cause_id=MESSAGE)
+    runtime_event = lineage_primitives.normalize_event({
+        **event,
+        "payload": {
+            **event["payload"], "trigger_path_id": path, "trigger_origin_path_id": path,
+            "trigger_origin_id": "wire_origin", "trigger_traversals": {"wire_rounds": 3},
+        },
+    })
+    trigger_paths.persist_trigger_context(LINEAGE, runtime_event)
+    trigger_paths.freeze_port_barriers(LINEAGE, runtime_event, [{
+        "group_id": "join_group", "target_id": "target", "target_port": "invoke",
+        "expected_wire_ids": ["wire_one", "wire_two"],
+    }])
+    before = trigger_paths.get(LINEAGE, path)
+    assert before["input"]["payload"]["trigger_traversals"] == {"wire_rounds": 3}
+    assert before["input"]["_port_runtime"]["barriers"]
+
+    retry = deepcopy(event)
+    assert trigger_paths.begin_event(LINEAGE, SOURCE, retry, cause_kind="external", cause_id=MESSAGE) == path
+    assert trigger_paths.get(LINEAGE, path) == before
+
+    changed = {**event, "payload": {**event["payload"], "message_id": "msg_changed"}}
+    with pytest.raises(ValueError, match="Conflicting delivery.*input_json"):
+        trigger_paths.begin_event(LINEAGE, SOURCE, changed, cause_kind="external", cause_id=MESSAGE)
     assert trigger_paths.get(LINEAGE, path) == before
 
 

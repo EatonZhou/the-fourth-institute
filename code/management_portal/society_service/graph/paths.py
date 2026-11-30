@@ -25,6 +25,9 @@ from management_portal.execution.input import continuations as input_continuatio
 TERMINAL = storage.TERMINAL
 RETENTION_DAYS = 30
 PRUNE_BATCH_SIZE = 200
+_TRIGGER_RUNTIME_PAYLOAD_FIELDS = (
+    "trigger_path_id", "trigger_step_id", "trigger_origin_path_id", "trigger_origin_id", "trigger_traversals",
+)
 
 
 def data_store():
@@ -302,25 +305,42 @@ def begin_event(lineage_id: str, source_id: str, event: Mapping[str, Any], *, ca
     event["payload"].pop("trigger_path_id", None)
     event["payload"].pop("trigger_step_id", None)
     at = str(event["occurred_at"])
+    identity = storage.path_id(lineage_id, "event", event["id"])
     with data_store().database.transaction() as connection:
         # Delivery retries reconstruct the same occurrence. Its first accepted
         # timestamp, including its wire representation, is authoritative. SQL
         # TIMESTAMPTZ formatting may change +00:00 to Z or expand milliseconds;
         # using it here would turn identical input into a conflicting delivery.
         existing = connection.execute("SELECT input_json FROM trigger_paths WHERE trigger_path_id=%s",
-                                      (storage.path_id(lineage_id, "event", event["id"]),)).fetchone()
+                                      (identity,)).fetchone()
         if existing:
-            at = event["occurred_at"] = located_record(existing["input_json"])["occurred_at"]
+            accepted = located_record(existing["input_json"])
+            at = event["occurred_at"] = accepted["occurred_at"]
+            accepted_payload = accepted.get("payload") if isinstance(accepted.get("payload"), dict) else {}
+            payload = event["payload"] if isinstance(event.get("payload"), dict) else {}
+            for field in _TRIGGER_RUNTIME_PAYLOAD_FIELDS:
+                if field in accepted_payload:
+                    payload[field] = deepcopy(accepted_payload[field])
+                else:
+                    payload.pop(field, None)
+            event["payload"] = payload
+            if "_port_runtime" in accepted:
+                event["_port_runtime"] = deepcopy(accepted["_port_runtime"])
+            else:
+                event.pop("_port_runtime", None)
+        else:
+            accepted = None
         identity = storage.begin(connection, lineage_id=lineage_id, root_kind="event", occurrence_id=event["id"],
                                  root_node_id=source_id, cause_kind=cause_kind, cause_id=cause_id, occurred_at=at, input=event)
         payload = dict(event.get("payload") or {})
         payload.setdefault("trigger_origin_path_id", identity)
         payload["trigger_path_id"] = identity
         event["payload"] = payload
-        connection.execute(
-            "UPDATE trigger_paths SET input_json=%s::jsonb,revision=revision+1 WHERE trigger_path_id=%s",
-            (json.dumps(event, ensure_ascii=False), identity),
-        )
+        if accepted is None or event != accepted:
+            connection.execute(
+                "UPDATE trigger_paths SET input_json=%s::jsonb,revision=revision+1 WHERE trigger_path_id=%s",
+                (json.dumps(event, ensure_ascii=False), identity),
+            )
         storage.admit_step(connection, trigger_path_id=identity, node_id=source_id, kind="event",
                            activation_key=event["id"], created_at=at)
         return identity
