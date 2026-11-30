@@ -119,7 +119,7 @@ class ResidentContext:
                 changed += self._reconcile_one(resident_id)
             except Exception:  # noqa: BLE001 - one Resident's failure never blocks the rest
                 errors += 1
-            self.store.mark_checked(resident_id)
+        self.store.mark_checked(resident_ids)
         return {
             "schema": "tfi.resident-context.reconcile.v1",
             "checked": len(resident_ids), "changed": changed, "errors": errors,

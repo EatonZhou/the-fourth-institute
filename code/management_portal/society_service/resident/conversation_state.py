@@ -1,7 +1,6 @@
 """Each Resident's current work state, activities and queue, and the snapshots that show them with recent messages."""
 from __future__ import annotations
 
-import copy
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -74,22 +73,24 @@ class ConversationProjection:
             stored = event_value(row)
             if row is not None and located_record(row[column]) == stored:
                 return None
-            connection.execute(
-                f"UPDATE conversation_states SET {column} = %s WHERE resident_id = %s",
-                (compact_json(stored), stream_id),
-            )
             if event_type in LIVE_EVENT_TYPES:
+                connection.execute(
+                    f"UPDATE conversation_states SET {column} = %s WHERE resident_id = %s",
+                    (compact_json(stored), stream_id),
+                )
                 # Delivered on commit to every instance's event relay.
                 connection.execute(
                     "SELECT pg_notify(%s, current_schema() || ':' || %s)",
                     (LIVE_CHANNEL, stream_id),
                 )
                 return live_activity_event(stream_id, int(row["cursor"] or 0), value)
-            return self.events.record_event(
-                connection,
-                stream_id,
-                event_type,
-                {payload_key: copy.deepcopy(stored)},
+            advanced = connection.execute(
+                f"UPDATE conversation_states SET {column}=%s, cursor=cursor+1 "
+                "WHERE resident_id=%s RETURNING cursor",
+                (compact_json(stored), stream_id),
+            ).fetchone()
+            return self.events.append_at_cursor(
+                connection, stream_id, advanced["cursor"], event_type, {payload_key: stored},
             )
 
         with self.events.protocol_scope(stream_id):

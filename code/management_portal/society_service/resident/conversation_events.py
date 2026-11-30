@@ -41,16 +41,9 @@ class ConversationEvents:
     def ensure_conversation(self, connection: Any, resident_id: str) -> None:
         self.state_store._lock_active_resident(connection, resident_id)
         connection.execute(
-            'INSERT INTO conversation_states(resident_id) SELECT %s WHERE EXISTS ('
-            'SELECT 1 FROM residents WHERE resident_id = %s) ON CONFLICT DO NOTHING',
-            (resident_id, resident_id),
-        )
-        row = connection.execute(
-            'SELECT 1 FROM conversation_states WHERE resident_id = %s',
+            'INSERT INTO conversation_states(resident_id) VALUES (%s) ON CONFLICT DO NOTHING',
             (resident_id,),
-        ).fetchone()
-        if row is None:
-            raise KeyError(f"Resident not found: {resident_id}")
+        )
 
     @staticmethod
     def event_exists(
@@ -78,10 +71,16 @@ class ConversationEvents:
         if once and self.event_exists(connection, resident_id, event_type, subject_id):
             return None
         row = connection.execute(
-            'SELECT cursor FROM conversation_states WHERE resident_id = %s',
+            'UPDATE conversation_states SET cursor=cursor+1 WHERE resident_id=%s RETURNING cursor',
             (resident_id,),
         ).fetchone()
-        cursor = int(row["cursor"] or 0) + 1
+        return self.append_at_cursor(connection, resident_id, row["cursor"], event_type, payload, subject_id=subject_id)
+
+    def append_at_cursor(
+        self, connection: Any, resident_id: str, cursor: int, event_type: str,
+        payload: Mapping[str, Any], *, subject_id: str = "",
+    ) -> dict[str, Any]:
+        """Persist the event for a cursor advanced in this transaction."""
         occurred_at = utc_now()
         event = {
             "schema": RESIDENT_CONVERSATION_SCHEMA,
@@ -91,10 +90,6 @@ class ConversationEvents:
             "occurred_at": occurred_at,
             "payload": copy.deepcopy(dict(payload)),
         }
-        connection.execute(
-            'UPDATE conversation_states SET cursor = %s WHERE resident_id = %s',
-            (cursor, resident_id),
-        )
         connection.execute(
             'INSERT INTO conversation_events(resident_id, cursor, event_type, subject_id, occurred_at, payload_json) VALUES (%s, %s, %s, %s, %s, %s)',
             (resident_id, cursor, event_type, subject_id, occurred_at, compact_json(event["payload"])),

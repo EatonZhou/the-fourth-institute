@@ -369,10 +369,15 @@ class ResidentContextStore:
             """, (max(1, int(limit)),)).fetchall()
         return [str(row["resident_id"]) for row in rows]
 
-    def mark_checked(self, resident_id: str) -> None:
+    def mark_checked(self, resident_ids: list[str]) -> None:
+        if not resident_ids:
+            return
         with self.transaction() as connection:
+            checked_at = utc_now()
             connection.execute(
-                "UPDATE residents SET last_checked_at=%s WHERE resident_id=%s", (utc_now(), resident_id),
+                "UPDATE residents SET last_checked_at=%s WHERE resident_id = ANY(%s) "
+                "AND (last_checked_at IS NULL OR last_checked_at < %s)",
+                (checked_at, resident_ids, checked_at),
             )
 
     # -- documents --------------------------------------------------------------
