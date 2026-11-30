@@ -12,9 +12,11 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
 
 import psycopg
 from psycopg import sql
@@ -414,18 +416,44 @@ class DatabaseSnapshot:
         if os.path.dirname(binary) == settings["bin"]:
             library = settings["lib"]
             env["LD_LIBRARY_PATH"] = library + ":" + env.get("LD_LIBRARY_PATH", "")
-        def ddl(section):
-            command = [binary, "--schema-only", "--no-owner", "--no-privileges", "--no-comments", "--snapshot", snapshot_id, "--section", section]
-            for actual in self.schemas.values():
-                command.extend(["--schema", actual])
-            result = subprocess.run(command, env=env, capture_output=True, text=True)
+        transient = {
+            (str(row["classoid"]), str(row["objoid"]))
+            for row in self.connection.execute(
+                "SELECT classoid, objoid FROM pg_description "
+                "WHERE objsubid = 0 AND description = 'tfi:transient-maintenance'"
+            )
+        }
+        restore = Path(binary).with_name("pg_restore.exe" if os.name == "nt" else "pg_restore")
+
+        def output(argv):
+            result = subprocess.run(argv, env=env, capture_output=True, text=True)
             if result.returncode:
-                diagnostic = scrub(result.stderr.replace(portal_database_url(), "[configured database]"))[-800:]
-                raise RuntimeError("Source schema export failed (pg_dump): " + diagnostic)
-            # pg_dump >=16.10 emits psql client guard commands, not SQL.
-            # No arbitrary client directives are accepted in a distribution.
-            return "\n".join(line for line in result.stdout.splitlines()
-                             if not line.startswith(("\\restrict ", "\\unrestrict ")))
+                diagnostic = scrub(result.stderr.replace(portal_database_url(), "[configured database]"))
+                raise RuntimeError(f"Source schema export failed ({Path(argv[0]).name}): {diagnostic[-800:]}")
+            return result.stdout
+
+        # Catalog object identities from this MVCC snapshot match the archive TOC.
+        with tempfile.TemporaryDirectory(prefix="release-schema-") as folder:
+            archive = Path(folder) / "schema.dump"
+            command = [binary, "--schema-only", "--no-owner", "--no-privileges", "--no-comments",
+                       "--snapshot", snapshot_id, "--format=custom", "--file", archive]
+            for schema in self.schemas.values():
+                command.extend(["--schema", schema])
+            output(command)
+            entries = []
+            for line in output([restore, "--list", archive]).splitlines():
+                fields = line.split(maxsplit=3)
+                if len(fields) >= 3 and (fields[1], fields[2]) in transient:
+                    continue
+                entries.append(line)
+            selection = Path(folder) / "schema.list"
+            selection.write_text("\n".join(entries) + "\n", encoding="utf-8")
+            ddl = {}
+            for section in ("pre-data", "post-data"):
+                rendered = output([restore, "--use-list", selection, "--section", section,
+                                   "--no-owner", "--no-privileges", "--file", "-", archive])
+                ddl[section] = "\n".join(line for line in rendered.splitlines()
+                                         if not line.startswith(("\\restrict ", "\\unrestrict ")))
         # AgentData payload bodies are typed UTF-8 JSON/text, not opaque auth blobs.
         from .privacy import source_users
         source_usernames = sorted(set(source_users(selected)) | set(self.source_identity_names()))
@@ -448,7 +476,7 @@ class DatabaseSnapshot:
         for row in selected.get(("agent", "segments"), []):
             if row.get("content_ref") in payload_hashes:
                 row["content_sha256"] = payload_hashes[row["content_ref"]]
-        pieces = [ddl("pre-data")]
+        pieces = [ddl["pre-data"]]
         pieces.append("CREATE SCHEMA distribution_history; CREATE TABLE distribution_history.records(sequence BIGINT PRIMARY KEY,source_schema TEXT NOT NULL,source_table TEXT NOT NULL,original_row JSONB NOT NULL);")
         for sequence, item in enumerate(frozen_history, 1):
             historical = json.loads(json.dumps(scrub(item["row"], mappings=mappings, source_usernames=source_usernames), default=str))
@@ -487,7 +515,7 @@ class DatabaseSnapshot:
                 query = sql.SQL("INSERT INTO {}.{} ({}) VALUES ({});\n").format(
                     sql.Identifier(schema), sql.Identifier(name), sql.SQL(",").join(map(sql.Identifier, row)), sql.SQL(",").join(values))
                 pieces.append(query.as_string(self.connection))
-        pieces.append(ddl("post-data"))
+        pieces.append(ddl["post-data"])
         result = "\n".join(pieces)
         for logical, actual in sorted(self.schemas.items(), key=lambda item: len(item[1]), reverse=True):
             if logical != actual:
