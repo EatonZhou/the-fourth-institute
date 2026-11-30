@@ -558,6 +558,7 @@ def _merge_record(
         else previous_name
     )
     record: dict[str, Any] = {
+        **previous,
         "schema": REGISTRY_SCHEMA,
         "id": repo_id,
         "type": "repo",
