@@ -28,6 +28,10 @@ python3 code/scripts/tfi_development_runtime.py activate --root /实际实例目
 重启数据库和 Provider 账号服务。完整发布范围无需重启时使用 `--no-activate`，随后核对 Release 的实际 HTTP 资源。
 静态 URL 的 `portal_v` 由公共 HTTP owner 按文件内容计算 SHA-256；静态发布不依赖 Web 进程换代来更新缓存身份。
 
+内置 Tool 内容在显式发布阶段安装。发布器完成 Release 快进及所请求的推送后、排队激活前，从该完整提交的 Git archive 启动独立解释器，安装声明并回报 `published_content.source.commit`、声明摘要、Tool ID 与版本。未提交的 Dev/Release 文件及发布器已导入的模块不参与声明求值；不自动停止账号服务。
+
+ResourceService 普通启动只负责现行 schema 与服务装配，不更新 Tool 声明。首次安装从完整校验过的 engineering 包源码调用同一 Tool owner；读取、重启或未发布编辑不会注册新 Tool。Tool 内容批次失败时写入和版本审计一起回滚；发布回报保留 `stage=published_content`、已快进/推送的事实，尚不排队激活。修复原因后重试标准发布命令；同提交且内容不变时保留 ID、版本与审计。已退役声明的身份与历史仍保留，用户自建 Tool 的编辑/删除不受同步影响。
+
 首次激活启动已安装的服务；普通发布根据进程实际导入记录重启，不再按历史 ISA、Tool 或权限迁移的文件名执行预检、停写或转换。所属服务在开放业务请求前显式安装现行 schema，Web 请求与普通使用路径不做 DDL。
 
 存量结构维护使用独立的一次性维护入口。先核实属主合同与只读预检，通过统一平台服务控制适配器反序停止全部业务写者，证明完整进程树退出并退役旧数据库连接。需要一起保留的身份原文、JSONB 列转换和依赖对象恢复由同一外层事务提交，后段失败全部回滚；提交结果未知则先重连核实。转换和回读完成后按依赖顺序显式安装并启动新服务，失败不报告成功。PostgreSQL、NATS 与 Provider 账号服务继续运行；完成后的维护代码不进入常规启动与发布路径。

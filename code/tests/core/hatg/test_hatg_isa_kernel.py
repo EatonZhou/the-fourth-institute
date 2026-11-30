@@ -509,24 +509,27 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
     from management_common.rpc_auth import RpcAuthenticator
     from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
     from management_portal.features import registry as portal_features; from management_portal.resources import tool_gateway as tools
-    from management_portal.resources.providers.tool import ensure_portal_tools
+    from management_portal.resources.providers.tool import install_portal_tools, module_definitions
     from management_portal.hatg import catalog, socket_rpc
     from management_portal.society_service import isa
     from management_portal.tools.tool_contracts import ToolDeclaration
 
     operation = ToolDeclaration(name="ReadExample", owner="lineage", tool="example", description="Read caller")
     implementations = SimpleNamespace(OWNER="lineage", HANDLERS={"ReadExample": lambda inv: {"caller": inv.caller}})
-    installed = portal_features.contributions
+    from dataclasses import replace
+    from management_common import feature_contributions
+    provider = feature_contributions._provider()
+    installed = provider.read
 
     def contributions(hook):
         extra = {"tools.declarations": SimpleNamespace(DECLARATIONS=(operation,)), "tools.handlers": implementations}
         return installed(hook) + ((("example", extra[hook]),) if hook in extra else ())
 
-    monkeypatch.setattr(portal_features, "contributions", contributions)
+    monkeypatch.setattr(feature_contributions, "_installed", replace(provider, read=contributions))
     catalog.instruction_catalog.cache_clear()
     catalog._catalog.cache_clear()
     try:
-        ensure_portal_tools()
+        install_portal_tools(module_definitions())
         owner_kernel = InstructionKernel(isa.binding(), store=None, authorize=lambda *_: None)
         monkeypatch.setattr(routing, "kernel_for", lambda owner, required=False: owner_kernel if required else None)
         path = tmp_path / "society.sock"

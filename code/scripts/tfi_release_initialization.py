@@ -37,8 +37,9 @@ def initialize(engineering):
     # After the installer transaction commits, reconcile code-owned identities
     # even for an installation that deliberately leaves its services stopped.
     result['lineage_folders'] = initialize_imported_lineages()
-    from management_portal.resources.providers.tool import ensure_portal_tools
-    result['portal_tools'] = {key: record['resource_id'] for key, record in ensure_portal_tools().items()}
+    from scripts.portal_content_install import install_engineering_tools
+    result["published_content"] = install_engineering_tools(engineering, instance.root)
+    result["portal_tools"] = result["published_content"]["tools"]
     return result
 
 

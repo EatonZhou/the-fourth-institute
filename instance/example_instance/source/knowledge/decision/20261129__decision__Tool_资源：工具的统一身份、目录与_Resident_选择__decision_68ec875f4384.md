@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 26
+  number: 27
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-11-30T05:30:04Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -66,7 +66,7 @@ links:
 - **Portal 自己提供的工具由 Portal 登记和维护。** 服务启动时，Portal 按工具键幂等登记：键已有 ID 就复用，没有就新建并记录键与 ID 的对应；这些工具的 `mount` 为 `builtin`，其 `name`（模块名）、说明和使用方式由代码声明；使用方式只写这个模块的整体用法，各项能力的参数 schema 来自能力声明，不重复写进使用方式。用户不能修改或撤销它们（修改会在下一次启动时被恢复，所以直接拒绝）。声明已不存在的工具，资源保留，Resident 的选择仍能解析到它。Dev 与 Release 同时启动时，同一个键只产生一个 ID。 索引初始化只建立现行唯一约束，不补写用户工具名称，不改变工具版本或追加迁移审计。历史工具的名称转换属于显式离线维护。
 - **Portal 的功能模块随系统带来的能力都是 Portal 自带的工具，没有“应用工具”这一类；一个模块是一个工具，它的各个操作是这个工具的能力。**现有的自带工具：`builtin:paper`（导出 BibTeX、翻译绑定）、`builtin:pulse`（读取、发布、取消发布）、`builtin:telepus`（微信绑定与通知、Telegram 绑定、状态与启停）、`builtin:notice_board`（帖子与回复）和 `builtin:research_map`（研究地图）以及 `builtin:hatg_instruction`；模板商店是指令，不是工具。工具键为 `builtin:<模块>`，各功能通过 `tools.handlers`、`tools.declarations` 贡献。页面和 Resident 通过同一个工具调用通道（`/api/tools/execute`）调用，请求给出工具（键或 ID）、操作名和参数；工具能力与指令共用声明、内核和路由，处理函数在声明所属的拥有服务里执行（Web 或 SocietyService 等），Effect 脚本与 RunScript 脚本用同样的能力名调用（decision_898b8911a2ff）；页面代码用工具键，服务端解析成工具 ID。以后 Portal 扩展出来的新功能同样以一个工具的形式提供。指令与工具的分界见 decision_898b8911a2ff。
 
-功能包分别提供工具能力声明和拥有服务的处理函数。启动装配按已安装功能配对这两类贡献，并以同一声明生成工具目录和执行路由。ResourceService 依工具键幂等登记资源，拥有服务内核按当前调用者授权并执行。移除功能后的旧工具资源仍遵守既有选择和历史绑定规则，当前目录由实际安装的声明决定。
+功能包分别提供工具能力声明和拥有服务的处理函数。运行时装配按已安装功能配对能力与执行路由；ResourceService 普通读取和启动不把磁盘声明同步到库。内置 Tool 内容由显式发布或新实例安装调用资源属主：发布从 Release 当前完整提交的不可变源码快照加载声明，新实例从通过完整清单校验的 engineering 包源码加载。显式安装依工具键幂等登记，内容与版本审计同事务提交；重复安装不增加版本，失败不提交部分内容并可重试。未提交的 Dev/Release 编辑不参与安装。移除声明仍保留旧工具身份、历史绑定与审计；用户登记工具的编辑和删除不被复原。拥有服务内核仍按真实调用者授权并执行。发布回执记录源码提交或安装包摘要及声明摘要，内容安装失败时保留真实发布阶段、尚不排队激活。
 
 ### 工具与 Skill
 

@@ -111,9 +111,9 @@ def test_get_resident_lists_every_bound_workspace(lineage, tmp_path):
 
 def test_resident_settings_read_back_in_the_shape_they_are_written(lineage):
     """GetResidentSettings 读回的设置与 UpdateResidentSettings 写入的结构一致"""
-    from management_portal.resources.providers.tool import ensure_portal_tools
+    from management_portal.resources.providers.tool import install_portal_tools, module_definitions
 
-    ensure_portal_tools()
+    install_portal_tools(module_definitions())
     worker = resident(lineage, "Settings")
     written = ok("UpdateResidentSettings", {"resident_id": worker, "changes": {"collaboration_mode": "plan"}})["settings"]
     read = ok("GetResidentSettings", {"resident_id": worker})
@@ -126,9 +126,9 @@ def test_basic_resident_reads_do_not_ensure_agent(lineage, monkeypatch):
 
     :module: lineage.service"""
     from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.resources.providers.tool import ensure_portal_tools
+    from management_portal.resources.providers.tool import install_portal_tools, module_definitions
 
-    ensure_portal_tools()
+    install_portal_tools(module_definitions())
     worker = resident(lineage, "Read only")
     monkeypatch.setattr(
         get_agent_data_store().database,

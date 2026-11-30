@@ -191,6 +191,12 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
                     git(main, "push", cfg["remote"], "main:main")
                     result["push"] = {"ok": True, "remote": cfg["remote"]}
                 result["pushed"] = push
+                stage = "published_content"
+                from scripts.portal_content_install import install_published_tools
+                result["published_content"] = install_published_tools(
+                    main, source, code_directory=cfg['code_directory'],
+                    instance_root=cfg['runtime_root'],
+                    python=result['dependency_environments']['release']['python'])
         if activate:
             stage = "activation"
             from scripts.tfi_development_runtime import request_activation

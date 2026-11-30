@@ -4055,6 +4055,7 @@ modules:
   - scripts/tfi_move_area.py
   - scripts/tfi_release_dependencies.py
   - scripts/tfi_release_initialization.py
+  - scripts/portal_content_install.py
   - scripts/tfi_release_install.py
   - scripts/tfi_release_native_dependencies.py
   - scripts/tfi_release_windows_service.py
@@ -5575,6 +5576,7 @@ modules:
   - tests/core/resources/test_parent_workspace_retirement.py
   - tests/core/resources/test_platform_workspace_privacy.py
   - tests/core/resources/test_portal_builtin_tools.py
+  - tests/core/resources/test_published_tool_content.py
   - tests/core/resources/test_portal_navigation_refresh.py
   - tests/core/resources/test_project_deletion.py
   - tests/core/resources/test_project_deletion_contributions.py
@@ -7070,6 +7072,7 @@ modules:
   - tests/support/provider_usage_resets_test_support.py
   - tests/support/provider_weekly_usage_test_support.py
   - tests/support/publication_worktree_test_support.py
+  - tests/support/published_tool_test_support.py
   - tests/support/quota_wait_restart_handoff_test_support.py
   - tests/support/quote_replies_test_support.py
   - tests/support/reader_ai_execution_support.py

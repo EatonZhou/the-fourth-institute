@@ -498,9 +498,9 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
     """从选区创建模板复制 Resident 设置和画布位置，应用时脚本引用改指新 Resident"""
     from management_portal.society_service import templates
 
-    from management_portal.resources.providers.tool import ensure_portal_tools
+    from management_portal.resources.providers.tool import install_portal_tools, module_definitions
 
-    ensure_portal_tools()
+    install_portal_tools(module_definitions())
     source = resident(lineage, "Source")
     policy = {"initiative": "low", "quality": "high"}
     ok('UpdateResidentReporting', {'resident_id': source, 'reporting': policy})

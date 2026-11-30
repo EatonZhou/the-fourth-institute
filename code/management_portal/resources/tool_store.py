@@ -100,7 +100,7 @@ def ensure_builtin_tools(declarations):
     """Reconcile code declarations under the shared collection lock.
 
     Unchanged and retired declarations retain their IDs, revisions and audit.
-    The unique key index and database lock also cover separate startup processes.
+    The unique key index and database lock also cover concurrent explicit installers.
     This is an internal code-owner operation, not a public mutation field.
     """
     content = normalized_definitions(declarations)

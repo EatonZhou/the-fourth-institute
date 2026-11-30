@@ -525,8 +525,6 @@ def main() -> int:
     args = parser().parse_args()
     from .storage import install_resource_storage
     install_resource_storage()
-    from .providers.tool import ensure_portal_tools
-    ensure_portal_tools()
     server = ResourceServiceServer(args.socket)
     serve_until_stopped(server)
     return 0

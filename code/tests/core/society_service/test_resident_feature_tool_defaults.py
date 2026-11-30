@@ -4,7 +4,7 @@
 """
 import pytest
 
-from management_portal.resources.providers.tool import ensure_portal_tools
+from management_portal.resources.providers.tool import install_portal_tools, module_definitions
 from management_portal.society_service.resident import catalog as resident_catalog; from management_portal.society_service import templates
 from management_portal.society_service.resident.tool_defaults import NOTICE, RESEARCH, CAPABILITIES
 from tests.support.isa_test_support import ACTOR, ok
@@ -14,7 +14,7 @@ from tests.support.resident_creation_test_support import _append_conversation_tu
 
 @pytest.fixture
 def records(lineage):
-    registered = ensure_portal_tools()
+    registered = install_portal_tools(module_definitions())
     return {registered[key]["resource_id"]: registered[key] for key in (NOTICE, RESEARCH)}
 
 
@@ -106,7 +106,7 @@ def test_distribution_defaults(distribution, lineage):
     from management_portal.resources.tool_store import get_registry_store
     from management_portal.society_service.resident.tool_defaults import initial_settings
 
-    installed = ensure_portal_tools()
+    installed = install_portal_tools(module_definitions())
     assert distribution == installed.keys() & {NOTICE, RESEARCH}
     leader = resident(lineage, "Distribution leader")
     ordinary = store().read_resident_execution_settings(leader).get("capability_config", {}).get("tools", [])

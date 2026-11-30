@@ -46,6 +46,12 @@ class WorkflowFixture:
         environment = patch.dict(os.environ, {"PORTAL_INSTANCE_ROOT": str(instance)})
         environment.start()
         self.addCleanup(environment.stop)
+        # This fixture's Git tree contains only synthetic publisher files, not
+        # the application. Real snapshot/PG installation is covered separately.
+        content = patch('scripts.portal_content_install.install_published_tools',
+                        return_value={'tools': {}, 'source': {'kind': 'fixture'}})
+        self.content_install = content.start()
+        self.addCleanup(content.stop)
 
     def publish(self, *args, **options):
         return dev.publish(*args, **{"activate": False, **options})

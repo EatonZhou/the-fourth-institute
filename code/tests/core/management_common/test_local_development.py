@@ -18,6 +18,27 @@ from tests.support.instance_test_support import write_instance
 
 class WorkflowTest(WorkflowFixture, unittest.TestCase):
 
+    def test_content_failure_reports_pushed_commit_and_retries_before_activation(self):
+        (self.work / 'file').write_text('new publication')
+        with patch('scripts.tfi_development_runtime.request_activation') as activate:
+            self.content_install.side_effect = RuntimeError('owner installation failed')
+            with self.assertRaisesRegex(RuntimeError, 'owner installation failed') as failed:
+                self.publish('content', push=False, paths=('file',), activate=True)
+            report = failed.exception.publication_report
+            self.assertEqual(report['stage'], 'published_content')
+            self.assertTrue(report['release_advanced'])
+            self.assertFalse(report['ok'])
+            self.assertEqual(dev.git(self.root, 'rev-parse', 'HEAD'), report['commit'])
+            activate.assert_not_called()
+            self.content_install.side_effect = None
+            activate.return_value = {'receipt': 'fixture-receipt'}
+            result = self.publish('retry content', push=False, activate=True)
+            self.assertEqual(result['commit'], report['commit'])
+            self.assertTrue(result['ok'])
+            self.assertEqual(self.content_install.call_args.args[1], result['commit'])
+            activate.assert_called_once()
+
+
 
 
     def test_missing_future_release_environment_refuses_before_merge_or_activation(self):

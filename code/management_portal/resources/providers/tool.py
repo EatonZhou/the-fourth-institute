@@ -20,10 +20,10 @@ def module_definitions():
     return {key: dict(record, capabilities=sorted(operations[key])) for key, record in fields.items()}
 
 
-def ensure_portal_tools():
-    """Initialize registry constraints and reconcile installed module declarations."""
+def install_portal_tools(declarations):
+    """Explicit owner installation of declarations supplied by the publisher/installer."""
     tool_store.initialize_tool_indexes()
-    return tool_store.ensure_builtin_tools(module_definitions())
+    return tool_store.ensure_builtin_tools(declarations)
 
 
 def install_resolver(service):

@@ -209,7 +209,7 @@ def _prepare_test_site(request, monkeypatch, root):
     site = _register_test_site(request, monkeypatch, root)
     # The reset removes built-in Tool records along with the case data.
     # Registry contract cases deliberately exercise the empty registry.
-    if request.path.stem not in {"test_portal_builtin_tools", "test_tool_resource"}:
+    if request.path.stem not in {"test_portal_builtin_tools", "test_published_tool_content", "test_tool_resource"}:
         _install_test_portal_tools()
     return site
 
@@ -259,9 +259,9 @@ def registered_portal_tools(isolate_portal_databases):
 
 
 def _install_test_portal_tools():
-    from management_portal.resources.providers.tool import ensure_portal_tools
+    from management_portal.resources.providers.tool import install_portal_tools, module_definitions
 
-    return ensure_portal_tools()
+    return install_portal_tools(module_definitions())
 
 
 @pytest.fixture(autouse=True)
