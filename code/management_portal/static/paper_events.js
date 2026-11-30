@@ -514,11 +514,16 @@
         state.query = event.target.value;
         state.activeSemanticSearchId = "";
         state.semanticSearch?.clearActive?.({ notify: false });
-        state.activeCollectorJobId = "";
-        writeUiState();
-        renderCollectorJobs();
+        if (state.activeCollectorJobId) {
+          state.activeCollectorJobId = "";
+          renderCollectorJobs();
+        }
         clearTimeout(state.searchTimer);
-        state.searchTimer = setTimeout(() => loadLibrary({ keepDetail: false }).catch(alertError), 180);
+        if (event.isComposing) return;
+        state.searchTimer = setTimeout(() => {
+          writeUiState();
+          loadLibrary({ keepDetail: false, fromSearch: true }).catch(alertError);
+        }, 180);
       });
       $("clearLibraryFiltersBtn").addEventListener("click", () => {
         $("searchInput").value = "";
@@ -528,7 +533,7 @@
         state.filters = {};
         clearTimeout(state.searchTimer);
         writeUiState();
-        loadLibrary({ keepDetail: false }).catch(alertError);
+        loadLibrary({ keepDetail: false, fromSearch: true }).catch(alertError);
       });
       [["yearFilter", "year"], ["venueFilter", "venue"], ["tagFilter", "tag"], ["projectFilter", "project"]].forEach(([id, key]) => {
         $(id).addEventListener("change", event => {

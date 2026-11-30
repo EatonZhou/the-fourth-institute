@@ -87,6 +87,74 @@ const server = http.createServer((req, res) => {
         throw error;
       } finally {releaseCatalog();releaseAnalysis();await page.close();}
     }
+    const searchPage = await browser.newPage();
+    searchPage.setDefaultTimeout(5000);
+    try {
+      const searches = Array.from({length:80}, (_, i) => ({
+        search_id: "search_" + i, query:"Saved query " + i, status:"done", result_count:1,
+      }));
+      await searchPage.route("**/paper/api/semantic-searches", route => route.fulfill({json:{searches}}));
+      await searchPage.route("**/paper/api/library/sync", route => route.fulfill({json:{
+        cursor:{page:1}, reset:true, more:false, upserts:[], removed:[], favorite_ids:[],
+      }}));
+      await searchPage.route("**/paper/api/library?*", route => route.fulfill({json:{
+        papers:[], folders:[], filters:{}, favorite_ids:[], summary:{
+          semantic_search: new URL(route.request().url()).searchParams.has("semantic") ? searches[0] : null,
+        },
+      }}));
+      await searchPage.goto(`http://127.0.0.1:${server.address().port}/paper`);
+      await searchPage.locator('[data-semantic-select="search_79"]').waitFor({state:"attached"});
+      const work = await searchPage.evaluate(async () => {
+        const panel = document.getElementById("semanticSearchList");
+        const input = document.getElementById("searchInput");
+        const originalHistoryRow = panel.querySelector("[data-semantic-select]");
+        let historyReplacements = 0, documentScans = 0;
+        const historyObserver = new MutationObserver(records => { historyReplacements += records.length; });
+        historyObserver.observe(panel, {childList:true});
+        const queryAll = document.querySelectorAll;
+        document.querySelectorAll = function (selector) {
+          if (selector === "button,a.portalButton,[data-portal-tooltip]") documentScans++;
+          return queryAll.call(this, selector);
+        };
+        try {
+          for (const query of ["p", "pa", "pap", "pape", "paper"]) {
+            input.value = query;
+            input.dispatchEvent(new Event("input", {bubbles:true}));
+          }
+          // Cross the observer delivery and one rendering frame without a time threshold.
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return {historyReplacements, documentScans,
+            keptHistoryRow: originalHistoryRow === panel.querySelector("[data-semantic-select]")};
+        } finally {
+          historyObserver.disconnect();
+          document.querySelectorAll = queryAll;
+        }
+      });
+      console.log("Paper search render work:", JSON.stringify(work));
+      assert.deepEqual(work, {historyReplacements:0, documentScans:0, keptHistoryRow:true});
+      const optedOut = await searchPage.evaluate(async () => {
+        const inserted = document.createElement("section");
+        inserted.innerHTML = '<button title="Paper control">Paper control</button><div class="message"><button>Message control</button></div>';
+        document.getElementById("paperPageFrame").append(inserted);
+        const outside = document.createElement("button");
+        document.body.append(outside);
+        try {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return [...inserted.querySelectorAll("button"), outside].map(button => button.dataset.portalTooltipOptOut === "1");
+        } finally {
+          inserted.remove();
+          outside.remove();
+        }
+      });
+      assert.deepEqual(optedOut, [true, false, false]);
+      await searchPage.locator("details:has(#semanticSearchList) > summary").click();
+      await searchPage.locator('[data-semantic-select="search_0"]').click();
+      assert.equal(await searchPage.locator(".portalSemanticItem.active").count(), 1);
+      await searchPage.locator("#searchInput").fill("another query");
+      assert.equal(await searchPage.locator(".portalSemanticItem.active").count(), 0);
+      assert.equal(await searchPage.locator("[data-semantic-select]").count(), 80);
+    } finally { await searchPage.close(); }
+
     const page = await browser.newPage();
     let actor = "alice", revision = 1, gate = Promise.resolve(), unlock = () => {};
     const cursors = [];
@@ -126,6 +194,35 @@ const server = http.createServer((req, res) => {
       await page.getByText("bob-2", {exact:true}).first().waitFor();
       assert.deepEqual(cursors, [null,{revision:1},null]);
       console.log("PASS cached startup, one-row background patch, account isolation");
+      // Search against a warm catalog while the authoritative full-text search is pending.
+      const many = Array.from({length:4877}, (_, i) => ({...paper, id:"paper_"+i.toString(16).padStart(12,"0"),
+        title:i===0?"local-needle":"Fixture "+i, venue:"Venue "+i%24, year:2020+i%5, has_pdf:false}));
+      await page.unroute("**/paper/api/library/sync");
+      await page.route("**/paper/api/library/sync", r => r.fulfill({json:{
+        cursor:{revision:3},reset:true,more:false,upserts:many,removed:[],favorite_ids:[]}}));
+      await page.unroute("**/paper/api/library?*");
+      let releaseQuery;
+      const pending = new Promise(resolve => {releaseQuery = resolve;});
+      await page.route("**/paper/api/library?*", async r => {
+        if (!new URL(r.request().url()).searchParams.has("q")) throw Error("unexpected full catalog read");
+        await pending;
+        await r.fulfill({json:{papers:[{...many[0],title:"authoritative match"}],folders:[],filters:{},
+          favorite_ids:[],summary:{visible_count:1,paper_count:4877}}}).catch(()=>{});
+      });
+      try {
+        await page.reload();
+        await page.waitForFunction(()=>document.querySelector('#libraryMeta').textContent.includes("4877"));
+        const search = page.locator("#searchInput");
+        await search.fill("local-needle");
+        await page.locator(".paperRow").filter({hasText:"local-needle"}).first().waitFor();
+        assert.equal(await page.locator(".paperRow").count(),1);
+        await search.click({timeout:2000});
+        releaseQuery();
+        await page.locator(".paperRow").filter({hasText:"authoritative match"}).first().waitFor();
+        await search.fill("");
+        await page.waitForFunction(()=>document.querySelectorAll(".paperRow").length===100);
+        console.log("PASS 4877 cached papers: responsive keyword preview, authoritative results and local clear");
+      } finally {releaseQuery();}
     } finally {unlock();await page.close();}
   } finally {await browser.close();server.closeAllConnections();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

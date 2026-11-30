@@ -24,6 +24,36 @@
       renderCollectorJobs, renderTree, renderWorkspace, state, syncFavoriteButtons, updateChatComposerState, writeUiState,
     } = dependencies;
 
+    let baseCatalog = null;
+    let catalogActor = "";
+    let pendingKeyword = null;
+    const searchText = new WeakMap();
+
+    // Preview ordinary keyword searches from the current principal's hydrated
+    // rows while the server resolves analysis/summary matches and final rank.
+    function keywordPreview(catalog, query) {
+      const needle = query.trim().toLowerCase();
+      const papers = catalog.papers.filter(paper => {
+        if (!searchText.has(paper)) {
+          const fields = ["id", "title", "authors", "venue", "year", "session", "tags",
+            "workload", "platform", "architecture", "optimization", "abstract"];
+          searchText.set(paper, fields.map(field => paper[field] || "").join("\n").toLowerCase());
+        }
+        return searchText.get(paper).includes(needle);
+      });
+      const matches = new Set(papers.map(row => row.id));
+      function prune(nodes) {
+        return nodes.flatMap(node => {
+          const children = prune(node.children);
+          const rows = node.papers.filter(row => matches.has(row.id));
+          const count = rows.length + children.reduce((n, child) => n + child.count, 0);
+          return count ? [{...node, papers: rows, children, count}] : [];
+        });
+      }
+      return {...catalog, papers, folders: prune(catalog.folders),
+        summary: {...catalog.summary, visible_count: papers.length}};
+    }
+
     function libraryQuery() {
       delete state.filters.favorite;
       const params = new URLSearchParams({ compact: "1", preview_limit: "100" });
@@ -131,7 +161,9 @@
       return state.library?.summary?.visible_count ?? collectionPaperIds().length;
     }
 
-    async function loadLibrary({ keepDetail = true, hydrateDetail = true, startup = false } = {}) {
+    async function loadLibrary({ keepDetail = true, hydrateDetail = true, startup = false, fromSearch = false } = {}) {
+      pendingKeyword?.abort();
+      pendingKeyword = null;
       const requestSeq = ++state.libraryRequestSeq;
       const favoriteRevision = state.favoriteRevision;
       const faceBefore = state.leftFace;
@@ -178,6 +210,8 @@
             } else {
               void refresh();
             }
+            baseCatalog = cache;
+            catalogActor = principal;
             firstPayload = cache.payload;
           } catch (error) { cache.close(); throw error; }
 
@@ -206,9 +240,27 @@
             if (isCollectionMode()) renderWorkspace();
           }
         } else {
-          firstPayload = await paperApi.request(initialQuery);
+          const local = principal && principal === catalogActor && baseCatalog?.payload;
+          if (fromSearch && !requestedHistory.has("q") && local && requestedHistory.size === 2) {
+            firstPayload = local;
+          } else {
+            const keyword = requestedHistory.get("q");
+            const controller = keyword ? new AbortController() : null;
+            pendingKeyword = controller;
+            if (fromSearch && keyword && local && requestedHistory.size === 3) {
+              state.library = keywordPreview(local, keyword);
+              state.libraryLoading = false;
+              state.libraryRenderLimit = 100;
+              state.paperTreeRenderLimit = 240;
+              renderTree();
+              renderWorkspace();
+            }
+            firstPayload = await paperApi.request(initialQuery, controller ? {signal: controller.signal} : {});
+            if (pendingKeyword === controller) pendingKeyword = null;
+          }
         }
       } catch (error) {
+        if (requestedHistory.has("q") && (requestSeq !== state.libraryRequestSeq || libraryQuery() !== initialQuery)) return null;
         if (requestSeq === state.libraryRequestSeq) {
           state.libraryLoading = false;
           renderHeaderError(error);
@@ -217,6 +269,7 @@
         throw error;
       }
       if (requestSeq !== state.libraryRequestSeq) return null;
+      if (requestedHistory.has("q") && libraryQuery() !== initialQuery) return null;
       const missingSemantic = requestedHistory.get('semantic') && !firstPayload.summary?.semantic_search;
       const missingCollector = requestedHistory.get('collector') && !firstPayload.summary?.paper_collection;
       if (missingSemantic || missingCollector) {

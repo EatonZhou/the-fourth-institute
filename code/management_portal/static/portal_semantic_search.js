@@ -109,6 +109,7 @@
 
     function setActiveId(value, { notify = true } = {}) {
       const requestedId = String(value || "").trim();
+      if (!notify && requestedId === activeId) return;
       const requestedJob = jobs.find(job => String(job.search_id || "") === requestedId);
       activeId = isSelectable(requestedJob) || (!loadedAt && !requestedJob) ? requestedId : "";
       render();
