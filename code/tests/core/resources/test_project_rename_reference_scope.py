@@ -44,7 +44,12 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
     with tools.writer('tool') as w:
         w.put('tool',tool['resource_id'],tool)
     before = registry_rows()
+    change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
+    preview = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    assert registry_rows() == before
     result = rename(world)
+    assert preview.registry == result.registry
+    assert preview.tables == result.tables
     for collection, rid in [('article',record['id']),('repo','repo_eeeeeeeeeeee')]:
         after=registry.get(collection,rid)
         assert after['project_ids'] == ['New','OldX']
@@ -53,7 +58,9 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
     assert tools.get('tool',tool['resource_id']) == tool
     stable = lambda rows: [r for r in rows if r[:2] in [('article','article_ffffffffffff'),('opaque_extension','Old')]]
     assert stable(registry_rows()) == stable(before)  # includes xmin
-    assert result.tables['resource_registry.registry_documents'] == 3
+    assert result.tables['resource_registry.registry_documents'] == 1
+    assert result.tables['resource_registry.project_registration_records'] == 1
+    assert result.tables['resource_registry.repo_records'] == 1
     change = project_rename.ProjectRename('New', 'Old', world['old_root'], world['old_root'])
     project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=True)
     assert registry.get('article', record['id']) == record

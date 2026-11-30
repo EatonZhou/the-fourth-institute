@@ -6,6 +6,7 @@
 :feature: presentation
 """
 from copy import deepcopy
+from management_common import feature_contributions
 
 import pytest
 
@@ -18,7 +19,7 @@ from management_portal.resources.registry_store import get_registry_store
 def favorites(monkeypatch):
     declared = portal_features.contributions('project.deletion_effects')
     assert ('presentation', presentation_project_deletion.PROJECT_DELETION_EFFECTS) in declared
-    monkeypatch.setattr(portal_features, 'contributions',
+    monkeypatch.setattr(feature_contributions, 'contributions',
                         lambda hook: declared if hook == 'project.deletion_effects' else ())
     # A Project name can be reused after deletion. These effects may consume
     # only saved identities, never rediscover the new Project's workbenches.
@@ -94,7 +95,7 @@ def test_old_completed_cursor_is_not_applied_again(favorites, monkeypatch):
 
 
 def test_missing_feature_does_not_discard_its_saved_error(favorites, monkeypatch):
-    monkeypatch.setattr(portal_features, 'contributions', lambda hook: ())
+    monkeypatch.setattr(feature_contributions, 'contributions', lambda hook: ())
     save(favorites)
     result = effects.run('Reused')
     assert result['effects']['status'] == 'pending'

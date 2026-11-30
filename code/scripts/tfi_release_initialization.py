@@ -105,6 +105,8 @@ def initialize_directory_dependencies(connection):
     import_projection_releases(wrapped,schema)
     from management_portal.resources.registration_control_store import import_restored as import_controls
     import_controls(wrapped,schema)
+    from management_portal.resources.lifecycle_record_store import import_restored as import_lifecycle
+    import_lifecycle(wrapped,schema)
     from management_common.feature_contributions import contributions
     for _feature, restore in contributions('distribution.restore_resources'):
         restore(wrapped, schema)

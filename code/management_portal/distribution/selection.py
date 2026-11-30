@@ -512,13 +512,17 @@ class _ExportScope:
             collection, identity, document = row["collection"], row["document_id"], row["document_json"]
             if isinstance(document, str):
                 document = json.loads(document)
-            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries"}:
+            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries", "project_deletions", "project_instance_history", "knowledge_moves", "domain_tombstone_quarantines"}:
                 continue  # Notice owns its exports; session delivery receipts stay on the source site.
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
             elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence", "domain_live_sources"} and identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
+        self.rows['resource_registry', 'project_registration_records'] = [
+            self._project_registry_row(row, row['document_json'])
+            for row in self.source.rows('resource_registry', 'project_registration_records',
+                                        predicates={'document_id': {'projects'}})]
         self.rows['resource_registry','repo_records'] = [
             self._repo_registry_row(row, row['document_id'], row['document_json'])
             for row in self.source.rows('resource_registry','repo_records',predicates={'document_id': self.ids})]

@@ -211,7 +211,7 @@ def _registry_reference(collection, document_id, document, change):
 
 def _rename_registry(connection, change, changes, *, apply):
     from contextlib import nullcontext
-    from management_portal.resources.registry_store import get_registry_store
+    from management_portal.resources.registry_store import get_registry_store, collection_table
     registry = get_registry_store()
     collections = (project_registry.COLLECTION, *_REGISTRY_PROJECT_LISTS)
     # Use the same collection locks and revision allocator as ordinary writers;
@@ -220,7 +220,7 @@ def _rename_registry(connection, change, changes, *, apply):
         for collection in collections:
             if writer is None:
                 rows = connection.execute(
-                    f"SELECT document_id,document_json FROM {_quote(registry.database.schema)}.registry_documents WHERE collection=%s",
+                    f"SELECT document_id,document_json FROM {_quote(registry.database.schema)}.{_quote(collection_table(collection))} WHERE collection=%s",
                     (collection,)).fetchall()
                 documents = {row["document_id"]: json.loads(row["document_json"]) if isinstance(row["document_json"], str) else row["document_json"] for row in rows}
             else:
@@ -234,7 +234,7 @@ def _rename_registry(connection, change, changes, *, apply):
                 if after == before:
                     continue
                 changes.registry.setdefault(collection, set()).add(document_id)
-                name = "resource_registry.registry_documents"
+                name = "resource_registry." + collection_table(collection)
                 changes.tables[name] = changes.tables.get(name, 0) + 1
                 if writer:
                     writer.put(collection, document_id, after)
