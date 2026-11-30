@@ -1,6 +1,7 @@
 """Authenticated report/media presentation routes for the optional Home widget."""
 from __future__ import annotations
 
+from functools import wraps
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_request_body, http_responses
@@ -22,69 +23,68 @@ def media_store():
     return _MEDIA
 
 
+def _report_endpoint(handler):
+    @wraps(handler)
+    def dispatch(request, parsed, actor):
+        try:
+            return handler(request, parsed, actor)
+        except Exception as exc:
+            return http_responses._serve_exception_json(request, exc)
+
+    return dispatch
+
+
+@_report_endpoint
 def _get(request, parsed, actor):
-    try:
-        query = parse_qs(parsed.query)
-        target = {key: query.get(key, [""])[0] for key in ("kind", "id", "focus")}
-        if target['kind'] == 'report' or target['id'].startswith('report_'):
-            report = ReportStore().response(target['id'], actor, query.get('revision', [None])[0])
-            return http_responses._serve_json(request, 200, report)
-        authored_package_required()
-    except Exception as exc:
-        return http_responses._serve_exception_json(request, exc)
+    query = parse_qs(parsed.query)
+    target = {key: query.get(key, [""])[0] for key in ("kind", "id", "focus")}
+    if target['kind'] == 'report' or target['id'].startswith('report_'):
+        report = ReportStore().response(target['id'], actor, query.get('revision', [None])[0])
+        return http_responses._serve_json(request, 200, report)
+    authored_package_required()
 
 
+@_report_endpoint
 def _explanations(request, parsed, actor):
-    try:
-        from management_portal.features.home_report.explanations import ExplanationReports
-        service = ExplanationReports(ReportStore())
-        if request.command == 'POST':
-            value = http_request_body._read_bounded_json_object(request, max_bytes=8192)
-            result = service.register(value, actor)
-        else:
-            query = parse_qs(parsed.query)
-            value = {key: query.get(key, [''])[0] for key in ('address', 'sha256')}
-            result = service.lookup(value, actor)
-        return http_responses._serve_json(request, 200, result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request, exc)
+    from management_portal.features.home_report.explanations import ExplanationReports
+    service = ExplanationReports(ReportStore())
+    if request.command == 'POST':
+        value = http_request_body._read_bounded_json_object(request, max_bytes=8192)
+        result = service.register(value, actor)
+    else:
+        query = parse_qs(parsed.query)
+        value = {key: query.get(key, [''])[0] for key in ('address', 'sha256')}
+        result = service.lookup(value, actor)
+    return http_responses._serve_json(request, 200, result)
 
 
+@_report_endpoint
 def _generate(request, parsed, actor):
-    try:
-        body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
-        state = PersistentMedia(ReportStore()).start(body.get('report_id'), body.get('revision'), actor,
-            retry=body.get('retry') is True, quality=body.get('quality', 'medium'))
-        return http_responses._serve_json(request, 202, state)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request, exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
+    state = PersistentMedia(ReportStore()).start(body.get('report_id'), body.get('revision'), actor,
+        retry=body.get('retry') is True, quality=body.get('quality', 'medium'))
+    return http_responses._serve_json(request, 202, state)
 
 
+@_report_endpoint
 def _cancel_media(request, parsed, actor):
-    try:
-        body = http_request_body._read_bounded_json_object(request,max_bytes=4096)
-        result = PersistentMedia(ReportStore()).cancel(body.get('report_id'),body.get('revision'),actor,quality=body.get('quality','medium'))
-        return http_responses._serve_json(request,200,result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request,exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
+    result = PersistentMedia(ReportStore()).cancel(body.get('report_id'), body.get('revision'), actor, quality=body.get('quality', 'medium'))
+    return http_responses._serve_json(request, 200, result)
 
 
+@_report_endpoint
 def _validate(request, parsed, actor):
-    try:
-        body = http_request_body._read_bounded_json_object(request, max_bytes=256000)
-        result = revision_actions.validate_sources(
-            actor, report_id=body.get('report_id'), revision=body.get('revision'), sources=body.get('sources'))
-        return http_responses._serve_json(request, 200, result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request, exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=256000)
+    result = revision_actions.validate_sources(
+        actor, report_id=body.get('report_id'), revision=body.get('revision'), sources=body.get('sources'))
+    return http_responses._serve_json(request, 200, result)
 
 
+@_report_endpoint
 def _origin(request, parsed, actor):
-    try:
-        key = parse_qs(parsed.query).get('origin_key',[''])[0]
-        return http_responses._serve_json(request,200,ReportStore().origin(actor,key))
-    except Exception as exc:
-        return http_responses._serve_exception_json(request,exc)
+    key = parse_qs(parsed.query).get('origin_key', [''])[0]
+    return http_responses._serve_json(request, 200, ReportStore().origin(actor, key))
 
 
 def _save(request, parsed, actor):
@@ -100,44 +100,55 @@ def _save(request, parsed, actor):
         return http_responses._serve_exception_json(request,exc)
 
 
+@_report_endpoint
 def _refresh(request, parsed, actor):
-    try:
-        body = http_request_body._read_bounded_json_object(request,max_bytes=131072)
-        changes = {key: body[key] for key in ('expected_revision', 'quality', 'content') if key in body}
-        result = revision_actions.refresh(body.get('report_id'), actor, changes)
-        return http_responses._serve_json(request,200,result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request,exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=131072)
+    changes = {key: body[key] for key in ('expected_revision', 'quality', 'content') if key in body}
+    result = revision_actions.refresh(body.get('report_id'), actor, changes)
+    return http_responses._serve_json(request, 200, result)
 
 
+@_report_endpoint
 def _review(request, parsed, actor):
-    try:
-        body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
-        result = revision_actions.submit_review(
-            body.get('report_id'), body.get('revision'), actor, video=body.get('video') is True)
-        return http_responses._serve_json(request, 200, result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request, exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
+    result = revision_actions.submit_review(
+        body.get('report_id'), body.get('revision'), actor, video=body.get('video') is True)
+    return http_responses._serve_json(request, 200, result)
 
 
+@_report_endpoint
 def _delete(request, parsed, actor):
-    try:
-        body = http_request_body._read_bounded_json_object(request,max_bytes=4096)
-        # Same domain owner as UnregisterResource, with this form's CAS checked
-        # inside the deletion lock rather than a preflight request race.
-        result = ReportStore().delete(body.get('report_id'),actor,revision_number(body.get('expected_revision')))
-        return http_responses._serve_json(request,200,result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request,exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
+    # Same domain owner as UnregisterResource, with this form's CAS checked
+    # inside the deletion lock rather than a preflight request race.
+    result = ReportStore().delete(body.get('report_id'), actor, revision_number(body.get('expected_revision')))
+    return http_responses._serve_json(request, 200, result)
 
 
+@_report_endpoint
 def _attach(request, parsed, actor):
-    try:
-        body=http_request_body._read_bounded_json_object(request,max_bytes=8192)
-        result = revision_actions.attach(body.get('report_id'), actor, body.get('expected_revision'), body.get('address'))
-        return http_responses._serve_json(request,200,result)
-    except Exception as exc:
-        return http_responses._serve_exception_json(request,exc)
+    body = http_request_body._read_bounded_json_object(request, max_bytes=8192)
+    result = revision_actions.attach(body.get('report_id'), actor, body.get('expected_revision'), body.get('address'))
+    return http_responses._serve_json(request, 200, result)
+
+
+def _send_media(request, path, content_type, *, no_store):
+    stat = path.stat()
+    response = plan_media_response(request, size=stat.st_size, mtime_ns=stat.st_mtime_ns, download=True)
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if no_store:
+        headers["Cache-Control"] = "no-store"
+    response.send_headers(request, content_type, extra_headers=headers)
+    if response.status in {200, 206}:
+        with path.open("rb") as stream:
+            stream.seek(response.start)
+            remaining = response.length
+            while remaining:
+                chunk = stream.read(min(remaining, 256 * 1024))
+                if not chunk:
+                    break
+                request.wfile.write(chunk)
+                remaining -= len(chunk)
 
 
 def _persistent(request, parsed, actor, params):
@@ -150,19 +161,7 @@ def _persistent(request, parsed, actor, params):
             path, mime = PersistentMedia(store).file(identifier,number,params['file'],actor,quality=params['quality'])
         else:
             path, mime = store.file(identifier,number,params['file'],actor)
-        stat = path.stat()
-        response = plan_media_response(request,size=stat.st_size,mtime_ns=stat.st_mtime_ns,download=True)
-        response.send_headers(request,mime,extra_headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
-        if response.status in {200,206}:
-            with path.open('rb') as stream:
-                stream.seek(response.start)
-                remaining = response.length
-                while remaining:
-                    chunk = stream.read(min(remaining,256*1024))
-                    if not chunk:
-                        break
-                    request.wfile.write(chunk)
-                    remaining -= len(chunk)
+        return _send_media(request, path, mime, no_store=True)
     except (BrokenPipeError,ConnectionResetError):
         return
     except Exception as exc:
@@ -175,20 +174,7 @@ def _media(request, parsed, actor, params):
         if not filename:
             return http_responses._serve_json(request, 200, media_store().status(job, actor))
         path, content_type = media_store().file(job, filename, actor)
-        stat = path.stat()
-        response = plan_media_response(request, size=stat.st_size, mtime_ns=stat.st_mtime_ns, download=True)
-        response.send_headers(request, content_type, extra_headers={"X-Content-Type-Options": "nosniff"})
-        if response.status not in {200, 206}:
-            return
-        with path.open("rb") as stream:
-            stream.seek(response.start)
-            remaining = response.length
-            while remaining:
-                chunk = stream.read(min(remaining, 256 * 1024))
-                if not chunk:
-                    break
-                request.wfile.write(chunk)
-                remaining -= len(chunk)
+        return _send_media(request, path, content_type, no_store=False)
     except (BrokenPipeError, ConnectionResetError):
         return
     except Exception as exc:
