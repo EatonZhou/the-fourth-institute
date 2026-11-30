@@ -159,6 +159,33 @@ class Media:
         return [{key: item[key] for key in ('address', 'sha256')}
                 for item in selection(list(fixed.values()))]
 
+    def page_review_subject(self, address, sha256, actor, task='', *, creating=False):
+        context = self.context(address, sha256, actor)
+        if creating:
+            self.writable(context, actor)
+        manifest = context['manifest']
+        if manifest.get('quality') != 'high':
+            raise ValueError('仅high解释页需要独立审核')
+        return {
+            'kind': 'explanation', 'ref': address, 'version': sha256, 'digest': sha256,
+            'quality': 'high', 'author': actor, 'assets': self.review_assets(context),
+            'task': task or manifest.get('summary', ''),
+        }
+
+    def page_review(self, address, sha256, actor):
+        subject = self.page_review_subject(address, sha256, actor)
+        return review.ReviewService(resources=self.service).package_projection(
+            subject['ref'], subject['version'], actor)
+
+    def submit_page_review(self, address, sha256, actor, *, task='', reviewer='', previous_review_id=None):
+        subject = self.page_review_subject(address, sha256, actor, task, creating=True)
+        subject['previous_review_id'] = previous_review_id
+        owner = review.ReviewService(resources=self.service)
+        binding = owner.package_binding(address, sha256, actor)
+        if binding and binding['author'] != actor:
+            raise PermissionError('该固定包已关联正式作者；合法读者可读质量状态，不能冒充作者重新送审')
+        return owner.submit(subject, actor, reviewer)
+
     def writable(self, ctx, actor):
         from management_portal.society_service.lineage.access_policy import workspace_reaches
         # Re-read authoritative Workspace record before each commit. A missing

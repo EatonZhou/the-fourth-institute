@@ -43,7 +43,6 @@ def video_review_package(rig):
 
 
 def test_video_review_freezes_declared_dependencies_and_not_private_neighbors(rig, video_review_package):
-    from management_portal.features.home_report.home_explanation_http import _page_subject
     resources, reviews, media, calls, renders, put, package, done = rig
     alignment = put('alignment.json', {'cues': [0, 2], 'source': 'synthetic fixture'})
     supplement = put('notes.md', b'Explanation and actual timing.')
@@ -67,7 +66,7 @@ def test_video_review_freezes_declared_dependencies_and_not_private_neighbors(ri
     plan = json.loads(resources.path(manifest['video_plan']['address']).read_bytes())
     expected = [ref, manifest['video_plan'], plan['audio'], supplement, interaction,
                 video, video['captions'], video['transcript'], alignment]
-    page = _page_subject(media, **ref, actor=AUTHOR, creating=True)
+    page = media.page_review_subject(**ref, actor=AUTHOR, creating=True)
     assert {x['address'] for x in page['assets']} == {x['address'] for x in expected}
     entries = record['handoff']['subject']['entries']
     generated = media._state(media.context(**ref, actor=AUTHOR, quality='high'), AUTHOR)['assets']
@@ -181,22 +180,21 @@ def test_video_delivery_retry_retains_preexisting_fixed_selection(rig):
 
 
 def test_page_review_identity_and_planless_video_request(rig):
-    from management_portal.features.home_report.home_explanation_http import _page_subject
     resources, reviews, media, calls, renders, put, package, done = rig
     ref = put('page-only.json', {'schema': 'portal-explanation/v1', 'quality': 'high',
         'title': '先理解因果', 'supplement': put('reading.md', b'Explain the cause.')})
-    subject = _page_subject(media, **ref, actor=AUTHOR)
+    subject = media.page_review_subject(**ref, actor=AUTHOR)
     assert reviews.read(reviews.identifier(subject), AUTHOR) is None
     assert not calls and not renders
     submitted = reviews.submit(subject, AUTHOR)
     # The fixed target lookup and author submission identify the same review.
-    assert reviews.read(reviews.identifier(_page_subject(media, **ref, actor=AUTHOR)), AUTHOR)['id'] == submitted['id']
+    assert reviews.read(reviews.identifier(media.page_review_subject(**ref, actor=AUTHOR)), AUTHOR)['id'] == submitted['id']
     count = len(calls)
     with pytest.raises(ValueError, match='内容已变化'):
-        _page_subject(media, ref['address'], '0'*64, AUTHOR)
+        media.page_review_subject(ref['address'], '0'*64, AUTHOR)
     resources.denied.add(CHECKER)
     with pytest.raises(PermissionError):
-        _page_subject(media, **ref, actor=CHECKER)
+        media.page_review_subject(**ref, actor=CHECKER)
     assert len(calls) == count
     result = media.start(**ref, actor=AUTHOR, quality='high')
     assert result['status'] == 'awaiting_authoring' and result['authoring']['status'] == 'submitted'
@@ -268,6 +266,13 @@ def test_http_rejection_author_notification_new_version_rereview_and_recovery(ri
             'title': 'A fixed explanation', 'supplement': put('page-http.md', b'Cause and effect.')})
         page_query = 'reviews?address='+page_ref['address']+'&sha256='+page_ref['sha256']
         before_page = len(calls)
+        assert request(page_query)['review'] is None
+        assert len(calls) == before_page
+        medium_page = put('medium-http.json', {'quality': 'medium'})
+        for invalid in (medium_page, {**page_ref, 'sha256': '0' * 64}):
+            with pytest.raises(HTTPError) as rejected:
+                request('reviews', invalid)
+            assert rejected.value.code == 400
         assert request(page_query)['review'] is None
         assert len(calls) == before_page
         submitted_page = request('reviews', page_ref)['review']

@@ -61,50 +61,28 @@ def _cancel_media(request, parsed, actor):
         return http_responses._serve_exception_json(request, exc)
 
 
-def _page_subject(media, address, sha256, actor, task='', *, creating=False):
-    ref = {'address': address, 'sha256': sha256}
-    context = media.context(**ref, actor=actor)
-    if creating:
-        media.writable(context, actor)
-    manifest = context['manifest']
-    if manifest.get('quality') != 'high':
-        raise ValueError('仅high解释页需要独立审核')
-    return {'kind': 'explanation', 'ref': address, 'version': sha256,
-            # A directory owner describes storage, not authorship. Direct
-            # Resident submission binds the authenticated creator; an unbound
-            # User stays awaiting_author rather than trusting payload identities.
-            'digest': sha256, 'quality': 'high', 'author': actor,
-            'assets': media.review_assets(context),
-            'task': task or manifest.get('summary', '')}
-
-
 def _reviews(request, parsed, actor):
     try:
-        owner = ReviewService()
         if request.command == 'GET':
             query = parse_qs(parsed.query)
             identifier = query.get('id', [''])[0]
             if not identifier:
-                subject = _page_subject(Media(), query.get('address', [''])[0], query.get('sha256', [''])[0], actor)
-                value = owner.package_projection(subject['ref'], subject['version'], actor)
+                value = Media().page_review(query.get('address', [''])[0], query.get('sha256', [''])[0], actor)
             else:
-                value = owner.read(identifier, actor)
+                value = ReviewService().read(identifier, actor)
         else:
             body = http_request_body._read_bounded_json_object(request, max_bytes=16384)
             if parsed.path.endswith('/verdict'):
-                value = owner.verdict(body.get('review_id'), actor, digest=body.get('digest'),
+                value = ReviewService().verdict(body.get('review_id'), actor, digest=body.get('digest'),
                     status=body.get('status'), evidence=body.get('evidence'), feedback=body.get('feedback', ''))
             elif parsed.path.endswith('/cancel'):
-                value = owner.cancel(body.get('review_id'), actor)
+                value = ReviewService().cancel(body.get('review_id'), actor)
             elif parsed.path.endswith('/resume'):
-                value = owner.resume(body.get('review_id'), actor, body.get('reviewer', ''))
+                value = ReviewService().resume(body.get('review_id'), actor, body.get('reviewer', ''))
             else:
-                subject = _page_subject(Media(), body.get('address'), body.get('sha256'), actor, body.get('task', ''), creating=True)
-                subject['previous_review_id'] = body.get('previous_review_id')
-                binding = owner.package_binding(subject['ref'], subject['version'], actor)
-                if binding and binding['author'] != actor:
-                    raise PermissionError('该固定包已关联正式作者；合法读者可读质量状态，不能冒充作者重新送审')
-                value = owner.submit(subject, actor, body.get('reviewer', ''))
+                value = Media().submit_page_review(
+                    body.get('address'), body.get('sha256'), actor, task=body.get('task', ''),
+                    reviewer=body.get('reviewer', ''), previous_review_id=body.get('previous_review_id'))
         return http_responses._serve_json(request, 200, {'review': value})
     except Exception as exc:
         return http_responses._serve_exception_json(request, exc)
