@@ -403,7 +403,7 @@
     }
 
     function renderFilters() {
-      $("searchInput").value = state.query;
+      if ($("searchInput").value !== state.query) $("searchInput").value = state.query;
       const filters = state.library?.filters || {};
       fillSelect("yearFilter", "All years", filters.years || [], state.filters.year);
       fillSelect("venueFilter", "All venues", filters.venues || [], state.filters.venue);
@@ -535,16 +535,27 @@
       }
     }
 
+    // A keyword response reuses the full catalog's facets. Preserve native
+    // options, selection and focus when the list of choices is unchanged.
+    const selectChoices = new WeakMap();
     function fillSelect(id, label, values, selected) {
-      const seen = new Set();
-      const options = [window.PortalI18n.html`<option value="" data-portal-i18n-text="${esc(label)}">${esc(window.PortalI18n.t(label))}</option>`];
-      values.forEach(value => {
-        const text = String(value || "").trim();
-        if (!text || seen.has(text)) return;
-        seen.add(text);
-        options.push(window.PortalI18n.html`<option value="${esc(text)}"${text === selected ? " selected" : ""}>${esc(text)}</option>`);
-      });
-      $(id).innerHTML = options.join("");
+      const select = $(id);
+      const choices = [...new Set(values.map(value => String(value || "").trim()).filter(Boolean))];
+      const previous = selectChoices.get(select);
+      const prompt = window.PortalI18n.t(label);
+      if (!previous || choices.length !== previous.length || choices.some((v, i) => v !== previous[i])) {
+        const options = document.createDocumentFragment();
+        const placeholder = new Option(prompt, "");
+        placeholder.dataset.portalI18nText = label;
+        options.append(placeholder);
+        for (const value of choices) options.append(new Option(value, value));
+        select.replaceChildren(options);
+        selectChoices.set(select, choices);
+      } else if (select.options[0].text !== prompt) {
+        select.options[0].text = prompt;
+      }
+      const value = selected || "";
+      if (select.value !== value) select.value = choices.includes(value) ? value : "";
     }
 
     return Object.freeze({

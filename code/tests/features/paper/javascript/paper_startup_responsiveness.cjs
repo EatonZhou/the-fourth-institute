@@ -3,7 +3,7 @@ const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fix
 // paper link must start its Reader without waiting for unrelated responses.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
-const {chromium} = require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const engines = require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, "../../../../management_portal");
 const baseline = new Map();
 if(process.env.PAPER_STARTUP_BASELINE) {
@@ -44,7 +44,7 @@ const server = http.createServer((req, res) => {
 });
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const browser=await chromium.launch({headless:true});
+  const browser=await engines[process.env.PAPER_TEST_BROWSER || "chromium"].launch({headless:true});
   try {
     for (const catalogFails of [false,true]) {
       const page=await browser.newPage();page.setDefaultTimeout(5000);
@@ -197,7 +197,7 @@ const server = http.createServer((req, res) => {
       console.log("PASS cached startup, one-row background patch, account isolation");
       // Search against a warm catalog while the authoritative full-text search is pending.
       const many = Array.from({length:4877}, (_, i) => ({...paper, id:"paper_"+i.toString(16).padStart(12,"0"),
-        title:i===0?"local-needle":"Fixture "+i, venue:"Venue "+i%24, year:2020+i%5, has_pdf:false}));
+        tags:["tag-"+i%2353], title:i===0?"CLIP fixture":"Fixture "+i, venue:"Venue "+i%24, year:2020+i%5, has_pdf:false}));
       await page.unroute("**/paper/api/library/sync");
       await page.route("**/paper/api/library/sync", r => r.fulfill({json:{
         cursor:{revision:3},reset:true,more:false,upserts:many,removed:[],favorite_ids:[]}}));
@@ -214,12 +214,17 @@ const server = http.createServer((req, res) => {
         await page.reload();
         await page.waitForFunction(()=>document.querySelector('#libraryMeta').textContent.includes("4877"));
         const search = page.locator("#searchInput");
-        await search.fill("local-needle");
-        await page.locator(".paperRow").filter({hasText:"local-needle"}).first().waitFor();
+        await page.evaluate(()=>{window.initialTag=document.querySelector("#tagFilter").options[1];});
+        await search.pressSequentially("clip", {delay:40});
+        await page.locator(".paperRow").filter({hasText:"CLIP fixture"}).first().waitFor();
         assert.equal(await page.locator(".paperRow").count(),1);
         await search.click({timeout:2000});
         releaseQuery();
         await page.locator(".paperRow").filter({hasText:"authoritative match"}).first().waitFor();
+        assert(await page.evaluate(()=>window.initialTag === document.querySelector("#tagFilter").options[1]));
+        const history = page.locator("details:has(#semanticSearchList) > summary");
+        await history.click({timeout:2000});
+        assert(await history.evaluate(button=>button.parentElement.open));
         await search.fill("");
         await page.waitForFunction(()=>document.querySelectorAll(".paperRow").length===100);
         console.log("PASS 4877 cached papers: responsive keyword preview, authoritative results and local clear");
