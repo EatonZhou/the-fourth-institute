@@ -30,7 +30,7 @@ def test_installed_store_reuses_core_page_definitions():
 
 def test_manifest_propagates_a_broken_installed_contribution(monkeypatch):
     """已安装功能的依赖损坏必须显式失败，不能冒充剥离安装。"""
-    original = frontend_manifest.portal_features.contributions
+    original = frontend_manifest.contributions
     failure = ModuleNotFoundError("installed feature dependency is missing", name="broken_dependency")
 
     def contributions(hook):
@@ -38,7 +38,7 @@ def test_manifest_propagates_a_broken_installed_contribution(monkeypatch):
             raise failure
         return original(hook)
 
-    monkeypatch.setattr(frontend_manifest.portal_features, "contributions", contributions)
+    monkeypatch.setattr(frontend_manifest, "contributions", contributions)
     with pytest.raises(ModuleNotFoundError) as error:
         frontend_manifest.manifest()
     assert error.value is failure

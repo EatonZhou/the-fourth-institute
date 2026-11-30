@@ -121,6 +121,7 @@ def test_database_permission_gate_and_file_fallback_are_unchanged(monkeypatch, t
     config = load().directory('secrets') / 'postgres.env'
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('PORTAL_DATABASE_URL="postgresql://fixture-only"\n')
+    configure_runtime(database_url=None)
     assert shell.portal_database_environment(False) == {}
     env, _ = shell.resident_process_environment({
         'resident_environment': NEW, 'inherit_portal_database': True})

@@ -9,6 +9,9 @@ import time
 
 import pytest
 
+from tests.support.instance_test_support import select_instance
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
+
 ROOT = Path(__file__).resolve().parents[3]
 IMAGE = 'sha256:' + 'a' * 64
 
@@ -23,16 +26,20 @@ def eventually(check, timeout=12):
 
 
 @pytest.fixture
-def daemon(tmp_path):
+def daemon(tmp_path, monkeypatch):
     executable = tmp_path / 'docker'
     executable.write_text('#!' + sys.executable + '\n' + r'''
-import json, pathlib, sys, time
+import json, os, pathlib, sys, time
 root = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 state = root / 'container.json'
 if 'image' in args:
     print(json.dumps({'Id': 'sha256:' + 'a' * 64, 'Os': 'linux', 'Config': {}}))
 elif 'create' in args:
+    private_keys = ('PORTAL_INSTANCE_ROOT', 'PORTAL_DEPLOYMENT', 'PORTAL_PROCESS_COMPONENT',
+                    'TFI_PYTEST_CHILD_DATABASE_URL', 'PORTAL_EXECUTION_CONTEXT_FILE')
+    assert all(key not in os.environ for key in private_keys)
+    assert all(not arg.startswith(tuple(key + '=' for key in private_keys)) for arg in args)
     name = args[args.index('--name') + 1]
     labels = dict(args[n+1].split('=', 1) for n,v in enumerate(args) if v == '--label')
     state.write_text(json.dumps({'Id': 'b' * 64, 'Name': '/' + name, 'Config': {'Labels': labels}}))
@@ -55,22 +62,40 @@ elif 'rm' in args:
 else: raise RuntimeError(args)
 ''')
     executable.chmod(0o700)
+    select_instance(monkeypatch, tmp_path / 'instance', dev=True, site={
+        'deployment': {'application_build': {
+            'docker_executable': str(executable), 'docker_endpoint': 'unix:///fake.sock',
+            'container_image': IMAGE,
+        }},
+    })
+    monkeypatch.setenv('PORTAL_DEPLOYMENT', 'release')
     return executable
 
 
-def caller(tmp_path, daemon, *, timeout=20, payload=None):
-    config = dict(docker_executable=str(daemon), docker_endpoint='unix:///fake.sock', container_image=IMAGE)
+def caller(tmp_path, *, timeout=20, payload=None):
+    project = tmp_path / 'source'
+    project.mkdir()
     if payload is not None:
         (tmp_path / 'client-input').write_bytes(payload)
-    program = "import json, pathlib, sys\nfrom management_portal.workbench import application_build as b\nb._container_settings = lambda: json.loads(sys.argv[2])\nsource = pathlib.Path(sys.argv[1], 'client-input')\npayload = source.read_bytes() if source.exists() else None\nresult = b._container_command(pathlib.Path(sys.argv[1]), ['/usr/bin/node'], timeout=TIMEOUT, input=payload)\nassert result == (payload if payload is not None else 'unicode 构建'.encode())\n".replace('TIMEOUT', repr(timeout))
-    env = {**os.environ, 'TMPDIR': str(tmp_path), 'TEMP': str(tmp_path), 'TMP': str(tmp_path)}
-    return subprocess.Popen([sys.executable, '-c', program, str(tmp_path), json.dumps(config)], cwd=ROOT,
+    program = BIND_CHILD_DATABASE + """
+from pathlib import Path
+import sys
+from management_portal.workbench import application_build as build
+
+project = Path(sys.argv[1])
+source = project.parent / 'client-input'
+payload = source.read_bytes() if source.exists() else None
+result = build._container_command(project, ['/usr/bin/node'], timeout=float(sys.argv[2]), input=payload)
+assert result == (payload if payload is not None else 'unicode 构建'.encode())
+"""
+    env = {**child_database_environment(), 'TMPDIR': str(tmp_path), 'TEMP': str(tmp_path), 'TMP': str(tmp_path)}
+    return subprocess.Popen([sys.executable, '-c', program, str(project), str(timeout)], cwd=ROOT,
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='native Linux process death; no foreign platform claim')
 def test_abrupt_web_exit_reaps_daemon_container(tmp_path, daemon):
-    process = caller(tmp_path, daemon)
+    process = caller(tmp_path)
     try:
         eventually(lambda: (tmp_path / 'started').exists())
         os.kill(process.pid, signal.SIGKILL)
@@ -91,16 +116,52 @@ def test_abrupt_web_exit_reaps_daemon_container(tmp_path, daemon):
 @pytest.mark.skipif(sys.platform != 'linux', reason='executable fixture uses a Linux shebang')
 def test_owner_returns_bytes_after_confirmed_cleanup(tmp_path, daemon):
     (tmp_path / 'finish').touch()
-    process = caller(tmp_path, daemon)
+    process = caller(tmp_path)
     out, err = process.communicate(timeout=20)
     assert process.returncode == 0, (out, err)
     assert (tmp_path / 'removed').exists()
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='executable fixture uses a Linux shebang')
+def test_worker_receives_only_selected_instance_and_deployment(tmp_path, daemon, monkeypatch):
+    from management_common.process import runtime
+    from management_common.runtime_configuration import configuration
+    from management_portal.workbench import application_build
+    from tests.support.runtime_configuration_support import configure_runtime
+
+    # The shared code tree has both deployments. The Web caller selected Release.
+    monkeypatch.setenv('PORTAL_DEPLOYMENT', 'dev')
+    monkeypatch.setenv('PORTAL_EXECUTION_CONTEXT_FILE', str(tmp_path / 'private-context'))
+    configure_runtime(web_deployment='release')
+    instance = configuration().manifest
+    spawn = runtime.spawn_process
+    launches = []
+
+    def record_launch(argv, **kwargs):
+        env = kwargs['env']
+        assert 'PORTAL_EXECUTION_CONTEXT_FILE' not in env
+        assert 'PORTAL_PROCESS_COMPONENT' not in env
+        assert 'PORTAL_DATABASE_URL' not in env
+        control = Path(argv[-1])
+        launches.append((env['PORTAL_INSTANCE_ROOT'], env['PORTAL_DEPLOYMENT'],
+                         env['TMPDIR'], control.parent, kwargs['cwd']))
+        return spawn(argv, **kwargs)
+
+    monkeypatch.setattr(runtime, 'spawn_process', record_launch)
+    project = tmp_path / 'source'
+    project.mkdir()
+    (tmp_path / 'finish').touch()
+    assert application_build._container_command(project, ['/usr/bin/node']) == 'unicode 构建'.encode()
+    assert len(launches) == 1
+    root, deployment, temporary, control_parent, cwd = launches[0]
+    assert (Path(root), deployment, Path(temporary), Path(cwd)) == (instance.root, 'release', control_parent, ROOT)
+    assert (tmp_path / 'removed').exists()
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='executable fixture uses a Linux shebang')
 def test_binary_input_is_separate_from_lifetime_pipe(tmp_path, daemon):
     (tmp_path / 'finish').touch()
-    process = caller(tmp_path, daemon, payload=b'\x00\xff\r\n' * 20000)
+    process = caller(tmp_path, payload=b'\x00\xff\r\n' * 20000)
     out, err = process.communicate(timeout=20)
     assert process.returncode == 0, (out, err)
     assert not list(tmp_path.glob('portal-build-owner-*'))
@@ -108,7 +169,7 @@ def test_binary_input_is_separate_from_lifetime_pipe(tmp_path, daemon):
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='executable fixture uses a Linux shebang')
 def test_deadline_reaps_daemon_before_reporting_failure(tmp_path, daemon):
-    process = caller(tmp_path, daemon, timeout=.2)
+    process = caller(tmp_path, timeout=.2)
     out, err = process.communicate(timeout=20)
     assert process.returncode != 0, (out, err)
     assert (tmp_path / 'removed').exists()
@@ -120,7 +181,7 @@ def test_deadline_reaps_daemon_before_reporting_failure(tmp_path, daemon):
 def test_cleanup_failure_retains_private_recovery_plan(tmp_path, daemon):
     (tmp_path / 'finish').touch()
     (tmp_path / 'deny-remove').touch()
-    process = caller(tmp_path, daemon)
+    process = caller(tmp_path)
     out, err = process.communicate(timeout=20)
     assert process.returncode != 0, (out, err)
     plans = list(tmp_path.glob('portal-build-owner-*/plan.json'))
@@ -140,7 +201,7 @@ def test_cleanup_failure_retains_private_recovery_plan(tmp_path, daemon):
 def test_recovery_refuses_replaced_container(tmp_path, daemon):
     (tmp_path / 'finish').touch()
     (tmp_path / 'deny-remove').touch()
-    process = caller(tmp_path, daemon)
+    process = caller(tmp_path)
     process.communicate(timeout=20)
     control = next(tmp_path.glob('portal-build-owner-*/plan.json')).parent
     state = json.loads((tmp_path / 'container.json').read_text())
@@ -156,7 +217,7 @@ def test_recovery_refuses_replaced_container(tmp_path, daemon):
 
 def test_live_parent_is_leased(tmp_path, daemon):
     from management_portal.workbench import application_container_owner as owner
-    process = caller(tmp_path, daemon)
+    process = caller(tmp_path)
     try:
         eventually(lambda: (tmp_path / 'started').exists())
         control = next(tmp_path.glob('portal-build-owner-*'))

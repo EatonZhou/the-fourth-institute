@@ -107,7 +107,7 @@ def _install_publication(repo, commit, *, code_directory='code', instance_root, 
                                {'kind': 'publication', 'commit': commit})
 
 
-def _install_engineering(engineering, instance_root, *, owners):
+def _install_engineering(engineering, instance_root, *, owners, prepare_target=None):
     """The public offline installer uses its checksummed engineering source."""
     from scripts.tfi_release_install import validate_engineering, engineering_path
 
@@ -116,6 +116,8 @@ def _install_engineering(engineering, instance_root, *, owners):
     code = engineering_path(bundle, manifest['code']['path'])
     source = {'kind': 'engineering', 'code_sha256': manifest['code']['sha256'],
               'manifest_sha256': hashlib.sha256(manifest_path.read_bytes()).hexdigest()}
+    if prepare_target is not None:
+        prepare_target(manifest)
     return _install_owners(code, instance_root, sys.executable, owners, source)
 
 
@@ -126,8 +128,9 @@ def install_published_content(repo, commit, **options):
     return _install_publication(repo, commit, owners=OWNERS, **options)
 
 
-def install_engineering_content(engineering, instance_root):
-    return _install_engineering(engineering, instance_root, owners=OWNERS)
+def install_engineering_content(engineering, instance_root, *, prepare_target=None):
+    """Install from verified code, after any offline target preparation commits."""
+    return _install_engineering(engineering, instance_root, owners=OWNERS, prepare_target=prepare_target)
 
 
 def install_published_tools(repo, commit, **options):

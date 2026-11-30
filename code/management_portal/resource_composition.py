@@ -77,7 +77,7 @@ def install_permission_ports():
     runtime_ports.bind_resource_facts(runtime_ports.ResourceFacts(**{
         name: resource_fact(name) for name in (
             'descriptors', 'readonly_residents', 'projects', 'registered_paths',
-            'todo_owners', 'todo_creation_user', 'live_facts', 'readonly_facts',
+            'todo_owners', 'todo_creation_user', 'live_records', 'readonly_records',
         )
     }))
     runtime_ports.bind_society_facts(runtime_ports.SocietyFacts(**{

@@ -341,7 +341,7 @@ def test_fresh_experiment_registration_does_not_scan_all_documents(
 def test_unrelated_registration_reservations_do_not_wait_for_each_other() -> None:
     """不同注册预留互不等待"""
     store = ResourceRegistrationStore()
-    store._prepare_schema()
+    store.install()
     entered = threading.Event()
     release = threading.Event()
     token = secrets.token_hex(6)

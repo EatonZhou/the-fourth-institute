@@ -24,18 +24,25 @@ def initialize(engineering):
     from management_common.instance.manifest import load
     from management_common.portal.release_events import install as install_publication_storage
     from management_portal.distribution.initialization import initialize as apply_defaults
-    instance = load()
-    manifest = json.loads(Path(engineering).read_text(encoding='utf-8'))
-    # A new instance may start Society before its first local publication.
-    # The installer prepares the publisher's schema while services are stopped;
-    # an event reader never creates it as a side effect of a request.
-    install_publication_storage()
     from scripts.portal_content_install import install_engineering_content
-    content = install_engineering_content(engineering, instance.root)
+
+    instance = load()
     with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
+        def prepare_target(verified_manifest):
+            nonlocal manifest, directory_dependencies
+            manifest = verified_manifest
+            # Published-content owners run in separate interpreters. Their
+            # Registry reads must see the committed Resource dependencies.
+            with connection.transaction():
+                directory_dependencies = initialize_directory_dependencies(connection)
+            # Society can start before the instance's first local publication.
+            install_publication_storage()
+
+        manifest = directory_dependencies = None
+        content = install_engineering_content(engineering, instance.root, prepare_target=prepare_target)
         with connection.transaction():
             result = apply_defaults(manifest, connection, instance, site_config_path=instance.root / 'site.json')
-            result['directory_dependencies'] = initialize_directory_dependencies(connection)
+        result['directory_dependencies'] = directory_dependencies
     # After the installer transaction commits, reconcile code-owned identities
     # even for an installation that deliberately leaves its services stopped.
     result['lineage_folders'] = initialize_imported_lineages()

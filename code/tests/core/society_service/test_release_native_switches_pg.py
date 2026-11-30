@@ -10,6 +10,7 @@ admission and compensation execute against the real independent database.
 from contextlib import contextmanager, ExitStack, nullcontext
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -130,7 +131,6 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
 
 
     def test_installer_child_uses_explicit_target_and_returns_readback(self):
-        code = Path(__file__).resolve().parents[3]
         # The real installer also initializes directory ownership. Supply a
         # complete empty Resident identity table and a valid Lineage identity,
         # rather than bypassing that initialization in the child process.
@@ -141,22 +141,121 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
         self.c.execute('UPDATE lineage.lineages SET lineage_id=%s, directory_json=%s',
                        (lineage_id, json.dumps({'owner_id': lineage_id})))
         self.c.execute('UPDATE lineage.lineage_nodes SET lineage_id=%s', (lineage_id,))
-        manifest = self.root / 'engineering-manifest.json'
-        manifest.write_text(json.dumps({'feature_resolution': {'valid': True,
-                                        'initialization': {'actions': actions}}}))
-        child = subprocess.run(
-            [sys.executable, str(code / 'scripts/tfi_release_initialization.py'), 'initialize', str(manifest)],
-            env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1',
-                 'PORTAL_INSTANCE_ROOT': str(self.instance.root), 'PORTAL_DATABASE_URL': self.c.info.dsn},
-            cwd=code, capture_output=True, text=True, timeout=120)
-        self.assertEqual(child.returncode, 0, child.stderr)
-        result = json.loads(child.stdout)
+        manifest = self.engineering_manifest(actions)
+        self.assertIsNone(self.c.execute(
+            "SELECT to_regclass('resource_registry.registry_documents') AS installed"
+        ).fetchone()['installed'])
+        result = self.initialize_bundle(self.c, self.instance, manifest)
         self.assertFalse(result['work_dispatched'])
         self.assertTrue(all(not f['actual_enabled'] for f in result['features']))
         self.assertIn('directory_dependencies', result)
-        self.assertTrue(result['portal_tools']['portal:hatg_instruction'].startswith('tool_'))
-        self.evidence['checks']['installer_child'] = {'work_dispatched': result['work_dispatched'],
-            'features': result['features'], 'services': 'none started; real isolated child process and target PG'}
+        self.assertTrue(result['portal_tools']['builtin:hatg_instruction'].startswith('tool_'))
+        self.assertEqual(result['lineage_folders'], 1)
+        workspace = self.c.execute(
+            "SELECT count(*) AS count FROM workspace.workspaces WHERE owner_id=%s",
+            (lineage_id,),
+        ).fetchone()['count']
+        self.assertEqual(workspace, 1)
+        replay = self.initialize_bundle(self.c, self.instance, manifest)
+        self.assertEqual(replay['published_content'], result['published_content'])
+        self.assertEqual(replay['lineage_folders'], 1)
+        self.assertEqual(self.c.execute(
+            "SELECT count(*) AS count FROM workspace.workspaces WHERE owner_id=%s",
+            (lineage_id,),
+        ).fetchone()['count'], workspace)
+        self.evidence['checks']['installer_child'] = {
+            'work_dispatched': result['work_dispatched'], 'features': result['features'],
+            'directory_dependencies': result['directory_dependencies'],
+            'lineage_folders': result['lineage_folders'],
+            'published_content': result['published_content'], 'retry_preserved': True,
+        }
+
+    def test_installer_child_bootstraps_empty_target_and_refuses_tampered_bundle(self):
+        self.c.execute('CREATE DATABASE fresh')
+        instance = load(write_instance(self.root / 'fresh-instance'))
+        manifest = self.engineering_manifest([
+            {'id': 'permission_system', 'adapter': 'permission_setting', 'effective_enabled': False,
+             'missing_requirements': []},
+        ], name='fresh-engineering')
+        document = json.loads(manifest.read_text())
+        document.update(run_id=instance.document['seed_version'],
+                        minimal_seed={'schema': 'tfi.minimal-seed.v1', 'source_sha256': '0' * 64, 'projects': []})
+        manifest.write_text(json.dumps(document))
+        script = manifest.parent / 'code/scripts/tfi_release_install.py'
+        original = script.read_bytes()
+        with psycopg.connect(self.c.info.dsn, dbname='fresh', autocommit=True, row_factory=dict_row) as conn:
+            try:
+                script.write_bytes(original + b'\n# tampered\n')
+                invalid = self.run_initializer(conn, instance, manifest)
+                self.assertNotEqual(invalid.returncode, 0)
+                self.assertIn('Engineering checksum mismatch', invalid.stderr)
+                self.assertIsNone(conn.execute(
+                    "SELECT to_regnamespace('resource_registry') AS installed"
+                ).fetchone()['installed'])
+            finally:
+                script.write_bytes(original)
+            seed = self.run_initializer(conn, instance, manifest, command='initialize-seed')
+            self.assertEqual(seed.returncode, 0, seed.stderr)
+            self.assertFalse(json.loads(seed.stdout)['work_dispatched'])
+            frozen = self.run_initializer(conn, instance, command='verify-frozen')
+            self.assertEqual(frozen.returncode, 0, frozen.stderr)
+            self.assertTrue(json.loads(frozen.stdout)['passed'])
+            first = self.initialize_bundle(conn, instance, manifest)
+            self.assertFalse(first['work_dispatched'])
+            self.assertEqual(first['features'][0]['status'], 'applied')
+            permission_enabled = 'SELECT permission_system_enabled FROM execution_runtime.service_settings WHERE singleton = 1'
+            self.assertIs(conn.execute(permission_enabled).fetchone()['permission_system_enabled'], False)
+            self.assertEqual(first['lineage_folders'], 0)
+            self.assertEqual(first['directory_dependencies']['entries'], 0)
+            tools = first['published_content']['owners']['tools']
+            self.assertTrue(tools['tools']['builtin:hatg_instruction'].startswith('tool_'))
+            self.assertEqual(set(first['published_content']['owners']), {'permission', 'tools', 'templates'})
+            conn.execute("UPDATE execution_runtime.service_settings SET permission_system_enabled = TRUE WHERE singleton = 1")
+            replay = self.initialize_bundle(conn, instance, manifest)
+            self.assertEqual(replay['published_content'], first['published_content'])
+            self.assertEqual(replay['features'][0]['status'], 'preserved_existing')
+            self.assertIs(conn.execute(permission_enabled).fetchone()['permission_system_enabled'], True)
+            self.evidence['checks']['installer_empty'] = {
+                'directory_dependencies': first['directory_dependencies'],
+                'lineage_folders': first['lineage_folders'],
+                'work_dispatched': first['work_dispatched'],
+                'feature': first['features'][0],
+                'verified_source': first['published_content']['source'],
+                'retry_preserved': True, 'tamper_rejected_before_resource_install': True,
+                'permission_default_applied': True, 'local_permission_edit_preserved': True,
+            }
+
+    def engineering_manifest(self, actions, *, name='engineering'):
+        from tests.support.published_tool_test_support import write_engineering_bundle
+
+        manifest = write_engineering_bundle(self.root / name)
+        document = json.loads(manifest.read_text())
+        document['feature_resolution'] = {'valid': True, 'initialization': {'actions': actions}}
+        manifest.write_text(json.dumps(document))
+        return manifest
+
+    def run_initializer(self, connection, instance, manifest=None, *, command='initialize'):
+        from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
+
+        secrets = instance.directory('secrets')
+        ensure_private_directory(secrets)
+        endpoint = connection.info.dsn
+        atomic_write_private_bytes(secrets / 'postgres.env',
+                                   ('PORTAL_DATABASE_URL=' + shlex.quote(endpoint) + '\n').encode())
+        code = Path(__file__).resolve().parents[3]
+        argv = [sys.executable, str(code / 'scripts/tfi_release_initialization.py'), command]
+        if manifest is not None:
+            argv.append(str(manifest))
+        return subprocess.run(
+            argv,
+            env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'PYTHONDONTWRITEBYTECODE': '1',
+                 'PORTAL_INSTANCE_ROOT': str(instance.root), 'PORTAL_DATABASE_URL': endpoint},
+            cwd=code, capture_output=True, text=True, timeout=120)
+
+    def initialize_bundle(self, connection, instance, manifest):
+        child = self.run_initializer(connection, instance, manifest)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        return json.loads(child.stdout)
 
 
 

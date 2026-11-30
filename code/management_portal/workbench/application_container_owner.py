@@ -17,6 +17,7 @@ import uuid
 from contextlib import contextmanager
 from hashlib import sha256
 
+from management_common.runtime_configuration import configuration
 from management_common.process import runtime as process_runtime
 from management_common.process.observation import process_identity, process_is_alive
 from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory, read_private_bytes
@@ -141,8 +142,14 @@ def _run(control, store, row, project, command, *, config, input, mounts,
         _write(control / 'plan.json', plan)
         if input is not None:
             atomic_write_private_bytes(control / 'input', input)
-        environment = {k: os.environ[k] for k in ('SystemRoot', 'WINDIR', 'TEMP', 'TMP') if k in os.environ}
-        environment.update(PATH=os.defpath, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
+        # This trusted Python owner uses the caller's instance. Docker and the
+        # build itself receive their own environments in _container_command_owned.
+        runtime = configuration()
+        environment = {k: os.environ[k] for k in ('SystemRoot', 'WINDIR') if k in os.environ}
+        environment.update(PORTAL_INSTANCE_ROOT=str(runtime.manifest.root),
+                           PORTAL_DEPLOYMENT=runtime.deployment,
+                           TMPDIR=str(control.parent), TEMP=str(control.parent), TMP=str(control.parent),
+                           PATH=os.defpath, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
         process = process_runtime.spawn_process(
             [sys.executable, '-m', __name__, str(control)],
             cwd=str(Path(__file__).resolve().parents[2]), env=environment,

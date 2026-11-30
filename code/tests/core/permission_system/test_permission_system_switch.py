@@ -8,7 +8,6 @@ unchecked.  Turned back on, the instance is brought up to date first.
 
 :module: platform.core
 """
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,11 +19,13 @@ from management_portal import permission_system
 from management_portal.hatg.contracts import InstructionContext, InstructionError
 from tests.support.permission_test_support import enable
 from tests.support.permission_test_support import installed_permission_store
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 
 ROOT = Path(__file__).resolve().parents[3]
 LINEAGE = "lineage_222222222222"
 # The suite runs with the permission system off; cases of the saved switch read the real one.
 SAVED_MODE = permission_system.configured_mode
+
 
 
 
@@ -39,8 +40,15 @@ def test_open_mode_never_loads_the_permission_system():
     在新进程中以关闭模式导入各服务入口并调用权限端口的全部函数（权限指令除外）：已登录主体全部放行，CreateTerminal 等也不例外；
     个人 AMA 由 Society 自己的规定只给所有者；PAR 引擎、方案、适配层、临时凭证和管理模块都不会被加载。
     """
-    code = '\nimport sys\nfrom management_portal import permission_system as ps\nps.configured_mode = lambda: ps.OPEN\ndef unexpected_engine():\n    raise AssertionError("Open mode must not instantiate the PAR engine")\nps.active = unexpected_engine\nimport management_portal.web.serve_management_portal, management_portal.resources.server\nimport management_portal.society_service.server, management_portal.execution.service\nfrom management_portal.hatg.catalog import instruction_catalog\nfrom management_portal.hatg.contracts import InstructionContext\ncontext = InstructionContext(caller="alice", entry="web")\nlineage = "lineage_222222222222"\nassert ps.authorize_instruction(instruction_catalog()["GetLineage"], {"lineage_id": lineage}, context) is None\nassert ps.authorize_reads(instruction_catalog()["GetLineage"], [{}, {}], context) == [None, None]\nassert ps.readable_ids("GetLineage", "lineage_id", [lineage], actor="alice") == {lineage}\nassert ps.instruction_requirement("GetLineage") == {"required": False, "requirements": []}\nassert ps.allows("alice", "UpdatePermissionScheme") and not ps.owners_only()\nassert dict(ps.permitted("alice", "UpdateLineage", "lineage_id", [lineage])) == {lineage: True}\nassert ps.permitted_ids("alice", "GetProject", "project_id", ["AI员工"]) == {"AI员工"}\n# A personal AMA stays its owner\'s: Society\'s own rule, which asks nothing of the permission system.\nfrom management_portal.permission_system import personal_ama\nfrom management_portal.society_service import lineage_access_policy\nassert lineage_access_policy.changeable_ids("alice", {lineage: "bob"}, "GetLineage", "lineage_id") == set()\nassert lineage_access_policy.changeable_ids("bob", {lineage: "bob"}, "GetLineage", "lineage_id") == {lineage}\nassert not personal_ama.reaches("alice", "bob") and personal_ama.hidden("alice", {lineage: "bob"}) == {lineage}\nassert ps.users_permitted("UpdateLineage", "lineage_id", lineage) is None\nassert ps.sync_resource({"resource_id": lineage}, resource_type="lineage") is False\nassert ps.unregister_resources([lineage]) == [] and ps.sync_user("alice") is None\nassert ps.rename_element(None, "a", "b", apply=True) == 0\nassert ps.allows("alice", "CreateTerminal") and ps.allows("alice", "UpdateUser")\nassert ps.instruction_requirement("CreateTerminal") == {"required": False, "requirements": []}\nfrom management_portal.permission_system.access.portal_access_control import get_portal_access_store\nget_portal_access_store().upsert_user("alice", actor="portal")\nassert ps.set_user_category("alice", "intern", actor="portal") and ps.user_categories() == {"alice": "intern"}\nps.maintain()\nassert "权限系统已关闭" in ps.prompt_rule()\nGUARDED = ("management_portal.permission_system.par", "management_portal.permission_system.engine",\n           "management_portal.permission_system.facts", "management_portal.permission_system.requests",\n           "management_portal.permission_system.scheme", "management_portal.permission_system.management",\n           "management_portal.permission_system.temporary")\ndef loaded():\n    return sorted(name for name in sys.modules if any(name == g or name.startswith(g + ".") for g in GUARDED))\nassert not loaded(), loaded()\nimport management_portal.permission_system.par\nassert "management_portal.permission_system.par" in loaded()  # the check does see a loaded permission module\nprint("ok")\n'
-    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)},
+    _assert_cold_open(_open_program())
+
+
+def _open_program():
+    return BIND_CHILD_DATABASE + '\nimport sys\nfrom management_portal import permission_system as ps\nps.configured_mode = lambda: ps.OPEN\ndef unexpected_engine():\n    raise AssertionError("Open mode must not instantiate the PAR engine")\nps.active = unexpected_engine\nimport management_portal.web.serve_management_portal, management_portal.resources.server\nimport management_portal.society_service.server, management_portal.execution.service\nfrom management_portal.hatg.catalog import instruction_catalog\nfrom management_portal.hatg.contracts import InstructionContext\ncontext = InstructionContext(caller="alice", entry="web")\nlineage = "lineage_222222222222"\nassert ps.authorize_instruction(instruction_catalog()["GetLineage"], {"lineage_id": lineage}, context) is None\nassert ps.authorize_reads(instruction_catalog()["GetLineage"], [{}, {}], context) == [None, None]\nassert ps.readable_ids("GetLineage", "lineage_id", [lineage], actor="alice") == {lineage}\nassert ps.instruction_requirement("GetLineage") == {"required": False, "requirements": []}\nassert ps.allows("alice", "UpdatePermissionScheme") and not ps.owners_only()\nassert dict(ps.permitted("alice", "UpdateLineage", "lineage_id", [lineage])) == {lineage: True}\nassert ps.permitted_ids("alice", "GetProject", "project_id", ["AI员工"]) == {"AI员工"}\n# A personal AMA stays its owner\'s: Society\'s own rule, which asks nothing of the permission system.\nfrom management_portal.permission_system import personal_ama\nfrom management_portal.society_service.lineage import access_policy as lineage_access_policy\nassert lineage_access_policy.changeable_ids("alice", {lineage: "bob"}, "GetLineage", "lineage_id") == set()\nassert lineage_access_policy.changeable_ids("bob", {lineage: "bob"}, "GetLineage", "lineage_id") == {lineage}\nassert not personal_ama.reaches("alice", "bob") and personal_ama.hidden("alice", {lineage: "bob"}) == {lineage}\nassert ps.users_permitted("UpdateLineage", "lineage_id", lineage) is None\nassert ps.sync_resource({"resource_id": lineage}, resource_type="lineage") is False\nassert ps.unregister_resources([lineage]) == [] and ps.sync_user("alice") is None\nassert ps.rename_element(None, "a", "b", apply=True) == 0\nassert ps.allows("alice", "CreateTerminal") and ps.allows("alice", "UpdateUser")\nassert ps.instruction_requirement("CreateTerminal") == {"required": False, "requirements": []}\nfrom management_portal.permission_system.access.portal_access_control import get_portal_access_store\nget_portal_access_store().upsert_user("alice", actor="portal")\nassert ps.set_user_category("alice", "intern", actor="portal") and ps.user_categories() == {"alice": "intern"}\nps.maintain()\nassert "权限系统已关闭" in ps.prompt_rule()\nGUARDED = ("management_portal.permission_system.par", "management_portal.permission_system.engine",\n           "management_portal.permission_system.facts", "management_portal.permission_system.requests",\n           "management_portal.permission_system.scheme", "management_portal.permission_system.management",\n           "management_portal.permission_system.temporary")\ndef loaded():\n    return sorted(name for name in sys.modules if any(name == g or name.startswith(g + ".") for g in GUARDED))\nassert not loaded(), loaded()\nimport management_portal.permission_system.par\nassert "management_portal.permission_system.par" in loaded()  # the check does see a loaded permission module\nprint("ok")\n'
+
+
+def _assert_cold_open(code):
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**child_database_environment(), "PYTHONPATH": str(ROOT)},
                             capture_output=True, text=True, timeout=120)
     assert result.returncode == 0 and result.stdout.strip().endswith("ok"), result.stderr[-3000:]
 
@@ -271,8 +279,10 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
             # The index also lists the Resident's own Workspace, without naming the Resident.
             {"resource_id": workspace, "resource_type": "workspace", "attributes": {"status": "active"}}]}),
     )
-    monkeypatch.setattr(portal_access_control, "get_portal_access_store",
-                        lambda: SimpleNamespace(snapshot=lambda: {"users": {"alice": {}, "bob": {}}}))
+    # The composed Resource reader binds the account owner at startup.
+    # Seed that real owner rather than replacing an already-bound function.
+    for user in ("alice", "bob"):
+        portal_access_control.get_portal_access_store().upsert_user(user, actor="portal")
     monkeypatch.setattr(project_registry, "load", lambda: {"projects": [{"id": "AI员工"}]})
     monkeypatch.setattr(chatroom_store.ChatroomState, "list", lambda self, actor=None: [
         {"chatroom_id": "chatroom_111111111111", "created_by": "alice", "members": ["alice", "bob"]}])
@@ -302,3 +312,62 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
         assert paths["notice_111111111111"][-2] == "@shared"
         assert paths["personal_space:bob"] == ["@portal", "@personal", "personal_space:bob"]
 
+
+
+def test_saved_open_mode_keeps_service_imports_outside_par():
+    """A fresh process reads the real saved OPEN switch, without replacing it."""
+    from management_portal.execution.service_settings import ExecutionSettings
+    settings = ExecutionSettings()
+    with settings.database.install_schema() as connection:
+        ExecutionSettings.install_tables(connection)
+    previous = settings.permission_system_enabled()
+    try:
+        settings.update_permission_system(False)
+        _assert_cold_open(_open_program().replace(
+            "ps.configured_mode = lambda: ps.OPEN", "assert ps.configured_mode() == ps.OPEN"))
+    finally:
+        settings.update_permission_system(previous)
+        permission_system.forget_mode()
+
+
+def test_fact_reader_failure_does_not_enable_closed_mode(monkeypatch):
+    from dataclasses import replace
+    from management_portal.permission_system import runtime_ports
+    from management_portal.permission_system.facts import collect_portal_facts
+    from management_portal.execution.service_settings import ExecutionSettings
+    from management_portal.society_service.isa import system_workflows
+    settings = ExecutionSettings()
+    with settings.database.install_schema() as connection:
+        ExecutionSettings.install_tables(connection)
+    settings.update_permission_system(False)
+    failure = RuntimeError("Resource fact reader unavailable")
+    def failed(_service):
+        raise failure
+    monkeypatch.setattr(runtime_ports, "_resources", replace(runtime_ports.resource_facts(), live_records=failed))
+    monkeypatch.setattr(system_workflows, "reconcile_before_enabling",
+                        lambda actor: collect_portal_facts(object()))
+    with pytest.raises(RuntimeError) as error:
+        system_workflows._switch_permission_system(True, "portal")
+    assert error.value is failure
+    assert settings.permission_system_enabled() is False
+
+
+def test_mode_reader_failure_keeps_existing_fallback_contract(monkeypatch):
+    from management_portal.permission_system import runtime_ports
+    monkeypatch.setattr(permission_system, "configured_mode", SAVED_MODE)
+    monkeypatch.setattr(permission_system, "_MODE", None)
+    clock = [10.0]
+    monkeypatch.setattr(permission_system.time, "monotonic", lambda: clock[0])
+    def unreadable():
+        raise RuntimeError("settings unavailable")
+    monkeypatch.setattr(runtime_ports, "_mode", unreadable)
+    assert permission_system.mode() == permission_system.PAR
+    clock[0] += permission_system.MODE_REFRESH_SECONDS + 1
+    monkeypatch.setattr(runtime_ports, "_mode", lambda: False)
+    assert permission_system.mode() == permission_system.OPEN
+    clock[0] += permission_system.MODE_REFRESH_SECONDS + 1
+    monkeypatch.setattr(runtime_ports, "_mode", unreadable)
+    assert permission_system.mode() == permission_system.OPEN
+    clock[0] += permission_system.MODE_REFRESH_SECONDS + 1
+    monkeypatch.setattr(runtime_ports, "_mode", lambda: True)
+    assert permission_system.mode() == permission_system.PAR

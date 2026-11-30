@@ -665,11 +665,11 @@ def collect_portal_facts(service=None, *, read_only: bool = False,
             raise ValueError("Read-only permission facts require the Society workspace reader")
         if index_snapshot is None:
             raise ValueError("Read-only permission facts require the resource index reader")
-        return resource_facts().readonly_facts(
-            resident_workspaces=resident_workspaces, index_snapshot=index_snapshot)
+        return assemble_portal_facts(**resource_facts().readonly_records(
+            resident_workspaces=resident_workspaces, index_snapshot=index_snapshot))
     if service is None:
         raise ValueError("Ordinary permission fact collection requires ResourceService")
-    return resource_facts().live_facts(service)
+    return assemble_portal_facts(**resource_facts().live_records(service))
 
 
 def assemble_portal_facts(*, users, stored_categories, projects, collaboration, owned,

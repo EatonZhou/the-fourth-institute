@@ -7,9 +7,7 @@ import shutil
 import pytest
 
 
-@pytest.fixture
-def engineering_tool_bundle(tmp_path):
-    root = tmp_path / 'engineering'
+def write_engineering_bundle(root):
     code = root / 'code'
     shutil.copytree(Path(__file__).resolve().parents[2], code,
                     ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache', 'node_modules', '.git'))
@@ -28,6 +26,11 @@ def engineering_tool_bundle(tmp_path):
     path = root / 'manifest.json'
     path.write_text(json.dumps(manifest))
     return path
+
+
+@pytest.fixture
+def engineering_tool_bundle(tmp_path):
+    return write_engineering_bundle(tmp_path / 'engineering')
 
 
 @pytest.fixture

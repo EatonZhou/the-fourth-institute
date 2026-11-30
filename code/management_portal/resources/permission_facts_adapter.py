@@ -1,9 +1,8 @@
-"""Resource-owned permission inputs and snapshots."""
+"""Resource-owned records; conversion to PAR facts belongs to Permission."""
 from management_common.feature_contributions import contributions
 from management_portal.resources import project_registry
 from management_portal.permission_system.categories import accounts, categories, categories_from_users
-from management_portal.permission_system.facts import assemble_portal_facts
-from management_portal.permission_system.runtime_ports import ResourceFacts, bind_resource_facts
+from management_portal.permission_system.runtime_ports import PermissionRecords, ResourceFacts, bind_resource_facts
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
 from .collaboration_registry import CollaborationDescriptorStore
@@ -23,8 +22,8 @@ def install_permission_resource_facts() -> None:
         registered_paths=registered_paths,
         todo_owners=permission_users,
         todo_creation_user=creation_user,
-        live_facts=live_permission_facts,
-        readonly_facts=readonly_permission_facts,
+        live_records=live_permission_records,
+        readonly_records=readonly_permission_records,
     ))
 
 
@@ -33,8 +32,8 @@ def _feature_records(*, read_only):
         yield from records(read_only=True) if read_only else records()
 
 
-def live_permission_facts(service):
-    return assemble_portal_facts(
+def live_permission_records(service) -> PermissionRecords:
+    return PermissionRecords(
         users=get_portal_access_store().snapshot().get("users") or {},
         stored_categories=categories().all(),
         projects=project_registry.load().get("projects") or [],
@@ -46,9 +45,9 @@ def live_permission_facts(service):
     )
 
 
-def readonly_permission_facts(*, resident_workspaces, index_snapshot):
+def readonly_permission_records(*, resident_workspaces, index_snapshot) -> PermissionRecords:
     users = accounts().snapshot(read_only=True)["users"]
-    return assemble_portal_facts(
+    return PermissionRecords(
         users=users,
         stored_categories=categories_from_users(users),
         projects=project_registry.projects_readonly(),

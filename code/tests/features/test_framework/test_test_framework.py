@@ -415,7 +415,7 @@ def test_sandboxed_pytest_shard_reports_results_and_isolation_holes(tmp_path: Pa
     if probe.returncode:
         pytest.skip("bwrap cannot create a sandbox here")
     root = tmp_path / "repo"
-    (root / "management_portal" / "test_framework").mkdir(parents=True)
+    (root / "management_portal" / "features" / "test_framework").mkdir(parents=True)
     (root / "tests" / "cases").mkdir(parents=True)
     # Only the plugin's package; the real management_portal/__init__.py activates the shared runtime.
     (root / "management_portal" / "__init__.py").write_text("", encoding="utf-8")
@@ -450,7 +450,7 @@ def test_sandboxed_pytest_shard_reports_results_and_isolation_holes(tmp_path: Pa
     context = RecordingContext(run_dir)
     facts = group.run(context)
     statuses = {index: result[0] for index, result in context.results.items()}
-    assert statuses == {0: "passed", 1: "failed", 2: "passed", 3: "passed"}, context.text
+    assert statuses == {0: "passed", 1: "failed", 2: "passed", 3: "passed"}, "\n".join(context.text)
     assert "boom" in context.results[1][2]["summary"]
     # The write landed in a scratch copy, not in the real directory, and is reported.
     assert not (protected / "leak.txt").exists() and (protected / "kept").is_dir()

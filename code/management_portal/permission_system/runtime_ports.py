@@ -1,10 +1,27 @@
 """Authoritative runtime inputs used by permission policy and principal resolution."""
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 
 Record = Mapping[str, Any]
+
+
+class PermissionRecords(TypedDict):
+    """Domain snapshots, not PAR Fact objects or a compiled permission instance.
+
+    Resource owns retrieval. Permission owns converting these records to policy
+    facts when PAR or an explicit permission instruction requests an instance.
+    Readers stay callable where the existing collection contract needs them.
+    """
+    users: Mapping[str, Record]
+    stored_categories: Mapping[str, str]
+    projects: Iterable[Record]
+    collaboration: Mapping[str, Iterable[Record]]
+    owned: Mapping[str, str]
+    workspace_records: Iterable[Record]
+    feature_records: Iterable[Record]
+    index_snapshot: Callable[[], Mapping[str, Any]]
 
 
 class ResidentDescriptors(Protocol):
@@ -20,8 +37,8 @@ class ResourceFacts:
     registered_paths: Callable[..., Iterable[str]]
     todo_owners: Callable[[Iterable[str]], Mapping[str, str]]
     todo_creation_user: Callable[[str, Record], str]
-    live_facts: Callable[[Any], list]
-    readonly_facts: Callable[..., list]
+    live_records: Callable[[Any], PermissionRecords]
+    readonly_records: Callable[..., PermissionRecords]
 
 
 @dataclass(frozen=True)

@@ -68,7 +68,7 @@ def test_heading_chart_keeps_unprefixed_footer_source_pixels(tmp_path, monkeypat
     :design: decision_e37f240e186d
     :design-point:
     """
-    source = Path(__file__).parent / 'fixtures' / fixture
+    source = Path(__file__).resolve().parents[2] / 'fixtures' / fixture
     assert hashlib.sha256(source.read_bytes()).hexdigest() == digest
     caption = next(item for item in paper_figure_extraction._prepare_figure_caption_blocks(
         paper_figure_extraction._extract_figure_caption_blocks(source)) if item['page'] == 2)

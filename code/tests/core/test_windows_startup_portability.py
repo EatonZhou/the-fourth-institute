@@ -3,26 +3,32 @@
 :module: operations.deployment
 :importance: P0
 """
-import builtins
 import io
-from pathlib import Path
-import runpy
+import subprocess
 import sys
 
 
-def test_resource_startup_dependencies_do_not_require_unix_locks(monkeypatch):
-    original = builtins.__import__
+def test_resource_startup_dependencies_do_not_require_unix_locks():
+    from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 
-    def no_unix(name, *args, **kwargs):
-        if name == 'fcntl':
-            raise ImportError('Windows has no fcntl')
-        return original(name, *args, **kwargs)
+    script = """
+import builtins
+from importlib import import_module
 
-    monkeypatch.setattr(builtins, '__import__', no_unix)
-    root = Path(__file__).resolve().parents[2] / 'management_portal'
-    for name in ('home_report_store', 'home_report_explanations',
-                 'home_report_persistent_media', 'home_explanation_media'):
-        runpy.run_path(str(root / (name + '.py')))
+original = builtins.__import__
+
+def no_unix(name, *args, **kwargs):
+    if name == 'fcntl':
+        raise ImportError('Windows has no fcntl')
+    return original(name, *args, **kwargs)
+
+builtins.__import__ = no_unix
+for name in ('store', 'explanations', 'persistent_media', 'home_explanation_media'):
+    import_module('management_portal.features.home_report.' + name)
+"""
+    child = subprocess.run([sys.executable, '-c', BIND_CHILD_DATABASE + script], env=child_database_environment(),
+                           capture_output=True, text=True, timeout=30)
+    assert child.returncode == 0, child.stderr
 
 
 def test_native_smoke_worker_owns_utf8_console(monkeypatch, tmp_path):

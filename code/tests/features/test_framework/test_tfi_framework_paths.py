@@ -27,14 +27,14 @@ def instance(tmp_path, monkeypatch):
 
 def test_framework_state_belongs_to_the_selected_instance_and_deployment(instance, tmp_path, monkeypatch):
     """运行记录与并发槽位在所选实例的 runtime 目录下，随部署分开，读取时不创建目录。"""
-    expected = instance / 'runtime/test-framework/dev'
+    expected = instance / 'runtime/test-framework/release'
     assert paths.state_root() == expected
     assert paths.slot_root() == instance / 'runtime/test-slots'
     assert not (instance / 'runtime').exists()
-    configure_runtime(web_deployment='release/site')
-    assert paths.state_root() == expected.parent / 'release-site'
-    other = select_instance(monkeypatch, tmp_path / 'other').root
-    assert paths.state_root() == other / 'runtime/test-framework/release-site'
+    other = select_instance(monkeypatch, tmp_path / 'other', dev=True).root
+    assert paths.state_root() == other / 'runtime/test-framework/dev'
+    configure_runtime(web_deployment='release')
+    assert paths.state_root() == other / 'runtime/test-framework/release'
     assert paths.slot_root() == other / 'runtime/test-slots'
 
 
@@ -128,7 +128,7 @@ def test_architecture_design_reference_uses_installation_without_changing_ids():
     )
     case, errors = catalog_source.derive_case(source, catalog_source.Doc(), 'test_0123456789ab', None)
     assert not errors
-    assert case['design_refs'] == [str(Path(catalog_source.__file__).resolve().parents[2] / 'SPEC.md')]
+    assert case['design_refs'] == [str(Path(__file__).resolve().parents[3] / 'SPEC.md')]
     assert case['id'] == 'test_0123456789ab'
     assert case['implementations'][0]['id'] == catalog_source.implementation_id(source.entrypoint)
     explicit, errors = catalog_source.derive_case(

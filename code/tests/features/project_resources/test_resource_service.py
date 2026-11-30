@@ -28,10 +28,10 @@ from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, chi
 
 
 def test_feature_authoritative_record_is_read_before_index_and_authorized(monkeypatch):
-    from management_portal.features import registry as portal_features
+    from management_common import feature_contributions
     record = {'resource_id': 'paper_0123456789ab', 'resource_type': 'paper', 'title': 'Current'}
     reader = mock.Mock(return_value=record)
-    monkeypatch.setattr(portal_features, 'contributions',
+    monkeypatch.setattr(feature_contributions, 'contributions',
                         lambda hook: (('paper', {'paper': reader}),) if hook == 'resource.authoritative_records' else ())
     index = mock.Mock()
     policy = mock.Mock(spec=ResourceAccessPolicy)
@@ -47,16 +47,17 @@ def test_feature_authoritative_record_is_read_before_index_and_authorized(monkey
 
 
 def test_authoritative_absence_rejects_stale_index_but_uninstalled_feature_does_not_import(monkeypatch):
-    from management_portal.features import registry as portal_features; from management_portal.resources import project_registry
+    from management_common import feature_contributions
+    from management_portal.resources import project_registry
     index = mock.Mock()
     record = {'resource_id': 'missing-project', 'resource_type': 'project', 'attributes': {}}
     index.get_resource.return_value = record
-    monkeypatch.setattr(portal_features, 'contributions',
+    monkeypatch.setattr(feature_contributions, 'contributions',
                         lambda hook: (('projects', {'project': lambda _: None}),) if hook == 'resource.authoritative_records' else ())
     service = ResourceService(index_provider=index)
     with pytest.raises(KeyError):
         service.get('missing-project', actor='alice')
-    monkeypatch.setattr(portal_features, 'contributions', lambda _: ())
+    monkeypatch.setattr(feature_contributions, 'contributions', lambda _: ())
     monkeypatch.setattr(project_registry, 'project', lambda _: pytest.fail('uninstalled feature was read'))
     index.get_resource.return_value = {'resource_id': 'alice', 'resource_type': 'user', 'attributes': {}}
     assert service.get('alice', actor='alice')['resource_type'] == 'user'
