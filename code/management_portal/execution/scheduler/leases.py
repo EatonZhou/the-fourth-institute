@@ -237,7 +237,10 @@ class Leases:
         with self.changes.connect() as connection:
             row = assert_owner(
                 connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
+                    """SELECT status, owner_worker_id, claim_token,
+                              checkpoint_json->'worker_handover' AS worker_handover,
+                              request_json->>'provider' AS request_provider
+                       FROM executions WHERE execution_id = %s FOR UPDATE""",
                     (execution_id,),
                 ).fetchone(),
                 worker_id=worker_id,
@@ -248,7 +251,7 @@ class Leases:
                 raise RuntimeError(
                     f"cannot checkpoint execution in state {row['status']}"
                 )
-            previous_handover = json_object(row["checkpoint_json"]).get("worker_handover")
+            previous_handover = row["worker_handover"]
             if (
                 isinstance(previous_handover, dict)
                 and previous_handover.get("worker_id") == worker_id
@@ -262,8 +265,10 @@ class Leases:
                 payload["worker_handover"] = dict(previous_handover)
                 payload["turn_start_reason"] = "backend_service_update"
             connection.execute(
-                '\n                UPDATE executions\n                SET checkpoint_json = %s, updated_at = %s\n                WHERE execution_id = %s\n                ',
-                (compact_json(payload), execution_timestamp(), execution_id),
+                """UPDATE executions SET checkpoint_json = incoming.payload, updated_at = %s
+                   FROM (VALUES (%s::jsonb)) AS incoming(payload)
+                   WHERE execution_id = %s AND checkpoint_json IS DISTINCT FROM incoming.payload""",
+                (execution_timestamp(), compact_json(payload), execution_id),
             )
             self.changes.event(
                 connection,
@@ -275,7 +280,7 @@ class Leases:
                         payload.get("backend_session_id") or ""
                     ),
                     "turn_id": str(payload.get("turn_id") or ""),
-                    "resumable": checkpoint_resumable(payload, json_object(row["request_json"])),
+                    "resumable": checkpoint_resumable(payload, {"provider": row["request_provider"]}),
                 },
             )
             connection.commit()
