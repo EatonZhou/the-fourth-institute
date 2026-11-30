@@ -355,27 +355,10 @@ class LineageDataStore:
         from management_portal.hatg.receipt_schema import create_schema as install_receipts
 
         with self.database.install_schema() as connection:
-            migration_report = self._initialize(connection)
+            self._initialize(connection)
             install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             install_resident_deletion_view(connection)
-        if migration_report and migration_report.get("lineages"):
-            from .lineage.state import _publish_lineage_resource_projection
-
-            for migrated in migration_report["lineages"]:
-                try:
-                    _publish_lineage_resource_projection(
-                        migrated["lineage_id"], migrated["revision_after"],
-                    )
-                except Exception:  # projection is retryable; definition migration is already committed
-                    LOGGER.exception(
-                        "Lineage port-component migration committed but resource projection failed for %s",
-                        migrated["lineage_id"],
-                    )
-            LOGGER.warning(
-                "lineage_port_component_migration %s",
-                json.dumps(migration_report, ensure_ascii=False, sort_keys=True),
-            )
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
         return self.database.write(lambda _connection: operation())
@@ -408,8 +391,6 @@ class LineageDataStore:
         # Blackboards joined the store after installation; their tables are created when absent.
         blackboard_storage.ensure_schema(connection)
         resident_prepared_input_storage.ensure_schema(connection)
-        from .lineage.port_migration import migrate_lineage_rows
-        return migrate_lineage_rows(connection)
         # Existing data is used by its owners. A metadata tag or an unrelated
         # table/column difference must not disable every Resident. Operations
         # requiring absent structures report their actual database error.

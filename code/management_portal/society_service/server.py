@@ -889,6 +889,7 @@ def main() -> int:
     args = parser().parse_args()
     from .startup import install
     configure_process(component='society')
+    configure_default_domain_ports()
     install()
     loaded_modules.track()
     from .memory_profile import install as install_memory_profile, start as start_memory_profile

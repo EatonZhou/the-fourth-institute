@@ -1,9 +1,9 @@
 """Pure planning for atomic cross-Lineage object moves (MoveLineageObjects).
 
 A move never asks the caller to tidy the selection first: relations between
-the selection and the rest of the source (wires, node relations, operator
-executor bindings and Function Block slot bindings) are detached and listed in
-the result (decision_6fc653d55c79, decision_6591e7793116).
+the selection and the rest of the source (wires, node relations, execution
+bindings and Function Block slot bindings) are detached and listed in the
+result (decision_6fc653d55c79, decision_6591e7793116).
 """
 from __future__ import annotations
 
